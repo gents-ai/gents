@@ -609,7 +609,7 @@ fn successor_request_id(successor: &Value) -> Option<u64> {
         .ok()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_r6_completion_owner_cases_use_accepted_native_output() {
     for case in gents_lean_vocab::families::contracts_r6_goal_owner_side_effects::cases() {
         let input = &case.input;
@@ -657,7 +657,7 @@ async fn generated_r6_completion_owner_cases_use_accepted_native_output() {
 
 /// Each failed wake is published on its own completed parent; the successor's
 /// parent is the failed wake it retries, named by its modeled request id.
-#[tokio::test]
+#[nuclei::test]
 async fn generated_r6_failed_wakes_redrive_through_the_recovery_owner() {
     for case in gents_lean_vocab::families::contracts_r6_redrive::cases() {
         let input = &case.input;
@@ -706,7 +706,7 @@ async fn generated_r6_failed_wakes_redrive_through_the_recovery_owner() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn background_wake_is_visible_to_the_owning_user_and_selected_agent() {
     use gents_store::config_client::{ConfigAccess, NodePermission};
     use gents_store::identity::NodeIdentity;
@@ -755,11 +755,10 @@ async fn background_wake_is_visible_to_the_owning_user_and_selected_agent() {
         assert_eq!(rows[0]["session_id"], admission.tool.session_id);
     }
 
-    let stranger = tokio::task::spawn_blocking(|| {
+    let stranger = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("unrelated-wake-user")
     })
-    .await
-    .unwrap();
+    .await;
     let user_did = identity::Did::new(admission.requester_identity.did()).unwrap();
     let binding = gents_store::identity::provision_agent_identity_authorized(
         &admission.node,
@@ -1062,7 +1061,7 @@ pub async fn selected_background_wake_with_successor(
     let mut watcher =
         DefraWatcher::for_agents(node.clone(), did, vec![std::sync::Arc::new(signer)])
             .expect("request watcher");
-    let selected = tokio::time::timeout(Duration::from_secs(2), async {
+    let selected = nuclei::time::timeout(Duration::from_secs(2), async {
         loop {
             let selected = watcher
                 .next_request()
@@ -1097,7 +1096,7 @@ pub async fn selected_background_wake_with_successor(
 
 /// The continuation's queue key names the runtime's session id; the model
 /// names it by the input's key.
-#[tokio::test]
+#[nuclei::test]
 async fn generated_r6_notification_precedes_continuation_claim() {
     for case in gents_lean_vocab::families::contracts_r6_continuation::cases() {
         let observed = claim_selected_continuation(&case.input.session_key).await;
@@ -1181,7 +1180,7 @@ async fn claim_selected_continuation(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 /// A wake refused before it ran never reached a claim, so it has no pin and
 /// automated redrive does not follow it (Lean
 /// `Request.PinnedRetryBudget.successorBudgetRemains`).
@@ -1311,7 +1310,7 @@ async fn an_over_bound_wake_that_never_ran_is_not_redriven() {
 /// A failed wake's redrive and the notifier of a background completion of the
 /// same session race for the same wake queue: the notifier's wake commits
 /// while the redrive is open. One wake is pending afterwards.
-#[tokio::test]
+#[nuclei::test]
 async fn a_redrive_and_a_notifier_publish_one_wake_for_one_queue() {
     use gents_lean_vocab::tla::replay::{Red, Trace};
     let trace = Trace::load(

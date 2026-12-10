@@ -242,7 +242,7 @@ fn other_custody_does_not_read_or_create_a_key() {
     assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn candidate_metadata_cannot_skip_the_store_key_reader() {
     let home = tempfile::tempdir().unwrap();
     write_fixture(home.path(), keychain_record());
@@ -277,7 +277,7 @@ fn non_access_errors(home: &Path) -> Vec<StoreKeyError> {
     ]
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn non_access_key_errors_keep_their_text_without_approval_advice() {
     let home = tempfile::tempdir().unwrap();
     write_fixture(home.path(), keychain_record());
@@ -297,7 +297,7 @@ async fn non_access_key_errors_keep_their_text_without_approval_advice() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn repair_live_update_propagates_missing_and_foreign_key_errors() {
     let home = tempfile::tempdir().unwrap();
     write_fixture(home.path(), keychain_record());

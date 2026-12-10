@@ -1,6 +1,6 @@
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn another_nodes_account_is_not_touched() {
     let (db, _user, access) = access().await;
     let other_db = gents_store::test_support::TestStore::start(

@@ -293,7 +293,7 @@ async fn wait_for_terminal_child(
     .unwrap();
     let parent = ConfigAccess::local_as(db.node.clone(), parent_did.parse().unwrap());
     let mut progress = None;
-    let mut progressed_at = tokio::time::Instant::now();
+    let mut progressed_at = nuclei::time::Instant::now();
     loop {
         if let Some(child) = child_of(&parent, parent_request_id, child_did).await {
             if matches!(
@@ -364,10 +364,10 @@ async fn wait_for_terminal_child(
             .expect("read chain progress as the parent agent");
         if progress.as_ref() != Some(&observed) {
             progress = Some(observed);
-            progressed_at = tokio::time::Instant::now();
+            progressed_at = nuclei::time::Instant::now();
         }
         let ceiling = progressed_at + STALL_CEILING;
-        if tokio::time::Instant::now() >= ceiling {
+        if nuclei::time::Instant::now() >= ceiling {
             let query = r#"{ AgentRequest { _docID request_id agent_did requester_did session_id lifecycle_state failure_reason terminal_output relationships_pending caused_by_parent_request_id } AgentToolCall { _docID request_id agent_did creator_did parent_linked tool_name tool_call_id lifecycle_state tool_failure_class terminal_output } AgentSession { _docID session_id requester_did agent_did relationships_pending } AgentMessage { _docID request_doc_id session_id agent_did role blocks parent_linked } }"#;
             let child = ConfigAccess::local_as(db.node.clone(), child_did.parse().unwrap());
             let snapshots = [
@@ -380,7 +380,7 @@ async fn wait_for_terminal_child(
                 runtime.backend.observed_completion_bodies()
             );
         }
-        let _ = tokio::time::timeout_at(ceiling, changes.recv()).await;
+        let _ = nuclei::time::timeout_at(ceiling, changes.recv()).await;
     }
 }
 
@@ -480,7 +480,7 @@ async fn start_child_session(
     (parent_did, child_did, access, runtime)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn started_session_loop_enforces_its_execution_documents_turn_limit() {
     let db = trial_store("e2e-session-limit-explicit").await;
     let (parent_did, child_did, access, runtime) = start_child_session(
@@ -525,7 +525,7 @@ async fn started_session_loop_enforces_its_execution_documents_turn_limit() {
     runtime.runtime.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_new_is_refused_once_its_configured_target_is_withdrawn() {
     const REQUEST_ID: &str = "e2e-session-limit-withdrawn-request";
     let db = trial_store("e2e-session-limit-withdrawn").await;

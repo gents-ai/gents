@@ -26,11 +26,11 @@ enum TestNodeLockKey {
     Remote(String, String),
 }
 
-fn test_node_lock(key: TestNodeLockKey) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+fn test_node_lock(key: TestNodeLockKey) -> std::sync::Arc<nuclei::sync::Mutex<()>> {
     use rapidhash::{HashMapExt, RapidHashMap};
     use std::sync::{Arc, Mutex as StdMutex, OnceLock, Weak};
 
-    static LOCKS: OnceLock<StdMutex<RapidHashMap<TestNodeLockKey, Weak<tokio::sync::Mutex<()>>>>> =
+    static LOCKS: OnceLock<StdMutex<RapidHashMap<TestNodeLockKey, Weak<nuclei::sync::Mutex<()>>>>> =
         OnceLock::new();
     let mut locks = LOCKS
         .get_or_init(|| StdMutex::new(RapidHashMap::new()))
@@ -41,7 +41,7 @@ fn test_node_lock(key: TestNodeLockKey) -> std::sync::Arc<tokio::sync::Mutex<()>
     if let Some(lock) = entry.upgrade() {
         return lock;
     }
-    let lock = Arc::new(tokio::sync::Mutex::new(()));
+    let lock = Arc::new(nuclei::sync::Mutex::new(()));
     *entry = Arc::downgrade(&lock);
     lock
 }
@@ -484,15 +484,15 @@ mod ensure_test_node_tests {
 
     use gents_store::node_extension::Extensions;
     use gents_store::test_support::TestStore;
-    use tokio::sync::Barrier;
+    use nuclei::sync::Barrier;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn concurrent_ensure_test_node_calls_succeed_with_one_node_doc() {
         let store = TestStore::start("ensure-test-node-concurrent", Extensions::none()).await;
         let node_did = store.node_identity.did().to_owned();
         let callers = 8usize;
         let barrier = Arc::new(Barrier::new(callers));
-        let mut tasks = tokio::task::JoinSet::new();
+        let mut tasks = nuclei::task::JoinSet::new();
         for _ in 0..callers {
             let node = store.node.clone();
             let node_did = node_did.clone();
@@ -541,7 +541,7 @@ mod ensure_test_node_tests {
         assert_eq!(rows.len(), 1, "expected exactly one Node row: {rows:?}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn ensure_test_node_tolerates_external_concurrent_node_writer() {
         let store = TestStore::start("ensure-test-node-external-race", Extensions::none()).await;
         let node_did = store.node_identity.did().to_owned();
@@ -551,7 +551,7 @@ mod ensure_test_node_tests {
             let node = store.node.clone();
             let node_did = node_did.clone();
             let barrier = barrier.clone();
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 barrier.wait().await;
                 super::ensure_test_node(&node, &node_did).await;
                 crate::principal::load_node_record(&node, &node_did)
@@ -567,7 +567,7 @@ mod ensure_test_node_tests {
             let node = store.node.clone();
             let node_did = node_did.clone();
             let barrier = barrier.clone();
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let access = gents_store::config_client::ConfigAccess::local_as(
                     node.clone(),
                     identity::Did::new(&node_did).unwrap(),
@@ -583,13 +583,14 @@ mod ensure_test_node_tests {
         };
 
         let ensure_doc = ensure_task
+            .join()
             .await
             .expect("ensure_test_node must not panic under external writer race");
-        let external_doc = external_task.await.expect("external writer task");
+        let external_doc = external_task.join().await.expect("external writer task");
         assert_eq!(ensure_doc, external_doc);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn template_cloned_signed_homes_keep_distinct_live_identities_across_into_parts() {
         use gents_store::identity::NodeIdentity as _;
 

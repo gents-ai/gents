@@ -5,7 +5,7 @@ use gents_protocol::request_admission::{
 };
 use gents_protocol::request_input::{QueueDelivery, QueuePolicy, QueueSource, RequestQueue};
 use gents_protocol::session_input_edit::{PendingMessageEdit, PendingQueueEdit};
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 async fn temp_home() -> EmbeddedHome {
     let home = EmbeddedHome::create_temp("input-edit-recovery")
@@ -42,7 +42,7 @@ async fn agent_for(home: &EmbeddedHome) -> Arc<dyn NodeIdentity> {
 
 async fn active_agents(
     home: &EmbeddedHome,
-) -> tokio::sync::watch::Receiver<
+) -> nuclei::sync::watch::Receiver<
     Arc<gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot>,
 > {
     let agent_identity = agent_for(home).await;
@@ -110,7 +110,7 @@ async fn active_agents(
         .with_node(node)
         .with_local_did(home.node_identity.did().into())
         .activate(1, Default::default());
-    let (_sender, receiver) = tokio::sync::watch::channel(Arc::new(snapshot));
+    let (_sender, receiver) = nuclei::sync::watch::channel(Arc::new(snapshot));
     receiver
 }
 
@@ -284,7 +284,7 @@ async fn requests(node: &Arc<EmbeddedNode>) -> serde_json::Value {
     ConfigAccess::local(node.clone()).execute("{ AgentRequest { _docID request_id content lifecycle_state superseded_by_request_doc_id } }").await.unwrap()["data"]["AgentRequest"].clone()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn future_issued_command_defers_without_receipt_then_applies() {
     let home = temp_home().await;
     let issued_at = Utc::now() + chrono::Duration::seconds(2);
@@ -307,7 +307,7 @@ async fn future_issued_command_defers_without_receipt_then_applies() {
     assert_eq!(requests(&home.node).await, before);
 
     let cancel = CancellationToken::new();
-    let worker = tokio::spawn(run_session_command_reconciler_with_agents(
+    let worker = nuclei::spawn(run_session_command_reconciler_with_agents(
         home.node.clone(),
         home.node_identity.clone(),
         Some(active_agents(&home).await),
@@ -326,13 +326,13 @@ async fn future_issued_command_defers_without_receipt_then_applies() {
     )
     .await;
     cancel.cancel();
-    worker.await.unwrap().unwrap();
+    worker.await.unwrap();
     let receipt: SessionInputEditReceipt = serde_json::from_str(&raw).unwrap();
     receipt.validate_for(&command).unwrap();
     assert_eq!(receipt.outcome, SessionInputEditOutcome::Applied);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn overwritten_receipt_after_apply_is_reissued_as_applied() {
     let home = temp_home().await;
     let command = edit_command(&home, Utc::now() - chrono::Duration::seconds(1)).await;
@@ -370,7 +370,7 @@ async fn overwritten_receipt_after_apply_is_reissued_as_applied() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn duplicate_command_id_after_apply_preserves_receipt_and_effects() {
     let home = temp_home().await;
     let command = edit_command(&home, Utc::now() - chrono::Duration::seconds(1)).await;
@@ -415,7 +415,7 @@ async fn reconcile_until_verified(
     id: &str,
 ) -> SessionInputEditReceipt {
     let cancel = CancellationToken::new();
-    let worker = tokio::spawn(run_session_command_reconciler_with_agents(
+    let worker = nuclei::spawn(run_session_command_reconciler_with_agents(
         home.node.clone(),
         home.node_identity.clone(),
         Some(active_agents(home).await),
@@ -436,11 +436,11 @@ async fn reconcile_until_verified(
     )
     .await;
     cancel.cancel();
-    worker.await.unwrap().unwrap();
+    worker.await.unwrap();
     receipt
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn receipt_overwritten_while_stopped_is_reissued_at_restart() {
     let home = temp_home().await;
     let command = edit_command(&home, Utc::now() - chrono::Duration::seconds(1)).await;
@@ -457,7 +457,7 @@ async fn receipt_overwritten_while_stopped_is_reissued_at_restart() {
     assert_eq!(requests(&home.node).await, effects);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn future_issued_command_with_invalid_receipt_is_processed_at_its_deadline() {
     let home = temp_home().await;
     let issued_at = Utc::now() + chrono::Duration::seconds(2);

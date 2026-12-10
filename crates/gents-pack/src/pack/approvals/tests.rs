@@ -54,7 +54,7 @@ enum Case {
     DuplicateDigest,
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_approvals_record_is_read_as_the_lean_model_reads_it() {
     let mut cases = Vec::new();
     for case in
@@ -88,7 +88,7 @@ async fn an_approvals_record_is_read_as_the_lean_model_reads_it() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_approval_is_kept_per_node_and_replaced_by_its_digest() {
     let root = tempfile::tempdir().unwrap();
     let approvals = Approvals::under(root.path());
@@ -129,7 +129,7 @@ async fn an_approval_is_kept_per_node_and_replaced_by_its_digest() {
     assert!(approvals.subjects("did:key:node").await.unwrap().is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unparseable_record_is_never_overwritten_by_an_approval() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join(APPROVALS_FILE), b"not json").unwrap();

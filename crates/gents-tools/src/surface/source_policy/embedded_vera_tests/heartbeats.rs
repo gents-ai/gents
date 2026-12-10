@@ -4,7 +4,7 @@ use std::time::Duration;
 use gents_store::config_client::ConfigAccess;
 use gents_store::local::backend_protection::{FreshBackendStore, ProtectedBackendStore};
 use gents_store::local::document_acp::DocumentAcp;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use super::{home, stored, Home};
 
@@ -86,21 +86,21 @@ async fn publish(document_acp: DocumentAcp) -> anyhow::Result<Published> {
     )?;
     let cancel = CancellationToken::new();
     let loops = [
-        tokio::spawn(gents_p2p::p2p_reconcile::run_registry_heartbeat(
+        nuclei::spawn(gents_p2p::p2p_reconcile::run_registry_heartbeat(
             node.clone(),
             node_did.clone(),
             gents_p2p::p2p_reconcile::DEFAULT_NETWORK_ID.to_owned(),
             intervals(),
             cancel.child_token(),
         )),
-        tokio::spawn(gents_p2p::p2p_reconcile::run_endpoint_heartbeat(
+        nuclei::spawn(gents_p2p::p2p_reconcile::run_endpoint_heartbeat(
             node.clone(),
             home.node.clone(),
             None,
             intervals(),
             cancel.child_token(),
         )),
-        tokio::spawn(gents_p2p::directory_projection::run_directory_projection(
+        nuclei::spawn(gents_p2p::directory_projection::run_directory_projection(
             node.clone(),
             node_did.clone(),
             intervals(),
@@ -109,7 +109,7 @@ async fn publish(document_acp: DocumentAcp) -> anyhow::Result<Published> {
     ];
 
     let mut registry_updates: Vec<Vec<String>> = Vec::new();
-    let deadline = tokio::time::Instant::now() + OBSERVED;
+    let deadline = nuclei::time::Instant::now() + OBSERVED;
     loop {
         let updates = stored(&node, &home.owner, "PeerRegistry", "updated_at").await?;
         if registry_updates.last() != Some(&updates) {
@@ -124,7 +124,7 @@ async fn publish(document_acp: DocumentAcp) -> anyhow::Result<Published> {
         {
             break;
         }
-        match tokio::time::timeout_at(deadline, changes.recv()).await {
+        match nuclei::time::timeout_at(deadline, changes.recv()).await {
             Ok(Some(_)) => {}
             Ok(None) | Err(_) => break,
         }
@@ -135,7 +135,7 @@ async fn publish(document_acp: DocumentAcp) -> anyhow::Result<Published> {
     cancel.cancel();
     let mut ended = Vec::new();
     for running in loops {
-        ended.push(running.await?.map_err(|error| format!("{error:#}")));
+        ended.push(running.await.map_err(|error| format!("{error:#}")));
     }
     node.shutdown().await?;
     Ok(Published {
@@ -151,7 +151,7 @@ async fn publish(document_acp: DocumentAcp) -> anyhow::Result<Published> {
 /// periodic publication writes a peer record at all
 /// (`no_heartbeat_writes_a_peer_record_on_a_vera_home`), so none is readable
 /// and no beat fails updating one.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_vera_homes_heartbeats_stay_idle_and_a_local_homes_beat_as_before() -> anyhow::Result<()>
 {
     let local = publish(DocumentAcp::Local).await?;

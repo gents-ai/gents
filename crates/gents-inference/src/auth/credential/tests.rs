@@ -94,7 +94,7 @@ fn a_refresh_writes_the_email_its_tokens_show() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_shared_bearer_neither_retains_its_node_nor_crosses_nodes() {
     use super::test_support::test_node;
     let provider = crate::clients::xai_grok::XAI_OAUTH_PROVIDER;
@@ -248,7 +248,7 @@ fn oauth_credential_from_value_rejects_a_blank_refresh_token() {
         .contains("missing refresh_token"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn account_fields_are_kept_when_a_row_is_stored_again() {
     let db = gents_documents::test_support::SignedHome::start(
         "credential-fields",

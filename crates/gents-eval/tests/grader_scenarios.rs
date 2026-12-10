@@ -240,7 +240,7 @@ const KING: &str = "King served as Chief of Naval Operations and Commander in Ch
 const SPRUANCE: &str = "Spruance commanded Task Force 16 at the Battle of Midway and later led the Fifth Fleet. His Central Pacific commands supported campaigns in the Gilberts, Marshalls and Marianas, followed by the assaults on Iwo Jima and Okinawa.";
 const ADMIRALS: &str = "Ernest J. King, Fleet Admiral. King served as Chief of Naval Operations and Commander in Chief of the United States Fleet during World War II. He established the Tenth Fleet as an antisubmarine command in 1943, coordinating the Atlantic campaign against U-boats and allocating forces to protect shipping.\nRaymond A. Spruance, Admiral. Spruance commanded Task Force 16 at the Battle of Midway and later led the Fifth Fleet. His Central Pacific commands supported campaigns in the Gilberts, Marshalls and Marianas, followed by the assaults on Iwo Jima and Okinawa.\n";
 
-#[tokio::test]
+#[nuclei::test]
 async fn admiral_search_grades_native_writes_and_ranked_results() {
     use gents_eval::runner::embedded::observe::ToolCallEvidence;
     use gents_store::config_client::ConfigAccess;

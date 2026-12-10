@@ -21,7 +21,7 @@ fn time(value: u64) -> String {
     format!("2026-01-01T00:00:{value:02}Z")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_starts_commit_the_session_goal_and_first_request_together() {
     for modeled in gents_lean_vocab::families::goal_client_start_contracts_starts::cases::<String>()
     {
@@ -40,11 +40,10 @@ async fn drive_start(case: &StartInput<String>) -> bool {
     let (db, user, access) = signed_home.into_parts();
     let node = db.node.clone();
     let identity = db.node_identity.clone();
-    let foreign = tokio::task::spawn_blocking(|| {
+    let foreign = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("goal-start-foreign")
     })
-    .await
-    .unwrap();
+    .await;
     let foreign_access = db.client_access(&foreign);
     let user_did = ::identity::Did::new(user.did()).unwrap();
     let other_binding = gents_store::identity::provision_agent_identity_authorized(
@@ -712,14 +711,14 @@ async fn drive_start(case: &StartInput<String>) -> bool {
         return published;
     }
     let published = if let (Some(relation), true) = (revoked_relation, revoked_during_processing) {
-        let reached = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
+        let reached = Arc::new(nuclei::sync::Notify::new());
+        let release = Arc::new(nuclei::sync::Notify::new());
         let mut processing = Box::pin(ConfigApplyTxn::with_embedded_before_commit_pause(
             reached.clone(),
             release.clone(),
             process_command(&node, &identity, &doc_id, selected_identity, None),
         ));
-        tokio::select! {
+        nuclei::select! {
             _ = reached.notified() => {}
             result = &mut processing => panic!("{}: processing did not reach its commit boundary: {result:?}", case.name),
         }
@@ -941,7 +940,7 @@ fn modeled_client_goal_actor_binding_requires_the_transaction_signer() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn client_goal_control_cannot_publish_user_graph_as_the_agent() {
     use gents_session::request::lifecycle::{
         build_signed_reserved_client_request, ExecutionOrigin, RequestIdentity, RequestSigner,
@@ -1079,11 +1078,10 @@ async fn client_goal_control_cannot_publish_user_graph_as_the_agent() {
                 "both fresh and replacement writes must remain absent"
             );
         }
-        let foreign = tokio::task::spawn_blocking(|| {
+        let foreign = nuclei::task::spawn_blocking(|| {
             gents_store::test_support::test_identity("goal-foreign")
         })
-        .await
-        .unwrap();
+        .await;
         for (index, case) in handoff.iter().enumerate() {
             if case.input.replacing != replacement {
                 continue;

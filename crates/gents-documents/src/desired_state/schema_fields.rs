@@ -272,7 +272,7 @@ mod tests {
 
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn event_source_live_validation_rejects_unknown_filter_fields() {
         let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
         node.add_collection(

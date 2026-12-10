@@ -7,10 +7,10 @@
 use std::time::Duration;
 
 use gents_store::config_client::GraphqlEndpoint;
+use nuclei::sync::CancellationToken;
+use nuclei::time::Instant;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use tokio::time::Instant;
-use tokio_util::sync::CancellationToken;
 
 use crate::client_runtime::LocalHomeAccessError;
 
@@ -310,10 +310,8 @@ where
     D: FnMut(WatchDelivery<T>) -> bool,
     O: FnMut(WatchPhase, WatchEvent, WatchPhase),
 {
-    let client = reqwest::Client::builder()
-        .connect_timeout(timing.connect)
-        .read_timeout(timing.read)
-        .build();
+    let client = gents_protocol::graphql::http_client_builder()
+        .and_then(|builder| builder.connect_timeout(timing.connect).build());
     let mut phase = WatchPhase::Starting { failures: 0 };
     let mut response = None;
     let mut attempt_started = Instant::now();
@@ -336,14 +334,14 @@ where
                 }
             }
             WatchPhase::Streaming { .. } => match response.take() {
-                Some(accepted) => stream(accepted, &mut deliver, cancel).await,
+                Some(accepted) => stream(accepted, timing.read, &mut deliver, cancel).await,
                 None => WatchEvent::TransientError,
             },
             WatchPhase::Backoff { failures } => {
-                tokio::select! {
+                nuclei::select! {
                     biased;
                     _ = cancel.cancelled() => WatchEvent::Cancel,
-                    _ = tokio::time::sleep_until(attempt_started + timing.backoff(failures)) => {
+                    _ = nuclei::time::sleep_until(attempt_started + timing.backoff(failures)) => {
                         WatchEvent::Retry
                     }
                 }
@@ -365,8 +363,8 @@ where
     }
 }
 
-fn watch_url(endpoint: &GraphqlEndpoint) -> Result<reqwest::Url, WatchEvent> {
-    let mut url = reqwest::Url::parse(endpoint.url()).map_err(|_| WatchEvent::PermanentError)?;
+fn watch_url(endpoint: &GraphqlEndpoint) -> Result<url::Url, WatchEvent> {
+    let mut url = url::Url::parse(endpoint.url()).map_err(|_| WatchEvent::PermanentError)?;
     url.set_path("/packs/ux/watch");
     url.set_query(None);
     url.set_fragment(None);
@@ -374,12 +372,12 @@ fn watch_url(endpoint: &GraphqlEndpoint) -> Result<reqwest::Url, WatchEvent> {
 }
 
 async fn connect<A, R>(
-    client: &reqwest::Client,
+    client: &net::http::Client,
     timing: WatchTiming,
     acquire: &mut A,
     request: &R,
     cancel: &CancellationToken,
-) -> Result<reqwest::Response, WatchEvent>
+) -> Result<net::http::Response, WatchEvent>
 where
     A: FnMut() -> Result<GraphqlEndpoint, WatchAcquireError>,
     R: Serialize,
@@ -394,10 +392,10 @@ where
     let url = watch_url(&endpoint)?;
     let send = endpoint
         .send_resolving(|endpoint| endpoint.authorize(client.post(url.clone()).json(request)));
-    let response = tokio::select! {
+    let response = nuclei::select! {
         biased;
         _ = cancel.cancelled() => return Err(WatchEvent::Cancel),
-        result = tokio::time::timeout(timing.send, send) => match result {
+        result = nuclei::time::timeout(timing.send, send) => match result {
             Ok(Ok(Ok(response))) => response,
             Ok(Err(_)) => return Err(WatchEvent::PermanentError),
             Ok(Ok(Err(_))) | Err(_) => return Err(WatchEvent::TransientError),
@@ -415,7 +413,8 @@ where
 }
 
 async fn stream<T, D>(
-    mut response: reqwest::Response,
+    mut response: net::http::Response,
+    read_timeout: Duration,
     deliver: &mut D,
     cancel: &CancellationToken,
 ) -> WatchEvent
@@ -426,10 +425,13 @@ where
     let mut buffer = Vec::new();
     let mut scanned = 0;
     loop {
-        let next = tokio::select! {
+        let next = nuclei::select! {
             biased;
             _ = cancel.cancelled() => return WatchEvent::Cancel,
-            result = response.chunk() => result,
+            result = nuclei::time::timeout(read_timeout, response.chunk()) => match result {
+                Ok(result) => result,
+                Err(_) => return WatchEvent::TransientError,
+            },
         };
         let chunk = match next {
             Ok(Some(chunk)) => chunk,

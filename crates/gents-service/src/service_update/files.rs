@@ -41,7 +41,7 @@ pub(super) async fn read_json_async<T>(path: &Path) -> Result<T>
 where
     T: serde::de::DeserializeOwned,
 {
-    serde_json::from_slice(&tokio::fs::read(path).await?)
+    serde_json::from_slice(&nuclei::fs::read(path).await?)
         .with_context(|| format!("reading {}", path.display()))
 }
 pub(super) fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
@@ -250,14 +250,14 @@ pub(super) fn backup_inventory(home: &Path) -> Result<Vec<PathBuf>> {
 /// and independently supervised helper exchange acknowledgements.
 pub(super) struct Changes {
     _watcher: notify::RecommendedWatcher,
-    receive: tokio::sync::mpsc::Receiver<notify::Result<notify::Event>>,
+    receive: nuclei::sync::mpsc::Receiver<notify::Result<notify::Event>>,
 }
 impl Changes {
     pub(super) async fn watch(path: &Path) -> Result<Self> {
         use notify::Watcher as _;
         let path = path.to_owned();
-        tokio::task::spawn_blocking(move || -> Result<Self> {
-            let (send, receive) = tokio::sync::mpsc::channel(1);
+        nuclei::task::spawn_blocking(move || -> Result<Self> {
+            let (send, receive) = nuclei::sync::mpsc::channel(1);
             let mut watcher =
                 notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
                     if event
@@ -274,7 +274,7 @@ impl Changes {
                 receive,
             })
         })
-        .await?
+        .await
     }
     pub(super) async fn changed(&mut self) -> Result<()> {
         self.receive

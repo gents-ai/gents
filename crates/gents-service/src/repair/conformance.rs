@@ -266,7 +266,7 @@ fn wire(actions: Vec<service::ServiceAction>) -> Vec<serde_json::Value> {
 /// Runs the repair itself on each case, with no service manager: the first
 /// service step it takes is recorded before it finds it has none, and a
 /// repair that takes no service step finishes.
-#[tokio::test]
+#[nuclei::test]
 async fn install_repair_settle_plans_match_lean() {
     for case in families::install_repair_settle_plans::cases::<
         String,
@@ -285,7 +285,7 @@ async fn install_repair_settle_plans_match_lean() {
 
 /// The 2026-11-13 machine: no definition under the asking `HOME`, the user's
 /// node held for the user's own home. The repair takes no service step.
-#[tokio::test]
+#[nuclei::test]
 async fn install_repair_settle_beside_another_home_matches_lean() {
     for case in families::install_repair_settle_beside_another_home::cases::<
         String,

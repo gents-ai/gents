@@ -9,7 +9,7 @@ use gents_toolcalls::test_support::background_completion::background_hints;
 
 use gents_toolcalls::test_support::queue::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn notification_is_atomically_bound_to_coalesced_wake() {
     let db = AgentHome::start("atomic-background-notification").await;
     let mut fixture = canonical_background_fixture(&db, "atomic-background-session").await;
@@ -104,7 +104,7 @@ async fn notification_is_atomically_bound_to_coalesced_wake() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn duplicate_notification_key_recovers_its_original_wake_binding() {
     let db = AgentHome::start("atomic-background-idempotent-notification").await;
     let mut fixture =
@@ -179,7 +179,7 @@ async fn duplicate_notification_key_recovers_its_original_wake_binding() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn many_concurrent_notifications_publish_one_wake_identity() {
     let db = AgentHome::start("atomic-background-many-race").await;
     let mut fixture =
@@ -232,7 +232,7 @@ async fn many_concurrent_notifications_publish_one_wake_identity() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn background_wake_identity_notifier_traces() {
     use gents_lean_vocab::tla::replay::{Red, Trace};
     use gents_store::test_support::paused_transaction::PausedTransaction;
@@ -349,7 +349,7 @@ async fn background_wake_identity_notifier_traces() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn restart_before_claim_preserves_pending_input_until_the_wake_completes() {
     let db = AgentHome::start("background-restart-before-claim").await;
     let node = db.node.clone();
@@ -431,7 +431,7 @@ async fn restart_before_claim_preserves_pending_input_until_the_wake_completes()
     assert_eq!(after.epochs[0].state, "acknowledged");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn canonical_terminal_commit_makes_acknowledgement_restart_atomic() {
     let db = AgentHome::start("background-response-repair-ack").await;
     let node = db.node.clone();
@@ -689,7 +689,7 @@ impl PublishedWake {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn claimed_wake_terminal_state_acknowledges_its_claim_snapshot() {
     for case in gents_lean_vocab::families::contracts_r6_acknowledgement::cases() {
         let input = &case.input;
@@ -722,7 +722,7 @@ async fn claimed_wake_terminal_state_acknowledges_its_claim_snapshot() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn wake_delivery_restart_boundaries_project_the_claim_snapshot() {
     for case in gents_lean_vocab::families::contracts_r6_crash_boundary::cases() {
         let input = &case.input;
@@ -767,7 +767,7 @@ async fn wake_delivery_restart_boundaries_project_the_claim_snapshot() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_lower_hop_wake_never_consumes_a_higher_hop_notification() {
     let db = AgentHome::start("wake-hop-raise").await;
     let mut fixture = canonical_background_fixture(&db, "wake-hop-raise-session").await;
@@ -855,7 +855,7 @@ async fn a_lower_hop_wake_never_consumes_a_higher_hop_notification() {
     assert_eq!(lower["superseded_by_request_doc_id"], raised_wake.as_str());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_returned_result_keeps_the_callers_hop_until_the_session_is_refused() {
     let db = AgentHome::start("wake-hop-refusal").await;
     // Node is configuration, so the fixture's User signs the cap.
@@ -982,7 +982,7 @@ async fn a_returned_result_keeps_the_callers_hop_until_the_session_is_refused() 
 
 use gents_toolcalls::test_support::queue::background_goal_repair::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn canonical_publication_replay_preserves_one_input_and_one_wake() {
     let (db, mut fixture) = fixture("ordinary-canonical-publication").await;
     let parent = fixture.parent.clone();

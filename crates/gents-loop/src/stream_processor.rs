@@ -259,7 +259,7 @@ where
         self.lifecycle.validate_owned_execution().await
     }
 
-    pub async fn next_flush_deadline(&self) -> Option<tokio::time::Instant> {
+    pub async fn next_flush_deadline(&self) -> Option<crate::rt::time::Instant> {
         self.stream_writer.next_flush_deadline(self.doc_id).await
     }
 

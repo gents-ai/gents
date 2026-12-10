@@ -186,7 +186,7 @@ impl<'a> Cleanup<'a> {
         let home = self.home.to_path_buf();
         let id = self.id.to_owned();
         let queue = self.queue;
-        let _ = tokio::task::spawn_blocking(move || Self::remove_files(&home, &id, queue)).await;
+        let _ = nuclei::task::spawn_blocking(move || Self::remove_files(&home, &id, queue)).await;
         self.disarmed = true;
     }
 }
@@ -211,7 +211,7 @@ pub async fn ask(
 ) -> Result<bool> {
     anyhow::ensure!(valid_id(&request.id), "invalid plugin approval question id");
     let queue = Queue::for_request(request);
-    let started = tokio::time::Instant::now();
+    let started = nuclei::time::Instant::now();
     let now = now_ms();
     let mut filed = request.clone();
     filed.expires_at_ms = filed
@@ -256,7 +256,7 @@ pub async fn ask(
         let check_request = request.clone();
         let check_listener = started.elapsed() >= LISTENER_GRACE;
         let (decision, fresh) =
-            match tokio::task::spawn_blocking(move || -> Result<(Option<bool>, bool)> {
+            match nuclei::task::spawn_blocking(move || -> Result<(Option<bool>, bool)> {
                 if let Some(binding) = check_request.binding() {
                     workspace::validate_binding(check_context.as_ref(), &check_home, binding)
                         .map_err(workspace::BindingError::into_anyhow)?;
@@ -265,8 +265,9 @@ pub async fn ask(
                 let fresh = !check_listener || listener_fresh(&check_home, queue);
                 Ok((decision, fresh))
             })
+            .join()
             .await
-            .context("plugin approval poll task failed")
+            .map_err(|error| anyhow::anyhow!("plugin approval poll task failed: {error}"))
             {
                 Ok(Ok(pair)) => pair,
                 Ok(Err(error)) | Err(error) => break Err(error),
@@ -274,7 +275,7 @@ pub async fn ask(
         if let Some(allowed) = decision {
             break Ok(allowed);
         }
-        if tokio::time::Instant::now() >= deadline {
+        if nuclei::time::Instant::now() >= deadline {
             break Err(anyhow::anyhow!("the operator did not answer in time"));
         }
         if !fresh {
@@ -291,7 +292,7 @@ pub async fn ask(
                 file.folder.display()
             ));
         }
-        tokio::time::sleep(pause).await;
+        nuclei::time::sleep(pause).await;
         pause = (pause * 2).min(Duration::from_millis(250));
     };
     cleanup.finish().await;

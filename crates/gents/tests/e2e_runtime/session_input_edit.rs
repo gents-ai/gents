@@ -13,8 +13,8 @@ use gents_session::request::lifecycle::{
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity as _;
+use nuclei::sync::CancellationToken;
 use rapidhash::RapidHashMap;
-use tokio_util::sync::CancellationToken;
 
 use crate::support::{self};
 use gents_store::test_support::snapshot_reader::SnapshotReader;
@@ -71,7 +71,7 @@ async fn wait_row_as(
         {
             return row;
         }
-        tokio::time::timeout(STALL_CEILING, changes.recv())
+        nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .unwrap_or_else(|_| {
                 panic!("{collection}.{field}={value} did not appear with {required}; {collection} stalled for {STALL_CEILING:?}")
@@ -258,16 +258,16 @@ impl EndpointEdits {
         self.db.node_identity.did()
     }
 
-    async fn reconciler(&self) -> (Stop, tokio::task::JoinHandle<()>) {
+    async fn reconciler(&self) -> (Stop, nuclei::Task<()>) {
         let cancel = CancellationToken::new();
         let snapshot = support::fixtures::session_command_agent_snapshot(&self.db).await;
-        let task = tokio::spawn(run_session_command_reconciler(
+        let task = nuclei::spawn(run_session_command_reconciler(
             self.db.node.clone(),
             self.db.node_identity.clone(),
             snapshot,
             cancel.clone(),
         ));
-        let task = tokio::spawn(async move { task.await.unwrap().unwrap() });
+        let task = nuclei::spawn(async move { task.await.unwrap() });
         (Stop(cancel), task)
     }
 
@@ -626,7 +626,7 @@ impl EndpointEdits {
 
 /// Every endpoint-authored, fresh-identity case the model decides, published
 /// concurrently by the User while the reconciler runs.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn generated_client_edits_publish_concurrently_with_signed_effect_and_receipt() {
     let edits = EndpointEdits::start("input-edit-endpoint").await;
     let cases = gents_lean_vocab::families::fold_queue_contracts_input_edit_endpoint::cases::<
@@ -717,13 +717,13 @@ async fn generated_client_edits_publish_concurrently_with_signed_effect_and_rece
         ));
     }
     drop(_stop);
-    worker.await.unwrap();
+    worker.await;
 }
 
 /// The same signed intent raced twice through the endpoint is one physical
 /// command: the unique command identity admits exactly one create, the edit
 /// applies once, and a restarted reconciler replays its receipt unchanged.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn same_signed_edit_published_concurrently_applies_and_replays_once() {
     let edits = EndpointEdits::start("same-edit-endpoint").await;
     for case in gents_lean_vocab::families::fold_queue_contracts_input_edit_concurrent_replay::cases::<
@@ -741,7 +741,7 @@ async fn same_signed_edit_published_concurrently_applies_and_replays_once() {
         let command = edits
             .command(&intent, &mut seeded, "same-intent-command")
             .await;
-        let (left, right) = tokio::join!(edits.publish(&command), edits.publish(&command));
+        let (left, right) = nuclei::join!(edits.publish(&command), edits.publish(&command));
         assert_eq!(
             usize::from(left.is_ok()) + usize::from(right.is_ok()),
             1,
@@ -751,7 +751,7 @@ async fn same_signed_edit_published_concurrently_applies_and_replays_once() {
         let (stop, worker) = edits.reconciler().await;
         let (raw, _) = edits.receipt(&command).await;
         drop(stop);
-        worker.await.unwrap();
+        worker.await;
         let before = edits.image(&seeded, &[(&input.command, &command)]).await;
         let rows_before = edits.session_rows(&seeded.session_id).await;
         assert_eq!(
@@ -766,7 +766,7 @@ async fn same_signed_edit_published_concurrently_applies_and_replays_once() {
         let (stop, worker) = edits.reconciler().await;
         edits.barrier("same-intent", &intent).await;
         drop(stop);
-        worker.await.unwrap();
+        worker.await;
         let rows = edits.command_rows(&command.command_id).await;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["receipt_json"], raw, "replayed receipt is final");
@@ -784,7 +784,7 @@ async fn same_signed_edit_published_concurrently_applies_and_replays_once() {
 /// Two different intents racing for one command ID: the endpoint's unique
 /// identity ensures only one physical document exists, so that one is decided
 /// as a lone fresh command and the loser's session is untouched.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn different_edit_intents_racing_for_one_command_id_admit_one() {
     let edits = EndpointEdits::start("racing-edit-endpoint").await;
     for case in gents_lean_vocab::families::fold_queue_contracts_input_edit_racing_intents::cases::<
@@ -817,7 +817,7 @@ async fn different_edit_intents_racing_for_one_command_id_admit_one() {
         let right_before = edits.session_rows(&right_session.session_id).await;
         let left_before = edits.session_rows(&left_session.session_id).await;
         let (left_published, right_published) =
-            tokio::join!(edits.publish(&left), edits.publish(&right));
+            nuclei::join!(edits.publish(&left), edits.publish(&right));
         assert_eq!(
             usize::from(left_published.is_ok()) + usize::from(right_published.is_ok()),
             1,
@@ -847,7 +847,7 @@ async fn different_edit_intents_racing_for_one_command_id_admit_one() {
         edits.receipt(winner).await;
         edits.barrier("racing", &intent).await;
         drop(stop);
-        worker.await.unwrap();
+        worker.await;
         assert_eq!(
             edits.session_rows(&loser_session.session_id).await,
             loser_before,
@@ -868,7 +868,7 @@ async fn different_edit_intents_racing_for_one_command_id_admit_one() {
 /// A later intent reusing an applied command ID in another session: the
 /// endpoint refuses the second physical document outright, no receipt answers
 /// it, and the prior receipt and both queues stand.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn late_command_id_twin_in_another_session_is_refused() {
     let edits = EndpointEdits::start("late-twin-endpoint").await;
     for case in gents_lean_vocab::families::fold_queue_contracts_input_edit_late_twin::cases::<
@@ -906,7 +906,7 @@ async fn late_command_id_twin_in_another_session_is_refused() {
         );
         edits.barrier("late-twin", &prior_intent).await;
         drop(stop);
-        worker.await.unwrap();
+        worker.await;
         let rows = edits.command_rows("late-command").await;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["receipt_json"], raw, "prior receipt is final");
@@ -932,7 +932,7 @@ async fn late_command_id_twin_in_another_session_is_refused() {
 
 /// Republishing the identical signed intent after its receipt: the endpoint
 /// refuses the second document, and the recorded receipt answers it unchanged.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn identical_edit_republished_after_receipt_is_refused() {
     let edits = EndpointEdits::start("identical-edit-endpoint").await;
     for case in
@@ -963,7 +963,7 @@ async fn identical_edit_republished_after_receipt_is_refused() {
         );
         edits.barrier("identical", &intent).await;
         drop(stop);
-        worker.await.unwrap();
+        worker.await;
         let rows = edits.command_rows(&command.command_id).await;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["receipt_json"], raw);
@@ -978,7 +978,7 @@ async fn identical_edit_republished_after_receipt_is_refused() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn persisted_edit_survives_database_reopen_and_receipt_replay_is_idempotent() {
     use gents_store::identity::NodeIdentity as _;
     let mut db = support::trial_store("input-edit-reopen").await;
@@ -1100,7 +1100,7 @@ async fn persisted_edit_survives_database_reopen_and_receipt_replay_is_idempoten
     client = db.client_access(&user);
     let cancel = CancellationToken::new();
     let _stop = Stop(cancel.clone());
-    let task = tokio::spawn(run_session_command_reconciler(
+    let task = nuclei::spawn(run_session_command_reconciler(
         db.node.clone(),
         db.node_identity.clone(),
         support::fixtures::session_command_agent_snapshot(&db).await,
@@ -1129,7 +1129,7 @@ async fn persisted_edit_survives_database_reopen_and_receipt_replay_is_idempoten
         vec![command.replacements[0].request_id.clone()]
     );
     cancel.cancel();
-    task.await.unwrap().unwrap();
+    task.await.unwrap();
     let fields = "_docID request_id content lifecycle_state superseded_by_request_doc_id";
     let before = rows_as(&client, "AgentRequest", "{}", fields).await;
     assert_eq!(before.len(), 2);
@@ -1181,7 +1181,7 @@ async fn persisted_edit_survives_database_reopen_and_receipt_replay_is_idempoten
         .unwrap();
     let cancel = CancellationToken::new();
     let _stop = Stop(cancel.clone());
-    let task = tokio::spawn(run_session_command_reconciler(
+    let task = nuclei::spawn(run_session_command_reconciler(
         db.node.clone(),
         db.node_identity.clone(),
         support::fixtures::session_command_agent_snapshot(&db).await,
@@ -1218,6 +1218,6 @@ async fn persisted_edit_survives_database_reopen_and_receipt_replay_is_idempoten
     .await;
     assert_eq!(replay["receipt_json"], receipt_json);
     cancel.cancel();
-    task.await.unwrap().unwrap();
+    task.await.unwrap();
     assert_eq!(rows_as(&client, "AgentRequest", "{}", fields).await, before);
 }

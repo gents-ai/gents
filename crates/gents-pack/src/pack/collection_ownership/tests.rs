@@ -249,7 +249,7 @@ enum LifecycleOutcome {
     NotInstalled,
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn collection_lifecycle_conforms_to_lean() {
     use gents_lean_vocab::families::pack_collection_lifecycle as family;
 
@@ -437,7 +437,7 @@ async fn collection_lifecycle_conforms_to_lean() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn shared_collection_preserves_data_across_co_owner_removal_and_cleans_up_on_last() {
     let (_dir, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
     let owner = runtime.did();
@@ -538,7 +538,7 @@ async fn shared_collection_preserves_data_across_co_owner_removal_and_cleans_up_
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn incompatible_schema_conflict_names_existing_owner_and_publishes_nothing() {
     let (_dir, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
     let owner = runtime.did();
@@ -598,7 +598,7 @@ async fn incompatible_schema_conflict_names_existing_owner_and_publishes_nothing
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cross_pack_document_ownership_refusal_rolls_back_new_collection_and_keeps_shared_data() {
     let (_dir, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
     let owner = runtime.did();
@@ -721,7 +721,7 @@ fn build_pack_archive_with_patches(
     PackArchive::from_bytes(&bytes).unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rollback_skips_collections_already_published_before_or_during_apply() {
     let (_dir, runtime, node, _access) = super::super::agent_bindings::tests::fixture().await;
     let owner = runtime.did();
@@ -824,7 +824,7 @@ async fn rollback_skips_collections_already_published_before_or_during_apply() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schema_patch_prevalidation_rejects_runtime_targets_and_malformed_json_before_publishing() {
     let (_dir, runtime, node, _access) = super::super::agent_bindings::tests::fixture().await;
     let owner = runtime.did();
@@ -1011,7 +1011,7 @@ fn build_pack_archive_with_policies(
     PackArchive::from_bytes(&bytes).unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pack_declared_application_policy_enforces_acp_and_refuses_unsafe_bindings() {
     use crate::pack::collection_policy::CollectionPolicyError;
     use gents_store::config_client::NodePermission;

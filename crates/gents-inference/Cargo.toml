@@ -26,7 +26,16 @@ document.workspace = true
 rapidhash = { workspace = true }
 ts-rs = { version = "10.1", optional = true, default-features = false, features = ["serde-compat", "no-serde-warnings"] }
 anyhow.workspace = true
-axum = "0.8"
+axum.workspace = true
+edge.workspace = true
+futures-io.workspace = true
+http.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+net.workspace = true
+nuclei.workspace = true
+tower-service.workspace = true
+url.workspace = true
 async-stream = "0.3"
 async-trait = "0.1"
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
@@ -47,12 +56,9 @@ serde_json.workspace = true
 sha2.workspace = true
 hmac.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
 tracing.workspace = true
 tracing-opentelemetry.workspace = true
 uuid.workspace = true
-reqwest = { workspace = true, features = ["stream"] }
-tokio-util = "0.7"
 flate2 = "1"
 
 [dev-dependencies]

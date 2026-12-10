@@ -211,7 +211,7 @@ mod tests {
         Ok(row)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn generated_manual_task_goal_input_preserves_signed_receipts() -> Result<()> {
         use gents_lean_vocab::families::goal_delivery_input_manual_task_run as wire;
         for modeled in gents_lean_vocab::families::goal_delivery_input_manual_task_run::cases() {
@@ -278,7 +278,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn manual_task_goal_input_rejects_tampered_admitted_receipts() -> Result<()> {
         use gents_host::test_support::ForwardingProxy;
         use gents_host::test_support::ProxyDecision;
@@ -320,7 +320,7 @@ mod tests {
 
     /// The shell runs a task through its own access: with no runtime recorded in the home,
     /// `resolve_config_access` would open the home's store instead.
-    #[tokio::test]
+    #[nuclei::test]
     async fn run_now_uses_the_access_it_is_given() -> Result<()> {
         let home = tempfile::tempdir()?;
         let did = gents_session::test_support::lineage_fixtures::FIXTURE_DID.to_string();

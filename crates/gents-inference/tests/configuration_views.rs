@@ -29,7 +29,7 @@ async fn create(
     Ok(gents_store::graphql::created_doc_id(&response, collection)?)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn configuration_views_match_model_on_served_node() -> anyhow::Result<()> {
     let (db, _, owner) = gents_documents::test_support::SignedHome::start(
         "configuration-views",
@@ -37,13 +37,13 @@ async fn configuration_views_match_model_on_served_node() -> anyhow::Result<()> 
     )
     .await
     .into_parts();
-    let (reader, stranger) = tokio::task::spawn_blocking(|| {
+    let (reader, stranger) = nuclei::task::spawn_blocking(|| {
         (
             gents_store::test_support::test_identity("configuration-view-reader"),
             gents_store::test_support::test_identity("configuration-view-stranger"),
         )
     })
-    .await?;
+    .await;
     let administrator = ConfigAccess::local_as(db.node.clone(), db.node_identity.did().parse()?);
     for actor in [&reader, &stranger] {
         GrantSet::OperatorUser

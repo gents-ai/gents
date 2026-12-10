@@ -56,11 +56,14 @@ fn resolve_tool_service_endpoint(target: &ToolServiceTarget) -> Result<String> {
     ))
 }
 
-pub async fn test_tool_service(target: &ToolServiceTarget) -> Result<ToolServiceTest> {
+pub async fn test_tool_service(
+    edge: edge::Edge,
+    target: &ToolServiceTarget,
+) -> Result<ToolServiceTest> {
     let service_id = require_trimmed("service_id", &target.service_id)?;
     let endpoint = resolve_tool_service_endpoint(target)?;
-    let pool = McpPool::new();
-    let result = tokio::time::timeout(
+    let pool = McpPool::with_edge(edge);
+    let result = nuclei::time::timeout(
         Duration::from_secs(10),
         pool.list_tools(&service_id, &endpoint),
     )
@@ -99,10 +102,13 @@ mod tests {
     }
 
     async fn refusal(target: ToolServiceTarget) -> String {
-        test_tool_service(&target).await.unwrap_err().to_string()
+        test_tool_service(gents_store::test_support::test_edge(), &target)
+            .await
+            .unwrap_err()
+            .to_string()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_target_without_a_host_is_refused() {
         let blank = ToolServiceTarget {
             hostname: Some("  ".into()),
@@ -114,7 +120,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_port_out_of_range_is_refused() {
         for port in [0, 65536] {
             let bad = ToolServiceTarget {
@@ -130,7 +136,7 @@ mod tests {
         assert_eq!(refusal(none).await, "mcp_port is required");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_blank_service_id_is_refused() {
         let blank = ToolServiceTarget {
             service_id: " ".into(),

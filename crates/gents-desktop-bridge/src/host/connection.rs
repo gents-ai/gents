@@ -4,12 +4,11 @@ use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use bytes::Bytes;
-use futures::{SinkExt, StreamExt};
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::mpsc;
-use tokio::task::JoinSet;
-use tokio_util::codec::LengthDelimitedCodec;
-use tokio_util::sync::CancellationToken;
+use futures::AsyncReadExt as _;
+use nuclei::io::{AsyncRead, AsyncWrite};
+use nuclei::sync::mpsc;
+use nuclei::sync::CancellationToken;
+use nuclei::task::JoinSet;
 
 use crate::types::ClientUpdateEvent;
 use gents_store::client_error::BridgeError;
@@ -28,14 +27,13 @@ pub(super) async fn serve<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let mut frames = LengthDelimitedCodec::builder()
-        .max_frame_length(MAX_FRAME_BYTES)
-        .new_framed(stream);
-    let hello = tokio::time::timeout(Duration::from_secs(10), async {
-        tokio::select! {
+    let (source, mut sink) = stream.split();
+    let mut reader = super::framing::FrameReader::new(source);
+    let hello = nuclei::time::timeout(Duration::from_secs(10), async {
+        nuclei::select! {
             _ = stop.cancelled() => bail!("client attachment stopped before initialization"),
-            frame = frames.next() => {
-                let bytes = frame.context("client attachment closed before initialization")??;
+            frame = reader.next_frame(MAX_FRAME_BYTES) => {
+                let bytes = frame?.context("client attachment closed before initialization")?;
                 serde_json::from_slice::<ClientMessage>(&bytes).context("invalid client initialization")
             }
         }
@@ -53,31 +51,33 @@ where
     // overlap updates without leaving a snapshot-to-live observation gap.
     let mut store = host.core.store_updates();
     let mut health = host.core.runtime_connection_updates();
-    frames
-        .send(pack(HostMessage::Hello {
-            version: PROTOCOL_VERSION,
-            commands: host.advertised_commands.clone(),
-            goal_input_attachments: true,
-            max_frame_bytes: MAX_FRAME_BYTES,
-            installation_build: host.installation_build.clone(),
-            installation_control_version: if host.installation_build.is_some() {
-                super::protocol::INSTALLATION_CONTROL_VERSION
-            } else {
-                0
-            },
-        })?)
-        .await?;
+    let hello_bytes = pack(HostMessage::Hello {
+        version: PROTOCOL_VERSION,
+        commands: host.advertised_commands.clone(),
+        goal_input_attachments: true,
+        max_frame_bytes: MAX_FRAME_BYTES,
+        installation_build: host.installation_build.clone(),
+        installation_control_version: if host.installation_build.is_some() {
+            super::protocol::INSTALLATION_CONTROL_VERSION
+        } else {
+            0
+        },
+    })?;
+    super::framing::write_frame(&mut sink, &hello_bytes, MAX_FRAME_BYTES).await?;
 
-    let (mut sink, mut source) = frames.split();
     let local_stop = stop.child_token();
     let writer_stop = local_stop.clone();
     let (out, mut replies) = mpsc::channel::<HostMessage>(MAX_PENDING_CALLS);
-    let writer = tokio::spawn(async move {
+    let writer = nuclei::spawn(async move {
         let result: Result<()> = async {
             while let Some(message) = replies.recv().await {
-                tokio::time::timeout(Duration::from_secs(30), sink.send(pack(message)?))
-                    .await
-                    .context("client stopped reading")??;
+                let bytes = pack(message)?;
+                nuclei::time::timeout(
+                    Duration::from_secs(30),
+                    super::framing::write_frame(&mut sink, &bytes, MAX_FRAME_BYTES),
+                )
+                .await
+                .context("client stopped reading")??;
             }
             Ok(())
         }
@@ -93,11 +93,11 @@ where
     let mut retirement_accepted = None;
     let result: Result<()> = async {
         loop {
-            tokio::select! {
+            nuclei::select! {
                 _ = local_stop.cancelled() => break,
-                frame = source.next() => {
-                    let Some(frame) = frame else { break };
-                    let message = serde_json::from_slice::<ClientMessage>(&frame?)
+                frame = reader.next_frame(MAX_FRAME_BYTES) => {
+                    let Some(frame) = frame? else { break };
+                    let message = serde_json::from_slice::<ClientMessage>(&frame)
                         .context("invalid client message")?;
                     match message {
                         ClientMessage::Hello { .. } => bail!("client is already initialized"),
@@ -147,8 +147,9 @@ where
                     }
                 }
                 completed = calls.join_next(), if !calls.is_empty() => {
-                    let (id, result) = completed.context("client operation disappeared")?
-                        .context("client operation panicked")?;
+                    let (id, result) = completed
+                        .context("client operation disappeared")?
+                        .map_err(|error| anyhow::anyhow!("client operation panicked: {error}"))?;
                     pending.remove(&id);
                     publish(&out, &local_stop, HostMessage::response(id, result)).await?;
                 }
@@ -195,7 +196,7 @@ where
                 "detached client operation failed"
             ),
             Err(error) => {
-                drain_error.get_or_insert(error);
+                drain_error.get_or_insert_with(|| error.to_string());
             }
             _ => {}
         }
@@ -203,19 +204,19 @@ where
     if let Some(id) = retirement_accepted {
         host.hold_retirement(PendingRetirement { id, out, writer });
         if let Some(error) = drain_error {
-            return Err(error.into());
+            return Err(anyhow::anyhow!(error));
         }
         return result;
     }
     drop(out);
     writer.abort();
-    match writer.await {
+    match writer.join().await {
         Ok(result) => result?,
         Err(error) if error.is_cancelled() => {}
-        Err(error) => return Err(error.into()),
+        Err(error) => return Err(anyhow::anyhow!("{error}")),
     }
     if let Some(error) = drain_error {
-        return Err(error.into());
+        return Err(anyhow::anyhow!(error));
     }
     result
 }
@@ -225,7 +226,7 @@ where
 pub(super) struct PendingRetirement {
     id: u32,
     out: mpsc::Sender<HostMessage>,
-    writer: tokio::task::JoinHandle<Result<()>>,
+    writer: nuclei::Task<Result<()>>,
 }
 
 impl PendingRetirement {
@@ -242,7 +243,7 @@ impl PendingRetirement {
             tracing::debug!("the retiring attachment closed before its acknowledgement");
         }
         drop(out);
-        match writer.await {
+        match writer.join().await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => {
                 tracing::debug!(%error, "retirement acknowledgement was not delivered")
@@ -257,7 +258,7 @@ async fn publish(
     stop: &CancellationToken,
     message: HostMessage,
 ) -> Result<()> {
-    tokio::select! {
+    nuclei::select! {
         _ = stop.cancelled() => bail!("client attachment stopped"),
         sent = out.send(message) => sent.context("client output closed"),
     }
@@ -297,7 +298,7 @@ where
     F: std::future::Future<Output = Result<serde_json::Value, BridgeError>>,
 {
     if cancellable {
-        tokio::select! {
+        nuclei::select! {
             _ = cancel.cancelled() => Err(cancelled()),
             result = work => result,
         }
@@ -324,10 +325,10 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn cancelling_a_mutating_operation_retains_its_future_until_it_settles() {
         let cancel = CancellationToken::new();
-        let release = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(nuclei::sync::Notify::new());
         let dropped = Arc::new(AtomicBool::new(false));
         let guard = Dropped(dropped.clone());
         let work_release = release.clone();
@@ -337,7 +338,7 @@ mod tests {
             Ok(serde_json::Value::Null)
         };
         let operation = run_operation(false, cancel.clone(), work);
-        tokio::pin!(operation);
+        let mut operation = std::pin::pin!(operation);
         assert!(futures::poll!(&mut operation).is_pending());
         cancel.cancel();
         assert!(futures::poll!(&mut operation).is_pending());

@@ -64,7 +64,7 @@ where
         if !continues(true, &standings) {
             break;
         }
-        tokio::time::sleep(OWED_RETRY).await;
+        nuclei::time::sleep(OWED_RETRY).await;
     }
     if failed {
         Err(OwedSettlementFailed)
@@ -79,16 +79,17 @@ where
 /// own User with the key it holds, on a local home as on a Vera home; `tell`
 /// hands a failure, in product words, to whoever tells the person. Nothing is
 /// started for any other endpoint.
+#[must_use = "dropping a nuclei::Task cancels it; retain or detach it"]
 pub fn spawn_settlement<T>(
     endpoint: GraphqlEndpoint,
     node_did: String,
     tell: T,
-) -> Option<tokio::task::JoinHandle<()>>
+) -> Option<nuclei::Task<()>>
 where
     T: FnOnce(OwedSettlementFailed) + Send + 'static,
 {
     endpoint.held_client_signing_capability().is_ok().then(|| {
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             let pass = EndpointPass {
                 endpoint: &endpoint,
                 node_did: &node_did,

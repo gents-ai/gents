@@ -374,8 +374,9 @@ pub enum LoopStreamItem {
         turn: usize,
         attempt: u32,
         message: Message,
-        message_time_reply:
-            Option<tokio::sync::oneshot::Sender<Option<gents_protocol::message_time::MessageTime>>>,
+        message_time_reply: Option<
+            crate::rt::sync::oneshot::Sender<Option<gents_protocol::message_time::MessageTime>>,
+        >,
     },
     TurnRetracted {
         turn: usize,
@@ -399,18 +400,22 @@ pub enum LoopStreamItem {
     FinishOrIntake {
         text: String,
         include_time: bool,
-        reply: tokio::sync::oneshot::Sender<Result<FinishOrIntake, StreamProcessorError>>,
+        reply: crate::rt::sync::oneshot::Sender<Result<FinishOrIntake, StreamProcessorError>>,
     },
     SteeringBoundary {
         include_time: bool,
-        reply: tokio::sync::oneshot::Sender<Result<AuthoredInputPublication, StreamProcessorError>>,
+        reply: crate::rt::sync::oneshot::Sender<
+            Result<AuthoredInputPublication, StreamProcessorError>,
+        >,
     },
     AuthoredInputReady {
         context: Option<Message>,
         prompt: Message,
         folded: Vec<(String, Message)>,
         include_time: bool,
-        reply: tokio::sync::oneshot::Sender<Result<AuthoredInputPublication, StreamProcessorError>>,
+        reply: crate::rt::sync::oneshot::Sender<
+            Result<AuthoredInputPublication, StreamProcessorError>,
+        >,
     },
 }
 

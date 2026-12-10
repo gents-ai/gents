@@ -314,7 +314,7 @@ impl GoalLatencySession {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn get_goal_reports_its_assignment_and_charged_usage() {
     let mut fixture = GoalLatencySession::start("observes-once", 4, 3).await;
     let (reply, _) = fixture.get_goal().await;
@@ -336,7 +336,7 @@ async fn get_goal_reports_its_assignment_and_charged_usage() {
     fixture.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn get_goal_writes_no_goal_revision_when_usage_is_unchanged() {
     for status in ["active", "paused"] {
         let mut fixture = GoalLatencySession::start(status, 2, 2).await;
@@ -361,7 +361,7 @@ async fn get_goal_writes_no_goal_revision_when_usage_is_unchanged() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn get_goal_refreshes_tokens_when_inference_lands_while_paused() {
     let mut fixture = GoalLatencySession::start("paused-inference", 2, 1).await;
     fixture.set_status("paused").await;
@@ -388,7 +388,7 @@ async fn get_goal_refreshes_tokens_when_inference_lands_while_paused() {
     fixture.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "profile: reports measurements rather than asserting them"]
 async fn get_goal_long_session_profile() {
     let subscriber = tracing_subscriber::fmt().with_test_writer().finish();

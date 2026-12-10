@@ -4,7 +4,7 @@ use crate::support::live_inference::{
 };
 use crate::support::trial_store;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn target_backend_probes_healthy_and_completes() {
     let target = live_target().await;
     let db = trial_store("live-client-request").await;

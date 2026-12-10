@@ -134,7 +134,7 @@ fn verdict(invocation: workspace::ReviewInvocation, allowed: bool) -> Option<Str
     )
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn lsp_edit_consent_is_complete_before_the_first_write() {
     let fixture = Fixture::new().await;
     let first = fixture.root.join("first.rs");
@@ -156,7 +156,7 @@ async fn lsp_edit_consent_is_complete_before_the_first_write() {
     assert_eq!(std::fs::read_to_string(second).unwrap(), "original\n");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn lsp_edit_consent_follows_the_lean_consent_model() {
     for case in gents_lean_vocab::families::lsp_consent_edit::cases() {
         let fixture = Fixture::new().await;
@@ -210,7 +210,7 @@ async fn lsp_edit_consent_follows_the_lean_consent_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn lsp_edit_rechecks_approval_after_waiting_for_mutation_locks() {
     let fixture = Fixture::new().await;
     let path = fixture.root.join("outside.rs");
@@ -224,7 +224,9 @@ async fn lsp_edit_rechecks_approval_after_waiting_for_mutation_locks() {
         }
     });
     let guard = file_mutation_lock_for(&path).lock_owned().await;
-    let mut applying = Box::pin(tokio::task::unconstrained(fixture.apply(&edits, reviewer)));
+    let mut applying = Box::pin(nuclei::task::coop::unconstrained(
+        fixture.apply(&edits, reviewer),
+    ));
     assert!(futures::poll!(applying.as_mut()).is_pending());
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     workspace::save_mode(&fixture.home, &fixture.key, 1, Mode::FullAccess, None).unwrap();
@@ -234,7 +236,7 @@ async fn lsp_edit_rechecks_approval_after_waiting_for_mutation_locks() {
     assert_eq!(std::fs::read_to_string(path).unwrap(), "original\n");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn lsp_edit_rechecks_operator_aliases_before_any_write() {
     let fixture = Fixture::new().await;
     let first = fixture.root.join("first.rs");
@@ -262,7 +264,7 @@ async fn lsp_edit_rechecks_operator_aliases_before_any_write() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn lsp_edit_rechecks_parent_paths_before_any_write() {
     let fixture = Fixture::new().await;
     let outside = tempfile::tempdir().unwrap();
@@ -293,7 +295,7 @@ async fn lsp_edit_rechecks_parent_paths_before_any_write() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn lsp_rename_rechecks_the_source_content_before_moving_it() {
     let fixture = Fixture::new().await;
     let source = fixture.root.join("before.rs");
@@ -320,7 +322,7 @@ async fn lsp_rename_rechecks_the_source_content_before_moving_it() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn lsp_rename_does_not_overwrite_a_changed_destination() {
     let fixture = Fixture::new().await;
     for existed in [false, true] {

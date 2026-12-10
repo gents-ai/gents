@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use gents_inference::llm::message::{AssistantContent, Message, ToolCall, ToolFunction};
-use gents_inference::llm::{HookAction, ToolCallHookAction};
+use gents_inference::llm::{HookAction, ToolCallHookAction, ToolResultHookAction};
 use gents_store::identity::NodeIdentity;
 use serde_json::json;
 
@@ -15,12 +15,13 @@ use gents_toolcalls::call::hook::*;
 mod admission_trace;
 mod background_admission;
 mod background_budget;
+mod conflict_denial;
 
 mod delegated_finality_tests;
 
 mod wait_settlement;
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_completion_shares_output_gate_and_preserves_operator_override() {
     use crate::runtime::agent::output_obligation::{ActiveOutputObligation, OutputObligationGate};
     use gents_automation::goal::load_canonical_goal;
@@ -233,7 +234,7 @@ async fn goal_completion_shares_output_gate_and_preserves_operator_override() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dispatch_receipt_scripts_bind_call_hook_under_both_persistence_policies() {
     use gents_session::request::lifecycle::RequestTerminalOutcome;
     for case in gents_lean_vocab::families::dispatch_observation_contracts_hook_receipt::cases() {

@@ -122,7 +122,7 @@ fn pending_call(
 
 /// Lean namespace InferenceCall.Persistence: terminal_winner_preserves_outcome_and_stamp and
 /// late_usage_preserves_terminal_projection / late_usage_is_recorded.
-#[tokio::test]
+#[nuclei::test]
 async fn recovery_winner_preserves_terminal_stamp_and_rehydrates_late_usage() {
     use gents_protocol::request_admission::{AgentRequestAdmissionRecord, RequestPurpose};
     use gents_session::request::lifecycle::{RequestIdentity, RequestSigner, RequestSpec};

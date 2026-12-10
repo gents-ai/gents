@@ -73,12 +73,11 @@ impl ClientRuntime {
             .map_err(HomeRecoveryError::NotLocal)?;
         let data = gents_store::local::home::default_data_dir(std::path::Path::new(&home));
         let node = node_did.to_owned();
-        let own = tokio::task::spawn_blocking(move || {
+        let own = nuclei::task::spawn_blocking(move || {
             gents_store::local::document_acp::recorded_devices(&data)
                 .map(|devices| devices.into_iter().find(|device| device.node == node))
         })
         .await
-        .map_err(|error| HomeRecoveryError::Devices(Box::new(error)))?
         .map_err(|error| HomeRecoveryError::Devices(Box::new(error)))?
         .ok_or(HomeRecoveryError::NotShared)?;
         Ok((endpoint, own))

@@ -665,7 +665,7 @@ fn concurrent_read_only_after_seal_with_matching_hash() {
     assert!(b.is_active());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn seal_drift_fails_closed() {
     let fx = Fixture::new();
     let mut docs = MemoryWorkspaceDocuments::default();

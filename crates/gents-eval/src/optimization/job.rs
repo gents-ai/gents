@@ -381,7 +381,7 @@ where
 }
 
 #[cfg(test)]
-tokio::task_local! {
+nuclei::task_local! {
     static OWNER_JOB_BATCHES: std::sync::Arc<std::sync::atomic::AtomicUsize>;
 }
 
@@ -550,7 +550,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_job_round_trips_through_the_document() {
         let fixture = crate::test_support::HeldEvalFixture::new().await.unwrap();
         let access = &fixture.access;
@@ -577,7 +577,7 @@ mod tests {
         assert_eq!(derive_state(&loaded.journal), JobState::Running);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_append_at_the_expected_length_extends_the_journal_by_one() {
         let fixture = crate::test_support::HeldEvalFixture::new().await.unwrap();
         let access = &fixture.access;
@@ -601,7 +601,7 @@ mod tests {
         assert_eq!(loaded.journal, entries.to_vec());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_stale_writer_cannot_append_and_changes_nothing() {
         let fixture = crate::test_support::HeldEvalFixture::new().await.unwrap();
         let access = &fixture.access;
@@ -626,7 +626,7 @@ mod tests {
         assert_eq!(derive_state(&loaded.journal), JobState::Running);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_origin_with_extreme_budgets_round_trips_through_the_document() {
         let fixture = crate::test_support::HeldEvalFixture::new().await.unwrap();
         let access = &fixture.access;

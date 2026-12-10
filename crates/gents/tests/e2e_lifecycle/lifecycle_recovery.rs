@@ -73,7 +73,7 @@ fn background_wake_input(session_id: &str) -> gents_protocol::request_input::Req
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_background_wake_sweep_follows_the_lean_redrive_model() {
     use gents_lean_vocab::families::wake_redrive_sweep_sweep;
     for case in gents_lean_vocab::families::wake_redrive_sweep_sweep::cases::<String>() {
@@ -161,7 +161,7 @@ async fn failed_background_wake_sweep_follows_the_lean_redrive_model() {
 /// retry successor. And the requesting user sees the background-completion
 /// notification of the claimed successor, observed on the collection that
 /// changes when its session link is published (`AgentMessage`).
-#[tokio::test]
+#[nuclei::test]
 async fn failed_background_wake_waits_for_persisted_backoff() {
     let db = trial_store("lifecycle-background-wake-backoff").await;
     let actors = RequestActors::new(&db).await;
@@ -177,14 +177,13 @@ async fn failed_background_wake_waits_for_persisted_backoff() {
     source.content = Some("expired background wake source");
     let source_doc_id = actors.create_request(source).await;
     let process_gate_dir =
-        tokio::task::spawn_blocking(|| tempfile::tempdir_in(std::env::current_dir().unwrap()))
+        nuclei::task::spawn_blocking(|| tempfile::tempdir_in(std::env::current_dir().unwrap()))
             .await
-            .unwrap()
             .unwrap();
     let process_gate = process_gate_dir.path().join("release");
-    assert!(tokio::time::timeout(
+    assert!(nuclei::time::timeout(
         std::time::Duration::from_secs(10),
-        tokio::process::Command::new("mkfifo")
+        nuclei::process::Command::new("mkfifo")
             .arg(&process_gate)
             .status(),
     )
@@ -193,7 +192,7 @@ async fn failed_background_wake_waits_for_persisted_backoff() {
     .unwrap()
     .success());
     let gate_path = process_gate.clone();
-    let release = tokio::task::spawn_blocking(move || {
+    let release = nuclei::task::spawn_blocking(move || {
         use std::os::unix::fs::OpenOptionsExt;
         std::fs::OpenOptions::new()
             .read(true)
@@ -202,9 +201,8 @@ async fn failed_background_wake_waits_for_persisted_backoff() {
             .open(gate_path)
     })
     .await
-    .unwrap()
     .unwrap();
-    let mut release = tokio::fs::File::from_std(release);
+    let mut release = nuclei::fs::File::new(release).unwrap();
     let held_process_args = serde_json::json!({
         "argv": ["spawn", "bash"],
         "options": {
@@ -294,7 +292,7 @@ async fn failed_background_wake_waits_for_persisted_backoff() {
     runtime
         .backend
         .enqueue_response("continue", StreamResponse::bad_request("provider failed"));
-    use tokio::io::AsyncWriteExt;
+    use nuclei::io::AsyncWriteExt;
     release.write_all(b"release\n").await.unwrap();
     rows_when(
         &actors,

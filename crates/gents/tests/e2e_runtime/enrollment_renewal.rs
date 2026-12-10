@@ -3,8 +3,8 @@
 //! The runtime must swap the materialized route to the new generation in place
 //! and keep the lease, principal and template otherwise unchanged.
 
+use nuclei::time::Instant;
 use std::time::Duration;
-use tokio::time::Instant;
 
 use gents_p2p::p2p_reconcile::{
     enrollment_authority_channel, run_enrollment_reconciler, run_pairing_reconciler,
@@ -15,7 +15,7 @@ use gents_protocol::enrollment::{
 };
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use crate::support::{self};
 use gents_p2p::test_support::enrollment::{authorize_enrollment_generation, EnrollmentGeneration};
@@ -67,7 +67,7 @@ async fn wait_for_route_sequence(db: &TestStore, peer: &str, sequence: i64) -> s
     rows["PeerPairingDesired"][0].clone()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn opted_in_members_renew_over_authenticated_routes() {
     use gents_p2p::p2p_reconcile::enrollment_candidate::request_enrollment;
     use gents_p2p::p2p_reconcile::enrollment_member_authority::{
@@ -114,7 +114,7 @@ async fn opted_in_members_renew_over_authenticated_routes() {
         {
             break;
         }
-        if tokio::time::timeout(STALL_CEILING, changes.recv())
+        if nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .is_err()
         {
@@ -189,14 +189,14 @@ async fn opted_in_members_renew_over_authenticated_routes() {
     let cancel = CancellationToken::new();
     let _stop = Stop(cancel.clone());
     let (server_owner, server_authority) = enrollment_authority_channel();
-    let server_task = tokio::spawn(run_enrollment_reconciler(
+    let server_task = nuclei::spawn(run_enrollment_reconciler(
         server.node.clone(),
         server.node_identity.clone(),
         server_owner,
         gents_p2p::p2p_reconcile::intervals::P2pIntervals::default(),
         cancel.clone(),
     ));
-    let pairing_task = tokio::spawn(run_pairing_reconciler(
+    let pairing_task = nuclei::spawn(run_pairing_reconciler(
         server.node.clone(),
         server.node_identity.clone(),
         server_authority,
@@ -228,7 +228,7 @@ async fn opted_in_members_renew_over_authenticated_routes() {
         ) {
             break;
         }
-        if tokio::time::timeout(STALL_CEILING, changes.recv())
+        if nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .is_err()
         {
@@ -280,7 +280,7 @@ async fn opted_in_members_renew_over_authenticated_routes() {
         "a foreign admin pin conflicted the member's authority: {outcomes:?}"
     );
     let (member_owner, _member_authority) = enrollment_authority_channel();
-    let member_task = tokio::spawn(run_enrollment_reconciler(
+    let member_task = nuclei::spawn(run_enrollment_reconciler(
         member.node.clone(),
         member.node_identity.clone(),
         member_owner,
@@ -317,12 +317,12 @@ async fn opted_in_members_renew_over_authenticated_routes() {
             Instant::now() < deadline,
             "automatic renewal did not create the next generation"
         );
-        let _ = tokio::time::timeout_at(deadline, changes.recv()).await;
+        let _ = nuclei::time::timeout_at(deadline, changes.recv()).await;
     }
     cancel.cancel();
-    server_task.await.unwrap().unwrap();
-    member_task.await.unwrap().unwrap();
-    pairing_task.await.unwrap().unwrap();
+    server_task.await.unwrap();
+    member_task.await.unwrap();
+    pairing_task.await.unwrap();
     offered.insert(
         "wrong_transport",
         renewal_from_restarted_member(&store, &member, &first).await,
@@ -420,7 +420,7 @@ async fn renewal_from_restarted_member(
     result.is_ok()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn re_enrolling_an_active_member_renews_its_lease_in_place() {
     let server = support::test_p2p_db("renewal-server").await;
     let member = support::test_p2p_db("renewal-member").await;
@@ -436,7 +436,7 @@ async fn re_enrolling_an_active_member_renews_its_lease_in_place() {
     let cancel = CancellationToken::new();
     let _stop = Stop(cancel.clone());
     let (owner, authority) = enrollment_authority_channel();
-    let enrollment_task = tokio::spawn(run_enrollment_reconciler(
+    let enrollment_task = nuclei::spawn(run_enrollment_reconciler(
         server.node.clone(),
         server.node_identity.clone(),
         owner,
@@ -576,5 +576,5 @@ async fn re_enrolling_an_active_member_renews_its_lease_in_place() {
     assert_eq!(enrollment_route(&server, &peer).await.len(), 1);
 
     cancel.cancel();
-    enrollment_task.await.unwrap().unwrap();
+    enrollment_task.await.unwrap();
 }

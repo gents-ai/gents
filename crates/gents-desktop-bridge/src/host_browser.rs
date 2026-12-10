@@ -120,8 +120,8 @@ async fn launched(program: &PathBuf, args: &[OsString]) -> std::io::Result<bool>
     host_environment::prepare_host_command(&mut command);
     // A dropped tokio child is reaped by the runtime, so a long-lived browser
     // leaves no zombie.
-    let mut child = tokio::process::Command::from(command).spawn()?;
-    match tokio::time::timeout(SETTLE, child.wait()).await {
+    let mut child = nuclei::process::Command::from(command).spawn()?;
+    match nuclei::time::timeout(SETTLE, child.wait()).await {
         Ok(status) => Ok(status?.success()),
         Err(_) => Ok(true),
     }

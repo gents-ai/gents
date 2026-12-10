@@ -380,7 +380,7 @@ const REJECTED: StepResult = StepResult {
     identity_matched: false,
 };
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_account_scenarios_reach_the_modelled_rows() {
     use futures::StreamExt;
 

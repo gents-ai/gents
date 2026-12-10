@@ -167,12 +167,12 @@ async fn remove(access: &ConfigAccess, did: &str, credential_id: &str) -> Result
         .await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn two_concurrent_first_sign_ins_both_store() {
     let (db, _user, access) = access().await;
     for product in PRODUCTS {
         let did = db.node_identity.did().to_owned();
-        let (a, b) = tokio::join!(
+        let (a, b) = nuclei::join!(
             store_sign_in(&access, product.sign_in(&did, "a", "refresh-a"), None),
             store_sign_in(&access, product.sign_in(&did, "b", "refresh-b"), None),
         );
@@ -195,7 +195,7 @@ mod accounts;
 mod backends;
 mod scenarios;
 
-#[tokio::test]
+#[nuclei::test]
 async fn signed_account_delete_requires_user_document_delete_permission() {
     use gents_store::config_client::NodePermission;
     use gents_store::identity::NodeIdentity;

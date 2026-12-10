@@ -8,7 +8,7 @@ use gents_tools::native::shared::ToolContext;
 use serde_json::json;
 use sha2::Digest;
 
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "set GENTS_SCRIPT_WASM to the script pack's compiled WASM"]
 async fn script_discovers_batches_and_reads_objects_on_a_scratch_home() {
     let wasm =

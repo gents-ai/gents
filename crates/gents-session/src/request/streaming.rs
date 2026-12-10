@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use defra_node::Node as EmbeddedNode;
-use tokio::sync::Mutex;
+use nuclei::sync::Mutex;
 
 pub mod auxiliary;
 #[cfg(test)]
@@ -601,12 +601,12 @@ impl DefraStreamWriter {
             )
     }
 
-    pub(crate) async fn next_flush_deadline(&self, doc_id: &str) -> Option<tokio::time::Instant> {
+    pub(crate) async fn next_flush_deadline(&self, doc_id: &str) -> Option<nuclei::time::Instant> {
         let buffers = self.buffers.lock().await;
         buffers
             .get(doc_id)?
             .flush_deadline(self.batch_interval)
-            .map(tokio::time::Instant::from_std)
+            .map(nuclei::time::Instant::from_std)
     }
 
     pub fn new(node: Arc<EmbeddedNode>, actor_did: &str, batch_interval: Duration) -> Self {
@@ -903,7 +903,7 @@ impl StreamWriter for DefraStreamWriter {
         Ok(DefraStreamWriter::flush_pending(self, doc_id).await?)
     }
 
-    async fn next_flush_deadline(&self, doc_id: &str) -> Option<tokio::time::Instant> {
+    async fn next_flush_deadline(&self, doc_id: &str) -> Option<nuclei::time::Instant> {
         DefraStreamWriter::next_flush_deadline(self, doc_id).await
     }
 

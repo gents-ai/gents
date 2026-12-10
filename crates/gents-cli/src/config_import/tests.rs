@@ -68,7 +68,7 @@ async fn tools_id(access: &ConfigAccess, owner: &str, id: &str) -> Result<Option
         .await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn imports_complete_candidate_and_recreates_only_the_scoped_tombstone() -> Result<()> {
     let client = gents_host::test_support::ClientHome::new().await;
     let peer_dir = tempfile::tempdir()?;
@@ -107,7 +107,7 @@ async fn imports_complete_candidate_and_recreates_only_the_scoped_tombstone() ->
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn invalid_candidate_rolls_back_other_selected_writes() -> Result<()> {
     let client = gents_host::test_support::ClientHome::new().await;
     let owner = client.node_did().to_owned();

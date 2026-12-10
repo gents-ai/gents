@@ -15,6 +15,8 @@ use control_watcher::{
     ControlWatcherTiming,
 };
 #[cfg(test)]
+use nuclei::sync::{mpsc, watch};
+#[cfg(test)]
 use router::resolve_agent_for_request;
 #[cfg(test)]
 pub(in crate::runtime::agent) use router::session_selection::UNRESOLVED_SESSION_ATTEMPT_BOUND;
@@ -27,8 +29,6 @@ pub(in crate::runtime::agent) use router::{
 use std::sync::Arc;
 #[cfg(test)]
 use std::time::Duration;
-#[cfg(test)]
-use tokio::sync::{mpsc, watch};
 
 #[cfg(test)]
 mod tests;

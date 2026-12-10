@@ -36,26 +36,21 @@ pub async fn plugin_record(
             .into_response();
     };
     let plugin = query.plugin;
-    let read = tokio::task::spawn_blocking(move || {
+    let read = nuclei::task::spawn_blocking(move || {
         let (namespace, name) = split_pack_coordinate(&plugin);
         gents_pack::plugin::store::read_record(std::path::Path::new(&home), namespace, name)
     })
     .await;
     let mut response = match read {
-        Ok(Ok(record)) => Json(record).into_response(),
-        Ok(Err(error)) if gents_pack::plugin::store::is_not_found(&error) => (
+        Ok(record) => Json(record).into_response(),
+        Err(error) if gents_pack::plugin::store::is_not_found(&error) => (
             StatusCode::NOT_FOUND,
             Json(serde_json::json!({"error": "the plugin is not installed on this runtime"})),
         )
             .into_response(),
-        Ok(Err(error)) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"error": format!("{error:#}")})),
-        )
-            .into_response(),
         Err(error) => (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"error": error.to_string()})),
+            Json(serde_json::json!({"error": format!("{error:#}")})),
         )
             .into_response(),
     };

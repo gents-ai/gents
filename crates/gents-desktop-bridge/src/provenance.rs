@@ -484,7 +484,7 @@ mod tests {
         ids
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn generated_plugin_job_lineage_cases_drive_desktop_opening_request() {
         let did = "did:test:node";
         for case in gents_lean_vocab::families::plugin_job_lineage_opening::cases() {

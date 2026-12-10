@@ -49,7 +49,7 @@ async fn test_node() -> gents_store::test_support::TestStore {
     db
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_status_publication_preserves_native_ownership_and_revocation() -> anyhow::Result<()>
 {
     use gents_store::config_client::{ConfigAccess, GraphqlEndpoint, NodePermission};
@@ -347,7 +347,7 @@ async fn read_node_readiness_row(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn restart_publishes_fail_closed_readiness_before_other_runtime_work() {
     let db = test_node().await;
     let node = db.node.clone();
@@ -424,7 +424,7 @@ fn status_test_snapshot(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn startup_claim_demotes_a_killed_process_ready_row_before_any_runtime_work() {
     for claim in gents_lean_vocab::families::client_agent_readiness_restart_claim::cases::<
         gents_protocol::node_readiness::AgentReadinessUnavailableReason,
@@ -521,7 +521,7 @@ async fn replay_startup_claim_case(
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_status_persists_agent_executor_capacity_and_queue_depth() {
     let db = test_node().await;
     let node = db.node.clone();
@@ -575,7 +575,7 @@ async fn runtime_status_persists_agent_executor_capacity_and_queue_depth() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn executor_metrics_do_not_republish_unchanged_node_readiness() {
     let db = test_node().await;
     let node = db.node.clone();
@@ -620,7 +620,7 @@ async fn executor_metrics_do_not_republish_unchanged_node_readiness() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_status_serializes_persisted_generation_updates() {
     let db = test_node().await;
     let node = db.node.clone();
@@ -670,17 +670,17 @@ async fn runtime_status_serializes_persisted_generation_updates() {
     status.publish_startup_snapshot(&startup).await.unwrap();
     let status_for_snapshot = status.clone();
     let status_for_router = status.clone();
-    let publish_snapshot = tokio::spawn(async move {
+    let publish_snapshot = nuclei::spawn(async move {
         status_for_snapshot.publish_applied(&applied).await;
     });
-    let publish_router = tokio::spawn(async move {
+    let publish_router = nuclei::spawn(async move {
         status_for_router
             .publish_router_generation(2)
             .await
             .unwrap();
     });
-    publish_snapshot.await.unwrap();
-    publish_router.await.unwrap();
+    publish_snapshot.await;
+    publish_router.await;
 
     let row = fetch_runtime_row(&node, node.node_identity_did().unwrap()).await;
     assert_eq!(row.last_reconcile_result, "applied");
@@ -729,7 +729,7 @@ async fn published_readiness(
     .expect("decode published runtime contract readiness")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_status_generation_updates_match_lean_runtime_reconcile_cases() {
     for case in gents_lean_vocab::families::contracts_runtime_reconcile_status::cases() {
         let input = &case.input;
@@ -775,7 +775,7 @@ async fn runtime_status_generation_updates_match_lean_runtime_reconcile_cases() 
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_settled_uses_live_runtime_status_cases() {
     let db = test_node().await;
     let node = db.node.clone();
@@ -799,7 +799,7 @@ async fn goal_settled_uses_live_runtime_status_cases() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn storage_full_readiness_write_is_retained_as_a_process_local_fault() {
     use gents_protocol::node_readiness::{
         project_node_readiness_summary, project_node_readiness_summary_with_storage,
@@ -883,7 +883,7 @@ async fn storage_full_readiness_write_is_retained_as_a_process_local_fault() {
 
 /// A latched router failure is not erased by a later successful reconcile: the
 /// runtime row keeps reporting the error until the process restarts.
-#[tokio::test]
+#[nuclei::test]
 async fn router_failure_stays_latched_through_a_later_applied_reconcile() {
     let db = test_node().await;
     let did = db.node_identity.did().to_owned();
@@ -1006,7 +1006,7 @@ async fn overwrite_readiness_json(node: &Arc<defra_node::Node>, node_did: &str, 
 /// D2 = A: the terminal router failure reaches the readiness row (format 4
 /// `router_failed`), and every reader projects the node not ready with the
 /// `router_failed` reason. Read straight after the one failure write.
-#[tokio::test]
+#[nuclei::test]
 async fn router_failure_publishes_a_format_4_not_ready_row() {
     let db = test_node().await;
     let node = db.node.clone();
@@ -1057,7 +1057,7 @@ async fn router_failure_publishes_a_format_4_not_ready_row() {
 /// and each write is shown to have landed (the field it changes is read
 /// back), so a write that dropped the flag would show at once. Nothing sets
 /// the flag again in between.
-#[tokio::test]
+#[nuclei::test]
 async fn router_failure_survives_every_later_write_this_process_makes() {
     use gents_protocol::node_readiness::{NodeReadinessProcessState, ProcessAction};
     let db = test_node().await;
@@ -1176,7 +1176,7 @@ fn status_rejecting_router_failed(
 /// until storage recovers. The flag stays latched in the publisher: a later
 /// ordinary write carries it (so it is rejected too), and once writes land
 /// again the row reads RouterFailed.
-#[tokio::test]
+#[nuclei::test]
 async fn a_lost_router_failure_write_is_carried_by_every_later_write() {
     use std::sync::atomic::Ordering;
     let db = test_node().await;
@@ -1220,7 +1220,7 @@ async fn a_lost_router_failure_write_is_carried_by_every_later_write() {
 /// write. A lost router-failure write is therefore retried by the publisher
 /// on its own until it lands: here the first three attempts are rejected and
 /// nothing else is written.
-#[tokio::test]
+#[nuclei::test]
 async fn a_lost_router_failure_write_is_retried_until_it_lands() {
     use std::sync::atomic::Ordering;
     let db = test_node().await;
@@ -1234,7 +1234,7 @@ async fn a_lost_router_failure_write_is_retried_until_it_lands() {
 
     // No other readiness call from here on: wait for the writer to report a
     // flagged write that landed (an event, not a poll), up to 10 s.
-    let landed_in_time = tokio::time::timeout(
+    let landed_in_time = nuclei::time::timeout(
         std::time::Duration::from_secs(10),
         writer.router_failed_landed.notified(),
     )
@@ -1265,7 +1265,7 @@ async fn a_lost_router_failure_write_is_retried_until_it_lands() {
 /// (its row is left Ready): the new process's claim rewrites it as format 4,
 /// Recovering, with the flag cleared; the restarted process then publishes
 /// a ready node.
-#[tokio::test]
+#[nuclei::test]
 async fn router_failure_clears_when_a_new_process_claims_the_row() {
     let db = test_node().await;
     let node = db.node.clone();
@@ -1316,7 +1316,7 @@ async fn router_failure_clears_when_a_new_process_claims_the_row() {
 /// router failure: the row is Shutdown with the flag. Lean `ProcessState.next`
 /// refuses to claim a Shutdown row, so its state stays Shutdown, but the
 /// claim still clears the stopped process's router failure.
-#[tokio::test]
+#[nuclei::test]
 async fn router_failure_clears_on_restart_after_a_graceful_stop() {
     use gents_protocol::node_readiness::{NodeReadinessProcessState, ProcessAction};
     let db = test_node().await;
@@ -1389,7 +1389,7 @@ async fn router_failure_clears_on_restart_after_a_graceful_stop() {
 /// A row the claim would leave in the same process state (Recovering) is
 /// still rewritten when it carries the flag: the claim acts on the flag
 /// alone.
-#[tokio::test]
+#[nuclei::test]
 async fn the_claim_clears_the_flag_on_a_row_whose_state_it_keeps() {
     use gents_protocol::node_readiness::NodeReadinessProcessState;
     let db = test_node().await;
@@ -1431,7 +1431,7 @@ async fn the_claim_clears_the_flag_on_a_row_whose_state_it_keeps() {
 /// build left. The claim rewrites it as format 4; a claim that kept
 /// `format_version` 3 while writing the new field would leave a malformed
 /// row (a v3 row carrying `router_failed`).
-#[tokio::test]
+#[nuclei::test]
 async fn a_format_3_row_left_by_an_older_build_is_claimed_as_format_4() {
     use gents_protocol::node_readiness::NodeReadinessProcessState;
     let db = test_node().await;
@@ -1476,7 +1476,7 @@ async fn a_format_3_row_left_by_an_older_build_is_claimed_as_format_4() {
 /// The embedded runtime's start-up wait reads the raw row. A node that is
 /// ready in every other respect (process Ready, reconcile idle, generations
 /// aligned, its agent Ready) must not pass it once its router has failed.
-#[tokio::test]
+#[nuclei::test]
 async fn the_embedded_ready_wait_refuses_a_node_whose_router_failed() {
     let db = test_node().await;
     let node = db.node.clone();

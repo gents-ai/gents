@@ -44,7 +44,7 @@ fn assert_stored_versions(stored: &Value) {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn readonly_receipts_commit_without_images_and_survive_terminal_retry() {
     use gents_loop::tool_call_lifecycle::runtime::{call_tool_managed, ToolOutcome};
     use gents_tools::native::file_tools::read_tools::ReadFileTool;
@@ -72,7 +72,7 @@ async fn readonly_receipts_commit_without_images_and_survive_terminal_retry() {
         live_output: Some(writer),
         ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             None,
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         )
     }
     .call();
@@ -130,7 +130,7 @@ async fn readonly_receipts_commit_without_images_and_survive_terminal_retry() {
     assert!(failed.deferred_writes.is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn maximum_images_survive_the_terminal_transaction_and_scoped_read() {
     let admission = published_admission(PublishedAdmissionOptions {
         name: "file-change-maximum-images".into(),
@@ -158,7 +158,7 @@ async fn maximum_images_survive_the_terminal_transaction_and_scoped_read() {
         live_output: Some(writer),
         ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             None,
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         )
     }
     .call();
@@ -201,7 +201,7 @@ async fn maximum_images_survive_the_terminal_transaction_and_scoped_read() {
     std::fs::remove_dir_all(admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_tool_retains_partial_effects_and_rejects_foreign_images() {
     use gents_loop::tool_call_lifecycle::FailureClass;
     let admission = published_admission(PublishedAdmissionOptions {
@@ -226,7 +226,7 @@ async fn failed_tool_retains_partial_effects_and_rejects_foreign_images() {
         live_output: Some(writer),
         ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             None,
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         )
     }
     .call();

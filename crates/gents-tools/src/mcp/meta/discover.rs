@@ -192,7 +192,7 @@ mod tests {
     use crate::mcp::health::ServiceHealthMap;
     use crate::mcp::pool::McpPool;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn discover_filters_out_disallowed_registry_services() {
         let (db, _runtime) = super::super::tests::test_node().await;
         let node = db.node.clone();
@@ -223,7 +223,7 @@ mod tests {
     use std::time::Duration;
 
     use chrono::Utc;
-    use rmcp::model::{ListToolsResult, Tool as McpTool};
+    use gents_protocol::mcp::{ListToolsResult, Tool as McpTool};
 
     use crate::mcp::health::{HealthStatus, ServiceHealth};
 
@@ -234,7 +234,7 @@ mod tests {
             .as_object()
             .expect("object schema")
             .clone();
-        McpTool::new(name.to_string(), format!("{name} tool"), Arc::new(schema))
+        McpTool::new(name.to_string(), format!("{name} tool"), schema)
     }
 
     fn test_context(
@@ -264,7 +264,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
     async fn discover_stays_bounded_when_a_service_endpoint_blackholes() {
         let (db, _runtime) = super::super::tests::test_node().await;
         let node = db.node.clone();
@@ -274,8 +274,8 @@ mod tests {
         // Both services must finish their native route reads before the clock
         // pauses: a paused clock auto-advances past the storage watchdog while
         // DefraDB work runs off the runtime.
-        let blackholed = Arc::new(tokio::sync::Notify::new());
-        let answered = Arc::new(tokio::sync::Notify::new());
+        let blackholed = Arc::new(nuclei::sync::Notify::new());
+        let answered = Arc::new(nuclei::sync::Notify::new());
         let (handler_entered, handler_answered) = (Arc::clone(&blackholed), Arc::clone(&answered));
         let pool = McpPool::new_with_list_tools_handler(move |service_id, _endpoint| {
             let handler_entered = Arc::clone(&handler_entered);
@@ -293,25 +293,24 @@ mod tests {
         });
 
         let tool = DiscoverToolsTool::new(test_context(node, pool, ServiceHealthMap::new()));
-        let discovery = tokio::spawn(async move {
+        let discovery = nuclei::spawn(async move {
             tool.call(
                 DiscoverToolsArgs { query: None },
                 &gents_loop::tool::ToolCallEnvelope::default(),
             )
             .await
         });
-        tokio::time::timeout(Duration::from_secs(30), async {
-            tokio::join!(blackholed.notified(), answered.notified())
+        nuclei::time::timeout(Duration::from_secs(30), async {
+            nuclei::join!(blackholed.notified(), answered.notified())
         })
         .await
         .expect("discovery reaches both endpoints after their native reads");
-        tokio::time::pause();
-        let output = tokio::time::timeout(Duration::from_secs(3600), discovery)
+        nuclei::time::pause();
+        let output = nuclei::time::timeout(Duration::from_secs(3600), discovery)
             .await
             .expect("discover_tools must stay bounded when a service endpoint blackholes")
-            .expect("discovery task completes")
             .expect("discover returns model-readable text");
-        tokio::time::resume();
+        nuclei::time::resume();
 
         assert!(
             output.contains("search_posts"),
@@ -323,7 +322,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn discover_contact_decisions_match_lean_preflight_health_gate() {
         let (db, _runtime) = super::super::tests::test_node().await;
         let node = db.node.clone();
@@ -383,14 +382,14 @@ mod tests {
     /// Each service's list_tools waits until the other has also been
     /// contacted, so a serial fan-out can never complete. Discovery reads
     /// storage through DefraDB workers, so this runs on the real clock.
-    #[tokio::test]
+    #[nuclei::test]
     async fn discover_fans_out_to_services_concurrently() {
         let (db, _runtime) = super::super::tests::test_node().await;
         let node = db.node.clone();
         seed_registry_service(&node, "x-data", "elsewhere", 9198).await;
         seed_registry_service(&node, "web-research-mcp", "studio-2", 9213).await;
 
-        let rendezvous = Arc::new(tokio::sync::Barrier::new(2));
+        let rendezvous = Arc::new(nuclei::sync::Barrier::new(2));
         let pool = McpPool::new_with_list_tools_handler(move |_service_id, _endpoint| {
             let rendezvous = Arc::clone(&rendezvous);
             async move {
@@ -420,7 +419,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn discover_surfaces_lookup_service_failure_instead_of_blaming_empty_query() {
         let (db, _runtime) = super::super::tests::test_node().await;
         let node = db.node.clone();

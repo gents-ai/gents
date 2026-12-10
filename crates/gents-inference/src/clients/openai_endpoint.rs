@@ -8,7 +8,7 @@ use gents_loop::provider::http::{HeaderMap, HeaderValue, Request, Transport, Uri
 use gents_loop::provider::sse::EventDecoder;
 use gents_loop::provider::streaming::ModelStream;
 use gents_loop::provider_call::ProviderCall;
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
+use net::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use serde_json::Value;
 
 /// Why a client has no endpoint. A base URL can carry a credential in its

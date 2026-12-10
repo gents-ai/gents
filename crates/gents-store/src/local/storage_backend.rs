@@ -31,8 +31,8 @@ pub enum StorageBackendError {
         #[source]
         source: Box<crate::local::document_acp::DocumentAcpError>,
     },
-    #[error("waiting for a store inspection task")]
-    Join(#[from] tokio::task::JoinError),
+    #[error("waiting for a store inspection task: {0}")]
+    Join(String),
 }
 
 impl StorageBackendError {
@@ -194,7 +194,7 @@ pub async fn refuse_other_version_schema(
             path: data_path.to_path_buf(),
             source: Box::new(source),
         },
-        StorageBackendError::Join,
+        |error| StorageBackendError::Join(error.to_string()),
     )
     .await
 }
@@ -298,25 +298,20 @@ where
 }
 
 /// Drives a future that opens or holds an embedded node, whose build and
-/// handles are not `Send`, on a blocking-pool thread of the supplied runtime so
-/// no async worker waits on it. That thread owns the future until it
-/// finishes, even if the caller drops the returned future.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the sole owner of block_on on a blocking-pool thread; no async worker is held"
-)]
+/// handles are not `Send`, on a pinned blocking thread of `edge` so no async
+/// worker waits on it. That thread owns the future until it finishes, even if
+/// the caller drops the returned future.
 pub async fn drive_unsendable<T, F, Fut>(
-    runtime: &tokio::runtime::Handle,
+    edge: &edge::Edge,
     operation: F,
-) -> Result<T, tokio::task::JoinError>
+) -> std::result::Result<T, edge::EdgeError>
 where
     T: Send + 'static,
     F: FnOnce() -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = T>,
+    Fut: std::future::Future<Output = T> + 'static,
 {
-    let blocking = runtime.clone();
-    runtime
-        .spawn_blocking(move || blocking.block_on(operation()))
+    edge.spawn_pinned(operation)
+        .within(std::time::Duration::MAX)
         .await
 }
 
@@ -488,7 +483,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn older_regolith_lineage_is_refused_by_type_without_writing_the_baseline() {
         let tempdir = tempfile::tempdir().unwrap();
         let data = tempdir.path().join("data");
@@ -611,7 +606,7 @@ mod tests {
             .unwrap()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_bare_inspection_refuses_another_versions_store_and_takes_this_builds() {
         let temp = tempfile::tempdir().unwrap();
         let data = temp.path().join("data");

@@ -1,7 +1,7 @@
 use gents_loop::tool::Tool;
 use gents_loop::tool::ToolDefinition;
+use gents_protocol::mcp::{ListToolsResult, Tool as McpTool};
 use rapidhash::RapidHashSet;
-use rmcp::model::{ListToolsResult, Tool as McpTool};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -190,7 +190,7 @@ fn describe_tool_result(
 
 fn format_tool_description(tool: &McpTool, raw_schema: bool) -> String {
     let desc = tool.description.as_deref().unwrap_or("(no description)");
-    let schema_json = serde_json::to_string_pretty(tool.input_schema.as_ref()).unwrap_or_default();
+    let schema_json = serde_json::to_string_pretty(&tool.input_schema).unwrap_or_default();
 
     if raw_schema {
         let limits = TruncationLimits {
@@ -209,7 +209,7 @@ fn format_tool_description(tool: &McpTool, raw_schema: bool) -> String {
 }
 
 fn format_tool_contract(tool: &McpTool, desc: &str, schema_json: &str) -> String {
-    let schema = tool.input_schema.as_ref();
+    let schema = &tool.input_schema;
     let fields = collect_argument_fields(schema);
     let top_level_fields = fields
         .iter()
@@ -657,7 +657,7 @@ fn common_mistakes(schema: &Map<String, Value>, fields: &[ArgumentField]) -> Vec
 }
 
 fn safety_notes(tool: &McpTool) -> Vec<String> {
-    let name = tool.name.as_ref().to_lowercase();
+    let name = tool.name.to_lowercase();
     let description = tool.description.as_deref().unwrap_or("").to_lowercase();
     let combined = format!("{name} {description}");
 
@@ -718,16 +718,14 @@ fn compact_text(value: &str, max_chars: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use rmcp::model::{ListToolsResult, Tool as McpTool};
+    use gents_protocol::mcp::{ListToolsResult, Tool as McpTool};
     use serde_json::{json, Value};
 
     use super::*;
     use crate::mcp::health::ServiceHealthMap;
     use crate::mcp::pool::McpPool;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn disallowed_service_returns_before_registry_lookup() {
         let (db, _runtime) = super::super::tests::test_node().await;
         let node = db.node.clone();
@@ -767,7 +765,7 @@ mod tests {
         assert_eq!(value["allowed_mcp_service_ids"], json!(["x-data"]));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn missing_service_returns_structured_envelope() {
         let (db, _runtime) = super::super::tests::test_node().await;
         let node = db.node.clone();
@@ -839,11 +837,7 @@ mod tests {
             raw_schema_json.len()
         );
 
-        let tool = McpTool::new(
-            "big_tool",
-            "A tool with a huge schema.",
-            Arc::new(schema_map),
-        );
+        let tool = McpTool::new("big_tool", "A tool with a huge schema.", schema_map);
         let list_result = ListToolsResult::with_all_items(vec![tool]);
         let output = describe_tool_result("x-data", "big_tool", true, &list_result)
             .expect("known tool should describe");

@@ -192,7 +192,7 @@ mod tests {
     use super::*;
     use bytes::Bytes;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn responses_terminal_evidence_matches_lean() {
         #[derive(serde::Deserialize)]
         struct Case {
@@ -255,7 +255,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_activity_settles_only_at_the_event_that_ends_the_response() {
         use crate::provider_activity::ActivityPhase;
         let (sender, receiver) = futures::channel::mpsc::unbounded::<http_client::Result<Bytes>>();
@@ -296,7 +296,7 @@ mod tests {
         assert_eq!(activity.phase(), ActivityPhase::Settled);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn token_limit_observation_uses_the_selected_protocol_event() {
         for (protocol, payload, expected) in [
             (ProviderStreamProtocol::Anthropic,

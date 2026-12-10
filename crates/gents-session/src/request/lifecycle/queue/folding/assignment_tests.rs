@@ -77,7 +77,7 @@ async fn head_and_candidate(
     (head, candidate)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_assignment_folding_follows_the_lean_model() {
     let cases = gents_lean_vocab::families::goal_queue_assignment_contracts_fold_decision::cases();
     let temp = tempfile::tempdir().unwrap();
@@ -107,7 +107,7 @@ async fn goal_assignment_folding_follows_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_assignment_steering_follows_the_lean_model() {
     let cases = gents_lean_vocab::families::goal_queue_assignment_contracts_steer_decision::cases();
     let temp = tempfile::tempdir().unwrap();
@@ -141,7 +141,7 @@ async fn goal_assignment_steering_follows_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unrestricted_run_mismatch_refuses_folding_and_steering() {
     let temp = tempfile::tempdir().unwrap();
     let identity = KeyIdentity::load_or_create(temp.path().join("owner.key"), None).unwrap();

@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-#[tokio::test]
+#[nuclei::test]
 async fn selected_configuration_requires_and_observes_user_grant() {
     let fixture = SelfConfigFixture::new("self-config-selected-grant").await;
     let tools = fixture.tools(&["tools"]);
@@ -104,7 +104,7 @@ async fn signed_pack_tool_with_registry(
     (fixture, tools)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_digest_the_store_does_not_hold_points_at_the_built_pack_file() {
     let (home, plugins) = crate::test_support::home_with_fixture_pack("documents_fixture");
     let (_fixture, tools) = signed_pack_tool("pack-absent-digest", plugins).await;
@@ -134,7 +134,7 @@ async fn a_digest_the_store_does_not_hold_points_at_the_built_pack_file() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pack_list_pages_the_packs_the_home_store_holds() {
     let (_home, plugins) = crate::test_support::home_with_fixture_pack("documents_fixture");
     let (_fixture, tools) = signed_pack_tool("pack-list", plugins).await;
@@ -176,7 +176,7 @@ async fn pack_list_pages_the_packs_the_home_store_holds() {
     assert!(page["items"].as_array().unwrap().is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pack_list_reports_a_damaged_archive_as_an_error_row() {
     let (workspace, pack_dir) =
         gents_pack::test_support::fixture_pack_copy("documents_fixture", &json!({}));
@@ -241,7 +241,7 @@ async fn pack_list_reports_a_damaged_archive_as_an_error_row() {
     assert_eq!(repaired["items"][0]["error"], Value::Null, "{repaired}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pack_update_without_a_version_asks_the_registry_and_fails_loudly_offline() {
     let (_home, plugins) = crate::test_support::home_with_fixture_pack("documents_fixture");
     let (_fixture, tools) = signed_pack_tool_with_registry(
@@ -276,7 +276,7 @@ async fn pack_update_without_a_version_asks_the_registry_and_fails_loudly_offlin
     assert!(error.contains("is not installed"), "{error}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pack_install_refuses_a_pack_shipped_job_block() {
     let (_guard, dir) =
         gents_pack::test_support::fixture_pack_copy("documents_fixture", &json!({}));
@@ -313,7 +313,7 @@ async fn pack_install_refuses_a_pack_shipped_job_block() {
     assert!(error.contains("acme/runner"), "{error}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pack_install_refuses_tools_naming_an_unresolved_plugin() {
     let (_guard, dir) =
         gents_pack::test_support::fixture_pack_copy("documents_fixture", &json!({}));
@@ -353,7 +353,7 @@ async fn pack_install_refuses_tools_naming_an_unresolved_plugin() {
     assert!(written["data"]["Tools"].as_array().unwrap().is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn automation_rejects_invalid_template_before_publication_and_can_recover() {
     let fixture = SelfConfigFixture::new("template-config").await;
     fixture.grant_selected_configuration().await;
@@ -406,7 +406,7 @@ async fn automation_rejects_invalid_template_before_publication_and_can_recover(
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn automation_rejects_a_count_field_the_runtime_cannot_read_and_can_recover() {
     let fixture = SelfConfigFixture::new("event-source-config").await;
     fixture.grant_selected_configuration().await;
@@ -474,7 +474,7 @@ async fn automation_rejects_a_count_field_the_runtime_cannot_read_and_can_recove
     assert_eq!(rows[0]["group"]["expected_count"]["source_field"], "total");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn skill_import_previews_without_writes_and_requires_file_authority() {
     let fixture = SelfConfigFixture::new("skill-import").await;
     fixture.grant_selected_configuration().await;
@@ -609,7 +609,7 @@ async fn skill_import_previews_without_writes_and_requires_file_authority() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn configuration_discovery_is_read_only_root_bounded_and_sanitized() {
     let fixture = SelfConfigFixture::new("configuration-discovery").await;
     fixture.grant_selected_configuration().await;
@@ -746,7 +746,7 @@ async fn configuration_discovery_is_read_only_root_bounded_and_sanitized() {
     }));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn setup_discovery_clarification_apply_and_verification_preserve_disabled_settings() {
     use gents_tools::builtin::self_config::configuration_discovery::{
         ConfigurationDiscoveryInventory, DiscoveryCategory, DiscoveryItemState,
@@ -1007,7 +1007,7 @@ async fn setup_discovery_clarification_apply_and_verification_preserve_disabled_
     assert_eq!(verified_disabled.mapping, disabled.mapping);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn datastore_preview_create_and_sparse_edit_use_owned_patch_path() {
     let fixture = SelfConfigFixture::new("datastore-config").await;
     fixture.grant_selected_configuration().await;
@@ -1257,7 +1257,7 @@ async fn datastore_preview_create_and_sparse_edit_use_owned_patch_path() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn structured_config_preview_and_apply_match_the_lean_model() {
     for case in gents_lean_vocab::families::self_config_structured_trace::cases() {
         let fixture = SelfConfigFixture::new("structured-config").await;
@@ -1353,7 +1353,7 @@ async fn structured_config_preview_and_apply_match_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn outcome_schema_error_returns_an_executable_schema_recovery() {
     use gents_loop::tool::Tool;
     let fixture = SelfConfigFixture::new("schema-recovery").await;
@@ -1454,7 +1454,7 @@ async fn outcome_schema_error_returns_an_executable_schema_recovery() {
         .expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn config_errors_name_the_next_call() {
     let fixture = SelfConfigFixture::new("next-call").await;
     fixture.grant_selected_configuration().await;
@@ -1570,7 +1570,7 @@ async fn config_errors_name_the_next_call() {
         .expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn config_execution_receipts_separate_rejected_syntax_from_write_dispatch() {
     let fixture = SelfConfigFixture::new("config-execution").await;
     fixture.grant_selected_configuration().await;
@@ -1658,7 +1658,7 @@ async fn config_execution_receipts_separate_rejected_syntax_from_write_dispatch(
         .expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_category_gates_the_tool() {
     let fixture = SelfConfigFixture::new("agent-gate").await;
     let without_agent = fixture.tools(&["tools"]);
@@ -1673,7 +1673,7 @@ async fn agent_category_gates_the_tool() {
         .any(|tool| tool.name() == CONFIG_TOOL_NAME));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_only_grant_cannot_acquire_node_authority_and_writes_require_exact_signer() {
     let fixture = SelfConfigFixture::new("agent-only-owner").await;
     fixture.grant_selected_configuration().await;
@@ -1734,9 +1734,7 @@ async fn agent_only_grant_cannot_acquire_node_authority_and_writes_require_exact
     .expect("agent authority can edit its own document");
     let edited: Value = serde_json::from_str(&edited).unwrap();
     assert_eq!(edited["committed"], true);
-    let foreign_identity = tokio::task::spawn_blocking(|| node_identity("foreign-signer"))
-        .await
-        .unwrap();
+    let foreign_identity = nuclei::task::spawn_blocking(|| node_identity("foreign-signer")).await;
     let params = agent_params(
         "edit",
         None,
@@ -1760,7 +1758,7 @@ async fn agent_only_grant_cannot_acquire_node_authority_and_writes_require_exact
     assert!(rejected.to_string().contains("exact local node identity"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn config_lists_are_bounded_paginated_and_inference_inventory_is_read_only() {
     let fixture = SelfConfigFixture::new("config-inventory").await;
     fixture.install_sibling("beta").await;
@@ -1831,14 +1829,14 @@ async fn config_lists_are_bounded_paginated_and_inference_inventory_is_read_only
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn config_creates_and_discovers_an_unauthenticated_local_backend() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
+    use nuclei::io::{AsyncReadExt, AsyncWriteExt};
+    use nuclei::net::TcpListener;
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let server = tokio::spawn(async move {
+    let server = nuclei::spawn(async move {
         let (mut stream, _) = listener.accept().await.unwrap();
         let mut request = vec![0; 4096];
         let count = stream.read(&mut request).await.unwrap();
@@ -1957,10 +1955,10 @@ async fn config_creates_and_discovers_an_unauthenticated_local_backend() {
     )
     .unwrap();
     assert_eq!(profiles_after["items"], profiles_before["items"]);
-    server.await.unwrap();
+    server.await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn config_targets_owned_working_agent_for_all_bound_documents() {
     let fixture = SelfConfigFixture::new("targeted-config").await;
     fixture.grant_selected_configuration().await;
@@ -2322,7 +2320,7 @@ async fn config_targets_owned_working_agent_for_all_bound_documents() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cleanup_previews_and_removes_exact_unreferenced_cycles_atomically() {
     let fixture = SelfConfigFixture::new("config-cleanup").await;
     fixture.grant_selected_configuration().await;
@@ -2499,7 +2497,7 @@ async fn cleanup_previews_and_removes_exact_unreferenced_cycles_atomically() {
 /// `manage_agents` on the Node, which an Agent holding only its own grants does
 /// not hold, whatever its Tools categories; the Node's owner chooses it through
 /// the selection document.
-#[tokio::test]
+#[nuclei::test]
 async fn user_owned_node_default_rejects_agent_update_and_accepts_user() {
     let fixture = SelfConfigFixture::new("agent-default-authority").await;
     fixture.grant_selected_configuration().await;
@@ -2562,7 +2560,7 @@ async fn user_owned_node_default_rejects_agent_update_and_accepts_user() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_clone_accepts_sibling_agent_did() {
     let fixture = SelfConfigFixture::new("agent-clone").await;
     fixture.grant_selected_configuration().await;
@@ -2610,7 +2608,7 @@ async fn agent_clone_accepts_sibling_agent_did() {
     assert_ne!(source.context_id, cloned.context_id);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_engineer_clones_an_agent_and_an_agent_without_node_administration_is_refused() {
     let fixture = SelfConfigFixture::new("catalog-holder").await;
     fixture.grant_selected_configuration().await;
@@ -2678,7 +2676,7 @@ async fn the_engineer_clones_an_agent_and_an_agent_without_node_administration_i
 /// source's self-config group, so a source's operator grant (pack
 /// installation) is never copied, whether or not the invoker holds it.
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_clone_never_copies_the_source_self_config_grants() {
     let fixture = SelfConfigFixture::new("agent-clone-grants").await;
     fixture.grant_selected_configuration().await;
@@ -2749,7 +2747,7 @@ async fn agent_clone_never_copies_the_source_self_config_grants() {
     assert!(cloned["self_config"].is_null(), "{cloned}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_clone_by_holder_copies_granted_source() {
     let fixture = SelfConfigFixture::new("agent-clone-holder").await;
     fixture.grant_selected_configuration().await;
@@ -2799,7 +2797,7 @@ async fn agent_clone_by_holder_copies_granted_source() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn foreign_agent_configuration_needs_the_catalog_grant() {
     let fixture = SelfConfigFixture::new("foreign-agent-catalog").await;
     fixture.grant_selected_configuration().await;
@@ -2819,7 +2817,7 @@ async fn foreign_agent_configuration_needs_the_catalog_grant() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn explicit_tools_grant_preserves_lsp_settings_guard_for_preview_and_apply() {
     let fixture = SelfConfigFixture::new("self-config-lsp-guard").await;
     fixture.grant_selected_configuration().await;
@@ -2886,7 +2884,7 @@ async fn explicit_tools_grant_preserves_lsp_settings_guard_for_preview_and_apply
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn profile_edit_rejects_a_context_window_above_the_advertised_maximum() {
     let fixture = SelfConfigFixture::new("profile-context-window").await;
     fixture.grant_selected_configuration().await;
@@ -2950,7 +2948,7 @@ async fn profile_edit_rejects_a_context_window_above_the_advertised_maximum() {
     assert!(stored.contains("500000"), "{stored}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out() {
     let fixture = SelfConfigFixture::new("engineer-god-mode").await;
     fixture.grant_selected_configuration().await;
@@ -3448,7 +3446,7 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
     .await);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_reads_expose_operator_catalogs_without_credentials_or_provider_calls() {
     const SECRET: &str = "operator-api-key-never-exposed";
     let fixture = SelfConfigFixture::new("backend-catalog-read").await;
@@ -3586,7 +3584,7 @@ async fn backend_reads_expose_operator_catalogs_without_credentials_or_provider_
     assert!(bound["observation"].get("catalog").is_some(), "{bound}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_resource_reads_use_resource_category_and_native_access() {
     let fixture = SelfConfigFixture::new("resource-read-exposure").await;
     fixture.grant_node_reader().await;
@@ -3685,7 +3683,7 @@ async fn modeled_resource_reads_use_resource_category_and_native_access() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn automation_read_preserves_native_selected_agent_visibility() {
     let fixture = SelfConfigFixture::new("automation-read-native-scope").await;
     fixture.grant_selected_configuration().await;
@@ -3750,7 +3748,7 @@ async fn automation_read_preserves_native_selected_agent_visibility() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pack_search_uses_registry_pagination_without_installing() {
     let app = axum::Router::new().route("/api/v1/packs", axum::routing::get(
         |axum::extract::Query(query): axum::extract::Query<BTreeMap<String, String>>| async move {
@@ -3759,9 +3757,7 @@ async fn pack_search_uses_registry_pagination_without_installing() {
             axum::Json(json!({"packs":[{"namespace":"fixture","name":"documents_fixture","latest":"1.0.0","description":"Code review"}],"has_more":page == "1"}))
         }
     ));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (address, server) = gents_store::test_support::spawn_test_router(app).await;
     let (fixture, tools) = signed_pack_tool_with_registry(
         "registry-search",
         test_plugins(),
@@ -3819,7 +3815,7 @@ async fn pack_search_uses_registry_pagination_without_installing() {
     server.abort();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pack_install_blocks_a_dependency_plugin_without_operator_authority() {
     let edit = |dir: &std::path::Path, change: &dyn Fn(&mut Value)| {
         let path = dir.join("manifest.json");
@@ -3899,7 +3895,7 @@ async fn pack_install_blocks_a_dependency_plugin_without_operator_authority() {
 /// the refusal names the same call with the choice, and each choice does
 /// what the operator CLI's `--keep` and `--overwrite` do.
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_agent_decides_what_a_pack_does_with_documents_edited_live() {
     let (_fixture, directory) =
         gents_pack::test_support::fixture_pack_copy("documents_fixture", &json!({}));
@@ -4079,7 +4075,7 @@ async fn an_agent_decides_what_a_pack_does_with_documents_edited_live() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pack_preview_remove_omits_apply_with_when_declared_collections_are_unavailable() {
     use gents_protocol::document_query::{
         fields::pack_installation as fields, Filter, Query, Selection,
@@ -4316,7 +4312,7 @@ async fn seed_account_view(
     .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn config_backend_accounts_lists_accounts_and_usage_read_only() {
     let fixture = SelfConfigFixture::new("config-accounts").await;
     fixture.grant_node_reader().await;
@@ -4411,7 +4407,7 @@ async fn config_backend_accounts_lists_accounts_and_usage_read_only() {
         .is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn config_backend_accounts_needs_the_backend_grant() {
     let fixture = SelfConfigFixture::new("config-accounts-grant").await;
     let tools = fixture.tools(&["node", "profile"]);
@@ -4440,7 +4436,7 @@ async fn config_backend_accounts_needs_the_backend_grant() {
         .is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn no_lockout_rejects_current_agent_disable_in_preview_and_commit() {
     let fixture = SelfConfigFixture::new("disable-preview-parity").await;
     fixture.grant_selected_configuration().await;
@@ -4496,7 +4492,7 @@ async fn no_lockout_rejects_current_agent_disable_in_preview_and_commit() {
     assert!(current.enabled);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_only_edits_preserve_an_optional_absent_context() {
     let fixture = SelfConfigFixture::new("contextless-agent-edit").await;
     fixture.grant_selected_configuration().await;
@@ -4548,7 +4544,7 @@ async fn agent_only_edits_preserve_an_optional_absent_context() {
 /// every agent that selects them: with the pack grant alone it is refused for
 /// a Tools a sibling shares, as a Tools edit is, and the catalog grant wires
 /// it.
-#[tokio::test]
+#[nuclei::test]
 async fn pack_wire_into_a_shared_tools_needs_the_catalog_grant() {
     let (workspace, artifact, archive) =
         gents_pack::pack::plugin_lifecycle::tests::fixture("1.0.0", false);
@@ -4638,7 +4634,7 @@ async fn pack_wire_into_a_shared_tools_needs_the_catalog_grant() {
     assert!(selected.contains("fixture/native_echo"), "{selected}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_pack_local_install_inspection_selection_and_digest_fence() {
     let (workspace, artifact, archive) =
         gents_pack::pack::plugin_lifecycle::tests::fixture("1.0.0", false);
@@ -4889,7 +4885,7 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_pack_local_paths_and_approval_fail_closed() {
     let (workspace, artifact, _) =
         gents_pack::pack::plugin_lifecycle::tests::fixture("1.0.0", true);
@@ -4995,7 +4991,7 @@ async fn native_pack_local_paths_and_approval_fail_closed() {
 /// grant exists in the plugin home, so the exact downloaded-style artifact
 /// bytes flow through the same digest-pinned receipt.
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_pack_local_path_installs_mixed_documents_pack_with_fenced_plugin_authority() {
     let (fixture, directory) =
         gents_pack::test_support::fixture_pack_copy("documents_fixture", &json!({}));
@@ -5210,7 +5206,7 @@ async fn native_pack_local_path_installs_mixed_documents_pack_with_fenced_plugin
 /// reports blockers under an untrusted namespace and commit stays blocked
 /// until the operator grant exists in the plugin home.
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_pack_local_path_plugins_only_still_requires_operator_grant() {
     let (workspace, artifact, _) =
         gents_pack::pack::plugin_lifecycle::tests::fixture("1.0.0", true);
@@ -5353,7 +5349,7 @@ async fn install_chat_account_fences(fixture: &SelfConfigFixture) {
 /// schema or installation side effect — while the provider's default account
 /// and an account-free backend install.
 
-#[tokio::test]
+#[nuclei::test]
 async fn pack_documents_install_refuses_non_default_account_inference_bindings() {
     let (_home, plugins) = crate::test_support::home_with_fixture_pack("documents_fixture");
     let (fixture, tools) = signed_pack_tool("documents-account-fence", plugins).await;
@@ -5482,7 +5478,7 @@ async fn pack_documents_install_refuses_non_default_account_inference_bindings()
     assert!(node.get_collection("FixtureJob").unwrap().is_some());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn provisioning_the_engineer_grants_what_the_model_names() {
     let fixture = SelfConfigFixture::new("engineer-provisioning").await;
     let owner = fixture.db.node_identity.did().to_owned();

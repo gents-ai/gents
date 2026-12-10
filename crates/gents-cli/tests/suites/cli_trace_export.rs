@@ -41,7 +41,7 @@ fn assert_projection_records_match_schema(
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn trace_export_emits_amy_style_jsonl_and_classifies_completed_failures() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let agent_home = tempdir.path().join("agent-home");
@@ -399,7 +399,7 @@ fn trace_project_schema_prints_adapter_contracts_without_runtime() -> Result<()>
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn trace_timeline_reconstructs_request_events_from_persisted_rows() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let agent_home = tempdir.path().join("agent-home");
@@ -848,7 +848,7 @@ async fn seed_manifest_rendered_request_row(node: &UserSeededHome) -> Result<()>
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn trace_capture_fetches_metadata_with_field_commit_cid() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let agent_home = tempdir.path().join("agent-home");
@@ -1080,7 +1080,7 @@ async fn trace_capture_fetches_metadata_with_field_commit_cid() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn trace_project_exports_first_adapter_shapes_from_persisted_rows() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let agent_home = tempdir.path().join("agent-home");

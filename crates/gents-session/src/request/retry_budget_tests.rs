@@ -33,7 +33,7 @@ fn generated_successor_budgets_match_the_model() {
 /// Each modeled pin is stored as a real signed row: a Node-signed pin under
 /// the Node's key, any other under a second key, and the reader verifies the
 /// signature against the request's Node DID before choosing.
-#[tokio::test]
+#[nuclei::test]
 async fn generated_pin_reads_match_the_model() {
     use gents_lean_vocab::families::request_pinned_retry_budget_read_pins_cases as family;
     let keys = tempfile::tempdir().unwrap();
@@ -67,7 +67,7 @@ async fn generated_pin_reads_match_the_model() {
 /// refuses the Agent's update and delete of that pin, and a pin the Agent
 /// writes itself is not one the reader accepts (Lean
 /// `Identity.RequestRetryBudget`).
-#[tokio::test]
+#[nuclei::test]
 async fn the_working_agent_cannot_change_its_pinned_budget() {
     let (node, _db, identity, agent) = test_node().await;
     let working_agent = agent_identity(&identity, &agent);

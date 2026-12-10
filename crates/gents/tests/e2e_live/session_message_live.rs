@@ -14,8 +14,8 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::{collection::Collection, identity::NodeIdentity};
 use gents_tools::surface::ToolCeiling;
+use nuclei::io::{AsyncReadExt, AsyncWriteExt};
 use serde::Deserialize;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::support::fixtures::{agent_target, configure_agent_tools};
 use crate::support::interrupt::BootedAgent;
@@ -91,9 +91,8 @@ fn init_live_test_tracing() {
 }
 
 async fn temp_workspace(label: &str) -> tempfile::TempDir {
-    tokio::task::spawn_blocking(tempfile::tempdir)
+    nuclei::task::spawn_blocking(tempfile::tempdir)
         .await
-        .expect("create temporary workspace task")
         .unwrap_or_else(|error| panic!("{label} workspace: {error}"))
 }
 
@@ -300,7 +299,7 @@ impl LiveNode {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn live_local_create_session() -> Result<()> {
     let target = live_target().await;
     let fx = LiveNode::new(
@@ -433,7 +432,7 @@ async fn live_local_create_session() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn live_standard_backgrounding_uses_real_inference() -> Result<()> {
     init_live_test_tracing();
     let target = live_target().await;
@@ -971,7 +970,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn live_fan_out_list_and_continue() -> Result<()> {
     init_live_test_tracing();
     let target = live_target().await;
@@ -1207,7 +1206,7 @@ async fn live_fan_out_list_and_continue() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn live_agent_interrupt_is_spawner_only() -> Result<()> {
     init_live_test_tracing();
     let target = live_target().await;
@@ -1376,7 +1375,7 @@ reply exactly BLOCKED_JOB_DONE. Do not call any other tool."
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn live_hop_bound_stops_chain() -> Result<()> {
     init_live_test_tracing();
     let target = live_target().await;
@@ -1521,7 +1520,7 @@ exactly RELAY_DONE and call no other tool.",
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn live_interrupt_does_not_cascade() -> Result<()> {
     init_live_test_tracing();
     let target = live_target().await;
@@ -1757,7 +1756,7 @@ sentence that repeats, verbatim, every code word reported in the notifications."
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn live_agent_message_interrupt_steers() -> Result<()> {
     init_live_test_tracing();
     let target = live_target().await;
@@ -1917,7 +1916,7 @@ async fn live_agent_message_interrupt_steers() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn live_goal_does_not_suppress_completion_wake() -> Result<()> {
     init_live_test_tracing();
     let target = live_target().await;
@@ -2081,7 +2080,7 @@ async fn live_goal_does_not_suppress_completion_wake() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 #[ignore = "stress scenario: select GENTS_LIVE_TARGET and GENTS_LIVE_SOAK_SEED, then pass --ignored"]
 async fn live_randomized_soak() -> Result<()> {
     use rand::{Rng, SeedableRng};
@@ -2342,9 +2341,9 @@ impl SessionChanges {
         }
     }
 
-    async fn wait(&mut self, deadline: tokio::time::Instant) {
-        let _ = tokio::time::timeout_at(deadline, async {
-            tokio::select! {
+    async fn wait(&mut self, deadline: nuclei::time::Instant) {
+        let _ = nuclei::time::timeout_at(deadline, async {
+            nuclei::select! {
                 _ = self.requests.recv() => (),
                 _ = self.tools.recv() => (),
                 _ = self.messages.recv() => (),
@@ -2360,13 +2359,13 @@ where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Option<T>>,
 {
-    let deadline = tokio::time::Instant::now() + timeout;
+    let deadline = nuclei::time::Instant::now() + timeout;
     let mut changes = SessionChanges::new(node).await;
     loop {
         if let Some(found) = check().await {
             return Some(found);
         }
-        if tokio::time::Instant::now() >= deadline {
+        if nuclei::time::Instant::now() >= deadline {
             return None;
         }
         changes.wait(deadline).await;
@@ -2385,12 +2384,12 @@ where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T, E>>,
 {
-    let deadline = tokio::time::Instant::now() + timeout;
+    let deadline = nuclei::time::Instant::now() + timeout;
     let mut changes = SessionChanges::new(node).await;
     loop {
         match check().await {
             Ok(found) => return found,
-            Err(last) if tokio::time::Instant::now() >= deadline => {
+            Err(last) if nuclei::time::Instant::now() >= deadline => {
                 if let Some(session_id) = diag_session {
                     dump_session_diagnostics(node, session_id).await;
                 }
@@ -2638,8 +2637,8 @@ async fn wait_for_caused_requests(
 
 struct ProcessGate {
     socket: std::path::PathBuf,
-    released: tokio::sync::watch::Sender<bool>,
-    task: tokio::task::JoinHandle<()>,
+    released: nuclei::sync::watch::Sender<bool>,
+    task: nuclei::Task<()>,
 }
 
 impl ProcessGate {
@@ -2648,15 +2647,15 @@ impl ProcessGate {
             "{}.sock",
             &uuid::Uuid::new_v4().simple().to_string()[..8]
         ));
-        let listener = tokio::net::UnixListener::bind(&socket).expect("bind process gate");
-        let (released, receiver) = tokio::sync::watch::channel(false);
-        let task = tokio::spawn(async move {
+        let listener = nuclei::net::UnixListener::bind(&socket).expect("bind process gate");
+        let (released, receiver) = nuclei::sync::watch::channel(false);
+        let task = nuclei::spawn(async move {
             while let Ok((mut connection, _)) = listener.accept().await {
                 let mut receiver = receiver.clone();
-                tokio::spawn(async move {
+                nuclei::spawn(async move {
                     let mut request = [0; 1024];
                     if !matches!(
-                        tokio::time::timeout(
+                        nuclei::time::timeout(
                             Duration::from_secs(BLOCKED_COMMAND_TIMEOUT_SECS),
                             connection.read(&mut request)
                         )
@@ -2665,7 +2664,7 @@ impl ProcessGate {
                     ) {
                         return;
                     }
-                    if tokio::time::timeout(
+                    if nuclei::time::timeout(
                         Duration::from_secs(BLOCKED_COMMAND_TIMEOUT_SECS),
                         receiver.wait_for(|released| *released),
                     )
@@ -2680,7 +2679,8 @@ impl ProcessGate {
                         )
                         .await;
                     let _ = connection.shutdown().await;
-                });
+                })
+                .detach();
             }
         });
         Self {

@@ -763,7 +763,7 @@ async fn embedded() -> (
     (db, user, access, agents)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn wrappers_read_the_stored_turn() {
     let (db, _user, access, agents) = embedded().await;
     let node_did = db.node_identity.did();

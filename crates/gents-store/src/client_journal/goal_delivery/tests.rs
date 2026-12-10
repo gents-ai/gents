@@ -305,7 +305,7 @@ fn reference_of(command: SessionGoalControl) -> Result<GoalSubmissionReference> 
     })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_delivery_histories_bind_native_signed_preparations() -> Result<()> {
     for case in gents_lean_vocab::families::goal_client_delivery_contracts_trace::cases() {
         let input = serde_json::to_value(&case.input)?;

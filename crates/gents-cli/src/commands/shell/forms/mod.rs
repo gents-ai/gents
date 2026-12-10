@@ -143,6 +143,7 @@ pub(super) async fn save(
 /// What `act` on `form`, showing `values` for the document `id`, did, in the tone the form
 /// shows it.
 pub(super) async fn act(
+    edge: edge::Edge,
     access: &ConfigAccess,
     node_did: &str,
     form: &FormRef,
@@ -160,7 +161,7 @@ pub(super) async fn act(
         (
             FormRef::New(Doc::RemoteTool) | FormRef::Edit(Doc::RemoteTool, _),
             FormAct::TestConnection,
-        ) => remote_tool::test(values, id).await,
+        ) => remote_tool::test(edge, values, id).await,
         _ => (NOT_WIRED.to_string(), Tone::Warn),
     }
 }

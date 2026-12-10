@@ -4,8 +4,8 @@ use std::sync::Arc;
 use anyhow::Result;
 use defra_node::Node as EmbeddedNode;
 use futures::{stream, StreamExt};
+use nuclei::sync::CancellationToken;
 use rapidhash::{RapidHashMap, RapidHashSet};
-use tokio_util::sync::CancellationToken;
 
 use gents_store::identity::NodeIdentity;
 
@@ -212,8 +212,8 @@ pub(super) async fn run_pairing_reconciler_loop(
     sweep_interval: std::time::Duration,
     cancel: &CancellationToken,
 ) {
-    let mut interval = tokio::time::interval(sweep_interval);
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut interval = nuclei::time::interval(sweep_interval);
+    interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
     let mut replay_connections = BTreeMap::new();
     let mut failing_peers = BTreeSet::<String>::new();
     let mut subscription_open = true;
@@ -242,7 +242,7 @@ pub(super) async fn run_pairing_reconciler_loop(
     }
 
     loop {
-        tokio::select! {
+        nuclei::select! {
             biased;
             _ = cancel.cancelled() => return,
             _ = interval.tick() => {
@@ -412,7 +412,7 @@ async fn sweep_pairings_status_until_cancelled_for_peers(
     target_peers: Option<&RapidHashSet<String>>,
     cancel: &CancellationToken,
 ) -> SweepStatus {
-    tokio::select! {
+    nuclei::select! {
         biased;
         _ = cancel.cancelled() => SweepStatus::Cancelled,
         succeeded = sweep_pairings_logged(admin, store, state, target_peers) => {

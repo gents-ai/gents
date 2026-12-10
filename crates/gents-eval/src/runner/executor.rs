@@ -5,10 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use gents_protocol::request_lifecycle::RequestLifecycleState;
+use nuclei::sync::CancellationToken;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use tokio_util::sync::CancellationToken;
 
 use crate::runner::embedded::observe::{InferenceCallEvidence, MessageEvidence, ToolCallEvidence};
 use crate::runner::progress::StageProgress;

@@ -7,7 +7,7 @@ use gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot;
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use std::sync::Arc;
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_startup_demotions_release_only_durable_current_obligations() {
     use gents_lean_vocab::families::runtime_startup_admission_try_demote as family;
     for case in family::cases() {
@@ -113,7 +113,7 @@ async fn generated_startup_demotions_release_only_durable_current_obligations() 
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn startup_generation_trace_matches_the_lean_model() {
     let cases = gents_lean_vocab::families::startup_readiness_generation_trace::cases::<String>();
     for (index, case) in cases.into_iter().enumerate() {

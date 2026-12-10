@@ -52,7 +52,7 @@ fn modeled_removal_requires_the_exact_returned_document() {
     assert!(confirm_removal(&json!({"data": {"delete_Skill": null}}), "Skill", "doc").is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_callback_configuration_publication_and_revocation() -> Result<()> {
     use gents_store::identity::NodeIdentity as _;
     let keys = tempfile::tempdir()?;
@@ -211,7 +211,7 @@ fn backend_metadata_mutation(owner: &str, id: &str, name: &str) -> String {
     )
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn ignored_wire_api_warns_once_per_changed_backend_through_common_apply_owner() -> Result<()>
 {
     let node = Arc::new(gents_store::test_support::node_builder().build().await?);
@@ -244,7 +244,7 @@ async fn ignored_wire_api_warns_once_per_changed_backend_through_common_apply_ow
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unchanged_desired_state_replay_does_not_add_document_commit() -> Result<()> {
     let node = Arc::new(gents_store::test_support::node_builder().build().await?);
     register_config_schemas(&node).await?;
@@ -331,7 +331,7 @@ fn plan_admission_matches_lean() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn replacement_resets_defaults_and_preserves_backend_observations() -> Result<()> {
     let node = Arc::new(gents_store::test_support::node_builder().build().await?);
     register_config_schemas(&node).await?;
@@ -392,7 +392,7 @@ async fn replacement_resets_defaults_and_preserves_backend_observations() -> Res
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn ambiguous_scope_aborts_transaction_including_prior_staged_writes() -> Result<()> {
     let node = Arc::new(gents_store::test_support::node_builder().build().await?);
     register_config_schemas_dropping_unique_indexes(&node, &[Collection::InferenceBackend]).await?;
@@ -440,7 +440,7 @@ async fn ambiguous_scope_aborts_transaction_including_prior_staged_writes() -> R
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_records_pages_across_batches_and_omits_missing_ids() -> Result<()> {
     let node = Arc::new(gents_store::test_support::node_builder().build().await?);
     register_config_schemas(&node).await?;
@@ -474,7 +474,7 @@ async fn read_records_pages_across_batches_and_omits_missing_ids() -> Result<()>
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn desired_state_apply_batches_identity_reads_by_collection_and_owner() -> Result<()> {
     let node = Arc::new(gents_store::test_support::node_builder().build().await?);
     register_config_schemas(&node).await?;
@@ -526,7 +526,7 @@ async fn desired_state_apply_batches_identity_reads_by_collection_and_owner() ->
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_records_rejects_duplicate_live_documents_naming_them() -> Result<()> {
     let node = Arc::new(gents_store::test_support::node_builder().build().await?);
     register_config_schemas_dropping_unique_indexes(&node, &[Collection::InferenceBackend]).await?;
@@ -584,7 +584,7 @@ fn cyclic_configuration(owner: &str, agent_did: &str) -> Vec<DesiredStateApplyDo
     ]
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_default_replacements_preserve_runtime_startup_selection() -> Result<()> {
     use gents_lean_vocab::families::configuration_scope_default_replacement as family;
 
@@ -709,7 +709,7 @@ async fn read_principal_and_default(
         .await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn retained_inbound_references_and_cycles_share_atomic_publication() -> Result<()> {
     let node = Arc::new(gents_store::test_support::node_builder().build().await?);
     register_config_schemas(&node).await?;
@@ -839,7 +839,7 @@ async fn retained_inbound_references_and_cycles_share_atomic_publication() -> Re
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn replacement_checks_actual_update_and_unchanged_duplicate_rows() -> Result<()> {
     let node = Arc::new(gents_store::test_support::node_builder().build().await?);
     register_config_schemas_dropping_unique_indexes(&node, &[Collection::AgentContext]).await?;
@@ -876,7 +876,7 @@ async fn replacement_checks_actual_update_and_unchanged_duplicate_rows() -> Resu
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn expect_existing_documents_unchanged_rejects_drifted_live_rows() -> Result<()> {
     let node = Arc::new(gents_store::test_support::node_builder().build().await?);
     register_config_schemas(&node).await?;
@@ -967,7 +967,7 @@ fn renamed(owner: &str, id: &str, name: &str) -> Value {
     value
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn drifted_expectation_refuses_and_writes_nothing() -> Result<()> {
     let (access, owner) = cas_node().await?;
     apply(
@@ -1010,7 +1010,7 @@ async fn drifted_expectation_refuses_and_writes_nothing() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn absent_expectations_are_checked_in_both_directions() -> Result<()> {
     let (access, owner) = cas_node().await?;
     apply(&access, vec![document(backend(owner, "present"))]).await?;
@@ -1057,7 +1057,7 @@ async fn absent_expectations_are_checked_in_both_directions() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn guarded_application_matches_lean_apply_if_cases() -> Result<()> {
     use gents_lean_vocab::families::apply_reconcile_contract_cases_apply_if_cases as family;
 
@@ -1173,7 +1173,7 @@ async fn guarded_application_matches_lean_apply_if_cases() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn merged_publication_matches_lean_apply_cases() -> Result<()> {
     use gents_lean_vocab::families::apply_reconcile_contract_cases_apply_cases as family;
 
@@ -1406,7 +1406,7 @@ async fn obligation_node() -> Result<Arc<EmbeddedNode>> {
     Ok(node)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn output_obligation_count_field_must_hold_a_count_on_the_target_collection() -> Result<()> {
     let node = obligation_node().await?;
     let access = runtime_access(&node)?;
@@ -1555,7 +1555,7 @@ async fn published_event_sources(node: &EmbeddedNode) -> Result<Vec<Value>> {
         .clone())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn event_source_count_field_must_hold_a_count_on_the_source_collection() -> Result<()> {
     let node = event_source_node().await?;
     let access = runtime_access(&node)?;
@@ -1631,7 +1631,7 @@ async fn event_source_count_field_must_hold_a_count_on_the_source_collection() -
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn event_source_correlation_field_must_be_a_string() -> Result<()> {
     let node = event_source_node().await?;
     let access = runtime_access(&node)?;
@@ -1679,7 +1679,7 @@ async fn event_source_correlation_field_must_be_a_string() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schema_obligation_publication_matches_lean() -> Result<()> {
     use gents_lean_vocab::families::schema_obligations_publication as family;
     use serde::{Deserialize, Serialize};
@@ -1870,7 +1870,7 @@ async fn schema_obligation_publication_matches_lean() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn outcome_delivery_requires_a_string_handoff_id_on_its_source_collection() -> Result<()> {
     let (builder, runtime) = gents_store::test_support::keyed_node_builder();
     let node = Arc::new(builder.with_node_acp_enabled().build().await?);
@@ -2065,7 +2065,7 @@ fn every_fire_template_is_judged_with_its_field_named() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn publication_applies_native_route_template_fields_the_schema_does_not_declare() -> Result<()>
 {
     let node = Arc::new(gents_store::test_support::node_builder().build().await?);
@@ -2108,7 +2108,7 @@ async fn publication_applies_native_route_template_fields_the_schema_does_not_de
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_node_binding_uses_runtime_visibility_without_changing_agent_actor() -> Result<()> {
     // Modeled DIDs carry no keys; held identities play the modeled User,
     // runtime and Agent so the User's configuration writes are signed.
@@ -2204,7 +2204,7 @@ async fn modeled_node_binding_uses_runtime_visibility_without_changing_agent_act
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn projection_binding_publication_follows_modeled_native_ownership() -> Result<()> {
     use gents_store::config_client::{GraphqlEndpoint, NodePermission};
     use gents_store::identity::NodeIdentity;

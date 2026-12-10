@@ -7,7 +7,7 @@ use gents_store::config_client::ConfigAccess;
 use gents_store::identity::{KeyIdentity, NodeIdentity};
 use gents_store::node_scope::ContextCalls as _;
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_goal_submission_stages_the_session_before_its_goal_and_rolls_back_together() {
     for case in gents_lean_vocab::families::contracts_goal_backed_runtime::cases() {
         let name = case.input.name.as_str();
@@ -259,7 +259,7 @@ async fn agent_goal_submission_stages_the_session_before_its_goal_and_rolls_back
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn http_client_creates_session_and_grants_only_its_selected_agent() {
     let home = tempfile::tempdir().unwrap();
     let user = KeyIdentity::load_or_create(home.path().join("user.key"), None).unwrap();

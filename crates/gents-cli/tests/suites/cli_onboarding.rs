@@ -472,7 +472,7 @@ async fn observe_identity(case: &IdentityCase, command: &[&str]) -> Result<&'sta
         None
     };
 
-    let output = tokio::process::Command::from(fixture.command(command, case.selection, &home)?)
+    let output = nuclei::process::Command::from(fixture.command(command, case.selection, &home)?)
         .output()
         .await?;
 
@@ -501,7 +501,7 @@ async fn observe_identity(case: &IdentityCase, command: &[&str]) -> Result<&'sta
     Ok(outcome)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn every_client_command_decides_its_identity_by_the_selected_home() -> Result<()> {
     use gents_lean_vocab::families::install_repair_client_commands as family;
     let cases = family::cases::<String, String>();
@@ -575,7 +575,7 @@ fn first_run_step(user_home: &Path, home: &Path, step: &str, graphql: &str) -> R
 /// provisioning call sets up the home and its Engineer, the node is served,
 /// and the desktop's own writes then reach that Engineer, whose backend is
 /// still disabled (Lean `SelfConfig.candidateResolution`: deferred).
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn desktop_first_run_without_inference_sets_up_the_engineer() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let user_home = tempdir.path();
@@ -642,7 +642,7 @@ async fn provision_as_the_desktop(
     let root = home.with_file_name("root");
     fs::create_dir_all(&root)?;
     gents_server::server_host::ensure_standard_home_with_core_packs(
-        &gents_store::test_support::runtime_handle(),
+        &gents_store::test_support::test_edge(),
         gents_server::server_host::ProvisionOptions {
             home,
             desktop_root,
@@ -673,7 +673,7 @@ fn core_pack_archives() -> &'static [(&'static str, &'static [u8])] {
     Box::leak(archives.into_boxed_slice())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "run by the first-run tests in the fixture's HOME"]
 async fn desktop_first_run_in_fixture_home() -> Result<()> {
     let home = PathBuf::from(std::env::var_os(FIRST_RUN_HOME_ENV).context("fixture home")?);

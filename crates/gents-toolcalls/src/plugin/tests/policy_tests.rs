@@ -241,7 +241,7 @@ fn assert_refused_with_policy_get(failure: &Value, verb: &str, permission: &str)
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn engineer_grants_held_permission_to_sibling_and_policy_get_shows_it() {
     let fixture = PolicyFixture::new("policy-grant-held").await;
     let sibling = fixture.install_sibling("Reviewer").await;
@@ -275,7 +275,7 @@ async fn engineer_grants_held_permission_to_sibling_and_policy_get_shows_it() {
     assert!(granted, "{view}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn engineer_grant_of_non_held_permission_is_refused_naming_policy_get() {
     let fixture = PolicyFixture::new("policy-grant-not-held").await;
     let sibling = fixture.install_sibling("Reviewer").await;
@@ -298,7 +298,7 @@ async fn engineer_grant_of_non_held_permission_is_refused_naming_policy_get() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn engineer_grant_of_admin_class_permission_is_refused_even_when_held() {
     let fixture = PolicyFixture::new("policy-grant-admin-class").await;
     let sibling = fixture.install_sibling("Reviewer").await;
@@ -323,7 +323,7 @@ async fn engineer_grant_of_admin_class_permission_is_refused_even_when_held() {
     assert!(!names.contains(&"add-nac-relation".to_owned()), "{view}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn engineer_revokes_held_permission_and_receipt_states_access_honestly() {
     let fixture = PolicyFixture::new("policy-revoke-held").await;
     let sibling = fixture.install_sibling("Reviewer").await;
@@ -363,7 +363,7 @@ async fn engineer_revokes_held_permission_and_receipt_states_access_honestly() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn policy_explain_names_the_real_denial_and_the_grant_that_would_allow_it() {
     let fixture = PolicyFixture::new("policy-explain-denial").await;
     let sibling = fixture.install_sibling("Reviewer").await;
@@ -417,7 +417,7 @@ async fn policy_explain_names_the_real_denial_and_the_grant_that_would_allow_it(
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn explain_reports_missing_add_nac_relation_when_permission_is_held() {
     let fixture = PolicyFixture::new("policy-explain-no-operation").await;
     let sibling = fixture.install_sibling("Reviewer").await;
@@ -444,7 +444,7 @@ async fn explain_reports_missing_add_nac_relation_when_permission_is_held() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_without_policy_category_is_refused_even_with_native_operation() {
     let fixture = PolicyFixture::new("policy-no-category").await;
     let sibling = fixture.install_sibling("Reviewer").await;
@@ -475,7 +475,7 @@ async fn agent_without_policy_category_is_refused_even_with_native_operation() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn policy_get_on_another_subject_is_refused_without_nac_status() {
     let fixture = PolicyFixture::new("policy-read-refusal").await;
     let sibling = fixture.install_sibling("Reviewer").await;
@@ -500,7 +500,7 @@ async fn policy_get_on_another_subject_is_refused_without_nac_status() {
         .expect("policy get on self is always readable");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn engineer_grants_document_relation_through_manager_relation() {
     let fixture = PolicyFixture::new("policy-document-relation").await;
     let reviewer = fixture.install_sibling("Reviewer").await;
@@ -559,7 +559,7 @@ async fn engineer_grants_document_relation_through_manager_relation() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn policy_revoke_of_own_lockout_permissions_is_refused_under_no_lockout() {
     let fixture = PolicyFixture::new("policy-self-lockout").await;
     fixture
@@ -620,7 +620,7 @@ async fn policy_revoke_of_own_lockout_permissions_is_refused_under_no_lockout() 
 /// Lean `SelfConfig.catalog_refusal_words_name_the_node` and
 /// `catalog_is_not_self_granted`: the refusal's words are words the policy
 /// tool answers for the Node, and its next call confirms what the Agent holds.
-#[tokio::test]
+#[nuclei::test]
 async fn the_catalog_refusal_names_what_the_policy_tool_answers() {
     let fixture = PolicyFixture::new("policy-catalog-words").await;
     fixture.grant_engineer_sets(&[]).await;
@@ -703,7 +703,7 @@ async fn the_catalog_refusal_names_what_the_policy_tool_answers() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_agent_never_removes_a_relation_of_a_session_it_published() {
     let fixture = PolicyFixture::new("policy-session-custody").await;
     fixture.grant_engineer_sets(&[]).await;
@@ -824,7 +824,7 @@ async fn order_items(access: &ConfigAccess) -> Vec<String> {
 /// DefraDB: the Engineer registers a policy, a collection binds it, the
 /// Engineer's order is invisible to the analyst until a `reader` grant, which
 /// lets it read and not update, and the revoke takes the read away.
-#[tokio::test]
+#[nuclei::test]
 async fn engineer_creates_a_document_policy_and_shares_one_order_read_only() {
     let fixture = PolicyFixture::new("policy-create-document").await;
     let (analyst_did, analyst) = fixture.install_sibling_access("Analyst").await;

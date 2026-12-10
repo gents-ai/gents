@@ -17,7 +17,7 @@ pub(crate) async fn dispatch(command: FleetCommand) -> Result<()> {
 async fn fleet_slots(args: FleetSlotsArgs) -> Result<()> {
     let graphql = resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;
     let url = runtime_fleet_slots_url(graphql.url())?;
-    let client = reqwest::Client::builder()
+    let client = gents_protocol::graphql::http_client_builder()?
         .timeout(std::time::Duration::from_secs(5))
         .build()
         .context("building HTTP client")?;
@@ -28,7 +28,7 @@ async fn fleet_slots(args: FleetSlotsArgs) -> Result<()> {
 }
 
 fn runtime_fleet_slots_url(graphql: &str) -> Result<String> {
-    let mut url = reqwest::Url::parse(graphql).context("parsing GraphQL endpoint URL")?;
+    let mut url = url::Url::parse(graphql).context("parsing GraphQL endpoint URL")?;
     url.set_path("/fleet/slots");
     url.set_query(None);
     url.set_fragment(None);

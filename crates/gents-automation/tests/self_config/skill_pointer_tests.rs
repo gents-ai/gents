@@ -13,7 +13,7 @@ fn named(text: &str) -> Option<String> {
 /// Each case's catalog is the caller's own; each help event reads that page
 /// and each failure event makes a call at that path that fails, in its
 /// request, through the config and schema tools a surface builds for it.
-#[tokio::test]
+#[nuclei::test]
 async fn help_pages_and_first_failures_name_the_callers_covering_skill() {
     gents_lean_vocab::snapshot().await;
     for (index, case) in family::cases::<String>().into_iter().enumerate() {
@@ -66,7 +66,7 @@ async fn help_pages_and_first_failures_name_the_callers_covering_skill() {
             } else {
                 argv.push("missing".into());
             }
-            let mut entry = ToolScopeEntry::new(None, tokio_util::sync::CancellationToken::new());
+            let mut entry = ToolScopeEntry::new(None, nuclei::sync::CancellationToken::new());
             entry.identity = Some(ToolRequestIdentity::new(
                 None,
                 None,
@@ -96,7 +96,7 @@ async fn help_pages_and_first_failures_name_the_callers_covering_skill() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn every_engineer_help_page_names_its_covering_skill() {
     let fixture =
         gents_automation::test_support::self_config_fixture("skill-pointer-all-pages").await;
@@ -131,7 +131,7 @@ async fn every_engineer_help_page_names_its_covering_skill() {
     .with_skill_pointers(pointers.clone());
     let db_tool =
         gents_tools::builtin::db::DbTool::for_schema(schema).with_skill_pointers(pointers);
-    let envelope = ToolScopeEntry::new(None, tokio_util::sync::CancellationToken::new()).call();
+    let envelope = ToolScopeEntry::new(None, nuclei::sync::CancellationToken::new()).call();
 
     let index = config_tool
         .call(json!({"argv": ["help"]}).to_string(), &envelope)

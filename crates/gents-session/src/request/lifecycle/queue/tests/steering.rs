@@ -25,7 +25,7 @@ async fn enqueue_test_steering(
     enqueue_steering_request(&db.node, parent, content, input, &signer).await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn steering_admission_keeps_signed_content_queued_without_transcript_publication() {
     let db = AgentHome::start("steering-admission-only").await;
     let mut parent = parent_request(db.node_did(), db.agent_did(), "steering-session");
@@ -83,7 +83,7 @@ async fn steering_admission_keeps_signed_content_queued_without_transcript_publi
     assert_eq!(messages["AgentMessage"], serde_json::json!([]));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_pending_steering_terminals_retain_signed_admission_without_output() {
     for case in
         gents_lean_vocab::families::contracts_queued_steering_trace_pending_terminal::cases()
@@ -185,7 +185,7 @@ fn retains_signed_admission(before: &serde_json::Value, after: &serde_json::Valu
         && after["admission_signature"] == before["admission_signature"]
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_owned_prepublication_terminals_retain_signed_admission_without_output() {
     for case in gents_lean_vocab::families::contracts_queued_steering_trace_owned_terminal::cases()
     {

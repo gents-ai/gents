@@ -5,8 +5,8 @@ use gents_desktop_core::client::journal::JournalOptions;
 use gents_observe::client_projection::observe::{spawn_observer, ObservedStores};
 use gents_store::client_journal::paths::DesktopPaths;
 use gents_store::client_journal::runtime_directory::RuntimeDirectory;
+use nuclei::sync::watch;
 use std::sync::Arc;
-use tokio::sync::watch;
 
 impl ClientRuntime {
     pub async fn start() -> Result<Self> {
@@ -24,18 +24,19 @@ impl ClientRuntime {
     pub async fn start_with_paths_reporting_stages(
         paths: DesktopPaths,
         options: ClientRuntimeOptions,
-        completed_stage: watch::Sender<&'static str>,
+        completed_stage: watch::Sender<String>,
     ) -> Result<Self> {
         Self::start_reporting_stages(paths, options, Some(completed_stage)).await
     }
     async fn start_reporting_stages(
         paths: DesktopPaths,
         mut options: ClientRuntimeOptions,
-        completed_stage: Option<watch::Sender<&'static str>>,
+        completed_stage: Option<watch::Sender<String>>,
     ) -> Result<Self> {
         use gents_store::identity::NodeIdentity as _;
-        let inference_activity_client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
+        let edge = resolve_client_edge(&options)?;
+        let inference_activity_client = net::http::Client::builder(edge.clone())
+            .no_redirect()
             .build()
             .map_err(|error| anyhow::anyhow!("build inference activity client: {error}"))?;
         let journal = ClientJournal::open(
@@ -44,10 +45,11 @@ impl ClientRuntime {
                 store_key_custody: options.store_key_custody,
                 store_key_provider: options.store_key_provider.take(),
             },
+            edge,
         )
         .await?;
         if let Some(stages) = &completed_stage {
-            stages.send_replace("journal_ready");
+            stages.send_replace("journal_ready".to_string());
         }
         let prepared = async {
             let directory = RuntimeDirectory::open(paths.runtime_directory_path()).await?;
@@ -71,7 +73,7 @@ impl ClientRuntime {
             }
         };
         if let Some(stages) = completed_stage {
-            stages.send_replace("runtime_observation_ready");
+            stages.send_replace("runtime_observation_ready".to_string());
         }
         Ok(Self {
             owed: Default::default(),
@@ -88,7 +90,7 @@ impl ClientRuntime {
             inference_activity_client,
             directory,
             stores,
-            observer: tokio::sync::Mutex::new(Some(observer)),
+            observer: nuclei::sync::Mutex::new(Some(observer)),
             inference_observation_epoch: Default::default(),
             inference_observations: Default::default(),
             request_patch_signatures: Default::default(),
@@ -97,6 +99,23 @@ impl ClientRuntime {
             shutdown_completion: Default::default(),
             last_mutation_error: Default::default(),
         })
+    }
+}
+
+fn resolve_client_edge(options: &ClientRuntimeOptions) -> Result<edge::Edge> {
+    if let Some(edge) = &options.edge {
+        return Ok(edge.clone());
+    }
+    if let Ok(edge) = gents_protocol::graphql::process_edge() {
+        return Ok(edge);
+    }
+    #[cfg(feature = "tauri-host")]
+    {
+        Ok(crate::runtime_setup::desktop_edge().clone())
+    }
+    #[cfg(not(feature = "tauri-host"))]
+    {
+        anyhow::bail!("ClientRuntime requires an Edge")
     }
 }
 

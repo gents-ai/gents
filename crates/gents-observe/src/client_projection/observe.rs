@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gents_store::config_client::ConfigAccess;
-use tokio::sync::{mpsc, oneshot, watch};
-use tokio::task::{AbortHandle, JoinSet};
-use tokio::time::Instant;
+use nuclei::sync::{mpsc, oneshot, watch};
+use nuclei::task::{AbortHandle, JoinSet};
+use nuclei::time::Instant;
 
 use crate::client_projection::query::{
     load_node_snapshot_on, load_partial_read_on, PartialRead, SnapshotReadError,
@@ -387,7 +387,7 @@ fn apply_retry_now(
 
 pub struct ObserverHandle {
     stop_tx: watch::Sender<bool>,
-    task: tokio::task::JoinHandle<()>,
+    task: nuclei::Task<()>,
     metrics: Arc<ObserverMetrics>,
     retries: mpsc::UnboundedSender<RetryNow>,
 }
@@ -421,7 +421,7 @@ impl ObserverHandle {
         self.metrics.snapshot()
     }
 
-    pub fn metrics_notified(&self) -> tokio::sync::futures::Notified<'_> {
+    pub fn metrics_notified(&self) -> nuclei::sync::futures::Notified<'_> {
         self.metrics.notified()
     }
 }
@@ -553,7 +553,7 @@ impl Loads {
 
     /// The node of a read task that failed to join, and whether it was a
     /// collection reload.
-    fn forget(&mut self, task: tokio::task::Id) -> Option<(String, bool)> {
+    fn forget(&mut self, task: nuclei::task::Id) -> Option<(String, bool)> {
         let node = self
             .in_flight
             .iter()
@@ -628,7 +628,7 @@ pub fn spawn_observer(
     let (notices, mut notice_rx) = mpsc::unbounded_channel();
     let (retries, mut retry_rx) = mpsc::unbounded_channel::<RetryNow>();
 
-    let task = tokio::spawn(async move {
+    let task = nuclei::spawn(async move {
         let mut sources = remote::Sources::default();
         let mut loads = Loads::default();
         let mut queue = Queue::default();
@@ -647,7 +647,7 @@ pub fn spawn_observer(
                 .copied()
                 .chain(sources.next_reconnect())
                 .min();
-            tokio::select! {
+            nuclei::select! {
                 changed = stop_rx.changed() => {
                     if changed.is_err() || *stop_rx.borrow() { break; }
                 }
@@ -772,7 +772,7 @@ pub fn spawn_observer(
                 }}
                 _ = async {
                     if let Some(deadline) = wake {
-                        tokio::time::sleep_until(deadline).await;
+                        nuclei::time::sleep_until(deadline).await;
                     }
                 }, if wake.is_some() => {}
             }

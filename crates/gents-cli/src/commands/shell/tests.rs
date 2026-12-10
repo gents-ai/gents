@@ -24,10 +24,10 @@ use gents_shell::source::{
 };
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::graphql::escape_graphql_string;
+use nuclei::sync::{mpsc, oneshot, watch};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use serde_json::{json, Value};
-use tokio::sync::{mpsc, oneshot, watch};
 
 use super::source::{self, Opening};
 use super::testing::{question, shown_rows, text_message, At};
@@ -35,7 +35,6 @@ use super::work::{self, Work};
 use crate::commands::config::crud::{
     load_one, query_collection_sorted, MCP_SPEC, SCHEDULE_SPEC, SKILL_SPEC, TRIGGER_SPEC,
 };
-use crate::commands::eval::testing::test_runtime_handle;
 
 pub(super) const WAIT: Duration = Duration::from_secs(10);
 /// Long enough for a read that would come, short enough to keep a test quick.
@@ -62,7 +61,7 @@ pub(super) async fn within<F>(future: F) -> F::Output
 where
     F: std::future::Future,
 {
-    tokio::time::timeout(WAIT, future)
+    nuclei::time::timeout(WAIT, future)
         .await
         .expect("the shell should have answered by now")
 }
@@ -656,7 +655,7 @@ struct Shared {
     script: Script,
     /// The node every request the script does not answer reaches.
     upstream: String,
-    client: reqwest::Client,
+    client: net::http::Client,
     /// Every GraphQL document posted, subscriptions included, in order.
     queries: watch::Sender<Vec<String>>,
     /// The open subscriptions' documents and event streams.
@@ -699,13 +698,13 @@ impl FakeGraphql {
     where
         G: Fn(&str) -> Option<Value> + Send + Sync + 'static,
     {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let authority = listener.local_addr().unwrap().to_string();
+        let (listener, addr) = gents_store::http_server::bind_loopback().await.unwrap();
+        let authority = addr.to_string();
         let upstream = node.graphql.strip_suffix("/api/v0/graphql").unwrap();
         let shared = Arc::new(Shared {
             script: Box::new(script),
             upstream: upstream.to_string(),
-            client: reqwest::Client::new(),
+            client: net::http::Client::new(gents_store::test_support::test_edge()),
             queries: watch::channel(Vec::new()).0,
             streams: Mutex::default(),
             held: watch::channel(false).0,
@@ -713,7 +712,7 @@ impl FakeGraphql {
             held_answers: Mutex::default(),
         });
         let app = Router::new().fallback(serve).with_state(shared.clone());
-        tokio::spawn(async move { axum::serve(listener, app).await });
+        gents_store::test_support::spawn_test_router_on(listener, app).detach();
         let graphql = format!("http://{authority}/api/v0/graphql");
         FakeGraphql {
             shared,
@@ -871,7 +870,7 @@ async fn serve(State(shared): State<Arc<Shared>>, request: axum::extract::Reques
     let (mut parts, body) = request.into_parts();
     // A client-signed write holds its signing conversation with the node.
     if parts.headers.contains_key(header::UPGRADE) {
-        let upgrade = axum::extract::ws::WebSocketUpgrade::from_request_parts(&mut parts, &());
+        let upgrade = gents_store::ws::WsUpgrade::from_request_parts(&mut parts, &());
         let upgrade = upgrade.await.unwrap();
         let upstream = shared.upstream.replacen("http://", "ws://", 1);
         return upgrade.on_upgrade(move |socket| {
@@ -912,7 +911,7 @@ async fn serve(State(shared): State<Arc<Shared>>, request: axum::extract::Reques
         }
     }
     let path = parts.uri.path_and_query().map_or("/", |path| path.as_str());
-    let method = reqwest::Method::from_bytes(parts.method.as_str().as_bytes()).unwrap();
+    let method = net::http::Method::from_bytes(parts.method.as_str().as_bytes()).unwrap();
     let mut outbound = shared
         .client
         .request(method, format!("{}{path}", shared.upstream));
@@ -943,7 +942,7 @@ async fn serve(State(shared): State<Arc<Shared>>, request: axum::extract::Reques
 struct Shell {
     intents: mpsc::UnboundedSender<Intent>,
     updates: Arc<Mutex<std::sync::mpsc::Receiver<Input>>>,
-    source: tokio::task::JoinHandle<Option<gents_shell::source::NodeRef>>,
+    source: nuclei::Task<Option<gents_shell::source::NodeRef>>,
 }
 
 /// What `gents` opens the shell with, beside its work.
@@ -962,7 +961,7 @@ fn open_shell(work: Work) -> Shell {
 }
 
 fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
-    let runtime = test_runtime_handle();
+    let runtime = gents_store::test_support::test_edge();
     let (intents, intended) = mpsc::unbounded_channel();
     let (sender, updates) = std::sync::mpsc::channel();
     let home = launch.home.unwrap_or_else(|| match &work {
@@ -985,7 +984,7 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
         home,
         tree: launch.tree,
     };
-    let source = runtime.clone().spawn(async move {
+    let source = nuclei::spawn(async move {
         let mut intended = intended;
         source::run(opening, &mut intended, sender, runtime).await
     });
@@ -1004,16 +1003,15 @@ impl Shell {
             intents, source, ..
         } = self;
         drop(intents);
-        source.await.expect("the source ends when the shell does");
+        let _ = source.await;
     }
 
     async fn next(&self) -> Update {
         let updates = self.updates.clone();
-        let input = test_runtime_handle()
-            .spawn_blocking(move || updates.lock().unwrap().recv_timeout(WAIT))
-            .await
-            .unwrap()
-            .expect("the source should have sent an update by now");
+        let input =
+            nuclei::task::spawn_blocking(move || updates.lock().unwrap().recv_timeout(WAIT))
+                .await
+                .expect("the source should have sent an update by now");
         match input {
             Input::Runtime(update) => update,
             other => panic!("{other:?}"),
@@ -1023,10 +1021,9 @@ impl Shell {
     /// Whether nothing more is told within `SHORT_WAIT`.
     async fn quiet(&self) -> Option<Update> {
         let updates = self.updates.clone();
-        let input = test_runtime_handle()
-            .spawn_blocking(move || updates.lock().unwrap().recv_timeout(SHORT_WAIT))
-            .await
-            .unwrap();
+        let input =
+            nuclei::task::spawn_blocking(move || updates.lock().unwrap().recv_timeout(SHORT_WAIT))
+                .await;
         input.ok().map(|input| match input {
             Input::Runtime(update) => update,
             other => panic!("{other:?}"),
@@ -1219,7 +1216,7 @@ async fn sent_in(node: &ChatNode, session: &str) -> AgentRequestRow {
     rows.remove(0)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_given_agent_becomes_the_first_tabs_agent() {
     let node = ChatNode::new().await;
     let agent = did("b");
@@ -1241,7 +1238,7 @@ async fn a_given_agent_becomes_the_first_tabs_agent() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unknown_agent_is_named_and_the_first_tab_keeps_the_default() {
     let node = ChatNode::new().await;
     let opened = Launch {
@@ -1261,7 +1258,7 @@ async fn an_unknown_agent_is_named_and_the_first_tab_keeps_the_default() {
 }
 
 /// Only the agents the runtime says are ready are offered, the node's default first.
-#[tokio::test]
+#[nuclei::test]
 async fn only_the_ready_agents_are_listed_the_default_first() {
     let node = ChatNode::with_agents(&["c", "b", "a"], &["b", "a"]).await;
     let shell = open_shell(node.work());
@@ -1282,7 +1279,7 @@ fn is_woken(update: &Update) -> bool {
 /// D2 = A, through the shell's real readiness read: the runtime published its agent Ready
 /// with the process Ready and generations aligned, but its request router failed. The shell
 /// lists no runnable agent and says why, in the desktop's words.
-#[tokio::test]
+#[nuclei::test]
 async fn a_shell_on_a_node_whose_router_failed_runs_no_agent_and_says_restart() {
     let node = ChatNode::with_agents(&["a"], &[]).await;
     publish_readiness(&node.access(), &["a"], true).await;
@@ -1304,7 +1301,7 @@ async fn a_shell_on_a_node_whose_router_failed_runs_no_agent_and_says_restart() 
 
 /// A router can fail before it takes on the active generation (its acknowledgement is the
 /// write that failed). The shell still says the router failed, not "cannot answer yet".
-#[tokio::test]
+#[nuclei::test]
 async fn a_shell_on_a_router_that_failed_before_taking_on_its_generation_says_restart() {
     let node = ChatNode::with_agents(&["a"], &[]).await;
     publish_readiness_at(&node.access(), &["a"], true, 0).await;
@@ -1322,7 +1319,7 @@ async fn a_shell_on_a_router_that_failed_before_taking_on_its_generation_says_re
 
 /// The same misaligned row without a router failure is a router still taking on its
 /// generation: unchanged, the shell waits and says the agent cannot answer yet.
-#[tokio::test]
+#[nuclei::test]
 async fn a_shell_on_a_router_still_taking_on_its_generation_says_cannot_answer_yet() {
     let node = ChatNode::with_agents(&["a"], &[]).await;
     publish_readiness_at(&node.access(), &["a"], false, 0).await;
@@ -1331,7 +1328,7 @@ async fn a_shell_on_a_router_still_taking_on_its_generation_says_cannot_answer_y
     assert_eq!(shell.next().await, no_agent("a cannot answer yet."));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_shell_with_no_ready_agent_opens_on_setup_and_wakes_after_an_action() {
     let node = ChatNode::with_agents(&["a"], &[]).await;
     let shell = open_shell(node.work());
@@ -1421,7 +1418,7 @@ async fn a_shell_with_no_ready_agent_opens_on_setup_and_wakes_after_an_action() 
 
 /// The runtime publishes its readiness a little after a provider is saved, so the shell
 /// watches it: an agent that becomes ready is listed with no action at all.
-#[tokio::test]
+#[nuclei::test]
 async fn an_agent_that_becomes_ready_is_listed_as_its_readiness_is_published() {
     let node = ChatNode::with_agents(&["a"], &[]).await;
     let shell = open_shell(node.work());
@@ -1499,7 +1496,7 @@ fn the_reason_no_agent_can_run_is_the_default_agents() {
 
 /// `Begin` is told straight after `Agents`, before the first sweep, so a send the user makes
 /// while the sweep runs comes after it in the shell's one queue of updates and keys.
-#[tokio::test]
+#[nuclei::test]
 async fn begin_follows_agents_before_the_first_session_sweep() {
     let node = ChatNode::new().await;
     let opened = Launch {
@@ -1529,7 +1526,7 @@ async fn begin_follows_agents_before_the_first_session_sweep() {
 
 /// As `gents --continue s1` opens it: `Continue` takes `Begin`'s place, before `Ready`, so no
 /// key the user presses while the session lists load can reach the starter tab first.
-#[tokio::test]
+#[nuclei::test]
 async fn a_continued_session_is_told_where_begin_would_be() {
     let node = ChatNode::new().await;
     let agent = did("b");
@@ -1565,7 +1562,7 @@ async fn a_continued_session_is_told_where_begin_would_be() {
     assert_eq!(app.tabs[0].agent_id, did("b"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_given_prompt_is_sent_once_as_the_first_tabs_first_message() {
     let node = ChatNode::new().await;
     let agent = did("b");
@@ -1614,7 +1611,7 @@ async fn a_given_prompt_is_sent_once_as_the_first_tabs_first_message() {
     assert_eq!(app.tabs[0].lines, [said, blank()], "the row took its place");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn with_no_agent_or_prompt_the_shell_opens_as_before() {
     let node = ChatNode::new().await;
     let shell = open_shell(node.work());
@@ -1633,7 +1630,7 @@ async fn with_no_agent_or_prompt_the_shell_opens_as_before() {
     assert!(intended.try_recv().is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn sessions_from_every_agent_merge_newest_first() {
     let node = ChatNode::new().await;
     for (session, agent) in [("a2", "a"), ("b1", "b"), ("a1", "a")] {
@@ -1653,7 +1650,7 @@ async fn sessions_from_every_agent_merge_newest_first() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn opening_a_session_sends_its_transcript_and_running_turn() {
     let node = ChatNode::new().await;
     node.session("s1", "a").await;
@@ -1713,7 +1710,7 @@ async fn accounted_call(
         .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_opened_sessions_context_is_told_and_follows_newer_calls() {
     let told = |used| Update::Context {
         session: "s1".to_string(),
@@ -1843,7 +1840,7 @@ async fn record(
     node.create(mutation, input, "ToolFileChange").await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_opened_sessions_changes_carry_their_turns() {
     let node = ChatNode::new().await;
     node.session("s1", "a").await;
@@ -1883,7 +1880,7 @@ async fn an_opened_sessions_changes_carry_their_turns() {
     assert!(added.expect("b.rs") < edited.expect("a.rs"), "{view:?}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_streamed_file_change_shows_its_card_when_the_turn_completes() {
     let node = ChatNode::new().await;
     let shell = open_shell(node.work());
@@ -1928,7 +1925,7 @@ async fn a_streamed_file_change_shows_its_card_when_the_turn_completes() {
 }
 
 /// A running turn has no card, from the first update the tab applies.
-#[tokio::test]
+#[nuclei::test]
 async fn opening_a_session_with_a_running_turn_never_shows_its_card() {
     let node = ChatNode::new().await;
     node.session("s1", "a").await;
@@ -1966,7 +1963,7 @@ async fn opening_a_session_with_a_running_turn_never_shows_its_card() {
 }
 
 /// Opening a tab again replaces the changes it shows with the reread transcript's.
-#[tokio::test]
+#[nuclei::test]
 async fn reopening_a_session_shows_only_the_reread_changes() {
     let node = ChatNode::new().await;
     node.session("s1", "a").await;
@@ -2024,7 +2021,7 @@ async fn spawned(node: &ChatNode, children: &[(&str, &str)]) -> AgentRequestRow 
     request
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn opening_a_session_lists_its_subagents_as_running_rows() {
     let node = ChatNode::new().await;
     spawned(&node, &[("c1", "completed"), ("c3", "failed")]).await;
@@ -2042,7 +2039,7 @@ async fn opening_a_session_lists_its_subagents_as_running_rows() {
     assert_eq!(shell.next().await, rows("s1", expected));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_working_subagents_end_refreshes_the_rows() {
     let node = ChatNode::new().await;
     spawned(&node, &[("c1", "processing")]).await;
@@ -2065,7 +2062,7 @@ async fn a_working_subagents_end_refreshes_the_rows() {
     assert_eq!(read.last(), Some(&finished));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_spawn_on_the_open_session_relists_its_subagents() {
     let node = ChatNode::new().await;
     let request = spawned(&node, &[]).await;
@@ -2083,7 +2080,7 @@ async fn a_spawn_on_the_open_session_relists_its_subagents() {
     assert_eq!(read.last(), Some(&spawned));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn opening_a_subagent_shows_it_and_streams_it() {
     let node = ChatNode::new().await;
     spawned(&node, &[("c1", "processing")]).await;
@@ -2115,7 +2112,7 @@ async fn opening_a_subagent_shows_it_and_streams_it() {
     assert_eq!(read.last(), Some(&delta));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_first_send_starts_a_session_then_a_turn() {
     let node = ChatNode::new().await;
     let shell = open_shell(node.work());
@@ -2144,7 +2141,7 @@ async fn a_first_send_starts_a_session_then_a_turn() {
     assert_eq!(read.last(), Some(&said));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_send_is_held_once_under_the_identity_it_carries() {
     let node = ChatNode::new().await;
     let shell = open_shell(node.work());
@@ -2181,7 +2178,7 @@ fn a_sent_request_ends_unclaimed_as_the_lean_optimistic_send_owner_decides() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_send_the_runtime_ends_before_its_turn_is_told_ended() {
     let node = ChatNode::new().await;
     let shell = open_shell(node.work());
@@ -2205,7 +2202,7 @@ async fn a_send_the_runtime_ends_before_its_turn_is_told_ended() {
     assert_eq!(shell.until(is_ended).await.last(), Some(&ended));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_source_told_to_watch_a_request_tells_its_end() {
     let node = ChatNode::new().await;
     let shell = open_shell(node.work());
@@ -2232,7 +2229,7 @@ async fn a_source_told_to_watch_a_request_tells_its_end() {
     assert_eq!(fresh.until(is_ended).await.last(), Some(&ended));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_reply_streams_as_deltas() {
     let node = ChatNode::new().await;
     let shell = open_shell(node.work());
@@ -2279,7 +2276,7 @@ fn lists(update: &Update, session: &str) -> bool {
 
 /// A session's change names its scope, so the list shows a new session from a read of that
 /// scope alone, while a read of the whole node is held.
-#[tokio::test]
+#[nuclei::test]
 async fn a_new_sessions_change_lists_it_from_its_scope() {
     let fake = FakeGraphql::start(ChatNode::new().await, |_| None).await;
     let shell = open_shell(fake.work());
@@ -2295,7 +2292,7 @@ async fn a_new_sessions_change_lists_it_from_its_scope() {
 }
 
 /// A change that names no scope still reads the whole node, and the list shows what it read.
-#[tokio::test]
+#[nuclei::test]
 async fn an_unscoped_change_still_reads_the_node() {
     let fake = FakeGraphql::start(ChatNode::new().await, |_| None).await;
     let shell = open_shell(fake.work());
@@ -2314,7 +2311,7 @@ async fn an_unscoped_change_still_reads_the_node() {
 
 /// A scope holding a trigger-caused request does not derive from a read of the scope alone, so
 /// a change in it reads the whole node before the turn it ends is told.
-#[tokio::test]
+#[nuclei::test]
 async fn a_scope_holding_a_trigger_caused_request_is_read_with_the_node() {
     let node = ChatNode::new().await;
     node.session("s1", "a").await;
@@ -2342,7 +2339,7 @@ async fn a_scope_holding_a_trigger_caused_request_is_read_with_the_node() {
 
 /// A read of the whole node that fails is read again after the back-off, so the list shows
 /// the node's sessions, and a streak of failures is told once.
-#[tokio::test]
+#[nuclei::test]
 async fn a_failed_node_read_is_read_again() {
     let node = ChatNode::new().await;
     node.session("s1", "a").await;
@@ -2362,7 +2359,7 @@ async fn a_failed_node_read_is_read_again() {
 
 /// A read of the whole node that an opening's newer read overtook publishes nothing, so a turn
 /// the opening read as ended is not shown running again.
-#[tokio::test]
+#[nuclei::test]
 async fn a_node_read_an_opening_overtook_shows_nothing_older() {
     let node = ChatNode::new().await;
     node.session("s1", "a").await;
@@ -2389,7 +2386,7 @@ async fn a_node_read_an_opening_overtook_shows_nothing_older() {
 
 /// A read of a scope that an opening's read overtook reads the scope again, so the list shows
 /// the session its change named.
-#[tokio::test]
+#[nuclei::test]
 async fn a_scope_read_an_opening_overtook_reads_the_scope_again() {
     let node = ChatNode::new().await;
     node.session("s1", "a").await;
@@ -2411,7 +2408,7 @@ async fn a_scope_read_an_opening_overtook_reads_the_scope_again() {
 
 /// An opening whose read a scope's read overtook shows the session from its own read, and
 /// reads the node again, so the list shows the session too.
-#[tokio::test]
+#[nuclei::test]
 async fn an_opening_a_scope_read_overtook_shows_its_own_read() {
     let node = ChatNode::new().await;
     node.session("s1", "a").await;
@@ -2449,7 +2446,7 @@ async fn an_opening_a_scope_read_overtook_shows_its_own_read() {
 
 /// A trigger-caused request's change patches its row alone, so its end is told while a read of
 /// the whole node is held.
-#[tokio::test]
+#[nuclei::test]
 async fn a_trigger_caused_requests_change_patches_its_row() {
     let node = ChatNode::new().await;
     node.session("s1", "a").await;
@@ -2480,7 +2477,7 @@ async fn a_trigger_caused_requests_change_patches_its_row() {
 
 /// A sent turn's own line, reply and end are read from its session's scope and transcript, so
 /// they are told while a read of the whole node is held.
-#[tokio::test]
+#[nuclei::test]
 async fn a_sent_turn_shows_its_lines_without_a_node_read() {
     let fake = FakeGraphql::start(ChatNode::new().await, |_| None).await;
     let shell = open_shell(fake.work());
@@ -2530,7 +2527,7 @@ fn interrupt(session: &str, turn: &str) -> Intent {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn interrupt_stops_the_running_turn() {
     let node = ChatNode::new().await;
     node.session("s1", "a").await;
@@ -2545,7 +2542,7 @@ async fn interrupt_stops_the_running_turn() {
 }
 
 /// Stopping exactly the tab's turn leaves another client's newer turn running.
-#[tokio::test]
+#[nuclei::test]
 async fn interrupt_clears_a_turn_that_has_ended_without_stopping_another() {
     let node = ChatNode::new().await;
     node.session("s1", "a").await;
@@ -2562,7 +2559,7 @@ async fn interrupt_clears_a_turn_that_has_ended_without_stopping_another() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_refused_send_becomes_a_start_failure_in_the_owners_words() {
     let node = ChatNode::new().await;
     let shell = open_shell(node.work());
@@ -2659,7 +2656,7 @@ fn read_skills(agent: &str) -> Intent {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn skills_list_only_what_the_agents_context_allows_and_is_on() {
     let on = on_node().await;
 
@@ -2678,7 +2675,7 @@ async fn skills_list_only_what_the_agents_context_allows_and_is_on() {
     on.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_agent_with_no_context_offers_no_skills() {
     let on = on_node().await;
 
@@ -2694,7 +2691,7 @@ async fn an_agent_with_no_context_offers_no_skills() {
     on.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_skill_turn_sends_the_listed_skill() {
     let on = on_node().await;
     let send = |session: &str, skill: &str, text: &str| Intent::SendSkill {
@@ -2740,7 +2737,7 @@ async fn a_skill_turn_sends_the_listed_skill() {
     on.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn yolo_shell_sends_unrestricted_run_only_for_its_engineer_agent() {
     let node = ChatNode::new().await;
     let work = node.work();
@@ -2795,7 +2792,7 @@ async fn yolo_shell_sends_unrestricted_run_only_for_its_engineer_agent() {
     node._node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_failed_skills_read_leaves_no_rows_to_show_or_send() {
     let node = ChatNode::new().await;
     let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -2864,7 +2861,7 @@ fn is_goal_answer(update: &Update) -> bool {
     matches!(update, Update::Running { .. } | Update::StartFailed { .. })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_goal_starts_with_its_objective_as_the_sessions_next_message() {
     let on = on_node().await;
 
@@ -2905,7 +2902,7 @@ async fn a_goal_starts_with_its_objective_as_the_sessions_next_message() {
     on.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_goal_with_no_session_starts_one_first() {
     let on = on_node().await;
 
@@ -2936,7 +2933,7 @@ async fn a_goal_with_no_session_starts_one_first() {
     on.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_refused_goal_shows_the_owners_reason() {
     let on = on_node().await;
     on.shell.intend(set_goal(&did("a"), Some("s1"), "ship it"));
@@ -2948,7 +2945,10 @@ async fn a_refused_goal_shows_the_owners_reason() {
 
     on.shell
         .intend(set_goal(&did("a"), Some("s1"), "ship more"));
-    let told = on.shell.until(is_goal_answer).await;
+    let told = on
+        .shell
+        .until(|update| matches!(update, Update::Opened { .. } | Update::StartFailed { .. }))
+        .await;
 
     let Some(Update::StartFailed {
         tab: 7, message, ..
@@ -2973,7 +2973,7 @@ async fn a_refused_goal_shows_the_owners_reason() {
 }
 
 /// The chat streams over the feed, so its end leaves the shell nothing to show: it is lost.
-#[tokio::test]
+#[nuclei::test]
 async fn a_lost_feed_names_the_next_step() {
     let node = ChatNode::new().await;
     let fake = FakeGraphql::start(node, |_| None).await;
@@ -2992,7 +2992,7 @@ async fn a_lost_feed_names_the_next_step() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_broken_feed_names_its_error() {
     let node = ChatNode::new().await;
     let fake = FakeGraphql::start(node, |_| None).await;
@@ -3032,7 +3032,7 @@ fn the_status_bar_shows_the_whole_next_step_of_a_closed_connection() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unreadable_runtime_is_lost_before_anything_is_read() {
     let off = "no runtime recorded".to_string();
     let shell = open_shell_with(Err(off), Launch::default());
@@ -3075,7 +3075,7 @@ fn git(dir: &std::path::Path, args: &[&str]) {
     assert!(out.status.success(), "{out:?}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_branch_comes_from_the_working_tree() {
     let repo = repository();
     let node = ChatNode::new().await;
@@ -3145,7 +3145,7 @@ pub(super) fn home_serving(
     (home, node_did)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn work_for_signs_as_this_clis_user() {
     let graphql = "http://127.0.0.1:39999/api/v0/graphql";
     let (home, _) = home_serving(graphql, None);
@@ -3159,7 +3159,7 @@ async fn work_for_signs_as_this_clis_user() {
 }
 
 /// With no runtime recorded there is nothing to read, so the shell has nothing to show.
-#[tokio::test]
+#[nuclei::test]
 async fn work_for_turns_off_with_no_runtime_recorded() {
     let bare = tempfile::tempdir().unwrap();
     let off = work::work_for(bare.path())
@@ -3176,7 +3176,7 @@ async fn work_for_turns_off_with_no_runtime_recorded() {
 }
 
 /// A switch ends the run only once what was asked before it is answered.
-#[tokio::test]
+#[nuclei::test]
 async fn a_switch_answers_what_was_asked_before_it_ends() {
     let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let menu = armed.clone();
@@ -3221,7 +3221,7 @@ async fn a_switch_answers_what_was_asked_before_it_ends() {
         ),
         "{update:?}"
     );
-    assert_eq!(within(shell.source).await.unwrap(), Some(local));
+    assert_eq!(within(shell.source).await, Some(local));
 }
 
 /// A running plugin job's row in session `session`, as `list_jobs` reads it.
@@ -3484,7 +3484,7 @@ fn job_reads(fake: &FakeGraphql) -> Vec<String> {
     queries.filter(|query| is_job_list(query)).collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn jobs_are_read_per_open_session_in_every_state() {
     let fake = FakeGraphql::start(ChatNode::new().await, |query| {
         let jobs = [
@@ -3547,7 +3547,7 @@ async fn jobs_are_read_per_open_session_in_every_state() {
     assert_eq!(listed, all);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_tool_call_change_rereads_the_jobs() {
     let started = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let job = started.clone();
@@ -3584,7 +3584,7 @@ fn turn_changed(fake: &FakeGraphql) {
 
 /// The node sends no keep-alives and replays nothing, so an ended subscription is only noticed,
 /// and the next turn subscribes again and rereads, once.
-#[tokio::test]
+#[nuclei::test]
 async fn an_ended_subscription_goes_stale_until_the_next_turn() {
     let fake = FakeGraphql::start(ChatNode::new().await, |_| None).await;
     let shell = open_shell(fake.work());
@@ -3620,7 +3620,7 @@ async fn an_ended_subscription_goes_stale_until_the_next_turn() {
     assert_eq!(work_reads(&fake), read + 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_sessions_jobs_follow_its_subagents_in_its_running_rows() {
     let node = ChatNode::new().await;
     spawned(&node, &[("c1", "completed")]).await;
@@ -3658,7 +3658,7 @@ async fn a_sessions_jobs_follow_its_subagents_in_its_running_rows() {
     assert_eq!(shell.next().await, rows("s1", expected));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_failed_job_read_is_one_notice_and_the_background_still_reads() {
     let fake = FakeGraphql::start(ChatNode::new().await, |query| match is_job_list(query) {
         true => Some(json!({ "data": null, "errors": [{ "message": "the job store is closed" }] })),
@@ -3689,7 +3689,7 @@ async fn a_failed_job_read_is_one_notice_and_the_background_still_reads() {
     assert_eq!(calls[0].name, "bash", "one notice, then the calls");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_failed_reread_after_a_good_one_says_as_of() {
     let failing = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let fails = failing.clone();
@@ -3728,7 +3728,7 @@ async fn a_failed_reread_after_a_good_one_says_as_of() {
 }
 
 /// A reread waits on the node, never the chat: transcripts and intents go on meanwhile.
-#[tokio::test]
+#[nuclei::test]
 async fn a_slow_reread_holds_back_no_chat() {
     let node = ChatNode::new().await;
     node.session("s1", "a").await;
@@ -3869,7 +3869,7 @@ fn listed(prompt: Prompt, opens: Option<ItemSession>) -> MailboxEntry {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_mailbox_lists_this_nodes_open_items_with_no_session_open() {
     let node = ChatNode::new().await;
     spawned(&node, &[("c1", "completed")]).await;
@@ -3911,7 +3911,7 @@ async fn the_mailbox_lists_this_nodes_open_items_with_no_session_open() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_item_of_any_kind_lists_and_dismisses_with_no_session_open() {
     use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
     let (node, work, _home) = served_settings().await;
@@ -3945,7 +3945,7 @@ async fn an_item_of_any_kind_lists_and_dismisses_with_no_session_open() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_subagents_item_opens_its_parent_once_its_session_is_known() {
     let node = ChatNode::new().await;
     let request = spawned(&node, &[]).await;
@@ -3977,7 +3977,7 @@ async fn a_subagents_item_opens_its_parent_once_its_session_is_known() {
     assert_eq!(read.last(), Some(&Update::Mailbox(vec![entry])));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_open_session_shows_its_ask_and_gate_items_oldest_first() {
     let items = [
         mailbox_item("i5", "s1", "ask", "ack", "did:key:zOther", 5),
@@ -4002,7 +4002,7 @@ async fn an_open_session_shows_its_ask_and_gate_items_oldest_first() {
 
 /// An item answered or closed elsewhere while the tab shows it: opening the tab again shows
 /// the prompts as they are now, not as they were.
-#[tokio::test]
+#[nuclei::test]
 async fn reopening_an_open_tab_clears_a_prompt_answered_elsewhere() {
     let closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let elsewhere = closed.clone();
@@ -4039,7 +4039,7 @@ async fn reopening_an_open_tab_clears_a_prompt_answered_elsewhere() {
 
 /// A subagent's question lands on its own session, which the parent tab does not show, so the
 /// parent's row for it says so.
-#[tokio::test]
+#[nuclei::test]
 async fn a_subagent_waiting_on_a_question_says_so_in_its_parents_row() {
     let node = ChatNode::new().await;
     spawned(&node, &[("c1", "completed")]).await;
@@ -4062,7 +4062,7 @@ async fn a_subagent_waiting_on_a_question_says_so_in_its_parents_row() {
     assert_eq!(read.last(), Some(&rows("s1", vec![waiting])));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dismissing_sends_the_mailbox_dismiss_and_shows_the_rest() {
     use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
     let (node, work, _home) = served_settings().await;
@@ -4104,7 +4104,7 @@ async fn dismissing_sends_the_mailbox_dismiss_and_shows_the_rest() {
 
 /// An item closed elsewhere while the mailbox feed is quiet: the refused reply rereads, so the
 /// tab is not left answering a prompt that is gone.
-#[tokio::test]
+#[nuclei::test]
 async fn a_reply_to_a_closed_item_is_a_notice_in_the_owners_words() {
     let closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let elsewhere = closed.clone();
@@ -4144,7 +4144,7 @@ async fn a_reply_to_a_closed_item_is_a_notice_in_the_owners_words() {
 
 /// A reply is a request in the item's session, caused by the item, which the session's feed
 /// shows like any other request.
-#[tokio::test]
+#[nuclei::test]
 async fn a_reply_is_a_request_caused_by_its_item() {
     use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
     let (node, work, _home) = served_settings().await;
@@ -4182,7 +4182,7 @@ async fn a_reply_is_a_request_caused_by_its_item() {
 }
 
 /// A reply the runtime refuses after it was sent is told in the runtime's words.
-#[tokio::test]
+#[nuclei::test]
 async fn a_refused_reply_is_a_notice_in_the_runtimes_words() {
     use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
     let (node, work, _home) = served_settings().await;
@@ -4229,7 +4229,7 @@ async fn a_refused_reply_is_a_notice_in_the_runtimes_words() {
 
 /// The requests' feed replays nothing, so a reply refused while it renews is read once it is
 /// live again.
-#[tokio::test]
+#[nuclei::test]
 async fn a_reply_refused_while_its_feed_renews_is_still_told() {
     use gents_store::identity::NodeIdentity as _;
     let refused: Arc<Mutex<Option<String>>> = Arc::default();
@@ -4274,7 +4274,7 @@ async fn a_reply_refused_while_its_feed_renews_is_still_told() {
 
 /// The node replays nothing, so an ended subscription is told, and the next turn subscribes
 /// again and rereads.
-#[tokio::test]
+#[nuclei::test]
 async fn an_ended_mailbox_subscription_is_told_and_the_next_turn_subscribes_again() {
     let fake = with_mailbox(|query| mailbox_answer(query, &[])).await;
     let shell = open_shell(fake.work());
@@ -4301,7 +4301,7 @@ fn is_menu(update: &Update) -> bool {
 }
 
 /// The installed workflows are read from the home alone.
-#[tokio::test]
+#[nuclei::test]
 async fn a_menu_without_work_says_why() {
     let off: Result<Work, String> = Err("no runtime recorded".to_string());
     let home = tempfile::tempdir().unwrap();
@@ -4403,7 +4403,7 @@ fn accounting(used: usize) -> String {
     .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_agents_inference_call_reads_as_the_clis_user() {
     let (node, work, _home) = served_settings().await;
     let user = work.access().actor_did().unwrap();
@@ -4496,7 +4496,7 @@ async fn shell_on_served(node: &Arc<defra_node::Node>, work: Work) -> Shell {
     shell
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_act_notices_and_rereads_its_menu() {
     let (node, work, _home) = served_settings().await;
     let shell = shell_on_served(&node, work).await;
@@ -4533,7 +4533,7 @@ async fn an_act_notices_and_rereads_its_menu() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_refused_dismiss_notices_the_owners_words_and_writes_nothing() {
     let fake = with_mailbox(|query| {
         let mut question = mailbox_item("i1", "s1", "ask", "start_request", OWNER, 1);
@@ -4576,7 +4576,7 @@ fn on_tree(node: &ChatNode, tree: &std::path::Path) -> Shell {
     open_shell_with(Ok(node.work()), launch)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_working_tree_is_read_from_git_in_the_tool_root() {
     let repo = repository();
     std::fs::write(repo.path().join("a.rs"), "a\n").unwrap();
@@ -4599,7 +4599,7 @@ async fn the_working_tree_is_read_from_git_in_the_tool_root() {
     assert_eq!(read.last(), Some(&Update::WorkingTree(Ok(vec![edited]))));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_refused_working_tree_read_says_why() {
     let plain = tempfile::tempdir().unwrap();
     let node = ChatNode::new().await;
@@ -4666,18 +4666,18 @@ impl Held {
     async fn release(&self) {
         let (pipe, repo) = (self.pipe.clone(), self.repo.path().to_path_buf());
         let config = self.config.clone();
-        let released = test_runtime_handle().spawn_blocking(move || {
+        let released = nuclei::task::spawn_blocking(move || {
             let writer = std::fs::OpenOptions::new().write(true).open(&pipe).unwrap();
             std::fs::write(repo.join(".git/config"), config).unwrap();
             drop(writer);
         });
-        within(released).await.unwrap();
+        within(released).await;
     }
 }
 
 /// A read waits on git, never the chat: another intent is answered meanwhile.
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn a_working_tree_read_holds_up_no_other_intent() {
     let held = Held::new();
     let node = ChatNode::new().await;
@@ -4697,7 +4697,7 @@ async fn a_working_tree_read_holds_up_no_other_intent() {
 /// The next two asked for while the first is out become one read, so the older answer never
 /// lands after the newer one.
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn working_tree_reads_land_in_order() {
     let held = Held::new();
     let node = ChatNode::new().await;
@@ -4802,7 +4802,7 @@ async fn menu_texts(work: &Work, menu: MenuId) -> Vec<String> {
     rows.unwrap().into_iter().map(|row| row.text).collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_skill_turns_off_on_a_served_node() {
     let (node, work, home) = served_settings().await;
     let off = MenuAct::SetEnabled {
@@ -4826,7 +4826,7 @@ async fn a_skill_turns_off_on_a_served_node() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_skill_copy_is_renamed_as_the_desktop_does() {
     let (node, work, home) = served_settings().await;
     let duplicate = |id: &str| MenuAct::Duplicate(Doc::Skill, id.to_string());
@@ -4861,7 +4861,7 @@ async fn a_skill_copy_is_renamed_as_the_desktop_does() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_duplicate_is_a_new_document_off() {
     let (node, work, home) = served_settings().await;
     let duplicate = MenuAct::Duplicate(Doc::Trigger, "nightly".to_string());
@@ -4888,7 +4888,7 @@ async fn a_duplicate_is_a_new_document_off() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_trigger_reads_its_own_nodes_schedule() {
     let (node, work, _home) = served_settings().await;
     let keys = tempfile::tempdir().unwrap();
@@ -4935,7 +4935,7 @@ async fn a_trigger_reads_its_own_nodes_schedule() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_schedule_in_use_is_not_deleted() {
     let (node, work, home) = served_settings().await;
     let delete = |doc, id: &str, label: &str| MenuAct::Delete {
@@ -5001,7 +5001,7 @@ fn with(values: Vec<(String, String)>, key: &str, value: &str) -> Vec<(String, S
     values.into_iter().map(edit).collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn owner_rules_come_back_in_the_status() {
     let (node, work, _home) = served_settings().await;
     let access = work.access();
@@ -5057,7 +5057,7 @@ async fn owner_rules_come_back_in_the_status() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_edit_keeps_what_the_form_does_not_show() {
     let mut config = node_settings();
     config["contexts"] = json!([
@@ -5097,7 +5097,7 @@ async fn an_edit_keeps_what_the_form_does_not_show() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn new_then_nothing_writes_nothing() {
     let (node, work, _home) = served_settings().await;
     let access = work.access();
@@ -5112,7 +5112,7 @@ async fn new_then_nothing_writes_nothing() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_new_form_saves_under_the_id_it_showed() {
     let (node, work, _home) = served(node_settings()).await;
     let access = work.access();
@@ -5184,7 +5184,7 @@ async fn a_new_form_saves_under_the_id_it_showed() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_schedule_runs_now_through_its_trigger() {
     let did = OWNER.to_string();
     let mut config = node_settings_of(&did);
@@ -5203,8 +5203,26 @@ async fn a_schedule_runs_now_through_its_trigger() {
     let run = |schedule: &str| FormRef::Edit(Doc::Schedule, schedule.to_string());
     let act = gents_shell::source::FormAct::RunSchedule;
 
-    let started = super::forms::act(&access, &did, &run("daily"), &act, &[], "daily").await;
-    let refused = super::forms::act(&access, &did, &run("weekly"), &act, &[], "weekly").await;
+    let started = super::forms::act(
+        gents_store::test_support::test_edge(),
+        &access,
+        &did,
+        &run("daily"),
+        &act,
+        &[],
+        "daily",
+    )
+    .await;
+    let refused = super::forms::act(
+        gents_store::test_support::test_edge(),
+        &access,
+        &did,
+        &run("weekly"),
+        &act,
+        &[],
+        "weekly",
+    )
+    .await;
 
     let (text, tone) = started;
     assert_eq!(tone, Tone::Accent, "{text}");
@@ -5224,7 +5242,7 @@ async fn a_schedule_runs_now_through_its_trigger() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_new_trigger_on_a_preset_writes_schedule_task_and_trigger() {
     let (node, work, _home) = served_settings().await;
     let access = work.access();
@@ -5340,7 +5358,7 @@ async fn a_new_trigger_on_a_preset_writes_schedule_task_and_trigger() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_schedule_trigger_refuses_a_concurrency_it_cannot_honour() {
     let (node, work, _home) = served_settings().await;
     let access = work.access();
@@ -5381,7 +5399,7 @@ fn offline(home: &std::path::Path) -> Work {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_remote_tool_without_a_host_shows_the_owners_reason() {
     let (node, work, home) = served_settings().await;
     let access = work.access();
@@ -5431,7 +5449,7 @@ async fn a_remote_tool_without_a_host_shows_the_owners_reason() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn test_connection_uses_the_forms_values() {
     let home = tempfile::tempdir().unwrap();
     let access = offline(home.path()).access();
@@ -5439,7 +5457,17 @@ async fn test_connection_uses_the_forms_values() {
     let form = super::forms::open(&access, OWNER, &new, "mcp-a").await;
     let opened = as_opened(&form.unwrap());
     let test = gents_shell::source::FormAct::TestConnection;
-    let tested = |values| super::forms::act(&access, OWNER, &new, &test, values, "mcp-a");
+    let tested = |values| {
+        super::forms::act(
+            gents_store::test_support::test_edge(),
+            &access,
+            OWNER,
+            &new,
+            &test,
+            values,
+            "mcp-a",
+        )
+    };
     let (no_host, far) = (
         with(opened.clone(), "hostname", ""),
         with(opened, "mcp_port", "70000"),
@@ -5456,7 +5484,7 @@ async fn test_connection_uses_the_forms_values() {
     assert_eq!(far, failed("MCP port must be 65535 or less"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_node_save_keeps_what_the_form_does_not_show() {
     let mut config = node_settings();
     config["node"] = json!({
@@ -5496,7 +5524,7 @@ async fn a_node_save_keeps_what_the_form_does_not_show() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn changing_the_default_agent_enables_it() {
     let mut config = node_settings();
     config["agents"].as_array_mut().unwrap().push(json!({
@@ -5550,7 +5578,7 @@ async fn changing_the_default_agent_enables_it() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn folder_rows_toggle_and_remove() {
     use gents_pack::pack::BindAccess;
     use gents_pack::plugin::allowed;
@@ -5686,7 +5714,7 @@ async fn folder_rows_toggle_and_remove() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn adding_a_folder_writes_the_homes_file() {
     use gents_pack::pack::BindAccess;
     use gents_pack::plugin::allowed;
@@ -5796,7 +5824,7 @@ async fn profile_rows(work: &Work, agent: &str) -> Vec<gents_shell::source::Menu
         .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn choosing_a_profile_moves_only_that_agent() {
     let (node, work, home) = served(two_profiles()).await;
     let rows = super::menus::read_menu(&Ok(work.clone()), &work.home, OWNER, MenuId::Agents).await;
@@ -5862,7 +5890,7 @@ fn the_key_set_survives_a_restart() {
     assert_eq!(read_keys(home.path()), KeySet::Regular);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_failed_key_save_says_so() {
     let node = ChatNode::new().await;
     let missing = tempfile::tempdir().unwrap().path().join("gone");
@@ -5887,7 +5915,7 @@ async fn a_failed_key_save_says_so() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn choosing_a_profile_rereads_the_agents_not_the_profiles() {
     let mut config = node_settings_of("did:key:z");
     config["inference_profiles"]
@@ -6118,7 +6146,7 @@ fn pack_rows_page_the_registry() {
 
 /// With no runtime answering, a pack call opens and claims the home's store
 /// (`resolve_config_access`), so Packs answers the shell's reason and makes none.
-#[tokio::test]
+#[nuclei::test]
 async fn packs_wait_for_the_runtime() {
     let keys = tempfile::tempdir().unwrap();
     let key = keys.path().join("principal.key");
@@ -6131,7 +6159,7 @@ async fn packs_wait_for_the_runtime() {
         work.as_ref().err()
     );
     let off: Result<Work, String> = Err("no runtime recorded".to_string());
-    let runtime = test_runtime_handle();
+    let runtime = gents_store::test_support::test_edge();
 
     let rows = super::packs::read(&work, home.path(), &did, &runtime, "", 1).await;
     let off_rows = super::packs::read(&off, home.path(), &did, &runtime, "", 1).await;

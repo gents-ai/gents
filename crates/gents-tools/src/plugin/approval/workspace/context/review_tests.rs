@@ -85,11 +85,11 @@ fn reply(id: &str, verdict: &str) -> String {
     serde_json::json!({"actionId":id, "decision":verdict, "reason":"Reviewed the requested action."}).to_string()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn reviews_are_serialized_and_routine_actions_skip_the_reviewer() {
     let fixture = Fixture::new();
     let calls = Arc::new(AtomicUsize::new(0));
-    let release = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(nuclei::sync::Notify::new());
     let observed = Arc::new(Mutex::new(Vec::new()));
     let reviewer: Reviewer = Arc::new({
         let calls = calls.clone();
@@ -156,7 +156,7 @@ async fn reviews_are_serialized_and_routine_actions_skip_the_reviewer() {
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_routine_decision_cannot_be_carried_to_another_workspace() {
     let fixture = Fixture::new();
     let reviewer: Reviewer = Arc::new(|_| panic!("routine action does not need review"));
@@ -184,13 +184,12 @@ async fn a_routine_decision_cannot_be_carried_to_another_workspace() {
     assert!(error.is::<workspace::SelectionChanged>(), "{error}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unavailable_review_uses_the_same_question_for_human_consent() {
     let fixture = Fixture::new();
     let listener_home = fixture.home.clone();
-    tokio::task::spawn_blocking(move || approval::mark_listening(&listener_home))
+    nuclei::task::spawn_blocking(move || approval::mark_listening(&listener_home))
         .await
-        .unwrap()
         .unwrap();
     let observed = Arc::new(Mutex::new(None));
     let reviewer: Reviewer = Arc::new({
@@ -217,7 +216,7 @@ async fn unavailable_review_uses_the_same_question_for_human_consent() {
         assert_eq!(Some(&questions[0].id), observed.lock().unwrap().as_ref());
         approval::decide(&fixture.home, &questions[0].id, approval::Answer::Once).unwrap();
         assert!(
-            tokio::time::timeout(std::time::Duration::from_secs(5), consent)
+            nuclei::time::timeout(std::time::Duration::from_secs(5), consent)
                 .await
                 .unwrap()
                 .unwrap()
@@ -229,10 +228,10 @@ async fn unavailable_review_uses_the_same_question_for_human_consent() {
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn changing_permissions_during_review_cannot_authorize_the_old_action() {
     let fixture = Fixture::new();
-    let release = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(nuclei::sync::Notify::new());
     let reviewer: Reviewer = Arc::new({
         let release = release.clone();
         move |invocation| {
@@ -267,10 +266,10 @@ async fn changing_permissions_during_review_cannot_authorize_the_old_action() {
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_review_that_cancels_the_caller_cannot_release_the_command() {
     let fixture = Fixture::new();
-    let cancellation = tokio_util::sync::CancellationToken::new();
+    let cancellation = nuclei::sync::CancellationToken::new();
     let reviewer: Reviewer = Arc::new({
         let cancellation = cancellation.clone();
         move |invocation| {
@@ -307,7 +306,7 @@ async fn a_review_that_cancels_the_caller_cannot_release_the_command() {
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stop_cancels_review_before_a_human_question_can_be_published() {
     let fixture = Fixture::new();
     let started = Arc::new(AtomicUsize::new(0));
@@ -318,7 +317,7 @@ async fn stop_cancels_review_before_a_human_question_can_be_published() {
             Box::pin(std::future::pending())
         }
     });
-    let cancellation = tokio_util::sync::CancellationToken::new();
+    let cancellation = nuclei::sync::CancellationToken::new();
     let scope_call =
         gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(None, cancellation.clone())
             .call();

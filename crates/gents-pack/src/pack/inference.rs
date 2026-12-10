@@ -496,7 +496,7 @@ mod tests {
         ]))
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn preview_auto_binds_only_the_unambiguous_one_to_one_case() {
         let (_directory, runtime, node, access) =
             super::super::agent_bindings::tests::fixture().await;
@@ -528,7 +528,7 @@ mod tests {
         node.shutdown().await.expect("node shutdown");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn preview_accepts_shared_or_distinct_existing_profiles_and_rejects_foreign_ids() {
         let (directory, runtime, node, access) =
             super::super::agent_bindings::tests::fixture().await;

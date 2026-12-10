@@ -156,8 +156,8 @@ pub async fn run_client_member_renewals(node: Arc<EmbeddedNode>, identity: Arc<d
                 tracing::debug!(%error, "client enrollment renewal sweep failed");
             }
         }
-        tokio::select! {
-            _ = tokio::time::sleep(state.wait_duration()) => {}
+        nuclei::select! {
+            _ = nuclei::time::sleep(state.wait_duration()) => {}
             batch = async { changes.as_mut().expect("subscription is present").recv().await }, if changes.is_some() => {
                 if batch.is_some() {
                     state.wake();

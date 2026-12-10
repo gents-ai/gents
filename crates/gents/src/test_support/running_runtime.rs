@@ -14,7 +14,7 @@ use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
 use gents_store::test_support::snapshot_reader::SnapshotReader as _;
 use gents_store::test_support::{read_when_changed, STALL_CEILING};
-use tokio::sync::mpsc;
+use nuclei::sync::mpsc;
 
 use crate::runtime::agent::DocumentRuntimeOptions;
 use crate::runtime::embedded::{boot_runtime, RunningRuntime};
@@ -553,7 +553,7 @@ impl BootedRuntime {
         &mut self,
         last: impl std::fmt::Display,
     ) -> (String, u64) {
-        match tokio::time::timeout(STALL_CEILING, self.retired_slots.recv()).await {
+        match nuclei::time::timeout(STALL_CEILING, self.retired_slots.recv()).await {
             Ok(Some(slot)) => slot,
             _ => panic!("no retired slot joined within {STALL_CEILING:?}; last: {last}"),
         }
@@ -563,7 +563,7 @@ impl BootedRuntime {
         let Some(runtime) = self.runtime.take() else {
             return Ok(());
         };
-        tokio::time::timeout(STALL_CEILING, runtime.shutdown())
+        nuclei::time::timeout(STALL_CEILING, runtime.shutdown())
             .await
             .context("the runtime stops on shutdown")?
     }
@@ -576,6 +576,7 @@ impl BootedRuntime {
         runtime.handle.abort();
         let error = runtime
             .handle
+            .join()
             .await
             .expect_err("aborted runtime task must be cancelled");
         assert!(error.is_cancelled(), "aborted runtime task: {error}");

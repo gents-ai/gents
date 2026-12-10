@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
 pub(crate) struct OwedSettlements {
-    running: Mutex<BTreeMap<String, tokio::task::JoinHandle<()>>>,
+    running: Mutex<BTreeMap<String, nuclei::Task<()>>>,
     changes: Arc<Mutex<BTreeMap<String, UnkeptChangeView>>>,
 }
 
@@ -62,21 +62,18 @@ impl OwedSettlements {
                 .lock()
                 .unwrap_or_else(|poison| poison.into_inner()),
         );
-        for task in tasks.values() {
-            task.abort();
-        }
         for task in tasks.into_values() {
-            drop(task.await);
+            let _ = task.cancel().await;
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::client_test_support::mock_server::matchers::{method, path};
+    use crate::client_test_support::mock_server::{Mock, MockServer, Request, ResponseTemplate};
     use gents_protocol::delegation_audience::DelegationAudience;
     use serde_json::json;
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
     fn home(server: &MockServer, node: &str, vera: bool) -> (RuntimeConnection, GraphqlEndpoint) {
@@ -114,7 +111,7 @@ mod tests {
         )
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_local_and_a_vera_home_are_settled_and_a_change_they_did_not_keep_is_told() {
         let vera = MockServer::start().await;
         let local = MockServer::start().await;
@@ -152,14 +149,14 @@ mod tests {
                 == gents_store::config_client::owed::OWED_FAILED_FOR_A_PERSON));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_stopped_settlement_releases_its_observation_store() {
         let vera = MockServer::start().await;
-        let asked = std::sync::Arc::new(tokio::sync::Notify::new());
+        let asked = std::sync::Arc::new(nuclei::sync::Notify::new());
         let notify = std::sync::Arc::clone(&asked);
         Mock::given(method("POST"))
             .and(path(gents_protocol::owed_settlement::OWED_SETTLEMENT_PATH))
-            .respond_with(move |_: &wiremock::Request| {
+            .respond_with(move |_: &Request| {
                 notify.notify_one();
                 ResponseTemplate::new(200).set_body_json(json!({ "standings": ["sending"] }))
             })

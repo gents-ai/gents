@@ -1,12 +1,12 @@
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
-use axum::extract::ws::WebSocket;
 use gents_pack::pack::plugin_wire::{WireCommand, WirePlan};
 use gents_pack::plugin::store::StoreWriter;
 use gents_store::config_client::{ConfigAccess, PackApprovalScope, PackEffectApprover as _};
+use gents_store::ws::ServerWebSocket as WebSocket;
+use nuclei::sync::Mutex;
 use serde_json::json;
-use tokio::sync::Mutex;
 
 use super::{send, Class, Refresher, SessionApprover, SessionFailure};
 use crate::http::router::RuntimeHttpState;

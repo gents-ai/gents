@@ -1,4 +1,4 @@
-#[tokio::test]
+#[nuclei::test]
 async fn dispatch_receipt_loss_gates_real_hook_loop_invocation() {
     for case in gents_lean_vocab::families::dispatch_observation_contracts_owned_receipt::cases() {
         let input = &case.input;
@@ -85,7 +85,7 @@ async fn dispatch_receipt_loss_gates_real_hook_loop_invocation() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn policy_rejection_settles_pending_call_without_dispatch_election() {
     for case in gents_lean_vocab::families::dispatch_observation_contracts_owned_policy_settlement::cases() {
         assert!(case
@@ -171,7 +171,7 @@ async fn policy_rejection_settles_pending_call_without_dispatch_election() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_child_admission_cases_drive_real_dispatcher() {
     let cases =
         gents_lean_vocab::families::tool_policy_plugin_calls_child_admissible::cases::<String>();
@@ -251,7 +251,7 @@ async fn generated_child_admission_cases_drive_real_dispatcher() {
             );
         allow_general_agent_target(&node, lifecycle.request()).await;
         let mut config = owned_config(4);
-        config.tool_context = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(Some(gents_store::test_support::unreached_deadline_at()), tokio_util::sync::CancellationToken::new()).call();
+        config.tool_context = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(Some(gents_store::test_support::unreached_deadline_at()), nuclei::sync::CancellationToken::new()).call();
         let stream = run_loop_stream(
             scripted(plugin_call_then_text_turns()),
             Some(hook.clone()),

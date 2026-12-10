@@ -435,16 +435,29 @@ enum WaitWakeMode {
 
 enum WaitWakeStream {
     Local(ChangeSubscription),
-    Remote(GraphqlSubscription),
+    /// A node-wide scope re-runs every waiter's query on every update.
+    Remote {
+        subscription: GraphqlSubscription,
+        request_doc_id: String,
+    },
 }
 
 impl WaitWakeStream {
     fn mode(&self) -> WaitWakeMode {
         match self {
             Self::Local(_) => WaitWakeMode::Local,
-            Self::Remote(_) => WaitWakeMode::Remote,
+            Self::Remote { .. } => WaitWakeMode::Remote,
         }
     }
+}
+
+/// Only the waiter's own request can change its answer.
+fn wait_wake_query(doc_ids: &str) -> String {
+    format!(r#"subscription {{ AgentRequest(docIDs: [{doc_ids}]) {{ _docID }} }}"#)
+}
+
+fn wait_wake_scope(request_doc_id: &str) -> String {
+    format!("\"{}\"", escape_graphql_string(request_doc_id))
 }
 
 fn wait_fallback_delay(
@@ -461,26 +474,28 @@ fn wait_fallback_delay(
 
 struct WaitWake<'a> {
     access: &'a ConfigAccess,
-    node_did: &'a str,
     stream: Option<WaitWakeStream>,
     unsupported: bool,
 }
 
 impl<'a> WaitWake<'a> {
-    fn new(access: &'a ConfigAccess, node_did: &'a str) -> Self {
+    fn new(access: &'a ConfigAccess) -> Self {
         Self {
             access,
-            node_did,
             stream: None,
             unsupported: false,
         }
     }
 
-    async fn ensure_armed(&mut self) {
-        if self.stream.is_some() || self.unsupported {
+    /// A remote waiter without a document to name would scope the whole node.
+    async fn ensure_armed(&mut self, request_doc_id: Option<&str>) {
+        if self.unsupported {
             return;
         }
         if let Some(node) = self.access.local_node() {
+            if self.stream.is_some() {
+                return;
+            }
             match subscribe_collections(
                 node,
                 [
@@ -498,12 +513,32 @@ impl<'a> WaitWake<'a> {
             }
             return;
         }
-        let escaped_node = escape_graphql_string(self.node_did);
-        let query = format!(
-            r#"subscription {{ AgentRequest(filter: {{ node_did: {{ _eq: "{escaped_node}" }} }}) {{ _docID }} }}"#
-        );
-        match self.access.subscribe(&query).await {
-            Ok(sub) => self.stream = Some(WaitWakeStream::Remote(sub)),
+        let Some(request_doc_id) = request_doc_id else {
+            return;
+        };
+        if let Some(WaitWakeStream::Remote {
+            request_doc_id: armed,
+            ..
+        }) = self.stream.as_ref()
+        {
+            if armed == request_doc_id {
+                return;
+            }
+        }
+        // A failed re-arm must not leave the old document's stream armed.
+        self.stream = None;
+        self.arm_remote(request_doc_id).await;
+    }
+
+    async fn arm_remote(&mut self, request_doc_id: &str) {
+        let scope = wait_wake_scope(request_doc_id);
+        match self.access.subscribe(&wait_wake_query(&scope)).await {
+            Ok(subscription) => {
+                self.stream = Some(WaitWakeStream::Remote {
+                    subscription,
+                    request_doc_id: request_doc_id.to_owned(),
+                });
+            }
             Err(
                 ConfigClientError::RemoteSubscriptionRequired | ConfigClientError::BearerRequired,
             ) => {
@@ -529,8 +564,8 @@ impl<'a> WaitWake<'a> {
         let delay = remaining.min(fallback);
         match self.stream.as_mut() {
             Some(WaitWakeStream::Local(sub)) => {
-                tokio::select! {
-                    _ = tokio::time::sleep(delay) => {}
+                nuclei::select! {
+                    _ = nuclei::time::sleep(delay) => {}
                     batch = sub.recv() => {
                         if batch.is_none() {
                             self.stream = None;
@@ -538,22 +573,23 @@ impl<'a> WaitWake<'a> {
                     }
                 }
             }
-            Some(WaitWakeStream::Remote(sub)) => {
-                tokio::select! {
-                    _ = tokio::time::sleep(delay) => {}
-                    event = sub.recv() => match event {
-                        Ok(Some(_)) => {}
-                        Ok(None) => {
-                            self.stream = None;
-                        }
+            Some(WaitWakeStream::Remote { subscription, .. }) => {
+                let ended = nuclei::select! {
+                    _ = nuclei::time::sleep(delay) => false,
+                    event = subscription.recv() => match event {
+                        Ok(Some(_)) => false,
+                        Ok(None) => true,
                         Err(error) => {
                             tracing::warn!(%error, "request wait subscription stream ended; re-arming");
-                            self.stream = None;
+                            true
                         }
-                    }
+                    },
+                };
+                if ended {
+                    self.stream = None;
                 }
             }
-            None => tokio::time::sleep(delay).await,
+            None => nuclei::time::sleep(delay).await,
         }
     }
 }
@@ -575,16 +611,16 @@ where
     let idle_timeout = Duration::from_secs(timeout_secs);
     let poll = Duration::from_secs(poll_secs);
     let mut follower = follow::Follower::new(&request);
-    let mut wake = WaitWake::new(access, &request.node_did);
-    let mut last_progress_at = tokio::time::Instant::now();
+    let mut wake = WaitWake::new(access);
+    let mut last_progress_at = nuclei::time::Instant::now();
     let mut last_marker = None;
     loop {
-        wake.ensure_armed().await;
+        wake.ensure_armed(follower.watched_doc_id()).await;
         if progress()
             .await
             .map_err(RequestOperationError::passthrough)?
         {
-            last_progress_at = tokio::time::Instant::now();
+            last_progress_at = nuclei::time::Instant::now();
         }
         let row = follower.read(access).await?;
         if let Some(row) = row.as_ref() {
@@ -609,7 +645,7 @@ where
         let marker = follow::WaitProgressMarker::of(row.as_ref(), observed.as_ref());
         if last_marker.as_ref() != Some(&marker) {
             last_marker = Some(marker);
-            last_progress_at = tokio::time::Instant::now();
+            last_progress_at = nuclei::time::Instant::now();
         }
         let timed_out = |row: Option<&AgentRequestRow>| RequestOperationError::WaitTimedOut {
             request_id: request.request_id.clone(),
@@ -719,6 +755,29 @@ pub async fn interrupt(
 mod tests {
     use super::*;
 
+    /// The accept gate spares a waiter every update outside its own document.
+    #[test]
+    fn a_remote_wake_only_wakes_for_the_document_it_follows() {
+        let scope = wait_wake_scope("bae-cd8b7c50-0000-0000-0000-000000000001");
+        let query = wait_wake_query(&scope);
+        let accepted = query::subscription::subscription_doc_ids(&query, None, None)
+            .expect("the pinned parser reads the wake's docIDs scope");
+        assert!(
+            query::subscription::subscription_accepts_doc_id(
+                Some(&accepted),
+                "bae-cd8b7c50-0000-0000-0000-000000000001",
+            ),
+            "the request's own update must wake its waiter: {query}"
+        );
+        assert!(
+            !query::subscription::subscription_accepts_doc_id(
+                Some(&accepted),
+                "bae-cd8b7c50-0000-0000-0000-000000000002",
+            ),
+            "another request's update must not re-run this waiter's query: {query}"
+        );
+    }
+
     #[test]
     fn wait_fallback_delay_respects_remote_loading_and_poll_interval() {
         let poll = Duration::from_secs(1);
@@ -748,7 +807,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn wait_over_remote_graphql_resolves_terminal_loading_at_poll_interval() {
         use gents_protocol::output::TerminalOutput;
         use gents_store::config_client::GraphqlEndpoint;
@@ -902,6 +961,193 @@ mod tests {
             }
             other => panic!("expected TerminalMessage, got {other:?}"),
         }
+        signed_home.store.node.shutdown().await.unwrap();
+    }
+
+    /// A backlog of other documents must not wake a waiter scoped to its own.
+    #[nuclei::test]
+    async fn a_remote_wake_ignores_a_backlog_of_unrelated_request_updates() {
+        use gents_store::config_client::GraphqlEndpoint;
+
+        const BACKLOG: usize = 8;
+        let signed_home = gents_documents::test_support::SignedHome::start(
+            "wait-remote-backlog",
+            crate::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let binding = gents_inference::test_support::default_agent(&signed_home).await;
+        let waiter = crate::test_support::ClaimedRequest::client_signed(&signed_home, &binding)
+            .ids("req-wait-backlog", "sess-wait-backlog")
+            .drive(crate::test_support::Stage::Executing)
+            .await;
+        let waiter_doc_id = waiter.lifecycle.request().doc_id.clone();
+
+        // The backlog: other pending requests on the same node and Agent.
+        let mut backlog = Vec::new();
+        for index in 0..BACKLOG {
+            let pending =
+                crate::test_support::ClaimedRequest::client_signed(&signed_home, &binding)
+                    .ids(
+                        &format!("req-backlog-{index}"),
+                        &format!("sess-backlog-{index}"),
+                    )
+                    .drive(crate::test_support::Stage::Executing)
+                    .await;
+            backlog.push(pending.doc_id.clone());
+        }
+
+        let remote_access = ConfigAccess::Graphql(
+            GraphqlEndpoint::as_principal(
+                signed_home.store.graphql_endpoint(),
+                signed_home.user.did(),
+            )
+            .with_client_signing_capability(signed_home.user.client_signing_capability().unwrap())
+            .unwrap()
+            .with_client_signed_agent_creates(),
+        );
+        let mut wake = remote_access
+            .subscribe(&wait_wake_query(&wait_wake_scope(&waiter_doc_id)))
+            .await
+            .expect("the pinned parser accepts the wake's docIDs scope");
+
+        // Every backlog row changes while the waiter's own request does not.
+        for doc_id in &backlog {
+            waiter
+                .agent_access
+                .write(
+                    "test.wait.backlog",
+                    &format!(
+                        r#"mutation {{ update_AgentRequest(docID: "{}", input: {{ interrupt_generation: 1 }}) {{ _docID }} }}"#,
+                        escape_graphql_string(doc_id),
+                    ),
+                )
+                .await
+                .expect("backlog update");
+        }
+
+        // Then the waiter's own request changes, which must wake it.
+        waiter
+            .agent_access
+            .write(
+                "test.wait.own",
+                &format!(
+                    r#"mutation {{ update_AgentRequest(docID: "{}", input: {{ interrupt_generation: 1 }}) {{ _docID }} }}"#,
+                    escape_graphql_string(&waiter_doc_id),
+                ),
+            )
+            .await
+            .expect("own update");
+
+        let event = nuclei::time::timeout(gents_store::test_support::STALL_CEILING, wake.recv())
+            .await
+            .expect("the wake must report the waiter's own update")
+            .expect("subscription stream stays open")
+            .expect("an update event arrives");
+        assert_eq!(
+            event["data"]["AgentRequest"][0]["_docID"],
+            waiter_doc_id,
+            "only the waiter's own document may wake it; a {BACKLOG}-request backlog re-ran its query"
+        );
+
+        signed_home.store.node.shutdown().await.unwrap();
+    }
+
+    /// A replaced wait follows the replacement document to its terminal state.
+    #[nuclei::test]
+    async fn a_remote_wait_follows_a_replaced_request_to_its_successor() {
+        use gents_protocol::output::TerminalOutput;
+        use gents_store::config_client::GraphqlEndpoint;
+
+        let signed_home = gents_documents::test_support::SignedHome::start(
+            "wait-remote-successor",
+            crate::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let binding = gents_inference::test_support::default_agent(&signed_home).await;
+        let mut successor =
+            crate::test_support::ClaimedRequest::client_signed(&signed_home, &binding)
+                .ids("req-wait-successor", "sess-wait-successor")
+                .drive(crate::test_support::Stage::Executing)
+                .await;
+        let successor_doc_id = successor.doc_id.clone();
+        // The session runs one request at a time, so the original queues behind the successor.
+        let original = crate::test_support::ClaimedRequest::client_signed(&signed_home, &binding)
+            .ids("req-wait-original", "sess-wait-successor")
+            .drive(crate::test_support::Stage::Submitted)
+            .await;
+        let original_doc_id = original.doc_id.clone();
+        assert_ne!(original_doc_id, successor_doc_id);
+
+        let replacement = crate::request::lifecycle::queue::supersede_pending_mutation(
+            &original_doc_id,
+            signed_home.node_did(),
+            successor.lifecycle.request().request_id.as_str(),
+            &successor_doc_id,
+            crate::request::lifecycle::queue::REPLACED_REASON,
+        )
+        .expect("a pending request can be replaced");
+        let superseded = original
+            .agent_access
+            .write("test.wait.replaced", &replacement)
+            .await
+            .expect("the original request is replaced by its successor");
+        assert_eq!(
+            gents_store::graphql::mutation_documents(&superseded, "update_AgentRequest")
+                .expect("the supersede mutation reports no errors")
+                .expect("the supersede mutation returns its documents")
+                .len(),
+            1,
+            "the original request must actually be superseded"
+        );
+
+        assert_eq!(
+            successor
+                .lifecycle
+                .terminalize_owned(
+                    crate::request::lifecycle::RequestTerminalOutcome::Completed,
+                    TerminalOutput::NoMessage,
+                    None,
+                )
+                .await
+                .unwrap(),
+            crate::request::lifecycle::TerminalizeResult::Won,
+        );
+
+        let remote_access = ConfigAccess::Graphql(
+            GraphqlEndpoint::as_principal(
+                signed_home.store.graphql_endpoint(),
+                signed_home.user.did(),
+            )
+            .with_client_signing_capability(signed_home.user.client_signing_capability().unwrap())
+            .unwrap()
+            .with_client_signed_agent_creates(),
+        );
+        let waited = nuclei::time::timeout(
+            gents_store::test_support::STALL_CEILING,
+            wait(
+                &remote_access,
+                RequestWaitInput {
+                    request: RequestRef {
+                        node_did: signed_home.node_did().to_owned(),
+                        request_id: "req-wait-original".to_owned(),
+                        requester_did: Some(signed_home.user.did().to_owned()),
+                    },
+                    timeout_secs: gents_store::test_support::STALL_CEILING.as_secs(),
+                    poll_secs: 1,
+                },
+                || async { Ok(false) },
+            ),
+        )
+        .await
+        .expect("the wait must settle through the successor")
+        .expect("the successor reaches a terminal state");
+        assert_eq!(
+            waited.0.doc_id.as_deref(),
+            Some(successor_doc_id.as_str()),
+            "the wait must end on the successor document, not the replaced one"
+        );
+        assert_eq!(waited.1, CanonicalRequestOutput::TerminalNoMessage);
+
         signed_home.store.node.shutdown().await.unwrap();
     }
 }

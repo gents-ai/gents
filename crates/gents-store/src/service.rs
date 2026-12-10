@@ -1,16 +1,15 @@
 use std::sync::{Arc, Mutex};
 
 use gents_protocol::serve_lifecycle::replacement::{Action, Phase, RetirementAuthority, State};
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 /// Captured before the serving process publishes readiness. The digest fences
 /// that executable; it is neither node identity nor evidence of build ordering.
 pub async fn executable_build_id() -> anyhow::Result<String> {
-    use anyhow::Context as _;
-    static BUILD: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
+    static BUILD: nuclei::sync::OnceCell<String> = nuclei::sync::OnceCell::const_new();
     let build = BUILD
         .get_or_try_init(|| async {
-            tokio::task::spawn_blocking(|| {
+            nuclei::task::spawn_blocking(|| {
                 use sha2::{Digest, Sha256};
                 use std::io::Read as _;
                 let mut file = std::fs::File::open(std::env::current_exe()?)?;
@@ -25,8 +24,9 @@ pub async fn executable_build_id() -> anyhow::Result<String> {
                 }
                 Ok::<_, anyhow::Error>(format!("{:x}", digest.finalize()))
             })
+            .join()
             .await
-            .context("joining runtime executable observation")?
+            .map_err(|error| anyhow::anyhow!("joining runtime executable observation: {error}"))?
         })
         .await?;
     Ok(build.clone())
@@ -184,24 +184,24 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_detached_worker_keeps_retirement_busy_until_its_owned_work_finishes() {
         let admission = RuntimeServiceAdmission::default();
         let work = admission.admit().unwrap();
-        let (release, wait) = tokio::sync::oneshot::channel();
-        let worker = tokio::spawn(async move {
+        let (release, wait) = nuclei::sync::oneshot::channel();
+        let worker = nuclei::spawn(async move {
             let _work = work;
             wait.await.unwrap();
         });
         assert_eq!(admission.retire(authorized()), Err(RetirementError::Busy));
         release.send(()).unwrap();
-        worker.await.unwrap();
+        worker.await;
         admission.retire(authorized()).unwrap();
         assert!(matches!(admission.admit(), Err(RetirementError::Stopping)));
         admission.retirement_requested().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_refused_retirement_keeps_admission_open_and_does_not_signal_shutdown() {
         let admission = RuntimeServiceAdmission::default();
         for authority in [

@@ -48,6 +48,8 @@ mod support;
 mod test_features;
 #[path = "write_owner_structure/test_layout.rs"]
 mod test_layout;
+#[path = "write_owner_structure/tokio.rs"]
+mod tokio;
 #[path = "write_owner_structure/transaction_fences.rs"]
 mod transaction_fences;
 #[path = "write_owner_structure/where_clauses.rs"]

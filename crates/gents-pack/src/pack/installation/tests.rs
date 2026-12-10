@@ -16,7 +16,7 @@ fn pack_cleanup_observation_matches_model() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn foreign_pack_install_cannot_take_over_or_orphan_owned_documents() {
     for coordinate in ["other/demo", "acme/other"] {
         for label in ["Original", "Replacement"] {
@@ -269,7 +269,7 @@ async fn install_owned(
     .await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn installed_dependency_snapshot_retains_values_and_detects_concurrent_edits() {
     let access = access().await;
     install(
@@ -359,7 +359,7 @@ async fn tools_ids(access: &ConfigAccess) -> Vec<String> {
 
 /// An existing document the pack did not install is adopted only as the pack
 /// ships it; the drift policy decides one that differs.
-#[tokio::test]
+#[nuclei::test]
 async fn a_differing_existing_document_is_refused_kept_or_overwritten() {
     let access = access().await;
     edit_tools(&access, "shared", "Shared before the pack").await;
@@ -398,7 +398,7 @@ async fn a_differing_existing_document_is_refused_kept_or_overwritten() {
     assert_eq!(live["data"]["Tools"][0]["display_name"], "Shared");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn install_then_remove_leaves_no_pack_documents_and_keeps_adopted_ones() {
     let access = access().await;
     edit_tools(&access, "shared", "Shared").await;
@@ -484,7 +484,7 @@ async fn install_then_remove_leaves_no_pack_documents_and_keeps_adopted_ones() {
     .is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_edited_document_stops_an_upgrade_by_name() {
     let access = access().await;
     let v1 = config(&[("alpha", "Alpha"), ("beta", "Beta")]);
@@ -523,7 +523,7 @@ async fn an_edited_document_stops_an_upgrade_by_name() {
     assert_eq!(overwritten.replaced, vec!["Tools/alpha", "Tools/beta"]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_edited_document_is_a_typed_refusal_on_remove() {
     let access = access().await;
     install(
@@ -552,7 +552,7 @@ async fn an_edited_document_is_a_typed_refusal_on_remove() {
     assert_eq!(edited, &["Tools/alpha"]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_document_the_new_version_drops_is_removed_and_history_is_kept() {
     let access = access().await;
     install(
@@ -582,7 +582,7 @@ async fn a_document_the_new_version_drops_is_removed_and_history_is_kept() {
     assert_eq!(row["history"], json!([identity("1").digest]));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_store_notification_lost_commit_receipt_is_unconfirmed() {
     let home = tempfile::tempdir().unwrap();
     let (node, access) = dependency_fixture().await;
@@ -617,7 +617,7 @@ async fn plugin_store_notification_lost_commit_receipt_is_unconfirmed() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pin_rejection_after_unknown_commit_preserves_unconfirmed_outcome() {
     for unconfirmed in [false, true] {
         let result = classify_plugin_store_failure(
@@ -631,7 +631,7 @@ async fn pin_rejection_after_unknown_commit_preserves_unconfirmed_outcome() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_plugin_store_record_is_not_a_pack_install() {
     let access = access().await;
     let home = tempfile::tempdir().unwrap();
@@ -698,7 +698,7 @@ async fn a_plugin_store_record_is_not_a_pack_install() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_store_notices_match_the_lean_record_model() {
     use gents_lean_vocab::families::plugin_store_notice_record as notice_family;
     for case in gents_lean_vocab::families::plugin_store_notice_record::cases::<String>() {
@@ -801,7 +801,7 @@ async fn record_with_unmanaged_entries(access: &ConfigAccess) {
     corrupt_installation_field(access, &doc_id, "documents", json!(documents)).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn remove_tolerates_unmanaged_collections() {
     let access = access().await;
     install(&access, "1", &config(&[("t1", "T1")]), DriftPolicy::Refuse)
@@ -836,7 +836,7 @@ async fn remove_tolerates_unmanaged_collections() {
     assert_eq!(record["data"]["PackInstallation"], json!([]));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn update_over_unmanaged_record() {
     let access = access().await;
     install(&access, "1", &config(&[("t1", "T1")]), DriftPolicy::Refuse)
@@ -857,7 +857,7 @@ async fn update_over_unmanaged_record() {
     assert!(!documents.contains("pkg-leftover"), "{documents}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn installed_pack_documents_skips_unmanaged_collections() {
     let access = access().await;
     install(&access, "1", &config(&[("t1", "T1")]), DriftPolicy::Refuse)
@@ -932,7 +932,7 @@ async fn corrupt_installation_field(
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_malformed_plugins_field_fails_loudly_instead_of_reading_as_empty() {
     let access = access().await;
     install(
@@ -960,7 +960,7 @@ async fn a_malformed_plugins_field_fails_loudly_instead_of_reading_as_empty() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_installed_packs_fails_loudly_on_a_malformed_record() {
     let access = access().await;
     install(
@@ -981,7 +981,7 @@ async fn list_installed_packs_fails_loudly_on_a_malformed_record() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_installed_pack_fails_loudly_on_a_malformed_record() {
     let access = access().await;
     install(
@@ -1004,7 +1004,7 @@ async fn read_installed_pack_fails_loudly_on_a_malformed_record() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_installed_pack_fails_loudly_on_more_than_one_record() {
     use gents_store::identity::NodeIdentity as _;
     let home = tempfile::tempdir().unwrap();
@@ -1113,7 +1113,7 @@ async fn read_installed_pack_fails_loudly_on_more_than_one_record() {
 /// The concurrent write changes `installed_at`, a field of the installation
 /// record the removal reads and deletes but never selects, so the rebuilt
 /// attempt plans the same removal the conflicted one did.
-#[tokio::test]
+#[nuclei::test]
 async fn signed_removal_rebuilds_after_a_concurrent_installation_record_write() {
     use gents_store::config_client::ConfigApplyTxn;
     use gents_store::identity::NodeIdentity;
@@ -1262,7 +1262,7 @@ enum ClaimOutcome {
     Refused,
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dependency_claims_conform_to_the_model() {
     use gents_lean_vocab::families::pack_dependency_claims as family;
 
@@ -1372,7 +1372,7 @@ fn demo_identity(dependencies: Vec<String>) -> PackIdentity {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_upgrade_retires_the_unselected_plugin_of_a_dependency_it_drops() {
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
     let owner = gents_store::identity::NodeIdentity::did(&runtime);
@@ -1421,7 +1421,7 @@ async fn an_upgrade_retires_the_unselected_plugin_of_a_dependency_it_drops() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_upgrade_that_drops_a_documents_dependency_releases_it() {
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
     let owner = gents_store::identity::NodeIdentity::did(&runtime);
@@ -1493,7 +1493,7 @@ async fn an_upgrade_that_drops_a_documents_dependency_releases_it() {
         .all(|agent| agent["agent_did"] != dependency_agent));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn installing_a_pack_keeps_the_users_default_behavior() {
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
     let owner = gents_store::identity::NodeIdentity::did(&runtime);
@@ -1564,7 +1564,7 @@ async fn installing_a_pack_keeps_the_users_default_behavior() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_delayed_plugin_notification_projects_the_current_home_pin() {
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
     let owner = gents_store::identity::NodeIdentity::did(&runtime);
@@ -1878,7 +1878,7 @@ fn documents_archive_shipping(files: &[(&str, &str)]) -> crate::pack::archive::P
     crate::pack::archive::PackArchive::from_bytes(&bytes).unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn operator_installs_document_pack_with_its_data_plugin() {
     let (_guard, root) = crate::test_support::fixture_pack_copy("job_plugin_fixture", &json!({}));
     let (bytes, _) = crate::pack::archive::pack_dir(&root).unwrap();
@@ -1924,7 +1924,7 @@ fn recorded(
         .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn documents_pack_shipping_workflows_is_materialized_with_no_plugin_installed() {
     let home = tempfile::tempdir().unwrap();
     let archive = documents_archive_shipping(&[("workflows/hello.rhai", "1")]);
@@ -1947,7 +1947,7 @@ async fn documents_pack_shipping_workflows_is_materialized_with_no_plugin_instal
 
 /// An Agent's self-config install reaches the shared install owner, so a
 /// command Task needs the grant there as it does on the operator's routes.
-#[tokio::test]
+#[nuclei::test]
 async fn a_prepared_install_ships_a_command_task_only_under_the_grant() {
     let access = access().await;
     let archive = documents_archive_shipping(&[]);
@@ -2026,7 +2026,7 @@ async fn a_prepared_install_ships_a_command_task_only_under_the_grant() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pack_with_no_asset_class_is_not_materialized() {
     let home = tempfile::tempdir().unwrap();
     let archive = documents_archive_shipping(&[]);
@@ -2094,7 +2094,7 @@ fn a_bare_dependency_name_reaches_the_pack_it_resolves_to() {
     .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_prepared_graph_refuses_privileged_tools_without_consent() {
     let archive = documents_archive();
     let mut prepared = prepared();
@@ -2141,7 +2141,7 @@ fn operator_refusal(job: serde_json::Value) {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn prepare_returns_the_slot_it_cannot_pick_a_model_for() {
     let manifest: crate::pack::PackManifest = serde_json::from_value(json!({
         "manifest_version": 1, "name": "web", "version": "1", "description": "Web",
@@ -2579,7 +2579,7 @@ async fn dependee_names(access: &ConfigAccess) -> (Value, Value) {
 /// The root and a new dependency record their slots in `agent_bindings`
 /// alone: a hosted runtime looks a binding up and its client never does, so a
 /// binding in `variables` would make the two sides plan different graphs.
-#[tokio::test]
+#[nuclei::test]
 async fn an_installation_records_agent_bindings_only_in_agent_bindings() {
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
     let owner = gents_store::identity::NodeIdentity::did(&runtime);
@@ -2609,7 +2609,7 @@ async fn an_installation_records_agent_bindings_only_in_agent_bindings() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_documents_dependency_installs_non_explicitly_before_its_dependent() {
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
     let (_guards, dependee, dependent) = documents_dependency_pair(false, false);
@@ -2634,7 +2634,7 @@ async fn a_documents_dependency_installs_non_explicitly_before_its_dependent() {
     assert_eq!(row("fixture/dependent_fixture")["explicit"], true);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn installing_a_dependent_preserves_the_installed_dependency_environment() {
     use gents_store::identity::NodeIdentity as _;
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
@@ -2722,7 +2722,7 @@ async fn installing_a_dependent_preserves_the_installed_dependency_environment()
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn upgrading_a_pack_preserves_omitted_install_values() {
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
     let on = GraphNode {
@@ -2759,7 +2759,7 @@ async fn upgrading_a_pack_preserves_omitted_install_values() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn installed_dependency_inference_uses_recorded_agent_profile() {
     use gents_store::identity::NodeIdentity as _;
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
@@ -2799,7 +2799,7 @@ async fn installed_dependency_inference_uses_recorded_agent_profile() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_failing_dependent_does_not_publish_its_documents_dependency() {
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
     let (_guards, dependee, dependent) = documents_dependency_pair(false, true);
@@ -2822,7 +2822,7 @@ async fn a_failing_dependent_does_not_publish_its_documents_dependency() {
     assert_eq!(rows["data"]["PackInstallation"], json!([]));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_documents_dependency_plugin_installs_before_the_dependent_documents() {
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
     let owner = gents_store::identity::NodeIdentity::did(&runtime);
@@ -2849,7 +2849,7 @@ async fn a_documents_dependency_plugin_installs_before_the_dependent_documents()
     assert_eq!(installed.unwrap().digest, dependee.digest());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_failing_dependent_does_not_publish_dependency_plugin() {
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
     let owner = gents_store::identity::NodeIdentity::did(&runtime);
@@ -2952,7 +2952,7 @@ async fn refused_dependency(dependee_plugin: bool, change: &dyn Fn(&mut Value)) 
 
 const DEPENDENCY_NEXT_STEP: &str = "install it with `gents config pack install` or `gents config pack plugin install`, then remove it from `dependencies`";
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_assets_dependency_is_refused_with_a_next_step() {
     let error = refused_dependency(false, &|manifest| {
         manifest.as_object_mut().unwrap().remove("config");
@@ -2962,7 +2962,7 @@ async fn an_assets_dependency_is_refused_with_a_next_step() {
     assert!(error.contains(DEPENDENCY_NEXT_STEP), "{error}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_plugins_dependency_is_refused_with_a_next_step() {
     let error = refused_dependency(true, &|manifest| {
         manifest.as_object_mut().unwrap().remove("config");
@@ -2972,7 +2972,7 @@ async fn a_plugins_dependency_is_refused_with_a_next_step() {
     assert!(error.contains(DEPENDENCY_NEXT_STEP), "{error}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_documents_dependency_with_its_own_dependencies_is_refused() {
     let error = refused_dependency(false, &|manifest| {
         manifest["dependencies"] = json!(["fixture/other_fixture"]);
@@ -3055,7 +3055,7 @@ async fn prepare_naming_plugin(
     .map_err(PackChangeError::into_anyhow)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_install_naming_an_unresolved_plugin_is_refused_before_writing() {
     let home = tempfile::tempdir().unwrap();
     let manifest = plugin_pack_manifest("workflow", "documents", &[]);
@@ -3071,7 +3071,7 @@ async fn an_install_naming_an_unresolved_plugin_is_refused_before_writing() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn remote_install_refuses_unverifiable_plugin_before_writes_and_installs_plugin_free_pack() {
     use gents_store::identity::NodeIdentity;
 
@@ -3242,11 +3242,12 @@ fn plugin_reference_availability_follows_the_lean_model() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_reference_removal_follows_the_lean_model() {
-    let cases = tokio::task::spawn_blocking(|| {
+    let cases = nuclei::task::spawn_blocking(|| {
         gents_lean_vocab::families::contracts_pack_installation_reference_removal::cases()
     })
+    .join()
     .await
     .unwrap();
     for case in cases {
@@ -3297,11 +3298,12 @@ async fn plugin_reference_removal_follows_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_store_record_retention_follows_the_lean_model() {
-    let cases = tokio::task::spawn_blocking(|| {
+    let cases = nuclei::task::spawn_blocking(|| {
         gents_lean_vocab::families::contracts_pack_installation_store_record_retention::cases()
     })
+    .join()
     .await
     .unwrap();
     for case in cases {
@@ -3362,7 +3364,7 @@ async fn plugin_store_record_retention_follows_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_removal_does_not_treat_dangling_scope_as_no_references() {
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
     let owner = gents_store::identity::NodeIdentity::did(&runtime);
@@ -3416,11 +3418,12 @@ async fn plugin_removal_does_not_treat_dangling_scope_as_no_references() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pinned_plugin_references_match_executable_model_before_install_or_update() {
-    let cases = tokio::task::spawn_blocking(|| {
+    let cases = nuclei::task::spawn_blocking(|| {
         gents_lean_vocab::families::contracts_pack_installation_pin_prepare::cases::<String>()
     })
+    .join()
     .await
     .unwrap();
     let bytes = crate::plugin::test_fixtures::build_plugin_afb(
@@ -3537,7 +3540,7 @@ async fn pinned_plugin_references_match_executable_model_before_install_or_updat
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_transaction_begin_restores_the_previous_plugin_record() {
     let home = tempfile::tempdir().unwrap();
     let (node, access) = dependency_fixture().await;
@@ -3597,7 +3600,7 @@ async fn failed_transaction_begin_restores_the_previous_plugin_record() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_update_rolls_back_files_when_surviving_pin_rejects_and_accepts_updated_pin() {
     let home = tempfile::tempdir().unwrap();
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
@@ -3713,7 +3716,7 @@ async fn plugin_update_rolls_back_files_when_surviving_pin_rejects_and_accepts_u
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancelling_pack_install_caller_does_not_cancel_owned_commit() {
     let home = tempfile::tempdir().unwrap();
     let (node, access) = dependency_fixture().await;
@@ -3726,9 +3729,9 @@ async fn cancelling_pack_install_caller_does_not_cancel_owned_commit() {
         crate::plugin::store::content_digest_hex(&bytes)
     );
     let config: PackConfig = serde_json::from_value(json!({})).unwrap();
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    let completed = Arc::new(tokio::sync::Notify::new());
+    let reached = Arc::new(nuclei::sync::Notify::new());
+    let release = Arc::new(nuclei::sync::Notify::new());
+    let completed = Arc::new(nuclei::sync::Notify::new());
     super::documents::InstallationPause {
         coordinate: "acme/cancelled_caller".into(),
         reached: reached.clone(),
@@ -3738,7 +3741,7 @@ async fn cancelling_pack_install_caller_does_not_cancel_owned_commit() {
     .arm();
     let home_path = home.path().to_owned();
     let child_access = access.clone();
-    let caller = tokio::spawn(async move {
+    let caller = nuclei::spawn(async move {
         super::documents::install_documents_with_plugins(
             &crate::pack::InstallTarget {
                 access: &child_access,
@@ -3756,13 +3759,13 @@ async fn cancelling_pack_install_caller_does_not_cancel_owned_commit() {
         )
         .await
     });
-    tokio::time::timeout(std::time::Duration::from_secs(10), reached.notified())
+    nuclei::time::timeout(std::time::Duration::from_secs(10), reached.notified())
         .await
         .expect("plugin publication did not reach the transaction gate");
     caller.abort();
-    assert!(caller.await.unwrap_err().is_cancelled());
+    assert!(caller.join().await.unwrap_err().is_cancelled());
     release.notify_one();
-    tokio::time::timeout(std::time::Duration::from_secs(10), completed.notified())
+    nuclei::time::timeout(std::time::Duration::from_secs(10), completed.notified())
         .await
         .expect("owned installation did not complete");
     assert_eq!(
@@ -3780,7 +3783,7 @@ async fn cancelling_pack_install_caller_does_not_cancel_owned_commit() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancelling_pack_documents_caller_does_not_restore_owned_plugin_commit() {
     let home = tempfile::tempdir().unwrap();
     let (node, access) = dependency_fixture().await;
@@ -3793,9 +3796,9 @@ async fn cancelling_pack_documents_caller_does_not_restore_owned_plugin_commit()
         crate::plugin::store::content_digest_hex(&bytes)
     );
     let config: PackConfig = serde_json::from_value(json!({})).unwrap();
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    let completed = Arc::new(tokio::sync::Notify::new());
+    let reached = Arc::new(nuclei::sync::Notify::new());
+    let release = Arc::new(nuclei::sync::Notify::new());
+    let completed = Arc::new(nuclei::sync::Notify::new());
     super::documents::InstallationPause {
         coordinate: "acme/cancelled_documents_caller".into(),
         reached: reached.clone(),
@@ -3805,7 +3808,7 @@ async fn cancelling_pack_documents_caller_does_not_restore_owned_plugin_commit()
     .arm();
     let home_path = home.path().to_owned();
     let child_access = access.clone();
-    let caller = tokio::spawn(async move {
+    let caller = nuclei::spawn(async move {
         let pack = PackIdentity::new(&manifest, format!("sha256:{}", "4".repeat(64)), Vec::new());
         crate::pack::install_pack_documents_with_plugins(
             &crate::pack::InstallTarget {
@@ -3832,7 +3835,7 @@ async fn cancelling_pack_documents_caller_does_not_restore_owned_plugin_commit()
     });
     reached.notified().await;
     caller.abort();
-    assert!(caller.await.unwrap_err().is_cancelled());
+    assert!(caller.join().await.unwrap_err().is_cancelled());
     release.notify_one();
     completed.notified().await;
     assert_eq!(
@@ -3849,16 +3852,17 @@ async fn cancelling_pack_documents_caller_does_not_restore_owned_plugin_commit()
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn staging_returns_plugin_records_as_their_slots_were_bound() {
     let home = tempfile::tempdir().unwrap();
     let mut manifest = plugin_pack_manifest("bound_stage", "plugins", &["web_search"]);
     manifest.metadata.plugins[0].model_slot = Some("helper".to_owned());
-    let bytes = tokio::task::spawn_blocking(|| {
+    let bytes = nuclei::task::spawn_blocking(|| {
         crate::plugin::test_fixtures::build_plugin_afb(
             &crate::plugin::test_fixtures::constant_output_wat(br#"{"ok":true}"#),
         )
     })
+    .join()
     .await
     .unwrap();
     let stage = crate::plugin::install::stage_pack_graph(
@@ -3872,6 +3876,7 @@ async fn staging_returns_plugin_records_as_their_slots_were_bound() {
         }],
         false,
         OWNER,
+        gents_store::drop_cleanup::DropCleanup::on(gents_store::test_support::test_edge()),
     )
     .await
     .unwrap();
@@ -3889,7 +3894,7 @@ async fn staging_returns_plugin_records_as_their_slots_were_bound() {
     stage.finish(true).await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dependency_and_root_pin_update_commit_as_one_graph() {
     use super::documents::{install_document_graph, DocumentPackStage};
     let home = tempfile::tempdir().unwrap();
@@ -4015,14 +4020,15 @@ async fn dependency_and_root_pin_update_commit_as_one_graph() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn installed_plugin_pin_is_rechecked_at_graph_commit() {
     let cases =
-        tokio::task::spawn_blocking(|| {
+        nuclei::task::spawn_blocking(|| {
             gents_lean_vocab::families::contracts_pack_installation_pin_installed_commit::cases::<
                 String,
             >()
         })
+        .join()
         .await
         .unwrap();
     for case in cases {
@@ -4119,7 +4125,7 @@ async fn installed_plugin_pin_is_rechecked_at_graph_commit() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn installed_plugin_pin_stays_locked_through_document_commit() {
     let home = tempfile::tempdir().unwrap();
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
@@ -4147,9 +4153,9 @@ async fn installed_plugin_pin_stays_locked_through_document_commit() {
         "contexts": [{"context_id":"pin-context", "node_did":owner,"tools_id":"pin-tools"}],
         "tools": [{"tools_id":"pin-tools", "node_did":owner,"integrations":{"plugins":[{"plugin":"fixture/native_echo","digest":old.digest}]}}]
     })).unwrap();
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    let completed = Arc::new(tokio::sync::Notify::new());
+    let reached = Arc::new(nuclei::sync::Notify::new());
+    let release = Arc::new(nuclei::sync::Notify::new());
+    let completed = Arc::new(nuclei::sync::Notify::new());
     super::documents::InstallationPause {
         coordinate: "acme/installed_pin".into(),
         reached: reached.clone(),
@@ -4160,7 +4166,7 @@ async fn installed_plugin_pin_stays_locked_through_document_commit() {
     let access_for_install = access.clone();
     let home_for_install = home.path().to_owned();
     let install_owner = owner.clone();
-    let installer = tokio::spawn(async move {
+    let installer = nuclei::spawn(async move {
         super::documents::install_documents_with_plugins(
             &crate::pack::InstallTarget {
                 access: &access_for_install,
@@ -4178,7 +4184,7 @@ async fn installed_plugin_pin_stays_locked_through_document_commit() {
         )
         .await
     });
-    tokio::time::timeout(std::time::Duration::from_secs(20), reached.notified())
+    nuclei::time::timeout(std::time::Duration::from_secs(20), reached.notified())
         .await
         .unwrap();
     let (updated_dir, _, _) = crate::pack::plugin_lifecycle::tests::fixture("2.0.0", false);
@@ -4226,7 +4232,7 @@ async fn installed_plugin_pin_stays_locked_through_document_commit() {
         old
     );
     release.notify_one();
-    installer.await.unwrap().unwrap();
+    installer.join().await.unwrap().unwrap();
     let notify_access = access.clone();
     let notify_home = home.path().to_owned();
     let notify_owner = owner.clone();
@@ -4264,7 +4270,7 @@ async fn installed_plugin_pin_stays_locked_through_document_commit() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn standalone_plugin_update_restores_store_and_home_on_pin_conflict() {
     let home = tempfile::tempdir().unwrap();
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
@@ -4346,7 +4352,7 @@ async fn standalone_plugin_update_restores_store_and_home_on_pin_conflict() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn root_schema_rejection_publishes_no_dependency_schema() {
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
     let (guards, _, _) = documents_dependency_pair(false, false);
@@ -4416,7 +4422,7 @@ async fn root_schema_rejection_publishes_no_dependency_schema() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn definitive_document_drift_rejection_restores_previously_pinned_plugin() {
     let home = tempfile::tempdir().unwrap();
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
@@ -4503,15 +4509,16 @@ fn staging_ignores_schema_patches_but_collects_sdl_and_plugin_assets() {
     assert!(crate::pack::document_pack_schema_paths(&manifest).is_err());
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn committed_ack_timeout_retains_staged_plugin_records() {
     let home = tempfile::tempdir().unwrap();
     let manifest = plugin_pack_manifest("ack_timeout", "documents", &["web_search"]);
-    let bytes = tokio::task::spawn_blocking(|| {
+    let bytes = nuclei::task::spawn_blocking(|| {
         crate::plugin::test_fixtures::build_plugin_afb(
             &crate::plugin::test_fixtures::constant_output_wat(br#"{"version":2}"#),
         )
     })
+    .join()
     .await
     .unwrap();
     let expected_digest = format!(
@@ -4529,6 +4536,7 @@ async fn committed_ack_timeout_retains_staged_plugin_records() {
         }],
         false,
         OWNER,
+        gents_store::drop_cleanup::DropCleanup::on(gents_store::test_support::test_edge()),
     )
     .await
     .unwrap();
@@ -4543,7 +4551,7 @@ async fn committed_ack_timeout_retains_staged_plugin_records() {
         .add_collection("type AckProbe { value: String }")
         .await
         .unwrap();
-    let reached = Arc::new(tokio::sync::Notify::new());
+    let reached = Arc::new(nuclei::sync::Notify::new());
     let mut write = Box::pin(
         gents_store::config_client::ConfigApplyTxn::with_embedded_commit_ack_pause(
             reached.clone(),
@@ -4558,20 +4566,21 @@ async fn committed_ack_timeout_retains_staged_plugin_records() {
             }),
         ),
     );
-    tokio::select! {
+    nuclei::select! {
         () = reached.notified() => {},
         result = &mut write => panic!("commit did not reach acknowledgement pause: {result:?}"),
     }
-    tokio::time::pause();
-    tokio::time::advance(gents_store::config_client::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT)
+    nuclei::time::pause();
+    nuclei::time::advance(gents_store::config_client::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT)
         .await;
-    tokio::time::resume();
+    nuclei::time::resume();
     let error = write.await.unwrap_err();
-    let cases = tokio::task::spawn_blocking(|| {
+    let cases = nuclei::task::spawn_blocking(|| {
         gents_lean_vocab::families::contracts_pack_installation_finality_staged_plugin::cases::<
             String,
         >()
     })
+    .join()
     .await
     .unwrap();
     for case in cases {
@@ -4594,16 +4603,16 @@ async fn committed_ack_timeout_retains_staged_plugin_records() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn client_signs_pack_installation_record_and_dependency_updates() -> Result<()> {
     use gents_store::identity::NodeIdentity as _;
 
     let directory = tempfile::tempdir()?;
     let key_path = directory.path().join("client.key");
-    let actor = tokio::task::spawn_blocking(move || {
+    let actor = nuclei::task::spawn_blocking(move || {
         gents_store::identity::KeyIdentity::load_or_create(key_path, None)
     })
-    .await??;
+    .await?;
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let address = listener.local_addr()?;
     let node = Arc::new(
@@ -4716,7 +4725,7 @@ async fn client_signs_pack_installation_record_and_dependency_updates() -> Resul
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hosted_plugin_root_preserves_existing_pack_documents() -> Result<()> {
     let access = access().await;
     let (_directory, _path, archive) =
@@ -4784,7 +4793,7 @@ async fn hosted_plugin_root_preserves_existing_pack_documents() -> Result<()> {
 /// A plugin pack's bytes go only after the node recorded the retirement: a
 /// retirement the node did not record keeps the bytes it still lists. The
 /// home record is gone by then, so a repeated removal has no pack to remove.
-#[tokio::test]
+#[nuclei::test]
 async fn a_retirement_the_node_did_not_record_keeps_the_plugin_bytes() {
     let access = access().await;
     let home = tempfile::tempdir().unwrap();
@@ -4874,7 +4883,7 @@ fn a_recorded_document_carries_the_installer_root_mark_only_when_set() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_port_variable_installs_retains_on_reinstall_and_reconfigures_same_archive() {
     use gents_store::identity::NodeIdentity as _;
 

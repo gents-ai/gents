@@ -158,7 +158,7 @@ fn bound_of(bound: u64) -> usize {
     usize::try_from(bound).expect("a modeled bound fits")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn effect_validation_and_application_follow_the_lean_model() {
     for case in gents_lean_vocab::families::hooks_contracts_effect_commit::cases() {
         let input = &case.input;
@@ -391,7 +391,7 @@ where
     gents_lean_vocab::family::recode(&state_wire(snapshot))
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn refusable_staging_follows_the_lean_model() {
     for case in gents_lean_vocab::families::hooks_contracts_refusable_staging::cases() {
         let host = host_of(&case.input.world, None, &[]);
@@ -425,7 +425,7 @@ async fn refusable_staging_follows_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn must_commit_staging_follows_the_lean_model() {
     for case in gents_lean_vocab::families::hooks_contracts_must_commit_staging::cases() {
         let input = &case.input;
@@ -521,7 +521,7 @@ fn gate_verdict(verdict: &ClaimVerdict) -> claim_gate::VerdictWire {
     gents_lean_vocab::family::recode(&verdict_wire(verdict))
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn claim_gate_follows_the_lean_model() {
     for case in gents_lean_vocab::families::hooks_contracts_claim_gate::cases() {
         let input = &case.input;
@@ -639,7 +639,7 @@ fn partition_of(scope: anyhow::Result<Partition>) -> queue_partition::PartitionW
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn queue_partition_follows_the_lean_model() {
     for case in gents_lean_vocab::families::hooks_contracts_queue_partition::cases() {
         let input = &case.input;

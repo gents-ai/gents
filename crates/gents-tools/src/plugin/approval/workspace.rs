@@ -429,10 +429,10 @@ pub async fn consent_binding(
         validate_binding(approval, home, &decision.binding).map_err(BindingError::into_anyhow)?;
         Ok(allowed)
     };
-    tokio::select! {
+    nuclei::select! {
         biased;
         _ = bounds.cancellation_token.cancelled() => anyhow::bail!("action cancelled while awaiting approval"),
-        result = tokio::time::timeout(remaining, consent) => {
+        result = nuclei::time::timeout(remaining, consent) => {
             result.context("action approval exceeded the request deadline")?
         }
     }
@@ -1028,7 +1028,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_chats_own_selection_withdraws_a_binding_taken_under_the_default() -> Result<()> {
         let (_root, home, project, base) = consent_fixture()?;
         let default = save_mode(&home, &base, 0, Mode::Ask, None)?;
@@ -1058,8 +1058,8 @@ mod tests {
         );
         // The recheck a bound plugin directory makes on a blocking thread holds
         // the same request context, so it reads the same settings.
-        let rechecked = tokio::task::spawn_blocking(move || consent.validate())
-            .await?
+        let rechecked = nuclei::task::spawn_blocking(move || consent.validate())
+            .await
             .unwrap_err();
         assert!(rechecked.is::<SelectionChanged>(), "{rechecked:#}");
         validate_binding(None, &home, &binding)?;

@@ -28,7 +28,7 @@ fn header(headers: &HeaderMap, name: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_calls_admission_session_tags_the_chat_completions_request() {
     let recorder = RecordingTransport::default();
     let model = crate::clients::openai_chat::OpenAiChatClient::new(
@@ -60,7 +60,7 @@ async fn a_calls_admission_session_tags_the_chat_completions_request() {
     assert_eq!(header(&sent[1], "x-session-id"), None);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn codex_calls_sharing_an_affinity_carry_its_session_and_retained_turn_state() {
     let mut first_reply = HeaderMap::new();
     first_reply.insert("x-codex-turn-state", HeaderValue::from_static("turn-1"));

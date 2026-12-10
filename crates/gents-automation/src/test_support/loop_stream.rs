@@ -343,7 +343,7 @@ pub fn request_call(
         session_id: Some(request.session_id.clone()),
         ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             lifecycle.claimed_deadline_at(),
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         )
     }
     .call()
@@ -408,7 +408,7 @@ where
     let mut collected = CollectedScriptedStream::default();
 
     loop {
-        match tokio::time::timeout(Duration::from_millis(1), stream.next()).await {
+        match nuclei::time::timeout(Duration::from_millis(1), stream.next()).await {
             Ok(Some(Ok(LoopStreamItem::AttemptFailed {
                 turn,
                 attempt,
@@ -442,7 +442,7 @@ where
             }
             Ok(None) => break,
             Err(_) => {
-                tokio::time::advance(Duration::from_secs(300)).await;
+                nuclei::time::advance(Duration::from_secs(300)).await;
             }
         }
     }

@@ -52,7 +52,7 @@ fn oauth_backend(
     backend
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn scheduled_probe_requires_the_held_node_and_its_native_reader_grant() {
     use gents_store::identity::NodeIdentity;
     // No default agent: its fixture backend is also enabled on this node and
@@ -117,7 +117,7 @@ async fn scheduled_probe_requires_the_held_node_and_its_native_reader_grant() {
     let health = BackendHealthMap::new();
     let outcome = run_backend_probe_cycle(
         node.clone(),
-        &reqwest::Client::new(),
+        &net::http::Client::new(gents_store::test_support::test_edge()),
         &health,
         &probe_options(),
         other_did,
@@ -271,7 +271,7 @@ async fn scheduled_probe_requires_the_held_node_and_its_native_reader_grant() {
     models.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn oauth_kinds_probe_the_credential_document_fresh_is_healthy_and_promotes() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "health-oauth",
@@ -292,7 +292,7 @@ async fn oauth_kinds_probe_the_credential_document_fresh_is_healthy_and_promotes
     .await;
     let (options, client, health_map) = (
         probe_options(),
-        reqwest::Client::new(),
+        net::http::Client::new(gents_store::test_support::test_edge()),
         BackendHealthMap::new(),
     );
     let mut claude = claude_backend();
@@ -321,7 +321,7 @@ async fn oauth_kinds_probe_the_credential_document_fresh_is_healthy_and_promotes
 
 async fn toggled_models_server(
     available: Arc<std::sync::atomic::AtomicBool>,
-) -> (String, tokio::task::JoinHandle<()>) {
+) -> (String, nuclei::Task<()>) {
     let app = Router::new().route(
         "/v1/models",
         get(move || {
@@ -335,13 +335,12 @@ async fn toggled_models_server(
             }
         }),
     );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (addr, server) = gents_store::test_support::spawn_test_router(app).await;
+    let endpoint = format!("http://{addr}/v1");
     (endpoint, server)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn scheduled_oauth_probe_failure_records_a_bounded_reason_and_recovers() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "health-oauth",
@@ -372,7 +371,7 @@ async fn scheduled_oauth_probe_failure_records_a_bounded_reason_and_recovers() {
     let before = Utc::now();
     let outcome = run_scheduled_backend_probe_cycle(
         node.clone(),
-        &reqwest::Client::new(),
+        &net::http::Client::new(gents_store::test_support::test_edge()),
         &health,
         &probe_options(),
         did,
@@ -400,7 +399,7 @@ async fn scheduled_oauth_probe_failure_records_a_bounded_reason_and_recovers() {
     available.store(true, Ordering::SeqCst);
     let outcome = run_scheduled_backend_probe_cycle(
         node.clone(),
-        &reqwest::Client::new(),
+        &net::http::Client::new(gents_store::test_support::test_edge()),
         &health,
         &probe_options(),
         did,
@@ -440,7 +439,7 @@ fn probe_errors_are_bounded_on_a_char_boundary() {
     assert_eq!(bounded_probe_error("short".into()), "short");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn oauth_account_reference_is_probed_with_its_own_account() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "health-oauth-account",
@@ -477,7 +476,7 @@ async fn oauth_account_reference_is_probed_with_its_own_account() {
         .expect("seed acct-b");
     let (options, client, health_map) = (
         probe_options(),
-        reqwest::Client::new(),
+        net::http::Client::new(gents_store::test_support::test_edge()),
         BackendHealthMap::new(),
     );
     let mut grok = oauth_backend(
@@ -515,7 +514,7 @@ async fn oauth_account_reference_is_probed_with_its_own_account() {
     assert_eq!(snap.state, BackendHealthState::Healthy);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn oauth_account_reference_without_its_row_is_not_probed() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "health-oauth",
@@ -536,7 +535,7 @@ async fn oauth_account_reference_without_its_row_is_not_probed() {
     .await;
     let (options, client, health_map) = (
         probe_options(),
-        reqwest::Client::new(),
+        net::http::Client::new(gents_store::test_support::test_edge()),
         BackendHealthMap::new(),
     );
     let mut grok = oauth_backend(
@@ -579,7 +578,7 @@ async fn oauth_account_reference_without_its_row_is_not_probed() {
     assert!(error.contains(&missing), "{error}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn oauth_kinds_fresh_grok_credential_stays_healthy_and_promotes() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "health-oauth",
@@ -600,7 +599,7 @@ async fn oauth_kinds_fresh_grok_credential_stays_healthy_and_promotes() {
     .await;
     let (options, client, health_map) = (
         probe_options(),
-        reqwest::Client::new(),
+        net::http::Client::new(gents_store::test_support::test_edge()),
         BackendHealthMap::new(),
     );
     let mut grok = oauth_backend(
@@ -636,7 +635,7 @@ async fn oauth_kinds_fresh_grok_credential_stays_healthy_and_promotes() {
     assert!(health_map.vetoed_backend_ids().await.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn oauth_kinds_stale_credential_without_refresh_token_still_demotes_after_k() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "health-oauth",
@@ -658,7 +657,7 @@ async fn oauth_kinds_stale_credential_without_refresh_token_still_demotes_after_
     .await;
     let (options, client, health_map) = (
         probe_options(),
-        reqwest::Client::new(),
+        net::http::Client::new(gents_store::test_support::test_edge()),
         BackendHealthMap::new(),
     );
     let mut grok = oauth_backend(
@@ -708,7 +707,7 @@ fn claude_bearer_refreshing_at(
     )
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn oauth_kinds_refresh_an_expired_credential_on_probe_and_recover() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "health-oauth",
@@ -731,7 +730,7 @@ async fn oauth_kinds_refresh_an_expired_credential_on_probe_and_recover() {
     .await;
     let (options, client, health_map) = (
         probe_options(),
-        reqwest::Client::new(),
+        net::http::Client::new(gents_store::test_support::test_edge()),
         BackendHealthMap::new(),
     );
     let mut claude = claude_backend();
@@ -778,10 +777,9 @@ async fn oauth_kinds_refresh_an_expired_credential_on_probe_and_recover() {
         Some("Bearer access-REFRESHED"),
         "discovery must send the token the credential owner resolved, not the stale row"
     );
-    let refresh_request = tokio::time::timeout(Duration::from_secs(5), server)
+    let refresh_request = nuclei::time::timeout(Duration::from_secs(5), server)
         .await
-        .expect("the probe refreshes through the token endpoint")
-        .expect("token server task");
+        .expect("the probe refreshes through the token endpoint");
     assert!(
         refresh_request.contains("refresh-TEST"),
         "the refresh must present the stored refresh token: {refresh_request}"
@@ -804,7 +802,7 @@ async fn oauth_kinds_refresh_an_expired_credential_on_probe_and_recover() {
     models.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_hung_token_endpoint_does_not_stall_the_next_backend_probe() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "health-oauth",
@@ -827,7 +825,7 @@ async fn a_hung_token_endpoint_does_not_stall_the_next_backend_probe() {
     .await;
     let (options, client, health_map) = (
         probe_options(),
-        reqwest::Client::new(),
+        net::http::Client::new(gents_store::test_support::test_edge()),
         BackendHealthMap::new(),
     );
     let models = ScriptedBackend::start("test-model", Vec::new()).unwrap();
@@ -848,7 +846,7 @@ async fn a_hung_token_endpoint_does_not_stall_the_next_backend_probe() {
     )
     .await;
     let _bearer = claude_bearer_refreshing_at(&node, did, &url);
-    let outcome = tokio::time::timeout(
+    let outcome = nuclei::time::timeout(
         Duration::from_secs(30),
         probe_backends_cycle(
             &node,
@@ -883,7 +881,7 @@ async fn a_hung_token_endpoint_does_not_stall_the_next_backend_probe() {
     models.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn oauth_kinds_missing_credential_fails_with_login_hint() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "health-missing",
@@ -896,7 +894,7 @@ async fn oauth_kinds_missing_credential_fails_with_login_hint() {
     let did = db.node_identity.did();
     let (options, client, health_map) = (
         probe_options(),
-        reqwest::Client::new(),
+        net::http::Client::new(gents_store::test_support::test_edge()),
         BackendHealthMap::new(),
     );
     let mut codex = oauth_backend(
@@ -928,7 +926,7 @@ async fn oauth_kinds_missing_credential_fails_with_login_hint() {
         .contains(&format!("gents accounts login codex --node-did {did}")));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn subscription_probe_preserves_typed_refresh_rejections() {
     let models = ScriptedBackend::start("test-model", Vec::new()).unwrap();
     for (provider, kind, forbidden_event) in [
@@ -982,7 +980,7 @@ async fn subscription_probe_preserves_typed_refresh_rejections() {
             let health = BackendHealthMap::new();
             let outcome = probe_backends_cycle(
                 &node,
-                &reqwest::Client::new(),
+                &net::http::Client::new(gents_store::test_support::test_edge()),
                 &[backend],
                 Utc::now(),
                 &health,
@@ -993,7 +991,7 @@ async fn subscription_probe_preserves_typed_refresh_rejections() {
                 }),
             )
             .await;
-            server.await.unwrap();
+            server.join().await.unwrap();
             let snapshot = health.get(provider).await.unwrap();
             assert_modeled_probe(None, &snapshot, event);
             assert_eq!(!outcome.flipped.is_empty(), snapshot.state.blocks_routing());
@@ -1013,7 +1011,7 @@ async fn subscription_probe_preserves_typed_refresh_rejections() {
 /// A Claude gateway signed in with `gents accounts login claude-gateway` carries node
 /// OAuth credentials, so the probe must select its stored account and map it to
 /// the gateway refresh kind and product rather than the subscription's.
-#[tokio::test]
+#[nuclei::test]
 async fn a_gateway_node_oauth_backend_probes_its_stored_gateway_account() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "health-oauth",
@@ -1034,7 +1032,7 @@ async fn a_gateway_node_oauth_backend_probes_its_stored_gateway_account() {
     .await;
     let (options, client, health_map) = (
         probe_options(),
-        reqwest::Client::new(),
+        net::http::Client::new(gents_store::test_support::test_edge()),
         BackendHealthMap::new(),
     );
     let mut gateway = oauth_backend(
@@ -1086,7 +1084,7 @@ fn a_gateway_backend_maps_to_the_gateway_refresh_kind_and_product() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn recorded_measurements_match_the_lean_model() {
     let node = test_node().await;
     let account = |revision: u64| {

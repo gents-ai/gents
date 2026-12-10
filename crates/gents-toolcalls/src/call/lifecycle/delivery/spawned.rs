@@ -99,7 +99,10 @@ impl ToolCallLifecycle {
             .admit_spawned_background_child_with_time(admission, None)
             .await?;
         if self.state == ToolCallState::Running {
-            self.complete(receipt).await?;
+            if let Err(error) = self.complete(receipt).await {
+                let child_doc_id = child.doc_id().context("admitted child has no document")?;
+                return Err(self.release_child(child_doc_id, error).await);
+            }
         }
         Ok(child)
     }
@@ -166,6 +169,9 @@ impl ToolCallLifecycle {
         let persisted_stable_id = stable_id.clone();
         let persisted_stable_key = stable_key.clone();
 
+        let admission =
+            crate::call::hook::persistence::admission_gate(&self.node, &request_doc_id).await;
+        let admission_ref = &admission;
         let (created, deferred) = self.access()?.transact_idempotent(
             IdempotentTransactionRetry::Standard,
             "tool_call.admit_spawned_background",
@@ -182,7 +188,9 @@ impl ToolCallLifecycle {
                 let stable_id = persisted_stable_id.clone();
                 let stable_key = persisted_stable_key.clone();
                 let selected = persisted_selected.clone();
+                let admission = admission_ref;
                 Box::pin(async move {
+                    txn.contend_with_request_siblings();
                     let existing = {
                         use gents_protocol::document_query::{
                             fields::agent_tool_call as fields, Filter, Query, Selection,
@@ -290,6 +298,7 @@ impl ToolCallLifecycle {
                         rows.len() == 1 && rows[0]["spawned_by_tool_call_doc_id"].is_null()),
                         "spawned admission lost its exact running accepted parent");
                     let request_row = &crate::call::hook::persistence::reserve_background_slot_in_txn(
+                        admission,
                         txn, &request_doc_id, crate::call::hook::persistence::BackgroundSlot::Requested,
                         background_limit,
                         "node_did session_id request_id requester_did lifecycle_state execution_generation execution_lease_expires_at interrupt_generation",
@@ -370,42 +379,92 @@ impl ToolCallLifecycle {
                 })
             }
         ).await?;
+        drop(admission);
 
-        if let Some(target) = deferred {
-            gents_store::config_client::session_children::publish_session_children_with_access(
-                &self.access()?,
-                &self.node_did,
-                &self.actor,
-                &self.session_id,
-                std::slice::from_ref(&target),
-            )
-            .await?;
-        }
+        let published: Result<ToolCallLifecycle> = async {
+            if let Some(target) = deferred {
+                gents_store::config_client::session_children::publish_session_children_with_access(
+                    &self.access()?,
+                    &self.node_did,
+                    &self.actor,
+                    &self.session_id,
+                    std::slice::from_ref(&target),
+                )
+                .await?;
+            }
 
-        let access = self.access()?;
-        let node = self.node.clone();
-        let node_did = &self.node_did;
-        let session_id = &self.session_id;
-        let requester_did = self.requester_did.as_deref();
-        access
-            .transact_readonly("tool_call.rehydrate_spawned_background", |txn| {
-                let node = node.clone();
-                let created = &created;
-                Box::pin(async move {
-                    ToolCallLifecycle::load_by_doc_id_in_txn(
-                        txn,
-                        node,
-                        created,
-                        node_did,
-                        session_id,
-                        requester_did,
-                    )
-                    .await
+            let access = self.access()?;
+            let node = self.node.clone();
+            let node_did = &self.node_did;
+            let session_id = &self.session_id;
+            let requester_did = self.requester_did.as_deref();
+            access
+                .transact_readonly("tool_call.rehydrate_spawned_background", |txn| {
+                    let node = node.clone();
+                    let created = &created;
+                    Box::pin(async move {
+                        ToolCallLifecycle::load_by_doc_id_in_txn(
+                            txn,
+                            node,
+                            created,
+                            node_did,
+                            session_id,
+                            requester_did,
+                        )
+                        .await
+                    })
                 })
-            })
-            .await?
+                .await?
             .context(
                 "spawned admission created child could not be rehydrated by physical provenance",
             )
+        }
+        .await;
+        match published {
+            Ok(child) => Ok(child),
+            Err(error) => Err(self.release_child(&created, error).await),
+        }
+    }
+
+    /// A conflict after the child committed: retires the child so no slot leaks. The process
+    /// never launched, so the failure stays before the effect. A child that cannot be retired
+    /// ends the turn.
+    pub(crate) async fn release_child(
+        &self,
+        child_doc_id: &str,
+        error: anyhow::Error,
+    ) -> anyhow::Error {
+        let released = async {
+            let mut row = ToolCallLifecycle::load_by_doc_id_as(
+                self.node.clone(),
+                self.actor.clone(),
+                child_doc_id,
+                &self.node_did,
+                &self.session_id,
+                self.requester_did.as_deref(),
+            )
+            .await?
+            .context("the admitted background child is gone")?;
+            row.inherit_signer(self)?;
+            let reason = "the parent's receipt was not stored";
+            match row.state() {
+                ToolCallState::Pending => {
+                    row.spawn_failed(super::FailureClass::ServiceUnavailable, reason)
+                        .await
+                }
+                ToolCallState::Running => {
+                    row.fail(reason, super::FailureClass::ServiceUnavailable)
+                        .await
+                }
+                _ => Ok(()),
+            }
+        }
+        .await;
+        match released {
+            Ok(()) => error,
+            Err(release_error) => anyhow::anyhow!(
+                "an admitted background child could not be released ({release_error:#}) after {error:#}"
+            ),
+        }
     }
 }

@@ -136,7 +136,7 @@ async fn start_live(questions: bool) -> Result<Live> {
 }
 
 async fn start_on(model_endpoint: String, model_name: String, questions: bool) -> Result<Live> {
-    let (tempdir, home, node_did, serve, port) = tokio::task::spawn_blocking(move || {
+    let (tempdir, home, node_did, serve, port) = nuclei::task::spawn_blocking(move || {
         let tempdir = tempfile::tempdir().context("creating tempdir")?;
         let home = tempdir.path().join("home");
         fs::create_dir_all(&home)?;
@@ -171,7 +171,7 @@ async fn start_on(model_endpoint: String, model_name: String, questions: bool) -
         )?;
         Ok::<_, anyhow::Error>((tempdir, home, node_did, serve, port))
     })
-    .await??;
+    .await?;
     let graphql = graphql_url(port);
     serve
         .capturing(wait_for_runtime_ready(
@@ -191,7 +191,7 @@ async fn start_on(model_endpoint: String, model_name: String, questions: bool) -
 
 async fn start_shell(live: &Live, prompt: String) -> Result<Session> {
     let home = live.home.clone();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let shell = open_shell(&home)?;
         wait_for(&shell, "runtime ready", SHELL_UP)?;
         shell.execute(Operation::Write {
@@ -199,7 +199,7 @@ async fn start_shell(live: &Live, prompt: String) -> Result<Session> {
         })?;
         Ok(shell)
     })
-    .await?
+    .await
 }
 
 fn runtime_access(live: &Live) -> gents_store::config_client::ConfigAccess {
@@ -263,13 +263,13 @@ fn quit_cleanly(shell: &Session) -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "select GENTS_LIVE_TARGET and run the live CLI target"]
 async fn the_shell_streams_a_live_reply_and_quits_cleanly() -> Result<()> {
     let live = start_live(false).await?;
     let shell = start_shell(&live, PROMPT.to_owned()).await?;
     let answer = request_reply(&live, PROMPT).await?;
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let visible = answer
             .split_whitespace()
             .take(5)
@@ -289,7 +289,7 @@ async fn the_shell_streams_a_live_reply_and_quits_cleanly() -> Result<()> {
         );
         quit_cleanly(&shell)
     })
-    .await?
+    .await
 }
 
 fn configure_questions(home: &Path, node_did: &str, previous_tools: &str) -> Result<()> {
@@ -361,7 +361,7 @@ fn configure_questions(home: &Path, node_did: &str, previous_tools: &str) -> Res
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "select GENTS_LIVE_TARGET and run the live CLI target"]
 async fn the_shell_answers_a_question_and_the_item_is_acted() -> Result<()> {
     use gents_protocol::mailbox_question::{
@@ -414,14 +414,14 @@ async fn the_shell_answers_a_question_and_the_item_is_acted() -> Result<()> {
         .context("question document missing")?
         .to_owned();
     let question_shell = shell.clone();
-    tokio::task::spawn_blocking(move || -> Result<()> {
+    nuclei::task::spawn_blocking(move || -> Result<()> {
         wait_for(&question_shell, "! Release channel", KEYS)?;
         wait_for(&question_shell, "Which channel ships?", KEYS)?;
         wait_for(&question_shell, "type 1-2", KEYS)?;
         question_shell.execute(Operation::Write { data: "1\r".into() })?;
         Ok(())
     })
-    .await??;
+    .await?;
     let query = format!(
         r#"{{ MailboxItem(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ status }} }}"#,
         escape_graphql_string(&item)
@@ -430,12 +430,12 @@ async fn the_shell_answers_a_question_and_the_item_is_acted() -> Result<()> {
         data["MailboxItem"][0]["status"] == "acted"
     })
     .await;
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         wait_for(&shell, "Decision on", KEYS)?;
         wait_gone(&shell, "! Release channel", KEYS)?;
         quit_cleanly(&shell)
     })
-    .await?
+    .await
 }
 
 fn press(shell: &Session, keys: &[&str]) -> Result<()> {
@@ -449,7 +449,7 @@ fn press(shell: &Session, keys: &[&str]) -> Result<()> {
 
 /// A home whose model does not answer opens on Setup, where a provider added by hand makes
 /// its agent ready, and the open shell then sends to it. The model is a local stand-in.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "drives a PTY and a foreground runtime; needs no live model"]
 async fn the_shell_opens_on_setup_without_a_model_and_wakes_when_one_is_added() -> Result<()> {
     const DOWN: &str = "\x1b[B";
@@ -461,7 +461,7 @@ async fn the_shell_opens_on_setup_without_a_model_and_wakes_when_one_is_added() 
     )
     .await?;
     let home = live.home.clone();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let model =
             gents_inference::test_support::scripted_backend::ScriptedBackend::builder("stand-in")
                 .replies(REPLY_TEXT)
@@ -504,5 +504,5 @@ async fn the_shell_opens_on_setup_without_a_model_and_wakes_when_one_is_added() 
         );
         Ok(())
     })
-    .await?
+    .await
 }

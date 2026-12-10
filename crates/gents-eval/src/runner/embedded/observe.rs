@@ -240,8 +240,8 @@ async fn await_terminal_inner(
         match boundary {
             Some(boundary) => {
                 let remaining = boundary.saturating_sub(started.elapsed());
-                if let Ok(None) = tokio::time::timeout(remaining, changes.recv()).await {
-                    tokio::time::sleep(remaining).await;
+                if let Ok(None) = nuclei::time::timeout(remaining, changes.recv()).await {
+                    nuclei::time::sleep(remaining).await;
                 }
             }
             None => {
@@ -660,7 +660,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn every_query_observe_issues_is_valid_against_the_home_schema() {
         let home = EmbeddedHome::create_temp("observe-queries").await.unwrap();
         for query in [
@@ -685,7 +685,7 @@ mod tests {
         assert!(response.errors.is_empty(), "{:?}", response.errors);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn request_evidence_maps_every_source_it_reads() {
         use gents_loop::tool_call_lifecycle::FailureClass;
         use gents_protocol::message::{AssistantContent, Message, Text};
@@ -902,7 +902,7 @@ mod tests {
         db.node.shutdown().await.expect("shutdown node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn await_terminal_returns_when_the_request_is_already_terminal() {
         let home = EmbeddedHome::create_temp("observe").await.unwrap();
         let request_id = "req-terminal";
@@ -970,7 +970,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_expired_grace_never_invents_a_terminal_request_state() {
         let cases: Vec<Value> = serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -1042,7 +1042,7 @@ mod tests {
         home.node.shutdown().await.expect("shutdown node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn await_terminal_without_a_deadline_waits_for_the_request_change() {
         let home = EmbeddedHome::create_temp("observe-change").await.unwrap();
         let hook = crate::test_support::SubscribedObservationHook::new();
@@ -1051,8 +1051,8 @@ mod tests {
             hook.ready.notified().await;
             insert_request(&home, "req-later", "completed").await;
         };
-        let (observed, ()) = tokio::time::timeout(Duration::from_secs(10), async {
-            tokio::join!(
+        let (observed, ()) = nuclei::time::timeout(Duration::from_secs(10), async {
+            nuclei::join!(
                 await_terminal_with_access(
                     &home.node,
                     &access,
@@ -1074,13 +1074,13 @@ mod tests {
         assert!(!observed.interrupted_on_deadline);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn submitted_request_that_is_not_visible_returns_without_waiting() {
         let home = EmbeddedHome::create_temp("observe-unavailable")
             .await
             .unwrap();
         let access = ConfigAccess::local(home.node.clone());
-        let result = tokio::time::timeout(
+        let result = nuclei::time::timeout(
             Duration::from_secs(2),
             await_submitted_terminal_with_access(
                 &home.node,
@@ -1120,7 +1120,7 @@ mod tests {
         home.node.shutdown().await.unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn submitted_request_that_loses_access_returns_unavailable_after_change() {
         let home = EmbeddedHome::create_temp("observe-revoked").await.unwrap();
         insert_request(&home, "req-revoked", "pending").await;
@@ -1161,7 +1161,7 @@ mod tests {
             doc,
             done: Default::default(),
         };
-        let result = tokio::time::timeout(
+        let result = nuclei::time::timeout(
             Duration::from_secs(5),
             await_submitted_terminal_with_access(
                 &home.node,
@@ -1181,7 +1181,7 @@ mod tests {
         home.node.shutdown().await.unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn await_terminal_interrupts_on_the_deadline_and_reports_it() {
         let home = EmbeddedHome::create_temp("observe-deadline").await.unwrap();
         insert_request(&home, "req-stuck", "pending").await;
@@ -1211,7 +1211,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn await_terminal_with_reports_each_state_and_one_deadline_interrupt() {
         let home = EmbeddedHome::create_temp("observe-hook").await.unwrap();
         insert_request(&home, "req-stuck", "pending").await;

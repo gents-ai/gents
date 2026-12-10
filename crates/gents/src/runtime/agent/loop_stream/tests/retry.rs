@@ -1,4 +1,4 @@
-#[tokio::test]
+#[nuclei::test]
 async fn owned_hook_observes_retry_and_clears_after_execution() {
     use gents_inference::inference_observation::{InferenceKey, InferenceObservationRegistry};
     use gents_inference::rendered_request::scope::test_scope;
@@ -53,7 +53,7 @@ async fn owned_hook_observes_retry_and_clears_after_execution() {
             }
         }
         assert!(
-            tokio::time::timeout(Duration::from_millis(10), stream.next())
+            nuclei::time::timeout(Duration::from_millis(10), stream.next())
                 .await
                 .is_err()
         );

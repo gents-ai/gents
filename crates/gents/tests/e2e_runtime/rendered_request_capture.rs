@@ -32,7 +32,7 @@ const CAPTURE_TOOL: &str = "capture_probe";
 
 const PROD_PARSE_400_BODY: &str = r#"{"object":"error","message":"BadRequestError: Error in processing prompt inputs: Expecting value: line 1 column 28 (char 27)","type":"BadRequestError","code":400}"#;
 
-#[tokio::test]
+#[nuclei::test]
 async fn attached_image_reaches_the_provider_and_survives_the_next_turn() {
     use gents_protocol::request_input::{RequestAttachment, RequestInput};
     let image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==";
@@ -119,7 +119,7 @@ async fn attached_image_reaches_the_provider_and_survives_the_next_turn() {
     fixture.runtime.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_persisted_request_json_is_the_body_the_provider_received() {
     let backend = ScriptedBackend::start(
         CAPTURE_MODEL,
@@ -166,7 +166,7 @@ async fn the_persisted_request_json_is_the_body_the_provider_received() {
     fixture.runtime.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_failing_capture_sink_issues_no_provider_request() {
     let backend = ScriptedBackend::start(
         CAPTURE_MODEL,
@@ -212,7 +212,7 @@ async fn a_failing_capture_sink_issues_no_provider_request() {
     fixture.runtime.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stored_v2_delta_rows_still_decode_through_their_own_arm() {
     let (db, agent, session) = stored_capture_fixture("rendered-request-stored-v2-delta").await;
     let base = rendered_fixture(
@@ -434,7 +434,7 @@ async fn request_json_commit_cid(node: &EmbeddedNode, doc_id: &str) -> String {
         .to_owned()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn legacy_capture_remains_readable_and_idempotent_after_format_upgrade() {
     let (db, agent, session) = stored_capture_fixture("rendered-request-legacy-format").await;
     let sink = gents_inference::rendered_request::DefraRenderedRequestSink::new_managed(
@@ -539,7 +539,7 @@ async fn legacy_capture_remains_readable_and_idempotent_after_format_upgrade() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_retried_attempt_is_its_own_durable_fact() {
     let marker = "capture-attempt-fence";
     let backend = ScriptedBackend::start_with_plans(
@@ -644,7 +644,7 @@ async fn a_retried_attempt_is_its_own_durable_fact() {
     fixture.runtime.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn retry_continues_recorded_tool_progress_without_republishing_input() {
     let marker = "capture-retry-frontier";
     let output = "RETRY_RECORDED_TOOL_RESULT";
@@ -728,7 +728,7 @@ async fn retry_continues_recorded_tool_progress_without_republishing_input() {
     fixture.runtime.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_repaired_attempt_is_a_second_fact_with_a_different_canonical_request() {
     let marker = "capture-repair";
     let poisoned_arguments = format!("{{\"note\":\"bad{}value\"}}", '\u{0007}');
@@ -843,7 +843,7 @@ async fn a_repaired_attempt_is_a_second_fact_with_a_different_canonical_request(
     fixture.runtime.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn per_turn_compaction_is_captured_and_governs_later_turns() {
     const BIG_MARKER: &str = "COMPACTED_AWAY_PAYLOAD_5f1c";
     const SMALL_MARKER: &str = "SECOND_TOOL_RESULT_9a02";
@@ -1037,7 +1037,7 @@ async fn per_turn_compaction_is_captured_and_governs_later_turns() {
     fixture.runtime.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn model_backed_compaction_is_captured_like_every_other_provider_call() {
     const SEED_CHARS: usize = 260_000;
     const SEED_MARKER: &str = "capture-summarizer";
@@ -1493,7 +1493,7 @@ async fn run_serialized_threshold_probe(name: &str, threshold: f64) -> Threshold
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn serialized_input_threshold_equality_and_one_over_select_actual_compaction() {
     use gents_loop::compaction::ReductionAdmission;
     use gents_loop::provider_input::{budget::effective_input_budget, estimate_input_body};
@@ -1636,7 +1636,7 @@ async fn serialized_input_threshold_equality_and_one_over_select_actual_compacti
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rolling_chunk_failure_does_not_advance_session_and_retry_commits_once() {
     const CONTEXT_WINDOW: usize = 30_000;
     const SUMMARIZER_MARKER: &str = "Produce the required structured continuation checkpoint now.";
@@ -2189,7 +2189,7 @@ async fn wait_for_rendered_requests(
         ["RenderedRequest"],
     )
     .unwrap();
-    tokio::time::timeout(STALL_CEILING, async {
+    nuclei::time::timeout(STALL_CEILING, async {
         loop {
             let rows = rendered_requests_as(reader, request_id).await;
             if rows.len() >= expected {
@@ -2609,7 +2609,7 @@ impl OwnedCaptureFixture {
             r#"{{ GoalObservation(filter: {{ session_id: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
             escape_graphql_string(session_id)
         );
-        tokio::time::timeout(STALL_CEILING, async {
+        nuclei::time::timeout(STALL_CEILING, async {
             loop {
                 let response = self.access.execute(&query).await.unwrap();
                 if !response["data"]["GoalObservation"]

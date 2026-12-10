@@ -1,6 +1,5 @@
 use futures::future::BoxFuture;
 use gents_loop::provider::completion::CachedInputTokensObservation;
-use tokio_util::task::AbortOnDropHandle;
 use tracing::Instrument;
 
 use super::{AdmissionError, ProviderCallUsage};
@@ -35,15 +34,14 @@ pub(crate) async fn finish_guard<G>(guard: G) -> Result<(), AdmissionError>
 where
     G: StreamGuardLifecycle + Send + 'static,
 {
-    AbortOnDropHandle::new(tokio::spawn(
-        guard.finish_stream().instrument(tracing::Span::current()),
-    ))
-    .await
-    .map_err(|error| {
-        AdmissionError(format!(
-            "inference-call finalization worker failed: {error}"
-        ))
-    })?
+    nuclei::spawn(guard.finish_stream().instrument(tracing::Span::current()))
+        .join()
+        .await
+        .map_err(|error| {
+            AdmissionError(format!(
+                "inference-call finalization worker failed: {error}"
+            ))
+        })?
 }
 
 #[cfg(test)]

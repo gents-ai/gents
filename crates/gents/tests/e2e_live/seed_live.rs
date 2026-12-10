@@ -14,7 +14,7 @@ use gents_store::test_support::STALL_CEILING;
 
 const PROFILE_SEED: i64 = 424_242;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn seeded_profile_completes_requests_and_compacts_retained_history() {
     let target = live_target().await;
 

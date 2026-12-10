@@ -365,7 +365,7 @@ mod cleanup_tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn cleanup_removes_only_owned_verified_expired_offers() {
         use gents_protocol::enrollment::{
             encode_offer, EnrollmentOfferRecord, ENROLLMENT_PROTOCOL_VERSION,

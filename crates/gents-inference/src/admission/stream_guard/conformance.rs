@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 use futures::{future::BoxFuture, StreamExt};
 use gents_loop::provider::completion::StreamEnd;
 use gents_loop::provider::streaming::{ModelStream, RawStreamingChoice};
-use tokio::sync::{oneshot, Mutex};
+use nuclei::sync::{oneshot, Mutex};
 
 use super::StreamGuardLifecycle;
 use crate::llm::admitted::hold_stream_guard;
@@ -13,7 +13,7 @@ use gents_lean_vocab::families::storage_write_gate_contracts_stream_finalization
 use gents_store::config_client::ConfigAccess;
 
 async fn gate_still_held(gate: &Mutex<()>) -> bool {
-    let sibling = tokio::time::timeout(Duration::from_millis(250), gate.lock()).await;
+    let sibling = nuclei::time::timeout(Duration::from_millis(250), gate.lock()).await;
     sibling.is_err()
 }
 
@@ -42,8 +42,8 @@ async fn observe_finalization(case: &family::FinalizationInput) -> family::Final
     } else {
         Box::pin(async move { finalizer.finish_stream().await.unwrap() })
     };
-    tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::select! {
+    nuclei::time::timeout(Duration::from_secs(5), async {
+        nuclei::select! {
             result = &mut entered_rx => result.expect("finalizer entered"),
             () = &mut owner => panic!("{}: finalizer completed before storage return", case.name),
         }
@@ -87,8 +87,8 @@ async fn native_gate_held_after_independent_completion() -> bool {
     node.add_collection("type StreamGateFact { value: String }")
         .await
         .unwrap();
-    let entered = Arc::new(tokio::sync::Notify::new());
-    let storage_return = Arc::new(tokio::sync::Notify::new());
+    let entered = Arc::new(nuclei::sync::Notify::new());
+    let storage_return = Arc::new(nuclei::sync::Notify::new());
     let inner: ModelStream = futures::stream::iter(vec![Ok(RawStreamingChoice::FinalResponse(
         StreamEnd::default(),
     ))])
@@ -102,8 +102,8 @@ async fn native_gate_held_after_independent_completion() -> bool {
         },
         false,
     );
-    tokio::time::timeout(Duration::from_secs(10), async {
-        tokio::select! {
+    nuclei::time::timeout(Duration::from_secs(10), async {
+        nuclei::select! {
             () = entered.notified() => {},
             result = guarded.next() => panic!("terminal published before native finalizer was released: {result:?}"),
         }
@@ -111,7 +111,7 @@ async fn native_gate_held_after_independent_completion() -> bool {
     .await
     .expect("native finalizer never entered");
     storage_return.notify_one();
-    let sibling = tokio::time::timeout(
+    let sibling = nuclei::time::timeout(
         Duration::from_secs(10),
         ConfigAccess::write_local_response(
             &node,
@@ -144,7 +144,7 @@ async fn native_gate_held_after_independent_completion() -> bool {
     false
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn lean_storage_gate_scenarios_drive_stream_finalization() {
     for case in family::cases() {
         let output = observe_finalization(&case.input).await;

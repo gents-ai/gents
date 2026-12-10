@@ -137,7 +137,7 @@ async fn observe_plugin_permission(
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn live_agents_read_collections_whatever_their_datastore_tools() -> anyhow::Result<()> {
     let (_directory, runtime, node) = projection_node().await?;
     let binding = gents_store::identity::provision_agent_identity(&runtime)?;
@@ -252,7 +252,7 @@ async fn live_agents_read_collections_whatever_their_datastore_tools() -> anyhow
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn http_non_admin_tools_writer_cannot_grant_managed_agent_schema_authority(
 ) -> anyhow::Result<()> {
     use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
@@ -395,7 +395,7 @@ async fn http_non_admin_tools_writer_cannot_grant_managed_agent_schema_authority
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn user_signed_configuration_cannot_grant_schema_to_foreign_identity() -> anyhow::Result<()> {
     use anyhow::Context as _;
     use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
@@ -661,7 +661,7 @@ async fn user_signed_configuration_cannot_grant_schema_to_foreign_identity() -> 
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn configured_delete_sources_grant_revoke_and_preserve_independent_permissions(
 ) -> anyhow::Result<()> {
     let (_directory, runtime, node) = projection_node().await?;
@@ -850,7 +850,7 @@ async fn configured_delete_sources_grant_revoke_and_preserve_independent_permiss
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn selected_schema_tool_grants_and_revokes_only_its_native_source() -> anyhow::Result<()> {
     let (_directory, runtime, node) = projection_node().await?;
     let binding = gents_store::identity::provision_agent_identity(&runtime)?;
@@ -905,7 +905,7 @@ async fn selected_schema_tool_grants_and_revokes_only_its_native_source() -> any
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn non_admin_tools_writer_cannot_project_schema_authority() -> anyhow::Result<()> {
     let (_directory, runtime, node) = projection_node().await?;
     let binding = gents_store::identity::provision_agent_identity(&runtime)?;
@@ -1176,7 +1176,7 @@ async fn non_admin_tools_writer_cannot_project_schema_authority() -> anyhow::Res
     node.shutdown().await?;
     Ok(())
 }
-#[tokio::test]
+#[nuclei::test]
 async fn reviewed_plugin_delete_source_tracks_selection_and_reinstall() -> anyhow::Result<()> {
     let (directory, runtime, node) = projection_node().await?;
     let outsider = gents_store::identity::KeyIdentity::load_or_create(
@@ -1544,7 +1544,7 @@ async fn reviewed_plugin_delete_source_tracks_selection_and_reinstall() -> anyho
         .map(|(input, _)| input.clone())
         .collect::<Vec<_>>();
     let serialized = serde_json::to_string(&inputs)?;
-    let output = tokio::task::spawn_blocking(move || {
+    let output = nuclei::task::spawn_blocking(move || {
         gents_lean_contract::run_prepared_generator_with_input(
             &gents_lean_contract::proofs_dir()?,
             "Proofs.Conformance.PluginDelete:olean",
@@ -1552,7 +1552,7 @@ async fn reviewed_plugin_delete_source_tracks_selection_and_reinstall() -> anyho
             &serialized,
         )
     })
-    .await??;
+    .await?;
     let modeled: Vec<bool> = serde_json::from_str(&output)?;
     assert_eq!(modeled.len(), observations.len());
     for (expected, (input, actual)) in modeled.into_iter().zip(observations) {
@@ -1566,7 +1566,7 @@ async fn reviewed_plugin_delete_source_tracks_selection_and_reinstall() -> anyho
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_delete_sources_follow_installed_roots_and_selections() -> anyhow::Result<()> {
     let digest = |name: &str| match name {
         "digest-a" => Ok(format!("sha256:{}", "a".repeat(64))),
@@ -1708,7 +1708,7 @@ async fn plugin_delete_sources_follow_installed_roots_and_selections() -> anyhow
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_tool_reads_follow_the_node_grant_and_session_acp() -> anyhow::Result<()> {
     for case in gents_lean_vocab::families::household_session_tool_access::cases() {
         let (_directory, runtime, node) = projection_node().await?;
@@ -1994,7 +1994,7 @@ async fn enabled_operation_sources(
     crate::surface::ToolCeiling::meta_only().node_operation_sources(tools, &[])
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schema_tool_source_changes_follow_the_modeled_projection() -> anyhow::Result<()> {
     for case in gents_lean_vocab::families::household_tool_grant_projection::cases() {
         let input = &case.input;
@@ -2138,7 +2138,7 @@ async fn schema_tool_source_changes_follow_the_modeled_projection() -> anyhow::R
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn context_rebinding_replaces_its_tool_source_in_one_transaction() -> anyhow::Result<()> {
     use gents_lean_vocab::families::household_tool_grant_rebinding as family;
     use gents_store::local::ToolSourcePolicy;
@@ -2277,7 +2277,7 @@ async fn context_rebinding_replaces_its_tool_source_in_one_transaction() -> anyh
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schema_tool_group_changes_commit_every_permission_together() -> anyhow::Result<()> {
     for case in gents_lean_vocab::families::household_tool_grant_group::cases() {
         let input = &case.input;
@@ -2441,7 +2441,7 @@ async fn schema_tool_group_changes_commit_every_permission_together() -> anyhow:
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn shared_tool_hierarchy_changes_follow_the_modeled_edges() -> anyhow::Result<()> {
     use gents_store::local::ToolSourcePolicy;
     for case in gents_lean_vocab::families::household_tool_grant_hierarchy::cases() {
@@ -2763,7 +2763,7 @@ async fn shared_tool_hierarchy_changes_follow_the_modeled_edges() -> anyhow::Res
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn projection_zanzibar_reads_stay_constant_on_node_and_linear_total() -> anyhow::Result<()> {
     let (_directory, runtime, node, projector) = projection_node_with_projector().await?;
     let owner = gents_store::config_client::ConfigAccess::local_as(
@@ -2941,7 +2941,7 @@ async fn projection_zanzibar_reads_stay_constant_on_node_and_linear_total() -> a
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn keyed_projection_matches_full_reconcile_and_skips_untouched_agents() -> anyhow::Result<()>
 {
     let (_directory, runtime, node, projector) = projection_node_with_projector().await?;
@@ -3725,7 +3725,7 @@ async fn apply_keyed_family_mutation(
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn keyed_projection_affected_agents_matches_the_lean_model() -> anyhow::Result<()> {
     use gents_lean_vocab::families::identity_keyed_projection_affected_agents as family;
 

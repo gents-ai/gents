@@ -15,7 +15,7 @@ pub(super) async fn wait_for_author(
 ) -> Result<()> {
     let view = gents_store::views::runtime::NodeReadinessList::new(owner).limit(1);
     let mut last = "no readiness observation".to_owned();
-    let waited = tokio::time::timeout(timeout, async {
+    let waited = nuclei::time::timeout(timeout, async {
         loop {
             let row = access
                 .read_view(&view)
@@ -34,7 +34,7 @@ pub(super) async fn wait_for_author(
                 }
                 _ => "the runtime has not published a ready assignment".to_owned(),
             };
-            tokio::time::sleep(poll).await;
+            nuclei::time::sleep(poll).await;
         }
     })
     .await;
@@ -74,9 +74,7 @@ mod tests {
                 "default_agent_did": "default", "agents": agents}).to_string()}]}})
     }
 
-    async fn server(
-        responses: Vec<Value>,
-    ) -> (ConfigAccess, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+    async fn server(responses: Vec<Value>) -> (ConfigAccess, Arc<AtomicUsize>, nuclei::Task<()>) {
         let calls = Arc::new(AtomicUsize::new(0));
         let count = calls.clone();
         let app = Router::new().route(
@@ -89,9 +87,7 @@ mod tests {
                 async move { Json(response) }
             }),
         );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let (address, server) = gents_store::test_support::spawn_test_router(app).await;
         let reader = gents_store::test_support::test_identity("eval-readiness-view");
         let endpoint = gents_store::config_client::GraphqlEndpoint::as_principal(
             format!("http://{address}/graphql"),
@@ -102,7 +98,7 @@ mod tests {
         (ConfigAccess::Graphql(endpoint), calls, server)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn waits_for_the_author_in_the_active_router_generation() {
         let (access, calls, server) = server(vec![
             json!({"data": {"view_0": []}}),
@@ -120,12 +116,12 @@ mod tests {
             Duration::from_millis(1),
         )
         .await;
-        server.abort();
+        drop(server);
         result.unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 5);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn unavailable_author_is_bounded() {
         let (access, _, server) = server(vec![observation(2, true, false)]).await;
         let result = wait_for_author(
@@ -136,7 +132,7 @@ mod tests {
             Duration::from_millis(1),
         )
         .await;
-        server.abort();
+        drop(server);
         let error = format!("{:#}", result.unwrap_err());
         assert!(error.contains("did not become ready"), "{error}");
     }

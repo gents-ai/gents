@@ -127,7 +127,7 @@ fn changes(
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_pack_and_its_edited_copy_differ_by_exactly_the_edit() {
         let home = tempfile::tempdir().unwrap();
         let original =
@@ -155,7 +155,7 @@ mod tests {
         assert_eq!(report["documents"]["removed"], json!([]));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn show_config_prints_the_loaded_configuration_and_scenario() {
         let home = tempfile::tempdir().unwrap();
         let fixture_dir = super::super::test_support::fixture_dir("documents_fixture");

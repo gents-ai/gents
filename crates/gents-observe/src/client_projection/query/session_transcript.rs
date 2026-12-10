@@ -130,9 +130,8 @@ mod question_source_tests {
     use super::*;
     use gents_store::config_client::ConfigAccess;
     use gents_store::identity::NodeIdentity;
-    use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn hidden_question_source_is_empty_but_explicit_denial_is_returned() {
         let request = AgentRequestRow {
             request_id: "request".into(),
@@ -141,31 +140,36 @@ mod question_source_tests {
             ..Default::default()
         };
         for denied in [false, true] {
-            let server = MockServer::start().await;
             let body = if denied {
                 serde_json::json!({"errors":[{"message":"opaque", "extensions":{"code":"PERMISSION_DENIED"}}]})
             } else {
                 serde_json::json!({"data":{"MailboxItem":[]}})
             };
-            Mock::given(method("POST"))
-                .respond_with(ResponseTemplate::new(200).set_body_json(body))
-                .expect(1)
-                .mount(&server)
-                .await;
-            let identity = tokio::task::spawn_blocking(|| {
+            let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let hits_handler = hits.clone();
+            let router = axum::Router::new().route(
+                "/api/v0/graphql",
+                axum::routing::post(move || {
+                    hits_handler.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let body = body.clone();
+                    async move { axum::Json(body) }
+                }),
+            );
+            let (addr, _server) = gents_store::test_support::spawn_test_router(router).await;
+            let identity = nuclei::task::spawn_blocking(|| {
                 gents_store::test_support::test_identity("question-reader")
             })
-            .await
-            .unwrap();
+            .await;
             let access = ConfigAccess::Graphql(
                 gents_store::config_client::GraphqlEndpoint::with_authenticated_delegation(
-                    format!("{}/api/v0/graphql", server.uri()),
+                    format!("http://{addr}/api/v0/graphql"),
                     "Bearer fixture",
                     identity.did().parse().unwrap(),
                 )
                 .unwrap(),
             );
             let result = read_legacy_question_sources(&access, [&request].into_iter()).await;
+            assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
             if denied {
                 assert!(result.unwrap_err().permission_denied());
             } else {
@@ -1155,7 +1159,7 @@ mod dependency_identity_tests {
         MessagePublication, MessageRole, OutputOutcome, TranscriptMessage,
     };
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn context_compactions_keep_the_exact_requester_scope() -> Result<()> {
         let node = std::sync::Arc::new(gents_store::test_support::node_builder().build().await?);
         gents_store::schema::ensure_runtime_schemas(&node).await?;

@@ -227,7 +227,7 @@ type SignedTransactionCase = gents_lean_vocab::family::Case<
     >,
 >;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn generated_goal_client_control_transactions_drive_signed_commands() {
     use futures::StreamExt;
     let cases =
@@ -245,7 +245,7 @@ async fn generated_goal_client_control_transactions_drive_signed_commands() {
     }
     futures::stream::iter(chunks)
         .map(|chunk| {
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let node = FixtureNode::start_with_shared_agent().await;
                 for case in &chunk {
                     drive_signed_command(&node, case).await;
@@ -254,7 +254,7 @@ async fn generated_goal_client_control_transactions_drive_signed_commands() {
             })
         })
         .buffer_unordered(NODES_AT_ONCE)
-        .for_each(|result| async { result.unwrap() })
+        .for_each(|()| async {})
         .await;
 }
 
@@ -382,7 +382,7 @@ async fn drive_signed_command(node: &FixtureNode, modeled_case: &SignedTransacti
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_command_signature_binds_modeled_physical_targets() {
     let directory = tempfile::tempdir().unwrap();
     let user =
@@ -435,7 +435,7 @@ async fn goal_command_signature_binds_modeled_physical_targets() {
 /// The runtime command owner answers a client's idle resume by publishing the
 /// continuation as the selected Agent; each modeled reader then reads that
 /// request on the served node as the session model says.
-#[tokio::test]
+#[nuclei::test]
 async fn generated_resume_continuation_is_read_through_the_session() {
     use gents_lean_vocab::families::goal_client_control_contracts_resume_readers as family;
     let cases = family::cases::<String>();
@@ -506,11 +506,10 @@ async fn generated_resume_continuation_is_read_through_the_session() {
         panic!("idle client resume did not publish a continuation");
     };
     let outsider = Arc::new(
-        tokio::task::spawn_blocking(|| {
+        nuclei::task::spawn_blocking(|| {
             gents_store::test_support::test_identity("goal-resume-outsider")
         })
-        .await
-        .unwrap(),
+        .await,
     );
     let admin = gents_store::config_client::ConfigAccess::local_as(
         fixture.node.clone(),

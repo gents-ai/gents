@@ -71,7 +71,7 @@ impl PrivateSessionFixture {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resolve_agent_rejects_missing_or_blank_explicit_selection() {
     let db = gents_documents::test_support::SignedHome::enroll(
         crate::support::trial_store("agent-resolution-blank").await,
@@ -95,7 +95,7 @@ async fn resolve_agent_rejects_missing_or_blank_explicit_selection() {
 /// holds a ready executor for it: it completes requests for matching ready
 /// Agents, rejects session mismatches and startup-demoted Agents, and never
 /// falls back to the default Agent for an unknown selection.
-#[tokio::test]
+#[nuclei::test]
 async fn explicit_agent_resolution_matches_lean_binding_cases() {
     use crate::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
     use gents_inference::test_support::scripted_backend::{ScriptedBackend, Unscripted};
@@ -346,7 +346,7 @@ fn fixture_agent(fixture: &PrivateSessionFixture, id: u64) -> &str {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn private_session_selection_is_actor_scoped_and_matches_lean() {
     let fixture = PrivateSessionFixture::new().await;
     let cases =
@@ -450,7 +450,7 @@ fn unresolved_session_attempts_count_consecutive_observations_per_request() {
     assert_eq!(unresolved.record("b"), 2);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn auxiliary_request_resolves_a_client_opened_session() {
     let fixture = PrivateSessionFixture::new().await;
     fixture
@@ -486,7 +486,7 @@ async fn auxiliary_request_resolves_a_client_opened_session() {
 /// Lean `RuntimeState.materializedSessionVisible`: a runtime request written by
 /// the production pending-request owner carries its session, so the router's
 /// Agent-scoped selection finds it instead of leaving the request pending.
-#[tokio::test]
+#[nuclei::test]
 async fn materialized_request_session_is_selectable_and_matches_lean() {
     let cases =
         gents_lean_vocab::families::contract_cases_runtime_materialized_session_selection::cases::<

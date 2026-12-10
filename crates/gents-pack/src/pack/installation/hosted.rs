@@ -24,7 +24,7 @@ pub struct HostedHomePublication {
 }
 
 async fn publish_hosted_home(publication: HostedHomePublication) -> Result<()> {
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let _leases = publication.leases;
         crate::pack::record_after_install(
             &publication.home,
@@ -33,7 +33,9 @@ async fn publish_hosted_home(publication: HostedHomePublication) -> Result<()> {
             true,
         )
     })
-    .await??;
+    .join()
+    .await
+    .map_err(|error| anyhow::anyhow!("{error}"))??;
     Ok(())
 }
 
@@ -119,6 +121,7 @@ pub async fn stage_hosted_pack(
     prepared: Arc<PreparedDocumentPackInstall>,
     consent: bool,
     explicit: bool,
+    cleanup: gents_store::drop_cleanup::DropCleanup,
 ) -> Result<HostedPackStage> {
     let pack_digests = std::iter::once(archive.digest().to_owned())
         .chain(
@@ -131,13 +134,15 @@ pub async fn stage_hosted_pack(
     let manifest = archive.manifest().clone();
     let graph_archive = archive.clone();
     let graph_prepared = prepared.clone();
-    let (stages, graph) = tokio::task::spawn_blocking(move || {
+    let (stages, graph) = nuclei::task::spawn_blocking(move || {
         let stages = document_graph_stages(&graph_archive, &graph_prepared, explicit)?;
         let graph = Arc::new(hosted_document_graph_from_stages(&stages, &graph_prepared)?);
         Ok::<_, anyhow::Error>((stages, graph))
     })
-    .await??;
-    let stage = stage_document_plugins(&stages, Some(writer), consent, owner).await?;
+    .join()
+    .await
+    .map_err(|error| anyhow::anyhow!("{error}"))??;
+    let stage = stage_document_plugins(&stages, Some(writer), consent, owner, cleanup).await?;
     let installed = stage
         .as_ref()
         .map(|stage| stage.installed.clone())
@@ -156,7 +161,7 @@ pub async fn stage_hosted_pack(
         })
         .collect();
     let home = writer.home().to_owned();
-    let preparation = tokio::task::spawn_blocking(move || {
+    let preparation = nuclei::task::spawn_blocking(move || {
         let refs = references
             .iter()
             .map(|(manifest, config)| (manifest, config))
@@ -164,7 +169,9 @@ pub async fn stage_hosted_pack(
         ensure_plugin_references_resolve(&refs, Some(&home), &digests)?;
         prepared.hosted_preparation(&manifest, &home)
     })
-    .await??;
+    .join()
+    .await
+    .map_err(|error| anyhow::anyhow!("{error}"))??;
     Ok(HostedPackStage {
         stage,
         graph,
@@ -197,22 +204,25 @@ impl HostedPackStage {
     ) -> std::result::Result<Vec<InstallReport>, HostedPackStageError> {
         let access = access.clone();
         let owner = owner.to_owned();
-        tokio::spawn(async move {
-            self.apply_owned(
-                &access,
-                &owner,
-                approval,
-                policy,
-                home_publication,
-                profile_policy,
-            )
-            .await
+        let (done_tx, done_rx) = nuclei::sync::oneshot::channel();
+        nuclei::spawn(async move {
+            let outcome = self
+                .apply_owned(
+                    &access,
+                    &owner,
+                    approval,
+                    policy,
+                    home_publication,
+                    profile_policy,
+                )
+                .await;
+            let _ = done_tx.send(outcome);
         })
-        .await
-        .map_err(|error| {
-            HostedPackStageError::Unconfirmed(
-                anyhow::Error::new(error).context("owned hosted pack installation task failed"),
-            )
+        .detach();
+        done_rx.await.map_err(|_| {
+            HostedPackStageError::Unconfirmed(anyhow::anyhow!(
+                "owned hosted pack installation task did not complete"
+            ))
         })?
     }
 
@@ -405,7 +415,7 @@ mod tests {
     /// the host's Node-update authorization of the session's User, the
     /// approval scope naming the staged archive's digests, and the client
     /// finishing its plan inside the User's native transaction.
-    #[tokio::test]
+    #[nuclei::test]
     async fn hosted_plugin_root_install_conforms_to_lean() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let runtime = KeyIdentity::load_or_create(directory.path().join("runtime"), None)?;
@@ -462,6 +472,7 @@ mod tests {
                 prepared,
                 false,
                 true,
+                gents_store::drop_cleanup::DropCleanup::on(gents_store::test_support::test_edge()),
             )
             .await?;
             let scope = PackApprovalScope {
@@ -510,7 +521,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn hosted_home_publication_conforms_to_lean() {
         for case in gents_lean_vocab::families::contracts_pack_installation_hosted_home::cases() {
             let directory = tempfile::tempdir().unwrap();
@@ -518,7 +529,8 @@ mod tests {
             let writable = case.input.home_written;
             if !writable {
                 let path = home.clone();
-                tokio::task::spawn_blocking(move || std::fs::write(path, "not a directory"))
+                nuclei::task::spawn_blocking(move || std::fs::write(path, "not a directory"))
+                    .join()
                     .await
                     .unwrap()
                     .unwrap();

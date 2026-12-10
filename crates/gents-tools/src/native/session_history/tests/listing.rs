@@ -1,6 +1,6 @@
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn sessions_marks_only_the_callers_own_session_in_concurrent_tool_scopes() {
     use crate::runtime_context::ToolRequestIdentity;
     use gents_store::config_client::ConfigAccess;
@@ -104,13 +104,13 @@ async fn sessions_marks_only_the_callers_own_session_in_concurrent_tool_scopes()
             session_id: Some(session_id.to_owned()),
             ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             )
         }
         .call();
         list(scope_call)
     };
-    let (a, b) = tokio::join!(
+    let (a, b) = nuclei::join!(
         scoped_list(owner.did().to_owned(), "session-a"),
         scoped_list(owner.did().to_owned(), "session-b"),
     );
@@ -126,7 +126,7 @@ async fn sessions_marks_only_the_callers_own_session_in_concurrent_tool_scopes()
         session_id: Some("session-a".to_owned()),
         ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             None,
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         )
     }
     .call();
@@ -143,7 +143,7 @@ async fn sessions_marks_only_the_callers_own_session_in_concurrent_tool_scopes()
         .is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_history_snapshot_reports_recent_agent_sessions() {
     let db = seeded_node().await;
     let node = db.node.clone();

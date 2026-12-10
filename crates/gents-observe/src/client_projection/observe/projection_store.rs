@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, RwLock};
 
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 use crate::client_projection::query::{replace_partial_read, CollectionRoot, PartialRead};
 use crate::client_projection::store::{request_in_scope, ClientStore, SharedClientStore};
@@ -23,7 +23,7 @@ pub struct ObserverMetrics {
     pub subscription_renewals: AtomicU64,
     /// Sources ended and scheduled to reconnect.
     pub reconnects: AtomicU64,
-    changed: tokio::sync::Notify,
+    changed: nuclei::sync::Notify,
 }
 
 #[derive(Debug, Clone)]
@@ -68,7 +68,7 @@ impl ObserverMetrics {
         self.changed.notify_waiters();
     }
 
-    pub(super) fn notified(&self) -> tokio::sync::futures::Notified<'_> {
+    pub(super) fn notified(&self) -> nuclei::sync::futures::Notified<'_> {
         self.changed.notified()
     }
 }

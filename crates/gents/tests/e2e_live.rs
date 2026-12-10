@@ -33,7 +33,7 @@ mod disabled_agent_sweep;
 #[path = "e2e_triggers/event_source_trigger_e2e.rs"]
 mod event_source_trigger_e2e;
 
-static P2P_E2E_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static P2P_E2E_LOCK: nuclei::sync::Mutex<()> = nuclei::sync::Mutex::const_new(());
 
 #[path = "e2e_runtime/workspace_binding_recovery.rs"]
 mod workspace_binding_recovery;

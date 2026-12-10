@@ -1,12 +1,60 @@
 use std::env;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry::{global, KeyValue};
+use opentelemetry_otlp::WithHttpConfig as _;
 use opentelemetry_sdk::propagation::TraceContextPropagator;
 use opentelemetry_sdk::trace::{SdkTracerProvider, SpanExporter};
 use opentelemetry_sdk::Resource;
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
+
+const DEFAULT_OTLP_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Debug)]
+struct NetHttpClient {
+    edge: edge::Edge,
+    http: net::http::Client,
+}
+
+#[async_trait::async_trait]
+impl opentelemetry_http::HttpClient for NetHttpClient {
+    async fn send_bytes(
+        &self,
+        request: opentelemetry_http::Request<opentelemetry_http::Bytes>,
+    ) -> std::result::Result<
+        opentelemetry_http::Response<opentelemetry_http::Bytes>,
+        opentelemetry_http::HttpError,
+    > {
+        // OpenTelemetry's batch exporter polls this future on a plain std
+        // thread via `futures_executor::block_on`; run the `net::http` I/O on
+        // the process `Edge` runtime so nuclei timers and sockets stay on it.
+        let http = self.http.clone();
+        self.edge
+            .spawn(async move {
+                let (parts, body) = request.into_parts();
+                let response = http
+                    .request(parts.method, parts.uri.to_string())
+                    .headers(parts.headers)
+                    .body(body)
+                    .send()
+                    .await?
+                    .error_for_status()?;
+                let status = response.status();
+                let headers = response.headers().clone();
+                let body = response.bytes().await?;
+                let mut http_response = opentelemetry_http::Response::builder()
+                    .status(status)
+                    .body(body)?;
+                *http_response.headers_mut() = headers;
+                Ok::<_, opentelemetry_http::HttpError>(http_response)
+            })
+            .within(Duration::MAX)
+            .await
+            .map_err(|error| -> opentelemetry_http::HttpError { Box::new(error) })?
+    }
+}
 
 const DEFAULT_SERVICE_NAME: &str = "gents";
 const DEFAULT_HOSTNAME: &str = "unknown";
@@ -37,6 +85,13 @@ impl TelemetryGuard {
             tracing::warn!(%error, "shutting down OTLP tracer provider failed");
         }
     }
+
+    pub async fn shutdown_async(self) {
+        if self.tracer_provider.is_none() {
+            return;
+        }
+        nuclei::task::spawn_blocking(move || self.shutdown()).await;
+    }
 }
 
 fn log_rate_ceiling() -> gents_session::log_rate::RateLimitFilter {
@@ -46,7 +101,11 @@ fn log_rate_ceiling() -> gents_session::log_rate::RateLimitFilter {
 }
 
 /// `system_log` replaces the console layer with the platform's system log.
-pub fn init(default_log_filter: &str, system_log: bool) -> Result<TelemetryGuard> {
+pub fn init(
+    default_log_filter: &str,
+    system_log: bool,
+    edge: edge::Edge,
+) -> Result<TelemetryGuard> {
     install_trace_context_propagator();
 
     let env_filter = with_default_transport_noise_filters(
@@ -74,8 +133,16 @@ pub fn init(default_log_filter: &str, system_log: bool) -> Result<TelemetryGuard
     }
 
     let service_name = resolve_service_name();
+    let timeout = resolve_otlp_timeout();
+    let http = net::http::Client::builder(edge.clone())
+        .connect_timeout(timeout)
+        .timeout(timeout)
+        .build()
+        .context("building HTTP client for OTLP exporter")?;
+    let http_client = NetHttpClient { edge, http };
     let exporter = opentelemetry_otlp::SpanExporter::builder()
         .with_http()
+        .with_http_client(http_client)
         .build()
         .context("building OTLP span exporter")?;
     let provider = build_tracer_provider_with_batch_exporter(&service_name, exporter);
@@ -146,6 +213,15 @@ fn configured_otlp_endpoint() -> Option<String> {
 
 fn resolve_service_name() -> String {
     env_var_nonempty("OTEL_SERVICE_NAME").unwrap_or_else(|| DEFAULT_SERVICE_NAME.to_string())
+}
+
+fn resolve_otlp_timeout() -> Duration {
+    env_var_nonempty("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT")
+        .or_else(|| env_var_nonempty("OTEL_EXPORTER_OTLP_TIMEOUT"))
+        .and_then(|raw| raw.parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map(Duration::from_millis)
+        .unwrap_or(DEFAULT_OTLP_TIMEOUT)
 }
 
 fn env_var_nonempty(key: &str) -> Option<String> {

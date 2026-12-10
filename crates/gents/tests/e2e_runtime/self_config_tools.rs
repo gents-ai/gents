@@ -198,7 +198,7 @@ fn tool_config(
 
 /// `task run` fires through the runtime's real `TaskRuns` service, which
 /// lives above the tool crate.
-#[tokio::test]
+#[nuclei::test]
 async fn task_run_fires_a_task_now_and_reuses_target_id() {
     let f = SelfConfig::new("self-config-task-run").await;
     let tools = f

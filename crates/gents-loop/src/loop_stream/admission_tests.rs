@@ -8,7 +8,7 @@ use std::sync::{
 };
 
 #[cfg(test)]
-tokio::task_local! {
+nuclei::task_local! {
     /// A task-local the caller of the loop stream sets, standing in for the
     /// ones that remain (the workspace-approval context, the rendered-request
     /// capture scope): work the stream drives must observe the caller's.
@@ -21,16 +21,16 @@ fn drive_admissions<S>(
 where
     S: futures::Stream<Item = Result<OwnedLoopItem, super::LoopStreamError>>,
 {
-    let (_, receiver) = tokio::sync::mpsc::unbounded_channel();
+    let (_, receiver) = nuclei::sync::mpsc::unbounded_channel();
     super::drive_admissions(stream, receiver)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dropping_the_loop_cancels_pending_compaction() {
     let dropped = Arc::new(AtomicBool::new(false));
     let marker = DropFlag(dropped.clone());
-    let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
-    let (reply, result) = tokio::sync::oneshot::channel();
+    let (sender, receiver) = nuclei::sync::mpsc::unbounded_channel();
+    let (reply, result) = nuclei::sync::oneshot::channel();
     let inner = async_stream::stream! {
         sender.send(super::CompactionWork {
             future: Box::pin(async move {
@@ -48,13 +48,13 @@ async fn dropping_the_loop_cancels_pending_compaction() {
     assert!(dropped.load(Ordering::SeqCst));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dropping_pending_provider_dispatch_keeps_scope_and_cancels_work() {
     let dropped = Arc::new(AtomicBool::new(false));
     let marker = DropFlag(dropped.clone());
     let observed = Arc::new(std::sync::Mutex::new(None));
     let capture = observed.clone();
-    let (reply, result) = tokio::sync::oneshot::channel::<()>();
+    let (reply, result) = nuclei::sync::oneshot::channel::<()>();
     let inner = async_stream::stream! {
         yield Ok(OwnedLoopItem::ProviderWork(Box::pin(async move {
             let _marker = marker;
@@ -80,7 +80,7 @@ async fn run_reply_action(action: ToolCallHookAction) -> (bool, bool) {
     let effect_by_hook = effect.clone();
     let invoked = Arc::new(AtomicBool::new(false));
     let seen = invoked.clone();
-    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let (sender, receiver) = nuclei::sync::oneshot::channel();
     let work = AdmissionWork {
         future: Box::pin(async move {
             effect_by_hook.store(true, Ordering::SeqCst);
@@ -109,8 +109,8 @@ async fn run_reply_action(action: ToolCallHookAction) -> (bool, bool) {
 
 async fn stop_after_the_reply() -> bool {
     let invoked = Arc::new(AtomicBool::new(false));
-    let (sender, mut receiver) = tokio::sync::oneshot::channel();
-    let (resume, resume_rx) = tokio::sync::oneshot::channel::<()>();
+    let (sender, mut receiver) = nuclei::sync::oneshot::channel();
+    let (resume, resume_rx) = nuclei::sync::oneshot::channel::<()>();
     let work = AdmissionWork {
         future: Box::pin(async { ToolCallHookAction::Continue }),
         reply: sender,
@@ -138,7 +138,7 @@ async fn stop_after_the_reply() -> bool {
 async fn drop_while_waiting() -> bool {
     let dropped = Arc::new(AtomicBool::new(false));
     let marker = DropFlag(dropped.clone());
-    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let (sender, receiver) = nuclei::sync::oneshot::channel();
     let work = AdmissionWork {
         future: Box::pin(async move {
             let _marker = marker;
@@ -157,11 +157,11 @@ async fn drop_while_waiting() -> bool {
 }
 
 async fn biased_stop_while_waiting() -> bool {
-    let entered = Arc::new(tokio::sync::Notify::new());
+    let entered = Arc::new(nuclei::sync::Notify::new());
     let marker = entered.clone();
     let invoked = Arc::new(AtomicBool::new(false));
     let invoked_by_stream = invoked.clone();
-    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let (sender, receiver) = nuclei::sync::oneshot::channel();
     let work = AdmissionWork {
         future: Box::pin(async move {
             marker.notify_one();
@@ -177,15 +177,15 @@ async fn biased_stop_while_waiting() -> bool {
         yield Ok(OwnedLoopItem::Output(super::LoopStreamItem::Final { text: "done".into() }));
     };
     let mut stream = Box::pin(drive_admissions(inner));
-    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let (stop, stopped) = nuclei::sync::oneshot::channel::<()>();
     let mut driver = Box::pin(async {
-        tokio::select! {
+        nuclei::select! {
             biased;
             _ = stopped => false,
             item = stream.next() => { assert!(item.is_none()); true },
         }
     });
-    tokio::select! {
+    nuclei::select! {
         () = entered.notified() => {},
         result = &mut driver => panic!("handoff ended before the stop: {result}"),
     }
@@ -196,7 +196,7 @@ async fn biased_stop_while_waiting() -> bool {
 }
 
 async fn closed_reply_channel() -> bool {
-    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let (sender, receiver) = nuclei::sync::oneshot::channel();
     drop(receiver);
     let work = AdmissionWork {
         future: Box::pin(async { ToolCallHookAction::Continue }),
@@ -220,7 +220,7 @@ async fn closed_reply_channel() -> bool {
     invoked.load(Ordering::SeqCst)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn handoff_scenarios_follow_the_lean_admission_model() {
     for case in gents_lean_vocab::families::admission_handoff_drive_admissions::cases() {
         let invoked = match case.input.name.as_str() {
@@ -261,7 +261,7 @@ async fn handoff_scenarios_follow_the_lean_admission_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn skip_keeps_the_hook_effect_as_the_lean_admission_model() {
     for case in gents_lean_vocab::families::admission_handoff_hook_effect::cases() {
         let (effect, _) = match case.input.name.as_str() {
@@ -277,11 +277,11 @@ async fn skip_keeps_the_hook_effect_as_the_lean_admission_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn admission_work_runs_in_the_callers_task_scope() {
     let observed = Arc::new(std::sync::Mutex::new(None));
     let capture = observed.clone();
-    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let (sender, receiver) = nuclei::sync::oneshot::channel();
     let work = AdmissionWork {
         future: Box::pin(async move {
             *capture.lock().unwrap() = CALLER_SCOPE.try_with(|scope| *scope).ok();

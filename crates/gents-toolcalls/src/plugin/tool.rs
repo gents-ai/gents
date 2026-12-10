@@ -480,14 +480,14 @@ mod tests {
         assert_eq!(bound["required"], json!(["page"]));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn plugin_bound_inputs_follow_generated_write_input_admission() {
         let scope_call = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry {
             correlation: Some("book-run".into()),
             source_fields: [("book_path".into(), "/books/one".into())].into(),
             ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             )
         }
         .call();

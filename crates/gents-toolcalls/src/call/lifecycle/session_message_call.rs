@@ -13,6 +13,7 @@ use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 impl SessionMessageCall for ToolCallLifecycle {
     type ReceiptBinding = BackgroundReceiptBinding;
     type DispatchStart = DispatchStart;
+    type Admission = crate::call::hook::persistence::AdmissionGuard;
 
     fn doc_id(&self) -> Option<&str> {
         ToolCallLifecycle::doc_id(self)
@@ -96,11 +97,16 @@ impl SessionMessageCall for ToolCallLifecycle {
         Ok(Some(durable.with_background_limit(self.background_limit())))
     }
 
+    async fn admission(&self) -> Result<Self::Admission> {
+        ToolCallLifecycle::admission_gate(self).await
+    }
+
     async fn start_running_in_txn(
         txn: &ConfigApplyTxn<'_>,
         start: &DispatchStart,
+        admission: &Self::Admission,
     ) -> Result<Option<DateTime<Utc>>> {
-        super::delivery::start_running_in_txn(txn, start, None).await
+        super::delivery::start_running_in_txn(txn, start, None, Some(admission)).await
     }
 
     async fn publish_background_receipt_in_txn(

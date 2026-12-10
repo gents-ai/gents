@@ -5,7 +5,7 @@ use std::{fs, time::Duration};
 use anyhow::{Context, Result};
 use serde_json::json;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn config_tools_list_show_and_remove_canonical_document() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home = tempdir.path().join("home");

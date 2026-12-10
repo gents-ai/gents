@@ -20,7 +20,7 @@ const RETIRED_IMAGE_DEMAND: &str = r#"type FileImageHydrationRequest @policy(id:
     outcome_signature: String
 }"#;
 
-#[tokio::test]
+#[nuclei::test]
 async fn retired_image_demand_rows_survive_startup() {
     let node = common::fresh_node().await;
     node.add_collection(

@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use anyhow::Result;
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint, TransactionFailure};
-use tokio::sync::mpsc;
-use tokio::task::{AbortHandle, JoinSet};
-use tokio::time::Instant;
+use nuclei::sync::mpsc;
+use nuclei::task::{AbortHandle, JoinSet};
+use nuclei::time::Instant;
 
 use super::{ObservedStore, ObservedStores, ObserverMetrics, RuntimeConnectionEvent};
 use crate::client_projection::query::SnapshotReadError;
@@ -241,14 +241,16 @@ impl Sources {
     pub(super) fn start_inert(&mut self, node: &str) -> u64 {
         self.generation += 1;
         self.connected_at.remove(node);
-        let task = tokio::spawn(std::future::pending::<()>());
+        let task = nuclei::spawn(std::future::pending::<()>());
+        let abort = task.abort_handle();
+        task.detach();
         self.entries.insert(
             node.to_owned(),
             Source {
                 endpoint: GraphqlEndpoint::anonymous("http://127.0.0.1:9/api/v0/graphql"),
                 generation: self.generation,
                 reconnect_at: None,
-                abort: task.abort_handle(),
+                abort,
             },
         );
         self.generation
@@ -341,7 +343,7 @@ impl Sources {
             self.connected_at.remove(&node);
             self.generation += 1;
             let current = self.generation;
-            let task = tokio::spawn(observe(
+            let task = nuclei::spawn(observe(
                 node.clone(),
                 endpoint.clone(),
                 current,
@@ -349,13 +351,15 @@ impl Sources {
                 stores.ensure(&node),
                 metrics.clone(),
             ));
+            let abort = task.abort_handle();
+            task.detach();
             self.entries.insert(
                 node,
                 Source {
                     endpoint,
                     generation: current,
                     reconnect_at: None,
-                    abort: task.abort_handle(),
+                    abort,
                 },
             );
         }
@@ -392,13 +396,13 @@ struct Armed {
 
 fn stream_end(
     node: &str,
-    joined: Option<std::result::Result<Result<SubscriptionEnd>, tokio::task::JoinError>>,
+    joined: Option<std::result::Result<Result<SubscriptionEnd>, nuclei::task::JoinError>>,
 ) -> StreamEnd {
     match joined {
         None => StreamEnd::Ended(SubscriptionEnd::Completed),
         Some(Ok(Ok(end))) => StreamEnd::Ended(end),
         Some(Ok(Err(error))) => failed(node, &error),
-        Some(Err(error)) => failed(node, &anyhow::Error::new(error)),
+        Some(Err(error)) => failed(node, &anyhow::anyhow!("{error}")),
     }
 }
 
@@ -450,7 +454,7 @@ async fn observe(
         let renewal = current.is_some();
         let armed = match current.as_mut() {
             None => arm(&node, &endpoint, &store, &metrics).await,
-            Some(old) => tokio::select! {
+            Some(old) => nuclei::select! {
                 armed = arm(&node, &endpoint, &store, &metrics) => armed,
                 joined = old.tasks.join_next() => Err(stream_end(&node, joined)),
             },
@@ -462,9 +466,9 @@ async fn observe(
                     return;
                 }
                 match set.renew_at {
-                    Some(deadline) => tokio::select! {
+                    Some(deadline) => nuclei::select! {
                         joined = set.tasks.join_next() => stream_end(&node, joined),
-                        () = tokio::time::sleep_until(deadline) => continue,
+                        () = nuclei::time::sleep_until(deadline) => continue,
                     },
                     None => stream_end(&node, set.tasks.join_next().await),
                 }

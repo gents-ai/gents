@@ -94,9 +94,9 @@ pub async fn served_config(mut config: Value) -> Served {
 /// The CLI's User, made once per test process: concurrent first makes race on its metadata file.
 pub async fn cli_user(
 ) -> &'static gents_store::client_journal::principal_identity::PrincipalIdentity {
-    static USER: tokio::sync::OnceCell<
+    static USER: nuclei::sync::OnceCell<
         gents_store::client_journal::principal_identity::PrincipalIdentity,
-    > = tokio::sync::OnceCell::const_new();
+    > = nuclei::sync::OnceCell::const_new();
     USER.get_or_init(|| async {
         gents_service::home_state::client_identity_for(
             &gents_service::home_state::resolve_home_dir(None),
@@ -135,7 +135,9 @@ pub fn fixture_node_builder() -> defra_node::NodeBuilder {
     use gents_store::identity::NodeIdentity as _;
 
     let signer = gents_session::test_support::lineage_fixtures::fixture_signer();
-    defra_node::Node::builder().with_node_identity_did(signer.did())
+    defra_node::Node::builder()
+        .with_edge(gents_store::test_support::test_edge())
+        .with_node_identity_did(signer.did())
 }
 
 /// The fixture signer's managed Agent named `name`: the same name derives the
@@ -614,7 +616,7 @@ pub type ProxyHook = std::sync::Arc<
 pub struct ForwardingProxy {
     /// The proxy's GraphQL URL, in the upstream's `/api/v0/graphql` form.
     pub graphql: String,
-    server: tokio::task::JoinHandle<()>,
+    _server: nuclei::Task<()>,
 }
 
 impl ForwardingProxy {
@@ -623,28 +625,26 @@ impl ForwardingProxy {
             .strip_suffix("/api/v0/graphql")
             .expect("upstream GraphQL endpoint")
             .to_owned();
-        let state = (upstream, hook, reqwest::Client::new());
+        let state = (
+            upstream,
+            hook,
+            net::http::Client::new(gents_store::test_support::test_edge()),
+        );
         let router = axum::Router::new()
             .fallback(forward)
             .with_state(std::sync::Arc::new(state));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let graphql = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move {
-            let _ = axum::serve(listener, router).await;
-        });
-        Self { graphql, server }
-    }
-}
-
-impl Drop for ForwardingProxy {
-    fn drop(&mut self) {
-        self.server.abort();
+        let (addr, server) = gents_store::test_support::spawn_test_router(router).await;
+        let graphql = format!("http://{addr}/api/v0/graphql");
+        Self {
+            graphql,
+            _server: server,
+        }
     }
 }
 
 async fn forward(
     axum::extract::State(state): axum::extract::State<
-        std::sync::Arc<(String, ProxyHook, reqwest::Client)>,
+        std::sync::Arc<(String, ProxyHook, net::http::Client)>,
     >,
     request: axum::extract::Request,
 ) -> axum::response::Response {
@@ -665,7 +665,7 @@ async fn forward(
             .unwrap_or_default();
         // A conversation is observed when it opens; it always passes through.
         hook(path, Default::default()).await;
-        let upgrade = axum::extract::ws::WebSocketUpgrade::from_request_parts(&mut parts, &())
+        let upgrade = gents_store::ws::WsUpgrade::from_request_parts(&mut parts, &())
             .await
             .unwrap();
         return upgrade.on_upgrade({
@@ -680,7 +680,7 @@ async fn forward(
         .map(|path| path.as_str().to_owned())
         .unwrap_or_default();
     let decision = hook(path.clone(), body.clone()).await;
-    let method = reqwest::Method::from_bytes(parts.method.as_str().as_bytes()).unwrap();
+    let method = net::http::Method::from_bytes(parts.method.as_str().as_bytes()).unwrap();
     let mut outbound = client.request(method, format!("{upstream}{path}"));
     for (name, value) in &parts.headers {
         // The signed authorization binds the request's authority, so the
@@ -718,13 +718,13 @@ async fn forward(
 
 /// Relays one signing conversation unchanged between the client and the node.
 pub async fn pipe_websocket(
-    client: axum::extract::ws::WebSocket,
+    client: gents_store::ws::ServerWebSocket,
     upstream: String,
     parts: axum::http::request::Parts,
 ) {
-    use axum::extract::ws::Message as Client;
-    use futures_util::{SinkExt as _, StreamExt as _};
-    use tokio_tungstenite::tungstenite::{client::IntoClientRequest as _, Message as Node};
+    use async_tungstenite::tungstenite::client::IntoClientRequest as _;
+    use futures_util::StreamExt as _;
+    use gents_store::ws::Message;
 
     let path = parts
         .uri
@@ -738,57 +738,39 @@ pub async fn pipe_websocket(
             && !matches!(name, "connection" | "upgrade" | "content-length")
         {
             request.headers_mut().insert(
-                tokio_tungstenite::tungstenite::http::HeaderName::from_bytes(name.as_bytes())
-                    .unwrap(),
-                tokio_tungstenite::tungstenite::http::HeaderValue::from_bytes(value.as_bytes())
-                    .unwrap(),
+                axum::http::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                axum::http::HeaderValue::from_bytes(value.as_bytes()).unwrap(),
             );
         }
     }
-    let Ok((node, _)) = tokio_tungstenite::connect_async(request).await else {
+    let Ok((node, _)) = gents_store::ws::connect(request).await else {
         return;
     };
     let (mut node_tx, mut node_rx) = node.split();
     let (mut client_tx, mut client_rx) = client.split();
     let to_node = async {
         while let Some(Ok(message)) = client_rx.next().await {
-            let message = match message {
-                Client::Text(text) => Node::text(text.as_str()),
-                Client::Binary(bytes) => Node::binary(bytes),
-                Client::Ping(bytes) => Node::Ping(bytes),
-                Client::Pong(bytes) => Node::Pong(bytes),
-                Client::Close(_) => break,
-            };
+            if matches!(message, Message::Close(_) | Message::Frame(_)) {
+                break;
+            }
             if node_tx.send(message).await.is_err() {
                 break;
             }
         }
-        let _ = node_tx.close().await;
+        let _ = node_tx.close(None).await;
     };
     let to_client = async {
         while let Some(Ok(message)) = node_rx.next().await {
-            let message = match message {
-                Node::Text(text) => Client::text(text.as_str()),
-                Node::Binary(bytes) => Client::Binary(bytes),
-                Node::Ping(bytes) => Client::Ping(bytes),
-                Node::Pong(bytes) => Client::Pong(bytes),
-                Node::Close(_) | Node::Frame(_) => break,
-            };
+            if matches!(message, Message::Close(_) | Message::Frame(_)) {
+                break;
+            }
             if client_tx.send(message).await.is_err() {
                 break;
             }
         }
-        let _ = client_tx.close().await;
+        let _ = client_tx.close(None).await;
     };
-    tokio::join!(to_node, to_client);
-}
-
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test's #[tokio::test] runtime is its entry-point runtime"
-)]
-pub fn test_runtime_handle() -> tokio::runtime::Handle {
-    tokio::runtime::Handle::current()
+    nuclei::join!(to_node, to_client);
 }
 
 pub fn pack_fixture_dir(name: &str) -> std::path::PathBuf {
@@ -845,7 +827,7 @@ impl crate::serve::ServeClient for TestServeClient {
     }
 }
 
-pub struct ReportingServeClient(pub tokio::sync::mpsc::UnboundedSender<serde_json::Value>);
+pub struct ReportingServeClient(pub nuclei::sync::mpsc::UnboundedSender<serde_json::Value>);
 
 #[async_trait::async_trait]
 impl crate::serve::ServeClient for ReportingServeClient {

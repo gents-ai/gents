@@ -34,7 +34,7 @@ fn packaged_host_exposes_the_owned_runtime_cli_without_changing_host_flags() {
     assert_eq!(description["name"], "gents-client-host");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn packaged_service_pairs_with_the_editor_client_and_retains_provider_setup_on_reload() {
     use gents_protocol::serve_lifecycle::preparation::{
         RuntimePreparationOutcome, RuntimePreparationRefusal, RuntimePreparationReport,
@@ -79,9 +79,9 @@ async fn packaged_service_pairs_with_the_editor_client_and_retains_provider_setu
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let initial_config = std::fs::read(home.join("init.json")).unwrap();
-    let failed = tokio::time::timeout(
+    let failed = nuclei::time::timeout(
         Duration::from_secs(30),
-        tokio::process::Command::new(executable)
+        nuclei::process::Command::new(executable)
             .envs(homes.env())
             .args(["prepare-runtime", "--home"])
             .arg(&home)
@@ -116,7 +116,7 @@ async fn packaged_service_pairs_with_the_editor_client_and_retains_provider_setu
     let log_path = root.path().join("runtime.log");
     let log = std::fs::File::create(&log_path).unwrap();
     let spawn_preparer = || {
-        tokio::process::Command::new(executable)
+        nuclei::process::Command::new(executable)
             .envs(homes.env())
             .args(["prepare-runtime", "--home"])
             .arg(&home)
@@ -140,7 +140,7 @@ async fn packaged_service_pairs_with_the_editor_client_and_retains_provider_setu
     };
     let mut service = spawn_preparer();
     let mut contender = spawn_preparer();
-    let (first, second) = tokio::join!(
+    let (first, second) = nuclei::join!(
         preparation_receipt(&mut service),
         preparation_receipt(&mut contender)
     );
@@ -169,7 +169,7 @@ async fn packaged_service_pairs_with_the_editor_client_and_retains_provider_setu
     assert!(outcomes.contains(&RuntimePreparationOutcome::Reused));
     for (child, outcome) in [(&mut service, outcomes[0]), (&mut contender, outcomes[1])] {
         if outcome == RuntimePreparationOutcome::Reused {
-            assert!(tokio::time::timeout(Duration::from_secs(10), child.wait())
+            assert!(nuclei::time::timeout(Duration::from_secs(10), child.wait())
                 .await
                 .unwrap()
                 .unwrap()
@@ -184,9 +184,9 @@ async fn packaged_service_pairs_with_the_editor_client_and_retains_provider_setu
     std::fs::create_dir(&unpublished).unwrap();
     let saved_config = std::fs::read(home.join("init.json")).unwrap();
     let saved_route = std::fs::read(home.join("runtime.json")).unwrap();
-    let unpublished_change = tokio::time::timeout(
+    let unpublished_change = nuclei::time::timeout(
         Duration::from_secs(60),
-        tokio::process::Command::new(executable)
+        nuclei::process::Command::new(executable)
             .envs(homes.env())
             .args(["prepare-runtime", "--home"])
             .arg(&home)
@@ -235,7 +235,7 @@ async fn packaged_service_pairs_with_the_editor_client_and_retains_provider_setu
     // Serve admits a configured host tool root only once a WorkspaceRoot published for the
     // Node covers it, so the operator publishes the new folder before retargeting the runtime.
     let operator = publish_workspace_root(&home, &homes, port, &changed_root).await;
-    let mut changed = tokio::process::Command::new(executable)
+    let mut changed = nuclei::process::Command::new(executable)
         .envs(homes.env())
         .args(["prepare-runtime", "--home"])
         .arg(&home)
@@ -281,7 +281,10 @@ async fn packaged_service_pairs_with_the_editor_client_and_retains_provider_setu
     assert_eq!(identity.did(), changed_did);
     // Bearer authorization requires a held signing key; the home's operator reads status.
     let status: serde_json::Value = operator
-        .authorize_runtime(reqwest::Client::new().get(format!("http://127.0.0.1:{port}/status")))
+        .authorize_runtime(
+            net::http::Client::new(gents_store::test_support::test_edge())
+                .get(format!("http://127.0.0.1:{port}/status")),
+        )
         .await
         .unwrap()
         .send()
@@ -317,7 +320,7 @@ async fn packaged_service_pairs_with_the_editor_client_and_retains_provider_setu
     drop(core);
     // Enrollment signs as the CLI User `init` created, which only a host process given
     // the throwaway desktop home can resolve.
-    let mut installation = tokio::process::Command::new(executable)
+    let mut installation = nuclei::process::Command::new(executable)
         .envs(homes.env())
         .args(["--serve", "--home"])
         .arg(paths.root())
@@ -327,7 +330,7 @@ async fn packaged_service_pairs_with_the_editor_client_and_retains_provider_setu
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(30),
         support::wait_for_listener(&paths, || {
             assert!(
@@ -428,12 +431,12 @@ async fn publish_workspace_root(
 }
 
 async fn preparation_receipt(
-    child: &mut tokio::process::Child,
+    child: &mut nuclei::process::Child,
 ) -> gents_protocol::serve_lifecycle::preparation::RuntimePreparationResult {
-    use tokio::io::{AsyncBufReadExt as _, BufReader};
+    use nuclei::io::{AsyncBufReadExt as _, BufReader};
     let stdout = child.stdout.take().unwrap();
     let mut lines = BufReader::new(stdout).lines();
-    let frame = tokio::time::timeout(std::time::Duration::from_secs(90), lines.next_line())
+    let frame = nuclei::time::timeout(std::time::Duration::from_secs(90), lines.next_line())
         .await
         .unwrap()
         .unwrap()

@@ -61,18 +61,18 @@ where
     let (Some(idle), Some(activity)) = (idle, activity) else {
         return Ok(future.await);
     };
-    tokio::pin!(future);
+    let mut future = std::pin::pin!(future);
     loop {
         let check_at = match activity.phase() {
             ActivityPhase::Active(last) => last + idle,
             ActivityPhase::AwaitingSend | ActivityPhase::Settled => {
-                tokio::time::Instant::now() + idle
+                crate::rt::time::Instant::now() + idle
             }
         };
-        tokio::select! {
+        crate::rt::select! {
             biased;
             output = &mut future => return Ok(output),
-            _ = tokio::time::sleep_until(check_at) => {
+            _ = crate::rt::time::sleep_until(check_at) => {
                 if let ActivityPhase::Active(last) = activity.phase() {
                     if last.elapsed() >= idle {
                         let stall = ProviderStall { idle, first_item };

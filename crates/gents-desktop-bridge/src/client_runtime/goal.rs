@@ -204,7 +204,7 @@ mod tests {
 
     /// A send to an existing hosted chat binds its Goal assignment only from
     /// the Agent's published, signed projection, read as the User.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
     async fn followup_preparation_verifies_the_hosted_assignment_before_queueing() -> Result<()> {
         use gents_store::client_journal::paths::DesktopPaths;
 
@@ -369,28 +369,29 @@ mod tests {
     /// state never gates or unlocks the read, and every read is signed. A
     /// session row ACP filters out reads as no readable session (DefraDB
     /// returns an empty list), never "no Goal"; a refusal stays an error.
-    #[tokio::test]
+    #[nuclei::test]
     async fn cold_operator_goal_observation_stays_unknown_without_unlocking() -> Result<()> {
+        use crate::client_test_support::mock_server::{
+            self,
+            matchers::{body_string_contains, method, path},
+            Mock, MockServer, ResponseTemplate,
+        };
         use gents_store::client_journal::paths::DesktopPaths;
 
         use identity::Identity as _;
         use std::sync::Arc;
-        use wiremock::{
-            matchers::{body_string_contains, method, path},
-            Mock, MockServer, ResponseTemplate,
-        };
 
         let server = MockServer::start().await;
         let root = tempfile::tempdir()?;
         let key = root.path().join("runtime.key");
         let source_key = key.clone();
-        let did = tokio::task::spawn_blocking(move || -> Result<String> {
+        let did = nuclei::task::spawn_blocking(move || -> Result<String> {
             let identity = gents_store::identity::load_or_create_file_identity(&source_key)?;
             Ok(identity.did()?.to_string())
         })
-        .await??;
+        .await?;
         let endpoint = format!("{}/api/v0/graphql", server.uri());
-        tokio::fs::write(
+        nuclei::fs::write(
             root.path().join("init.json"),
             json!({
                 "node_name":"Goal runtime", "node_did":did, "key_path":key,
@@ -398,7 +399,7 @@ mod tests {
             .to_string(),
         )
         .await?;
-        tokio::fs::write(
+        nuclei::fs::write(
             root.path().join("runtime.json"),
             json!({
                 "node_name":"Goal runtime", "node_did":did, "graphql":endpoint,
@@ -407,7 +408,7 @@ mod tests {
             .to_string(),
         )
         .await?;
-        let original_key = tokio::fs::read(&key).await?;
+        let original_key = nuclei::fs::read(&key).await?;
         assert!(!gents_store::identity::can_mint_defradb_bearer(&did));
         Mock::given(method("POST"))
             .and(path("/api/v0/tx"))
@@ -467,10 +468,10 @@ mod tests {
             .prepare_goal_input(&did, "cold-goal-session", RequestInput::default())
             .await;
         let source_key = key.clone();
-        let _unlocked = tokio::task::spawn_blocking(move || {
+        let _unlocked = nuclei::task::spawn_blocking(move || {
             gents_store::identity::KeyIdentity::load_or_create(source_key, None)
         })
-        .await??;
+        .await?;
         assert!(gents_store::identity::can_mint_defradb_bearer(&did));
         let warm = core
             .session_goal_observation(&did, "warm-goal-session")
@@ -483,7 +484,7 @@ mod tests {
             "background observation must not unlock the runtime identity"
         );
         assert!(
-            tokio::fs::read(&key).await? == original_key,
+            nuclei::fs::read(&key).await? == original_key,
             "runtime key must remain unchanged"
         );
         assert!(
@@ -499,7 +500,7 @@ mod tests {
             requests
                 .iter()
                 .all(|request| request.headers.contains_key("authorization")
-                    || (request.method == wiremock::http::Method::GET
+                    || (request.method == mock_server::http::Method::GET
                         && request.url.path() == "/status")),
             "every runtime read but the public status is signed as the User"
         );

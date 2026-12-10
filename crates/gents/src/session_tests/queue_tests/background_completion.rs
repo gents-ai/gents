@@ -1,7 +1,7 @@
 use super::*;
 use gents_session::request::lifecycle::RequestTerminalOutcome;
 
-#[tokio::test]
+#[nuclei::test]
 async fn successor_acknowledges_input_left_by_a_failed_active_wake() {
     use gents_session::request::watcher::{DefraWatcher, Watcher};
     use gents_toolcalls::call::lifecycle::admission_fixture::complete_child_managed_verified;

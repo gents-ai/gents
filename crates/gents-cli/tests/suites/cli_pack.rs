@@ -1499,7 +1499,7 @@ fn wire_sources_lists_job_plugins_and_target_packs() -> Result<()> {
 
 const WIRE_SOURCES_HOME_ENV: &str = "GENTS_TEST_WIRE_SOURCES_HOME";
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "run by wire_sources_lists_job_plugins_and_target_packs in the fixture's HOME"]
 async fn wire_sources_in_fixture_home() -> Result<()> {
     let home = std::path::PathBuf::from(
@@ -1555,17 +1555,12 @@ fn release_starter_fixture(
 ) -> Result<()> {
     let dir = scratch.join(name);
     copy_dir_all(&fixture_pack_dir("job_plugin_fixture"), &dir)?;
-    std::fs::remove_file(dir.join("plugins/job_fixture.afb")).ok();
+    std::fs::remove_dir_all(dir.join("plugins/job_fixture")).ok();
     if plugin != "job_fixture" {
         std::fs::rename(
-            dir.join("plugins/job_fixture"),
-            dir.join("plugins").join(plugin),
+            dir.join("plugins/job_fixture.afb"),
+            dir.join(format!("plugins/{plugin}.afb")),
         )?;
-        for file in ["Cargo.toml", "Cargo.lock"] {
-            let path = dir.join("plugins").join(plugin).join(file);
-            let text = std::fs::read_to_string(&path)?;
-            std::fs::write(&path, text.replace("job_fixture", plugin))?;
-        }
     }
     let manifest_path = dir.join("manifest.json");
     let mut manifest = read_json_file(&manifest_path)?;
@@ -1584,7 +1579,7 @@ fn release_starter_fixture(
     let entry = &mut manifest["plugins"][0];
     entry["name"] = plugin.into();
     entry["artifact"] = format!("plugins/{plugin}.afb").into();
-    entry["source"] = format!("plugins/{plugin}").into();
+    entry.as_object_mut().unwrap().remove("source");
     entry["job"] = job.into();
     entry.as_object_mut().unwrap().remove("data");
     entry["manifold"] = serde_json::json!({
@@ -1622,7 +1617,6 @@ fn release_starter_fixture(
             "system_prompt": "Work.", "tools_id": "${GENTS_PACK_NODE_DID}-wf-worker"}]);
     }
     edit_pack_config(&dir, |existing| *existing = config)?;
-    build_pack(scratch, &dir)?;
     let mut archive = Vec::new();
     gents_pack::pack::archive::write_pack(&dir, &mut archive)
         .with_context(|| format!("packing {name}"))?;
@@ -1696,7 +1690,7 @@ fn readiness_of(
 /// nothing) grants and enables its worker, which the running node then
 /// reports with no reason the pack leaves, and gives the Engineer's surface
 /// the pack's plugin tool.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn core_packs_are_enabled_around_a_running_runtime() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let scratch = tempdir.path();
@@ -1759,11 +1753,11 @@ async fn core_packs_are_enabled_around_a_running_runtime() -> Result<()> {
             "NodeReadiness",
         )
         .await;
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+    let deadline = nuclei::time::Instant::now() + std::time::Duration::from_secs(60);
     let reason = loop {
         let (_, reason) = readiness_of(scratch, home_arg, &worker)?;
         if reason.is_none()
-            || tokio::time::timeout_at(deadline, readiness_changes.recv())
+            || nuclei::time::timeout_at(deadline, readiness_changes.recv())
                 .await
                 .is_err()
         {
@@ -1836,7 +1830,7 @@ async fn core_packs_are_enabled_around_a_running_runtime() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "run by core_packs_are_enabled_around_a_running_runtime in the fixture's HOME"]
 async fn core_packs_in_fixture_home() -> Result<()> {
     let home = std::path::PathBuf::from(

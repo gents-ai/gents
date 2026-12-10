@@ -220,7 +220,7 @@ async fn managed_git_with_index(
             .collect(),
         cwd: cwd.to_path_buf(),
         deadline_at: None,
-        cancellation_token: tokio_util::sync::CancellationToken::new(),
+        cancellation_token: nuclei::sync::CancellationToken::new(),
         max_output_bytes: MANAGED_GIT_OUTPUT_BYTE_CAP,
         stdin: Vec::new(),
         environment: Some(environment),

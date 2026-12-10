@@ -11,7 +11,7 @@ use crate::support::live_inference::{
 use crate::support::trial_store;
 use gents_store::test_support::rows_when;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn live_child_without_an_execution_limit_completes_a_six_step_read() {
     let target = live_target().await;
     let db = trial_store("live-session-default-limit").await;
@@ -54,7 +54,7 @@ async fn live_child_without_an_execution_limit_completes_a_six_step_read() {
             || "This is the final file. Complete the task now.".to_string(),
             |next| format!("Next call read with path {next}."),
         );
-        tokio::fs::write(
+        nuclei::fs::write(
             workspace.path().join(path),
             format!("{marker}\n{instruction}\n"),
         )

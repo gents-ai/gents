@@ -287,7 +287,7 @@ pub enum ModelDiscoveryError {
     #[error("the selected provider account is not connected")]
     NotConnected,
     #[error(transparent)]
-    Client(reqwest::Error),
+    Client(net::Error),
     #[error(fmt = gents_protocol::error_chain::held)]
     Model(#[source] anyhow::Error),
 }
@@ -332,10 +332,13 @@ pub async fn discover_models(
         }
         None => (None, None),
     };
-    let client = reqwest::Client::builder()
-        .connect_timeout(DISCOVERY_WAIT)
-        .timeout(DISCOVERY_WAIT)
-        .build()
+    let client = gents_protocol::graphql::http_client_builder()
+        .and_then(|builder| {
+            builder
+                .connect_timeout(DISCOVERY_WAIT)
+                .timeout(DISCOVERY_WAIT)
+                .build()
+        })
         .map_err(ModelDiscoveryError::Client)?;
     let found = gents_inference::backends::provider::discover_models(
         &client,
@@ -588,7 +591,7 @@ pub const INFERENCE_SETTINGS_PATH: &str = "/inference/settings";
 /// Bound an endpoint's response before retaining and decoding its JSON body.
 const INFERENCE_SETTINGS_MAX_BYTES: usize = 4 * 1024 * 1024;
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InferenceSettingsResponse {
     pub contract_version: u32,
@@ -600,7 +603,7 @@ impl InferenceSetupState {
     pub fn for_client_observation(mut self) -> Self {
         for backend in &mut self.inference_backends {
             backend.endpoint = backend.endpoint.take().filter(|endpoint| {
-                reqwest::Url::parse(endpoint).is_ok_and(|url| {
+                url::Url::parse(endpoint).is_ok_and(|url| {
                     url.username().is_empty()
                         && url.password().is_none()
                         && url.query().is_none()
@@ -619,7 +622,7 @@ pub async fn read_inference_setup_state_from(
 ) -> anyhow::Result<InferenceSetupState> {
     let graphql = endpoint.url();
     use anyhow::Context;
-    let mut url = reqwest::Url::parse(graphql).context("runtime endpoint is invalid")?;
+    let mut url = url::Url::parse(graphql).context("runtime endpoint is invalid")?;
     anyhow::ensure!(
         matches!(url.scheme(), "http" | "https")
             && url.username().is_empty()
@@ -634,8 +637,8 @@ pub async fn read_inference_setup_state_from(
         .context("runtime endpoint has no GraphQL path")?;
     let path = format!("{base}{INFERENCE_SETTINGS_PATH}");
     url.set_path(&path);
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+    let client = gents_protocol::graphql::http_client_builder()?
+        .no_redirect()
         .timeout(std::time::Duration::from_secs(10))
         .build()?;
     let mut response = endpoint
@@ -647,7 +650,7 @@ pub async fn read_inference_setup_state_from(
                 "reading runtime model settings".to_owned(),
             )
         })?;
-    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+    if response.status() == net::http::StatusCode::UNAUTHORIZED {
         let status = response.status();
         let body = response.bytes().await.unwrap_or_default();
         if let Some(update) = gents_store::client_error::BridgeError::home_refusal(status, &body) {
@@ -702,10 +705,6 @@ mod tests {
 
     use gents_store::identity::NodeIdentity as _;
     use serde_json::json;
-    use wiremock::{
-        matchers::{method, path},
-        Mock, MockServer, ResponseTemplate,
-    };
 
     fn settings(node_did: &str) -> InferenceSetupState {
         InferenceSetupState::project(&ClientStore::default(), node_did)
@@ -728,36 +727,35 @@ mod tests {
             .unwrap()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn inference_settings_read_uses_the_loaded_client_identity() {
         let (_temp, identity) = client_identity().await;
-        let server = MockServer::start().await;
         let node = "did:runtime";
-        Mock::given(method("GET"))
-            .and(path(INFERENCE_SETTINGS_PATH))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(InferenceSettingsResponse {
-                    contract_version: INFERENCE_SETTINGS_CONTRACT_VERSION,
-                    state: settings(node),
-                }),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
+        let headers_seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let captured = headers_seen.clone();
+        let response_body = InferenceSettingsResponse {
+            contract_version: INFERENCE_SETTINGS_CONTRACT_VERSION,
+            state: settings(node),
+        };
+        let router = axum::Router::new().route(
+            INFERENCE_SETTINGS_PATH,
+            axum::routing::get(move |headers: axum::http::HeaderMap| {
+                captured.lock().unwrap().push(headers);
+                let body = response_body.clone();
+                async move { axum::Json(body) }
+            }),
+        );
+        let (addr, _server) = gents_store::test_support::spawn_test_router(router).await;
         let state = read_inference_setup_state_from(
-            &settings_endpoint(&format!("{}/api/v0/graphql", server.uri()), &identity),
+            &settings_endpoint(&format!("http://{addr}/api/v0/graphql"), &identity),
             node,
         )
         .await
         .unwrap();
         assert_eq!(state.node_did, node);
-        let requests = server.received_requests().await.unwrap();
-        let authorization = requests[0]
-            .headers
-            .get("authorization")
-            .unwrap()
-            .to_str()
-            .unwrap();
+        let requests = headers_seen.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        let authorization = requests[0].get("authorization").unwrap().to_str().unwrap();
         assert!(authorization.starts_with("Bearer "));
         assert!(
             gents_store::identity::defradb_bearer_authorization(node, "localhost").is_err(),
@@ -765,7 +763,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn inference_settings_read_rejects_foreign_nodes_and_contracts() {
         let (_temp, identity) = client_identity().await;
         for (version, outer_node, inner_node) in [
@@ -773,20 +771,19 @@ mod tests {
             (1, "did:other", "did:runtime"),
             (1, "did:runtime", "did:other"),
         ] {
-            let server = MockServer::start().await;
             let mut state = settings(outer_node);
             state.node.node_did = inner_node.into();
-            Mock::given(method("GET"))
-                .respond_with(
-                    ResponseTemplate::new(200).set_body_json(InferenceSettingsResponse {
-                        contract_version: version,
-                        state,
-                    }),
-                )
-                .mount(&server)
-                .await;
+            let body = InferenceSettingsResponse {
+                contract_version: version,
+                state,
+            };
+            let router = axum::Router::new().fallback(move || {
+                let body = body.clone();
+                async move { axum::Json(body) }
+            });
+            let (addr, _server) = gents_store::test_support::spawn_test_router(router).await;
             assert!(read_inference_setup_state_from(
-                &settings_endpoint(&format!("{}/api/v0/graphql", server.uri()), &identity),
+                &settings_endpoint(&format!("http://{addr}/api/v0/graphql"), &identity),
                 "did:runtime",
             )
             .await
@@ -794,45 +791,51 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn inference_settings_read_does_not_follow_redirects_or_expose_errors() {
         let (_temp, identity) = client_identity().await;
-        let target = MockServer::start().await;
-        for status in [302, 403, 503] {
-            let server = MockServer::start().await;
-            Mock::given(method("GET"))
-                .respond_with(
-                    ResponseTemplate::new(status)
-                        .insert_header("Location", target.uri())
-                        .set_body_string("private-runtime-error"),
-                )
-                .mount(&server)
-                .await;
+        let target_hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let hits = target_hits.clone();
+        let (target_addr, _target) =
+            gents_store::test_support::spawn_test_router(axum::Router::new().fallback(move || {
+                hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async { axum::http::StatusCode::OK }
+            }))
+            .await;
+        let target_uri = format!("http://{target_addr}");
+        for status in [302u16, 403, 503] {
+            let location = target_uri.clone();
+            let status = axum::http::StatusCode::from_u16(status).unwrap();
+            let router = axum::Router::new().fallback(move || {
+                let location = location.clone();
+                async move {
+                    (
+                        status,
+                        [(axum::http::header::LOCATION, location)],
+                        "private-runtime-error",
+                    )
+                }
+            });
+            let (addr, _server) = gents_store::test_support::spawn_test_router(router).await;
             let error = read_inference_setup_state_from(
-                &settings_endpoint(&format!("{}/api/v0/graphql", server.uri()), &identity),
+                &settings_endpoint(&format!("http://{addr}/api/v0/graphql"), &identity),
                 "did:runtime",
             )
             .await
             .unwrap_err();
             assert!(!format!("{error:#}").contains("private-runtime-error"));
         }
-        assert!(target.received_requests().await.unwrap().is_empty());
+        assert_eq!(target_hits.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn inference_settings_read_bounds_response_size() {
         let (_temp, identity) = client_identity().await;
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![
-                b' ';
-                INFERENCE_SETTINGS_MAX_BYTES
-                    + 1
-            ]))
-            .mount(&server)
-            .await;
+        let router =
+            axum::Router::new().fallback(|| async { vec![b' '; INFERENCE_SETTINGS_MAX_BYTES + 1] });
+        let (addr, _server) = gents_store::test_support::spawn_test_router(router).await;
         let error = read_inference_setup_state_from(
-            &settings_endpoint(&format!("{}/api/v0/graphql", server.uri()), &identity),
+            &settings_endpoint(&format!("http://{addr}/api/v0/graphql"), &identity),
             "did:runtime",
         )
         .await
@@ -840,7 +843,7 @@ mod tests {
         assert!(error.to_string().contains("response limit"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn inference_metadata_requires_complete_scoped_configuration() {
         use gents_store::test_support::wire_database::WireDatabase;
 

@@ -248,7 +248,7 @@ impl ClientRuntime {
         normalize_required("node_did", node_did)?;
         let request_id = normalize_required("request_id", request_id)?;
         let access = self.session_queue_access(node_did)?;
-        let timeline = tokio::time::timeout(
+        let timeline = nuclei::time::timeout(
             std::time::Duration::from_secs(15),
             gents_observe::observe::run_timeline_fetch::load_run_timeline(&access, request_id),
         )

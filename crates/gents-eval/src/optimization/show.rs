@@ -107,7 +107,7 @@ mod tests {
     use crate::runner::ScriptedExecutor;
     use gents_store::collection::Collection;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn every_journaled_decision_recomputes_from_its_verdicts() {
         let (harness, request) = accepting_harness("show-clean").await;
         let view = show(harness.access(), harness.owner(), &request.job_id)
@@ -126,7 +126,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_decision_on_an_invalidated_run_is_flagged() {
         let (harness, request) = accepting_harness("show-invalidated").await;
         invalidate_run(
@@ -163,7 +163,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_edited_definition_cannot_recompute_historical_decisions() {
         let (harness, request) = accepting_harness("show-edited").await;
         harness
@@ -194,7 +194,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_job_whose_definition_was_deleted_renders_with_nothing_recomputed() {
         let (harness, request) = accepting_harness("show-deleted").await;
         let failed = frozen_job(&harness, "show-deleted-failed").await;
@@ -232,7 +232,7 @@ mod tests {
         assert!(view.decisions.is_empty(), "{:#?}", view.decisions);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_rejection_renders_its_reason_in_snake_case() {
         let (harness, request) = rejecting_harness("show-rejected").await;
         let view = show(harness.access(), harness.owner(), &request.job_id)
@@ -259,7 +259,7 @@ mod tests {
         assert!(!rendered.to_string().contains("NoImprovement"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_decision_an_unaffordable_rerun_ended_on_recomputes() {
         let harness = Harness::new().await;
         let executor = script(base_executor(), "candidate", &VALIDATION_CASES[..2], |_| {
@@ -294,7 +294,7 @@ mod tests {
             .any(|entry| matches!(entry, JournalEntry::BudgetExhausted { round: None, .. })));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_text_refused_before_materialization_is_a_round_and_no_decision() {
         let harness = Harness::new().await;
         let executor = script(base_executor(), "baseline", &VALIDATION_CASES, |_| fail());

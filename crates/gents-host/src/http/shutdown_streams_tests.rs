@@ -20,18 +20,16 @@ fn endless_event_stream() -> Response {
         .unwrap()
 }
 
-async fn serve(router: Router) -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, router).await });
-    format!("http://{address}")
+async fn serve(router: Router) -> (String, nuclei::Task<()>) {
+    let (address, server) = gents_store::test_support::spawn_test_router(router).await;
+    (format!("http://{address}"), server)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn event_streams_end_and_new_ones_are_refused_once_shutdown_begins() {
     let (shutdown, observed) = watch::channel(false);
     let streams = ShutdownStreams::new(observed);
-    let endpoint = serve(
+    let (endpoint, _server) = serve(
         streams.wrap(
             Router::new()
                 .route("/events", get(|| async { endless_event_stream() }))
@@ -39,7 +37,11 @@ async fn event_streams_end_and_new_ones_are_refused_once_shutdown_begins() {
         ),
     )
     .await;
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let client = gents_protocol::graphql::http_client_builder()
+        .unwrap()
+        .no_proxy()
+        .build()
+        .unwrap();
     let mut open = client
         .get(format!("{endpoint}/events"))
         .header(header::ACCEPT, "text/event-stream")
@@ -50,7 +52,7 @@ async fn event_streams_end_and_new_ones_are_refused_once_shutdown_begins() {
     assert!(open.chunk().await.unwrap().is_some(), "the stream delivers");
 
     shutdown.send_replace(true);
-    let ended = tokio::time::timeout(BOUND, async {
+    let ended = nuclei::time::timeout(BOUND, async {
         while open.chunk().await.unwrap().is_some() {}
     })
     .await;
@@ -78,7 +80,7 @@ async fn event_streams_end_and_new_ones_are_refused_once_shutdown_begins() {
 /// The served runtime's shutdown (journey: an enrolled client's remote
 /// observer holds a GraphQL subscription per collection) completes while a
 /// subscription is open, instead of waiting out the node's network drain.
-#[tokio::test]
+#[nuclei::test]
 async fn node_shutdown_with_an_open_graphql_subscription_completes_within_the_bound() {
     let directory = tempfile::tempdir().unwrap();
     let paths = DesktopPaths::from_root(directory.path().join("operator"));
@@ -123,11 +125,11 @@ async fn node_shutdown_with_an_open_graphql_subscription_completes_within_the_bo
         .unwrap();
 
     shutdown.send_replace(true);
-    let ended = tokio::time::timeout(BOUND, subscription.recv())
+    let ended = nuclei::time::timeout(BOUND, subscription.recv())
         .await
         .expect("the open subscription ends when shutdown begins");
     assert!(matches!(ended, Ok(None)), "{ended:?}");
-    tokio::time::timeout(BOUND, node.shutdown())
+    nuclei::time::timeout(BOUND, node.shutdown())
         .await
         .expect("node shutdown completes while a client still holds the connection")
         .unwrap();
@@ -151,13 +153,13 @@ const EVENT: &[u8] = b"event: next\ndata: {}\n\n";
 
 /// A route whose one event stream sends an event each time the test asks.
 struct DrivenStream {
-    events: tokio::sync::mpsc::UnboundedSender<()>,
-    stream: std::sync::Arc<std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<()>>>>,
+    events: nuclei::sync::mpsc::UnboundedSender<()>,
+    stream: std::sync::Arc<std::sync::Mutex<Option<nuclei::sync::mpsc::UnboundedReceiver<()>>>>,
 }
 
 impl DrivenStream {
     fn new() -> Self {
-        let (events, stream) = tokio::sync::mpsc::unbounded_channel();
+        let (events, stream) = nuclei::sync::mpsc::unbounded_channel();
         Self {
             events,
             stream: std::sync::Arc::new(std::sync::Mutex::new(Some(stream))),
@@ -190,9 +192,9 @@ impl DrivenStream {
 }
 
 /// Everything a stream delivers until it ends, or `BOUND` passes.
-async fn drain(mut response: reqwest::Response) -> String {
+async fn drain(mut response: net::http::Response) -> String {
     let mut text = String::new();
-    let _ = tokio::time::timeout(BOUND, async {
+    let _ = nuclei::time::timeout(BOUND, async {
         while let Ok(Some(chunk)) = response.chunk().await {
             text.push_str(&String::from_utf8_lossy(&chunk));
         }
@@ -201,8 +203,9 @@ async fn drain(mut response: reqwest::Response) -> String {
     text
 }
 
-async fn subscribe(endpoint: &str, path: &str, authorization: &str) -> reqwest::Response {
-    reqwest::Client::builder()
+async fn subscribe(endpoint: &str, path: &str, authorization: &str) -> net::http::Response {
+    gents_protocol::graphql::http_client_builder()
+        .unwrap()
         .no_proxy()
         .build()
         .unwrap()
@@ -214,19 +217,23 @@ async fn subscribe(endpoint: &str, path: &str, authorization: &str) -> reqwest::
         .unwrap()
 }
 
-async fn serve_driven(streams: &ShutdownStreams, path: &str, driven: &DrivenStream) -> String {
+async fn serve_driven(
+    streams: &ShutdownStreams,
+    path: &str,
+    driven: &DrivenStream,
+) -> (String, nuclei::Task<()>) {
     serve(streams.wrap(Router::new().route(path, driven.route()))).await
 }
 
 /// The host counts the bearer's life in whole seconds, so a bearer two
 /// seconds out leaves the stream at least one: the event the test sends at
 /// once arrives before the cut.
-#[tokio::test]
+#[nuclei::test]
 async fn a_subscription_ends_at_its_bearer_expiry_and_says_so() {
     let (_shutdown, observed) = watch::channel(false);
     let streams = ShutdownStreams::new(observed);
     let driven = DrivenStream::new();
-    let endpoint = serve_driven(&streams, "/api/v0/graphql", &driven).await;
+    let (endpoint, _server) = serve_driven(&streams, "/api/v0/graphql", &driven).await;
     let open = subscribe(&endpoint, "/api/v0/graphql", &bearer(2, "did:key:z")).await;
     driven.send(1);
     let delivered = drain(open).await;
@@ -238,7 +245,7 @@ async fn a_subscription_ends_at_its_bearer_expiry_and_says_so() {
 
 /// The subscriber holds node read permission for its first three events and
 /// loses it before the fourth.
-#[tokio::test]
+#[nuclei::test]
 async fn a_subscriber_that_lost_node_read_receives_nothing_more() {
     let (_shutdown, observed) = watch::channel(false);
     let streams = ShutdownStreams::new(observed);
@@ -254,7 +261,7 @@ async fn a_subscriber_that_lost_node_read_receives_nothing_more() {
         Box::pin(async move { read })
     }));
     let driven = DrivenStream::new();
-    let endpoint = serve_driven(&streams, "/api/v0/graphql", &driven).await;
+    let (endpoint, _server) = serve_driven(&streams, "/api/v0/graphql", &driven).await;
     let open = subscribe(&endpoint, "/api/v0/graphql", &bearer(60, "did:key:z")).await;
     driven.send(5);
     let delivered = drain(open).await;
@@ -269,7 +276,7 @@ async fn a_subscriber_that_lost_node_read_receives_nothing_more() {
     assert_eq!(checks.load(std::sync::atomic::Ordering::SeqCst), 4);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn only_graphql_subscriptions_are_bounded_by_their_bearer() {
     let (_shutdown, observed) = watch::channel(false);
     let streams = ShutdownStreams::new(observed);
@@ -277,7 +284,7 @@ async fn only_graphql_subscriptions_are_bounded_by_their_bearer() {
         Box::pin(async { PermissionRead::Lost })
     }));
     let driven = DrivenStream::new();
-    let endpoint = serve_driven(&streams, "/events", &driven).await;
+    let (endpoint, _server) = serve_driven(&streams, "/events", &driven).await;
     let mut open = subscribe(&endpoint, "/events", &bearer(0, "did:key:z")).await;
     driven.send(5);
     let mut delivered = Vec::new();
@@ -310,12 +317,11 @@ enum ModelEventGate {
 
 /// Each permission read the Lean gate decides on, through the stream the
 /// runtime serves: one event, then what `bounded` delivers or ends with.
-#[tokio::test]
+#[nuclei::test]
 async fn every_event_gate_matches_the_lean_model() {
     use gents_lean_vocab::families::subscription_stream_gate as family;
-    let cases = tokio::task::spawn_blocking(family::cases::<ModelEventGate, ModelPermissionRead>)
-        .await
-        .unwrap();
+    let cases =
+        nuclei::task::spawn_blocking(family::cases::<ModelEventGate, ModelPermissionRead>).await;
     assert!(!cases.is_empty());
     for case in cases {
         let read = match case.input.read {

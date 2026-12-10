@@ -10,7 +10,7 @@ use gents_pack::plugin::authority::GrantError;
 use gents_protocol::operations::pack::EditedDocuments;
 use std::collections::BTreeMap;
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_bare_subject_spec_is_a_pack_name_even_when_the_cwd_has_that_directory() {
     assert!(std::path::Path::new("src").is_dir());
     assert!(!names_a_directory("src"));
@@ -69,7 +69,7 @@ fn a_document_pack_materializes_a_valid_configuration() {
     gents_documents::DesiredStateApplyPlan::from_pack_config(&config.documents).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resolution_prefers_the_home_store_without_the_registry() {
     let home = tempfile::tempdir().unwrap();
     let _ = test_support::fixture_pack_source("assets_fixture", home.path());
@@ -83,7 +83,7 @@ async fn resolution_prefers_the_home_store_without_the_registry() {
     assert_eq!(source.label(), "store");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_slot_bindings_need_a_declared_slot_and_open_no_store_without_one() {
     let manifest: PackManifest = serde_json::from_value(json!({
         "manifest_version": 1, "name": "ocr", "version": "1.0.0", "description": "d",
@@ -211,7 +211,7 @@ pub(super) async fn initialized_home() -> tempfile::TempDir {
     home
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_store_record_error_releases_the_owned_offline_store() {
     let home = initialized_home().await;
     let error = record_plugin_retirement(home.path(), "invalid coordinate")
@@ -278,7 +278,7 @@ async fn install_from(
     .await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn documents_command_closes_its_owned_store_on_success_and_failure() {
     for invalid_binding in [false, true] {
         let home = initialized_home().await;
@@ -335,7 +335,7 @@ async fn documents_command_closes_its_owned_store_on_success_and_failure() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn documents_install_writes_an_operator_home_record() {
     let home = initialized_home().await;
     let pack = documents_pack_dir("1.0.0");
@@ -426,7 +426,7 @@ async fn edit_demo_tools(home: &std::path::Path) {
         .expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn documents_install_rolls_back_its_record_on_failure() {
     let home = initialized_home().await;
     let first = documents_pack_dir("1.0.0");
@@ -454,7 +454,7 @@ async fn documents_install_rolls_back_its_record_on_failure() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_plugins_pack_asking_for_authority_is_a_typed_refusal() {
     let home = tempfile::tempdir().unwrap();
     let pack = tempfile::tempdir().unwrap();
@@ -512,7 +512,7 @@ async fn a_plugins_pack_asking_for_authority_is_a_typed_refusal() {
         .expect("granting the authority installs the pack");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn update_returns_the_edited_refusal_for_one_package() {
     let home = initialized_home().await;
     let first = documents_pack_dir("1.0.0");
@@ -568,7 +568,7 @@ async fn update_returns_the_edited_refusal_for_one_package() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn remove_returns_the_edited_refusal() {
     let home = initialized_home().await;
     let pack = documents_pack_dir("1.0.0");
@@ -590,7 +590,7 @@ async fn remove_returns_the_edited_refusal() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dependency_install_keeps_an_existing_operator_record() {
     let home = tempfile::tempdir().unwrap();
     let fixture = test_support::fixture_dir("assets_fixture");
@@ -756,7 +756,7 @@ async fn engineer_home() -> (tempfile::TempDir, serde_json::Value) {
 /// own root: a pack that authors a root is refused, a root an install
 /// variable set is never granted, and the installer's root is granted only
 /// with `--grant-authority`, after a preview that lists it.
-#[tokio::test]
+#[nuclei::test]
 async fn an_install_grants_reader_only_on_its_own_root_and_only_with_the_flag() {
     let (home, initialized) = engineer_home().await;
     let engineer_root = initialized["tool_root"].as_str().unwrap().to_owned();
@@ -879,7 +879,7 @@ async fn an_install_grants_reader_only_on_its_own_root_and_only_with_the_flag() 
 /// An agent a freshly installed dependency ships runs under the installer's
 /// root like the root pack's agents, and the approved install grants it
 /// reader there.
-#[tokio::test]
+#[nuclei::test]
 async fn a_new_dependencys_agents_take_the_installers_root_and_its_grant() {
     let (home, initialized) = engineer_home().await;
     let engineer_root = initialized["tool_root"].as_str().unwrap().to_owned();
@@ -935,7 +935,7 @@ async fn a_new_dependencys_agents_take_the_installers_root_and_its_grant() {
 
 /// Repeating an install whose reader grant failed grants the agents of the
 /// dependency the first attempt installed, not only the root pack's.
-#[tokio::test]
+#[nuclei::test]
 async fn a_repeated_install_grants_the_dependency_agents_a_failed_grant_missed() {
     let (home, initialized) = engineer_home().await;
     let engineer_root = initialized["tool_root"].as_str().unwrap().to_owned();
@@ -1007,7 +1007,7 @@ async fn a_repeated_install_grants_the_dependency_agents_a_failed_grant_missed()
 /// the same approved install that name a root themselves, through a variable
 /// that renders equal to the installer's root, were not listed by the review
 /// and are not granted; their agent is listed with the command that grants it.
-#[tokio::test]
+#[nuclei::test]
 async fn a_root_a_pack_names_itself_is_not_granted_even_when_it_equals_the_installers() {
     let (home, initialized) = engineer_home().await;
     let engineer_root = initialized["tool_root"].as_str().unwrap().to_owned();
@@ -1102,7 +1102,7 @@ async fn a_root_a_pack_names_itself_is_not_granted_even_when_it_equals_the_insta
 /// granted, and an installed dependency whose Tools carry the id a
 /// placeholder rendering would have produced, under a root they name
 /// themselves, is not granted in its place.
-#[tokio::test]
+#[nuclei::test]
 async fn the_reviewed_tools_are_the_installed_ones_when_their_id_names_the_node() {
     let (home, initialized) = engineer_home().await;
     let engineer_root = initialized["tool_root"].as_str().unwrap().to_owned();
@@ -1263,7 +1263,7 @@ fn agents_pack_dir(
 /// gave its root are the ones flagged in the record and their agent is
 /// granted, while the Tools that name their own root, now under the id the
 /// rootless ones would have had, are not flagged and their agent is a step.
-#[tokio::test]
+#[nuclei::test]
 async fn swapped_tools_ids_do_not_move_the_grant_to_self_rooted_tools() {
     let (home, initialized) = engineer_home().await;
     let engineer_root = initialized["tool_root"].as_str().unwrap();
@@ -1341,7 +1341,7 @@ async fn swapped_tools_ids_do_not_move_the_grant_to_self_rooted_tools() {
 /// Only what the approver was shown is granted: an install told the rows
 /// its review listed grants those agents and lists any other the record
 /// holds as a step.
-#[tokio::test]
+#[nuclei::test]
 async fn a_recorded_agent_the_review_did_not_show_is_not_granted() {
     let (home, _) = engineer_home().await;
     let pack = agents_pack_dir(
@@ -1385,7 +1385,7 @@ async fn a_recorded_agent_the_review_did_not_show_is_not_granted() {
 /// pack's rootless Tools is not named by either pack's listing, so it is a
 /// step while the agent those Tools were listed with is granted; and a pack
 /// that does not load names no agent at all.
-#[tokio::test]
+#[nuclei::test]
 async fn an_agent_the_review_did_not_name_is_not_granted_through_another_packs_tools() {
     let (home, initialized) = engineer_home().await;
     let engineer_root = initialized["tool_root"].as_str().unwrap().to_owned();
@@ -1459,7 +1459,7 @@ async fn an_agent_the_review_did_not_name_is_not_granted_through_another_packs_t
 
 /// An agent binding is an argument of the install it is given to, and its
 /// preview lists it.
-#[tokio::test]
+#[nuclei::test]
 async fn a_preview_lists_the_agent_bindings_its_install_was_given() {
     let (home, initialized) = engineer_home().await;
     let engineer = initialized["default_agent_did"].as_str().unwrap();
@@ -1493,7 +1493,7 @@ async fn a_preview_lists_the_agent_bindings_its_install_was_given() {
 /// A reader grant that fails after the install committed leaves the pack
 /// installed: its receipt comes back with the failed step and the command
 /// that completes it, and the command still reports the failure.
-#[tokio::test]
+#[nuclei::test]
 async fn a_failed_reader_grant_keeps_the_install_receipt() {
     let (home, _) = engineer_home().await;
     let pack = host_tools_pack_dir("grantfail", json!({"files": {"mode": "ReadOnly"}}));
@@ -1540,7 +1540,7 @@ async fn a_failed_reader_grant_keeps_the_install_receipt() {
 
 /// A command Task runs host code on each fire of its Trigger, so the pack that
 /// ships one installs only with the operator's `--grant-authority`.
-#[tokio::test]
+#[nuclei::test]
 async fn a_pack_shipping_a_command_task_installs_only_with_grant_authority() {
     let home = initialized_home().await;
     let dir = documents_pack_dir("1.0.0");

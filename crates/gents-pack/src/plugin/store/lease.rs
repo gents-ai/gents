@@ -3,7 +3,7 @@
 //! typed contention is waited out: never an absent or replaced store.
 use std::time::Duration;
 
-use tokio::time::Instant;
+use nuclei::time::Instant;
 
 use super::{PublishedPluginReadError, StoreGuard, StoreWriter};
 
@@ -29,7 +29,7 @@ pub async fn wait_for_lease<T>(
     loop {
         match attempt() {
             Err(error) if retry(error.is_busy(), Instant::now(), deadline) => {
-                tokio::time::sleep_until(next_attempt(Instant::now(), deadline, LEASE_POLL)).await;
+                nuclei::time::sleep_until(next_attempt(Instant::now(), deadline, LEASE_POLL)).await;
             }
             result => return result,
         }
@@ -60,24 +60,24 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_writer_waits_for_a_reader_and_then_locks() {
         let home = tempfile::tempdir().unwrap();
         super::super::bootstrap_store(home.path()).unwrap();
         let reader = super::super::try_lock_store_shared(home.path()).unwrap();
         let writer = StoreWriter::Offline(home.path().to_owned());
-        let locking = tokio::spawn(async move {
+        let locking = nuclei::spawn(async move {
             writer
                 .lock_until(Instant::now() + LEASE_WAIT)
                 .await
                 .map(drop)
         });
-        tokio::task::yield_now().await;
+        nuclei::task::yield_now().await;
         drop(reader);
-        locking.await.unwrap().unwrap();
+        locking.join().await.unwrap().unwrap();
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn the_wait_ends_at_its_deadline_with_the_busy_cause() {
         let mut attempts = 0;
         let error = wait_for_lease(Instant::now() + Duration::from_millis(200), || {

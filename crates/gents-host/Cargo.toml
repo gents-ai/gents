@@ -27,7 +27,8 @@ gents-service.workspace = true
 gents-protocol.workspace = true
 anyhow.workspace = true
 async-trait = "0.1"
-axum = { version = "0.8", features = ["ws"] }
+async-tungstenite.workspace = true
+axum.workspace = true
 base64.workspace = true
 chrono.workspace = true
 clap.workspace = true
@@ -42,15 +43,10 @@ identity.workspace = true
 include_dir = "0.7"
 p2p.workspace = true
 rapidhash = { workspace = true }
-reqwest.workspace = true
-rmcp = { version = "1.2.0", features = [
-    "server",
-    "transport-streamable-http-server",
-    "macros",
-    "client",
-    "transport-streamable-http-client-reqwest",
-    "reqwest",
-] }
+edge.workspace = true
+net.workspace = true
+nuclei.workspace = true
+url.workspace = true
 schemars = "1"
 serde.workspace = true
 serde_json.workspace = true
@@ -58,9 +54,6 @@ sha2.workspace = true
 subtle.workspace = true
 tempfile = "3"
 thiserror.workspace = true
-tokio.workspace = true
-tokio-util.workspace = true
-tokio-tungstenite.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 

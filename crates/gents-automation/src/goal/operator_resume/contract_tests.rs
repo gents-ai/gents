@@ -10,7 +10,7 @@ pub(crate) fn paused_goal_state() -> serde_json::Value {
         "children":[],"tokens_used":37,"token_budget":1000})
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_operator_resume_cases_drive_real_transactions() {
     let shared = FixtureNode::start_with_shared_agent().await;
     let foreign_temp = tempfile::tempdir().unwrap();
@@ -230,7 +230,7 @@ async fn generated_goal_operator_resume_cases_drive_real_transactions() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_config_reactivation_cases_drive_transactional_setter() {
     let shared = FixtureNode::start_with_shared_agent().await;
     for case in
@@ -269,7 +269,7 @@ async fn generated_goal_config_reactivation_cases_drive_transactional_setter() {
     shared.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resume_idle_guard_and_overlapping_native_conflict_scenarios() {
     async fn native(
         node: &EmbeddedNode,

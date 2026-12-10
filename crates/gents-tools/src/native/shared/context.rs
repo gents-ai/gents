@@ -279,9 +279,10 @@ pub(crate) async fn on_blocking<T>(
 where
     T: Send + 'static,
 {
-    Ok(tokio::task::spawn_blocking(operation)
+    Ok(nuclei::task::spawn_blocking(operation)
+        .join()
         .await
-        .context("the filesystem task did not finish")??)
+        .map_err(|error| anyhow::anyhow!("the filesystem task did not finish: {error}"))??)
 }
 
 fn resolve_default_read_root(

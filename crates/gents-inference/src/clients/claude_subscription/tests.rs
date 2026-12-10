@@ -48,7 +48,7 @@ fn test_client() -> ClaudeSubscriptionClient<StaticBearer> {
     ClaudeSubscriptionClient::with_bearer(Arc::new(StaticBearer::failing("no credential")))
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fixture_stream_maps_tool_use_without_touching_the_bearer() {
     let _guard = crate::clients::claude_messages::lock_fixtures_for_test().await;
     crate::clients::claude_messages::install_messages_sse_fixtures(vec![
@@ -97,7 +97,7 @@ async fn fixture_stream_maps_tool_use_without_touching_the_bearer() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn messages_http_fixture_streams_text_turn_on_empty_surface() {
     let _guard = crate::clients::claude_messages::lock_fixtures_for_test().await;
     crate::clients::claude_messages::install_messages_sse_fixtures(vec![
@@ -110,7 +110,7 @@ async fn messages_http_fixture_streams_text_turn_on_empty_surface() {
     assert_eq!(response.text, "pong");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn live_path_without_fixture_asks_the_bearer_and_fails_closed_on_bearer_error() {
     let _guard = crate::clients::claude_messages::lock_fixtures_for_test().await;
     let client =
@@ -127,7 +127,7 @@ async fn live_path_without_fixture_asks_the_bearer_and_fails_closed_on_bearer_er
     assert_eq!(client.accounts[0].bearer.bearer_calls(), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fixture_queue_serves_one_body_per_call_then_asks_the_bearer() {
     let _guard = crate::clients::claude_messages::lock_fixtures_for_test().await;
     crate::clients::claude_messages::install_messages_sse_fixtures(vec![
@@ -151,7 +151,7 @@ async fn fixture_queue_serves_one_body_per_call_then_asks_the_bearer() {
     assert_eq!(client.accounts[0].bearer.bearer_calls(), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn build_without_a_credential_fails_closed_with_the_login_hint() {
     let db = gents_documents::test_support::SignedHome::start(
         "claude-missing",
@@ -171,7 +171,7 @@ async fn build_without_a_credential_fails_closed_with_the_login_hint() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn build_with_a_seeded_credential_yields_a_shared_bearer() {
     let db = gents_documents::test_support::SignedHome::start(
         "claude-subscription",
@@ -210,7 +210,7 @@ async fn build_with_a_seeded_credential_yields_a_shared_bearer() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stale_credential_refreshes_once_through_the_claude_token_endpoint() {
     let db = gents_documents::test_support::SignedHome::start(
         "claude-subscription",
@@ -247,7 +247,7 @@ async fn stale_credential_refreshes_once_through_the_claude_token_endpoint() {
     let bearer = client.accounts[0].bearer.current_bearer().await;
     assert_eq!(bearer.expect("token"), "access-NEW");
 
-    let request = handle.await.expect("server");
+    let request = handle.join().await.expect("server");
     let body: serde_json::Value =
         serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
     assert_eq!(body["grant_type"], "refresh_token");
@@ -325,7 +325,7 @@ fn anthropic_api_key_is_a_shared_key_kind_on_the_messages_wire() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn usage_wiring_claude_built_client_holds_its_account_reporter() {
     let db = gents_documents::test_support::SignedHome::start(
         "claude-usage",
@@ -456,7 +456,7 @@ mod pool_client {
             .map(|choice| choice.key)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_rejected_account_hands_the_retry_to_the_next_one() {
         let _guard = crate::clients::claude_messages::lock_fixtures_for_test().await;
         let url = crate::clients::provider_http::tests::one_shot_server(
@@ -494,7 +494,7 @@ mod pool_client {
         assert_eq!(choose(&cache, &ids, "s").as_deref(), Some("id-b"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn every_account_exhausted_is_a_usage_limit_with_the_earliest_reset() {
         let (cache, _client, model) = pool_model(&["id-a", "id-b"]).await;
         let now = now_unix_secs();
@@ -530,7 +530,7 @@ mod pool_client {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn sessions_stick_to_the_account_the_pool_chose() {
         let _guard = crate::clients::claude_messages::lock_fixtures_for_test().await;
         crate::clients::claude_messages::install_messages_sse_fixtures(vec![

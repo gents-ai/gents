@@ -36,7 +36,7 @@ fn source_metadata_rejects_paths_and_invalid_registry_digests() {
     .is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn document_install_records_portable_source_and_history() {
     let keys = tempfile::tempdir().unwrap();
     let identity = KeyIdentity::load_or_create(keys.path().join("node.key"), None).unwrap();
@@ -130,7 +130,7 @@ async fn document_install_records_portable_source_and_history() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn locally_installed_pack_agent_holds_the_projected_baseline() {
     use gents_lean_vocab::families::agent_baseline_pack_install as wire;
 
@@ -257,7 +257,7 @@ async fn installed_baseline_after_local_pack_install() -> Vec<String> {
 /// the readers its RepositoryPlacement declares, an undeclared slot Agent stays
 /// denied, a reinstall does not restore a revoked reader, and removal revokes
 /// the declared readers and removes the placement.
-#[tokio::test]
+#[nuclei::test]
 async fn pack_install_applies_exactly_the_declared_placement_readers() {
     use gents_store::identity::{GrantSet, NodeIdentity as _};
     let (db, user, user_access) = gents_documents::test_support::SignedHome::start(

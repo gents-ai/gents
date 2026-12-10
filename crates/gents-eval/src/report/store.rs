@@ -133,8 +133,8 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
+    use nuclei::sync::CancellationToken;
     use serde_json::json;
-    use tokio_util::sync::CancellationToken;
 
     use super::*;
     use crate::checks::CheckRegistry;
@@ -198,7 +198,7 @@ mod tests {
         .unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_report_is_built_from_what_a_run_wrote() {
         let launching = Launching::new().await;
         let pack = launching.pack("pack", "Off");
@@ -222,7 +222,7 @@ mod tests {
         assert!(!report.definition_changed);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn runs_are_listed_per_owner_and_exposure_skips_invalidated_runs() {
         let launching = Launching::new().await;
         let pack = launching.pack("pack", "Off");
@@ -284,7 +284,7 @@ mod tests {
         assert_eq!(report.exposure, 1);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_report_reads_the_frozen_definition_after_the_installed_one_changes() {
         let launching = Launching::new().await;
         let pack = launching.pack("pack", "Off");
@@ -333,7 +333,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_run_without_the_frozen_file_reports_from_a_matching_installed_definition() {
         let launching = Launching::new().await;
         let pack = launching.pack("pack", "Off");
@@ -364,7 +364,7 @@ mod tests {
             .join(crate::runner::DEFINITION_FILE)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_tampered_or_unparseable_frozen_copy_is_a_report_refusal() {
         let launching = Launching::new().await;
         let pack = launching.pack("pack", "Off");
@@ -399,7 +399,7 @@ mod tests {
         assert!(report_refused(&error).is_some_and(|refusal| refusal.0.contains("parsing")));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_run_without_the_frozen_file_or_the_installed_definition_is_a_report_refusal() {
         let launching = Launching::new().await;
         let pack = launching.pack("pack", "Off");
@@ -425,7 +425,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_frozen_copy_reports_after_the_installed_definition_is_deleted() {
         let launching = Launching::new().await;
         let pack = launching.pack("pack", "Off");
@@ -449,7 +449,7 @@ mod tests {
         assert_eq!(report.cells[0].slots.len(), 2);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_unknown_run_is_refused() {
         let launching = Launching::new().await;
         let error = load_report(

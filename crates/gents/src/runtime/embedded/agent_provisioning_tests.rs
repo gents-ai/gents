@@ -2,7 +2,7 @@ use gents_store::config_client::ConfigAccess;
 use gents_store::identity::agent::*;
 use gents_store::identity::NodeIdentity;
 
-#[tokio::test]
+#[nuclei::test]
 async fn authorized_provisioning_grants_no_direct_node_permission() {
     assert!(gents_store::identity::GrantSet::for_recipient(
         gents_store::identity::Recipient::Agent
@@ -18,11 +18,10 @@ async fn authorized_provisioning_grants_no_direct_node_permission() {
     let node = db.node.clone();
     let runtime = db.node_identity.clone();
     let runtime = runtime.as_ref();
-    let outsider = tokio::task::spawn_blocking(|| {
+    let outsider = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("provision-outsider")
     })
-    .await
-    .unwrap();
+    .await;
     let admin = ConfigAccess::local_as(node.clone(), identity::Did::new(runtime.did()).unwrap());
     gents_store::identity::GrantSet::OperatorUser
         .grant(&admin, &identity::Did::new(outsider.did()).unwrap())

@@ -33,7 +33,7 @@ async fn seed_unrelated_completed_requests(
         .sum()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn query_inputs_do_not_grow_with_unrelated_completed_requests() {
     let db = gents_store::test_support::TestStore::start(
         "context-query-input-cost",
@@ -97,7 +97,7 @@ async fn query_inputs_do_not_grow_with_unrelated_completed_requests() {
             "hot_after": after.snapshot(),
             "retained_after": retained.snapshot(),
         });
-        tokio::fs::write(path, serde_json::to_vec_pretty(&profile).unwrap())
+        nuclei::fs::write(path, serde_json::to_vec_pretty(&profile).unwrap())
             .await
             .unwrap();
     }

@@ -18,8 +18,8 @@ fn command_name(args: &[String]) -> String {
 }
 
 pub async fn run_cli_text(bin: &Path, args: &[String]) -> Result<String> {
-    let output = gents_session::exec::native_spawn::output_tokio(
-        tokio::process::Command::new(bin).args(args),
+    let output = gents_session::exec::native_spawn::output_nuclei(
+        nuclei::process::Command::new(bin).args(args),
     )
     .await
     .context("running gents subcommand")?;
@@ -44,8 +44,8 @@ pub async fn run_cli_json_with_env(
     args: &[String],
     environment: BTreeMap<String, String>,
 ) -> Result<Value> {
-    let output = gents_session::exec::native_spawn::output_tokio(
-        tokio::process::Command::new(bin)
+    let output = gents_session::exec::native_spawn::output_nuclei(
+        nuclei::process::Command::new(bin)
             .args(args)
             .envs(environment),
     )

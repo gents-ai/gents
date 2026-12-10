@@ -3,7 +3,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::network_token::EndpointRecord;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use super::intervals::P2pIntervals;
 
@@ -31,7 +31,7 @@ pub enum EndpointError {
 /// database aliases alone do not define those application routes.
 pub fn validate_advertised_graphql_url(value: &str) -> std::result::Result<(), EndpointError> {
     let invalid = || EndpointError::InvalidUrl(value.to_owned());
-    let url = reqwest::Url::parse(value).map_err(|_| invalid())?;
+    let url = url::Url::parse(value).map_err(|_| invalid())?;
     let host = url.host_str().ok_or_else(invalid)?;
     let ip = host
         .trim_start_matches('[')
@@ -181,8 +181,8 @@ async fn endpoint_heartbeat(
         return Ok(());
     };
 
-    let mut interval = tokio::time::interval(intervals.endpoint_heartbeat);
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut interval = nuclei::time::interval(intervals.endpoint_heartbeat);
+    interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
     let mut published = None;
 
     if let Err(error) = tick_endpoint(
@@ -204,7 +204,7 @@ async fn endpoint_heartbeat(
     interval.tick().await;
 
     loop {
-        tokio::select! {
+        nuclei::select! {
             _ = cancel.cancelled() => return Ok(()),
             _ = interval.tick() => {
                 if let Err(error) = tick_endpoint(
@@ -358,7 +358,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn advertised_graphql_url_is_bound_by_node_signature() {
         let directory = tempfile::tempdir().unwrap();
         let signer = gents_store::identity::KeyIdentity::load_or_create(
@@ -412,7 +412,7 @@ mod tests {
         assert!(mutation.contains("binding_sig: \"Ldp\""));
         assert!(!mutation.contains("[]"));
     }
-    #[tokio::test]
+    #[nuclei::test]
     async fn signed_endpoint_and_registry_heartbeats_share_one_bound_row() {
         use super::super::registry::{
             publish_registry_heartbeat, registry_upsert_mutation, RegistryEntry, UpsertKind,

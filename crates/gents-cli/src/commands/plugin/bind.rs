@@ -86,7 +86,7 @@ mod tests {
         assert_eq!(record.declaration.model_slot.as_deref(), Some("remote_ocr"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn remote_binding_is_rejected_before_reading_local_records() {
         let home = tempfile::tempdir().unwrap();
         let error = bind(PluginBindArgs {
@@ -103,7 +103,7 @@ mod tests {
         assert!(format!("{error:#}").contains("local host"), "{error:#}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_plugin_without_a_model_slot_has_nothing_to_bind_or_unbind() {
         let home = tempfile::tempdir().unwrap();
         install_record(home.path(), None, false);

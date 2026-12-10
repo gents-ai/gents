@@ -87,7 +87,7 @@ impl Provider {
         backend: &ScriptedBackend,
     ) -> Result<()> {
         for (index, gate) in GATES.iter().enumerate() {
-            tokio::time::timeout(
+            nuclei::time::timeout(
                 Duration::from_secs(90),
                 crate::support::wait_for_file(&root.join(format!("release-related-{index}"))),
             )

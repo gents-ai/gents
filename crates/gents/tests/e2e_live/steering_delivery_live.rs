@@ -87,7 +87,7 @@ async fn submit_signed(actors: &RequestActors, mut request: AgentRequestCreate) 
         .into()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn explicitly_promoted_queue_input_reaches_the_same_request_after_a_tool() {
     let target = live_target().await;
     let db = trial_store("live-promoted-queue-input").await;
@@ -103,7 +103,7 @@ async fn explicitly_promoted_queue_input_reaches_the_same_request_after_a_tool()
         QueueDelivery::Queue,
     )
     .await;
-    tokio::time::timeout(STALL_CEILING, held.wait())
+    nuclei::time::timeout(STALL_CEILING, held.wait())
         .await
         .expect("the live model reaches the held tool");
     let selected = submit_user_request(
@@ -201,7 +201,7 @@ async fn explicitly_promoted_queue_input_reaches_the_same_request_after_a_tool()
     runtime.shutdown().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn signed_request_cannot_forge_another_requests_queue_slot() {
     let target = live_target().await;
     let db = trial_store("live-forged-queue-slot").await;

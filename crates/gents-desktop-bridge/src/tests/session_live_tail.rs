@@ -36,7 +36,7 @@ fn steered(
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn a_queued_or_folded_submission_keeps_the_running_turns_streaming_text() {
     // Lean `Session.ordinary_queued_input_never_folds`: only an explicit
     // steer folds. `QueuedSteering.user_steer_passes_queued_turns`: the steer

@@ -49,7 +49,7 @@ mod tests {
     use gents_pack::pack::materialize::{cache_lock, write_cache_marker};
     use gents_store::local::file_lock::FileLock;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn pruning_keeps_other_namespaces_and_recorded_unscoped_assets() {
         let home = tempfile::tempdir().unwrap();
         let mut sources = Vec::new();
@@ -107,7 +107,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn pack_prune_rejects_without_creating_a_cache_tree() {
         let home = tempfile::tempdir().unwrap();
         let _ = super::super::test_support::fixture_pack_source("slot_fixture", home.path());

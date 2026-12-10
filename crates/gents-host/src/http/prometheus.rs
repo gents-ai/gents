@@ -34,7 +34,7 @@ pub async fn render_prometheus_metrics(
         .await?
         .with_activity_reader(
             graphql,
-            tokio::time::Instant::now() + store::LIVENESS_ACTIVITY_BUDGET,
+            nuclei::time::Instant::now() + store::LIVENESS_ACTIVITY_BUDGET,
             store::ActivityReader::Scrape,
         )
         .await;

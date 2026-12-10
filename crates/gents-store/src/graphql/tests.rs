@@ -163,7 +163,7 @@ fn mutation_composite_version_accepts_unique_newest_composite() {
     assert_eq!(commit.cid, "bafy-new");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn concurrent_mutations_share_the_node_write_path() {
     const WRITES: usize = 32;
 
@@ -171,8 +171,8 @@ async fn concurrent_mutations_share_the_node_write_path() {
     node.add_collection("type GateWrite { write_id: String }")
         .await
         .unwrap();
-    let barrier = Arc::new(tokio::sync::Barrier::new(WRITES));
-    let mut tasks = tokio::task::JoinSet::new();
+    let barrier = Arc::new(nuclei::sync::Barrier::new(WRITES));
+    let mut tasks = nuclei::task::JoinSet::new();
 
     for index in 0..WRITES {
         let node = Arc::clone(&node);
@@ -263,7 +263,7 @@ async fn probe_db() -> ProbeDb {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn node_execute_supports_cid_time_travel_projection_reads() {
     let db = probe_db().await;
     let node = db.node;

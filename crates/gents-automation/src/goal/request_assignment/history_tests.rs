@@ -106,7 +106,7 @@ fn observation(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_assignment_histories_drive_goal_version_selection() {
     let temp = tempfile::tempdir().unwrap();
     let identities = [
@@ -123,7 +123,7 @@ async fn generated_assignment_histories_drive_goal_version_selection() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn persisted_histories_drive_native_assignment_and_handoff() {
     for case in
         gents_lean_vocab::families::goal_request_assignment_contracts_persisted_history::cases::<

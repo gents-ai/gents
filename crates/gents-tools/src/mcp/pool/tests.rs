@@ -3,10 +3,10 @@ use rapidhash::{HashMapExt, RapidHashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use nuclei::io::{AsyncReadExt, AsyncWriteExt};
+use nuclei::net::{TcpListener, TcpStream};
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_tools_transport_failure_retries_generated_safe_read_case() {
     for case in
         gents_lean_vocab::families::contracts_tool_retry_list_tools::cases::<String, String>()
@@ -75,7 +75,7 @@ async fn list_tools_after_transport_failure(
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn call_tool_transport_failure_obeys_generated_no_retry_cases_without_idempotency_metadata() {
     for case in gents_lean_vocab::families::contracts_tool_retry_call::cases::<String, String>() {
         call_tool_after_transport_failure(case).await;
@@ -144,7 +144,7 @@ async fn call_tool_after_transport_failure(
     case.check(if calls > 1 { "retried" } else { "do_not_retry" }.to_string());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn streamable_http_default_does_not_send_node_did_header() {
     let (endpoint, requests) = spawn_header_capture_mcp_server().await;
     let pool = McpPool::new();
@@ -168,7 +168,7 @@ async fn streamable_http_default_does_not_send_node_did_header() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn streamable_http_opt_in_sends_node_did_header() {
     let (endpoint, requests) = spawn_header_capture_mcp_server().await;
     let pool = McpPool::new();
@@ -193,7 +193,7 @@ async fn streamable_http_opt_in_sends_node_did_header() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn mcp_pool_reconnects_when_trace_context_changes() {
     let sequence = Arc::new(AtomicUsize::new(0));
     let sequence_for_headers = Arc::clone(&sequence);
@@ -230,7 +230,7 @@ async fn mcp_pool_reconnects_when_trace_context_changes() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn replacing_connection_terminates_old_streamable_http_session() {
     let sequence = Arc::new(AtomicUsize::new(0));
     let sequence_for_headers = Arc::clone(&sequence);
@@ -265,7 +265,7 @@ async fn replacing_connection_terminates_old_streamable_http_session() {
         .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn evicting_connection_terminates_streamable_http_session() {
     let server = spawn_session_tracking_mcp_server().await;
     let pool = McpPool::new();
@@ -285,7 +285,7 @@ async fn evicting_connection_terminates_streamable_http_session() {
         .await;
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn idle_connection_past_ttl_is_replaced_on_next_use() {
     let server = spawn_session_tracking_mcp_server().await;
     let pool = McpPool::new().with_idle_ttl(std::time::Duration::from_millis(50));
@@ -293,9 +293,9 @@ async fn idle_connection_past_ttl_is_replaced_on_next_use() {
     pool.list_tools("ttl-service", &server.endpoint)
         .await
         .expect("first mock MCP list_tools should succeed");
-    tokio::time::pause();
-    tokio::time::advance(std::time::Duration::from_millis(120)).await;
-    tokio::time::resume();
+    nuclei::time::pause();
+    nuclei::time::advance(std::time::Duration::from_millis(120)).await;
+    nuclei::time::resume();
     pool.list_tools("ttl-service", &server.endpoint)
         .await
         .expect("second mock MCP list_tools should succeed");
@@ -320,7 +320,7 @@ async fn idle_connection_past_ttl_is_replaced_on_next_use() {
         .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn connection_within_idle_ttl_is_reused() {
     let server = spawn_session_tracking_mcp_server().await;
     let pool = McpPool::new().with_idle_ttl(std::time::Duration::from_secs(600));
@@ -359,13 +359,13 @@ pub(crate) async fn spawn_header_capture_mcp_server(
     let requests = Arc::new(Mutex::new(Vec::new()));
     let captures = Arc::clone(&requests);
 
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         loop {
             let Ok((mut stream, _)) = listener.accept().await else {
                 break;
             };
             let captures = Arc::clone(&captures);
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let Ok(request) = read_mcp_http_request(&mut stream).await else {
                     return;
                 };
@@ -379,9 +379,11 @@ pub(crate) async fn spawn_header_capture_mcp_server(
                         traceparent_header: request.traceparent_header,
                     });
                 let _ = stream.write_all(response.as_bytes()).await;
-            });
+            })
+            .detach();
         }
-    });
+    })
+    .detach();
 
     (format!("http://{addr}/mcp"), requests)
 }
@@ -396,7 +398,7 @@ struct SessionHttpLogEntry {
 struct SessionHttpServer {
     endpoint: String,
     log: Arc<Mutex<Vec<SessionHttpLogEntry>>>,
-    changes: tokio::sync::watch::Receiver<usize>,
+    changes: nuclei::sync::watch::Receiver<usize>,
 }
 
 impl SessionHttpServer {
@@ -407,7 +409,7 @@ impl SessionHttpServer {
         mut predicate: impl FnMut(&[SessionHttpLogEntry]) -> bool,
     ) {
         let mut changes = self.changes.clone();
-        tokio::time::timeout(timeout, async {
+        nuclei::time::timeout(timeout, async {
             loop {
                 let _ = *changes.borrow_and_update();
                 {
@@ -449,9 +451,9 @@ async fn spawn_session_http_server(get_response: &'static str) -> SessionHttpSer
     let log = Arc::new(Mutex::new(Vec::new()));
     let log_for_server = Arc::clone(&log);
     let session_counter = Arc::new(AtomicUsize::new(0));
-    let (changed_tx, changes) = tokio::sync::watch::channel(0usize);
+    let (changed_tx, changes) = nuclei::sync::watch::channel(0usize);
 
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         loop {
             let Ok((mut stream, _)) = listener.accept().await else {
                 break;
@@ -459,7 +461,7 @@ async fn spawn_session_http_server(get_response: &'static str) -> SessionHttpSer
             let log = Arc::clone(&log_for_server);
             let session_counter = Arc::clone(&session_counter);
             let changed_tx = changed_tx.clone();
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let Ok(request) = read_mcp_http_request(&mut stream).await else {
                     return;
                 };
@@ -490,9 +492,11 @@ async fn spawn_session_http_server(get_response: &'static str) -> SessionHttpSer
                     }
                 };
                 let _ = stream.write_all(response.as_bytes()).await;
-            });
+            })
+            .detach();
         }
-    });
+    })
+    .detach();
 
     SessionHttpServer {
         endpoint: format!("http://{addr}/mcp"),
@@ -641,10 +645,10 @@ fn pending_connect_pool() -> McpPool {
     })
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn hung_connect_is_internally_bounded() {
     let pool = pending_connect_pool();
-    let result = tokio::time::timeout(
+    let result = nuclei::time::timeout(
         std::time::Duration::from_secs(3600),
         pool.list_tools("hf-data", "http://strangenas:9200/mcp"),
     )
@@ -658,12 +662,12 @@ async fn hung_connect_is_internally_bounded() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn hung_list_call_is_internally_bounded() {
     let pool = McpPool::new_with_list_tools_handler(|_service_id, _endpoint| async {
         std::future::pending::<anyhow::Result<ListToolsResult>>().await
     });
-    let result = tokio::time::timeout(
+    let result = nuclei::time::timeout(
         std::time::Duration::from_secs(3600),
         pool.list_tools("hf-data", "http://strangenas:9200/mcp"),
     )
@@ -677,9 +681,9 @@ async fn hung_list_call_is_internally_bounded() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn hung_connect_does_not_wedge_other_services() {
-    let hung_entered = Arc::new(tokio::sync::Notify::new());
+    let hung_entered = Arc::new(nuclei::sync::Notify::new());
     let hung_entered_for_fn = Arc::clone(&hung_entered);
     let pool = McpPool::new_with_connector(move |service_id, endpoint, node_did, trace_headers| {
         let hung_entered = Arc::clone(&hung_entered_for_fn);
@@ -708,15 +712,15 @@ async fn hung_connect_does_not_wedge_other_services() {
     });
 
     let hung_pool = pool.clone();
-    let hung = tokio::spawn(async move {
+    let hung = nuclei::spawn(async move {
         let _ = hung_pool
             .list_tools("hf-data", "http://strangenas:9200/mcp")
             .await;
     });
     hung_entered.notified().await;
 
-    let started = tokio::time::Instant::now();
-    let healthy = tokio::time::timeout(
+    let started = nuclei::time::Instant::now();
+    let healthy = nuclei::time::timeout(
         std::time::Duration::from_secs(3600),
         pool.list_tools("x-data", "http://studio-1:9198/mcp"),
     )
@@ -771,7 +775,7 @@ fn counting_pool(
     })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn poisoned_session_is_replaced_on_next_use() {
     let connect_attempts = Arc::new(AtomicUsize::new(0));
     let policies = Arc::new(Mutex::new(Vec::new()));
@@ -811,7 +815,7 @@ async fn poisoned_session_is_replaced_on_next_use() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn repeated_connect_failures_park_the_service() {
     let connect_attempts = Arc::new(AtomicUsize::new(0));
     let attempts_for_fn = Arc::clone(&connect_attempts);
@@ -833,7 +837,7 @@ async fn repeated_connect_failures_park_the_service() {
         if format!("{error:#}").contains("parked") {
             parked_failures += 1;
         }
-        tokio::time::advance(std::time::Duration::from_secs(30)).await;
+        nuclei::time::advance(std::time::Duration::from_secs(30)).await;
     }
 
     let attempts = connect_attempts.load(Ordering::SeqCst);
@@ -848,7 +852,7 @@ async fn repeated_connect_failures_park_the_service() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn server_that_kills_every_fresh_session_gets_parked() {
     let connect_attempts = Arc::new(AtomicUsize::new(0));
     let policies = Arc::new(Mutex::new(Vec::new()));
@@ -858,7 +862,7 @@ async fn server_that_kills_every_fresh_session_gets_parked() {
         let _ = pool
             .list_tools("flapping-service", "http://mcp.test/mcp")
             .await;
-        tokio::time::advance(std::time::Duration::from_secs(10)).await;
+        nuclei::time::advance(std::time::Duration::from_secs(10)).await;
     }
 
     let attempts = connect_attempts.load(Ordering::SeqCst);
@@ -869,11 +873,11 @@ async fn server_that_kills_every_fresh_session_gets_parked() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn concurrent_callers_to_struck_service_share_one_dial() {
     let connect_attempts = Arc::new(AtomicUsize::new(0));
     let attempts_for_fn = Arc::clone(&connect_attempts);
-    let release_dial = Arc::new(tokio::sync::Notify::new());
+    let release_dial = Arc::new(nuclei::sync::Notify::new());
     let release_for_fn = Arc::clone(&release_dial);
     let pool =
         McpPool::new_with_connector(move |_service_id, _endpoint, _node_did, _trace_headers| {
@@ -892,9 +896,9 @@ async fn concurrent_callers_to_struck_service_share_one_dial() {
         .list_tools("struck-service", "http://mcp.test/mcp")
         .await;
     assert_eq!(connect_attempts.load(Ordering::SeqCst), 1);
-    tokio::time::advance(std::time::Duration::from_secs(2)).await;
+    nuclei::time::advance(std::time::Duration::from_secs(2)).await;
 
-    let mut set = tokio::task::JoinSet::new();
+    let mut set = nuclei::task::JoinSet::new();
     for _ in 0..8 {
         let pool = pool.clone();
         set.spawn(async move {
@@ -938,11 +942,11 @@ async fn concurrent_callers_to_struck_service_share_one_dial() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn healthy_service_concurrent_cold_connects_stay_benign() {
     let connect_attempts = Arc::new(AtomicUsize::new(0));
     let attempts_for_fn = Arc::clone(&connect_attempts);
-    let barrier = Arc::new(tokio::sync::Barrier::new(4));
+    let barrier = Arc::new(nuclei::sync::Barrier::new(4));
     let barrier_for_fn = Arc::clone(&barrier);
     let pool = McpPool::new_with_connector(move |service_id, endpoint, node_did, trace_headers| {
         let attempts = Arc::clone(&attempts_for_fn);
@@ -972,15 +976,14 @@ async fn healthy_service_concurrent_cold_connects_stay_benign() {
     let mut handles = Vec::new();
     for _ in 0..4 {
         let pool = pool.clone();
-        handles.push(tokio::spawn(async move {
+        handles.push(nuclei::spawn(async move {
             pool.list_tools("cold-service", "http://mcp.test/mcp").await
         }));
     }
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    nuclei::time::timeout(std::time::Duration::from_secs(5), async {
         for handle in handles {
             handle
                 .await
-                .expect("task join")
                 .expect("concurrent cold connects to a healthy service must all succeed");
         }
     })
@@ -993,7 +996,7 @@ async fn healthy_service_concurrent_cold_connects_stay_benign() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn poison_recovery_preserves_list_tools_safe_read_retry() {
     let connect_attempts = Arc::new(AtomicUsize::new(0));
     let attempts_for_fn = Arc::clone(&connect_attempts);
@@ -1051,7 +1054,7 @@ async fn poison_recovery_preserves_list_tools_safe_read_retry() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn parked_endpoint_does_not_block_different_endpoint_for_same_service() {
     let connect_attempts = Arc::new(AtomicUsize::new(0));
     let attempts_for_fn = Arc::clone(&connect_attempts);
@@ -1085,7 +1088,7 @@ async fn parked_endpoint_does_not_block_different_endpoint_for_same_service() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn parked_node_did_does_not_block_different_node_did_for_same_service_endpoint() {
     let connect_attempts = Arc::new(AtomicUsize::new(0));
     let attempts_for_fn = Arc::clone(&connect_attempts);
@@ -1127,7 +1130,7 @@ async fn parked_node_did_does_not_block_different_node_did_for_same_service_endp
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn park_strikes_decay_after_quiet_period() {
     let connect_attempts = Arc::new(AtomicUsize::new(0));
     let attempts_for_fn = Arc::clone(&connect_attempts);
@@ -1144,17 +1147,17 @@ async fn park_strikes_decay_after_quiet_period() {
         let _ = pool
             .list_tools("blippy-service", "http://mcp.test/mcp")
             .await;
-        tokio::time::advance(std::time::Duration::from_secs(1000)).await;
+        nuclei::time::advance(std::time::Duration::from_secs(1000)).await;
     }
     assert_eq!(connect_attempts.load(Ordering::SeqCst), 5);
 
-    tokio::time::advance(std::time::Duration::from_secs(31 * 60)).await;
+    nuclei::time::advance(std::time::Duration::from_secs(31 * 60)).await;
     let _ = pool
         .list_tools("blippy-service", "http://mcp.test/mcp")
         .await;
     assert_eq!(connect_attempts.load(Ordering::SeqCst), 6);
 
-    tokio::time::advance(std::time::Duration::from_secs(3)).await;
+    nuclei::time::advance(std::time::Duration::from_secs(3)).await;
     let _ = pool
         .list_tools("blippy-service", "http://mcp.test/mcp")
         .await;
@@ -1165,7 +1168,7 @@ async fn park_strikes_decay_after_quiet_period() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn empty_stream_resume_is_terminal_and_reinitializes() {
     let server = spawn_empty_sse_stream_mcp_server().await;
     let pool = McpPool::new();
@@ -1175,7 +1178,7 @@ async fn empty_stream_resume_is_terminal_and_reinitializes() {
         .expect("first mock MCP list_tools should succeed");
 
     let stats = pool.resume_stats("resume-storm-service");
-    tokio::time::timeout(std::time::Duration::from_secs(10), stats.wait_poisoned())
+    nuclei::time::timeout(std::time::Duration::from_secs(10), stats.wait_poisoned())
         .await
         .unwrap_or_else(|_| {
             panic!(
@@ -1184,12 +1187,12 @@ async fn empty_stream_resume_is_terminal_and_reinitializes() {
             )
         });
 
-    tokio::time::pause();
+    nuclei::time::pause();
     for _ in 0..5 {
-        tokio::time::advance(std::time::Duration::from_millis(500)).await;
-        tokio::task::yield_now().await;
+        nuclei::time::advance(std::time::Duration::from_millis(500)).await;
+        nuclei::task::yield_now().await;
     }
-    tokio::time::resume();
+    nuclei::time::resume();
     {
         let log = server.log.lock().expect("http log lock");
         let gets = log.iter().filter(|e| e.http_method == "GET").count();
@@ -1234,7 +1237,7 @@ async fn spawn_empty_sse_stream_mcp_server() -> SessionHttpServer {
     .await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn principal_cache_scope_does_not_depend_on_outbound_header() {
     let pool =
         McpPool::new_with_list_tools_handler(|_, _| async { Ok(ListToolsResult::default()) });
@@ -1253,7 +1256,7 @@ async fn principal_cache_scope_does_not_depend_on_outbound_header() {
         .any(|key| key.owner_node_did.as_deref() == Some("did:test:second")));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pinned_connection_cannot_be_rebound_between_admission_and_dispatch() {
     let pool = McpPool::new_with_connector(|service, endpoint, header, trace| async move {
         let result = header.clone().unwrap_or_default();
@@ -1267,9 +1270,9 @@ async fn pinned_connection_cannot_be_rebound_between_admission_and_dispatch() {
             call_tool_fn: Box::new(move |_| {
                 let result = result.clone();
                 Box::pin(async move {
-                    Ok(CallToolResult::success(vec![rmcp::model::Content::text(
-                        result,
-                    )]))
+                    Ok(CallToolResult::success(vec![
+                        gents_protocol::mcp::Content::text(result),
+                    ]))
                 })
             }),
         })
@@ -1297,10 +1300,7 @@ async fn pinned_connection_cannot_be_rebound_between_admission_and_dispatch() {
         .call_tool_once(&first, build_call_tool_params("run", serde_json::json!({})))
         .await
         .unwrap();
-    assert_eq!(
-        result.content[0].raw.as_text().unwrap().text,
-        "did:test:first"
-    );
+    assert_eq!(result.content[0].as_text().unwrap(), "did:test:first");
 }
 
 /// Answers every request with one fixed raw HTTP response, like an MCP server
@@ -1310,24 +1310,26 @@ async fn spawn_refusing_mcp_server(response: &'static str) -> String {
         .await
         .expect("bind refusing MCP server");
     let addr = listener.local_addr().expect("refusing MCP server address");
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         loop {
             let Ok((mut stream, _)) = listener.accept().await else {
                 break;
             };
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let _ = read_mcp_http_request(&mut stream).await;
                 let _ = stream.write_all(response.as_bytes()).await;
-            });
+            })
+            .detach();
         }
-    });
+    })
+    .detach();
     format!("http://{addr}/mcp")
 }
 
 const UNAUTHORIZED: &str = "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer resource_metadata=\"https://mcp.example.com/.well-known/oauth-protected-resource\", scope=\"read\", error_description=\"token tok_SECRET expired\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 const FORBIDDEN_SCOPE: &str = "HTTP/1.1 403 Forbidden\r\nWWW-Authenticate: Bearer error=\"insufficient_scope\", scope=\"files:write\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 
-#[tokio::test]
+#[nuclei::test]
 async fn handshake_401_is_a_typed_auth_refusal_with_its_challenge() {
     let endpoint = spawn_refusing_mcp_server(UNAUTHORIZED).await;
     let error = McpPool::new()
@@ -1357,7 +1359,7 @@ async fn handshake_401_is_a_typed_auth_refusal_with_its_challenge() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn handshake_403_scope_challenge_is_a_typed_auth_refusal() {
     let endpoint = spawn_refusing_mcp_server(FORBIDDEN_SCOPE).await;
     let error = McpPool::new()
@@ -1394,18 +1396,17 @@ fn mcp_tool_annotation_classification_matches_lean() {
         let idempotent_hint = decode_hint_value(&input.idempotent_hint);
         let annotations = match (read_only_hint, idempotent_hint) {
             (None, None) => None,
-            _ => {
-                let mut annotations = rmcp::model::ToolAnnotations::default();
-                annotations.read_only_hint = read_only_hint;
-                annotations.idempotent_hint = idempotent_hint;
-                Some(annotations)
-            }
+            _ => Some(gents_protocol::mcp::ToolAnnotations {
+                read_only_hint,
+                idempotent_hint,
+                ..Default::default()
+            }),
         };
         McpToolRetryMetadata::from_annotations(annotations.as_ref())
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn mcp_call_tool_retry_matches_lean_contract() {
     use gents_lean_vocab::families::contracts_mcp_call_retry::{cases, McpCallRetryOutput};
 
@@ -1569,14 +1570,14 @@ async fn spawn_flaky_call_tool_mcp_server() -> (String, Arc<AtomicUsize>, Arc<At
     let init_for_server = Arc::clone(&initialize_count);
     let calls_for_server = Arc::clone(&call_count);
 
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         loop {
             let Ok((mut stream, _)) = listener.accept().await else {
                 break;
             };
             let init_count = Arc::clone(&init_for_server);
             let call_count = Arc::clone(&calls_for_server);
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let Ok(request) = read_mcp_http_request(&mut stream).await else {
                     return;
                 };
@@ -1637,14 +1638,16 @@ async fn spawn_flaky_call_tool_mcp_server() -> (String, Arc<AtomicUsize>, Arc<At
                         let _ = stream.write_all(response.as_bytes()).await;
                     }
                 }
-            });
+            })
+            .detach();
         }
-    });
+    })
+    .detach();
 
     (format!("http://{addr}/mcp"), initialize_count, call_count)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn streamable_http_idempotent_call_recovers_after_dropped_connection_while_default_does_not()
 {
     let (idempotent_endpoint, idempotent_inits, idempotent_calls) =
@@ -1665,10 +1668,7 @@ async fn streamable_http_idempotent_call_recovers_after_dropped_connection_while
         )
         .await
         .expect("idempotent tool call must recover on fresh session after TCP drop");
-    assert_eq!(
-        result.content[0].raw.as_text().unwrap().text,
-        "recovered-ok"
-    );
+    assert_eq!(result.content[0].as_text().unwrap(), "recovered-ok");
     assert_eq!(idempotent_calls.load(Ordering::SeqCst), 2);
     assert_eq!(idempotent_inits.load(Ordering::SeqCst), 2);
 

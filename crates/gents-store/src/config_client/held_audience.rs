@@ -50,7 +50,7 @@ struct Held {
     /// Held from a status read's nonce until what it read is kept, so a
     /// read that started earlier never replaces one that started later
     /// (TLA+ `HeldAudienceReads`).
-    reads: tokio::sync::Mutex<()>,
+    reads: nuclei::sync::Mutex<()>,
     resolver: Option<(String, Arc<dyn ResolveAudience>)>,
     device: DeviceClock,
 }
@@ -100,7 +100,7 @@ impl HeldAudienceCell {
         self.0.device.now()
     }
 
-    pub(super) async fn reading(&self) -> tokio::sync::MutexGuard<'_, ()> {
+    pub(super) async fn reading(&self) -> nuclei::sync::MutexGuard<'_, ()> {
         self.0.reads.lock().await
     }
 
@@ -144,7 +144,7 @@ impl HeldAudienceCell {
     fn resolving(&self, node: String, resolver: Arc<dyn ResolveAudience>) -> Self {
         Self(Arc::new(Held {
             record: RwLock::new(self.record()),
-            reads: tokio::sync::Mutex::new(()),
+            reads: nuclei::sync::Mutex::new(()),
             resolver: Some((node, resolver)),
             device: self.0.device.clone(),
         }))
@@ -154,7 +154,7 @@ impl HeldAudienceCell {
     fn on_device_clock(&self, device: Arc<dyn Fn() -> u64 + Send + Sync>) -> Self {
         Self(Arc::new(Held {
             record: RwLock::new(self.record()),
-            reads: tokio::sync::Mutex::new(()),
+            reads: nuclei::sync::Mutex::new(()),
             resolver: self.0.resolver.clone(),
             device: DeviceClock(Some(device)),
         }))
@@ -214,8 +214,8 @@ impl GraphqlEndpoint {
     fn read_status(&self) -> StatusRead {
         // A task of its own keeps a caller's future `Sync`, as a tool's
         // definition future must be, whatever future the read returns.
-        let mut read = match self.delegation_audience.0.resolver.clone() {
-            Some((node, resolver)) => tokio::spawn(async move {
+        let read = match self.delegation_audience.0.resolver.clone() {
+            Some((node, resolver)) => nuclei::spawn(async move {
                 let nonce = home_status::fresh_nonce();
                 let status = resolver.resolve(&nonce).await?;
                 match home_status::authenticate(&status, &node, &nonce)
@@ -227,14 +227,16 @@ impl GraphqlEndpoint {
             }),
             None => {
                 let endpoint = self.clone();
-                tokio::spawn(async move { endpoint.fetch_runtime_home().await })
+                nuclei::spawn(async move { endpoint.fetch_runtime_home().await })
             }
         };
+        let abort = read.abort_handle();
+        let mut join = read.join();
         Box::pin(async move {
-            match tokio::time::timeout(STATUS_READ_LIMIT, &mut read).await {
+            match nuclei::time::timeout(STATUS_READ_LIMIT, &mut join).await {
                 Ok(answered) => answered.ok().flatten(),
                 Err(_) => {
-                    read.abort();
+                    abort.abort();
                     None
                 }
             }
@@ -388,7 +390,7 @@ impl GraphqlEndpoint {
     /// `recovers` for an answer's HTTP status.
     pub async fn recovers_refusal(
         &self,
-        status: reqwest::StatusCode,
+        status: net::http::StatusCode,
         presented: &HeldRecord,
     ) -> Result<bool, ConfigClientError> {
         self.recovers(CredentialAnswer::of_status(status.as_u16()), presented)
@@ -400,9 +402,9 @@ impl GraphqlEndpoint {
     pub async fn send_resolving<F>(
         &self,
         build: F,
-    ) -> Result<Result<reqwest::Response, reqwest::Error>, ConfigClientError>
+    ) -> Result<Result<net::http::Response, net::Error>, ConfigClientError>
     where
-        F: Fn(&Self) -> Result<reqwest::RequestBuilder, ConfigClientError>,
+        F: Fn(&Self) -> Result<net::http::RequestBuilder, ConfigClientError>,
     {
         Ok(self.send_counting_resends(build).await?.response)
     }
@@ -410,7 +412,7 @@ impl GraphqlEndpoint {
     /// `send_resolving`, and whether the request was sent once more.
     pub(super) async fn send_counting_resends<F>(&self, build: F) -> Result<Sent, ConfigClientError>
     where
-        F: Fn(&Self) -> Result<reqwest::RequestBuilder, ConfigClientError>,
+        F: Fn(&Self) -> Result<net::http::RequestBuilder, ConfigClientError>,
     {
         self.runtime_authentication().await?;
         let presented = self.delegation_audience.record();
@@ -438,7 +440,7 @@ impl GraphqlEndpoint {
 
 /// A request sent through [`GraphqlEndpoint::send_counting_resends`].
 pub(super) struct Sent {
-    pub(super) response: Result<reqwest::Response, reqwest::Error>,
+    pub(super) response: Result<net::http::Response, net::Error>,
     /// Whether it was sent once more.
     pub(super) resent: bool,
     /// The record its last sending was minted from, or one taken before
@@ -466,14 +468,16 @@ mod tests {
         SignedStatusResolver as Status,
     };
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_signed_status_that_contradicts_itself_is_refused_not_read_as_absent() {
         use crate::identity::NodeIdentity as _;
         let node = home_key().await;
-        let user =
-            tokio::task::spawn_blocking(|| crate::test_support::test_identity("contradicted-user"))
-                .await
-                .unwrap();
+        let user = nuclei::task::spawn_blocking(|| {
+            crate::test_support::test_identity("contradicted-user")
+        })
+        .join()
+        .await
+        .unwrap();
         let home = node.did().to_owned();
         let status = Arc::new(Contradictory {
             node,
@@ -510,7 +514,8 @@ mod tests {
     }
 
     async fn home_key() -> crate::identity::KeyIdentity {
-        tokio::task::spawn_blocking(|| crate::test_support::test_identity("held-home"))
+        nuclei::task::spawn_blocking(|| crate::test_support::test_identity("held-home"))
+            .join()
             .await
             .unwrap()
     }
@@ -533,6 +538,7 @@ mod tests {
     struct Node {
         url: String,
         presented: Arc<Mutex<Vec<Option<u64>>>>,
+        _server: Option<nuclei::Task<()>>,
     }
 
     impl Node {
@@ -559,12 +565,11 @@ mod tests {
                 }
             }
         });
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, router).await });
+        let (address, server) = crate::test_support::spawn_test_router(router).await;
         Node {
             url: format!("http://{address}/api/v0/graphql"),
             presented,
+            _server: Some(server),
         }
     }
 
@@ -573,7 +578,8 @@ mod tests {
         held: ReportedDelegationAudience,
         status: &Arc<Status>,
     ) -> GraphqlEndpoint {
-        let user = tokio::task::spawn_blocking(|| crate::test_support::test_identity("held-user"))
+        let user = nuclei::task::spawn_blocking(|| crate::test_support::test_identity("held-user"))
+            .join()
             .await
             .unwrap();
         let capability = crate::identity::NodeIdentity::client_signing_capability(&user).unwrap();
@@ -597,7 +603,7 @@ mod tests {
         })
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_status_the_home_did_not_sign_changes_no_record_and_mints_nothing() {
         for forgery in [Forgery::Unsigned, Forgery::OtherKey, Forgery::Replayed] {
             for held in [None, Some(audience(1))] {
@@ -609,10 +615,12 @@ mod tests {
                     reports: audience(2),
                     reads: AtomicUsize::new(0),
                 });
-                let user =
-                    tokio::task::spawn_blocking(|| crate::test_support::test_identity("held-user"))
-                        .await
-                        .unwrap();
+                let user = nuclei::task::spawn_blocking(|| {
+                    crate::test_support::test_identity("held-user")
+                })
+                .join()
+                .await
+                .unwrap();
                 let capability =
                     crate::identity::NodeIdentity::client_signing_capability(&user).unwrap();
                 let endpoint = GraphqlEndpoint::as_principal(&server.url, capability.did())
@@ -669,7 +677,7 @@ mod tests {
         .is_ok()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_client_that_knew_no_audience_learns_it_from_the_refusal() {
         let server = node_taking(1).await;
         let status = status(ReportedDelegationAudience::Named(audience(1))).await;
@@ -679,7 +687,7 @@ mod tests {
         assert!(endpoint.clone().mints_delegations(), "its clones keep it");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_client_recovers_from_a_restart_under_another_audience() {
         let server = node_taking(2).await;
         let status = status(ReportedDelegationAudience::Named(audience(2))).await;
@@ -693,7 +701,7 @@ mod tests {
         assert_eq!(server.presented(), vec![Some(1), Some(2)]);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_refusal_the_status_does_not_change_is_sent_once() {
         for (node, held, reports) in [
             (
@@ -748,12 +756,11 @@ mod tests {
                 }
             },
         );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, router).await });
+        let (address, server) = crate::test_support::spawn_test_router(router).await;
         Node {
             url: format!("http://{address}/api/v0/graphql"),
             presented,
+            _server: Some(server),
         }
     }
 
@@ -773,7 +780,7 @@ mod tests {
         (committed, runs.load(Ordering::SeqCst))
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_transaction_refused_after_a_restart_runs_again_whole_once() {
         let server = transacting_node(2).await;
         let status = status(ReportedDelegationAudience::Named(audience(2))).await;
@@ -787,7 +794,7 @@ mod tests {
         assert_eq!(server.presented(), vec![Some(1), Some(2)]);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_transaction_whose_refusal_the_status_does_not_change_runs_once() {
         for reports in [
             ReportedDelegationAudience::Named(audience(1)),
@@ -807,7 +814,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_transaction_whose_home_status_is_not_signed_fails_saying_so_and_runs_once() {
         for forgery in [Forgery::Unsigned, Forgery::OtherKey, Forgery::Replayed] {
             let server = transacting_node(2).await;
@@ -819,7 +826,8 @@ mod tests {
                 reads: AtomicUsize::new(0),
             });
             let user =
-                tokio::task::spawn_blocking(|| crate::test_support::test_identity("held-user"))
+                nuclei::task::spawn_blocking(|| crate::test_support::test_identity("held-user"))
+                    .join()
                     .await
                     .unwrap();
             let capability =
@@ -856,7 +864,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_transaction_refused_again_is_run_only_twice() {
         let server = transacting_node(3).await;
         let status = status(ReportedDelegationAudience::Named(audience(2))).await;
@@ -869,18 +877,16 @@ mod tests {
         assert_eq!(transact(endpoint).await, (false, 2));
     }
 
-    async fn edge_answering(body: serde_json::Value) -> String {
+    async fn edge_answering(body: serde_json::Value) -> (String, nuclei::Task<()>) {
         let router = axum::Router::new().fallback(move || {
             let body = body.clone();
             async move { (StatusCode::UNAUTHORIZED, axum::Json(body)) }
         });
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, router).await });
-        format!("http://{address}/api/v0/graphql")
+        let (address, server) = crate::test_support::spawn_test_router(router).await;
+        (format!("http://{address}/api/v0/graphql"), server)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_identity_token_the_edge_refuses_is_told_as_an_update_of_gents() {
         for (body, update) in [
             (
@@ -892,9 +898,11 @@ mod tests {
             ),
             (serde_json::json!({ "error": "refused" }), false),
         ] {
+            let (url, _server) = edge_answering(body).await;
             let server = Node {
-                url: edge_answering(body).await,
+                url,
                 presented: Arc::default(),
+                _server: Some(_server),
             };
             let status = status(ReportedDelegationAudience::Absent).await;
             let endpoint = endpoint(&server, ReportedDelegationAudience::Absent, &status).await;
@@ -912,7 +920,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_second_refusal_is_told() {
         let server = node_taking(3).await;
         let status = status(ReportedDelegationAudience::Named(audience(2))).await;
@@ -941,7 +949,9 @@ mod tests {
     /// A node whose clock is `provider_time`: it refuses a mutation whose
     /// delegation does not hold then with DefraDB's window refusal, and
     /// records each delegation's expiry.
-    async fn node_at(provider_time: u64) -> (String, Arc<Mutex<Vec<Option<u64>>>>) {
+    async fn node_at(
+        provider_time: u64,
+    ) -> (String, Arc<Mutex<Vec<Option<u64>>>>, nuclei::Task<()>) {
         let expiries = Arc::new(Mutex::new(Vec::new()));
         let seen = expiries.clone();
         let router = axum::Router::new().fallback(move |headers: HeaderMap| {
@@ -964,20 +974,18 @@ mod tests {
                 })
             }
         });
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, router).await });
-        (format!("http://{address}/api/v0/graphql"), expiries)
+        let (address, server) = crate::test_support::spawn_test_router(router).await;
+        (format!("http://{address}/api/v0/graphql"), expiries, server)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_delegation_refused_for_its_window_is_minted_again_at_the_home_clock() {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs();
         let provider_time = now + 600;
-        let (url, expiries) = node_at(provider_time).await;
+        let (url, expiries, _server) = node_at(provider_time).await;
         let status = Arc::new(Status {
             node: home_key().await,
             reports: ReportedDelegationAudience::Named(audience(1)),
@@ -987,6 +995,7 @@ mod tests {
         let server = Node {
             url,
             presented: Arc::default(),
+            _server: Some(_server),
         };
         let endpoint = endpoint(
             &server,

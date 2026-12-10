@@ -100,28 +100,28 @@ fn record_of(runs: &[CommandRun], run_id: &str) -> CommandRun {
         .unwrap_or_else(|| panic!("no record of run {run_id}: {runs:#?}"))
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn command_admission_matches_lean() {
     gents_lean_vocab::families::triggers_command_run_admit::replay(|input| {
         admit_command(input.concurrency, input.running)
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn manual_claim_decision_matches_lean() {
     gents_lean_vocab::families::triggers_command_run_manual_claim_decision::replay(|input| {
         manual_claim_decision(input.state, input.matches_local_node, input.task)
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn boot_recovery_decision_matches_lean() {
     gents_lean_vocab::families::triggers_command_run_boot_recovery_decision::replay(|input| {
         boot_recovery_decision(input.state, input.matches_local_node)
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_command_fire_runs_its_command_and_records_exit_and_output_without_a_request() {
     let fixture = command_fixture(
         command_task(&["sh", "-c", "pwd; echo to-stderr >&2; exit 3"], None),
@@ -162,7 +162,7 @@ async fn a_command_fire_runs_its_command_and_records_exit_and_output_without_a_r
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_command_past_its_timeout_is_recorded_as_timed_out() {
     let fixture = command_fixture(
         command_task(&["sleep", "30"], Some(1)),
@@ -182,7 +182,7 @@ async fn a_command_past_its_timeout_is_recorded_as_timed_out() {
     assert_eq!(record_of(&runs, &run_id).state, CommandRunState::TimedOut);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_serial_trigger_skips_a_fire_while_its_command_runs() {
     let fixture = command_fixture(
         command_task(&["sleep", "30"], None),
@@ -226,7 +226,7 @@ async fn a_serial_trigger_skips_a_fire_while_its_command_runs() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_latest_only_fire_interrupts_the_running_command_before_its_own_starts() {
     let fixture = command_fixture(
         command_task(&["sleep", "30"], None),
@@ -271,7 +271,7 @@ async fn a_latest_only_fire_interrupts_the_running_command_before_its_own_starts
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_parallel_trigger_runs_overlapping_commands() {
     let fixture = command_fixture(
         command_task(&["sleep", "30"], None),
@@ -304,7 +304,7 @@ async fn a_parallel_trigger_runs_overlapping_commands() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_queued_serial_command_fire_is_refused() {
     let fixture = command_fixture(
         command_task(&["true"], None),
@@ -322,7 +322,7 @@ async fn a_queued_serial_command_fire_is_refused() {
     assert!(fixture.host.runs.lock().unwrap().is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_command_trigger_past_its_fire_budget_stops_without_running() {
     let fixture = command_fixture(command_task(&["true"], None), ConcurrencyMode::Parallel, 1);
     let first = started(
@@ -354,7 +354,7 @@ async fn a_command_trigger_past_its_fire_budget_stops_without_running() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_latest_only_fire_past_its_budget_leaves_the_running_command_going() {
     let fixture = command_fixture(
         command_task(&["sleep", "1"], None),
@@ -386,7 +386,7 @@ async fn a_latest_only_fire_past_its_budget_leaves_the_running_command_going() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_event_fire_of_a_command_task_is_refused() {
     let fixture = command_fixture(
         command_task(&["true"], None),
@@ -406,7 +406,7 @@ async fn an_event_fire_of_a_command_task_is_refused() {
 /// A schedule fires a command Task through the production engine: the Node
 /// runs the command in its tool root, records the run on the Trigger, and no
 /// AgentRequest is written.
-#[tokio::test]
+#[nuclei::test]
 async fn a_schedule_fires_a_command_task_with_no_agent_request_e2e() {
     let (db, _user, client, behavior) = signed_materializer_agent("command-task-e2e").await;
     let node = db.node.clone();
@@ -484,7 +484,7 @@ async fn a_schedule_fires_a_command_task_with_no_agent_request_e2e() {
         ),
     ));
     let engine_cancel = cancel.clone();
-    let engine_handle = tokio::spawn(async move { engine.run(vec![source], engine_cancel).await });
+    let engine_handle = nuclei::spawn(async move { engine.run(vec![source], engine_cancel).await });
 
     let query = r#"{ Trigger(filter: { trigger_id: { _eq: "tick-trigger" } }) { last_status fire_count last_run } }"#;
     let trigger = gents_store::test_support::read_when_changed(
@@ -567,7 +567,7 @@ async fn apply_user_pack_config(
 
 /// Who may create, read, update and delete a `CommandTaskRun` document,
 /// replayed against DefraDB in the order Lean (`command_task_runs`) decides it.
-#[tokio::test]
+#[nuclei::test]
 async fn command_task_run_access_matches_lean() {
     use gents_store::identity::NodeIdentity as _;
 
@@ -852,7 +852,7 @@ async fn command_task_run_access_matches_lean() {
 /// A manual run of a command Task writes a governed `CommandTaskRun` document
 /// (no `AgentRequest`), and the runtime's `ManualCommandSource` claims and runs
 /// it through the shared command runner in the operator's tool root.
-#[tokio::test]
+#[nuclei::test]
 async fn a_manual_run_starts_a_command_task_through_command_task_run_e2e() {
     let (db, user, client, behavior) = signed_materializer_agent("manual-command-task-e2e").await;
     let node = db.node.clone();
@@ -935,7 +935,7 @@ async fn a_manual_run_starts_a_command_task_through_command_task_run_e2e() {
         ),
     ));
     let engine_cancel = cancel.clone();
-    let engine_handle = tokio::spawn(async move { engine.run(vec![source], engine_cancel).await });
+    let engine_handle = nuclei::spawn(async move { engine.run(vec![source], engine_cancel).await });
 
     let run_id = output.request_id.clone();
     let finished = gents_store::test_support::read_when_changed(
@@ -978,7 +978,7 @@ async fn a_manual_run_starts_a_command_task_through_command_task_run_e2e() {
 
 /// Boot recovery marks orphaned `running` `CommandTaskRun` rows as `interrupted`
 /// while leaving `pending` rows untouched so the new runtime can claim them.
-#[tokio::test]
+#[nuclei::test]
 async fn recover_orphaned_command_task_runs_marks_running_interrupted_and_keeps_pending() {
     let (db, user, client, behavior) =
         signed_materializer_agent("manual-command-boot-recovery").await;

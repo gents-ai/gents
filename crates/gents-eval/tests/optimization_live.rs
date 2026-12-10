@@ -15,9 +15,9 @@ use gents_eval::optimization::{
 use gents_eval::runner::embedded::{EmbeddedExecutor, EmbeddedHome};
 use gents_eval::runner::{Capture, RunOptions};
 use gents_store::{collection::Collection, config_client::ConfigAccess};
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use tokio_util::sync::CancellationToken;
 
 const PACK_VAR: &str = "GENTS_OPTIMIZATION_LIVE_PACK";
 const DEFINITION_VAR: &str = "GENTS_OPTIMIZATION_LIVE_DEFINITION_ID";
@@ -34,7 +34,7 @@ enum Baseline {
     Golden,
 }
 
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "quality experiment: select GENTS_LIVE_TARGET and an optimization pack/definition; promotion depends on measured model performance"]
 async fn experiment_golden_prompt_beats_a_thin_one_and_reaches_ready_to_promote() {
     let fixture = Fixture::new("live-accept", Baseline::Thin).await;
@@ -64,7 +64,7 @@ async fn experiment_golden_prompt_beats_a_thin_one_and_reaches_ready_to_promote(
     assert!(!confirm.mismatch, "{confirm:#?}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "quality experiment: select GENTS_LIVE_TARGET and an optimization pack/definition; promotion depends on measured model performance"]
 async fn experiment_prompt_that_ignores_the_task_never_reaches_ready_to_promote() {
     let fixture = Fixture::new("live-reject", Baseline::Golden).await;
@@ -272,7 +272,7 @@ impl Fixture {
         let executor = EmbeddedExecutor::new(
             DocumentRuntimeOptions::default(),
             self.request.runs_dir.clone(),
-            support::runtime_handle(),
+            gents_store::test_support::test_edge(),
         );
         run_job(
             &self.access,

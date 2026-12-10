@@ -3,7 +3,7 @@ use gents_store::graphql::escape_graphql_string;
 use serde_json::Value;
 
 use gents_toolcalls::test_support::workspace_rejection::{Fixture, RejectionOwner};
-#[tokio::test]
+#[nuclei::test]
 async fn malformed_pending_request_still_rejects_without_cleanup_provenance() {
     for field in ["request_id", "workspace_id", "workspace_owner_node_did"] {
         let mut fixture = Fixture::new().await;
@@ -53,7 +53,7 @@ async fn malformed_pending_request_still_rejects_without_cleanup_provenance() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pending_rejection_releases_only_its_exact_binding_and_only_once() {
     for owner in [
         RejectionOwner::FreshAdmission,
@@ -97,7 +97,7 @@ async fn pending_rejection_releases_only_its_exact_binding_and_only_once() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pending_rejection_and_binding_release_roll_back_together() {
     for owner in [
         RejectionOwner::FreshAdmission,
@@ -122,7 +122,7 @@ async fn pending_rejection_and_binding_release_roll_back_together() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pending_rejection_cannot_release_a_request_that_was_claimed() {
     for owner in [
         RejectionOwner::FreshAdmission,
@@ -162,7 +162,7 @@ async fn pending_rejection_cannot_release_a_request_that_was_claimed() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pending_rejection_reports_only_an_applied_update() {
     use gents_session::request::admission::PendingRejectionOutcome;
 
@@ -207,7 +207,7 @@ async fn pending_rejection_reports_only_an_applied_update() {
     assert_eq!(fixture.observe().await, before_replay);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pending_rejection_reports_write_failure_and_rolls_back() {
     let fixture = Fixture::new().await;
     let before = fixture.observe().await;
@@ -232,7 +232,7 @@ async fn pending_rejection_reports_write_failure_and_rolls_back() {
     assert_eq!(fixture.observe().await, before);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pending_interrupt_and_expiry_release_workspace_bindings_atomically() {
     use gents_toolcalls::test_support::workspace_rejection::Fixture;
 
@@ -286,7 +286,7 @@ async fn pending_interrupt_and_expiry_release_workspace_bindings_atomically() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pending_interrupt_and_expiry_cannot_release_a_claimed_workspace_binding() {
     use gents_toolcalls::test_support::workspace_rejection::Fixture;
 

@@ -215,15 +215,15 @@ impl DocumentViewEnv {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_view_uses_reader_grant_and_hides_unlinked_agents() -> anyhow::Result<()> {
     use gents_store::config_client::NodePermission;
 
     let env = DocumentViewEnv::new("runtime-view-reader").await;
-    let reader = tokio::task::spawn_blocking(|| {
+    let reader = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("runtime-view-reader-actor")
     })
-    .await?;
+    .await;
     let reader_did = identity::Did::new(reader.did())?;
     let admin = ConfigAccess::local_as(env.node.clone(), identity::Did::new(env.node_did())?);
     admin
@@ -268,7 +268,7 @@ async fn runtime_view_uses_reader_grant_and_hides_unlinked_agents() -> anyhow::R
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn existing_document_runtime_view_does_not_wait_for_mutation_gate() {
     let env = DocumentViewEnv::new("document-view-mutation-gate").await;
     let principal = gents_documents::ensure_node(&env.node, env.node_did())
@@ -289,7 +289,7 @@ async fn existing_document_runtime_view_does_not_wait_for_mutation_gate() {
     let held = gents_store::config_client::ConfigApplyTxn::begin_local(&env.node, None)
         .await
         .unwrap();
-    let view = tokio::time::timeout(
+    let view = nuclei::time::timeout(
         std::time::Duration::from_secs(5),
         load_document_runtime_view(&env.node, env.node_did()),
     )
@@ -306,7 +306,7 @@ async fn existing_document_runtime_view_does_not_wait_for_mutation_gate() {
     env.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn load_document_runtime_view_includes_referenced_documents() {
     let env = DocumentViewEnv::new("document-view-load").await;
     let view = env.load_view().await;
@@ -330,7 +330,7 @@ async fn load_document_runtime_view_includes_referenced_documents() {
         .contains_key(&format!("{}:backend", env.agent_did)));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn apply_control_update_reconciles_tool_selection_via_doc_id() {
     let env = DocumentViewEnv::new("document-view-update").await;
     let mut view = env.load_view().await;
@@ -434,7 +434,7 @@ async fn apply_control_update_reconciles_tool_selection_via_doc_id() {
     assert!(tool_names.contains(&"list_files".to_string()));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resolve_composes_explicitly_selected_skill_into_prompt() {
     use crate::turn::prompt::LayeredPromptBuilder;
     use gents_loop::tool::Tool;
@@ -523,7 +523,7 @@ async fn resolve_composes_explicitly_selected_skill_into_prompt() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn apply_control_update_hot_reloads_skill() {
     let env = DocumentViewEnv::new("document-view-skill-reload").await;
     grant_delete_permissions(&env.node, env.identity.as_ref(), &env.user).await;
@@ -551,11 +551,10 @@ async fn apply_control_update_hot_reloads_skill() {
     let mut view = env.load_view().await;
     assert!(view.skills.contains_key("s-reload"), "skill added to view");
 
-    let foreign = tokio::task::spawn_blocking(|| {
+    let foreign = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("document-view-foreign-node")
     })
-    .await
-    .unwrap();
+    .await;
     gents_documents::test_support::bootstrap_signed_test_node(&env.access, foreign.did()).await;
     seed_automation(
         &env.access,
@@ -598,7 +597,7 @@ async fn seed_raw_tools(access: &ConfigAccess, tools_id: &str, agent_target_ids:
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resolve_quarantines_behavior_with_empty_agent_target_id() {
     let env = DocumentViewEnv::new("document-view-invalid-tool-selection").await;
     seed_raw_tools(&env.access, &format!("{}:tools", env.agent_did), &[""]).await;
@@ -619,7 +618,7 @@ async fn resolve_quarantines_behavior_with_empty_agent_target_id() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resolve_quarantines_behavior_with_missing_local_agent_target() {
     let env = DocumentViewEnv::new("document-view-missing-agent-target").await;
     seed_raw_tools(
@@ -755,7 +754,7 @@ async fn create_event_trigger(
     event_source_id
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn retired_reserved_ids_are_never_visible() {
     let env = DocumentViewEnv::new("document-view-retired-ids").await;
     let node_did = env.node_did();
@@ -807,7 +806,7 @@ async fn retired_reserved_ids_are_never_visible() {
     env.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn load_document_runtime_view_populates_tasks_and_schedules() {
     let signed_home = gents_documents::test_support::SignedHome::enroll(
         crate::support::trial_store("document-view-tasks-schedules").await,
@@ -925,7 +924,7 @@ async fn load_document_runtime_view_populates_tasks_and_schedules() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn load_document_runtime_view_populates_event_triggers() {
     let env = DocumentViewEnv::new("document-view-event-triggers").await;
     create_task_bound(
@@ -971,7 +970,7 @@ async fn load_document_runtime_view_populates_event_triggers() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resolve_produces_active_schedule_when_task_and_behavior_exist() {
     let env = DocumentViewEnv::new("document-view-resolve-schedule-active").await;
     create_task_bound(
@@ -1023,7 +1022,7 @@ async fn resolve_produces_active_schedule_when_task_and_behavior_exist() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resolve_produces_active_event_trigger_when_task_and_behavior_exist() {
     let env = DocumentViewEnv::new("document-view-resolve-trigger-active").await;
     create_task_bound(
@@ -1073,7 +1072,7 @@ async fn resolve_produces_active_event_trigger_when_task_and_behavior_exist() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn persisted_required_source_fill_quarantines_and_recovers_event_trigger() {
     let env = DocumentViewEnv::new("document-view-required-source-fill").await;
     create_task_bound(
@@ -1164,7 +1163,7 @@ async fn persisted_required_source_fill_quarantines_and_recovers_event_trigger()
     assert!(!snapshot.unavailable_event_triggers.contains("fill-trigger"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resolve_marks_event_trigger_unavailable_when_task_missing_or_disabled() {
     let env = DocumentViewEnv::new("document-view-resolve-trigger-unavailable").await;
     create_task_bound(
@@ -1218,7 +1217,7 @@ async fn resolve_marks_event_trigger_unavailable_when_task_missing_or_disabled()
 /// `__`-prefixed (introspection-reserved) must be quarantined at resolve
 /// time, never activated. This covers documents that bypass self-config
 /// validation entirely (e.g. replicated from a peer).
-#[tokio::test]
+#[nuclei::test]
 async fn resolve_quarantines_event_trigger_with_invalid_source_collection() {
     let env = DocumentViewEnv::new("document-view-resolve-trigger-injection").await;
     create_task_bound(
@@ -1266,7 +1265,7 @@ async fn resolve_quarantines_event_trigger_with_invalid_source_collection() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resolve_marks_schedule_unavailable_when_task_missing_or_disabled() {
     let env = DocumentViewEnv::new("document-view-resolve-schedule-unavailable").await;
     create_task_bound(
@@ -1317,7 +1316,7 @@ async fn resolve_marks_schedule_unavailable_when_task_missing_or_disabled() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resolve_populates_active_tasks_for_enabled_tasks_with_ready_behaviors() {
     let env = DocumentViewEnv::new("document-view-resolve-active-tasks").await;
     create_task_bound(
@@ -1379,7 +1378,7 @@ async fn resolve_populates_active_tasks_for_enabled_tasks_with_ready_behaviors()
     assert!(resolved.output_schema_ref.is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn chatgpt_codex_behavior_without_credential_is_unavailable() {
     let env = DocumentViewEnv::new("document-view-chatgpt-nocred").await;
     env.bind_chatgpt().await;
@@ -1403,7 +1402,7 @@ async fn chatgpt_codex_behavior_without_credential_is_unavailable() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_snapshot_skips_an_unknown_provider_kind_backend() {
     let env = DocumentViewEnv::new("document-view-unknown-kind").await;
     let future = gents_store::identity::provision_agent_identity_authorized(
@@ -1470,7 +1469,7 @@ async fn runtime_snapshot_skips_an_unknown_provider_kind_backend() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn chatgpt_codex_behavior_with_enabled_credential_is_runnable() {
     let env = DocumentViewEnv::new("document-view-chatgpt-cred").await;
     env.bind_chatgpt().await;
@@ -1484,7 +1483,7 @@ async fn chatgpt_codex_behavior_with_enabled_credential_is_runnable() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn readiness_follows_the_backend_account_reference() {
     let env = DocumentViewEnv::new("document-view-account-ref").await;
     env.bind_chatgpt().await;
@@ -1537,7 +1536,7 @@ async fn readiness_follows_the_backend_account_reference() {
     assert!(!ready(view).await, "a disabled acct-x row never resolves");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn disabling_or_removing_an_account_stops_only_its_behaviors() {
     use gents_inference::auth::credential::set_account_enabled;
 
@@ -1576,7 +1575,7 @@ async fn disabling_or_removing_an_account_stops_only_its_behaviors() {
     assert!(ready_on(None).await, "the other account keeps running");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_account_pool_agent_follows_its_enabled_accounts() {
     use gents_inference::auth::credential::set_account_enabled;
 
@@ -1620,7 +1619,7 @@ async fn an_account_pool_agent_follows_its_enabled_accounts() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unavailable_account_is_a_behavior_unavailable_rejection() {
     use gents_inference::auth::credential::set_account_enabled;
     use gents_protocol::node_readiness::is_behavior_unavailable_rejection;
@@ -1733,7 +1732,7 @@ async fn an_unavailable_account_is_a_behavior_unavailable_rejection() {
     rejected_only_x(reasons(true).await, Reason::ToolConfigurationInvalid);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn claude_subscription_behavior_requires_enabled_credential() {
     let env = DocumentViewEnv::new("document-view-claude-cred").await;
     env.bind_claude().await;
@@ -1816,7 +1815,7 @@ async fn claude_subscription_behavior_requires_enabled_credential() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn apply_control_update_admits_chatgpt_behavior_when_credential_added() {
     let env = DocumentViewEnv::new("document-view-chatgpt-apply").await;
     env.bind_chatgpt().await;
@@ -1865,7 +1864,7 @@ fn finding_decl() -> gents_documents::WriteToolDecl {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn apply_control_update_evicts_surface_when_ownership_moves_away() {
     let env = DocumentViewEnv::new("document-view-surface-revoke").await;
     let mut view = env.load_view().await;
@@ -1917,7 +1916,7 @@ async fn apply_control_update_evicts_surface_when_ownership_moves_away() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn watcher_scan_identities_follow_lean_candidates() {
     let env = DocumentViewEnv::new("watcher-scan-root").await;
     let cases = gents_lean_vocab::families::watcher_actors_scanned::cases();
@@ -2005,7 +2004,7 @@ async fn watcher_scan_identities_follow_lean_candidates() {
 
 /// A command Task resolves on its schedule with no Agent document, and an
 /// event Trigger of it stays unavailable: an event source reads as an Agent.
-#[tokio::test]
+#[nuclei::test]
 async fn resolve_schedules_a_command_task_without_an_agent_and_holds_its_event_trigger() {
     let env = DocumentViewEnv::new("document-view-resolve-command-task").await;
     seed_automation(
@@ -2068,7 +2067,7 @@ async fn resolve_schedules_a_command_task_without_an_agent_and_holds_its_event_t
 /// edit to a selected document moves that head, and the Agent the next view
 /// resolves no longer matches the slot's fingerprint, so the supervisor
 /// rebuilds the slot. A home on the node's own store verifies no body.
-#[tokio::test]
+#[nuclei::test]
 async fn an_edit_to_a_selected_document_changes_the_slot_fingerprint() -> anyhow::Result<()> {
     use gents_store::collection::Collection;
     use gents_store::config_client::body_verification::BodyVerification;
@@ -2131,7 +2130,7 @@ async fn an_edit_to_a_selected_document_changes_the_slot_fingerprint() -> anyhow
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn trigger_config_changed_ignores_runtime_fields_and_detects_budget_stop_or_delete() {
     let env = DocumentViewEnv::new("trigger-config-filter").await;
     seed_automation(

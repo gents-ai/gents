@@ -81,12 +81,12 @@ async fn revoked_twice(bearer: DbCredentialBearer) -> (String, String, String) {
     let (url, handle) = one_shot_token_server(401, r#"{"error":"invalid_grant"}"#).await;
     let bearer = bearer.with_token_url(url);
     let first = bearer.current_bearer().await.expect_err("revoked");
-    let request = handle.await.expect("server");
+    let request = handle.join().await.expect("server");
     let second = bearer.current_bearer().await.expect_err("cooldown");
     (first.to_string(), second.to_string(), request)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn credential_cooldown_and_account_error_naming() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "credential-cooldown",
@@ -124,7 +124,7 @@ async fn credential_cooldown_and_account_error_naming() {
     .with_token_url(&url);
     bearer.invalidate().await;
     let first = bearer.current_bearer().await.expect_err("rejected refresh");
-    handle.await.expect("server");
+    handle.join().await.expect("server");
     let second = bearer
         .current_bearer()
         .await

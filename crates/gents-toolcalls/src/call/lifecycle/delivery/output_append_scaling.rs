@@ -79,10 +79,10 @@ async fn sweep_point(chunks: usize, bytes: usize, repair: bool) {
 
     drop(owner);
     node.shutdown().await.expect("shut down test node");
-    let _ = tokio::fs::remove_dir_all(path).await;
+    let _ = nuclei::fs::remove_dir_all(path).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "manual append scaling measurement"]
 async fn append_scaling_sweep() {
     let _ = tracing_subscriber::fmt()

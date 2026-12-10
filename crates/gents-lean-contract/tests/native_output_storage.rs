@@ -28,12 +28,13 @@ fn node_identity() -> String {
     did
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn canonical_segment_create_returns_physical_identity_and_exact_json() {
     // DefraDB can leave background tasks alive after shutdown, so the store outlives the node.
     let data = tempfile::tempdir().unwrap();
     let node = EmbeddedNode::builder()
         .data_path(data.path())
+        .with_edge(edge::testing::edge())
         .with_node_identity_did(node_identity())
         .build()
         .await

@@ -9,12 +9,17 @@ description = "Minimal Claude subscription OAuth login flows for Gents"
 [dependencies]
 gents-claude.workspace = true
 gents-login-ui.workspace = true
+gents-protocol.workspace = true
 rand.workspace = true
-reqwest.workspace = true
+edge.workspace = true
+net.workspace = true
 serde_json.workspace = true
 rapidhash = { workspace = true }
 tiny_http = "0.12"
-tokio.workspace = true
+nuclei.workspace = true
 tracing.workspace = true
 url = "2"
 webbrowser = "1"
+
+[dev-dependencies]
+gents-protocol = { workspace = true, features = ["test-fixtures"] }

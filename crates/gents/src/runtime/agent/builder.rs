@@ -47,7 +47,7 @@ pub struct GentsBuilder {
     identity: Option<Arc<dyn NodeIdentity>>,
     default_agent_did: Option<String>,
     tool_ceiling: ToolCeiling,
-    mcp_pool: McpPool,
+    mcp_pool: Option<McpPool>,
     local_hostname: Option<String>,
     local_subnet: Option<String>,
     retry_policy: RetryPolicy,
@@ -109,7 +109,7 @@ impl GentsBuilder {
     }
 
     pub fn mcp_pool(mut self, mcp_pool: McpPool) -> Self {
-        self.mcp_pool = mcp_pool;
+        self.mcp_pool = Some(mcp_pool);
         self
     }
 
@@ -262,6 +262,9 @@ impl GentsBuilder {
         });
 
         let plugin_node = node.clone();
+        let mcp_pool = self
+            .mcp_pool
+            .unwrap_or_else(|| McpPool::for_node(&plugin_node));
 
         Ok(Gents {
             backend_admission,
@@ -271,7 +274,7 @@ impl GentsBuilder {
             agents,
             unavailable_agents: Default::default(),
             document_runtime_context: None,
-            mcp_pool: self.mcp_pool,
+            mcp_pool,
             local_hostname: self
                 .local_hostname
                 .unwrap_or_else(runtime::default_hostname),

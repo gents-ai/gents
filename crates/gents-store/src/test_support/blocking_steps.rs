@@ -1,5 +1,5 @@
+use nuclei::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
 use super::STALL_CEILING;
 
@@ -31,7 +31,7 @@ where
         if let Some(held) = self.held.take() {
             held.send(()).unwrap();
         }
-        let (step, release) = tokio::time::timeout(STALL_CEILING, self.events.recv())
+        let (step, release) = nuclei::time::timeout(STALL_CEILING, self.events.recv())
             .await
             .expect("blocking owner stalled")
             .expect("blocking owner finished before checkpoint");

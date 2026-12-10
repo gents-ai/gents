@@ -184,8 +184,8 @@ async fn job_in_state(
 }
 
 #[cfg(test)]
-tokio::task_local! {
-    static BETWEEN_CHECK_AND_WRITE: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+nuclei::task_local! {
+    static BETWEEN_CHECK_AND_WRITE: std::sync::Arc<(nuclei::sync::Notify, nuclei::sync::Notify)>;
 }
 
 /// A conflicted signed promotion is not replayed. After a confirmed rollback,
@@ -461,7 +461,7 @@ mod tests {
             })
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_task_template_promotion_writes_the_task_and_reverts_it() {
         let (harness, request) = accepting_task_harness("promote-task").await;
         let digest = checkpoint_digest(&harness, &request.job_id).await;
@@ -550,7 +550,7 @@ mod tests {
         paths
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_promotion_writes_only_the_target_and_records_what_it_replaced() {
         let (harness, request) = accepting_harness("promote-once").await;
         let digest = checkpoint_digest(&harness, &request.job_id).await;
@@ -613,7 +613,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_promotion_plan_expects_the_target_contexts_own_baseline_digest() {
         let (harness, request) = accepting_harness("promote-plan").await;
         let job = load_job(harness.access(), harness.owner(), &request.job_id)
@@ -675,7 +675,7 @@ mod tests {
             .await
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_operator_edit_of_the_target_before_promotion_refuses_it_and_survives() {
         let (harness, request) = accepting_harness("promote-edited").await;
         let digest = checkpoint_digest(&harness, &request.job_id).await;
@@ -713,7 +713,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_revert_restores_the_previous_text_and_is_terminal() {
         let (harness, request) = accepting_harness("revert-once").await;
         let digest = checkpoint_digest(&harness, &request.job_id).await;
@@ -755,7 +755,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_revert_is_refused_once_the_target_moved_and_the_edit_survives() {
         let (harness, request) = accepting_harness("revert-moved").await;
         let digest = checkpoint_digest(&harness, &request.job_id).await;
@@ -780,7 +780,7 @@ mod tests {
         assert_eq!(state(&harness, &request.job_id).await, JobState::Promoted);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_closure_edited_after_the_freeze_refuses_the_promotion_and_marks_the_job_stale() {
         let (harness, request) = accepting_harness("promote-stale").await;
         let digest = checkpoint_digest(&harness, &request.job_id).await;
@@ -810,7 +810,7 @@ mod tests {
         assert_eq!(state(&harness, &request.job_id).await, JobState::Stale);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_closure_edit_committed_between_the_check_and_the_write_refuses_the_promotion() {
         let (harness, request) = accepting_harness("promote-raced").await;
         let digest = checkpoint_digest(&harness, &request.job_id).await;
@@ -823,7 +823,7 @@ mod tests {
             })
             .expect("selected Tools");
         tools["display_name"] = json!("Monitor tools, renamed");
-        let gate = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+        let gate = std::sync::Arc::new((nuclei::sync::Notify::new(), nuclei::sync::Notify::new()));
         let promotion = BETWEEN_CHECK_AND_WRITE.scope(
             std::sync::Arc::clone(&gate),
             promote(harness.access(), harness.owner(), &request.job_id, &digest),
@@ -833,8 +833,8 @@ mod tests {
             harness.install(vec![(Collection::Tools, tools)]).await;
             gate.1.notify_one();
         };
-        let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(60), async {
-            tokio::join!(promotion, edit)
+        let (result, ()) = nuclei::time::timeout(std::time::Duration::from_secs(60), async {
+            nuclei::join!(promotion, edit)
         })
         .await
         .expect("the promotion and the edit finished");
@@ -864,15 +864,42 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn held_user_promotion_and_revert_match_native_job_permissions() -> anyhow::Result<()> {
+    #[nuclei::test]
+    async fn held_user_promotion_and_revert_match_native_job_permissions_shard_0(
+    ) -> anyhow::Result<()> {
+        replay_held_user_promotion_shard(0, 4).await
+    }
+
+    #[nuclei::test]
+    async fn held_user_promotion_and_revert_match_native_job_permissions_shard_1(
+    ) -> anyhow::Result<()> {
+        replay_held_user_promotion_shard(1, 4).await
+    }
+
+    #[nuclei::test]
+    async fn held_user_promotion_and_revert_match_native_job_permissions_shard_2(
+    ) -> anyhow::Result<()> {
+        replay_held_user_promotion_shard(2, 4).await
+    }
+
+    #[nuclei::test]
+    async fn held_user_promotion_and_revert_match_native_job_permissions_shard_3(
+    ) -> anyhow::Result<()> {
+        replay_held_user_promotion_shard(3, 4).await
+    }
+
+    async fn replay_held_user_promotion_shard(shard: usize, of: usize) -> anyhow::Result<()> {
         use gents_lean_vocab::families::optimization_promotion_held_transition::{
             JournalWire, PromotionOutput,
         };
         use gents_store::config_client::GraphqlEndpoint;
         use gents_store::identity::NodeIdentity;
 
-        for case in gents_lean_vocab::families::optimization_promotion_held_transition::cases() {
+        for case in gents_lean_vocab::family::shard(
+            gents_lean_vocab::families::optimization_promotion_held_transition::cases(),
+            shard,
+            of,
+        ) {
             let (harness, request) =
                 accepting_harness(&format!("native-promotion-{}", case.input.name)).await;
             let keys = tempfile::tempdir()?;
@@ -945,8 +972,8 @@ mod tests {
                     let promotion = promote(caller, harness.owner(), &job_id, &digest);
                     let outcome = if !case.input.expected_length {
                         let gate = std::sync::Arc::new((
-                            tokio::sync::Notify::new(),
-                            tokio::sync::Notify::new(),
+                            nuclei::sync::Notify::new(),
+                            nuclei::sync::Notify::new(),
                         ));
                         let promotion =
                             BETWEEN_CHECK_AND_WRITE.scope(std::sync::Arc::clone(&gate), promotion);
@@ -965,7 +992,7 @@ mod tests {
                             gate.1.notify_one();
                             current
                         };
-                        let (outcome, current) = tokio::join!(promotion, competing);
+                        let (outcome, current) = nuclei::join!(promotion, competing);
                         before_job = current;
                         outcome
                     } else if !case.input.commit {
@@ -1171,7 +1198,7 @@ mod tests {
             .await
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_wrong_digest_and_an_unready_job_are_each_refused() {
         let (harness, request) = accepting_harness("promote-refusals").await;
         let wrong = promote(
@@ -1205,7 +1232,7 @@ mod tests {
         assert_eq!(promote_refused(&error).unwrap().reason, "not_ready");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_unknown_job_and_an_edited_checkpoint_pack_are_each_refused() {
         let (harness, request) = accepting_harness("promote-tampered").await;
         let digest = checkpoint_digest(&harness, &request.job_id).await;

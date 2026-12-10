@@ -5,7 +5,7 @@ use gents_store::local::document_acp::{node_policy_ids, DocumentAcp};
 
 use crate::test_support::vera_test_home::Household;
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_account_signs_device_admission_and_revocation() -> anyhow::Result<()> {
     let home = Household::open(DocumentAcp::Vera).await?;
     let account = home.as_user()?;
@@ -119,7 +119,7 @@ async fn the_account_signs_device_admission_and_revocation() -> anyhow::Result<(
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_vera_home_registers_a_foreign_peer_registry_and_preserves_its_writer(
 ) -> anyhow::Result<()> {
     use crate::test_support::vera_test_home::SETTLE_CEILING;
@@ -185,7 +185,7 @@ async fn a_vera_home_registers_a_foreign_peer_registry_and_preserves_its_writer(
         gents_store::subscription_source::subscribe_collections(&receiver.node, [collection])?;
     let policy = node_policy_ids(&receiver.node).id(BuiltInPolicy::Household);
     let provider = receiver.node.document_acp();
-    tokio::time::timeout(SETTLE_CEILING, async {
+    nuclei::time::timeout(SETTLE_CEILING, async {
         loop {
             let owner = provider.get_doc_owner(policy, "discovery", &id).await?;
             if owner.as_ref() == Some(&receiver.node_did)
@@ -234,7 +234,7 @@ async fn a_vera_home_registers_a_foreign_peer_registry_and_preserves_its_writer(
         "origin did not apply the update: {origin}"
     );
     let receiver_access = receiver.as_node();
-    tokio::time::timeout(
+    nuclei::time::timeout(
         SETTLE_CEILING,
         gents_store::test_support::read_when_changed(
             &receiver_access,
@@ -274,7 +274,7 @@ async fn a_vera_home_registers_a_foreign_peer_registry_and_preserves_its_writer(
     );
     let tombstone =
         format!(r#"{{ PeerRegistry(docID:"{id}",showDeleted:true) {{_docID _deleted}} }}"#);
-    tokio::time::timeout(
+    nuclei::time::timeout(
         SETTLE_CEILING,
         gents_store::test_support::read_when_changed(
             &receiver_access,

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use gents_loop::tool::ToolCallEnvelope;
 use gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry;

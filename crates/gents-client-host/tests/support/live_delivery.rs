@@ -15,8 +15,9 @@ pub async fn verify(
     author: &str,
     opening: &str,
 ) -> Result<Value> {
-    let ui: Value =
-        serde_json::from_slice(&tokio::fs::read(root.join("editor-live-delivery-ui.json")).await?)?;
+    let ui: Value = serde_json::from_slice(
+        &nuclei::fs::read(root.join("editor-live-delivery-ui.json")).await?,
+    )?;
     ensure!(ui["sessionId"] == session);
     let rows = requests(access, node, session).await?;
     for key in ["prompt", "later"] {
@@ -43,7 +44,7 @@ pub async fn verify(
         "recovery submitted the unsent draft"
     );
     let marker: Value =
-        serde_json::from_slice(&tokio::fs::read(root.join("editor-fork-reply-loss.json")).await?)?;
+        serde_json::from_slice(&nuclei::fs::read(root.join("editor-fork-reply-loss.json")).await?)?;
     let requested: gents_desktop_bridge::types::SessionForkBeforeRequest =
         serde_json::from_value(marker["fork"].clone())?;
     ensure!(
@@ -88,12 +89,12 @@ pub async fn verify(
     verify_completed(edited, author)?;
     let evidence =
         json!({"source":ui,"childDocId":child.doc_id,"editedRequestId":edited.request_id});
-    tokio::fs::write(
+    nuclei::fs::write(
         root.join("editor-delivery-canonical.json"),
         serde_json::to_vec(&evidence)?,
     )
     .await?;
-    tokio::fs::write(
+    nuclei::fs::write(
         root.join("editor-fork-canonical.json"),
         serde_json::to_vec(&evidence)?,
     )

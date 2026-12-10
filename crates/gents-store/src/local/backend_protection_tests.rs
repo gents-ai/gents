@@ -6,7 +6,7 @@ use anyhow::Context;
 /// A store created before `agent_manager` took only the Node administrators'
 /// userset carries the previous lineage marker. It is refused as an older home
 /// before any node opens it.
-#[tokio::test]
+#[nuclei::test]
 async fn a_store_with_the_previous_lineage_marker_is_refused_unopened() -> anyhow::Result<()> {
     use super::backend_protection::{BackendProtectionError, PROVENANCE_MARKER};
     let directory = tempfile::tempdir()?;
@@ -68,26 +68,26 @@ struct LockedStore {
 async fn locked_fresh_store(home: &std::path::Path) -> anyhow::Result<LockedStore> {
     let data = home.join("data");
     let (lock_home, lock_data) = (home.to_owned(), data.clone());
-    let lock = tokio::task::spawn_blocking(move || {
+    let lock = nuclei::task::spawn_blocking(move || {
         std::fs::create_dir_all(&lock_data)?;
         Ok::<_, anyhow::Error>(home::lock_store(&lock_home, &lock_data)?)
     })
-    .await??;
+    .await?;
     let key = StoreKey::from_host(&[7; 32])?;
     let identity_path = home.join("node.key");
-    let node = tokio::task::spawn_blocking(
+    let node = nuclei::task::spawn_blocking(
         move || -> anyhow::Result<std::sync::Arc<dyn NodeIdentity>> {
             Ok(std::sync::Arc::new(
                 crate::identity::KeyIdentity::load_or_create(identity_path, None)?,
             ))
         },
     )
-    .await??;
+    .await?;
     let owner_path = home.join("owner.key");
-    let owner = tokio::task::spawn_blocking(move || {
+    let owner = nuclei::task::spawn_blocking(move || {
         crate::identity::KeyIdentity::load_or_create(owner_path, None)
     })
-    .await??;
+    .await?;
     super::backend_protection::FreshBackendStore::observe(&data, &lock)
         .await?
         .initialize(
@@ -118,7 +118,7 @@ const IDLE_DEFAULT_POOL_TEST: &str =
 /// Process-wide default-pool state is what the temporary nodes leak, so the
 /// observation runs in a child process where no other test can start one.
 #[cfg(any(target_vendor = "apple", target_os = "linux"))]
-#[tokio::test]
+#[nuclei::test]
 async fn temporary_store_nodes_leave_no_idle_default_pool() -> anyhow::Result<()> {
     let directory = match std::env::var_os(IDLE_DEFAULT_POOL_CHILD) {
         Some(home) => {
@@ -146,7 +146,7 @@ async fn temporary_store_nodes_leave_no_idle_default_pool() -> anyhow::Result<()
         }
         None => tempfile::tempdir()?,
     };
-    let output = tokio::process::Command::new(std::env::current_exe()?)
+    let output = nuclei::process::Command::new(std::env::current_exe()?)
         .args(["--exact", IDLE_DEFAULT_POOL_TEST, "--nocapture"])
         .env(IDLE_DEFAULT_POOL_CHILD, directory.path())
         .stdin(std::process::Stdio::null())
@@ -259,7 +259,7 @@ fn assert_no_idle_default_pool(stage: &str) {
 }
 
 /// Notified when a node build starts waiting for a stopped node's engine.
-struct EngineWait(std::sync::Arc<tokio::sync::Notify>);
+struct EngineWait(std::sync::Arc<nuclei::sync::Notify>);
 
 impl<S> tracing_subscriber::Layer<S> for EngineWait
 where
@@ -281,7 +281,7 @@ where
 /// built over the store waits for that engine instead of failing with
 /// "database directory is already locked" (`tla/StoreReopen.tla`;
 /// `MCStoreReopenNoWait` is the failure).
-#[tokio::test]
+#[nuclei::test]
 async fn the_next_node_waits_for_a_stopped_nodes_engine_to_release_the_store() -> anyhow::Result<()>
 {
     use tracing_subscriber::layer::SubscriberExt as _;
@@ -308,7 +308,7 @@ async fn the_next_node_waits_for_a_stopped_nodes_engine_to_release_the_store() -
     let stopped = std::sync::Arc::clone(&node);
     drop(node);
 
-    let waiting = std::sync::Arc::new(tokio::sync::Notify::new());
+    let waiting = std::sync::Arc::new(nuclei::sync::Notify::new());
     let _subscriber = tracing::subscriber::set_default(
         tracing_subscriber::registry().with(EngineWait(waiting.clone())),
     );
@@ -323,7 +323,7 @@ async fn the_next_node_waits_for_a_stopped_nodes_engine_to_release_the_store() -
             .await
             .map(drop)
     });
-    tokio::select! {
+    nuclei::select! {
         biased;
         reopened = &mut reopen => {
             panic!("the next node was built while the stopped node held the store: {reopened:?}")
@@ -337,7 +337,7 @@ async fn the_next_node_waits_for_a_stopped_nodes_engine_to_release_the_store() -
 
 /// A store a newer release made carries a later lineage marker. It is refused
 /// unopened, but never as an older home: that release may still want it.
-#[tokio::test]
+#[nuclei::test]
 async fn a_store_from_a_newer_release_is_never_reported_as_older() -> anyhow::Result<()> {
     use super::backend_protection::PROVENANCE_MARKER;
     let directory = tempfile::tempdir()?;
@@ -372,7 +372,7 @@ async fn a_store_from_a_newer_release_is_never_reported_as_older() -> anyhow::Re
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_home_with_a_store_from_a_newer_release_is_never_reported_as_older() -> anyhow::Result<()>
 {
     use super::backend_protection::PROVENANCE_MARKER;
@@ -412,7 +412,7 @@ async fn refused_unchanged(
 
 /// A home whose store has an earlier lineage's marker, or no marker, is
 /// reported as older, and the look leaves it byte-identical.
-#[tokio::test]
+#[nuclei::test]
 async fn a_home_with_an_earlier_or_no_lineage_marker_is_reported_as_older() -> anyhow::Result<()> {
     use super::backend_protection::PROVENANCE_MARKER;
     use gents_protocol::operations::install_repair::IncompatibleStoreKind;
@@ -496,30 +496,30 @@ fn store_bytes(root: &std::path::Path) -> anyhow::Result<Vec<(std::path::PathBuf
     Ok(contents)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_uncheckable_copy_leaves_the_original_store_untouched() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let home = directory.path().to_owned();
     let data = home.join("data");
-    tokio::fs::create_dir(&data).await?;
+    nuclei::fs::create_dir(&data).await?;
     let (lock_home, lock_data) = (home.clone(), data.clone());
     let lock =
-        tokio::task::spawn_blocking(move || home::lock_store(&lock_home, &lock_data)).await??;
+        nuclei::task::spawn_blocking(move || home::lock_store(&lock_home, &lock_data)).await?;
     let identity_path = home.join("node.key");
-    let identity = tokio::task::spawn_blocking(
+    let identity = nuclei::task::spawn_blocking(
         move || -> anyhow::Result<std::sync::Arc<dyn NodeIdentity>> {
             Ok(std::sync::Arc::new(
                 crate::identity::KeyIdentity::load_or_create(identity_path, None)?,
             ))
         },
     )
-    .await??;
+    .await?;
     let owner_path = home.join("owner.key");
-    let owner = tokio::task::spawn_blocking(move || {
+    let owner = nuclei::task::spawn_blocking(move || {
         crate::identity::KeyIdentity::load_or_create(owner_path, None)
             .map(|key| key.did().to_owned())
     })
-    .await??;
+    .await?;
     let key = StoreKey::from_host(&[19; 32])?;
     super::backend_protection::FreshBackendStore::observe(&data, &lock)
         .await?
@@ -534,10 +534,10 @@ async fn an_uncheckable_copy_leaves_the_original_store_untouched() -> anyhow::Re
         .await?
         .preflight(&key, &identity, super::document_acp::DocumentAcp::Local)
         .await?;
-    tokio::fs::remove_file(data.join(super::store_compat::COMPATIBILITY_STAMP)).await?;
-    tokio::fs::write(data.join("MANIFEST"), b"unreadable fixture manifest").await?;
+    nuclei::fs::remove_file(data.join(super::store_compat::COMPATIBILITY_STAMP)).await?;
+    nuclei::fs::write(data.join("MANIFEST"), b"unreadable fixture manifest").await?;
     let original = data.clone();
-    let before = tokio::task::spawn_blocking(move || store_bytes(&original)).await??;
+    let before = nuclei::task::spawn_blocking(move || store_bytes(&original)).await?;
     let error = ProtectedBackendStore::open(&data, &key, &lock)
         .await?
         .preflight(&key, &identity, super::document_acp::DocumentAcp::Local)
@@ -551,7 +551,7 @@ async fn an_uncheckable_copy_leaves_the_original_store_untouched() -> anyhow::Re
         ),
         "{error}"
     );
-    let after = tokio::task::spawn_blocking(move || store_bytes(&data)).await??;
+    let after = nuclei::task::spawn_blocking(move || store_bytes(&data)).await?;
     assert_eq!(after, before);
     Ok(())
 }

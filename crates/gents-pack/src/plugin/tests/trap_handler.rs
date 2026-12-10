@@ -124,8 +124,8 @@ fn echo_once(runner: &PluginRunner, n: u64) {
 #[test]
 fn a_signal_on_every_thread_after_a_plugin_call_does_not_abort() {
     if std::env::var_os(CHILD_ENV).is_some() {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
+        let runtime = nuclei::Builder::new()
+            .worker_threads(0)
             .build()
             .expect("host runtime");
         let node = runtime

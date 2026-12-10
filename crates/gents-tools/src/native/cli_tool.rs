@@ -297,7 +297,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn artifact_scope_denies_cli_tool_before_direct_launch() {
         let fixture = gents_session::workspace::artifact_test_fixture(&[]).await;
         let source = fixture.grant.source_root().to_path_buf();
@@ -316,7 +316,7 @@ mod tests {
             },
             gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             ),
         );
         async {
@@ -342,7 +342,7 @@ mod tests {
         assert!(!sentinel.exists());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn reports_exit_code_and_output_and_env() {
         let out = run_cli_command(
             &gents_loop::tool::ToolCallEnvelope::default(),
@@ -356,7 +356,7 @@ mod tests {
         assert!(out.contains("stderr:\nerr"), "{out}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn configured_output_cap_bounds_each_channel() {
         let mut config = config(5);
         config.max_output_chars = 7;
@@ -375,7 +375,7 @@ mod tests {
         assert!(out.contains("first 7 of 20 bytes"), "{out}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn tool_timeout_kills_the_process_group() {
         let err = run_cli_command(
             &gents_loop::tool::ToolCallEnvelope::default(),
@@ -415,9 +415,9 @@ mod tests {
         ));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn request_cancellation_stops_the_command() {
-        let token = tokio_util::sync::CancellationToken::new();
+        let token = nuclei::sync::CancellationToken::new();
         let cancel = token.clone();
         let temp = tempfile::tempdir().unwrap();
         let ready = temp.path().join("output-written");
@@ -425,7 +425,7 @@ mod tests {
         config
             .env_vars
             .insert("GENTS_READY".into(), ready.display().to_string());
-        let cancellation = tokio::spawn(async move {
+        let cancellation = nuclei::spawn(async move {
             crate::test_support::wait_for_path(
                 &ready,
                 std::time::Duration::from_secs(10),
@@ -440,7 +440,7 @@ mod tests {
                 "printf 'partial stdout'; printf 'partial stderr' >&2; : > \"$GENTS_READY\"; sleep 30".into()])
         .await
         .unwrap_err();
-        cancellation.await.unwrap();
+        cancellation.await;
         assert!(err.to_string().contains("cancelled"), "{err}");
         assert!(err.to_string().contains("stdout:\npartial stdout"), "{err}");
         assert!(err.to_string().contains("stderr:\npartial stderr"), "{err}");

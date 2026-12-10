@@ -181,7 +181,7 @@ impl Interrupted {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_host_grant_never_sent_is_sent_on_recovery() -> anyhow::Result<()> {
     let interrupted = Interrupted::at(Stop::AfterExecutor, false).await?;
     assert!(!interrupted.hosted_here().await?);
@@ -192,7 +192,7 @@ async fn a_host_grant_never_sent_is_sent_on_recovery() -> anyhow::Result<()> {
     interrupted.shutdown().await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_applied_host_grant_resent_under_its_delegation_takes_effect_once() -> anyhow::Result<()>
 {
     let interrupted = Interrupted::at(Stop::AfterHostApplied, false).await?;
@@ -209,7 +209,7 @@ async fn an_applied_host_grant_resent_under_its_delegation_takes_effect_once() -
 /// on a real home, so it sends the User's delegation rather than its own; the
 /// journal tests above hold the User's key in this process for the client's
 /// store, so this one drives the route without it.
-#[tokio::test]
+#[nuclei::test]
 async fn a_host_grant_withdrawn_before_its_resend_is_not_revived() -> anyhow::Result<()> {
     let household = Household::open(DocumentAcp::Vera).await?;
     let user = household.as_user()?;
@@ -256,7 +256,7 @@ async fn reported(interrupted: &Interrupted) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_lapsed_unconfirmed_host_grant_is_reported_and_not_granted() -> anyhow::Result<()> {
     let interrupted = Interrupted::at(Stop::BeforeHostSent, true).await?;
     reported(&interrupted).await?;
@@ -264,7 +264,7 @@ async fn a_lapsed_unconfirmed_host_grant_is_reported_and_not_granted() -> anyhow
     interrupted.shutdown().await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_lapsed_host_grant_found_on_this_node_succeeded() -> anyhow::Result<()> {
     let interrupted = Interrupted::at(Stop::AfterHostApplied, true).await?;
     interrupted.recover().await?;
@@ -275,7 +275,7 @@ async fn a_lapsed_host_grant_found_on_this_node_succeeded() -> anyhow::Result<()
 
 /// A Vera home lists no relationships, so an Agent its owner placed on
 /// another Node is reported, and this Node is still not granted.
-#[tokio::test]
+#[nuclei::test]
 async fn a_lapsed_host_grant_the_owner_moved_is_not_regranted() -> anyhow::Result<()> {
     let interrupted = Interrupted::at(Stop::BeforeHostSent, true).await?;
     let elsewhere = interrupted.household.held_key("elsewhere.key").await?;

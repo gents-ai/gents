@@ -228,7 +228,7 @@ async fn replay(trace: Trace) {
     db.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn retry_backoff_lease_traces() {
     for json in [
         include_str!(

@@ -6,7 +6,7 @@ use gents_session::request::lifecycle::test_support::{
 use gents_store::graphql::escape_graphql_string;
 use std::time::Duration;
 
-#[tokio::test]
+#[nuclei::test]
 async fn managed_agent_signs_transcript_and_plugin_effect_blocks() {
     let (node, home, runtime, binding) = test_node().await;
     let access = agent_access(&node, &runtime, &binding);
@@ -97,7 +97,7 @@ async fn commit_signer_identities(
         .collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dead_revocation_accounts_tools_without_reading_corrupt_delivery_payload() {
     use crate::call::lifecycle::ToolCallLifecycle;
     use gents_protocol::message::{AssistantContent, Message, ToolCall, ToolFunction};

@@ -81,7 +81,7 @@ async fn keyed_delivery(
 
 /// The claim owner runs for each request as its own committed transaction;
 /// the unique `(node_did, session_id)` index resolves the race between them.
-#[tokio::test]
+#[nuclei::test]
 async fn fires_for_one_key_admit_before_it_exists_and_share_one_session() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "keyed-session-fires",
@@ -95,7 +95,7 @@ async fn fires_for_one_key_admit_before_it_exists_and_share_one_session() {
     let owner = db.node_identity.did().to_owned();
     let node = &db.node;
     let key = "game:g1:red";
-    let (first, second, third) = tokio::join!(
+    let (first, second, third) = nuclei::join!(
         keyed_delivery(node, &owner, agent.as_ref(), "turn-1", key, true),
         keyed_delivery(node, &owner, agent.as_ref(), "turn-2", key, true),
         keyed_delivery(node, &owner, agent.as_ref(), "turn-3", key, true),
@@ -208,7 +208,7 @@ fn task_fire_requires_its_canonical_identity_and_exact_session() {
     .is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn task_admission_is_atomic_idempotent_and_defers_goal_assignment() {
     use gents_store::identity::NodeIdentity;
     let identity_dir = tempfile::tempdir().unwrap();
@@ -682,7 +682,7 @@ async fn task_admission_is_atomic_idempotent_and_defers_goal_assignment() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn reserved_trigger_cause_is_refused() {
     let db = gents_store::test_support::TestStore::start(
         "reserved-trigger-cause-refused",

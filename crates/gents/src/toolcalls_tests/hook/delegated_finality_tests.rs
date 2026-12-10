@@ -279,7 +279,7 @@ fn native(state: &str, children: &[serde_json::Value], receipt: Option<&str>) ->
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn delegated_commit_finality_follows_the_lean_traces() {
     for case in
         gents_lean_vocab::families::delegated_finality_served::cases::<String, String, String>()
@@ -316,8 +316,8 @@ async fn delegated_commit_finality_follows_the_lean_traces() {
         } else {
             let failure_first = name == "failure-wins-before-child";
             let mut competitor = fixture.tool.clone();
-            let reached = Arc::new(tokio::sync::Notify::new());
-            let release = Arc::new(tokio::sync::Notify::new());
+            let reached = Arc::new(nuclei::sync::Notify::new());
+            let release = Arc::new(nuclei::sync::Notify::new());
             let mut child = Box::pin(ConfigApplyTxn::with_embedded_before_commit_pause(
                 reached.clone(),
                 release.clone(),
@@ -330,8 +330,8 @@ async fn delegated_commit_finality_follows_the_lean_traces() {
                     false,
                 ),
             ));
-            tokio::time::timeout(STALL_CEILING, async {
-                tokio::select! {
+            nuclei::time::timeout(STALL_CEILING, async {
+                nuclei::select! {
                     _ = reached.notified() => {}
                     result = &mut child => panic!("child did not reach native commit boundary: {result:?}"),
                 }
@@ -339,7 +339,7 @@ async fn delegated_commit_finality_follows_the_lean_traces() {
             let (state, children) = observed(&fixture).await;
             assert_eq!(native(&state, &children, None), "pending");
             if failure_first {
-                tokio::time::timeout(
+                nuclei::time::timeout(
                     STALL_CEILING,
                     competitor.spawn_failed(FailureClass::External, "competing failure"),
                 )
@@ -382,7 +382,7 @@ async fn delegated_commit_finality_follows_the_lean_traces() {
 }
 
 async fn drop_commit_acknowledgement(fixture: &mut Fixture) {
-    let reached = Arc::new(tokio::sync::Notify::new());
+    let reached = Arc::new(nuclei::sync::Notify::new());
     let mut tool = fixture.tool.clone();
     let mut dispatch = Box::pin(ConfigApplyTxn::with_embedded_commit_ack_pause(
         reached.clone(),
@@ -395,8 +395,8 @@ async fn drop_commit_acknowledgement(fixture: &mut Fixture) {
             false,
         ),
     ));
-    tokio::time::timeout(STALL_CEILING, async {
-        tokio::select! {
+    nuclei::time::timeout(STALL_CEILING, async {
+        nuclei::select! {
             _ = reached.notified() => {}
             result = &mut dispatch => panic!("dispatch returned before cancellation: {result:?}"),
         }
@@ -536,7 +536,7 @@ async fn replace_child_agent_document(fixture: &Fixture) {
     assert_ne!(child_agent_document(fixture).await, doc);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn delegated_publication_creator_recovery_follows_the_lean_model() {
     for case in gents_lean_vocab::families::delegated_publication_creator_recovery::cases() {
         let mut fixture = fixture(&case.input.name).await;
@@ -625,7 +625,7 @@ async fn delegated_publication_creator_recovery_follows_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn delegated_publication_commit_refusal_follows_the_lean_model() {
     for case in gents_lean_vocab::families::delegated_publication_commit_refusal::cases() {
         let mut fixture = fixture(&case.input.name).await;
@@ -795,15 +795,15 @@ async fn child_claim_raced(fixture: &Fixture, doc: &str, races: &[String]) -> St
         .bind_managed_agent(fixture.child.as_ref())
         .unwrap();
     lifecycle.set_client_claim_admission(admission);
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
+    let reached = Arc::new(nuclei::sync::Notify::new());
+    let release = Arc::new(nuclei::sync::Notify::new());
     let mut claim = Box::pin(ConfigApplyTxn::with_embedded_before_commit_pause(
         reached.clone(),
         release.clone(),
         lifecycle.claim_with_identity(),
     ));
-    tokio::time::timeout(STALL_CEILING, async {
-        tokio::select! {
+    nuclei::time::timeout(STALL_CEILING, async {
+        nuclei::select! {
             _ = reached.notified() => {}
             outcome = &mut claim => panic!("claim returned before its commit boundary: {outcome:?}"),
         }
@@ -835,7 +835,7 @@ async fn child_claim_raced(fixture: &Fixture, doc: &str, races: &[String]) -> St
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn delegated_publication_claim_race_follows_the_lean_model() {
     for case in gents_lean_vocab::families::delegated_publication_claim_race::cases() {
         let mut fixture = fixture(&case.input.name).await;
@@ -873,7 +873,7 @@ async fn delegated_publication_claim_race_follows_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dropped_commit_ack_recovery_matches_the_lean_model() {
     for case in gents_lean_vocab::families::delegated_publication_recovery_watcher::cases() {
         let mut fixture = fixture(&case.input.name).await;

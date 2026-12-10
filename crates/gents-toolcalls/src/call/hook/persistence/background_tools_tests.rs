@@ -6,7 +6,7 @@ use crate::call::lifecycle::admission_fixture::{
     published_admission_with_owner, PublishedAdmissionOptions,
 };
 use gents_session::exec::ownership::test_support::OwnedTestProcess;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 /// The calling request's Agent, which owns the tool call, its transcript and
 /// its completion notification.
@@ -25,7 +25,7 @@ fn owner_access(
     .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stop_rechecks_a_process_record_created_after_cancellation_began() {
     let registry = BackgroundExecutionRegistry::default();
     let token = CancellationToken::new();
@@ -33,7 +33,7 @@ async fn stop_rechecks_a_process_record_created_after_cancellation_began() {
         .reserve("late-call".into(), "late-doc".into(), token.clone())
         .unwrap();
     let recorder = registry.process_recorder("late-call", "late-doc");
-    let stopping = tokio::spawn({
+    let stopping = nuclei::spawn({
         let registry = registry.clone();
         async move { registry.stop_native_process("late-call", "late-doc").await }
     });
@@ -47,13 +47,13 @@ async fn stop_rechecks_a_process_record_created_after_cancellation_began() {
     process.finish().await;
     drop(reservation);
     assert_eq!(
-        stopping.await.unwrap(),
+        stopping.await,
         gents_session::exec::ProcessStopOutcome::Stopped
     );
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn cancelled_worker_keeps_running_row_when_process_exit_is_unverified() {
     for case in
         gents_lean_vocab::families::process_stop_unverified_worker::cases::<String, String, String>(
@@ -82,10 +82,10 @@ async fn cancelled_worker_keeps_running_row_when_process_exit_is_unverified() {
         let reservation = registry
             .reserve(call_id.clone(), doc_id.clone(), CancellationToken::new())
             .unwrap();
-        tokio::time::pause();
+        nuclei::time::pause();
         let tool_actor = tool.actor().clone();
         let tool_requester = tool.requester_did().map(str::to_owned);
-        let finishing = tokio::spawn(finish_background_execution(
+        let finishing = nuclei::spawn(finish_background_execution(
             tool,
             node.clone(),
             registry.live_outputs.clone(),
@@ -93,10 +93,10 @@ async fn cancelled_worker_keeps_running_row_when_process_exit_is_unverified() {
             reservation,
             Ok(gents_loop::tool_call_lifecycle::ToolOutcome::Cancelled),
         ));
-        tokio::task::yield_now().await;
-        tokio::time::advance(gents_session::exec::ownership::KILL_GRACE).await;
-        finishing.await.unwrap();
-        tokio::time::resume();
+        nuclei::task::yield_now().await;
+        nuclei::time::advance(gents_session::exec::ownership::KILL_GRACE).await;
+        finishing.await;
+        nuclei::time::resume();
         let row = ToolCallLifecycle::load_by_doc_id_as(
             node.clone(),
             tool_actor.clone(),
@@ -121,7 +121,7 @@ async fn cancelled_worker_keeps_running_row_when_process_exit_is_unverified() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn later_stop_preserves_first_timeout_or_failure_and_projects_completion() {
     for case in gents_lean_vocab::families::process_stop_later_stop::cases::<String, String>() {
         let mut preserved = Vec::new();
@@ -233,7 +233,7 @@ async fn later_stop_preserves_first_timeout_or_failure_and_projects_completion()
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn confirmed_background_stop_survives_terminal_write_failure() {
     for case in gents_lean_vocab::families::process_stop_terminal_write_failure::cases::<
         String,
@@ -306,18 +306,18 @@ async fn confirmed_background_stop_survives_terminal_write_failure() {
             "worker release must be observable independently"
         );
         let retained_completion_notified = *entry.completion_tx.borrow();
-        let waiter = tokio::spawn({
+        let waiter = nuclei::spawn({
             let registry = registry.clone();
             let call = call.clone();
             async move { registry.wait_for_completion(&call).await }
         });
-        tokio::task::yield_now().await;
+        nuclei::task::yield_now().await;
         assert!(
             !waiter.is_finished(),
             "durable completion must wait for retained settlement"
         );
         registry.recover_retained_foreground().await;
-        waiter.await.unwrap();
+        waiter.await;
         let retired_completion_notified = *entry.completion_tx.borrow();
         let row = ToolCallLifecycle::load_by_doc_id_as(
             node.clone(),
@@ -359,11 +359,13 @@ async fn confirmed_background_stop_survives_terminal_write_failure() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn live_process_identity_survives_host_record_write_failure() {
     let directory = tempfile::tempdir().unwrap();
     let invalid_directory = directory.path().join("not-a-directory");
-    tokio::fs::write(&invalid_directory, b"file").await.unwrap();
+    nuclei::fs::write(&invalid_directory, b"file")
+        .await
+        .unwrap();
     let registry = BackgroundExecutionRegistry::default().with_process_records(invalid_directory);
     let reservation = registry
         .reserve(
@@ -392,7 +394,7 @@ async fn live_process_identity_survives_host_record_write_failure() {
     drop(reservation);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_failure_decision_precedes_cancel_during_cleanup() {
     for case in gents_lean_vocab::families::process_stop_pending_failure::cases::<String, String>()
     {
@@ -441,12 +443,12 @@ async fn native_failure_decision_precedes_cancel_during_cleanup() {
             .unwrap();
         let recorder = registry.process_recorder(&call, &doc);
         let process = OwnedTestProcess::spawn(Some(recorder.clone())).await;
-        let (decided, observed) = tokio::sync::oneshot::channel();
-        let (release, blocked) = tokio::sync::oneshot::channel();
+        let (decided, observed) = nuclei::sync::oneshot::channel();
+        let (release, blocked) = nuclei::sync::oneshot::channel();
         let worker_registry = registry.clone();
         let worker_call = call.clone();
         let worker_doc = doc.clone();
-        let worker = tokio::spawn(async move {
+        let worker = nuclei::spawn(async move {
             gents_session::exec::ownership::record_failure_decision(Some(&recorder));
             decided.send(()).unwrap();
             blocked.await.unwrap();
@@ -465,7 +467,7 @@ async fn native_failure_decision_precedes_cancel_during_cleanup() {
         let pending_failure_beats_cancel = registry.has_pending_failure(&call, &doc);
         assert_eq!(pending_failure_beats_cancel, fallback_beats_cancel);
         release.send(()).unwrap();
-        worker.await.unwrap();
+        worker.await;
         let pending_failure_resolves = !registry.has_pending_failure(&call, &doc);
         assert_eq!(pending_failure_resolves, fallback_resolves);
         case.check(
@@ -505,7 +507,7 @@ async fn native_failure_decision_precedes_cancel_during_cleanup() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_replay_adopts_competing_durable_terminal() {
     let (admission, request_owner) = published_admission_with_owner(PublishedAdmissionOptions {
         name: "competing-terminal-replay".into(),
@@ -549,7 +551,7 @@ async fn failed_replay_adopts_competing_durable_terminal() {
     let _ = std::fs::remove_dir_all(admission.path);
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn timeout_decision_is_owned_before_cleanup_and_later_cancel() {
     for case in
         gents_lean_vocab::families::process_stop_timeout_before_cleanup::cases::<String, String>()
@@ -567,15 +569,15 @@ async fn timeout_decision_is_owned_before_cleanup_and_later_cancel() {
                 CancellationToken::new(),
             )
             .unwrap();
-        let (decided, observed) = tokio::sync::oneshot::channel();
+        let (decided, observed) = nuclei::sync::oneshot::channel();
         let sender = std::sync::Arc::new(std::sync::Mutex::new(Some(decided)));
         let worker_registry = registry.clone();
         let worker_sender = sender.clone();
         let token = CancellationToken::new();
         let worker_token = token.clone();
         let deadline = chrono::Utc::now() + chrono::Duration::seconds(1);
-        tokio::time::pause();
-        let worker = tokio::spawn(async move {
+        nuclei::time::pause();
+        let worker = nuclei::spawn(async move {
             let scope_call = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 Some(deadline),
                 worker_token,
@@ -603,17 +605,17 @@ async fn timeout_decision_is_owned_before_cleanup_and_later_cancel() {
             )
             .await
         });
-        tokio::task::yield_now().await;
-        tokio::time::advance(std::time::Duration::from_secs(1)).await;
+        nuclei::task::yield_now().await;
+        nuclei::time::advance(std::time::Duration::from_secs(1)).await;
         observed.await.unwrap();
         registry.set_cancellation_reason("deadline-call", "deadline-doc", "later stop", false);
         token.cancel();
-        tokio::time::advance(std::time::Duration::from_secs(5)).await;
+        nuclei::time::advance(std::time::Duration::from_secs(5)).await;
         assert!(matches!(
-            worker.await.unwrap(),
+            worker.await,
             gents_loop::tool_call_lifecycle::ToolOutcome::TimedOut { .. }
         ));
-        tokio::time::resume();
+        nuclei::time::resume();
         let entry = registry
             .lock_executions()
             .get("deadline-doc")
@@ -632,7 +634,7 @@ async fn timeout_decision_is_owned_before_cleanup_and_later_cancel() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_terminal_write_keeps_prepared_failure_presentation_for_retry() {
     use gents_loop::live_output::{CapturedChannel, CommandPresentationLayout, LiveOutputStream};
     let (admission, request_owner) = published_admission_with_owner(PublishedAdmissionOptions {
@@ -755,7 +757,7 @@ async fn failed_terminal_write_keeps_prepared_failure_presentation_for_retry() {
     let _ = std::fs::remove_dir_all(admission.path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn completed_background_call_resolves_parent_from_physical_request() {
     let (admission, request_owner) = published_admission_with_owner(PublishedAdmissionOptions {
         name: "completed-background-parent-binding".into(),

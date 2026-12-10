@@ -174,11 +174,11 @@ pub(super) async fn config_rm(spec: ConfigDocumentSpec, args: ConfigShowArgs) ->
     if spec.collection == Collection::PluginSource && args.graphql.is_none() {
         let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
         let build_id = id.clone();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             gents_pack::pack::authoring::remove_plugin_source_build_root(&home, &build_id)
         })
         .await
-        .context("cleaning up deleted plugin source build directory")??;
+        .context("cleaning up deleted plugin source build directory")?;
     }
     match output {
         OutputFormat::Json => print_json(&json!({
@@ -643,7 +643,7 @@ mod tests {
     use gents_documents::DesiredStateApplyPlan;
     use std::sync::Arc;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn backend_reads_use_metadata_for_list_and_exact_show() -> Result<()> {
         let node = Arc::new(gents_store::test_support::node_builder().build().await?);
         gents_store::schema::ensure_runtime_schemas(&node).await?;
@@ -671,7 +671,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn canonical_reads_keep_shared_labels_in_the_selected_owner() -> Result<()> {
         let client = gents_host::test_support::ClientHome::new().await;
         let peer_dir = tempfile::tempdir()?;

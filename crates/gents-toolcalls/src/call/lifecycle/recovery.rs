@@ -541,9 +541,12 @@ impl super::ToolCallLifecycle {
         // process record until its selected Agent can observe the terminal row.
         let records = {
             let executions = executions.clone();
-            tokio::task::spawn_blocking(move || executions.process_record_list())
+            nuclei::task::spawn_blocking(move || executions.process_record_list())
+                .join()
                 .await
-                .context("enumerating retained background process records")?
+                .map_err(|error| {
+                    anyhow::anyhow!("enumerating retained background process records: {error}")
+                })?
         };
         for record in records {
             if executions
@@ -840,7 +843,7 @@ mod tests {
             .reserve(
                 "spawned:spawn-doc".to_owned(),
                 "parent-doc".to_owned(),
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             )
             .unwrap();
         assert!(child.owned_by_live_execution(&executions));
@@ -1742,7 +1745,7 @@ mod actor_read_tests {
         published_admission_with_owner, PublishedAdmissionOptions,
     };
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn recovery_discovers_user_owned_tool_and_parent_as_selected_agent() {
         let (mut admission, parent) = published_admission_with_owner(PublishedAdmissionOptions {
             name: "recovery-selected-agent-observation".into(),

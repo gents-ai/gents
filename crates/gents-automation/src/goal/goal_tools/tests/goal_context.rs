@@ -62,7 +62,7 @@ async fn versions(access: &ConfigAccess) -> Value {
     json!(rows)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
     use gents_lean_vocab::families::goal_tool_context_contracts_context as wire;
     for modeled in

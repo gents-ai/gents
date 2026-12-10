@@ -1,4 +1,4 @@
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "requires GENTS_SESSION_METRICS_RUN and GENTS_SESSION_METRICS_OUTPUT retained eval paths"]
 async fn retained_session_eval_output_metrics_use_native_canonical_reader() -> anyhow::Result<()> {
     use std::sync::Arc;
@@ -76,7 +76,7 @@ async fn retained_session_eval_output_metrics_use_native_canonical_reader() -> a
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "requires GENTS_EVAL_TRACE_HOME, GENTS_EVAL_TRACE_DID and GENTS_EVAL_TRACE_OUTPUT"]
 async fn retained_tool_trace_uses_native_canonical_reader() -> anyhow::Result<()> {
     use std::sync::Arc;

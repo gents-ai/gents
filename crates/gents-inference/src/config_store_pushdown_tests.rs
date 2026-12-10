@@ -11,7 +11,7 @@ use gents_store::identity::NodeIdentity;
 use gents_store::node_scope::ContextCalls as _;
 use serde_json::json;
 
-#[tokio::test]
+#[nuclei::test]
 async fn authored_application_document_is_signed_by_the_held_user() -> anyhow::Result<()> {
     const SDL: &str = "type AuthoredDocumentFixture { name: String }";
     let signed_home = gents_documents::test_support::SignedHome::start(
@@ -91,7 +91,7 @@ async fn set_node_hop_cap(owner: &ConfigAccess, node_did: &str, cap: u32) -> any
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_transaction_uses_the_node_cap_only_while_the_runtime_may_use_its_node(
 ) -> anyhow::Result<()> {
     let signed_home = gents_documents::test_support::SignedHome::start(
@@ -198,7 +198,7 @@ async fn single_doc_id(
 
 /// Each runtime use after revoking the Node's `runtime_reader`, the
 /// credential's `runtime_writer`, both or neither, on a separately owned store.
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_uses_follow_document_acp_as_the_lean_model_says() -> anyhow::Result<()> {
     use gents_lean_vocab::families::runtime_use_revocation::RevocationObserved;
 
@@ -287,8 +287,8 @@ async fn runtime_uses_follow_document_acp_as_the_lean_model_says() -> anyhow::Re
     .await?;
 
     let cases =
-        tokio::task::spawn_blocking(gents_lean_vocab::families::runtime_use_revocation::cases)
-            .await?;
+        nuclei::task::spawn_blocking(gents_lean_vocab::families::runtime_use_revocation::cases)
+            .await;
     assert_eq!(cases.len(), 16);
     for case in cases {
         let input = &case.input;
@@ -437,7 +437,7 @@ pub(crate) async fn agent_step(
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_baseline_projection_follows_modeled_lifecycle() {
     use gents_lean_vocab::families::agent_baseline_lifecycle as wire;
 
@@ -457,9 +457,10 @@ async fn agent_baseline_projection_follows_modeled_lifecycle() {
         let admin =
             ConfigAccess::local_as(db.node.clone(), identity::Did::new(runtime.did()).unwrap());
         let actor_name = format!("{case_name}-actor");
-        let actor = tokio::task::spawn_blocking(move || {
+        let actor = nuclei::task::spawn_blocking(move || {
             gents_store::test_support::test_identity(&actor_name)
         })
+        .join()
         .await
         .unwrap();
         let actor_did = identity::Did::new(actor.did()).unwrap();

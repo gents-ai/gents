@@ -38,7 +38,7 @@ const OPENAI_USAGE_HEADERS: &[(&str, &str)] = &[
     ("x-ratelimit-remaining-requests", "75"),
 ];
 
-#[tokio::test]
+#[nuclei::test]
 async fn usage_wiring_openai_compatible_records_under_the_backend_id() {
     let cache: std::sync::Arc<crate::usage_observation::UsageCache> = std::sync::Arc::default();
     let db = gents_documents::test_support::SignedHome::start(
@@ -90,7 +90,7 @@ async fn usage_wiring_openai_compatible_records_under_the_backend_id() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn usage_wiring_backend_without_id_has_no_reporter() {
     let cache: std::sync::Arc<crate::usage_observation::UsageCache> = std::sync::Arc::default();
     let node = crate::auth::credential::test_support::test_node().await;
@@ -116,7 +116,7 @@ async fn usage_wiring_backend_without_id_has_no_reporter() {
     let mut records = cache.subscribe_records();
     one_openai_completion(client).await;
     assert!(
-        tokio::time::timeout(Duration::from_millis(200), records.changed())
+        nuclei::time::timeout(Duration::from_millis(200), records.changed())
             .await
             .is_err(),
         "a backend without an id must not record usage"

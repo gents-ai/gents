@@ -16,7 +16,7 @@ struct PersistedSlotRow {
     call_state: String,
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_inference_slot_accounting_cases_drive_db_backed_reconstruction() {
     use gents_lean_vocab::families::inference_slot_accounting_reconstruction as wire;
 

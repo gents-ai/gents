@@ -195,7 +195,7 @@ async fn can_interrupt(composed: &ComposedAgentNew, id: &str) -> bool {
         == true
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn composed_agent_new_keeps_its_asynchronous_receipt() {
     let composed = composed_agent_new("script-agent-new").await;
     let target_session = composed.receipt["session_id"].as_str().unwrap().to_owned();
@@ -261,7 +261,7 @@ async fn composed_agent_new_keeps_its_asynchronous_receipt() {
     fixture.db.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_completed_agent_new_effect_keeps_its_starter() {
     let composed = composed_agent_new("script-agent-new-completed").await;
     effect_lifecycle(&composed)
@@ -293,7 +293,7 @@ async fn a_completed_agent_new_effect_keeps_its_starter() {
     fixture.db.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancelling_a_background_script_settles_its_in_flight_child() {
     use gents_toolcalls::test_support::host_call_plugin_wat;
     let wat = host_call_plugin_wat(&json!({"tool_name":"stall", "arguments":{}}), 1);
@@ -308,7 +308,7 @@ async fn cancelling_a_background_script_settles_its_in_flight_child() {
     )
     .await;
     bind_admitted_deadline(&fixture).await;
-    let started = Arc::new(tokio::sync::Notify::new());
+    let started = Arc::new(nuclei::sync::Notify::new());
     fixture
         .hook
         .bind_tool_surface(Arc::new(vec![Box::new(Stall(started.clone()))]))
@@ -321,7 +321,7 @@ async fn cancelling_a_background_script_settles_its_in_flight_child() {
     )
     .await;
     let id = receipt["tool_call_id"].as_str().unwrap().to_owned();
-    tokio::time::timeout(std::time::Duration::from_secs(30), started.notified())
+    nuclei::time::timeout(std::time::Duration::from_secs(30), started.notified())
         .await
         .expect("the script reached its child");
     let rows = session_tool_rows(&fixture).await;
@@ -350,7 +350,7 @@ async fn cancelling_a_background_script_settles_its_in_flight_child() {
     fixture.db.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancelling_a_background_script_stops_a_guest_that_ignores_the_host() {
     // The guest keeps calling the host and never checks the answer, so only
     // the store's revoked allowance ends it.
@@ -380,7 +380,7 @@ async fn cancelling_a_background_script_stops_a_guest_that_ignores_the_host() {
     fixture.db.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_computing_background_guest_stops_at_its_declared_allowance() {
     // No host call ever reaches the store, so the declared wall clock (the
     // five second default here), not the admitted background lifetime of
@@ -418,7 +418,7 @@ async fn a_computing_background_guest_stops_at_its_declared_allowance() {
     fixture.db.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_background_request_on_a_script_child_is_refused() {
     let (fixture, [_completed, _pending, running, _cancelled]) = script_with_children(
         "script-child-background-control",

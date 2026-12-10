@@ -31,7 +31,7 @@ fn delivery_resolution_matches_lean() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unknown_outcome_is_rechecked_under_its_own_identity() -> anyhow::Result<()> {
     use gents_lean_vocab::families::storage_failure_contracts_unknown_outcome as family;
     use gents_protocol::operations::request::{MessageSendInput, RequestRef};
@@ -116,7 +116,7 @@ fn interrupt_settled_matches_lean() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_retries_recheck_the_stored_request_rows() -> anyhow::Result<()> {
     use crate::request::lifecycle::{ExecutionOrigin, RequestTerminalOutcome};
     use gents_lean_vocab::families::session_documents_retry as family;
@@ -302,7 +302,7 @@ async fn generated_retries_recheck_the_stored_request_rows() -> anyhow::Result<(
 /// Lean `AgentSession.latest` replayed directly against `latest_session_request`
 /// over DefraDB rows, including same-second live/terminalized tie-breaks and
 /// auxiliary (title-audit / access-review) requests.
-#[tokio::test]
+#[nuclei::test]
 async fn generated_latest_session_request_matches_lean() -> anyhow::Result<()> {
     use gents_lean_vocab::families::contracts_latest_session_request as family;
     use gents_store::config_client::{ConfigAccess, IdempotentTransactionRetry};

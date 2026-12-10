@@ -11,7 +11,7 @@ use gents_protocol::{
 use gents_store::identity::{KeyIdentity, NodeIdentity};
 use serde_json::json;
 
-#[tokio::test]
+#[nuclei::test]
 async fn question_wait_requires_the_authenticated_current_goal_assignment() {
     let home = tempfile::tempdir().unwrap();
     let identity = KeyIdentity::load_or_create(home.path().join("node.key"), None).unwrap();

@@ -165,7 +165,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn received_preview_uses_only_the_exact_readable_parent_envelope() {
         use gents_store::config_client::ConfigAccess;
         let node_db = gents_store::test_support::TestStore::start(

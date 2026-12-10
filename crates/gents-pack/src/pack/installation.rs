@@ -2108,9 +2108,10 @@ pub async fn referenced_pack_digests(
     node: Option<&ConfigAccess>,
 ) -> Result<BTreeSet<String>> {
     let home_owned = home.to_owned();
-    let installs = tokio::task::spawn_blocking(move || super::list_home_installs(&home_owned))
+    let installs = nuclei::task::spawn_blocking(move || super::list_home_installs(&home_owned))
+        .join()
         .await
-        .context("listing home pack installs failed")??;
+        .map_err(|error| anyhow::anyhow!("listing home pack installs failed: {error}"))??;
     let mut digests = BTreeSet::new();
     for record in installs {
         digests.insert(record.digest);

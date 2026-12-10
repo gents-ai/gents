@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::client_runtime::ClientRuntime;
 use gents_desktop_core::client::journal::CLIENT_START_STALL_TIMEOUT;
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 use super::ClientLifecycleGuard;
 use gents_store::client_error::BridgeError;
@@ -14,7 +14,7 @@ pub(super) const NO_STAGE_COMPLETED: &str = "none";
 pub(super) const CLIENT_LIFECYCLE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
 pub(super) async fn acquire_client_lifecycle(
-    lifecycle: Arc<tokio::sync::Mutex<()>>,
+    lifecycle: Arc<nuclei::sync::Mutex<()>>,
     wait: std::time::Duration,
 ) -> Result<ClientLifecycleGuard, BridgeError> {
     tokio::time::timeout(wait, lifecycle.lock_owned())
@@ -47,14 +47,15 @@ pub(super) async fn start_client_core_async(
 ) -> Result<(ClientRuntime, ClientLifecycleGuard), ClientStartFailure> {
     let node_data_dir = paths.node_data_dir().to_path_buf();
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let (stage_tx, stage_rx) = watch::channel(NO_STAGE_COMPLETED);
+    let (stage_tx, stage_rx) = watch::channel(NO_STAGE_COMPLETED.to_string());
     std::thread::Builder::new()
         .name("desktop-client-start".to_string())
         .stack_size(CLIENT_START_STACK_SIZE)
         .spawn(move || {
-            tauri::async_runtime::block_on(async move {
+            let _ = crate::runtime_setup::desktop_edge().block_on(async move {
                 let options = crate::client_runtime::ClientRuntimeOptions {
                     store_key_custody,
+                    edge: Some(crate::runtime_setup::desktop_edge().clone()),
                     ..Default::default()
                 };
                 let result =
@@ -64,7 +65,7 @@ pub(super) async fn start_client_core_async(
                     Arc::new(core).shutdown().await
                 })
                 .await;
-            })
+            });
         })
         .map_err(|error| {
             (
@@ -75,7 +76,7 @@ pub(super) async fn start_client_core_async(
                 None,
             )
         })?;
-    bounded_client_start(rx, stage_rx, CLIENT_START_STALL_TIMEOUT, &node_data_dir).await
+    bounded_client_start(rx, stage_rx, CLIENT_START_STALL_TIMEOUT, node_data_dir).await
 }
 
 /// Hands the started core and the lifecycle guard to the waiting starter. A
@@ -103,20 +104,32 @@ pub(super) async fn deliver_client_start<T, S, SF, E>(
     }
 }
 
+type StageChangeResult = (Result<(), watch::error::RecvError>, watch::Receiver<String>);
+type StageChangeFuture =
+    std::pin::Pin<Box<dyn std::future::Future<Output = StageChangeResult> + Send>>;
+
+fn wait_stage_change(mut rx: watch::Receiver<String>) -> StageChangeFuture {
+    Box::pin(async move {
+        let result = rx.changed().await;
+        (result, rx)
+    })
+}
+
 pub(super) async fn bounded_client_start<T>(
     mut delivered: tokio::sync::oneshot::Receiver<ClientStartDelivery<T>>,
-    mut completed_stage: watch::Receiver<&'static str>,
+    completed_stage: watch::Receiver<String>,
     stall: std::time::Duration,
-    node_data_dir: &std::path::Path,
+    node_data_dir: std::path::PathBuf,
 ) -> Result<(T, ClientLifecycleGuard), ClientStartFailure> {
     let mut deadline = tokio::time::Instant::now() + stall;
-    let mut reporting = true;
+    let stage_peek = completed_stage.clone();
+    let mut stage_change = Some(wait_stage_change(completed_stage));
     loop {
         tokio::select! {
             delivered = &mut delivered => {
                 return match delivered {
                     Ok((Ok(core), lifecycle)) => Ok((core, lifecycle)),
-                    Ok((Err(error), _)) => Err(classify_client_start_error(&error, node_data_dir)),
+                    Ok((Err(error), _)) => Err(classify_client_start_error(&error, &node_data_dir)),
                     Err(_) => Err((
                         BridgeError::new(
                             BridgeErrorCode::ClientStartFailed,
@@ -126,18 +139,27 @@ pub(super) async fn bounded_client_start<T>(
                     )),
                 };
             }
-            changed = completed_stage.changed(), if reporting => match changed {
-                Ok(()) => deadline = tokio::time::Instant::now() + stall,
-                Err(_) => reporting = false,
+            (changed, rx) = async {
+                stage_change
+                    .as_mut()
+                    .expect("guarded by stage_change.is_some()")
+                    .await
+            }, if stage_change.is_some() => match changed {
+                Ok(()) => {
+                    deadline = tokio::time::Instant::now() + stall;
+                    stage_change = Some(wait_stage_change(rx));
+                }
+                Err(_) => stage_change = None,
             },
             () = tokio::time::sleep_until(deadline) => {
+                let last_stage = stage_peek.borrow().clone();
                 return Err((
                     BridgeError::new(
                         BridgeErrorCode::ClientStartFailed,
                         format!(
                             "the desktop client made no startup progress for {} seconds (last completed stage: {})",
                             stall.as_secs(),
-                            *completed_stage.borrow()
+                            last_stage
                         ),
                     ),
                     None,

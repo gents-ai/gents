@@ -27,10 +27,8 @@ fn main() {
                 .next()
                 .ok_or_else(|| anyhow::anyhow!("missing pack directory"))?;
             let run_cases = args.next().as_deref() == Some("--test");
-            tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()?
-                .block_on(gents_server::packs::plugin_build(dir.into(), run_cases))
+            let runtime = nuclei::runtime::Builder::new().worker_threads(0).build()?;
+            runtime.block_on(gents_server::packs::plugin_build(dir.into(), run_cases))
         })();
         if let Err(error) = result {
             tracing::error!("{error:#}");

@@ -20,12 +20,12 @@ impl Drop for SpawnedGroupGuard {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn shutdown_terminates_a_live_background_process_group() {
     use crate::test_support::held_process::{HeldProcess, HOLD};
     use gents_session::exec::ownership::{ProcessObservation, KILL_GRACE};
     use gents_store::test_support::STALL_CEILING;
-    use tokio_util::sync::CancellationToken;
+    use nuclei::sync::CancellationToken;
 
     let directory = tempfile::tempdir().unwrap();
     let mut process = HeldProcess::new(directory.path()).await;
@@ -48,7 +48,7 @@ async fn shutdown_terminates_a_live_background_process_group() {
         "-c".to_owned(),
         format!("trap '' TERM; {HOLD}"),
     ];
-    let worker = tokio::spawn(async move {
+    let worker = nuclei::spawn(async move {
         let outcome =
             gents_session::exec::run_managed_exec(gents_session::exec::ManagedExecRequest {
                 argv,
@@ -69,7 +69,7 @@ async fn shutdown_terminates_a_live_background_process_group() {
     });
 
     process.entered().await;
-    let identity = tokio::time::timeout(STALL_CEILING, async {
+    let identity = nuclei::time::timeout(STALL_CEILING, async {
         loop {
             let notified = registry.process_record_notified();
             if let Some(record) = registry.process_record("shutdown-call", "shutdown-doc") {
@@ -99,10 +99,9 @@ async fn shutdown_terminates_a_live_background_process_group() {
     assert!(token.is_cancelled());
     drop(guard);
 
-    let outcome = tokio::time::timeout(STALL_CEILING, worker)
+    let outcome = nuclei::time::timeout(STALL_CEILING, worker)
         .await
-        .expect("the stopped worker releases its execution")
-        .expect("worker task joins");
+        .expect("the stopped worker releases its execution");
     assert!(
         matches!(
             outcome,

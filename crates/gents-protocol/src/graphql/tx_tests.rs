@@ -1,9 +1,20 @@
 use super::transport::{execute_graphql_async_with_tx, graphql_http_client};
 use super::*;
 use axum::{extract::State, http::HeaderMap, routing::post, Json, Router};
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::net::TcpListener;
+
+async fn spawn_test_router(app: Router) -> (SocketAddr, nuclei::Task<()>) {
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let edge = edge::testing::edge();
+    install_process_edge(edge.clone());
+    let handle = nuclei::spawn(async move {
+        let _ = net::server::serve(listener, None, app, edge).await;
+    });
+    (addr, handle)
+}
 
 #[derive(Clone, Default)]
 struct HeaderRecorder {
@@ -53,17 +64,13 @@ async fn retry_once_handler(
     Json(serde_json::json!({ "data": { "ok": true } }))
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn execute_graphql_async_with_tx_sets_header_when_id_provided() {
     let state = HeaderRecorder::default();
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
     let app = Router::new()
         .route("/", post(capture_handler))
         .with_state(state.clone());
-    tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
+    let (addr, _server) = spawn_test_router(app).await;
     let endpoint = format!("http://{addr}/");
     let options = GraphqlRequestOptions {
         timeout: Some(std::time::Duration::from_secs(2)),
@@ -90,14 +97,12 @@ async fn execute_graphql_async_with_tx_sets_header_when_id_provided() {
     assert_eq!(state.last_tx_header.lock().unwrap().as_deref(), None);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn shared_graphql_client_preserves_per_request_timeouts() {
     let first = graphql_http_client().await.unwrap();
     let second = graphql_http_client().await.unwrap();
     assert!(std::ptr::eq(first, second));
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}/", listener.local_addr().unwrap());
-    let (release_tx, release_rx) = tokio::sync::watch::channel(false);
+    let (release_tx, release_rx) = nuclei::sync::watch::channel(false);
     let app = Router::new().route(
         "/",
         post(move || {
@@ -108,7 +113,8 @@ async fn shared_graphql_client_preserves_per_request_timeouts() {
             }
         }),
     );
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (addr, server) = spawn_test_router(app).await;
+    let endpoint = format!("http://{addr}/");
     let mut options = GraphqlRequestOptions {
         timeout: Some(Duration::from_millis(10)),
         max_attempts: 1,
@@ -128,7 +134,7 @@ async fn shared_graphql_client_preserves_per_request_timeouts() {
     server.abort();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn public_transport_rejects_mutations_before_network_io() {
     let error = execute_graphql_async(
         "http://127.0.0.1:1/api/v0/graphql",
@@ -145,19 +151,15 @@ async fn public_transport_rejects_mutations_before_network_io() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn execute_graphql_async_leaves_conflict_retry_to_the_server() {
     let state = RetryRecorder::new(
         "commit error: datastore error: storage error: transaction conflict. Please retry",
     );
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
     let app = Router::new()
         .route("/", post(retry_once_handler))
         .with_state(state.clone());
-    tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
+    let (addr, _server) = spawn_test_router(app).await;
     let endpoint = format!("http://{addr}/");
     let options = GraphqlRequestOptions {
         timeout: Some(std::time::Duration::from_secs(2)),
@@ -217,7 +219,7 @@ fn retryable_graphql_conflicts_are_the_responses_defradb_reports() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn http_authentication_refusals_preserve_endpoint_availability() {
     for (status, available) in [
         (axum::http::StatusCode::OK, true),
@@ -226,13 +228,12 @@ async fn http_authentication_refusals_preserve_endpoint_availability() {
         (axum::http::StatusCode::NOT_FOUND, false),
         (axum::http::StatusCode::SERVICE_UNAVAILABLE, false),
     ] {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
         let router = axum::Router::new().route(
             "/api/v0/graphql",
             axum::routing::post(move || async move { status }),
         );
-        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let (addr, server) = spawn_test_router(router).await;
+        let endpoint = format!("http://{addr}/api/v0/graphql");
         let options = super::GraphqlRequestOptions {
             max_attempts: 1,
             ..Default::default()
@@ -253,14 +254,12 @@ async fn http_authentication_refusals_preserve_endpoint_availability() {
             );
         }
         server.abort();
-        server.await.unwrap_err();
+        server.join().await.unwrap_err();
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_refused_credential_keeps_the_delegation_audience_edge_code() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}/", listener.local_addr().unwrap());
     let app = Router::new()
         .route(
             "/",
@@ -290,7 +289,8 @@ async fn a_refused_credential_keeps_the_delegation_audience_edge_code() {
                 )
             }),
         );
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (addr, _server) = spawn_test_router(app).await;
+    let endpoint = format!("http://{addr}/");
     let options = GraphqlRequestOptions {
         timeout: None,
         max_attempts: 1,
@@ -302,13 +302,13 @@ async fn a_refused_credential_keeps_the_delegation_audience_edge_code() {
     assert_eq!(
         refused.refusal_code(),
         Some((
-            reqwest::StatusCode::UNAUTHORIZED,
+            net::http::StatusCode::UNAUTHORIZED,
             crate::delegation_audience::DELEGATION_REQUIRED_CODE
         ))
     );
     assert_eq!(
-        refused.transport_error().and_then(reqwest::Error::status),
-        Some(reqwest::StatusCode::UNAUTHORIZED),
+        refused.transport_error().and_then(net::Error::status),
+        Some(net::http::StatusCode::UNAUTHORIZED),
         "the refusal keeps its status for every classifier that reads it"
     );
     for path in ["plain", "long"] {

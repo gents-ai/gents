@@ -5,13 +5,13 @@ use crate::node_scope::ContextCalls as _;
 use serde_json::json;
 use std::sync::Arc;
 
-#[tokio::test]
+#[nuclei::test]
 async fn fragmented_subscription_preserves_utf8_and_completion() {
     let wire = "event: next\r\ndata: {\"data\":{\"Parcel\":[{\"value\":\"café\"}]}}\r\n\r\nevent: complete\ndata: {}\n\n";
     let chunks = wire
         .as_bytes()
         .chunks(3)
-        .map(|chunk| Ok::<_, reqwest::Error>(chunk.to_vec()))
+        .map(|chunk| Ok::<_, net::Error>(chunk.to_vec()))
         .collect::<Vec<_>>();
     let mut subscription = GraphqlSubscription {
         events: Some(Box::pin(futures::stream::iter(chunks).eventsource())),
@@ -91,16 +91,15 @@ fn arriving(arrival: Arrival) -> Events {
         _ => Duration::ZERO,
     };
     let chunk = futures::stream::once(async move {
-        tokio::time::sleep(delay).await;
-        Ok::<_, reqwest::Error>(wire)
+        nuclei::time::sleep(delay).await;
+        Ok::<_, net::Error>(wire)
     });
     match arrival {
         Arrival::Closed => Box::pin(
-            futures::stream::empty::<std::result::Result<Vec<u8>, reqwest::Error>>().eventsource(),
+            futures::stream::empty::<std::result::Result<Vec<u8>, net::Error>>().eventsource(),
         ),
         Arrival::Silence => Box::pin(
-            futures::stream::pending::<std::result::Result<Vec<u8>, reqwest::Error>>()
-                .eventsource(),
+            futures::stream::pending::<std::result::Result<Vec<u8>, net::Error>>().eventsource(),
         ),
         Arrival::Malformed => Box::pin(chunk.eventsource()),
         _ => Box::pin(chunk.chain(futures::stream::pending()).eventsource()),
@@ -108,7 +107,7 @@ fn arriving(arrival: Arrival) -> Events {
 }
 
 async fn receive(subscription: &mut GraphqlSubscription) -> (Received, bool) {
-    match tokio::time::timeout(DEADLINE * 10, subscription.recv()).await {
+    match nuclei::time::timeout(DEADLINE * 10, subscription.recv()).await {
         Err(_) => (Received::Pending, false),
         Ok(Ok(Some(_))) => (Received::Data, false),
         Ok(Ok(None)) => (Received::Nothing, false),
@@ -125,10 +124,11 @@ async fn receive(subscription: &mut GraphqlSubscription) -> (Received, bool) {
     }
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn every_receive_matches_the_lean_model() {
     use gents_lean_vocab::families::subscription_stream_step as family;
-    let cases = tokio::task::spawn_blocking(family::cases::<Arrival, End, Received>)
+    let cases = nuclei::task::spawn_blocking(family::cases::<Arrival, End, Received>)
+        .join()
         .await
         .unwrap();
     for case in cases {
@@ -156,7 +156,7 @@ async fn every_receive_matches_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn renewal_offers_match_the_lean_model() {
     gents_lean_vocab::families::subscription_stream_take_renewal::replay(|i| {
         let mut subscription = GraphqlSubscription {
@@ -172,25 +172,26 @@ async fn renewal_offers_match_the_lean_model() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_subscription_uses_caller_and_observes_nonbranchable_deletion() {
     let directory = tempfile::tempdir().unwrap();
     let owner_path = directory.path().join("owner.key");
     let reader_path = directory.path().join("reader.key");
-    let (owner, reader) = tokio::task::spawn_blocking(move || {
+    let (owner, reader) = nuclei::task::spawn_blocking(move || {
         (
             KeyIdentity::load_or_create(owner_path, None).unwrap(),
             KeyIdentity::load_or_create(reader_path, None).unwrap(),
         )
     })
+    .join()
     .await
     .unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
     let node = Arc::new(
         defra_node::Node::builder()
             .with_node_identity_did(owner.did())
-            .with_http(defra_node::HttpConfig::with_listener(listener.into_std().unwrap()).unwrap())
+            .with_http(defra_node::HttpConfig::with_listener(listener.into_inner()).unwrap())
             .build()
             .await
             .unwrap(),
@@ -246,7 +247,7 @@ async fn native_subscription_uses_caller_and_observes_nonbranchable_deletion() {
             crate::graphql::escape_graphql_string(value),
         )).await.unwrap();
     }
-    let event = tokio::time::timeout(Duration::from_secs(10), subscription.recv())
+    let event = nuclei::time::timeout(Duration::from_secs(10), subscription.recv())
         .await
         .unwrap()
         .unwrap()
@@ -266,7 +267,7 @@ async fn native_subscription_uses_caller_and_observes_nonbranchable_deletion() {
         )
         .await
         .unwrap();
-    let deleted = tokio::time::timeout(Duration::from_secs(10), subscription.recv())
+    let deleted = nuclei::time::timeout(Duration::from_secs(10), subscription.recv())
         .await
         .unwrap()
         .unwrap()

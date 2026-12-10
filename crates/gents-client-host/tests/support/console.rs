@@ -118,7 +118,7 @@ impl ConsoleChild {
         }
         let mut child = self.child.take().context("console child already waited")?;
         let exited = Arc::clone(&self.exited);
-        let (tx, rx) = tokio::sync::oneshot::channel();
+        let (tx, rx) = nuclei::sync::oneshot::channel();
         std::thread::Builder::new()
             .name("gents-fixture-console-wait".into())
             .spawn(move || {
@@ -133,7 +133,7 @@ impl ConsoleChild {
 
     pub async fn finish_output(&mut self) -> Result<()> {
         if let Some(mut output) = self.output.take() {
-            tokio::task::spawn_blocking(move || output.finish()).await??;
+            nuclei::task::spawn_blocking(move || output.finish()).await?;
         }
         Ok(())
     }
@@ -182,7 +182,7 @@ impl Drop for ConsoleOutput {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn console_interrupt_releases_the_native_installation() -> Result<()> {
     use gents_desktop_bridge::client_runtime::{ClientRuntime, ClientRuntimeOptions};
     use gents_store::client_journal::paths::DesktopPaths;
@@ -211,7 +211,7 @@ async fn console_interrupt_releases_the_native_installation() -> Result<()> {
         .arg(paths.root());
     let log = temp.path().join("console.log");
     let mut child = ConsoleChild::spawn(&command, &log)?;
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(30),
         super::support::wait_for_listener(&paths, || {
             anyhow::ensure!(child.try_wait()?.is_none(), "console fixture exited");
@@ -223,7 +223,7 @@ async fn console_interrupt_releases_the_native_installation() -> Result<()> {
     anyhow::ensure!(attachment.snapshot(1).await["client"]["clientDid"] == seed_did);
     attachment.close().await;
     child.interrupt()?;
-    let status = tokio::time::timeout(Duration::from_secs(30), child.wait()).await??;
+    let status = nuclei::time::timeout(Duration::from_secs(30), child.wait()).await??;
     anyhow::ensure!(status.success(), "console fixture exited with {status}");
     let reopened = Arc::new(
         ClientRuntime::start_with_paths_and_options(

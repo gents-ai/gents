@@ -56,24 +56,22 @@ fn stub_router(addr: SocketAddr, token: Option<&str>) -> Router {
 
 struct Served {
     endpoint: String,
-    _server: tokio_util::task::AbortOnDropHandle<()>,
+    _server: nuclei::Task<()>,
 }
 
 async fn serve(router: impl FnOnce(SocketAddr) -> Router) -> Served {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
+    let (listener, addr) = gents_store::http_server::bind_loopback().await.unwrap();
     let router = router(addr);
-    let server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, router).await.unwrap();
-    }));
+    let server = gents_store::test_support::spawn_test_router_on(listener, router);
     Served {
         endpoint: format!("http://{addr}"),
         _server: server,
     }
 }
 
-fn client() -> reqwest::Client {
-    reqwest::Client::builder()
+fn client() -> net::http::Client {
+    gents_protocol::graphql::http_client_builder()
+        .unwrap()
         .no_proxy()
         .timeout(std::time::Duration::from_secs(5))
         .build()
@@ -114,7 +112,7 @@ fn generated_bind_cases_match_listener_validation() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_request_cases_bind_real_requests() {
     let cases = model_cases();
     assert_eq!(cases.requests.len(), 8);
@@ -159,7 +157,7 @@ async fn generated_request_cases_bind_real_requests() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn wrong_or_duplicated_bearer_is_refused() {
     let served = serve(|addr| stub_router(addr, Some("scrape-secret"))).await;
     let url = format!("{}/metrics", served.endpoint);
@@ -228,7 +226,7 @@ fn runtime_state(graphql: &str, node_did: &str) -> crate::http::router::RuntimeH
     .scrape_state
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn bound_listener_serves_only_the_exposition_without_operator_identity() {
     let home = tempfile::tempdir().unwrap();
     let paths =
@@ -285,14 +283,13 @@ async fn bound_listener_serves_only_the_exposition_without_operator_identity() {
     }
 
     shutdown_tx.send_replace(true);
-    tokio::time::timeout(std::time::Duration::from_secs(5), handle)
+    nuclei::time::timeout(std::time::Duration::from_secs(5), handle)
         .await
         .expect("metrics listener stops on shutdown")
-        .unwrap()
         .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn bind_refuses_unsafe_addresses_before_listening() {
     for (addr, token) in [
         ("0.0.0.0:0", Some("t")),

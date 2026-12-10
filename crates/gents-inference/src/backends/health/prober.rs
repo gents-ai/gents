@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use defra_node::Node as EmbeddedNode;
-use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::mpsc;
+use nuclei::sync::CancellationToken;
 
 use crate::backends::registry::{
     capture_backend_document, list_enabled_backends_for_runtime,
@@ -26,7 +26,7 @@ pub(super) struct CycleControl<'a> {
 
 pub async fn run_backend_probe_cycle(
     node: Arc<EmbeddedNode>,
-    client: &reqwest::Client,
+    client: &net::http::Client,
     health_map: &BackendHealthMap,
     options: &BackendProberOptions,
     node_did: &str,
@@ -44,7 +44,7 @@ pub async fn run_backend_probe_cycle(
 
 pub(super) async fn run_scheduled_backend_probe_cycle(
     node: Arc<EmbeddedNode>,
-    client: &reqwest::Client,
+    client: &net::http::Client,
     health_map: &BackendHealthMap,
     options: &BackendProberOptions,
     node_did: &str,
@@ -131,7 +131,7 @@ pub fn spawn_backend_prober(
     cancel: CancellationToken,
     node_did: String,
     progress: Arc<dyn AdmittedCallProgress>,
-) -> tokio::task::JoinHandle<()> {
+) -> nuclei::Task<()> {
     let backend_collection =
         gents_store::subscription_source::collection_ids(&node, ["InferenceBackendMetadata"])
             .unwrap_or_else(|error| {
@@ -139,10 +139,9 @@ pub fn spawn_backend_prober(
                 Vec::new()
             });
     let mut changes = gents_store::subscription_source::subscribe(&node, backend_collection);
-    tokio::spawn(async move {
-        let client = match reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
+    nuclei::spawn(async move {
+        let client = match gents_protocol::graphql::http_client_builder()
+            .and_then(|builder| builder.no_redirect().build())
         {
             Ok(client) => client,
             Err(error) => {
@@ -151,12 +150,12 @@ pub fn spawn_backend_prober(
             }
         };
 
-        let mut ticker = tokio::time::interval(options.probe_interval);
-        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut ticker = nuclei::time::interval(options.probe_interval);
+        ticker.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Skip);
         let mut schedule = ProbeSchedule::default();
 
         loop {
-            let periodic = tokio::select! {
+            let periodic = nuclei::select! {
                 biased;
                 _ = cancel.cancelled() => {
                     tracing::debug!("backend prober cancelled");

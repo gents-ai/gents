@@ -128,7 +128,7 @@ fn tool_turn(reason: Option<&str>) -> String {
     format!("data: {call}\n\ndata: {finish}\n\ndata: [DONE]\n\n")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn owned_loop_uses_each_turns_wire_finish_reason_for_tool_errors() {
     let backend = backend(vec![
         tool_turn(Some("length")),
@@ -279,7 +279,7 @@ async fn responses_outcomes(turns: Vec<String>) -> (Vec<String>, Vec<String>, Op
     (outcomes, executed, error)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn responses_token_limit_arguments_reach_owned_dispatch() {
     for case in argument_failure_cases()
         .iter()
@@ -307,7 +307,7 @@ async fn responses_token_limit_arguments_reach_owned_dispatch() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn responses_token_limit_does_not_change_valid_calls_or_later_turns() {
     let (outcomes, calls, error) = responses_outcomes(vec![
         responses_turn(
@@ -343,7 +343,7 @@ async fn responses_token_limit_does_not_change_valid_calls_or_later_turns() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_codex_stream_is_read_to_its_terminal_event_or_fails() {
     use gents_loop::provider::completion::CompletionRequest;
     use gents_loop::test_support::collect_stream::collect_stream;

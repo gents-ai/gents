@@ -475,10 +475,10 @@ impl TaskHookEnv {
     ) -> serde_json::Value {
         let doc_id = request.doc_id.clone();
         let mut daemon = self.daemon(fail);
-        let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
         let process =
             Box::pin(daemon.process_request_with_capacity(request, capacity, shutdown_rx));
-        tokio::time::timeout(Duration::from_secs(90), process)
+        nuclei::time::timeout(Duration::from_secs(90), process)
             .await
             .expect("request processing finished")
             .expect("request processing returned");
@@ -498,13 +498,13 @@ impl TaskHookEnv {
     {
         let doc_id = request.doc_id.clone();
         let mut daemon = self.daemon(false);
-        let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
         let action = async {
             wait_for_fifo(marker).await;
             on_fifo(doc_id.clone()).await;
         };
-        let (processed, ()) = tokio::time::timeout(timeout, async {
-            tokio::join!(daemon.process_request(request, shutdown_rx), action)
+        let (processed, ()) = nuclei::time::timeout(timeout, async {
+            nuclei::join!(daemon.process_request(request, shutdown_rx), action)
         })
         .await
         .expect("fifo-synchronized request processing finished");
@@ -548,8 +548,8 @@ impl TaskHookEnv {
             false,
             BackgroundExecutionRegistry::default().with_task_hook_records(records.to_path_buf()),
         );
-        let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-        tokio::select! {
+        let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
+        nuclei::select! {
             _ = daemon.process_request(request, shutdown_rx) => panic!("the held hook must not finish"),
             () = wait_for_fifo(marker) => {}
         }
@@ -648,9 +648,8 @@ async fn wait_for_fifo(marker: &Path) {
 
     let path = marker.to_path_buf();
     let _unblock = UnblockFifo(path.clone());
-    tokio::task::spawn_blocking(move || std::fs::read_to_string(&path))
+    nuclei::task::spawn_blocking(move || std::fs::read_to_string(&path))
         .await
-        .expect("hook marker reader task")
         .expect("read hook started fifo");
 }
 
@@ -658,7 +657,7 @@ fn reason(row: &serde_json::Value) -> &str {
     row["failure_reason"].as_str().unwrap_or_default()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn retirement_leaves_the_same_physical_request_pending_until_a_new_runtime_claims_it() {
     use gents_protocol::serve_lifecycle::replacement::RetirementAuthority;
 
@@ -681,7 +680,7 @@ async fn retirement_leaves_the_same_physical_request_pending_until_a_new_runtime
         })
         .unwrap();
     let mut retired = env.daemon_with(false, executions);
-    let (_shutdown, receiver) = tokio::sync::watch::channel(false);
+    let (_shutdown, receiver) = nuclei::sync::watch::channel(false);
     retired
         .process_request(request.clone(), receiver)
         .await
@@ -696,7 +695,7 @@ async fn retirement_leaves_the_same_physical_request_pending_until_a_new_runtime
     assert!(env.mark("admitted").exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_failing_before_hook_stops_the_request_before_the_provider() {
     let env = TaskHookEnv::new().await;
     env.install_task(json!([hook_spec(
@@ -716,7 +715,7 @@ async fn a_failing_before_hook_stops_the_request_before_the_provider() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn configured_gate_skip_completes_without_provider_or_failure_hooks() {
     let env = TaskHookEnv::new().await;
     env.install_task(json!([
@@ -736,7 +735,7 @@ async fn configured_gate_skip_completes_without_provider_or_failure_hooks() {
     assert!(env.mark("sweep").exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cleanup_failure_after_a_gate_skip_fails_the_request() {
     let env = TaskHookEnv::new().await;
     env.install_task(json!([
@@ -752,7 +751,7 @@ async fn cleanup_failure_after_a_gate_skip_fails_the_request() {
     assert!(reason(&row).contains("cleanup-broke"), "{row}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn passing_hooks_leave_a_manual_task_run_completed() {
     let env = TaskHookEnv::new().await;
     env.install_task(json!([
@@ -779,7 +778,7 @@ async fn passing_hooks_leave_a_manual_task_run_completed() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_failing_cleanup_keeps_the_agent_failure_as_the_primary_error() {
     let env = TaskHookEnv::new().await;
     env.install_task(json!([
@@ -800,7 +799,7 @@ async fn a_failing_cleanup_keeps_the_agent_failure_as_the_primary_error() {
     assert!(env.mark("reported").exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn interrupting_a_held_after_success_hook_cancels_it_and_interrupts_the_request() {
     let env = TaskHookEnv::new().await;
     let held = env.held_script("verify-started", "verify-finished");
@@ -825,7 +824,7 @@ async fn interrupting_a_held_after_success_hook_cancels_it_and_interrupts_the_re
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn interrupting_a_before_hook_skips_the_agent_and_still_cleans_up() {
     let env = TaskHookEnv::new().await;
     let held = env.held_script("prepare-started", "prepare-finished");
@@ -847,7 +846,7 @@ async fn interrupting_a_before_hook_skips_the_agent_and_still_cleans_up() {
     assert!(env.mark("swept").exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn task_bindings_follow_the_lean_model() {
     use gents_toolcalls::call::task_hooks::TaskBindingRefusal;
     for case in gents_lean_vocab::families::task_hooks_hookless_bound_request::cases::<
@@ -991,7 +990,7 @@ async fn materialize_writer_binding(env: &TaskHookEnv, request: &AgentRequest) {
     .expect("materialize the writer binding");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn claim_admission_rejection_releases_the_bound_workspace() {
     let env = TaskHookEnv::new().await;
     let (_placement, request) = env.setup_bound_workspace_request(json!([])).await;
@@ -1021,7 +1020,7 @@ async fn claim_admission_rejection_releases_the_bound_workspace() {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn refused_worker_ticket_releases_the_bound_workspace_before_work() {
     use crate::runtime::agent::worker_capacity::{RequestGuard, WorkerCapacity, WorkerTicket};
 
@@ -1046,7 +1045,7 @@ async fn refused_worker_ticket_releases_the_bound_workspace_before_work() {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn a_skipped_gate_releases_the_bound_workspace() {
     let env = TaskHookEnv::new().await;
     let (_placement, request) = env
@@ -1066,7 +1065,7 @@ async fn a_skipped_gate_releases_the_bound_workspace() {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn a_failing_before_hook_releases_the_bound_workspace() {
     let env = TaskHookEnv::new().await;
     let (_placement, request) = env
@@ -1089,7 +1088,7 @@ async fn a_failing_before_hook_releases_the_bound_workspace() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_restart_during_a_before_hook_runs_cleanup_once_without_rerunning_it() {
     let env = TaskHookEnv::new().await;
     let held = env.logging(
@@ -1112,7 +1111,7 @@ async fn a_restart_during_a_before_hook_runs_cleanup_once_without_rerunning_it()
     assert_eq!(env.calls(), 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_restart_during_cleanup_runs_only_the_remaining_cleanup() {
     let env = TaskHookEnv::new().await;
     let held = env.logging("first", &format!("{}; sleep 30", env.fifo("first-started")));
@@ -1130,7 +1129,7 @@ async fn a_restart_during_cleanup_runs_only_the_remaining_cleanup() {
     assert_eq!(env.log_lines(), vec!["first", "second"]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn losing_the_lease_mid_work_skips_after_failure_and_still_cleans_up() {
     let mut env = TaskHookEnv::new().await;
     Arc::get_mut(&mut env.agent_config)
@@ -1151,13 +1150,13 @@ async fn losing_the_lease_mid_work_skips_after_failure_and_still_cleans_up() {
         .last()
         .cloned()
         .expect("daemon model");
-    let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
     let replace = async {
         model.wait_for_calls(1).await;
         env.replace_generation(&doc_id).await;
     };
-    let (processed, ()) = tokio::time::timeout(Duration::from_secs(60), async {
-        tokio::join!(daemon.process_request(request, shutdown_rx), replace)
+    let (processed, ()) = nuclei::time::timeout(Duration::from_secs(60), async {
+        nuclei::join!(daemon.process_request(request, shutdown_rx), replace)
     })
     .await
     .expect("lease loss is observed");
@@ -1174,7 +1173,7 @@ async fn losing_the_lease_mid_work_skips_after_failure_and_still_cleans_up() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn shutdown_before_any_hook_launches_leaves_no_record_to_recover() {
     let env = TaskHookEnv::new().await;
     env.install_task(json!([
@@ -1186,7 +1185,7 @@ async fn shutdown_before_any_hook_launches_leaves_no_record_to_recover() {
     let executions = BackgroundExecutionRegistry::default().with_task_hook_records(records.clone());
     let request = env.create_request(Lineage::ManualFire, false).await;
     let mut daemon = env.daemon_model(false, false, executions.clone());
-    let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(true);
+    let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(true);
     daemon
         .process_request(request, shutdown_rx)
         .await
@@ -1209,7 +1208,7 @@ async fn shutdown_before_any_hook_launches_leaves_no_record_to_recover() {
     assert!(outcome.task_hooks.unwrap() == 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_before_hook_that_outlives_the_request_deadline_fails_the_request_clearly() {
     let env = TaskHookEnv::with_deadline(Duration::from_secs(2)).await;
     env.install_task(json!([
@@ -1226,7 +1225,7 @@ async fn a_before_hook_that_outlives_the_request_deadline_fails_the_request_clea
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn workspace_seal_completes_before_the_after_phase_is_selected() {
     let env = TaskHookEnv::new().await;
     let (_placement, request) = env
@@ -1249,7 +1248,7 @@ async fn workspace_seal_completes_before_the_after_phase_is_selected() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn revocation_during_a_before_hook_cancels_it_and_still_cleans_up() {
     let mut env = TaskHookEnv::new().await;
     // A revocation writes no interrupt latch; the execution observes it at its
@@ -1281,7 +1280,7 @@ async fn revocation_during_a_before_hook_cancels_it_and_still_cleans_up() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn revocation_during_an_after_success_hook_cancels_it_and_still_cleans_up() {
     let mut env = TaskHookEnv::new().await;
     // A revocation writes no interrupt latch; the execution observes it at its
@@ -1308,7 +1307,7 @@ async fn revocation_during_an_after_success_hook_cancels_it_and_still_cleans_up(
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn revocation_between_hooks_is_checked_before_the_next_renewal_poll() {
     for case in gents_lean_vocab::families::task_hooks_contracts_daemon_revocation::cases::<
         String,
@@ -1380,7 +1379,7 @@ async fn revocation_between_hooks_is_checked_before_the_next_renewal_poll() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn natural_finish_excludes_task_and_workspace_success_effects() {
     let env = TaskHookEnv::new().await;
     let mut request = env.create_request(Lineage::ManualFire, false).await;

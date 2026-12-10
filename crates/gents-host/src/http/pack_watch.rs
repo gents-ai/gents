@@ -44,7 +44,7 @@ pub(super) async fn watch(
         );
     };
     let access = gents_store::config_client::ConfigAccess::Graphql(reader);
-    let watcher = match tokio::time::timeout(
+    let watcher = match nuclei::time::timeout(
         Duration::from_secs(10),
         runtime.watch_ux_data(access, request),
     )
@@ -89,6 +89,6 @@ pub(super) async fn watch(
             async move { Ok::<_, Infallible>(Event::default().event("next").data(initial)) },
         )
         .chain(updates)
-        .take_until(tokio::time::sleep(WATCH_LIFETIME));
+        .take_until(nuclei::time::sleep(WATCH_LIFETIME));
     crate::http::private_reader::private(Sse::new(stream).into_response())
 }

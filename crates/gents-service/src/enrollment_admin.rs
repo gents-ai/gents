@@ -34,7 +34,7 @@ pub async fn submit_enrollment_decision(
     anyhow::ensure!(!request_id.is_empty(), "request_id must not be empty");
     let identity = resolve_home_identity(Some(home))
         .context("loading operator identity for enrollment decision")?;
-    let mut url = reqwest::Url::parse(graphql).context("parsing runtime GraphQL endpoint")?;
+    let mut url = url::Url::parse(graphql).context("parsing runtime GraphQL endpoint")?;
     url.set_path("/enrollment/decisions");
     url.set_query(None);
     url.set_fragment(None);
@@ -54,7 +54,7 @@ pub async fn submit_enrollment_decision(
         .await
         .context("signing enrollment operator command")?;
 
-    let response = reqwest::Client::builder()
+    let response = gents_protocol::graphql::http_client_builder()?
         .timeout(std::time::Duration::from_secs(30))
         .build()?
         .post(url)
@@ -90,7 +90,7 @@ pub async fn submit_enrollment_decision(
 #[derive(Debug, thiserror::Error)]
 #[error("runtime rejected enrollment decision ({status}): {message}")]
 pub struct EnrollmentDecisionRejected {
-    pub status: reqwest::StatusCode,
+    pub status: net::http::StatusCode,
     pub message: String,
     pub code: Option<gents_protocol::enrollment::EnrollmentDecisionRefusalCode>,
 }
@@ -115,7 +115,7 @@ pub async fn load_enrollment_query(
 ) -> Result<serde_json::Value> {
     let identity = resolve_home_identity(Some(home))
         .context("loading operator identity for enrollment query")?;
-    let mut url = reqwest::Url::parse(graphql).context("parsing runtime GraphQL endpoint")?;
+    let mut url = url::Url::parse(graphql).context("parsing runtime GraphQL endpoint")?;
     url.set_path("/enrollment/pending");
     url.set_query(None);
     url.set_fragment(None);
@@ -131,7 +131,7 @@ pub async fn load_enrollment_query(
         .sign(&command.signing_payload())
         .await
         .context("signing enrollment query")?;
-    let response = reqwest::Client::builder()
+    let response = gents_protocol::graphql::http_client_builder()?
         .timeout(std::time::Duration::from_secs(30))
         .build()?
         .post(url)

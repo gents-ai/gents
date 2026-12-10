@@ -7,7 +7,7 @@ use gents_toolcalls::call::lifecycle::admission_fixture::{
 use gents_toolcalls::call::lifecycle::ToolCallLifecycle;
 use std::sync::Arc;
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_completion_at_the_bound_returns_at_the_callers_hop() {
     use gents_store::identity::NodeIdentity;
     let message = published_session_message(PublishedAdmissionOptions {
@@ -204,7 +204,7 @@ async fn a_completion_at_the_bound_returns_at_the_callers_hop() {
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_paired_client_session_receives_its_agent_new_result() {
     let (message, mut calling) = published_session_message_with_owner(PublishedAdmissionOptions {
         name: "paired-client-agent-new".to_owned(),

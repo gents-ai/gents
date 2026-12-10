@@ -8,10 +8,7 @@ use clap::Parser;
 /// handles and asking a noninteractive child to reopen them. Automatic
 /// preparation never selects this entry point; further prompts are disabled
 /// once the existing identity and store key are loaded.
-pub async fn prepare_runtime_after_unlock(
-    home: &Path,
-    runtime: tokio::runtime::Handle,
-) -> Result<()> {
+pub async fn prepare_runtime_after_unlock(home: &Path, edge: edge::Edge) -> Result<()> {
     ensure!(
         home.is_absolute(),
         "runtime home must be an absolute directory"
@@ -26,14 +23,17 @@ pub async fn prepare_runtime_after_unlock(
         unreachable!("the explicit entry point selects runtime preparation");
     };
     args.serve.keychain_startup_approval = true;
-    let telemetry =
-        gents_service::telemetry::init(crate::DEFAULT_LOG_FILTER, args.serve.system_log)?;
+    let telemetry = gents_service::telemetry::init(
+        crate::DEFAULT_LOG_FILTER,
+        args.serve.system_log,
+        edge.clone(),
+    )?;
     let result = gents_host::prepare_runtime::prepare(
         args,
-        runtime,
+        edge,
         std::sync::Arc::new(crate::commands::serve_client::CliServeClient),
     )
     .await;
-    telemetry.shutdown();
+    telemetry.shutdown_async().await;
     result
 }

@@ -8,10 +8,10 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
+use nuclei::sync::CancellationToken;
+use nuclei::sync::{mpsc, oneshot, watch};
 use rapidhash::RapidHashSet;
 use serde::Deserialize;
-use tokio::sync::{mpsc, oneshot, watch};
-use tokio_util::sync::CancellationToken;
 
 use gents_store::identity::NodeIdentity;
 
@@ -143,17 +143,17 @@ impl EnrollmentAuthorityHandle {
             .signed_duration_since(Utc::now())
             .to_std()
             .unwrap_or_default();
-        let expiry = tokio::time::sleep(remaining);
-        tokio::pin!(expiry);
+        let expiry = nuclei::time::sleep(remaining);
+        let mut expiry = std::pin::pin!(expiry);
         loop {
-            let current = tokio::select! {
+            let current = nuclei::select! {
                 current = self.fresh_authorization(&expected.member_did, &expected.member_peer) => current?,
                 _ = &mut expiry => return Ok(()),
             };
             if current.as_ref() != Some(expected) {
                 return Ok(());
             }
-            tokio::select! {
+            nuclei::select! {
                 result = changes.changed() => result.context("enrollment authority owner stopped")?,
                 _ = &mut expiry => return Ok(()),
             }
@@ -258,7 +258,7 @@ pub fn enrollment_authority_channel() -> (EnrollmentAuthorityOwner, EnrollmentAu
 #[cfg(any(test, feature = "test-fixtures"))]
 #[derive(Clone)]
 pub struct TestEnrollmentAuthority {
-    current: Arc<tokio::sync::RwLock<Option<EnrollmentAuthorizationFence>>>,
+    current: Arc<nuclei::sync::RwLock<Option<EnrollmentAuthorizationFence>>>,
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -276,9 +276,9 @@ pub fn test_enrollment_authority(
         EnrollmentProjection::default(),
     )));
     let (commands, mut command_receiver) = mpsc::channel(32);
-    let current = Arc::new(tokio::sync::RwLock::new(initial));
+    let current = Arc::new(nuclei::sync::RwLock::new(initial));
     let task_current = current.clone();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         while let Some(command) = command_receiver.recv().await {
             let current = task_current.read().await.clone();
             match command {
@@ -305,7 +305,8 @@ pub fn test_enrollment_authority(
             }
         }
         drop(sender);
-    });
+    })
+    .detach();
     (
         TestEnrollmentAuthority { current },
         EnrollmentAuthorityHandle { receiver, commands },
@@ -321,7 +322,7 @@ fn publish_ready(
         if *current == next {
             return false;
         }
-        *current = next;
+        *current = next.clone();
         true
     });
 }
@@ -332,7 +333,7 @@ fn publish_failed(sender: &watch::Sender<EnrollmentAuthorityState>, error: &anyh
         if *current == next {
             return false;
         }
-        *current = next;
+        *current = next.clone();
         true
     });
 }
@@ -552,8 +553,8 @@ pub async fn run_enrollment_reconciler(
         renewal_offer_id,
         super::enrollment_store::enrollment_projection_epoch(&node),
     );
-    let mut interval = tokio::time::interval(intervals.pairing_sweep);
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut interval = nuclei::time::interval(intervals.pairing_sweep);
+    interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
 
     loop {
         let pre_drain = drain_subscription(&mut subscription, &mut subscription_open, &mut cache);
@@ -612,12 +613,12 @@ pub async fn run_enrollment_reconciler(
             continue;
         }
         loop {
-            tokio::select! {
+            nuclei::select! {
                 biased;
                 _ = cancel.cancelled() => return Ok(()),
                 _ = interval.tick() => break,
-                _ = tokio::time::sleep(member_renewal.wait_duration()) => break,
-                _ = tokio::time::sleep(std::time::Duration::from_millis(250)), if renewal_intent_cursor.is_some() => break,
+                _ = nuclei::time::sleep(member_renewal.wait_duration()) => break,
+                _ = nuclei::time::sleep(std::time::Duration::from_millis(250)), if renewal_intent_cursor.is_some() => break,
                 batch = subscription.recv(), if subscription_open => {
                     let Some(batch) = batch else {
                         tracing::warn!("enrollment change subscription closed; continuing periodic sweeps");
@@ -677,11 +678,11 @@ async fn serve_authority_during_sweep_with_cache(
     state: &mut CachedAuthorityState<'_>,
     cancel: &CancellationToken,
 ) -> Option<SweepAuthorityOutcome> {
-    tokio::pin!(sweep);
+    let mut sweep = std::pin::pin!(sweep);
     let mut sweep_requested = false;
     let mut wakes_renewal = false;
     loop {
-        tokio::select! {
+        nuclei::select! {
             biased;
             _ = cancel.cancelled() => return None,
             loaded = &mut sweep => {
@@ -728,9 +729,9 @@ async fn serve_authority_during_sweep(
     commands: &mut mpsc::Receiver<EnrollmentAuthorityCommand>,
     cancel: &CancellationToken,
 ) -> bool {
-    tokio::pin!(sweep);
+    let mut sweep = std::pin::pin!(sweep);
     loop {
-        tokio::select! {
+        nuclei::select! {
             biased;
             _ = cancel.cancelled() => return false,
             _ = &mut sweep => return true,
@@ -1589,7 +1590,7 @@ mod tests {
     use super::*;
     use gents_store::identity::KeyIdentity;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn signed_enrollment_reconciles_the_local_pairing_witness_without_replicating_it() {
         use crate::p2p_reconcile::embedded_impl::push_documents_to_peer;
         use crate::p2p_reconcile::embedded_impl::tests::fixtures::{
@@ -1812,7 +1813,7 @@ mod tests {
         assert!(desired_routes_at(&projection_with_active(expired), now).is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn delivery_authorization_survives_transport_failure_and_stale_observations() {
         use crate::test_support::doubles::CurrentProjectionReader;
         let active = active_enrollment(1, "2099-01-01T00:00:00Z");
@@ -1829,21 +1830,21 @@ mod tests {
         let (mut owner, handle) = enrollment_authority_channel();
         let sender = owner.sender.clone();
         publish_ready(&sender, projection.clone());
-        let task = tokio::spawn(async move {
+        let task = nuclei::spawn(async move {
             while let Some(command) = owner.commands.recv().await {
                 handle_authority_command(&reader, &owner.sender, command).await;
             }
         });
         let watch = handle.authorization_lost(&expected);
-        tokio::pin!(watch);
+        let mut watch = std::pin::pin!(watch);
         assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(20), &mut watch)
+            nuclei::time::timeout(std::time::Duration::from_millis(20), &mut watch)
                 .await
                 .is_err()
         );
         publish_failed(&sender, &anyhow::anyhow!("unrelated route write failed"));
         assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(20), &mut watch)
+            nuclei::time::timeout(std::time::Duration::from_millis(20), &mut watch)
                 .await
                 .is_err(),
             "a data-plane failure does not revoke successfully loaded authority"
@@ -1856,14 +1857,14 @@ mod tests {
         *loaded.lock().unwrap() = unrelated.clone();
         publish_ready(&sender, unrelated);
         assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(20), &mut watch)
+            nuclei::time::timeout(std::time::Duration::from_millis(20), &mut watch)
                 .await
                 .is_err()
         );
         // A sweep can publish an old snapshot after a fresh command has reloaded.
         publish_ready(&sender, EnrollmentProjection::default());
         assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(20), &mut watch)
+            nuclei::time::timeout(std::time::Duration::from_millis(20), &mut watch)
                 .await
                 .is_err(),
             "a stale observation must be reloaded before cancelling"
@@ -1871,15 +1872,15 @@ mod tests {
         *loaded.lock().unwrap() =
             projection_with_active(active_enrollment(2, "2099-01-01T00:00:00Z"));
         publish_ready(&sender, loaded.lock().unwrap().clone());
-        tokio::time::timeout(std::time::Duration::from_secs(1), watch)
+        nuclei::time::timeout(std::time::Duration::from_secs(1), watch)
             .await
             .unwrap()
             .unwrap();
         task.abort();
-        assert!(task.await.unwrap_err().is_cancelled());
+        assert!(task.join().await.unwrap_err().is_cancelled());
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn delivery_authorization_expires_even_when_reload_is_stalled() {
         let active = active_enrollment(
             1,
@@ -1893,7 +1894,7 @@ mod tests {
         .unwrap()
         .unwrap();
         let (_owner, handle) = enrollment_authority_channel();
-        tokio::time::timeout(
+        nuclei::time::timeout(
             std::time::Duration::from_secs(61),
             handle.authorization_lost(&expected),
         )
@@ -1902,7 +1903,7 @@ mod tests {
         .unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn delivery_authorization_fails_when_owner_stops() {
         let active = active_enrollment(1, "2099-01-01T00:00:00Z");
         let expected = exact_authorization_fence(
@@ -1917,7 +1918,7 @@ mod tests {
         assert!(handle.authorization_lost(&expected).await.is_err());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn stalled_network_sweep_serves_fresh_authority_and_revocation() {
         let active = active_enrollment(1, "2099-01-01T00:00:00Z");
         let member = active.request.candidate_did.clone();
@@ -1929,8 +1930,8 @@ mod tests {
             ])),
         };
         let (mut owner, handle) = enrollment_authority_channel();
-        let (release, held) = tokio::sync::oneshot::channel();
-        let task = tokio::spawn(async move {
+        let (release, held) = nuclei::sync::oneshot::channel();
+        let task = nuclei::spawn(async move {
             serve_authority_during_sweep(
                 async {
                     held.await.unwrap();
@@ -1942,7 +1943,7 @@ mod tests {
             )
             .await
         });
-        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        nuclei::time::timeout(std::time::Duration::from_secs(2), async {
             assert!(handle
                 .fresh_member_authorization(&member)
                 .await
@@ -1959,7 +1960,7 @@ mod tests {
         .expect("fresh authority must not wait for network replay");
         assert!(!task.is_finished(), "the network effect is still held");
         release.send(()).unwrap();
-        assert!(task.await.unwrap());
+        assert!(task.await);
     }
 
     #[test]
@@ -1977,7 +1978,7 @@ mod tests {
         assert_eq!(*handle.current().unwrap(), EnrollmentProjection::default());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn enrollment_projection_cache_hits_and_selectively_invalidates() {
         use crate::test_support::doubles::CountingProjectionReader;
         use events::Bus as _;
@@ -2009,9 +2010,9 @@ mod tests {
             epoch.clone(),
         );
         let (mut owner, handle) = enrollment_authority_channel();
-        let (release, held) = tokio::sync::oneshot::channel();
+        let (release, held) = nuclei::sync::oneshot::channel();
         let task_reader = Arc::clone(&reader);
-        let task = tokio::spawn(async move {
+        let task = nuclei::spawn(async move {
             let mut state = CachedAuthorityState {
                 subscription: &mut subscription,
                 subscription_open: &mut subscription_open,
@@ -2146,10 +2147,10 @@ mod tests {
 
         // Closing the subscription disables caching.
         release.send(()).unwrap();
-        let (mut subscription, mut subscription_open, mut cache, mut owner) = task.await.unwrap();
+        let (mut subscription, mut subscription_open, mut cache, mut owner) = task.await;
         drop(bus);
         *reader.projection.lock().unwrap() = projection_with_active(active);
-        let loop_task = tokio::spawn(async move {
+        let loop_task = nuclei::spawn(async move {
             let mut state = CachedAuthorityState {
                 subscription: &mut subscription,
                 subscription_open: &mut subscription_open,
@@ -2177,6 +2178,6 @@ mod tests {
             .unwrap()
             .is_some());
         drop(handle);
-        assert_eq!(loop_task.await.unwrap(), 8);
+        assert_eq!(loop_task.await, 8);
     }
 }

@@ -46,15 +46,14 @@ impl LiveJobs {
     async fn boot(name: &str) -> Self {
         let target = live_target().await;
         let db = trial_store(name).await;
-        let home = tokio::task::spawn_blocking(tempfile::tempdir)
+        let home = nuclei::task::spawn_blocking(tempfile::tempdir)
             .await
-            .unwrap()
             .unwrap();
-        let root = tokio::fs::canonicalize(home.path()).await.unwrap();
+        let root = nuclei::fs::canonicalize(home.path()).await.unwrap();
         let cwd = root.join("work");
-        tokio::fs::create_dir(&cwd).await.unwrap();
+        nuclei::fs::create_dir(&cwd).await.unwrap();
         let fifo = root.join("release");
-        let release = tokio::task::spawn_blocking(move || {
+        let release = nuclei::task::spawn_blocking(move || {
             use std::os::unix::fs::OpenOptionsExt;
             assert!(std::process::Command::new("mkfifo")
                 .arg(&fifo)
@@ -68,8 +67,7 @@ impl LiveJobs {
                 .open(fifo)
                 .unwrap()
         })
-        .await
-        .unwrap();
+        .await;
         let actors = install_job_fixture(&db, home.path(), job_settings()).await;
         let live = LiveUser::install(&db, &target).await;
         select_profiles(
@@ -168,11 +166,10 @@ impl LiveJobs {
     }
 
     async fn submit_job(&self, session: &str, name: &str, plan: Vec<PlanEntry>) {
-        let plan = tokio::task::spawn_blocking(move || {
+        let plan = nuclei::task::spawn_blocking(move || {
             plan.iter().map(PlanEntry::to_json).collect::<Vec<_>>()
         })
-        .await
-        .unwrap();
+        .await;
         let arguments = json!({"args":{"plan":plan}});
         submit_with_cwd(&self.live.access, &self.actors.fixture, &self.live.node_did, session, name,
             format!("Call job_fixture exactly once with these exact arguments: {arguments}. Acknowledge the receipt or refusal and end the turn. Do not retry, inspect, or start another job."), &self.cwd).await;
@@ -196,7 +193,7 @@ impl LiveJobs {
 
     async fn job(&self, row: &Value, until: impl Fn(&JobView) -> bool) -> JobView {
         let mut changes = self.live.access.subscribe_changes("AgentToolCall").await;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+        let deadline = nuclei::time::Instant::now() + Duration::from_secs(120);
         loop {
             let view = match load_job_view(
                 &self.live.access,
@@ -223,7 +220,7 @@ impl LiveJobs {
             if until(&view) {
                 return view;
             }
-            tokio::time::timeout_at(deadline, changes.recv())
+            nuclei::time::timeout_at(deadline, changes.recv())
                 .await
                 .expect("job did not reach its required state");
         }
@@ -287,9 +284,7 @@ fn entry(when: Value, output: gents_protocol::job::JobStepOutput) -> PlanEntry {
 
 async fn holding_plan(handle: &str, spawns: Vec<gents_protocol::job::JobSpawn>) -> Vec<PlanEntry> {
     let handle = handle.to_owned();
-    let pin = tokio::task::spawn_blocking(move || guest_pin(&handle))
-        .await
-        .unwrap();
+    let pin = nuclei::task::spawn_blocking(move || guest_pin(&handle)).await;
     let mut entries = vec![entry(json!({"step":0}), effects(Some(pin), spawns.clone()))];
     entries.extend(spawns.iter().map(|child| {
         entry(
@@ -301,16 +296,15 @@ async fn holding_plan(handle: &str, spawns: Vec<gents_protocol::job::JobSpawn>) 
     entries
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn spawn_cwd_with_dotdot_symlink_or_outside_caller_cwd_fails_closed_with_no_child() {
     let h = LiveJobs::boot("live-job-cwd-policy").await;
     let outside = h.home.path().join("outside");
-    tokio::fs::create_dir(&outside).await.unwrap();
+    nuclei::fs::create_dir(&outside).await.unwrap();
     let link = h.cwd.join("link");
     let target = outside.clone();
-    tokio::task::spawn_blocking(move || std::os::unix::fs::symlink(target, link))
+    nuclei::task::spawn_blocking(move || std::os::unix::fs::symlink(target, link))
         .await
-        .unwrap()
         .unwrap();
     for (name, cwd) in [
         ("dotdot", "../outside".to_owned()),
@@ -330,7 +324,7 @@ async fn spawn_cwd_with_dotdot_symlink_or_outside_caller_cwd_fails_closed_with_n
     h.runtime.shutdown().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn job_plan_addressed_to_a_peer_agent_is_refused_and_the_turn_completes() {
     let h = LiveJobs::boot("live-job-peer-policy").await;
     let peer = trial_store("live-job-peer-target").await;
@@ -398,12 +392,10 @@ async fn job_plan_addressed_to_a_peer_agent_is_refused_and_the_turn_completes() 
     h.runtime.shutdown().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn child_cwd_outside_the_operator_root_is_refused_by_the_child_admission() {
     let h = LiveJobs::boot("live-job-moved-root").await;
-    let pin = tokio::task::spawn_blocking(|| guest_pin("root"))
-        .await
-        .unwrap();
+    let pin = nuclei::task::spawn_blocking(|| guest_pin("root")).await;
     let plan = vec![
         entry(
             json!({"step":0}),
@@ -422,26 +414,23 @@ async fn child_cwd_outside_the_operator_root_is_refused_by_the_child_admission()
     ];
     let row = h.invoke("live-job-root-move", plan).await;
     h.wait_held(&row, 1).await;
-    let outside = tokio::task::spawn_blocking(tempfile::tempdir)
+    let outside = nuclei::task::spawn_blocking(tempfile::tempdir)
         .await
-        .unwrap()
         .unwrap();
-    tokio::fs::rename(&h.cwd, h.home.path().join("work-before"))
+    nuclei::fs::rename(&h.cwd, h.home.path().join("work-before"))
         .await
         .unwrap();
     let target = outside.path().to_owned();
     let link = h.cwd.clone();
-    tokio::task::spawn_blocking(move || std::os::unix::fs::symlink(target, link))
+    nuclei::task::spawn_blocking(move || std::os::unix::fs::symlink(target, link))
         .await
-        .unwrap()
         .unwrap();
     let mut release = h.release.try_clone().unwrap();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         use std::io::Write;
         release.write_all(b"release\n").unwrap();
     })
-    .await
-    .unwrap();
+    .await;
     h.finish_refused_child(row).await;
 }
 
@@ -470,7 +459,7 @@ impl LiveJobs {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn operator_cancel_and_non_job_stop_each_end_the_row_cancelled() {
     for operator in [true, false] {
         let name = if operator {

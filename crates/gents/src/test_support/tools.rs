@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use gents_loop::tool::{BoxFuture, ToolCallEnvelope, ToolDefinition, ToolDyn, ToolError};
-use tokio::sync::{watch, Notify};
+use nuclei::sync::{watch, Notify};
 
 #[derive(Clone)]
 pub struct FixedOutputTool {

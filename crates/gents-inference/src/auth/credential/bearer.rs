@@ -7,7 +7,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
 use defra_node::Node as EmbeddedNode;
-use tokio::sync::Mutex;
+use nuclei::sync::Mutex;
 
 use super::*;
 
@@ -128,7 +128,7 @@ pub struct DbCredentialBearer {
     node_did: String,
     provider: String,
     credential_id: String,
-    http: reqwest::Client,
+    http: net::http::Client,
     cache: Mutex<Option<OAuthCredential>>,
     refresh_lock: Mutex<Option<(std::time::Instant, OAuthAuthProblem)>>,
     is_owner: bool,
@@ -154,10 +154,9 @@ impl DbCredentialBearer {
             node_did: node_did.into(),
             provider: provider.into(),
             credential_id: credential_id.into(),
-            http: reqwest::Client::builder()
-                .timeout(REFRESH_REQUEST_TIMEOUT)
-                .build()
-                .expect("reqwest client with a timeout builds like Client::new()"),
+            http: gents_protocol::graphql::http_client_builder()
+                .and_then(|builder| builder.timeout(REFRESH_REQUEST_TIMEOUT).build())
+                .expect("net HTTP client with a timeout builds like Client::new()"),
             cache: Mutex::new(None),
             refresh_lock: Mutex::new(None),
             is_owner,
@@ -287,7 +286,7 @@ impl DbCredentialBearer {
                 Err(error) => {
                     last_error = Some(error);
                     if attempt + 1 < 3 {
-                        tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                        nuclei::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
                         delay_ms *= 2;
                     }
                 }
@@ -487,7 +486,7 @@ mod native_access_tests {
     use gents_store::config_client::{ConfigAccess, GraphqlEndpoint, NodePermission};
     use gents_store::identity::NodeIdentity;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn runtime_refresh_uses_native_writer_grant() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
         let user =

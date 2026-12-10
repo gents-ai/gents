@@ -93,7 +93,7 @@ mod legacy_backend_tests {
     use super::*;
     use std::sync::Arc;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn legacy_history_preflight_leaves_existing_document_untouched() -> anyhow::Result<()> {
         let node = Arc::new(crate::test_support::node_builder().build().await?);
         let access = crate::config_client::ConfigAccess::local(node.clone());
@@ -137,7 +137,7 @@ mod legacy_backend_tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn unbound_legacy_schema_is_refused_even_when_no_rows_are_visible() -> anyhow::Result<()>
     {
         let node = crate::test_support::node_builder().build().await?;
@@ -169,7 +169,7 @@ mod legacy_backend_tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn fresh_baseline_installs_private_legacy_schema() -> anyhow::Result<()> {
         use crate::identity::NodeIdentity;
         use crate::local::backend_protection::FreshBackendStore;
@@ -179,31 +179,31 @@ mod legacy_backend_tests {
             let data = home.join("data");
             let lock_home = home.clone();
             let lock_data = data.clone();
-            let lock = tokio::task::spawn_blocking(move || {
+            let lock = nuclei::task::spawn_blocking(move || {
                 std::fs::create_dir_all(&lock_data)?;
                 Ok::<_, anyhow::Error>(crate::local::home::lock_store(&lock_home, &lock_data)?)
             })
-            .await??;
+            .await?;
             if !case.input.origin {
-                tokio::fs::write(data.join("stray"), b"not fresh").await?;
+                nuclei::fs::write(data.join("stray"), b"not fresh").await?;
             }
             let key = crate::local::store_key::StoreKey::from_host(&[5; 32])?;
             let identity_path = home.join("node.key");
-            let runtime = tokio::task::spawn_blocking(
+            let runtime = nuclei::task::spawn_blocking(
                 move || -> anyhow::Result<std::sync::Arc<dyn NodeIdentity>> {
                     Ok(std::sync::Arc::new(
                         crate::identity::KeyIdentity::load_or_create(identity_path, None)?,
                     ))
                 },
             )
-            .await??;
+            .await?;
             let owner_path = home.join("owner.key");
-            let owner = tokio::task::spawn_blocking(move || -> anyhow::Result<identity::Did> {
+            let owner = nuclei::task::spawn_blocking(move || -> anyhow::Result<identity::Did> {
                 Ok(identity::Did::new(
                     crate::identity::KeyIdentity::load_or_create(owner_path, None)?.did(),
                 )?)
             })
-            .await??;
+            .await?;
             let did = runtime.did().to_owned();
             let initialized = match FreshBackendStore::observe(&data, &lock).await {
                 Ok(fresh) => fresh
@@ -246,17 +246,17 @@ mod legacy_backend_tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn private_legacy_schema_retains_binding_after_reopen() -> anyhow::Result<()> {
         use crate::identity::NodeIdentity;
         let directory = tempfile::tempdir()?;
         let key = directory.path().join("node.key");
-        let did = tokio::task::spawn_blocking(move || -> anyhow::Result<String> {
+        let did = nuclei::task::spawn_blocking(move || -> anyhow::Result<String> {
             Ok(crate::identity::KeyIdentity::load_or_create(key, None)?
                 .did()
                 .to_owned())
         })
-        .await??;
+        .await?;
         let data = directory.path().join("data");
         let open = || {
             defra_node::Node::builder()

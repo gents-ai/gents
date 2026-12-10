@@ -1,10 +1,9 @@
 use std::time::Duration;
 
 use anyhow::{anyhow, Result};
-use tokio::sync::watch;
-use tokio::task::JoinSet;
-use tokio_util::sync::CancellationToken;
-use tokio_util::task::AbortOnDropHandle;
+use nuclei::sync::watch;
+use nuclei::sync::CancellationToken;
+use nuclei::task::JoinSet;
 
 use super::lifecycle_coordinator::RuntimeLifecycleCoordinator;
 use super::BackgroundTaskResult;
@@ -17,12 +16,12 @@ const TEARDOWN_DEADLINE: Duration =
 
 pub(super) struct OwnedRuntimeTasks {
     pub(super) background_tasks: JoinSet<BackgroundTaskResult>,
-    pub(super) readiness_handle: AbortOnDropHandle<()>,
-    pub(super) trigger_engine_handle: AbortOnDropHandle<()>,
-    pub(super) callback_engine_handle: AbortOnDropHandle<()>,
-    pub(super) health_checker: AbortOnDropHandle<()>,
-    pub(super) backend_prober: AbortOnDropHandle<()>,
-    pub(super) runtime_snapshot_observer_handle: Option<AbortOnDropHandle<()>>,
+    pub(super) readiness_handle: nuclei::Task<()>,
+    pub(super) trigger_engine_handle: nuclei::Task<()>,
+    pub(super) callback_engine_handle: nuclei::Task<()>,
+    pub(super) health_checker: nuclei::Task<()>,
+    pub(super) backend_prober: nuclei::Task<()>,
+    pub(super) runtime_snapshot_observer_handle: Option<nuclei::Task<()>>,
     /// Its cleanup tracker counts the terminal rows dropped permits still owe.
     pub(super) admission_registry: gents_inference::admission::AdmissionRegistry,
 }
@@ -61,11 +60,11 @@ pub(super) async fn shutdown_runtime(
             .background_execution_registry
             .task_hook_records()
             .clone();
-        let task_hook_recoveries = AbortOnDropHandle::new(tokio::spawn(async move {
+        let task_hook_recoveries = nuclei::spawn(async move {
             task_hook_records.shutdown().await;
-        }));
+        });
         let background_executions = agent.background_execution_registry.clone();
-        let background_process_stops = AbortOnDropHandle::new(tokio::spawn(async move {
+        let background_process_stops = nuclei::spawn(async move {
             let report = background_executions.shutdown().await;
             tracing::info!(
                 target: "crate::shutdown",
@@ -74,7 +73,7 @@ pub(super) async fn shutdown_runtime(
                 unstopped = report.unstopped,
                 "stopped the background processes this runtime owned"
             );
-        }));
+        });
         while let Some(joined) = background_tasks.join_next().await {
             let task_result = match joined {
                 Ok(task) => task.into_result(),
@@ -91,13 +90,15 @@ pub(super) async fn shutdown_runtime(
             }
         }
         for (name, joined) in [
-            ("task hook recovery", task_hook_recoveries.await),
-            ("background process stop", background_process_stops.await),
-            ("readiness", readiness_handle.await),
-            ("trigger engine", trigger_engine_handle.await),
-            ("callback engine", callback_engine_handle.await),
-            ("health checker", health_checker.await),
-            ("backend prober", backend_prober.await),
+            ("task hook recovery", task_hook_recoveries.join().await),
+            (
+                "background process stop",
+                background_process_stops.join().await,
+            ),
+            ("readiness", readiness_handle.join().await),
+            ("trigger engine", trigger_engine_handle.join().await),
+            ("callback engine", callback_engine_handle.join().await),
+            ("health checker", health_checker.join().await),
         ] {
             if let Err(error) = joined {
                 record_teardown_failure(
@@ -107,8 +108,15 @@ pub(super) async fn shutdown_runtime(
                 );
             }
         }
+        if let Err(error) = backend_prober.join().await {
+            record_teardown_failure(
+                &mut teardown_error,
+                anyhow!("backend prober task join failed during shutdown: {error}"),
+                "owned runtime task join failed during shutdown",
+            );
+        }
         if let Some(handle) = runtime_snapshot_observer_handle {
-            if let Err(error) = handle.await {
+            if let Err(error) = handle.join().await {
                 record_teardown_failure(
                     &mut teardown_error,
                     anyhow!("runtime snapshot observer join failed during shutdown: {error}"),
@@ -130,7 +138,7 @@ pub(super) async fn shutdown_runtime(
         }
         teardown_error
     };
-    let teardown_error = match tokio::time::timeout(TEARDOWN_DEADLINE, teardown).await {
+    let teardown_error = match nuclei::time::timeout(TEARDOWN_DEADLINE, teardown).await {
         Ok(error) => error,
         Err(_) => {
             tracing::error!(

@@ -29,7 +29,7 @@ async fn call(tool: &SessionHistoryTool, params: Value) -> Value {
     .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn sessions_reads_cross_agent_documents_only_when_acp_allows_the_caller() {
     let identities = tempfile::tempdir().unwrap();
     let owner = pin_fixed_signing_identity(identities.path());
@@ -141,7 +141,7 @@ resources:
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discovery_counts_and_pages_canonical_sessions_without_requests() {
     let identities = tempfile::tempdir().unwrap();
     let owner = pin_fixed_signing_identity(identities.path());
@@ -263,7 +263,7 @@ fn search_recovery_preserves_literal_text_and_requires_a_query_when_none_was_sup
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn transcript_search_reconstructs_canonical_text_and_pages_hits() {
     let identities = tempfile::tempdir().unwrap();
     let owner = pin_fixed_signing_identity(identities.path());

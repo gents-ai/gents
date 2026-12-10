@@ -142,7 +142,7 @@ mod tests {
         .unwrap()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn serving_accounts_reads_backends_and_accounts() -> Result<()> {
         // Only a User changes an account, so the fixture writes through the
         // enrolled User's client access on a protected node.
@@ -234,7 +234,7 @@ mod tests {
         )
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn agent_accounts_follow_profile_and_compaction() -> Result<()> {
         use crate::auth::credential::{set_account_enabled, store_sign_in, AccountState};
         // Only a User changes an account, so the fixture writes through the

@@ -147,7 +147,7 @@ mod tests {
         stored
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn batched_base_read_decodes_through_local_and_embedded_access() {
         use gents_store::config_client::ConfigAccess;
         use gents_store::graphql::escape_graphql_string;
@@ -207,7 +207,7 @@ mod tests {
         node.shutdown().await.expect("node shutdown");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn manifest_block_batch_reads_only_requested_physical_documents() {
         use gents_store::config_client::ConfigAccess;
         use gents_store::graphql::escape_graphql_string;
@@ -407,7 +407,7 @@ mod tests {
         observed.remove(0)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn stored_capture_reads_match_the_lean_decode_model() {
         use std::collections::BTreeMap;
         let (manifest, blocks) = manifest_capture();
@@ -496,7 +496,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn rendered_capture_block_turns_match_the_lean_model() {
         let mut body = serde_json::json!({"model": "m", "stream": true});
         body["padding"] = serde_json::json!(capture_text(6000));

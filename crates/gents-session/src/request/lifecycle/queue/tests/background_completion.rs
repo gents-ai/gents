@@ -1,6 +1,6 @@
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn append_sequence_index_fetches_only_latest_header() {
     let db = AgentHome::start("sequence-index").await;
     let session = "sequence-index-session";
@@ -107,7 +107,7 @@ async fn append_sequence_index_fetches_only_latest_header() {
     assert_eq!(next, 50);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn append_sequence_excludes_foreign_session_messages_and_reservations() {
     let db = AgentHome::start("sequence-owner-scope").await;
     let session = "same-session-label";

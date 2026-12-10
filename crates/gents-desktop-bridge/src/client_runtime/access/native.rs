@@ -3,7 +3,7 @@ use anyhow::{Context, Result};
 use gents_store::client_journal::paths::DesktopPaths;
 use std::sync::Arc;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn expired_unretained_access_recovers_after_restart_without_restoring_grants() -> Result<()> {
     use gents_observe::client_projection::observe::RuntimeConnectionStatus;
     use gents_protocol::client_access::{
@@ -53,7 +53,7 @@ async fn expired_unretained_access_recovers_after_restart_without_restoring_gran
         .await?,
     );
     assert_eq!(core.node_identity().did(), client_did);
-    let (first, second) = tokio::join!(
+    let (first, second) = nuclei::join!(
         core.runtime_access_status(runtime.node_did()),
         core.runtime_access_status(runtime.node_did())
     );
@@ -118,7 +118,7 @@ async fn expired_unretained_access_recovers_after_restart_without_restoring_gran
         ClientAccessState::Revoked
     );
     let mut updates = core.store_updates();
-    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+    nuclei::time::timeout(std::time::Duration::from_secs(15), async {
         while core.stores().runtime_connection(runtime.node_did())
             != Some(RuntimeConnectionStatus::Refused)
         {
@@ -148,7 +148,7 @@ async fn expired_unretained_access_recovers_after_restart_without_restoring_gran
 
 /// A denial reaches the waiting client by itself: it is refused before and
 /// after the node declines it, so nothing about its connection changes.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn declined_request_is_shown_without_asking_and_can_be_asked_again() -> Result<()> {
     use gents_observe::client_projection::observe::RuntimeConnectionStatus;
     use gents_protocol::client_access::{
@@ -182,7 +182,7 @@ async fn declined_request_is_shown_without_asking_and_can_be_asked_again() -> Re
     let first = ask().await?;
     assert_eq!(first.state, "pending");
     let mut updates = core.store_updates();
-    tokio::time::timeout(gents_store::test_support::STALL_CEILING, async {
+    nuclei::time::timeout(gents_store::test_support::STALL_CEILING, async {
         while core.stores().runtime_connection(runtime.node_did())
             != Some(RuntimeConnectionStatus::Refused)
         {
@@ -205,7 +205,7 @@ async fn declined_request_is_shown_without_asking_and_can_be_asked_again() -> Re
         ClientAccessState::Rejected
     );
     let mut saved = core.runtime_connection_updates();
-    tokio::time::timeout(gents_store::test_support::STALL_CEILING, async {
+    nuclei::time::timeout(gents_store::test_support::STALL_CEILING, async {
         while saved_state() != Some(ClientAccessState::Rejected) {
             saved.changed().await?;
         }
@@ -230,12 +230,12 @@ async fn declined_request_is_shown_without_asking_and_can_be_asked_again() -> Re
             ..decision
         })
         .await?;
-    tokio::time::timeout(gents_store::test_support::STALL_CEILING, async {
+    nuclei::time::timeout(gents_store::test_support::STALL_CEILING, async {
         while saved_state() != Some(ClientAccessState::Approved)
             || core.stores().runtime_connection(runtime.node_did())
                 != Some(RuntimeConnectionStatus::Connected)
         {
-            tokio::select! {
+            nuclei::select! {
                 result = saved.changed() => result?,
                 result = updates.changed() => result?,
             }

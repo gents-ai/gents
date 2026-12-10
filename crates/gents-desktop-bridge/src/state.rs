@@ -5,9 +5,9 @@ use std::sync::Mutex;
 
 use crate::client_runtime::ClientRuntime;
 use gents_store::client_journal::paths::DesktopPaths;
-use tauri::async_runtime::{spawn, JoinHandle};
+use nuclei::sync::watch;
+use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Runtime, State};
-use tokio::sync::watch;
 
 use crate::config::{BootstrapPolicy, BridgeConfig, HomePolicy, NodeHomePolicy};
 use crate::snapshot::projection::SnapshotGrants;
@@ -26,10 +26,10 @@ pub struct DesktopAppState {
     pub(crate) explorer_origin: Mutex<Option<tauri::Url>>,
     pub(crate) app_exit: Arc<crate::app_exit::AppExitState>,
     pub bridge: Mutex<DesktopBridge>,
-    pub client_lifecycle: Arc<tokio::sync::Mutex<()>>,
-    pub managed_server_lifecycle: tokio::sync::Mutex<()>,
+    pub client_lifecycle: Arc<nuclei::sync::Mutex<()>>,
+    pub managed_server_lifecycle: nuclei::sync::Mutex<()>,
     pub policy: ResolvedBridgePolicy,
-    pub managed_server: tokio::sync::Mutex<ManagedServerState>,
+    pub managed_server: nuclei::sync::Mutex<ManagedServerState>,
     pub pending_oauth_credentials: Arc<PendingOAuthCredentials>,
     pub(crate) ux_watches: crate::ux_watch::UxWatchRegistry,
 }
@@ -40,7 +40,7 @@ pub use crate::accounts::{CredentialSave, IssuedOAuthCredential, PendingOAuthCre
 pub struct ManagedServerState {
     pub pairing_task: Option<JoinHandle<()>>,
     /// Lets shutdown drain an explicit enrollment before releasing its core.
-    pub pairing_cancel: Option<Arc<tokio_util::sync::CancellationToken>>,
+    pub pairing_cancel: Option<Arc<nuclei::sync::CancellationToken>>,
     pub starting: bool,
     pub last_error: Option<gents_store::client_error::BridgeError>,
     /// The last error the background Node logged, read when its exit is observed.
@@ -58,7 +58,7 @@ pub struct ManagedServerState {
 
 pub struct ProviderLoginWait {
     pub(crate) window: String,
-    pub(crate) cancel: tokio_util::sync::CancellationToken,
+    pub(crate) cancel: nuclei::sync::CancellationToken,
 }
 
 pub struct DesktopBridge {
@@ -68,8 +68,8 @@ pub struct DesktopBridge {
     /// Only native destruction retires a window selection; late IPC cannot
     /// register it again.
     selected_nodes_by_window: BTreeMap<String, Option<String>>,
-    pub updates_task: Option<JoinHandle<()>>,
-    pub approvals_watch_task: Option<JoinHandle<()>>,
+    pub updates_task: Option<edge::Task<()>>,
+    pub approvals_watch_task: Option<edge::Task<()>>,
     pub(crate) approvals_prompt_subscriptions: crate::approvals_watch::PromptSubscriptions,
     pub codex_login_cancel: Option<ProviderLoginWait>,
     pub claude_login_cancel: Option<ProviderLoginWait>,
@@ -165,11 +165,11 @@ impl DesktopAppState {
                 start_inflight: None,
                 incompatible_client_store: None,
             }),
-            client_lifecycle: Arc::new(tokio::sync::Mutex::new(())),
+            client_lifecycle: Arc::new(nuclei::sync::Mutex::new(())),
             app_exit: Arc::new(crate::app_exit::AppExitState::default()),
-            managed_server_lifecycle: tokio::sync::Mutex::new(()),
+            managed_server_lifecycle: nuclei::sync::Mutex::new(()),
             policy,
-            managed_server: tokio::sync::Mutex::new(ManagedServerState::default()),
+            managed_server: nuclei::sync::Mutex::new(ManagedServerState::default()),
             pending_oauth_credentials: Arc::default(),
             ux_watches: Default::default(),
         }
@@ -238,16 +238,16 @@ impl DesktopAppState {
 #[path = "state/window_selection_tests.rs"]
 mod window_selection_tests;
 
-pub fn spawn_client_update_task<R>(app: AppHandle<R>, core: Arc<ClientRuntime>) -> JoinHandle<()>
+pub fn spawn_client_update_task<R>(app: AppHandle<R>, core: Arc<ClientRuntime>) -> edge::Task<()>
 where
     R: Runtime,
 {
-    spawn(async move {
+    crate::runtime_setup::desktop_edge().spawn(async move {
         let mut store_updates = core.store_updates();
         let mut sync_updates = core.runtime_connection_updates();
 
         loop {
-            tokio::select! {
+            nuclei::select! {
                 changed = store_updates.changed() => {
                     if changed.is_err() {
                         break;

@@ -14,7 +14,7 @@ use gents_eval::runner::Isolation;
 /// execution is allowed, and without exactly those where it is off. The
 /// Engineer's own Context and Tools documents match too, but for the ids,
 /// node and root the trial binds.
-#[tokio::test]
+#[nuclei::test]
 async fn the_trial_engineer_is_the_engineer_init_makes() {
     let archives = fixture_archives().await;
     let archives = borrowed(&archives);

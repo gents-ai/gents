@@ -1,7 +1,7 @@
 use gents_inference::auth::credential::SignIn;
 use gents_inference::backends::setup::InferenceAuthMethod;
+use nuclei::sync::CancellationToken;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
-use tokio_util::sync::CancellationToken;
 
 use crate::state::{current_core, DesktopAppState, DesktopBridge, ProviderLoginWait};
 use gents_store::client_error::BridgeError;

@@ -67,7 +67,7 @@ async fn handed_over(paired: &Paired) -> anyhow::Result<vera_embedded::TermCerti
     .await?)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn after_a_handover_each_device_restarts_in_the_part_it_took() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     let genesis = paired
@@ -124,7 +124,7 @@ async fn wait_for_policy(node: &Node, policy: &str) {
     .await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_switch_whose_part_was_never_recorded_restarts_in_the_part_vera_holds(
 ) -> anyhow::Result<()> {
     let paired = Paired::start().await?;
@@ -155,7 +155,7 @@ async fn a_switch_whose_part_was_never_recorded_restarts_in_the_part_vera_holds(
     paired.stop().await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_takeover_vera_never_accepted_restarts_as_the_backup_it_was() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     begin(&paired.backup_home.data, PendingSwitch::Active)?;
@@ -166,7 +166,7 @@ async fn a_takeover_vera_never_accepted_restarts_as_the_backup_it_was() -> anyho
     paired.stop().await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_device_another_holds_a_later_term_than_restarts_as_its_backup() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     let certificate = handed_over(&paired).await?;
@@ -191,7 +191,7 @@ async fn a_device_another_holds_a_later_term_than_restarts_as_its_backup() -> an
     paired.stop().await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_handover_that_issued_no_certificate_is_undone_at_start() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     let backup_key = paired.key_of(&paired.backup_home)?;
@@ -209,7 +209,7 @@ async fn a_handover_that_issued_no_certificate_is_undone_at_start() -> anyhow::R
     paired.stop().await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_served_start_settles_when_a_later_term_arrives_after_preflight() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     let account = paired.account()?;

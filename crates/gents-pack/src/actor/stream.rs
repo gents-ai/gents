@@ -18,9 +18,9 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use defra_node::defra_pinc::{InboundStream, Priority, StreamHandler, StreamProtocol};
 use defra_p2p_adapter::TransportPeerId;
+use nuclei::sync::mpsc;
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde::{Deserialize, Serialize};
-use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
 pub const PACK_STREAM_PROTOCOL: StreamProtocol = StreamProtocol {
@@ -106,7 +106,7 @@ struct ActorBinding {
 pub struct PackStreamRouter {
     node: RwLock<Weak<defra_node::Node>>,
     actors: RwLock<RapidHashMap<String, ActorBinding>>,
-    peer_did_cache: tokio::sync::RwLock<RapidHashMap<String, (String, Instant)>>,
+    peer_did_cache: nuclei::sync::RwLock<RapidHashMap<String, (String, Instant)>>,
 }
 
 impl PackStreamRouter {
@@ -114,7 +114,7 @@ impl PackStreamRouter {
         Arc::new(Self {
             node: RwLock::new(Weak::new()),
             actors: RwLock::new(RapidHashMap::new()),
-            peer_did_cache: tokio::sync::RwLock::new(RapidHashMap::new()),
+            peer_did_cache: nuclei::sync::RwLock::new(RapidHashMap::new()),
         })
     }
 

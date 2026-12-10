@@ -43,7 +43,7 @@ async fn disable_agent(
         .expect("disable the sibling Agent as its User");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_disabled_sibling_agent_does_not_stop_the_runtime() {
     let target = live_target().await;
     let db = trial_store("disabled-agent-sweep").await;

@@ -57,7 +57,7 @@ async fn canonical_goal(
         .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn interrupt_delivery_latches_only_the_prepublication_head() {
     for case in gents_lean_vocab::families::contracts_interrupt_delivery::cases() {
         let input = &case.input;
@@ -227,18 +227,17 @@ async fn interrupt_delivery_latches_only_the_prepublication_head() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_new_goal_publishes_for_target_with_the_caller_as_native_owner() {
     use gents_toolcalls::call::lifecycle::admission_fixture::published_admission_with_owner;
 
     let [modeled] = <[_; 1]>::try_from(
-        tokio::task::spawn_blocking(|| {
+        nuclei::task::spawn_blocking(|| {
             gents_lean_vocab::families::contracts_goal_submission_published::cases::<
                 crate::goal::GoalSubmissionAction,
             >()
         })
-        .await
-        .unwrap(),
+        .await,
     )
     .unwrap_or_else(|_| panic!("the publishing scenario builds one committed submission"));
     let (mut admission, request) = published_admission_with_owner(PublishedAdmissionOptions {
@@ -386,11 +385,10 @@ async fn agent_new_goal_publishes_for_target_with_the_caller_as_native_owner() {
     )
     .unwrap();
     let [publication] = <[_; 1]>::try_from(
-        tokio::task::spawn_blocking(|| {
+        nuclei::task::spawn_blocking(|| {
             gents_lean_vocab::families::delegated_publication_agent_new_publication::cases()
         })
-        .await
-        .unwrap(),
+        .await,
     )
     .unwrap_or_else(|_| panic!("the agent_new scenario commits one complete publication"));
     let creation: gents_protocol::session::SessionProvenance =
@@ -495,7 +493,7 @@ async fn agent_new_goal_publishes_for_target_with_the_caller_as_native_owner() {
     std::fs::remove_dir_all(&admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_agent_message_intake_binds_to_the_steering_snapshot() {
     use gents_lean_vocab::families::fold_queue_contracts_agent_message_intake as family;
     use gents_protocol::request_lifecycle::RequestLifecycleState;
@@ -645,7 +643,7 @@ async fn generated_agent_message_intake_binds_to_the_steering_snapshot() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_idle_same_node_interrupt_pauses_the_goal() {
     let (message, _, caused) = started("agent-interrupt-steer").await;
     let node = message.admission.node.clone();
@@ -683,7 +681,7 @@ async fn an_idle_same_node_interrupt_pauses_the_goal() {
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn explicit_stop_pauses_the_goal() {
     let (message, _, caused) = started("agent-stop-drains").await;
     let node = message.admission.node.clone();

@@ -422,9 +422,11 @@ fn decode_reduction_summary_row(row: ReductionSummaryRow) -> anyhow::Result<Load
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn context_history_propagates_explicit_database_denial() {
-        use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
+        use crate::client_test_support::mock_server::{
+            matchers::method, Mock, MockServer, ResponseTemplate,
+        };
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -433,11 +435,10 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-        let reader = tokio::task::spawn_blocking(|| {
+        let reader = nuclei::task::spawn_blocking(|| {
             gents_store::test_support::test_identity("context-history-reader")
         })
-        .await
-        .unwrap();
+        .await;
         let access = ConfigAccess::Graphql(
             gents_store::config_client::GraphqlEndpoint::with_authenticated_delegation(
                 format!("{}/api/v0/graphql", server.uri()),
@@ -457,7 +458,7 @@ mod tests {
         assert!(error.permission_denied());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn context_details_reject_foreign_physical_requests_before_reading_capture() {
         use gents_store::client_journal::paths::DesktopPaths;
         use gents_store::test_support::wire_database::WireDatabase;
@@ -812,7 +813,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_read_carries_the_summaries_of_the_markers_it_draws_only() {
         use gents_store::identity::NodeIdentity as _;
         let home = tempfile::tempdir().unwrap();
@@ -1045,7 +1046,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn page_context_markers_and_context_history_bound_queries_and_reuse_starts() {
         use gents_store::identity::NodeIdentity as _;
 
@@ -1407,7 +1408,7 @@ mod tests {
         assert_eq!(keys(&older_full_items), keys(&older_page_items));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn session_rows_older_page_omits_newer_start_of_request_compaction_and_matches_snapshot()
     {
         let desktop = crate::tests::support::served_desktop().await;
@@ -1544,7 +1545,7 @@ mod tests {
 
         // Wait for the client observer store to see `sess-page`.
         let mut updates = desktop.core.store_updates();
-        tokio::time::timeout(gents_store::test_support::STALL_CEILING, async {
+        nuclei::time::timeout(gents_store::test_support::STALL_CEILING, async {
             while !desktop
                 .core
                 .stores()

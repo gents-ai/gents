@@ -147,19 +147,19 @@ fn take_messages_sse_fixture() -> Option<String> {
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
-static FIXTURE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static FIXTURE_LOCK: nuclei::sync::Mutex<()> = nuclei::sync::Mutex::const_new(());
 
-/// Async tests hold the guard across awaits, so the lock is a tokio mutex.
+/// Async tests hold the guard across awaits, so the lock is a nuclei mutex.
 #[cfg(any(test, feature = "test-fixtures"))]
-pub async fn lock_fixtures_for_test() -> tokio::sync::MutexGuard<'static, ()> {
+pub async fn lock_fixtures_for_test() -> nuclei::sync::MutexGuard<'static, ()> {
     let guard = FIXTURE_LOCK.lock().await;
     install_messages_sse_fixtures(Vec::new());
     guard
 }
 
-/// For synchronous tests; panics if called inside a Tokio runtime.
+/// For synchronous tests; panics if called inside a nuclei runtime.
 #[cfg(any(test, feature = "test-fixtures"))]
-pub fn blocking_lock_fixtures_for_test() -> tokio::sync::MutexGuard<'static, ()> {
+pub fn blocking_lock_fixtures_for_test() -> nuclei::sync::MutexGuard<'static, ()> {
     let guard = FIXTURE_LOCK.blocking_lock();
     install_messages_sse_fixtures(Vec::new());
     guard

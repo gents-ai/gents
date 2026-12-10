@@ -108,7 +108,7 @@ impl DefraWatcher {
     }
 
     async fn recover_delegated_relationships_if_due(&self) {
-        let now = tokio::time::Instant::now();
+        let now = nuclei::time::Instant::now();
         {
             let mut last = self
                 .last_delegated_recovery

@@ -31,7 +31,7 @@ async fn fixture_insert_child(
         .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn authored_publication_replays_and_reconstructs_exact_message() {
     use gents_store::identity::NodeIdentity;
 
@@ -74,7 +74,7 @@ async fn authored_publication_replays_and_reconstructs_exact_message() {
         .expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn selected_history_missing_later_payload_never_returns_a_shortened_prefix() {
     use gents_protocol::output::rows::{
         transcript_message_create_variables, CREATE_AGENT_MESSAGE_MUTATION,
@@ -158,7 +158,7 @@ async fn selected_history_missing_later_payload_never_returns_a_shortened_prefix
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pending_batch_deadline_is_fixed_and_idle_has_no_timer() {
     let (_node, _path, lifecycle, mut writer) = fixture("batch-deadline").await;
     writer.batch_interval = Duration::from_secs(30);
@@ -224,7 +224,7 @@ fn provider_segment_for_message(
     )
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn first_publication_rejects_native_message_that_differs_from_reconstruction() {
     let (node, path, lifecycle, _writer) = fixture("first-native-mismatch").await;
     let actual = gents_protocol::message::Message::assistant("persisted bytes");
@@ -293,7 +293,7 @@ async fn publish_tool_turn_for_rollback_test(
     .await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn publication_and_replay_read_only_the_selected_source() {
     let (node, path, lifecycle, writer) = fixture("publication-single-scan").await;
     for index in 0..3 {
@@ -409,7 +409,7 @@ fn child_links(children: &serde_json::Value) -> Vec<bool> {
 /// rolls back completely; when a legacy/unrepaired child commits with
 /// `parent_linked: false`, the next unfaulted replay links it exactly once
 /// (`Identity.SessionChild.recoverSessionChild`).
-#[tokio::test]
+#[nuclei::test]
 async fn every_successful_publication_mutation_rolls_back_if_the_transaction_fails() {
     use gents_protocol::message::{AssistantContent, Message, ToolCall, ToolFunction};
 
@@ -536,7 +536,7 @@ async fn every_successful_publication_mutation_rolls_back_if_the_transaction_fai
     drop(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn inline_relationship_failure_rolls_back_created_children() {
     use gents_protocol::message::{AssistantContent, Message, ToolCall, ToolFunction};
     use gents_store::config_client::{ConfigApplyTxn, RelationshipMatch};
@@ -679,7 +679,7 @@ async fn recovery_snapshot(
 /// detached, creator-recovered relationship phase. A failure inside the
 /// transaction leaves nothing; a failure after it is converged by the caller's
 /// replay, which adds no transactional mutation.
-#[tokio::test]
+#[nuclei::test]
 async fn recovery_mutations_are_atomic_and_caller_replay_has_no_transactional_mutations() {
     use crate::request::lifecycle::{
         recover_expired_generation_with_access_for_test, RecoveryResult,
@@ -809,7 +809,7 @@ async fn recovery_mutations_are_atomic_and_caller_replay_has_no_transactional_mu
     drop(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn post_commit_receipt_loss_replays_exact_recovered_generation_and_selection() {
     use crate::request::lifecycle::{
         recover_expired_generation_with_access_for_test, RecoveryResult,
@@ -935,7 +935,7 @@ async fn post_commit_receipt_loss_replays_exact_recovered_generation_and_selecti
     drop(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn multiple_flushes_close_and_reconstruct_exact_final_message() {
     let (node, path, lifecycle, writer) = fixture("multi-flush").await;
     let lease_query = format!(
@@ -999,7 +999,7 @@ async fn multiple_flushes_close_and_reconstruct_exact_final_message() {
     drop(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn published_turn_stays_nonterminal_until_request_selection_commits() {
     use crate::request::lifecycle::{RequestTerminalOutcome, TerminalizeResult};
     use crate::session::{observe_request_output, CanonicalRequestOutput};
@@ -1100,7 +1100,7 @@ async fn published_turn_stays_nonterminal_until_request_selection_commits() {
     drop(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn final_delta_shares_its_closing_record_and_replay_adds_nothing() {
     for prior_flush in [false, true] {
         let name = if prior_flush {
@@ -1181,7 +1181,7 @@ async fn final_delta_shares_its_closing_record_and_replay_adds_nothing() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn publication_timestamp_follows_a_flush_that_already_owns_the_tail() {
     use gents_protocol::output::{OutputSegment, OutputSource, OutputWriter};
 
@@ -1197,7 +1197,7 @@ async fn publication_timestamp_follows_a_flush_that_already_owns_the_tail() {
     let mut tails = writer.provider_tails.lock().await;
     let mut publication = Box::pin(writer.publish_native_turn(&lifecycle, 0, 0, &message));
     assert!(futures::poll!(publication.as_mut()).is_pending());
-    tokio::task::yield_now().await;
+    nuclei::task::yield_now().await;
     let tail = tails.get_mut(&request.doc_id).unwrap();
     let delta = provider_flush_delta(&tail.streams, &encoded).unwrap();
     let segment = OutputSegment {
@@ -1249,7 +1249,7 @@ async fn publication_timestamp_follows_a_flush_that_already_owns_the_tail() {
     drop(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_attempt_closes_the_acknowledged_prefix_as_partial() {
     let (node, path, lifecycle, writer) = fixture("partial").await;
     writer
@@ -1463,7 +1463,7 @@ async fn failed_attempt_closes_the_acknowledged_prefix_as_partial() {
     drop(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn partial_recovery_keeps_stopped_reasoning_but_not_the_following_open_block() {
     use gents_protocol::message::{AssistantContent, Message, Reasoning, ReasoningContent};
     let (node, path, lifecycle, writer) = fixture("partial-stopped-reasoning").await;
@@ -1530,7 +1530,7 @@ async fn partial_recovery_keeps_stopped_reasoning_but_not_the_following_open_blo
     drop(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn partial_close_replay_with_stopped_reasoning_rejects_missing_header() {
     use gents_protocol::message::{AssistantContent, Message, Reasoning, ReasoningContent};
     use gents_protocol::output::rows::CREATE_AGENT_OUTPUT_SEGMENT_MUTATION;
@@ -1623,7 +1623,7 @@ async fn partial_close_replay_with_stopped_reasoning_rejects_missing_header() {
     drop(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn accepted_tool_publication_replay_returns_exact_physical_bindings() {
     use gents_protocol::message::{AssistantContent, Message, ToolCall, ToolFunction};
     let (node, path, lifecycle, writer) = fixture("tool-replay").await;
@@ -1710,7 +1710,7 @@ async fn accepted_tool_publication_replay_returns_exact_physical_bindings() {
     drop(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_inputs_survive_publication_replay_and_forks() {
     gents_lean_vocab::snapshot().await;
     use gents_protocol::request_input::RequestInput;
@@ -1821,7 +1821,7 @@ async fn modeled_inputs_survive_publication_replay_and_forks() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancelled_flush_replays_before_inference_close_or_publication() {
     use gents_protocol::message::Message;
     use gents_protocol::output::rows::AGENT_OUTPUT_SEGMENT_FIELDS;
@@ -1840,13 +1840,13 @@ async fn cancelled_flush_replays_before_inference_close_or_publication() {
             .start_provider_attempt(&request.doc_id, 0, 0, "inference.1".parse().unwrap())
             .await;
         let prefix = Message::assistant("received 世界");
-        let committed = Arc::new(tokio::sync::Notify::new());
+        let committed = Arc::new(nuclei::sync::Notify::new());
         let mut flush = Box::pin(ConfigApplyTxn::with_embedded_commit_ack_pause(
             committed.clone(),
             writer.flush_native_partial(&lifecycle, &prefix),
         ));
-        tokio::time::timeout(Duration::from_secs(5), async {
-            tokio::select! {
+        nuclei::time::timeout(Duration::from_secs(5), async {
+            nuclei::select! {
                 () = committed.notified() => {},
                 result = &mut flush => panic!("flush skipped the commit boundary: {result:?}"),
             }
@@ -1916,7 +1916,7 @@ async fn cancelled_flush_replays_before_inference_close_or_publication() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dirty_native_flush_completes_before_the_turn_barrier_or_is_recovered_after_stop() {
     use futures::StreamExt;
     use gents_protocol::message::Message;
@@ -1939,8 +1939,8 @@ async fn dirty_native_flush_completes_before_the_turn_barrier_or_is_recovered_af
         assert!(!writer.write_tokens(&doc, " buffered").await.unwrap());
         assert!(writer.next_flush_deadline(&doc).await.is_some());
         let message = Message::assistant("first buffered");
-        let reached = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
+        let reached = Arc::new(nuclei::sync::Notify::new());
+        let release = Arc::new(nuclei::sync::Notify::new());
         let hook_started = Arc::new(AtomicBool::new(false));
         let marked = hook_started.clone();
         let mut progress = Box::pin(async_stream::stream! {
@@ -1972,8 +1972,8 @@ async fn dirty_native_flush_completes_before_the_turn_barrier_or_is_recovered_af
             flush,
             progress.next(),
         ));
-        tokio::time::timeout(Duration::from_secs(5), async {
-            tokio::select! {
+        nuclei::time::timeout(Duration::from_secs(5), async {
+            nuclei::select! {
                 () = reached.notified() => {},
                 _ = &mut combined => panic!("flush skipped its selected boundary"),
             }
@@ -2024,7 +2024,7 @@ async fn dirty_native_flush_completes_before_the_turn_barrier_or_is_recovered_af
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn provider_flush_preserves_output_and_replay_identity() {
     use gents_protocol::output::{
         OutputSegment, OutputSource, OutputWriter, SegmentRun, StreamDeclaration, StreamPayload,
@@ -2118,7 +2118,7 @@ async fn provider_flush_preserves_output_and_replay_identity() {
     drop(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_message_key_retry_decisions_match_lean_owner() {
     use gents_lean_vocab::families::immutable_compaction_message_key_retry as family;
     use gents_protocol::output::rows::{

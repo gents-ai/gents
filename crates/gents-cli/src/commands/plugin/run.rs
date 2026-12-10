@@ -48,7 +48,8 @@ pub(crate) async fn run(args: PluginRunArgs) -> Result<()> {
             .with_context(|| format!("--input is not valid JSON: {raw:?}"))?,
         None => serde_json::Value::Null,
     };
-    let mut executor = PluginExecutor::new(Some(home.clone()));
+    let mut executor =
+        PluginExecutor::new(Some(home.clone())).with_edge(gents_protocol::graphql::process_edge()?);
     if record.declaration.model_slot.is_some() && record.model_binding.is_some() {
         let (access, _) = crate::resolve_config_access(Some(&home), None).await?;
         executor = executor.with_models(Arc::new(AccessModels(access)));
@@ -141,7 +142,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn plugin_run_returns_the_plugins_own_output() {
         let bytes = build_echo_plugin();
         let input = serde_json::json!({"hello": "world", "n": 42});
@@ -151,7 +152,7 @@ mod tests {
         assert_eq!(output, input);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn plugin_run_defaults_to_null_input() {
         let bytes = build_echo_plugin();
         let output = run_installed(
@@ -165,7 +166,7 @@ mod tests {
         assert_eq!(output, serde_json::Value::Null);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn installed_pack_retains_authored_admission_metadata() {
         let bytes = build_echo_plugin();
         let home = tempfile::tempdir().unwrap();
@@ -238,7 +239,7 @@ mod tests {
         assert!(store::list_records(empty_home.path()).unwrap().is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn run_reads_the_installed_plugin_by_name_and_prints_its_output() {
         let bytes = build_echo_plugin();
         let home = tempfile::tempdir().unwrap();
@@ -257,7 +258,7 @@ mod tests {
         .expect("running an installed plugin by name must succeed");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn running_a_plugin_that_is_not_installed_names_it() {
         let home = tempfile::tempdir().unwrap();
         store::bootstrap_store(home.path()).unwrap();
@@ -280,7 +281,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_fresh_home_names_the_missing_plugin_once_and_creates_no_store() {
         let root = tempfile::tempdir().unwrap();
         for home in [root.path().to_owned(), root.path().join("nonexistent")] {
@@ -312,7 +313,7 @@ mod tests {
         assert!(!root.path().join("nonexistent").exists());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn run_with_bind_dir_reads_only_the_bound_directory() {
         let fixture = crate::commands::plugin::testing::build_bind_plugin_fixture();
         let manifest: gents_pack::pack::PackManifest =
@@ -357,7 +358,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn run_with_bind_dir_and_no_input_succeeds() {
         let fixture = crate::commands::plugin::testing::build_bind_plugin_fixture();
         let manifest: gents_pack::pack::PackManifest =

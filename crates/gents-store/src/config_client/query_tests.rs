@@ -2,7 +2,7 @@ use gents_protocol::error_chain::ErrorChain;
 use std::time::Duration;
 
 use axum::{http::StatusCode, routing::post, Router};
-use tokio::net::TcpListener;
+use nuclei::net::TcpListener;
 
 use super::{
     query_graphql_with_options, ConfigClientError, GraphqlEndpoint, GraphqlRequestOptions,
@@ -16,8 +16,8 @@ fn one_attempt(timeout: Duration) -> GraphqlRequestOptions {
     }
 }
 
-fn transport_source(error: &ConfigClientError) -> Option<&reqwest::Error> {
-    gents_protocol::error_chain::find_source::<reqwest::Error>(error)
+fn transport_source(error: &ConfigClientError) -> Option<&net::Error> {
+    gents_protocol::error_chain::find_source::<net::Error>(error)
 }
 
 fn assert_diagnostic(error: &ConfigClientError, endpoint: &GraphqlEndpoint) {
@@ -28,7 +28,7 @@ fn assert_diagnostic(error: &ConfigClientError, endpoint: &GraphqlEndpoint) {
     assert!(!message.starts_with("Next:"), "the cause precedes the hint");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn graphql_connection_errors_keep_their_source_and_diagnostic() {
     let endpoint = GraphqlEndpoint::anonymous("http://127.0.0.1:0/graphql");
     let error = query_graphql_with_options(
@@ -41,11 +41,16 @@ async fn graphql_connection_errors_keep_their_source_and_diagnostic() {
     let source = transport_source(&error).expect("connection error remains downcastable");
     assert!(source.is_connect(), "{}", ErrorChain(&error));
     assert!(!source.is_timeout(), "{}", ErrorChain(&error));
-    assert_eq!(source.url().map(reqwest::Url::as_str), Some(endpoint.url()));
+    assert_eq!(
+        gents_protocol::graphql::http_error_url(source)
+            .as_ref()
+            .map(url::Url::as_str),
+        Some(endpoint.url())
+    );
     assert_diagnostic(&error, &endpoint);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn graphql_timeouts_keep_their_source_and_diagnostic() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint =
@@ -59,11 +64,16 @@ async fn graphql_timeouts_keep_their_source_and_diagnostic() {
     .expect_err("the HTTP response never arrives");
     let source = transport_source(&error).expect("timeout remains downcastable");
     assert!(source.is_timeout(), "{}", ErrorChain(&error));
-    assert_eq!(source.url().map(reqwest::Url::as_str), Some(endpoint.url()));
+    assert_eq!(
+        gents_protocol::graphql::http_error_url(source)
+            .as_ref()
+            .map(url::Url::as_str),
+        Some(endpoint.url())
+    );
     assert_diagnostic(&error, &endpoint);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn graphql_response_errors_remain_distinct_from_transport_failures() {
     for (kind, status, body) in [
         ("status", StatusCode::FORBIDDEN, "denied"),
@@ -74,13 +84,9 @@ async fn graphql_response_errors_remain_distinct_from_transport_failures() {
             r#"{"errors":[{"message":"the field named timeout is invalid"}]}"#,
         ),
     ] {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = GraphqlEndpoint::anonymous(format!(
-            "http://{}/graphql",
-            listener.local_addr().unwrap()
-        ));
         let app = Router::new().route("/graphql", post(move || async move { (status, body) }));
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let (addr, server) = crate::test_support::spawn_test_router(app).await;
+        let endpoint = GraphqlEndpoint::anonymous(format!("http://{addr}/graphql"));
         let response = query_graphql_with_options(
             &endpoint,
             "{ __typename }",
@@ -88,7 +94,7 @@ async fn graphql_response_errors_remain_distinct_from_transport_failures() {
         )
         .await;
         server.abort();
-        let _ = server.await;
+        let _ = server.join().await;
         let error = response.expect_err(kind);
         match (kind, transport_source(&error)) {
             ("status", Some(source)) => {
@@ -100,12 +106,20 @@ async fn graphql_response_errors_remain_distinct_from_transport_failures() {
                 );
                 assert!(!message.contains("gents init"), "{message}");
                 assert_eq!(source.status(), Some(StatusCode::FORBIDDEN));
-                assert!(!source.is_connect() && !source.is_timeout() && !source.is_body());
+                assert!(
+                    !source.is_connect()
+                        && !source.is_timeout()
+                        && !gents_protocol::graphql::http_error_is_body(source)
+                );
             }
             ("decode", Some(source)) => {
                 assert_diagnostic(&error, &endpoint);
-                assert!(source.is_decode());
-                assert!(!source.is_connect() && !source.is_timeout() && !source.is_body());
+                assert!(gents_protocol::graphql::http_error_is_decode(source));
+                assert!(
+                    !source.is_connect()
+                        && !source.is_timeout()
+                        && !gents_protocol::graphql::http_error_is_body(source)
+                );
             }
             ("graphql", None) => {
                 assert_diagnostic(&error, &endpoint);
@@ -116,7 +130,7 @@ async fn graphql_response_errors_remain_distinct_from_transport_failures() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn authenticated_delegation_preserves_actor_without_minting_a_token() {
     let actor =
         identity::Did::new("did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76".to_owned())

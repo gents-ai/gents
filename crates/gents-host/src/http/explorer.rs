@@ -58,54 +58,50 @@ fn serve_file(path: &str) -> Response {
 mod tests {
     use super::*;
     use std::net::SocketAddr;
-    use tokio::net::TcpListener;
 
-    async fn spawn(router: Router) -> anyhow::Result<SocketAddr> {
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let addr = listener.local_addr()?;
-        tokio::spawn(async move {
-            let _ = axum::serve(listener, router).await;
-        });
-        Ok(addr)
+    async fn spawn(router: Router) -> anyhow::Result<(SocketAddr, nuclei::Task<()>)> {
+        let (addr, server) = gents_store::test_support::spawn_test_router(router).await;
+        Ok((addr, server))
     }
 
-    fn client() -> reqwest::Client {
-        reqwest::Client::builder()
+    fn client() -> net::http::Client {
+        gents_protocol::graphql::http_client_builder()
+            .unwrap()
             .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
+            .no_redirect()
             .build()
             .expect("building test client")
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn explorer_without_trailing_slash_redirects() -> anyhow::Result<()> {
-        let addr = spawn(explorer_router()).await?;
+        let (addr, _server) = spawn(explorer_router()).await?;
         let response = client()
             .get(format!("http://{addr}/explorer"))
             .send()
             .await?;
-        assert_eq!(response.status(), reqwest::StatusCode::PERMANENT_REDIRECT);
+        assert_eq!(response.status(), net::http::StatusCode::PERMANENT_REDIRECT);
         assert_eq!(
             response
                 .headers()
-                .get(reqwest::header::LOCATION)
+                .get(net::http::header::LOCATION)
                 .and_then(|value| value.to_str().ok()),
             Some("/explorer/")
         );
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn explorer_index_serves_html() -> anyhow::Result<()> {
-        let addr = spawn(explorer_router()).await?;
+        let (addr, _server) = spawn(explorer_router()).await?;
         let response = client()
             .get(format!("http://{addr}/explorer/"))
             .send()
             .await?;
-        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        assert_eq!(response.status(), net::http::StatusCode::OK);
         let content_type = response
             .headers()
-            .get(reqwest::header::CONTENT_TYPE)
+            .get(net::http::header::CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
             .unwrap_or_default()
             .to_string();
@@ -121,12 +117,12 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn explorer_serves_hashed_assets_with_types_and_caching() -> anyhow::Result<()> {
         let assets = super::EXPLORER_DIST
             .get_dir("assets")
             .expect("vendored dist has an assets directory");
-        let addr = spawn(explorer_router()).await?;
+        let (addr, _server) = spawn(explorer_router()).await?;
         let http = client();
         for file in assets.files() {
             let path = file.path().to_str().expect("utf-8 asset path");
@@ -134,10 +130,10 @@ mod tests {
                 .get(format!("http://{addr}/explorer/{path}"))
                 .send()
                 .await?;
-            assert_eq!(response.status(), reqwest::StatusCode::OK, "asset {path}");
+            assert_eq!(response.status(), net::http::StatusCode::OK, "asset {path}");
             let content_type = response
                 .headers()
-                .get(reqwest::header::CONTENT_TYPE)
+                .get(net::http::header::CONTENT_TYPE)
                 .and_then(|value| value.to_str().ok())
                 .unwrap_or_default()
                 .to_string();
@@ -149,7 +145,7 @@ mod tests {
             assert_eq!(content_type, expected, "asset {path}");
             let cache_control = response
                 .headers()
-                .get(reqwest::header::CACHE_CONTROL)
+                .get(net::http::header::CACHE_CONTROL)
                 .and_then(|value| value.to_str().ok())
                 .unwrap_or_default()
                 .to_string();
@@ -161,32 +157,32 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn explorer_serves_public_svg() -> anyhow::Result<()> {
-        let addr = spawn(explorer_router()).await?;
+        let (addr, _server) = spawn(explorer_router()).await?;
         let response = client()
             .get(format!("http://{addr}/explorer/defradb-logo-white.svg"))
             .send()
             .await?;
-        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        assert_eq!(response.status(), net::http::StatusCode::OK);
         assert_eq!(
             response
                 .headers()
-                .get(reqwest::header::CONTENT_TYPE)
+                .get(net::http::header::CONTENT_TYPE)
                 .and_then(|value| value.to_str().ok()),
             Some("image/svg+xml")
         );
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn explorer_unknown_path_is_not_found() -> anyhow::Result<()> {
-        let addr = spawn(explorer_router()).await?;
+        let (addr, _server) = spawn(explorer_router()).await?;
         let response = client()
             .get(format!("http://{addr}/explorer/no-such-file.js"))
             .send()
             .await?;
-        assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
+        assert_eq!(response.status(), net::http::StatusCode::NOT_FOUND);
         Ok(())
     }
 }

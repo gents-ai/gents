@@ -175,6 +175,7 @@ async fn append_tool_output_with_time(
                 let payload = payload.clone();
                 let binding = binding.clone();
                 Box::pin(async move {
+                    txn.contend_with_request_siblings();
                     let now = fixture_now.unwrap_or_else(Utc::now);
                     let source = OutputSource::ToolCall {
                         tool_call_doc_id: binding.tool_call_doc_id.clone(),

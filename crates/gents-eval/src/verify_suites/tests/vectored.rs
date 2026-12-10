@@ -4,7 +4,7 @@ use super::{dock_case, dock_vectors, mentions, Suites};
 use crate::checks::CheckRegistry;
 use crate::verify_suites::{load, vectors, Area, Problems, VerifySuitesError, VerifySuitesOptions};
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_suite_manifest_selects_the_config_its_case_files_are_read_from() {
     let suites = Suites::new();
     suites.suite("desk", &[("dock_code", dock_case())]);
@@ -35,7 +35,7 @@ async fn a_suite_manifest_selects_the_config_its_case_files_are_read_from() {
     assert_eq!(report.suites[0].cases, 0, "{}", report.render());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_loaded_case_with_no_case_file_is_a_problem_the_ratchet_does_not_skip() {
     let suites = Suites::new();
     suites.suite("desk", &[("dock_code", dock_case())]);
@@ -84,7 +84,7 @@ async fn a_loaded_case_with_no_case_file_is_a_problem_the_ratchet_does_not_skip(
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unvectored_cases_is_exactly_the_number_of_cases_without_a_vector_file() {
     let suites = Suites::new();
     suites.suite("desk", &[("dock_code", dock_case())]);
@@ -117,7 +117,7 @@ async fn unvectored_cases_is_exactly_the_number_of_cases_without_a_vector_file()
     assert!(report.passed(), "{}", report.render());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_vectors_directory_that_does_not_exist_is_refused() {
     let suites = Suites::new();
     suites.suite("desk", &[("dock_code", dock_case())]);
@@ -133,7 +133,7 @@ async fn a_vectors_directory_that_does_not_exist_is_refused() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn verifying_every_suite_finds_the_vectors_of_a_removed_suite_in_an_external_directory() {
     let suites = Suites::new();
     suites.suite("desk", &[("dock_code", dock_case())]);
@@ -164,7 +164,7 @@ async fn verifying_every_suite_finds_the_vectors_of_a_removed_suite_in_an_extern
     assert!(report.passed(), "{}", report.render());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hidden_entries_and_files_that_are_not_json_are_no_vectors() {
     let suites = Suites::new();
     suites.suite("desk", &[("dock_code", dock_case())]);

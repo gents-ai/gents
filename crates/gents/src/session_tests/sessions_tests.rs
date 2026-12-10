@@ -1,7 +1,7 @@
 use gents_inference::llm::message::Message;
 use gents_session::session::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn retry_frontier_matches_lean_admission() {
     use gents_protocol::tool_call::AwaitMode;
     use gents_store::identity::NodeIdentity;
@@ -17,11 +17,10 @@ async fn retry_frontier_matches_lean_admission() {
     let (db, user, client) = signed_home.into_parts();
     let node = &db.node;
     let node_did = db.node_identity.did();
-    let other = tokio::task::spawn_blocking(|| {
+    let other = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("retry-foreign-user")
     })
-    .await
-    .unwrap();
+    .await;
     for (index, family_case) in
         gents_lean_vocab::families::contracts_retry_frontier_admission::cases()
             .iter()

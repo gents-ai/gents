@@ -1,5 +1,5 @@
+use nuclei::time::Instant;
 use std::time::Duration;
-use tokio::time::Instant;
 
 use gents::defra_node::Node as EmbeddedNode;
 use gents_store::graphql::escape_graphql_string;
@@ -141,13 +141,13 @@ async fn wait_for_peer_record(
             "timed out waiting for PeerRegistry({peer_id}) on {label}: {:?}",
             resp.errors
         );
-        tokio::time::timeout_at(deadline, changes.recv())
+        nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .unwrap_or_else(|_| panic!("PeerRegistry({peer_id}) did not arrive on {label}"));
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn single_push_worker_delivers_multi_wave_updates() {
     let admission = TestP2pAdmission::single_push_worker();
     let owner = test_p2p_db_with_admission("admission-p2p-multi-owner", admission.clone()).await;
@@ -173,7 +173,7 @@ async fn single_push_worker_delivers_multi_wave_updates() {
 
 use gents_p2p::test_support::transport::{LoopbackEndpoint, TestP2pAdmission};
 
-#[tokio::test]
+#[nuclei::test]
 async fn incoming_pushes_ack_only_a_registered_dag() {
     use gents_lean_vocab::tla::replay::{Red, Trace};
     let trace = Trace::load(
@@ -263,8 +263,8 @@ async fn replay_missing_pushes(
                 }
             }
         };
-        let (reply, (message_id, handled)) = tokio::time::timeout(STALL_CEILING, async {
-            tokio::join!(
+        let (reply, (message_id, handled)) = nuclei::time::timeout(STALL_CEILING, async {
+            nuclei::join!(
                 sender
                     .transport
                     .send_two_stream_request(receiver_id, request),
@@ -304,7 +304,7 @@ async fn replay_missing_pushes(
     backed
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn stalled_push_yields_the_only_worker_to_healthy_peers() {
     use gents_lean_vocab::tla::replay::Trace;
     for json in [
@@ -378,7 +378,7 @@ async fn replay_pushes(trace: &gents_lean_vocab::tla::replay::Trace, admission: 
                     wait_for_peer_record(&owner.node, "slow-held", STALL_CEILING, "held document")
                         .await;
                 held = Some(
-                    tokio::time::timeout(STALL_CEILING, async {
+                    nuclei::time::timeout(STALL_CEILING, async {
                         loop {
                             if let TransportEvent::TwoStreamRequest {
                                 request,

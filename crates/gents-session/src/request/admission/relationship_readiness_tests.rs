@@ -60,7 +60,7 @@ type ReadinessCase = gents_lean_vocab::family::Case<
     gents_lean_vocab::families::delegated_publication_claim_readiness::ReadinessOutput,
 >;
 
-#[tokio::test]
+#[nuclei::test]
 async fn claim_readiness_follows_the_delegated_publication_model() {
     gents_lean_vocab::snapshot().await;
     let mut runs: [Vec<ReadinessCase>; 2] = [Vec::new(), Vec::new()];
@@ -348,8 +348,8 @@ async fn exercise_readiness(same_agent: bool, cases: Vec<ReadinessCase>) {
             );
         };
         assert_eq!(race, "rewrite_markers", "{}", case.input.name);
-        let reached = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
+        let reached = Arc::new(nuclei::sync::Notify::new());
+        let release = Arc::new(nuclei::sync::Notify::new());
         let mut claim = Box::pin(
             gents_store::config_client::ConfigApplyTxn::with_embedded_before_commit_pause(
                 reached.clone(),
@@ -357,8 +357,8 @@ async fn exercise_readiness(same_agent: bool, cases: Vec<ReadinessCase>) {
                 lifecycle.claim_with_identity(),
             ),
         );
-        tokio::time::timeout(std::time::Duration::from_secs(30), async {
-            tokio::select! {
+        nuclei::time::timeout(std::time::Duration::from_secs(30), async {
+            nuclei::select! {
                 _ = reached.notified() => {}
                 outcome = &mut claim => panic!("claim returned before its commit boundary: {outcome:?}"),
             }

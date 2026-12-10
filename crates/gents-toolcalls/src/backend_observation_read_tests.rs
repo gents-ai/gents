@@ -1,12 +1,12 @@
 use std::{sync::Arc, time::Duration};
 
-use tokio::sync::Notify;
+use nuclei::sync::Notify;
 
 use gents_inference::backends::registry::lookup_backend_observation;
 use gents_store::config_client::ConfigAccess;
 use gents_tools::builtin::defra_query::{CollectionScope, DefraQueryTool, QueryParams};
 
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_observation_reads_do_not_wait_for_the_mutation_gate() {
     const OBSERVATION_TIMEOUT: Duration = Duration::from_secs(10);
     let db = gents_store::test_support::TestStore::start(
@@ -21,7 +21,7 @@ async fn runtime_observation_reads_do_not_wait_for_the_mutation_gate() {
     let writer_node = Arc::clone(&node);
     let writer_entered = Arc::clone(&entered);
     let writer_release = Arc::clone(&release);
-    let writer = tokio::spawn(async move {
+    let writer = nuclei::spawn(async move {
         ConfigAccess::transact_local_write(
             &writer_node,
             None,
@@ -38,7 +38,7 @@ async fn runtime_observation_reads_do_not_wait_for_the_mutation_gate() {
         )
         .await
     });
-    tokio::time::timeout(OBSERVATION_TIMEOUT, entered.notified())
+    nuclei::time::timeout(OBSERVATION_TIMEOUT, entered.notified())
         .await
         .expect("writer acquires the canonical mutation gate");
 
@@ -54,8 +54,8 @@ async fn runtime_observation_reads_do_not_wait_for_the_mutation_gate() {
     let access = ConfigAccess::local(Arc::clone(&node));
     let missing_docs = [missing_doc];
     let envelope = gents_loop::tool::ToolCallEnvelope::default();
-    let observations = tokio::time::timeout(OBSERVATION_TIMEOUT, async {
-        tokio::join!(
+    let observations = nuclei::time::timeout(OBSERVATION_TIMEOUT, async {
+        nuclei::join!(
             lookup_backend_observation(&node, &owner, "missing"),
             gents_session::session::max_sequence(&node, "missing", &owner, None),
             gents_session::session::load_session_current_hop(&node, &actor, &owner, "missing"),
@@ -66,7 +66,7 @@ async fn runtime_observation_reads_do_not_wait_for_the_mutation_gate() {
     })
     .await;
     release.notify_one();
-    writer.await.unwrap().unwrap();
+    writer.await.unwrap();
     let (backend, sequence, hop, terminal, profile, query_result) =
         observations.expect("observation reads must not queue behind a mutation");
     assert!(backend.unwrap().is_none());

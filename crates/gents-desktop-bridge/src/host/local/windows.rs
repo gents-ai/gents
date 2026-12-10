@@ -9,7 +9,7 @@ use std::{io, ptr};
 
 use anyhow::{ensure, Context, Result};
 use gents_store::client_journal::paths::DesktopPaths;
-use tokio::net::windows::named_pipe::{
+use nuclei::net::windows::named_pipe::{
     ClientOptions, NamedPipeClient, NamedPipeServer, ServerOptions,
 };
 use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY};
@@ -33,12 +33,12 @@ pub(super) struct Listener {
 pub async fn connect(paths: &DesktopPaths) -> Result<NamedPipeClient> {
     private_directory(paths.root())?;
     let name = endpoint(paths)?;
-    let stream = tokio::time::timeout(Duration::from_secs(10), async {
+    let stream = nuclei::time::timeout(Duration::from_secs(10), async {
         loop {
             match ClientOptions::new().open(&name) {
                 Ok(stream) => return Ok(stream),
                 Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
+                    nuclei::time::sleep(Duration::from_millis(10)).await;
                 }
                 Err(error) => return Err(error),
             }
@@ -119,14 +119,14 @@ impl Listener {
     /// still reserve the name after its Rust handles have been dropped.
     pub(super) async fn bind(paths: &DesktopPaths) -> Result<Self> {
         let name = endpoint(paths)?;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let deadline = nuclei::time::Instant::now() + Duration::from_secs(10);
         let next = loop {
             match create_pipe(&name, true) {
                 Ok(next) => break next,
                 Err(error)
-                    if pipe_name_reserved(&error) && tokio::time::Instant::now() < deadline =>
+                    if pipe_name_reserved(&error) && nuclei::time::Instant::now() < deadline =>
                 {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
+                    nuclei::time::sleep(Duration::from_millis(10)).await;
                 }
                 Err(error) => return Err(error).context("reserving the private client pipe"),
             }
@@ -200,11 +200,11 @@ fn endpoint(paths: &DesktopPaths) -> Result<OsString> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use nuclei::io::{AsyncReadExt, AsyncWriteExt};
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn pipe_keeps_the_name_reserved_while_connections_are_active() {
-        tokio::time::timeout(Duration::from_secs(30), async {
+        nuclei::time::timeout(Duration::from_secs(30), async {
             let dir = tempfile::tempdir().unwrap();
             let paths = DesktopPaths::from_root(dir.path().join("client"));
             prepare_home(&paths).await.unwrap();
@@ -213,7 +213,7 @@ mod tests {
             assert!(create_pipe(&name, true).is_err());
             let mut first = connect(&paths).await.unwrap();
             let second = connect(&paths);
-            tokio::pin!(second);
+            let mut second = std::pin::pin!(second);
             assert!(futures::poll!(second.as_mut()).is_pending());
             let mut first_server = listener.accept().await.unwrap();
             let mut second = second.await.unwrap();
@@ -236,12 +236,12 @@ mod tests {
         .expect("named-pipe attachment lifecycle deadline");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn listener_lock_rejects_an_active_owner_before_rebinding() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DesktopPaths::from_root(dir.path().join("client"));
         let listener = super::super::LocalListener::bind(&paths).await.unwrap();
-        let competing = tokio::time::timeout(
+        let competing = nuclei::time::timeout(
             Duration::from_secs(5),
             super::super::LocalListener::bind(&paths),
         )
@@ -253,7 +253,7 @@ mod tests {
         drop(rebound);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn home_aliases_resolve_to_one_endpoint() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DesktopPaths::from_root(dir.path().join("client"));
@@ -267,7 +267,7 @@ mod tests {
         assert_ne!(endpoint(&paths).unwrap(), endpoint(&other).unwrap());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn startup_lock_is_an_exclusive_private_file() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DesktopPaths::from_root(dir.path().join("client"));
@@ -283,7 +283,7 @@ mod tests {
         assert!(second.try_lock().is_ok());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn public_identity_and_store_files_are_refused_without_rewriting() {
         use windows_sys::Win32::Security::Authorization::{SetNamedSecurityInfoW, SE_FILE_OBJECT};
         use windows_sys::Win32::Security::{

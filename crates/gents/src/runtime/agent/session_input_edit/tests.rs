@@ -679,7 +679,7 @@ impl ModeledQueue {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_input_edit_malformed_intent_matches_lean_model() {
     for case in gents_lean_vocab::families::session_input_edit_malformed_intent::cases() {
         let fixture = if case.input.intent_decodes {
@@ -742,7 +742,7 @@ async fn session_input_edit_malformed_intent_matches_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_commands_bind_to_atomic_queue_owner() {
     for case in gents_lean_vocab::families::fold_queue_contracts_input_edit_atomic::cases::<
         String,
@@ -804,7 +804,7 @@ async fn generated_commands_bind_to_atomic_queue_owner() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn invalid_receipt_cannot_suppress_a_valid_edit_and_stale_edit_never_writes_replacement() {
     let fixture = Fixture::new().await;
     let first = fixture.command().await;
@@ -843,7 +843,7 @@ async fn invalid_receipt_cannot_suppress_a_valid_edit_and_stale_edit_never_write
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn valid_author_signature_cannot_install_replacement_with_wrong_admission_branch() {
     let fixture = Fixture::new().await;
     let mut command = fixture.command().await;
@@ -889,7 +889,7 @@ async fn valid_author_signature_cannot_install_replacement_with_wrong_admission_
     assert_eq!(fixture.requests().await, before);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_effect_and_receipt_rollback_together_after_a_write_failure() {
     let fixture = Fixture::new().await;
     let command = fixture.command().await;
@@ -924,7 +924,7 @@ async fn edit_effect_and_receipt_rollback_together_after_a_write_failure() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cryptographically_invalid_receipt_cannot_suppress_valid_edit() {
     let fixture = Fixture::new().await;
     let command = fixture.command().await;

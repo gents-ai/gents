@@ -21,7 +21,7 @@ fn client_http(endpoint: &str, identity: &KeyIdentity) -> ConfigAccess {
 
 async fn runtime_http_test_node(identity: Arc<KeyIdentity>) -> (TestNode, String) {
     let directory = tempfile::tempdir().unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
     let node = Arc::new(
         defra_node::Node::builder()
@@ -40,7 +40,7 @@ async fn runtime_http_test_node(identity: Arc<KeyIdentity>) -> (TestNode, String
                 &Default::default(),
                 directory.path(),
             ))
-            .with_http(defra_node::HttpConfig::with_listener(listener.into_std().unwrap()).unwrap())
+            .with_http(defra_node::HttpConfig::with_listener(listener.into_inner()).unwrap())
             .build()
             .await
             .unwrap(),
@@ -57,7 +57,7 @@ async fn runtime_http_test_node(identity: Arc<KeyIdentity>) -> (TestNode, String
     )
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn private_client_journal_obeys_native_policy_and_refuses_exact_peer_pull() {
     let keys = tempfile::tempdir().unwrap();
     let owner =
@@ -98,11 +98,10 @@ async fn private_client_journal_obeys_native_policy_and_refuses_exact_peer_pull(
         owner.did()
     );
 
-    let cases = tokio::task::spawn_blocking(|| {
+    let cases = nuclei::task::spawn_blocking(|| {
         gents_lean_vocab::families::client_agent_journal_private_access::cases()
     })
-    .await
-    .unwrap();
+    .await;
     for case in cases {
         let identity = match case.input.role.as_str() {
             "owner" => Some(owner.as_ref()),
@@ -218,7 +217,7 @@ async fn private_client_journal_obeys_native_policy_and_refuses_exact_peer_pull(
         )
         .await
         .unwrap();
-    let observed = tokio::time::timeout(Duration::from_secs(10), owner_updates.recv())
+    let observed = nuclei::time::timeout(Duration::from_secs(10), owner_updates.recv())
         .await
         .unwrap()
         .unwrap()
@@ -232,7 +231,7 @@ async fn private_client_journal_obeys_native_policy_and_refuses_exact_peer_pull(
         "private update"
     );
     assert!(
-        tokio::time::timeout(Duration::from_secs(1), updates.recv())
+        nuclei::time::timeout(Duration::from_secs(1), updates.recv())
             .await
             .is_err(),
         "another client received a private journal subscription event"

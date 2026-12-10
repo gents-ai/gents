@@ -186,9 +186,8 @@ pub(super) async fn completed_live_job(name: &str, value: Value) -> LiveJobHarne
     };
     let target = live_target().await;
     let db = trial_store(name).await;
-    let plugin_home = tokio::task::spawn_blocking(tempfile::tempdir)
+    let plugin_home = nuclei::task::spawn_blocking(tempfile::tempdir)
         .await
-        .unwrap()
         .unwrap();
     let actors = install_job_fixture(&db, plugin_home.path(), job_settings()).await;
     let live = LiveUser::install(&db, &target).await;
@@ -199,7 +198,7 @@ pub(super) async fn completed_live_job(name: &str, value: Value) -> LiveJobHarne
         &[&actors.child_did],
     )
     .await;
-    let cwd = tokio::fs::canonicalize(plugin_home.path()).await.unwrap();
+    let cwd = nuclei::fs::canonicalize(plugin_home.path()).await.unwrap();
     let tools = live
         .access
         .transact_readonly("test.live_job.tools", |txn| {
@@ -243,7 +242,7 @@ pub(super) async fn completed_live_job(name: &str, value: Value) -> LiveJobHarne
     )
     .await
     .unwrap();
-    let plan = tokio::task::spawn_blocking(move || {
+    let plan = nuclei::task::spawn_blocking(move || {
         [
             PlanEntry {
                 when: json!({"step":0}),
@@ -271,8 +270,7 @@ pub(super) async fn completed_live_job(name: &str, value: Value) -> LiveJobHarne
         .map(PlanEntry::to_json)
         .collect::<Vec<_>>()
     })
-    .await
-    .unwrap();
+    .await;
     let (runtime, _) = boot_live_agent_with_options(
         &db,
         db.node_identity.clone(),
@@ -350,7 +348,7 @@ pub(super) async fn completed_live_job(name: &str, value: Value) -> LiveJobHarne
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn live_plugin_job_adopts_a_child_and_completes() {
     let h = completed_live_job("live-plugin-job", json!({"status":"done"})).await;
     assert!(!h.row["plugin_execution_receipt"].is_null());
@@ -379,19 +377,18 @@ async fn live_plugin_job_adopts_a_child_and_completes() {
 }
 
 #[cfg(unix)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn live_waited_process_defers_goal_until_its_completion_wake() {
     let target = live_target().await;
     let db = trial_store("live-goal-process-wake").await;
     let actors = bind_target(&db, &target).await;
-    let root = tokio::task::spawn_blocking(tempfile::tempdir)
+    let root = nuclei::task::spawn_blocking(tempfile::tempdir)
         .await
-        .unwrap()
         .unwrap();
-    let root_path = tokio::fs::canonicalize(root.path()).await.unwrap();
+    let root_path = nuclei::fs::canonicalize(root.path()).await.unwrap();
     let fifo = root_path.join("release");
     let make_fifo = fifo.clone();
-    let mut release = tokio::task::spawn_blocking(move || {
+    let mut release = nuclei::task::spawn_blocking(move || {
         use std::os::unix::fs::OpenOptionsExt;
         let status = std::process::Command::new("mkfifo")
             .arg(&make_fifo)
@@ -405,8 +402,7 @@ async fn live_waited_process_defers_goal_until_its_completion_wake() {
             .open(&make_fifo)
             .unwrap()
     })
-    .await
-    .unwrap();
+    .await;
     crate::support::fixtures::configure_agent_tools_as(
         &actors.fixture.access, actors.node_did(), actors.agent_did(),
         Some(r#"Call goal {"argv":["update"],"options":{"status":"complete"}} only when the current user message explicitly says 'On this durable Goal continuation'. For a background completion notification acknowledge briefly without tools. Follow all other current user instructions."#.into()),
@@ -501,13 +497,12 @@ async fn live_waited_process_defers_goal_until_its_completion_wake() {
         .as_array()
         .unwrap()
         .is_empty());
-    let _release = tokio::task::spawn_blocking(move || {
+    let _release = nuclei::task::spawn_blocking(move || {
         use std::io::Write;
         release.write_all(b"release\n").unwrap();
         release
     })
-    .await
-    .unwrap();
+    .await;
     let notification_query = format!(
         r#"{{ AgentMessage(filter: {{session_id: {{_eq: "{SESSION}"}}}}) {{publication request_doc_id}} }}"#
     );

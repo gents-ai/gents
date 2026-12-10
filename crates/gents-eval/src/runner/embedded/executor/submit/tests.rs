@@ -6,7 +6,7 @@ use crate::runner::executor::FixtureDocument;
 use gents_automation::triggers::snapshot_observer::RuntimeSnapshotObserver;
 use serde_json::json;
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_seed_wait_resolves_as_soon_as_reconciliation_reports_an_error() {
     let home = EmbeddedHome::create_temp("seed-reconcile-error")
         .await
@@ -35,7 +35,7 @@ async fn a_seed_wait_resolves_as_soon_as_reconciliation_reports_an_error() {
         let runtime = running_runtime();
         let waiting =
             seed_and_await_fire(&home, "did:test:unselected", &ready, &runtime, &stage, None);
-        tokio::pin!(waiting);
+        let mut waiting = std::pin::pin!(waiting);
         assert!(futures::poll!(waiting.as_mut()).is_pending());
         observer.on_event_sources_reconciled(1, "fixture", Err("missing seed collection"));
         let std::task::Poll::Ready(result) = futures::poll!(waiting.as_mut()) else {
@@ -50,7 +50,7 @@ async fn a_seed_wait_resolves_as_soon_as_reconciliation_reports_an_error() {
     close(home).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_seed_observation_reads_its_fired_request_beside_a_failed_fire() {
     let home = EmbeddedHome::create_temp("seed-observation-race")
         .await
@@ -164,12 +164,12 @@ fn generated_seed_steps_match_lean() {
 fn running_runtime() -> RunningRuntime {
     RunningRuntime {
         shutdown: watch::channel(false).0,
-        handle: tokio::spawn(std::future::pending::<anyhow::Result<()>>()),
+        handle: nuclei::spawn(std::future::pending::<anyhow::Result<()>>()),
         node_did: String::new(),
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_followup_stage_submission_binds_goal_assignment_from_the_verified_observation() {
     let dir = tempfile::tempdir().unwrap();
     let (home, spec, agent_did) =

@@ -41,9 +41,10 @@ pub(super) async fn capture(
     let approval_home = crate::plugin::approval::workspace::command_context_home(
         crate::runtime_context::host(call).approval.as_ref(),
     );
-    let result = tokio::task::spawn_blocking(move || capture_native(runtime_home, approval_home))
+    let result = nuclei::task::spawn_blocking(move || capture_native(runtime_home, approval_home))
+        .join()
         .await
-        .context("credential inspection worker failed")
+        .map_err(|error| anyhow::anyhow!("credential inspection worker failed: {error}"))
         .and_then(|result| result);
     report_capture_failure(result, node_did.as_deref())
 }

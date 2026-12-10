@@ -16,9 +16,9 @@ pub enum RuntimeAccessError {
     )]
     ExpiredUnretained,
     #[error("the runtime returned HTTP {0} for the client access operation")]
-    Status(reqwest::StatusCode),
+    Status(net::http::StatusCode),
     #[error("sending the client access operation")]
-    Http(#[from] reqwest::Error),
+    Http(#[from] net::Error),
     #[error("encoding the client access operation")]
     Json(#[from] serde_json::Error),
     #[error("the client access receipt does not match the signed request")]
@@ -104,10 +104,10 @@ impl GraphqlEndpoint {
             .send_resolving(|endpoint| Ok(endpoint.authorize(client.post(&url))?.json(input)))
             .await??;
         match response.status() {
-            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => {
+            net::http::StatusCode::UNAUTHORIZED | net::http::StatusCode::FORBIDDEN => {
                 Err(RuntimeAccessError::Refused)
             }
-            reqwest::StatusCode::GONE if path == REQUEST_PATH => {
+            net::http::StatusCode::GONE if path == REQUEST_PATH => {
                 Err(RuntimeAccessError::ExpiredUnretained)
             }
             status if status.is_success() => Ok(response.json().await?),

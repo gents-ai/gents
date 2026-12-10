@@ -699,7 +699,7 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn generated_plugin_effect_admission_matches_execution_owner() {
         for case in gents_lean_vocab::families::plugin_effects_admissions::cases() {
             let input = &case.input;
@@ -796,7 +796,7 @@ mod tests {
             case.check(result.is_ok());
         }
     }
-    #[tokio::test]
+    #[nuclei::test]
     async fn asynchronous_receipts_conform_to_the_execution_owner() {
         for (index, case) in gents_lean_vocab::families::plugin_effects_receipts::cases()
             .into_iter()

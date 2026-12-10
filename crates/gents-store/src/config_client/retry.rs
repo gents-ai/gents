@@ -5,15 +5,12 @@ use super::write_telemetry::ConflictSource;
 use crate::graphql::GraphqlResponseError;
 
 pub(super) const RECEIPT_WRITE_MAX_RETRIES: u32 = 4;
-/// `Background.receiptContentionAttempts`: outlasts the running children that
-/// may write while the owned loop admits one call at a time, plus the one
-/// execution lease renewal that may commit during the attempt series (an
-/// admission reads and writes the request document, and renewals are at least
-/// half a lease apart). This is bounded retry, not a progress guarantee under
-/// concurrent sibling admissions, a lease shorter than twice the attempt
-/// series, or unbounded concurrent writes.
+/// `Background.receiptContentionAttempts`: outlasts each running child's two
+/// session-scoped commits (`complete_delivery` + `enqueue_background_completion`)
+/// and the one lease renewal that can commit while a call's attempts run.
+/// Bounded retry, not a progress guarantee.
 pub(super) const REQUEST_SIBLING_MAX_ATTEMPTS: u32 =
-    gents_protocol::job::MAX_BACKGROUNDED_TOOLS_PER_PARENT as u32 + 2;
+    2 * gents_protocol::job::MAX_BACKGROUNDED_TOOLS_PER_PARENT as u32 + 2;
 
 /// Exposes the DefraDB access error a transaction callback failed with, so the
 /// transaction owner classifies conflicts and storage failures by type. A
@@ -104,6 +101,18 @@ pub(super) fn transaction_conflict(origin: ConflictSource) -> ConfigClientError 
     ConfigClientError::TransactionConflict(TransactionConflict {
         origin,
         repeatable: true,
+        detail: None,
+    })
+}
+
+pub(super) fn transaction_conflict_with_detail(
+    origin: ConflictSource,
+    detail: String,
+) -> ConfigClientError {
+    ConfigClientError::TransactionConflict(TransactionConflict {
+        origin,
+        repeatable: true,
+        detail: Some(detail),
     })
 }
 
@@ -600,7 +609,7 @@ mod storage_failure_tests {
         Json(json!({}))
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn storage_full_http_transactions_stop_without_replaying_or_discarding_consumed_handles()
     {
         for case in gents_lean_vocab::families::storage_failure_contracts_full_transaction::cases()
@@ -618,13 +627,11 @@ mod storage_failure_tests {
                     .route("/api/v0/graphql", post(write))
                     .route("/api/v0/tx/{id}", post(commit).delete(rollback))
                     .with_state(failure);
-                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-                let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
-                let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-                    axum::serve(listener, app).await.unwrap();
-                }));
+                let (address, handle) = crate::test_support::spawn_test_router(app).await;
+                let endpoint = format!("http://{address}/api/v0/graphql");
+                let _server = handle;
                 let access = ConfigAccess::Graphql(GraphqlEndpoint::anonymous(endpoint));
-                let error = tokio::time::timeout(
+                let error = nuclei::time::timeout(
                     Duration::from_secs(10),
                     access.transact_idempotent(
                         IdempotentTransactionRetry::FiveAttempts,

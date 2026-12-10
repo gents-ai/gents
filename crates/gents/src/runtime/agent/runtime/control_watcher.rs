@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
-use tokio::sync::{mpsc, watch};
+use nuclei::sync::{mpsc, watch};
 
 use crate::runtime::status::RuntimeStatusHandle;
 use gents_automation::triggers::runtime_snapshot::ResolvedRuntimeSnapshot;
@@ -94,31 +94,31 @@ pub(super) struct ControlWatcherInputs {
     pub(super) system_log: bool,
     pub(super) proposals_tx: mpsc::Sender<ResolvedRuntimeSnapshot>,
     pub(super) runtime_status: RuntimeStatusHandle,
-    pub(super) health_events_rx: mpsc::Receiver<()>,
+    pub(super) health_events_rx: nuclei::sync::mpsc::Receiver<()>,
     /// Changes when the supervisor's placement fence asks for a fresh view.
-    pub(super) placement_resolves: watch::Receiver<u64>,
+    pub(super) placement_resolves: nuclei::sync::watch::Receiver<u64>,
     pub(super) shutdown: watch::Receiver<bool>,
 }
 
 /// `ControlDebounce.due`: `delay` after the latest wake, but no later than
 /// `ceiling` after the first wake the reconcile has not answered.
 pub(super) fn due(
-    first: tokio::time::Instant,
-    now: tokio::time::Instant,
+    first: nuclei::time::Instant,
+    now: nuclei::time::Instant,
     delay: Duration,
     ceiling: Duration,
-) -> tokio::time::Instant {
+) -> nuclei::time::Instant {
     (now + delay).min(first + ceiling)
 }
 
 /// When the reconcile a wake at `now` schedules runs, remembering the first
 /// wake of the pending burst in `pending_since`.
 fn after_wake(
-    pending_since: &mut Option<tokio::time::Instant>,
+    pending_since: &mut Option<nuclei::time::Instant>,
     delay: Duration,
     ceiling: Duration,
-) -> tokio::time::Instant {
-    let now = tokio::time::Instant::now();
+) -> nuclei::time::Instant {
+    let now = nuclei::time::Instant::now();
     due(*pending_since.get_or_insert(now), now, delay, ceiling)
 }
 
@@ -151,8 +151,7 @@ pub(super) async fn run_control_watcher_with_timing(
         resolve_context.identity.did(),
     )
     .await?;
-    let sleep = tokio::time::sleep(timing.idle_sleep);
-    tokio::pin!(sleep);
+    let mut sleep = std::pin::pin!(nuclei::time::sleep(timing.idle_sleep));
     let mut dirty = false;
     let mut pending_visibility = false;
     let mut settle_deadline = None;
@@ -169,10 +168,10 @@ pub(super) async fn run_control_watcher_with_timing(
     let mut recovery_pending = *recovery_events.borrow_and_update() != 0;
     if recovery_pending {
         dirty = true;
-        publication_epoch = Some(tokio::time::Instant::now() + timing.publication_wait);
+        publication_epoch = Some(nuclei::time::Instant::now() + timing.publication_wait);
         sleep
             .as_mut()
-            .reset(tokio::time::Instant::now() + timing.debounce);
+            .reset(nuclei::time::Instant::now() + timing.debounce);
     }
     let ControlSubscription {
         changes: mut subscription,
@@ -185,13 +184,13 @@ pub(super) async fn run_control_watcher_with_timing(
             .collect::<BTreeSet<_>>();
 
     loop {
-        tokio::select! {
+        nuclei::select! {
             _ = shutdown.changed() => return Ok(()),
             _ = &mut sleep, if dirty => {
                 pending_since = None;
                 backend_admission.validate(&node).await?;
                 replicated_pending = false;
-                let now = tokio::time::Instant::now();
+                let now = nuclei::time::Instant::now();
                 let deadline = epoch_deadline(publication_epoch, now, timing.publication_wait);
                 publication_epoch = Some(deadline);
                 let (publication, busy) = match tool_runtime.plugin_store_pin() {
@@ -237,23 +236,23 @@ pub(super) async fn run_control_watcher_with_timing(
                             );
                             runtime_status.publish_error(&format!("{error:#}")).await;
                             if resync_required
-                                || settle_deadline.is_some_and(|deadline| tokio::time::Instant::now() < deadline)
+                                || settle_deadline.is_some_and(|deadline| nuclei::time::Instant::now() < deadline)
                             {
                                 dirty = true;
-                                sleep.as_mut().reset(tokio::time::Instant::now() + timing.settle_retry);
+                                sleep.as_mut().reset(nuclei::time::Instant::now() + timing.settle_retry);
                             } else {
                                 dirty = false;
                                 settle_deadline = None;
                                 publication_epoch = None;
                                 awaiting_release = false;
-                                sleep.as_mut().reset(tokio::time::Instant::now() + timing.idle_sleep);
+                                sleep.as_mut().reset(nuclei::time::Instant::now() + timing.idle_sleep);
                             }
                             continue;
                         }
                     }
                 }
                 if pending_visibility
-                    && settle_deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
+                    && settle_deadline.is_some_and(|deadline| nuclei::time::Instant::now() >= deadline)
                 {
                     let pending_details = document_view.pending_visibility_details();
                     let pending_summary = super::router::format_pending_visibility_error(&pending_details);
@@ -269,7 +268,7 @@ pub(super) async fn run_control_watcher_with_timing(
                 if pending_visibility
                 {
                     dirty = true;
-                    sleep.as_mut().reset(tokio::time::Instant::now() + timing.settle_retry);
+                    sleep.as_mut().reset(nuclei::time::Instant::now() + timing.settle_retry);
                     continue;
                 }
                 let phase_announced = phase_transition_pending;
@@ -288,7 +287,13 @@ pub(super) async fn run_control_watcher_with_timing(
                         &document_view,
                     )
                     .await?;
-                    super::startup::snapshot::demote_unbuildable_agents(system_log, &tool_runtime, &mut snapshot, deadline).await?;
+                    super::startup::snapshot::demote_unbuildable_agents(
+                        system_log,
+                        &tool_runtime,
+                        &mut snapshot,
+                        nuclei::time::Instant::from_std(deadline.into_std()),
+                    )
+                    .await?;
                     anyhow::Ok(snapshot)
                 }
                 .await
@@ -334,13 +339,13 @@ pub(super) async fn run_control_watcher_with_timing(
                 drop(publication);
                 if resolve_failed {
                     if retry_after_failure(
-                        settle_deadline.is_some_and(|deadline| tokio::time::Instant::now() < deadline),
+                        settle_deadline.is_some_and(|deadline| nuclei::time::Instant::now() < deadline),
                         recovery_pending,
                     ) {
                         dirty = true;
                         sleep
                             .as_mut()
-                            .reset(tokio::time::Instant::now() + timing.settle_retry);
+                            .reset(nuclei::time::Instant::now() + timing.settle_retry);
                     } else {
                         dirty = false;
                         settle_deadline = None;
@@ -348,7 +353,7 @@ pub(super) async fn run_control_watcher_with_timing(
                         awaiting_release = false;
                         sleep
                             .as_mut()
-                            .reset(tokio::time::Instant::now() + timing.idle_sleep);
+                            .reset(nuclei::time::Instant::now() + timing.idle_sleep);
                     }
                     continue;
                 }
@@ -362,14 +367,14 @@ pub(super) async fn run_control_watcher_with_timing(
                     awaiting_release = true;
                     dirty = true;
                     settle_deadline = None;
-                    sleep.as_mut().reset(tokio::time::Instant::now() + timing.settle_retry);
+                    sleep.as_mut().reset(nuclei::time::Instant::now() + timing.settle_retry);
                     continue;
                 }
                 publication_epoch = None;
                 awaiting_release = false;
                 dirty = false;
                 settle_deadline = None;
-                sleep.as_mut().reset(tokio::time::Instant::now() + timing.idle_sleep);
+                sleep.as_mut().reset(nuclei::time::Instant::now() + timing.idle_sleep);
             }
             changed = recovery_events.changed() => {
                 if changed.is_err() {
@@ -378,7 +383,7 @@ pub(super) async fn run_control_watcher_with_timing(
                 recovery_events.borrow_and_update();
                 recovery_pending = true;
                 dirty = true;
-                publication_epoch = Some(epoch_deadline(publication_epoch, tokio::time::Instant::now(), timing.publication_wait));
+                publication_epoch = Some(epoch_deadline(publication_epoch, nuclei::time::Instant::now(), timing.publication_wait));
                 awaiting_release = false;
                 sleep.as_mut().reset(after_wake(&mut pending_since, timing.debounce, timing.debounce));
             }
@@ -390,7 +395,7 @@ pub(super) async fn run_control_watcher_with_timing(
                 placement_resolves.borrow_and_update();
                 resync_required = true;
                 dirty = true;
-                publication_epoch = Some(epoch_deadline(publication_epoch, tokio::time::Instant::now(), timing.publication_wait));
+                publication_epoch = Some(epoch_deadline(publication_epoch, nuclei::time::Instant::now(), timing.publication_wait));
                 awaiting_release = false;
                 sleep.as_mut().reset(after_wake(&mut pending_since, timing.local_debounce, timing.debounce));
             }
@@ -401,7 +406,7 @@ pub(super) async fn run_control_watcher_with_timing(
                 );
                 dirty = true;
                 phase_transition_pending = true;
-                publication_epoch = Some(epoch_deadline(publication_epoch, tokio::time::Instant::now(), timing.publication_wait));
+                publication_epoch = Some(epoch_deadline(publication_epoch, nuclei::time::Instant::now(), timing.publication_wait));
                 awaiting_release = false;
                 runtime_status
                     .set_reconcile_phase(ReconcilePhase::Debouncing)
@@ -424,10 +429,10 @@ pub(super) async fn run_control_watcher_with_timing(
                     resync_required = true;
                     dirty = true;
                     phase_transition_pending = true;
-                    publication_epoch = Some(epoch_deadline(publication_epoch, tokio::time::Instant::now(), timing.publication_wait));
+                    publication_epoch = Some(epoch_deadline(publication_epoch, nuclei::time::Instant::now(), timing.publication_wait));
                     awaiting_release = false;
                     settle_deadline =
-                        Some(tokio::time::Instant::now() + timing.settle_window);
+                        Some(nuclei::time::Instant::now() + timing.settle_window);
                     runtime_status
                         .set_reconcile_phase(ReconcilePhase::Debouncing)
                         .await;
@@ -561,11 +566,11 @@ pub(super) async fn run_control_watcher_with_timing(
                 phase_transition_pending = true;
                 publication_epoch = Some(epoch_deadline(
                     publication_epoch,
-                    tokio::time::Instant::now(),
+                    nuclei::time::Instant::now(),
                     timing.publication_wait,
                 ));
                 awaiting_release = false;
-                settle_deadline = Some(tokio::time::Instant::now() + timing.settle_window);
+                settle_deadline = Some(nuclei::time::Instant::now() + timing.settle_window);
                 runtime_status
                     .set_reconcile_phase(ReconcilePhase::Debouncing)
                     .await;
@@ -586,10 +591,10 @@ pub(super) async fn run_control_watcher_with_timing(
 /// The next look at a held plugin store: one retry interval later, but not
 /// after the publication epoch expires while it is still open.
 fn next_publication_poll(
-    now: tokio::time::Instant,
-    deadline: tokio::time::Instant,
+    now: nuclei::time::Instant,
+    deadline: nuclei::time::Instant,
     retry: Duration,
-) -> tokio::time::Instant {
+) -> nuclei::time::Instant {
     if now < deadline {
         deadline.min(now + retry)
     } else {

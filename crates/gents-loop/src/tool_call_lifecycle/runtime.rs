@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use crate::rt::sync::CancellationToken;
 use crate::tool::{ToolCallEnvelope, ToolDyn, ToolError, UnparseableArgsKind};
 use chrono::{DateTime, Utc};
-use tokio_util::sync::CancellationToken;
 
 use super::FailureClass;
 use crate::live_output::LiveToolOutputWriter;
@@ -121,7 +121,7 @@ impl ToolOutcome {
 /// The failure class of a tool error known only by its rendering.
 ///
 /// External premise: `ToolError::ToolCallError` holds a tool's error erased to
-/// `Box<dyn Error>`, and MCP servers (through rmcp), plugins and host tools
+/// `Box<dyn Error>`, and MCP servers, plugins and host tools
 /// that do not report a class reach the loop only as that text. Tools that
 /// know their class return `ToolError::ReportedFailure` instead.
 fn classify_error_text(err: &str) -> FailureClass {
@@ -460,20 +460,20 @@ where
     let deadline_at = scope.deadline_at;
     let mut deadline = Box::pin(async move {
         match deadline_remaining(deadline_at) {
-            Some(remaining) => tokio::time::sleep(remaining).await,
+            Some(remaining) => crate::rt::time::sleep(remaining).await,
             None => std::future::pending::<()>().await,
         }
     });
 
     let mut dispatched = Box::pin(tool.call_with_receipt(args, context));
-    tokio::select! {
+    crate::rt::select! {
         biased;
         _ = scope.cancellation_token.cancelled() => {
             let decided = if deadline_remaining(scope.deadline_at).is_some_and(|remaining| remaining.is_zero()) {
                 ToolOutcome::TimedOut { deadline_at: scope.deadline_at }
             } else { ToolOutcome::Cancelled };
             if spawned(Some(&decided)) {
-                if let Ok(cleaned) = tokio::time::timeout(NATIVE_PROCESS_CLEANUP_GRACE, &mut dispatched).await {
+                if let Ok(cleaned) = crate::rt::time::timeout(NATIVE_PROCESS_CLEANUP_GRACE, &mut dispatched).await {
                     if let Err(error) = cleaned.result { spawned(Some(&ToolOutcome::from_dispatch(&name, Err(error)))); }
                 }
             }
@@ -481,7 +481,7 @@ where
         },
         _ = &mut deadline => {
             if spawned(Some(&ToolOutcome::TimedOut { deadline_at: scope.deadline_at })) {
-                if let Ok(cleaned) = tokio::time::timeout(NATIVE_PROCESS_CLEANUP_GRACE, &mut dispatched).await {
+                if let Ok(cleaned) = crate::rt::time::timeout(NATIVE_PROCESS_CLEANUP_GRACE, &mut dispatched).await {
                     if let Err(error) = cleaned.result { spawned(Some(&ToolOutcome::from_dispatch(&name, Err(error)))); }
                 }
             }

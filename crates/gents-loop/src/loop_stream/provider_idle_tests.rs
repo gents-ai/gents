@@ -53,7 +53,7 @@ async fn run(attempts: Vec<WireAttempt>, policy: CompletionRetryPolicy) -> Run {
     let wire = ScriptedWire::new(attempts.clone());
     let model = WireModel::new(&wire, &attempts);
     let dropped = wire.dropped_bodies.clone();
-    let started = tokio::time::Instant::now();
+    let started = nuclei::time::Instant::now();
     let stream = run_loop_stream::<_, NoopSessionHook>(
         model,
         None,
@@ -98,7 +98,7 @@ async fn run(attempts: Vec<WireAttempt>, policy: CompletionRetryPolicy) -> Run {
     }
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn transport_events_without_items_keep_a_long_turn_alive() {
     let mut attempt = WireAttempt::default();
     for index in 0..10 {
@@ -122,7 +122,7 @@ async fn transport_events_without_items_keep_a_long_turn_alive() {
     assert!(run.elapsed >= IDLE * 5, "{:?}", run.elapsed);
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn silence_after_or_before_headers_fails_within_idle_window_and_retries() {
     let expected = vec![
         Observed::AttemptFailed {
@@ -159,7 +159,7 @@ async fn silence_after_or_before_headers_fails_within_idle_window_and_retries() 
     }
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn slow_finalization_after_the_terminal_event_is_not_a_stall() {
     let attempt = WireAttempt {
         finalize_delay: IDLE * 3,

@@ -96,9 +96,8 @@ async fn cancel_held_commands(
     for (hook_id, phase) in held {
         let marker = started_marker(&dir, &hook_id);
         let _unblock = UnblockFifo(marker.clone());
-        tokio::task::spawn_blocking(move || std::fs::read_to_string(&marker))
+        nuclei::task::spawn_blocking(move || std::fs::read_to_string(&marker))
             .await
-            .expect("hook marker reader task")
             .expect("read hook started fifo");
         match phase {
             TaskHookPhase::Finally => cancellation.shutdown(),
@@ -189,7 +188,7 @@ fn invocation(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_task_hook_run_cases_drive_real_host_commands() {
     let fixture = super::task_hook_recovery_tests::Fixture::new().await;
     for case in gents_lean_vocab::families::task_hooks_contracts_run_trace::cases::<
@@ -231,7 +230,7 @@ async fn generated_task_hook_run_cases_drive_real_host_commands() {
         }
 
         let cancellation = TaskHookCancellation::default();
-        let canceller = tokio::spawn(cancel_held_commands(
+        let canceller = nuclei::spawn(cancel_held_commands(
             dir.path().to_path_buf(),
             held,
             cancellation.clone(),
@@ -245,6 +244,7 @@ async fn generated_task_hook_run_cases_drive_real_host_commands() {
                     gents_session::request::lifecycle::RequestExecutionLease::new(
                         lifecycle.execution_generation().unwrap().to_owned(),
                         lifecycle.actor_did().unwrap(),
+                        &fixture.node,
                     ),
                 ),
             access: fixture.agent_access(),
@@ -253,7 +253,7 @@ async fn generated_task_hook_run_cases_drive_real_host_commands() {
         };
         let agent = agent_result(&input.agent);
         let work_log = log.clone();
-        let run = tokio::time::timeout(
+        let run = nuclei::time::timeout(
             Duration::from_secs(60),
             run_task_hooks(&hooks, &exec, || async move {
                 use std::io::Write;

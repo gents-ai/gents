@@ -116,7 +116,7 @@ impl ToolDyn for PendingTool {
     }
 }
 
-pub struct GatedTool(pub Arc<tokio::sync::Semaphore>);
+pub struct GatedTool(pub Arc<nuclei::sync::Semaphore>);
 
 impl ToolDyn for GatedTool {
     fn hidden(&self) -> bool {
@@ -180,7 +180,7 @@ impl ToolDyn for PanickingTool {
 }
 
 pub struct SilentChanges {
-    pub waiting: Arc<tokio::sync::Notify>,
+    pub waiting: Arc<nuclei::sync::Notify>,
     pub closed: bool,
 }
 

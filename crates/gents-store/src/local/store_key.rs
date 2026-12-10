@@ -25,8 +25,8 @@
 
 use std::path::{Path, PathBuf};
 
-use k256::elliptic_curve::rand_core::{OsRng, RngCore};
 use k256::elliptic_curve::zeroize::Zeroizing;
+use rand::TryRngCore;
 use serde::{Deserialize, Serialize};
 
 use crate::local::storage_backend::StorageBackendError;
@@ -198,7 +198,9 @@ impl std::fmt::Debug for StoreKey {
 impl StoreKey {
     fn generate() -> Self {
         let mut bytes = Zeroizing::new([0_u8; STORE_KEY_LEN]);
-        OsRng.fill_bytes(bytes.as_mut());
+        rand::rngs::OsRng
+            .try_fill_bytes(bytes.as_mut())
+            .expect("OS CSPRNG unavailable");
         Self(bytes, None)
     }
 
@@ -523,7 +525,9 @@ fn keychain_failure(code: i32, data_path: &Path) -> StoreKeyError {
 
 fn new_keychain_label() -> String {
     let mut bytes = [0_u8; 16];
-    OsRng.fill_bytes(&mut bytes);
+    rand::rngs::OsRng
+        .try_fill_bytes(&mut bytes)
+        .expect("OS CSPRNG unavailable");
     let suffix = bytes
         .iter()
         .map(|byte| format!("{byte:02x}"))

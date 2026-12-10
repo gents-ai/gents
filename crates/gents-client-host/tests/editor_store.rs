@@ -3,18 +3,17 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use bytes::Bytes;
-use futures::{SinkExt, StreamExt};
+use gents_desktop_bridge::host::framing::FrameStream;
 use gents_desktop_bridge::host::local;
 use gents_store::client_error::BridgeError;
 use gents_store::client_error::BridgeErrorCode;
 use gents_store::client_journal::paths::DesktopPaths;
+use nuclei::process::Command;
 use serde_json::{json, Value};
-use tokio::process::Command;
-use tokio_util::codec::{FramedRead, FramedWrite, LengthDelimitedCodec};
 
 use crate::support::homes;
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_retained_editor_cache_miss_stops_before_identity_or_store_startup() {
     let directory = tempfile::tempdir().unwrap();
     let paths = retained_history(directory.path().join("editor client")).await;
@@ -28,9 +27,9 @@ async fn a_retained_editor_cache_miss_stops_before_identity_or_store_startup() {
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    let mut input = FramedWrite::new(child.stdin.take().unwrap(), LengthDelimitedCodec::new());
-    let mut output = FramedRead::new(child.stdout.take().unwrap(), LengthDelimitedCodec::new());
-    let store = tokio::time::timeout(Duration::from_secs(30), output.next())
+    let mut input = FrameStream::with_default_max(child.stdin.take().unwrap());
+    let mut output = FrameStream::with_default_max(child.stdout.take().unwrap());
+    let store = nuclei::time::timeout(Duration::from_secs(30), output.next())
         .await
         .unwrap()
         .unwrap()
@@ -54,17 +53,15 @@ async fn a_retained_editor_cache_miss_stops_before_identity_or_store_startup() {
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    let mut second_input =
-        FramedWrite::new(second.stdin.take().unwrap(), LengthDelimitedCodec::new());
-    let mut second_output =
-        FramedRead::new(second.stdout.take().unwrap(), LengthDelimitedCodec::new());
+    let mut second_input = FrameStream::with_default_max(second.stdin.take().unwrap());
+    let mut second_output = FrameStream::with_default_max(second.stdout.take().unwrap());
     input
         .send(Bytes::from(
             serde_json::to_vec(&json!({"kind": "use", "bytes": null})).unwrap(),
         ))
         .await
         .unwrap();
-    let error = tokio::time::timeout(Duration::from_secs(30), output.next())
+    let error = nuclei::time::timeout(Duration::from_secs(30), output.next())
         .await
         .unwrap()
         .unwrap()
@@ -81,12 +78,12 @@ async fn a_retained_editor_cache_miss_stops_before_identity_or_store_startup() {
         std::fs::read(paths.store_encryption_path()).unwrap(),
         original_record
     );
-    let status = tokio::time::timeout(Duration::from_secs(10), child.wait())
+    let status = nuclei::time::timeout(Duration::from_secs(10), child.wait())
         .await
         .unwrap()
         .unwrap();
     assert!(!status.success());
-    let next_store = tokio::time::timeout(Duration::from_secs(30), second_output.next())
+    let next_store = nuclei::time::timeout(Duration::from_secs(30), second_output.next())
         .await
         .unwrap()
         .unwrap()
@@ -99,7 +96,7 @@ async fn a_retained_editor_cache_miss_stops_before_identity_or_store_startup() {
         ))
         .await
         .unwrap();
-    let next_error = tokio::time::timeout(Duration::from_secs(30), second_output.next())
+    let next_error = nuclei::time::timeout(Duration::from_secs(30), second_output.next())
         .await
         .unwrap()
         .unwrap()
@@ -107,7 +104,7 @@ async fn a_retained_editor_cache_miss_stops_before_identity_or_store_startup() {
     let next_error: Value = serde_json::from_slice(&next_error).unwrap();
     assert_eq!(next_error, error);
     assert!(
-        !tokio::time::timeout(Duration::from_secs(10), second.wait())
+        !nuclei::time::timeout(Duration::from_secs(10), second.wait())
             .await
             .unwrap()
             .unwrap()
@@ -122,7 +119,7 @@ async fn a_retained_editor_cache_miss_stops_before_identity_or_store_startup() {
 /// The custody record names a disposable Keychain item that was never created.
 /// A successful cold open therefore requires the private cache exchange; any
 /// native Keychain lookup would fail instead of silently authorizing startup.
-#[tokio::test]
+#[nuclei::test]
 async fn cached_editor_key_reopens_keychain_custody_without_a_native_item() {
     let directory = tempfile::tempdir().unwrap();
     let paths = retained_history(directory.path().join("cached editor")).await;
@@ -140,10 +137,10 @@ async fn cached_editor_key_reopens_keychain_custody_without_a_native_item() {
             .kill_on_drop(true)
             .spawn()
             .unwrap();
-        let mut input = FramedWrite::new(child.stdin.take().unwrap(), LengthDelimitedCodec::new());
-        let mut output = FramedRead::new(child.stdout.take().unwrap(), LengthDelimitedCodec::new());
+        let mut input = FrameStream::with_default_max(child.stdin.take().unwrap());
+        let mut output = FrameStream::with_default_max(child.stdout.take().unwrap());
         let bootstrap: Value = serde_json::from_slice(
-            &tokio::time::timeout(Duration::from_secs(30), output.next())
+            &nuclei::time::timeout(Duration::from_secs(30), output.next())
                 .await
                 .unwrap()
                 .unwrap()
@@ -162,7 +159,7 @@ async fn cached_editor_key_reopens_keychain_custody_without_a_native_item() {
             .await
             .unwrap();
         let ready: Value = serde_json::from_slice(
-            &tokio::time::timeout(Duration::from_secs(30), output.next())
+            &nuclei::time::timeout(Duration::from_secs(30), output.next())
                 .await
                 .unwrap()
                 .unwrap()
@@ -173,13 +170,10 @@ async fn cached_editor_key_reopens_keychain_custody_without_a_native_item() {
             ready["kind"], "ready",
             "cached startup did not complete: {ready}"
         );
-        let mut connection = tokio_util::codec::Framed::new(
-            local::connect(&paths).await.unwrap(),
-            LengthDelimitedCodec::new(),
-        );
+        let mut connection = FrameStream::with_default_max(local::connect(&paths).await.unwrap());
         connection.send(Bytes::from(serde_json::to_vec(&json!({"kind":"hello", "version":gents_desktop_bridge::host::protocol::PROTOCOL_VERSION})).unwrap())).await.unwrap();
         let hello: Value = serde_json::from_slice(
-            &tokio::time::timeout(Duration::from_secs(10), connection.next())
+            &nuclei::time::timeout(Duration::from_secs(10), connection.next())
                 .await
                 .unwrap()
                 .unwrap()
@@ -207,11 +201,11 @@ async fn cached_editor_key_reopens_keychain_custody_without_a_native_item() {
         // SAFETY: this is the live disposable server above; its successful
         // handshake proves the listener and interrupt handler are installed.
         assert_eq!(
-            unsafe { libc::kill(child.id().unwrap() as libc::pid_t, libc::SIGINT) },
+            unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGINT) },
             0
         );
         drop(input);
-        assert!(tokio::time::timeout(Duration::from_secs(30), child.wait())
+        assert!(nuclei::time::timeout(Duration::from_secs(30), child.wait())
             .await
             .unwrap()
             .unwrap()
@@ -222,7 +216,7 @@ async fn cached_editor_key_reopens_keychain_custody_without_a_native_item() {
 /// Child::wait closes stdin. Keep it open until the store lock is released so
 /// EOF cannot win the SIGTERM race; then close it to release Tokio's blocking
 /// stdin read before waiting for the attachment's runtime to exit.
-#[tokio::test]
+#[nuclei::test]
 async fn terminating_an_editor_attachment_releases_its_unready_installation() {
     let directory = tempfile::tempdir().unwrap();
     let paths = retained_history(directory.path().join("cancelled editor")).await;
@@ -237,8 +231,8 @@ async fn terminating_an_editor_attachment_releases_its_unready_installation() {
         .spawn()
         .unwrap();
     let input = child.stdin.take().unwrap();
-    let mut output = FramedRead::new(child.stdout.take().unwrap(), LengthDelimitedCodec::new());
-    let first = tokio::time::timeout(Duration::from_secs(30), output.next())
+    let mut output = FrameStream::with_default_max(child.stdout.take().unwrap());
+    let first = nuclei::time::timeout(Duration::from_secs(30), output.next())
         .await
         .unwrap()
         .unwrap()
@@ -248,10 +242,10 @@ async fn terminating_an_editor_attachment_releases_its_unready_installation() {
     // SAFETY: this is the live attachment created above; it installed its
     // termination handler before requesting the private store exchange.
     assert_eq!(
-        unsafe { libc::kill(child.id().unwrap() as libc::pid_t, libc::SIGTERM) },
+        unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) },
         0
     );
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(10),
         gents_store::local::home::wait_for_store_release(paths.root(), paths.node_data_dir()),
     )
@@ -259,7 +253,7 @@ async fn terminating_an_editor_attachment_releases_its_unready_installation() {
     .expect("the cancelled startup retained its store lock")
     .unwrap();
     drop(input);
-    let status = tokio::time::timeout(Duration::from_secs(10), child.wait())
+    let status = nuclei::time::timeout(Duration::from_secs(10), child.wait())
         .await
         .unwrap()
         .unwrap();
@@ -268,9 +262,9 @@ async fn terminating_an_editor_attachment_releases_its_unready_installation() {
     assert!(!paths.node_data_dir().join("MANIFEST").exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn closing_editor_input_releases_an_unready_installation() {
-    use tokio::io::AsyncReadExt;
+    use nuclei::io::AsyncReadExt;
 
     let directory = tempfile::tempdir().unwrap();
     let paths = retained_history(directory.path().join("closed editor")).await;
@@ -284,8 +278,8 @@ async fn closing_editor_input_releases_an_unready_installation() {
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    let mut output = FramedRead::new(child.stdout.take().unwrap(), LengthDelimitedCodec::new());
-    let first = tokio::time::timeout(Duration::from_secs(30), output.next())
+    let mut output = FrameStream::with_default_max(child.stdout.take().unwrap());
+    let first = nuclei::time::timeout(Duration::from_secs(30), output.next())
         .await
         .unwrap()
         .unwrap()
@@ -293,12 +287,12 @@ async fn closing_editor_input_releases_an_unready_installation() {
     let first: Value = serde_json::from_slice(&first).unwrap();
     assert_eq!(first["kind"], "store");
     drop(child.stdin.take());
-    let status = tokio::time::timeout(Duration::from_secs(10), child.wait())
+    let status = nuclei::time::timeout(Duration::from_secs(10), child.wait())
         .await
         .unwrap()
         .unwrap();
     let mut error = String::new();
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(10),
         child.stderr.take().unwrap().read_to_string(&mut error),
     )
@@ -310,7 +304,7 @@ async fn closing_editor_input_releases_an_unready_installation() {
         error.contains("editor secret storage disconnected"),
         "{error}"
     );
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(10),
         gents_store::local::home::wait_for_store_release(paths.root(), paths.node_data_dir()),
     )

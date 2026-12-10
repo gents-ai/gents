@@ -14,16 +14,16 @@ const TEST_MUTATION_MAX_RETRIES: u32 = 3;
 pub const TEST_RUNTIME_READY_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub struct BootedAgent {
-    shutdown_tx: tokio::sync::watch::Sender<bool>,
-    handle: Option<tokio::task::JoinHandle<anyhow::Result<()>>>,
+    shutdown_tx: nuclei::sync::watch::Sender<bool>,
+    handle: Option<nuclei::Task<anyhow::Result<()>>>,
     signal_shutdown_on_drop: bool,
     pub node_did: String,
 }
 
 impl BootedAgent {
     pub fn new(
-        shutdown_tx: tokio::sync::watch::Sender<bool>,
-        handle: tokio::task::JoinHandle<anyhow::Result<()>>,
+        shutdown_tx: nuclei::sync::watch::Sender<bool>,
+        handle: nuclei::Task<anyhow::Result<()>>,
         node_did: String,
     ) -> Self {
         Self {
@@ -43,12 +43,11 @@ impl BootedAgent {
         let Some(handle) = self.handle.take() else {
             return;
         };
-        tokio::time::timeout(STALL_CEILING, handle)
+        nuclei::time::timeout(STALL_CEILING, handle)
             .await
             .unwrap_or_else(|error| {
                 panic!("agent did not shut down within {STALL_CEILING:?}: {error}")
             })
-            .expect("agent task should join")
             .expect("agent run should return ok");
     }
 
@@ -62,6 +61,7 @@ impl BootedAgent {
         };
         handle.abort();
         let error = handle
+            .join()
             .await
             .expect_err("aborted agent task must be cancelled");
         assert!(error.is_cancelled(), "aborted agent task: {error}");
@@ -310,7 +310,7 @@ async fn execute_mutation_with_transaction_retry(
                 attempt = attempt,
                 "retrying test setup mutation after transaction conflict"
             );
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         }
 
         let response = node.execute(mutation).await;

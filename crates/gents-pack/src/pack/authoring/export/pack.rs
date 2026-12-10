@@ -117,9 +117,10 @@ pub async fn export_pack(
         schemas,
     };
     let owner = node_did.to_owned();
-    let written = tokio::task::spawn_blocking(move || write(&dir, &owner, plan))
+    let written = nuclei::task::spawn_blocking(move || write(&dir, &owner, plan))
+        .join()
         .await
-        .context("pack export task did not finish")??;
+        .map_err(|error| anyhow::anyhow!("pack export task did not finish: {error}"))??;
     let check = check_dir(&written.root).await;
     Ok(ExportReport {
         pack: written.pack,

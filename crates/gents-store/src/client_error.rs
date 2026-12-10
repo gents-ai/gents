@@ -139,7 +139,7 @@ pub struct BridgeError {
     pub next_call: Option<Box<BridgeNextCall>>,
     #[serde(skip)]
     #[ts(skip)]
-    transport_source: Option<std::sync::Arc<reqwest::Error>>,
+    transport_source: Option<std::sync::Arc<net::Error>>,
 }
 
 impl PartialEq for BridgeError {
@@ -155,11 +155,11 @@ impl PartialEq for BridgeError {
 impl Eq for BridgeError {}
 
 impl BridgeError {
-    pub fn runtime_http_error(error: reqwest::Error, message: String) -> anyhow::Error {
+    pub fn runtime_http_error(error: net::Error, message: String) -> anyhow::Error {
         if let Some(status) = error.status().filter(|status| {
             matches!(
                 status,
-                &reqwest::StatusCode::UNAUTHORIZED | &reqwest::StatusCode::FORBIDDEN
+                &net::http::StatusCode::UNAUTHORIZED | &net::http::StatusCode::FORBIDDEN
             )
         }) {
             tracing::warn!(
@@ -173,8 +173,11 @@ impl BridgeError {
                 BridgeErrorCode::PermissionDenied,
                 "Access was denied. Check this client's permissions with the runtime owner.",
             ))
-        } else if error.is_connect() || error.is_timeout() || error.is_body() {
-            let mut bridge = match error.url() {
+        } else if error.is_connect()
+            || error.is_timeout()
+            || gents_protocol::graphql::http_error_is_body(&error)
+        {
+            let mut bridge = match gents_protocol::graphql::http_error_url(&error) {
                 Some(url) => {
                     Self::endpoint_unreachable(url.origin().ascii_serialization(), message.clone())
                 }
@@ -191,8 +194,8 @@ impl BridgeError {
     /// an update of Gents when the edge of a Vera home answered that it
     /// requires a delegation. External premise: only that edge answers 401
     /// with `DELEGATION_REQUIRED_CODE`.
-    pub fn home_refusal(status: reqwest::StatusCode, body: &[u8]) -> Option<Self> {
-        let edge_requires_delegation = status == reqwest::StatusCode::UNAUTHORIZED
+    pub fn home_refusal(status: net::http::StatusCode, body: &[u8]) -> Option<Self> {
+        let edge_requires_delegation = status == net::http::StatusCode::UNAUTHORIZED
             && serde_json::from_slice::<serde_json::Value>(body).is_ok_and(|body| {
                 body.get("code").and_then(serde_json::Value::as_str)
                     == Some(gents_protocol::delegation_audience::DELEGATION_REQUIRED_CODE)
@@ -304,12 +307,16 @@ impl BridgeError {
         let transport = crate::config_client::TransactionFailure::config_client_error(&error)
             .and_then(crate::config_client::ConfigClientError::transport_error)
             .or_else(|| gents_protocol::graphql::graphql_transport_source(error.as_ref()))
-            .filter(|error| error.is_connect() || error.is_timeout() || error.is_body());
+            .filter(|error| {
+                error.is_connect()
+                    || error.is_timeout()
+                    || gents_protocol::graphql::http_error_is_body(error)
+            });
         let message = gents_protocol::error_chain::ErrorChain(error.as_ref()).to_string();
         let Some(transport) = transport else {
             return Self::untyped(message);
         };
-        match transport.url() {
+        match gents_protocol::graphql::http_error_url(transport) {
             Some(url) => Self::endpoint_unreachable(url.origin().ascii_serialization(), message),
             None => Self::new(BridgeErrorCode::EndpointUnreachable, message),
         }
@@ -605,28 +612,28 @@ mod tests {
         assert_eq!(json["endpoint"], "http://127.0.0.1:9181");
     }
 
-    #[tokio::test]
-    async fn classify_transport_error_uses_reqwest_source_and_url() {
+    #[nuclei::test]
+    async fn classify_transport_error_uses_net_source_and_url() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind temporary port");
         let endpoint = format!("http://{}", listener.local_addr().expect("local address"));
         drop(listener);
 
         let error = anyhow::Error::new(
-            reqwest::Client::new()
+            net::http::Client::new(crate::test_support::test_edge())
                 .get(&endpoint)
                 .send()
                 .await
                 .expect_err("closed temporary port must refuse the request"),
         );
         assert!(error.chain().any(|cause| cause
-            .downcast_ref::<reqwest::Error>()
-            .is_some_and(reqwest::Error::is_connect)));
+            .downcast_ref::<net::Error>()
+            .is_some_and(net::Error::is_connect)));
         let err = BridgeError::classify_transport_error(error);
         assert_eq!(err.code, BridgeErrorCode::EndpointUnreachable);
         assert_eq!(err.endpoint.as_deref(), Some(endpoint.as_str()));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn classify_config_transaction_transport_uses_typed_access_source() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
@@ -644,8 +651,9 @@ mod tests {
         assert_eq!(error.endpoint.as_deref(), Some(endpoint.as_str()));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn classify_config_query_transport_uses_typed_protocol_source() {
+        let _ = crate::test_support::test_edge();
         let endpoint =
             crate::config_client::GraphqlEndpoint::anonymous("http://127.0.0.1:0/api/v0/graphql");
         let result = crate::config_client::query_graphql_with_options(
@@ -900,7 +908,7 @@ mod told_conformance {
                 serde_json::json!({ "error": "refused" })
             };
             let body = serde_json::to_vec(&body).unwrap();
-            match BridgeError::home_refusal(reqwest::StatusCode::UNAUTHORIZED, &body) {
+            match BridgeError::home_refusal(net::http::StatusCode::UNAUTHORIZED, &body) {
                 Some(update) => {
                     assert_eq!(update.code, BridgeErrorCode::UpdateRequired);
                     assert!(update.message.contains("update Gents"));

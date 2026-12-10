@@ -8,8 +8,8 @@ use gents_store::client_journal::records::publication;
 use gents_store::config_client::{
     ConfigAccess, ConfigClientError, ConfigRelationshipGrant, GraphqlEndpoint,
 };
+use nuclei::io::{AsyncReadExt, AsyncWriteExt};
 use serde_json::{json, Value};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// The served runtime, with the User's signed endpoint behind a proxy that
 /// records (and can fail) document relationship calls.
@@ -21,7 +21,7 @@ struct Fixture {
     fault: Arc<AtomicBool>,
     host_hold: Arc<Mutex<Option<HostHold>>>,
     relationships: Arc<Mutex<Vec<(String, String)>>>,
-    proxy: tokio::task::JoinHandle<()>,
+    proxy: nuclei::Task<()>,
 }
 
 /// The next `host` relationship call never answers the client, as if the
@@ -29,7 +29,7 @@ struct Fixture {
 /// first; `reached` fires once the proxy holds it.
 struct HostHold {
     applied: bool,
-    reached: tokio::sync::oneshot::Sender<String>,
+    reached: nuclei::sync::oneshot::Sender<String>,
 }
 
 impl Fixture {
@@ -65,7 +65,7 @@ impl Fixture {
             .context("parent document")?
             .to_owned();
         let agent = runtime.provision_agent().await;
-        let upstream: std::net::SocketAddr = reqwest::Url::parse(runtime.graphql())?
+        let upstream: std::net::SocketAddr = url::Url::parse(runtime.graphql())?
             .socket_addrs(|| None)?
             .into_iter()
             .next()
@@ -178,15 +178,15 @@ async fn proxy(
     fault: Arc<AtomicBool>,
     host_hold: Arc<Mutex<Option<HostHold>>>,
     relationships: Arc<Mutex<Vec<(String, String)>>>,
-) -> Result<(String, tokio::task::JoinHandle<()>)> {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+) -> Result<(String, nuclei::Task<()>)> {
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
-    let task = tokio::spawn(async move {
+    let task = nuclei::spawn(async move {
         while let Ok((mut client, _)) = listener.accept().await {
             let fault = fault.clone();
             let host_hold = host_hold.clone();
             let relationships = relationships.clone();
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let _ = async {
                     let mut request = Vec::new();
                     let header_end = loop {
@@ -224,7 +224,7 @@ async fn proxy(
                         if let Some(hold) = hold {
                             let mut answer = Vec::new();
                             if hold.applied {
-                                let mut server = tokio::net::TcpStream::connect(upstream).await?;
+                                let mut server = nuclei::net::TcpStream::connect(upstream).await?;
                                 let filtered = headers.lines().filter(|line| !line.to_ascii_lowercase().starts_with("connection:"))
                                     .filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\r\n");
                                 server.write_all(format!("{filtered}\r\nConnection: close\r\n\r\n").as_bytes()).await?;
@@ -237,7 +237,7 @@ async fn proxy(
                             return Ok(());
                         }
                     }
-                    let mut server = tokio::net::TcpStream::connect(upstream).await?;
+                    let mut server = nuclei::net::TcpStream::connect(upstream).await?;
                     if upgrade {
                         server.write_all(&request).await?;
                     } else {
@@ -246,16 +246,17 @@ async fn proxy(
                         server.write_all(format!("{filtered}\r\nConnection: close\r\n\r\n").as_bytes()).await?;
                         server.write_all(&request[header_end..]).await?;
                     }
-                    tokio::io::copy_bidirectional(&mut client, &mut server).await?;
+                    nuclei::io::copy_bidirectional(&mut client, &mut server).await?;
                     Ok(())
                 }.await;
-            });
+            })
+            .detach();
         }
     });
     Ok((format!("http://{address}/api/v0/graphql"), task))
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn desktop_create_rolls_back_signed_agent_after_late_reference_failure() -> Result<()> {
     let fixture = Fixture::new().await?;
     let result =
@@ -279,7 +280,7 @@ async fn desktop_create_rolls_back_signed_agent_after_late_reference_failure() -
     fixture.shutdown().await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn desktop_recovers_only_unfinished_grant_after_parent_is_revoked() -> Result<()> {
     let fixture = Fixture::new().await?;
     fixture.fault.store(true, Ordering::SeqCst);
@@ -359,10 +360,10 @@ async fn save_stopped_at_host(
     journal: &Arc<defra_node::Node>,
     applied: bool,
 ) -> Result<String> {
-    let (reached, held) = tokio::sync::oneshot::channel();
+    let (reached, held) = nuclei::sync::oneshot::channel();
     *fixture.host_hold.lock().unwrap() = Some(HostHold { applied, reached });
     let save = fixture.publish(journal);
-    tokio::select! {
+    nuclei::select! {
         result = save => anyhow::bail!("the save finished with its host grant held: {result:?}"),
         answer = held => Ok(answer?),
     }
@@ -429,7 +430,7 @@ impl Fixture {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unconfirmed_host_grant_that_never_applied_is_reported_not_resent() -> Result<()> {
     let unconfirmed = Unconfirmed::at(false).await?;
     let message = unconfirmed
@@ -447,7 +448,7 @@ async fn an_unconfirmed_host_grant_that_never_applied_is_reported_not_resent() -
     unconfirmed.shutdown().await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unconfirmed_host_grant_found_on_this_node_succeeded() -> Result<()> {
     let unconfirmed = Unconfirmed::at(true).await?;
     unconfirmed.fixture.recovered(&unconfirmed.journal).await?;
@@ -460,7 +461,7 @@ async fn an_unconfirmed_host_grant_found_on_this_node_succeeded() -> Result<()> 
     unconfirmed.shutdown().await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unconfirmed_host_grant_the_owner_moved_is_superseded() -> Result<()> {
     let unconfirmed = Unconfirmed::at(false).await?;
     let elsewhere = unconfirmed.fixture.runtime.provision_agent().await;
@@ -478,7 +479,7 @@ async fn an_unconfirmed_host_grant_the_owner_moved_is_superseded() -> Result<()>
     unconfirmed.shutdown().await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn journaled_publication_completes_only_with_the_host_grant() -> Result<()> {
     let fixture = Fixture::new().await?;
     let journal = fixture.client_journal().await?;

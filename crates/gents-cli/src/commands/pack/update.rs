@@ -381,7 +381,7 @@ mod tests {
         (bytes, digest)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn update_installs_a_newer_version_the_fake_registry_advertises() {
         let (old_bytes, old_digest) = build_document_pack("1.0.0");
         let (new_bytes, new_digest) = build_document_pack("1.1.0");
@@ -466,17 +466,17 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn explicit_update_moves_only_the_named_tools_pin() {
         check_pin_update(false, Some("move-this-pin")).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn explicit_update_preserves_the_pack_owned_tools_edits() {
         check_pin_update(true, Some("move-this-pin")).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn update_without_pin_flag_keeps_existing_pins() {
         check_pin_update(false, None).await;
     }
@@ -656,7 +656,7 @@ mod tests {
 
     /// An update reinstalls a documents dependency with `explicit: false`; it
     /// must stay a dependency, released with its last dependent.
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_update_keeps_a_documents_dependency_released_with_its_dependent() {
         let home = tempfile::tempdir().unwrap();
         let scope = crate::cli::ScopeArgs {
@@ -792,7 +792,7 @@ mod tests {
 
     /// A caller of one named pack's update, such as the shell or the desktop, drops the report, so
     /// its failure is the error itself rather than a pointer to "failed".
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_named_update_tells_its_own_failure() {
         let home = tempfile::tempdir().unwrap();
         let scope = crate::cli::ScopeArgs {
@@ -897,7 +897,7 @@ mod tests {
     /// Each case runs twice: once with a registry that advertises the
     /// candidate's `gents_version`, which decides before any download, and
     /// once with one that does not, which decides on the downloaded archive.
-    #[tokio::test]
+    #[nuclei::test]
     async fn update_decision_conforms_through_the_update_handler() {
         use gents_lean_vocab::families::pack_core_packs_update_decision as family;
         use gents_pack::pack::core_packs::{
@@ -1005,7 +1005,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn installed_with_access_reads_an_install_without_a_local_home() {
         use gents_documents::test_support::SignedHome;
         use gents_pack::pack::{
@@ -1062,7 +1062,7 @@ mod tests {
         remote.node.shutdown().await.unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn outdated_lists_home_recorded_installs_without_opening_a_node() {
         let home = tempfile::tempdir().unwrap();
         let scope = crate::cli::ScopeArgs {

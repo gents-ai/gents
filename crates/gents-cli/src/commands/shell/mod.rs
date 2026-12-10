@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 pub(crate) use setup::connect_first_sign_in;
 
 use anyhow::Context;
-use tokio::runtime::Handle;
+use edge::Edge as Handle;
 
 /// Runs the shell on `home`'s runtime, over its GraphQL, until the user quits. Its first tab
 /// takes `agent` and sends `prompt`, or opens `session`. Returns the session the center pane
@@ -38,16 +38,14 @@ pub(crate) async fn open(
 ) -> anyhow::Result<Option<String>> {
     let home = home.to_path_buf();
     let (reading, saved, setup) = (home.clone(), home.clone(), home.clone());
-    let keys = runtime
-        .spawn_blocking(move || prefs::read_keys(&saved))
-        .await
-        .context("reading the saved key set")?;
+    let keys = nuclei::task::spawn_blocking(move || prefs::read_keys(&saved)).await;
     let work = work::work_for(&reading).await;
-    let config = runtime
-        .spawn_blocking(move || gents_service::home_state::read_finished_init_config(&setup))
-        .await
-        .context("reading this home's setup")??
-        .context("this home is not set up: run `gents` to set it up")?;
+    let config = nuclei::task::spawn_blocking(move || {
+        gents_service::home_state::read_finished_init_config(&setup)
+    })
+    .await
+    .context("reading this home's setup")?
+    .context("this home is not set up: run `gents` to set it up")?;
     let (updates, inputs) = std::sync::mpsc::channel();
     let (intents, bridged) = nodes::intent_channel(&runtime);
     let cwd = std::env::current_dir().ok();
@@ -87,20 +85,18 @@ pub(crate) async fn open(
         home,
         tree,
     };
-    let source = runtime.spawn(nodes::drive(
+    let source = nuclei::spawn(nodes::drive(
         opening,
         bridged,
         updates.clone(),
         runtime.clone(),
     ));
-    let ui = runtime
-        .spawn_blocking(move || {
-            gents_shell::terminal::run_connected(keys, intents, updates, inputs, resume)
-        })
-        .await;
+    let ui = nuclei::task::spawn_blocking(move || {
+        gents_shell::terminal::run_connected(keys, intents, updates, inputs, resume)
+    })
+    .await;
     source.abort();
-    ui.context("the shell's terminal thread panicked")?
-        .context("running the shell")
+    ui.context("running the shell")
 }
 
 fn explorer_folder<'a>(cwd: Option<&Path>, tree: Option<&'a Path>) -> Option<&'a Path> {

@@ -8,9 +8,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 
+use nuclei::sync::{watch, Mutex};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
-use tokio::sync::{watch, Mutex};
 use vera_embedded::{DeviceApproval, DeviceKey, TermCertificate, TermChange};
 
 use super::host_answer::HostAnswer;
@@ -137,14 +137,15 @@ impl HomeDesk {
     }
 
     /// Async counterpart to [`open`](Self::open) that runs record and keychain
-    /// reads on Tokio's blocking pool so callers never block a runtime thread.
+    /// reads on the blocking pool so callers never block a runtime thread.
     pub async fn open_async(data: PathBuf, key: StoreKey) -> Result<Option<Self>> {
         let path = data.join(super::DEPLOYMENT_RECORD);
-        tokio::task::spawn_blocking(move || Self::open(&data, &key))
+        nuclei::task::spawn_blocking(move || Self::open(&data, &key))
+            .join()
             .await
             .map_err(|source| DocumentAcpError::Inspect {
                 path,
-                source: std::io::Error::other(source),
+                source: std::io::Error::other(source.to_string()),
             })?
     }
 
@@ -200,13 +201,14 @@ impl HomeDesk {
     pub async fn own_vera_address(&self) -> Result<Option<std::net::SocketAddr>> {
         let data = self.data.clone();
         let path = data.join(super::DEPLOYMENT_RECORD);
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             Ok(recorded_deployment(&data)?.and_then(|deployment| deployment.listed_at()))
         })
+        .join()
         .await
         .map_err(|source| DocumentAcpError::Inspect {
             path,
-            source: std::io::Error::other(source),
+            source: std::io::Error::other(source.to_string()),
         })?
     }
 
@@ -220,11 +222,12 @@ impl HomeDesk {
         let own = self.own_key();
         let data = self.data.clone();
         let path = data.join(super::DEPLOYMENT_RECORD);
-        let devices = tokio::task::spawn_blocking(move || recorded_devices(&data))
+        let devices = nuclei::task::spawn_blocking(move || recorded_devices(&data))
+            .join()
             .await
             .map_err(|source| DocumentAcpError::Inspect {
                 path,
-                source: std::io::Error::other(source),
+                source: std::io::Error::other(source.to_string()),
             })??;
         let mut peers = Vec::new();
         for device in devices {
@@ -247,11 +250,12 @@ impl HomeDesk {
         }
         let data = self.data.clone();
         let path = data.join(super::DEPLOYMENT_RECORD);
-        let Some(deployment) = tokio::task::spawn_blocking(move || recorded_deployment(&data))
+        let Some(deployment) = nuclei::task::spawn_blocking(move || recorded_deployment(&data))
+            .join()
             .await
             .map_err(|source| DocumentAcpError::Inspect {
                 path,
-                source: std::io::Error::other(source),
+                source: std::io::Error::other(source.to_string()),
             })??
         else {
             return Ok(None);
@@ -333,7 +337,7 @@ impl HomeDesk {
             .to_owned();
         let had_vera = vera_address.is_some();
         let path = data.join(super::DEPLOYMENT_RECORD);
-        let devices = tokio::task::spawn_blocking(move || -> Result<_> {
+        let devices = nuclei::task::spawn_blocking(move || -> Result<_> {
             DeviceList::of(&data).refresh_peer_address(
                 &key,
                 listed,
@@ -349,10 +353,11 @@ impl HomeDesk {
                 Ok(None)
             }
         })
+        .join()
         .await
         .map_err(|source| DocumentAcpError::Inspect {
             path,
-            source: std::io::Error::other(source),
+            source: std::io::Error::other(source.to_string()),
         })??;
         if let Some(devices) = devices {
             if let Err(error) = node.set_embedded_vera_devices(devices).await {
@@ -377,11 +382,12 @@ impl HomeDesk {
         let data = self.data.clone();
         let asker = asker.to_owned();
         let path = data.join(super::DEPLOYMENT_RECORD);
-        tokio::task::spawn_blocking(move || DeviceList::of(&data).relayable(&asker, &own_did))
+        nuclei::task::spawn_blocking(move || DeviceList::of(&data).relayable(&asker, &own_did))
+            .join()
             .await
             .map_err(|source| DocumentAcpError::Inspect {
                 path,
-                source: std::io::Error::other(source),
+                source: std::io::Error::other(source.to_string()),
             })?
     }
 
@@ -412,17 +418,18 @@ impl HomeDesk {
             .to_owned();
         let data = self.data.clone();
         let path = data.join(super::DEPLOYMENT_RECORD);
-        let devices = tokio::task::spawn_blocking(move || -> Result<_> {
+        let devices = nuclei::task::spawn_blocking(move || -> Result<_> {
             let list = DeviceList::of(&data);
             if !list.take_relayed(&own_did, &relayed, |key| listed.contains(key), same_peer)? {
                 return Ok(None);
             }
             Ok(Some(super::embedded_vera::others(&list.read()?, &own_did)?))
         })
+        .join()
         .await
         .map_err(|source| DocumentAcpError::Inspect {
             path,
-            source: std::io::Error::other(source),
+            source: std::io::Error::other(source.to_string()),
         })??;
         if let Some(devices) = devices {
             if let Err(error) = node.set_embedded_vera_devices(devices).await {
@@ -573,7 +580,7 @@ impl HomeDesk {
         self.set_active(false);
         let data = self.data.clone();
         let _ =
-            tokio::task::spawn_blocking(move || super::role::clear_pending_handover(&data, term))
+            nuclei::task::spawn_blocking(move || super::role::clear_pending_handover(&data, term))
                 .await;
         Ok(())
     }
@@ -609,11 +616,12 @@ impl HomeDesk {
         let data = self.data.clone();
         let path = data.join(super::DEPLOYMENT_RECORD);
         let Some(pending) =
-            tokio::task::spawn_blocking(move || super::role::pending_handover(&data))
+            nuclei::task::spawn_blocking(move || super::role::pending_handover(&data))
+                .join()
                 .await
                 .map_err(|source| DocumentAcpError::Inspect {
                     path,
-                    source: std::io::Error::other(source),
+                    source: std::io::Error::other(source.to_string()),
                 })??
         else {
             return Ok(());
@@ -623,7 +631,7 @@ impl HomeDesk {
         if let Ok(current_term) = hosted.term().await {
             if current_term > pending.term {
                 let data = self.data.clone();
-                let _ = tokio::task::spawn_blocking(move || {
+                let _ = nuclei::task::spawn_blocking(move || {
                     super::role::clear_pending_handover(&data, current_term)
                 })
                 .await;
@@ -636,7 +644,7 @@ impl HomeDesk {
         if matches!(target.standing().await, Ok(standing) if standing.active) {
             let data = self.data.clone();
             let term = pending.term;
-            let _ = tokio::task::spawn_blocking(move || {
+            let _ = nuclei::task::spawn_blocking(move || {
                 super::role::clear_pending_handover(&data, term)
             })
             .await;
@@ -648,7 +656,7 @@ impl HomeDesk {
             Ok(()) => {
                 let data = self.data.clone();
                 let term = pending.term;
-                let _ = tokio::task::spawn_blocking(move || {
+                let _ = nuclei::task::spawn_blocking(move || {
                     super::role::clear_pending_handover(&data, term)
                 })
                 .await;
@@ -667,7 +675,7 @@ impl HomeDesk {
                 );
                 let data = self.data.clone();
                 let term = pending.term;
-                let _ = tokio::task::spawn_blocking(move || {
+                let _ = nuclei::task::spawn_blocking(move || {
                     super::role::clear_pending_handover(&data, term)
                 })
                 .await;

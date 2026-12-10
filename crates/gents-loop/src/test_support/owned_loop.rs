@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use gents_protocol::message::Message;
+use nuclei::sync::Notify;
 use serde_json::json;
-use tokio::sync::Notify;
 
 use crate::backend_provider::BackendProviderKind;
 use crate::loop_stream::LoopConfig;

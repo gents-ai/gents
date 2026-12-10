@@ -252,7 +252,7 @@ async fn count(access: &ConfigAccess, query: &str, collection: &str) -> Option<u
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn pending_usage_keeps_reported_tokens_visible_without_claiming_an_exact_total() {
         let home = super::super::home::EmbeddedHome::create_temp("live-partial-usage")
             .await
@@ -283,7 +283,7 @@ mod tests {
         home.node.shutdown().await.expect("shutdown node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn last_tool_reads_canonical_delivery_and_keeps_running_calls_visible() {
         let fixture = gents_toolcalls::call::lifecycle::admission_fixture::published_admission(
             gents_toolcalls::call::lifecycle::admission_fixture::PublishedAdmissionOptions {

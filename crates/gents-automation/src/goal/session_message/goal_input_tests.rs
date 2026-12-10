@@ -44,7 +44,7 @@ fn prepared(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_session_messages_capture_target_goal_before_signing() {
     let cases =
         gents_lean_vocab::families::goal_request_assignment_contracts_message_input::cases();

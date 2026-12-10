@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use nuclei::sync::CancellationToken;
 use sha2::{Digest, Sha256};
-use tokio_util::sync::CancellationToken;
 
 use crate::checks::CheckRegistry;
 use crate::optimization::evidence::{
@@ -420,7 +420,7 @@ pub(crate) fn definition_ref(definition: &EvalDefinition) -> Result<DefinitionRe
 }
 
 #[cfg(test)]
-tokio::task_local! {
+nuclei::task_local! {
     pub(crate) static TEST_CLOCK_OFFSET: std::cell::Cell<u64>;
 }
 
@@ -2000,7 +2000,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_decision_and_the_exhaustion_it_causes_are_appended_together() {
         let fixture = crate::test_support::HeldEvalFixture::new().await.unwrap();
         let access = &fixture.access;
@@ -2048,7 +2048,7 @@ mod tests {
         assert_eq!(after.journal, job.journal);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_job_id_that_is_not_one_path_component_is_refused_before_any_write() {
         use crate::optimization::proposer::ScriptedProposer;
         use crate::runner::ScriptedExecutor;

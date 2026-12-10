@@ -128,7 +128,7 @@ async fn rows(access: &ConfigAccess, query: &str) -> Value {
     access.execute(query).await.unwrap()["data"].clone()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_live_app_exports_installs_on_a_second_node_and_is_adopted_where_it_came_from() {
     let signed_home =
         gents_documents::test_support::SignedHome::start("pack-export-origin", Default::default())
@@ -466,7 +466,7 @@ async fn a_live_app_exports_installs_on_a_second_node_and_is_adopted_where_it_ca
     assert!(!refused.contains("Trigger/on-ticket"), "{refused}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_reference_a_pack_cannot_carry_refuses_the_export_by_name() {
     let signed_home =
         gents_documents::test_support::SignedHome::start("pack-export-refusal", Default::default())
@@ -526,7 +526,7 @@ async fn a_reference_a_pack_cannot_carry_refuses_the_export_by_name() {
     assert!(!dir.exists(), "a refused export writes nothing");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_page_and_a_plugin_source_export_with_the_surface_the_page_is_granted() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "pack-export-live-documents",
@@ -626,7 +626,7 @@ async fn a_page_and_a_plugin_source_export_with_the_surface_the_page_is_granted(
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_collection_with_defaults_and_a_full_text_index_exports_and_searches_where_it_installs() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "pack-export-fulltext",
@@ -715,7 +715,7 @@ async fn a_collection_with_defaults_and_a_full_text_index_exports_and_searches_w
     assert_eq!(found["HelpArticle"][0]["views"], 20, "{found}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_mcp_service_exports_directly_and_by_reference_and_installs_cleanly() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "pack-export-mcp-service",

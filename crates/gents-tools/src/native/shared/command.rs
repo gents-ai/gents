@@ -349,7 +349,7 @@ mod unrestricted_run_conformance {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn unrestricted_run_disables_workspace_write_sandbox_at_launch() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
@@ -390,7 +390,7 @@ mod unrestricted_run_conformance {
         let entry = || gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry {
             identity: None,
             deadline_at: None,
-            cancellation_token: tokio_util::sync::CancellationToken::new(),
+            cancellation_token: nuclei::sync::CancellationToken::new(),
             workspace_cwd: None,
             live_output: None,
             session_id: None,
@@ -428,7 +428,7 @@ mod unrestricted_run_conformance {
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
-    #[tokio::test]
+    #[nuclei::test]
     async fn sandbox_denied_paths_block_reads_and_hard_links_in_workspace_write_and_unrestricted() {
         use crate::native::shared::run_command;
         use crate::native::CommandRequest;

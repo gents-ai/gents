@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_support::doubles::{BreakerExecutor, GatingRecorder};
 
-#[tokio::test]
+#[nuclei::test]
 async fn not_evidence_retries_up_to_the_cap_then_the_slot_is_left_as_not_evidence() {
     let (launching, pack) = launching("captured_rows_count").await;
     let registry = CheckRegistry::builtin();
@@ -85,7 +85,7 @@ async fn not_evidence_retries_up_to_the_cap_then_the_slot_is_left_as_not_evidenc
     assert_eq!(not_evidence_slots(&trials), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_stage_that_failed_on_the_harness_re_plans_the_slot() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-1");
@@ -146,7 +146,7 @@ async fn a_stage_that_failed_on_the_harness_re_plans_the_slot() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_breaker_trips_on_consecutive_not_evidence_and_resume_continues() {
     let (launching, pack) = launching("captured_rows_count").await;
     let registry = CheckRegistry::builtin();
@@ -217,7 +217,7 @@ async fn the_breaker_trips_on_consecutive_not_evidence_and_resume_continues() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resume_refuses_an_embedded_executor_for_a_pack_that_grants_host_bash() {
     let (launching, _) = launching("captured_rows_count").await;
     let pack = launching.pack("unrestricted", "Unrestricted");
@@ -249,7 +249,7 @@ async fn resume_refuses_an_embedded_executor_for_a_pack_that_grants_host_bash() 
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_breaker_reports_the_count_it_tripped_on_not_the_one_it_ended_with() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-1");
@@ -297,7 +297,7 @@ async fn the_breaker_reports_the_count_it_tripped_on_not_the_one_it_ended_with()
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_invalidated_run_refuses_resume() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-1");
@@ -355,7 +355,7 @@ fn outage_request(launching: &Launching, pack: &Path) -> RunRequest {
     request
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_run_waits_out_an_outage_and_attempts_the_lost_slot_again() {
     let (launching, pack) = launching("captured_rows_count").await;
     let request = outage_request(&launching, &pack);
@@ -403,7 +403,7 @@ async fn a_run_waits_out_an_outage_and_attempts_the_lost_slot_again() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_outage_longer_than_the_wait_stops_the_run_and_resume_continues() {
     let (launching, pack) = launching("captured_rows_count").await;
     let registry = CheckRegistry::builtin();

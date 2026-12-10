@@ -700,7 +700,7 @@ pub async fn artifact_test_fixture(files: &[(&str, &str)]) -> ArtifactTestFixtur
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn admission_workspace_validation_checks_scope_and_cwd_without_writes() {
     let fx = artifact_test_fixture(&[]).await;
     let query = "{ WorkspaceBinding { binding_id request_doc_id owner_node_did lifecycle_state } }";
@@ -732,7 +732,7 @@ async fn admission_workspace_validation_checks_scope_and_cwd_without_writes() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn artifact_grant_fences_current_lease_and_source_seal() {
     let fx = artifact_test_fixture(&[]).await;
     fx.grant.validate_for_launch(None).await.unwrap();
@@ -752,7 +752,7 @@ async fn artifact_grant_fences_current_lease_and_source_seal() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn artifact_grant_rejects_replaced_output_directory() {
     let fx = artifact_test_fixture(&[]).await;
     let target = fx.grant.root().join("target");
@@ -761,7 +761,7 @@ async fn artifact_grant_rejects_replaced_output_directory() {
     assert!(fx.grant.validate_for_launch(None).await.is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn artifact_grant_rechecks_binding_generation_and_sealed_bytes() {
     let fx = artifact_test_fixture(&[]).await;
     let doc = gents_store::graphql::escape_graphql_string(fx.grant.request_doc_id());
@@ -796,7 +796,7 @@ async fn artifact_grant_rechecks_binding_generation_and_sealed_bytes() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn artifact_grant_rejects_source_drift_and_allocates_disjoint_outputs() {
     let fx = artifact_test_fixture(&[]).await;
     let second = crate::workspace::ArtifactGrant::create(
@@ -825,7 +825,7 @@ async fn artifact_grant_rejects_source_drift_and_allocates_disjoint_outputs() {
         .contains("seal"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn existing_workspace_cleanup_removes_artifacts_without_grant_drop_authority() {
     let ArtifactTestFixture {
         grant,
@@ -1001,7 +1001,7 @@ pub async fn artifact_alternate_owner(
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn artifact_resolver_rejects_missing_or_ready_context_before_binding() {
     for authority in [None, Some("readOnly"), Some("readWrite")] {
         let fx = artifact_test_fixture(&[]).await;

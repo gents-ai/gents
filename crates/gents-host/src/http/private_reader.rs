@@ -73,8 +73,8 @@ pub fn caller_endpoint(
         .get(header::HOST)
         .context("caller authority is missing")?
         .to_str()?;
-    let configured = reqwest::Url::parse(state.p2p_graphql.url())?;
-    let mut endpoint = reqwest::Url::parse(&format!("{}://{host}", configured.scheme()))?;
+    let configured = url::Url::parse(state.p2p_graphql.url())?;
+    let mut endpoint = url::Url::parse(&format!("{}://{host}", configured.scheme()))?;
     endpoint.set_path(configured.path());
     Ok(GraphqlEndpoint::with_authenticated_delegation(
         endpoint.to_string(),

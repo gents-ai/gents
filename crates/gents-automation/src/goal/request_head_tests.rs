@@ -10,7 +10,7 @@ use gents_store::identity::{KeyIdentity, NodeIdentity};
 use rapidhash::{HashMapExt, RapidHashMap};
 use serde::Deserialize;
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_wake_ancestry_keeps_assignment_without_widening_invocations() {
     let temp = tempfile::tempdir().unwrap();
     let identities = [
@@ -196,7 +196,7 @@ async fn generated_goal_wake_ancestry_keeps_assignment_without_widening_invocati
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_ancestry_cases_keep_one_signed_goal() {
     let temp = tempfile::tempdir().unwrap();
     let identities = [
@@ -585,7 +585,7 @@ impl Fixture<'_> {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_request_head_cases_drive_signed_row_selector() {
     let cases = gents_lean_vocab::families::goal_request_head_contracts_selection::cases::<
         InputDisposition,
@@ -664,7 +664,7 @@ async fn generated_goal_request_head_cases_drive_signed_row_selector() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn task_assignment_root_fences_older_chain_even_when_its_child_is_newer() {
     use gents_store::config_client::ConfigAccess;
     let signed_home = gents_documents::test_support::SignedHome::start(

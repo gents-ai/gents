@@ -92,7 +92,7 @@ fn started_by_trigger(node_did: &str) -> gents_protocol::row::AgentRequestRow {
 /// document is decided as a live one, so recovery sees the Task, then the
 /// Trigger, as deleted. Were either grant missing, the reads would come back
 /// empty and recovery would decide the owner's task was not deleted.
-#[tokio::test]
+#[nuclei::test]
 async fn recovery_sees_a_deleted_trigger_and_task_as_deleted() -> anyhow::Result<()> {
     for provider in PROVIDERS {
         let household = Household::open(provider).await?;

@@ -45,7 +45,7 @@ async fn delivery_lanes() -> Result<[InferenceTarget; 2]> {
     } else {
         "workstation-1"
     };
-    let mut other = tokio::task::spawn_blocking(move || InferenceTarget::load(other)).await??;
+    let mut other = nuclei::task::spawn_blocking(move || InferenceTarget::load(other)).await?;
     other.discover_model().await?;
     Ok([selected, other])
 }
@@ -69,9 +69,9 @@ impl DeliveryChanges {
         }
     }
 
-    async fn recv(&mut self, deadline: tokio::time::Instant) -> Result<()> {
-        tokio::time::timeout_at(deadline, async {
-            tokio::select! {
+    async fn recv(&mut self, deadline: nuclei::time::Instant) -> Result<()> {
+        nuclei::time::timeout_at(deadline, async {
+            nuclei::select! {
                 _ = self.requests.recv() => (),
                 _ = self.calls.recv() => (),
                 _ = self.fires.recv() => (),
@@ -359,11 +359,11 @@ async fn configure(
     Ok((fixture, agents))
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+#[nuclei::test(threads = 8)]
 #[ignore = "uses both local targets; set GENTS_LIVE_TARGET and GENTS_DELIVERY_SOURCE_SHA"]
 async fn two_lead_sessions_route_64_real_worker_outcomes_without_chaining() -> Result<()> {
     let lanes = delivery_lanes().await?;
-    let artifacts = tokio::task::spawn_blocking(|| artifact_directory("burst")).await??;
+    let artifacts = nuclei::task::spawn_blocking(|| artifact_directory("burst")).await?;
     let db = support::trial_store_at(&artifacts.join("home")).await;
     let identity: Arc<dyn NodeIdentity> = db.node_identity.clone();
     let owner = identity.did().to_owned();
@@ -380,7 +380,7 @@ async fn two_lead_sessions_route_64_real_worker_outcomes_without_chaining() -> R
         )
         .await?;
     }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(1800);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(1800);
     let mut fire_changes = access.subscribe_changes("TriggerFire").await;
     let leads = loop {
         let fires = rows(
@@ -398,10 +398,10 @@ async fn two_lead_sessions_route_64_real_worker_outcomes_without_chaining() -> R
             break leads;
         }
         ensure!(
-            tokio::time::Instant::now() < deadline,
+            nuclei::time::Instant::now() < deadline,
             "lead admission timed out: {leads:?}"
         );
-        let _ = tokio::time::timeout_at(deadline, fire_changes.recv()).await;
+        let _ = nuclei::time::timeout_at(deadline, fire_changes.recv()).await;
     };
     let sessions = leads
         .iter()
@@ -429,7 +429,7 @@ async fn two_lead_sessions_route_64_real_worker_outcomes_without_chaining() -> R
     }
     let mut request_changes = access.subscribe_changes("AgentRequest").await;
     let mut outcome_changes = access.subscribe_changes("FireOutcome").await;
-    let mut next_evidence = tokio::time::Instant::now();
+    let mut next_evidence = nuclei::time::Instant::now();
     let (requests, fires, outcomes) = loop {
         let requests = rows(
             &access,
@@ -468,7 +468,7 @@ async fn two_lead_sessions_route_64_real_worker_outcomes_without_chaining() -> R
             &owner,
         )
         .await?;
-        if tokio::time::Instant::now() >= next_evidence {
+        if nuclei::time::Instant::now() >= next_evidence {
             let calls = rows(
                 &access,
                 "InferenceCall",
@@ -483,7 +483,7 @@ async fn two_lead_sessions_route_64_real_worker_outcomes_without_chaining() -> R
                 &owner,
             )
             .await?;
-            tokio::fs::write(
+            nuclei::fs::write(
                 artifacts.join("progress.json"),
                 serde_json::to_vec_pretty(&json!({
                     "requests": requests, "fires": fires, "outcomes": outcomes,
@@ -491,7 +491,7 @@ async fn two_lead_sessions_route_64_real_worker_outcomes_without_chaining() -> R
                 }))?,
             )
             .await?;
-            next_evidence = tokio::time::Instant::now() + Duration::from_secs(5);
+            next_evidence = nuclei::time::Instant::now() + Duration::from_secs(5);
         }
         if requests.len() == 130
             && outcomes.len() == 64
@@ -502,15 +502,15 @@ async fn two_lead_sessions_route_64_real_worker_outcomes_without_chaining() -> R
         {
             break (requests, fires, outcomes);
         }
-        ensure!(tokio::time::Instant::now() < deadline,
+        ensure!(nuclei::time::Instant::now() < deadline,
             "delivery timed out: {} requests, {} receipts, {} outcomes; requests={requests:?}; outcomes={outcomes:?}",
             requests.len(), fires.len(), outcomes.len());
         ensure!(
             outcomes.len() <= 64,
             "outcome consumer chained: {outcomes:?}"
         );
-        let _ = tokio::time::timeout_at(deadline, async {
-            tokio::select! {
+        let _ = nuclei::time::timeout_at(deadline, async {
+            nuclei::select! {
                 _ = request_changes.recv() => (),
                 _ = fire_changes.recv() => (),
                 _ = outcome_changes.recv() => (),
@@ -618,7 +618,7 @@ async fn two_lead_sessions_route_64_real_worker_outcomes_without_chaining() -> R
             "lead did not receive its rendered session: {answer}"
         );
     }
-    tokio::fs::write(
+    nuclei::fs::write(
         artifacts.join("evidence.json"),
         serde_json::to_vec_pretty(&json!({
             "owner_did":owner, "lead_agent_did":&agents.lead, "worker_agent_dids":&agents.workers,

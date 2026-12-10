@@ -28,7 +28,7 @@ where
     pub(in crate::runtime::agent) async fn process_request(
         &mut self,
         request: AgentRequest,
-        shutdown: tokio::sync::watch::Receiver<bool>,
+        shutdown: nuclei::sync::watch::Receiver<bool>,
     ) -> Result<()> {
         Box::pin(self.process_request_with_capacity(request, None, shutdown)).await
     }
@@ -39,7 +39,7 @@ where
         &mut self,
         request: AgentRequest,
         mut capacity: Option<RequestGuard>,
-        shutdown: tokio::sync::watch::Receiver<bool>,
+        shutdown: nuclei::sync::watch::Receiver<bool>,
     ) -> Result<()> {
         // Publication and terminal selection belong to this one execution.
         let Ok(_service_work) = self
@@ -117,17 +117,15 @@ where
             return Ok(());
         }
 
-        let (interrupt_tx, mut interrupt_rx) = tokio::sync::watch::channel::<
+        let (interrupt_tx, mut interrupt_rx) = nuclei::sync::watch::channel::<
             Option<gents_session::request::interrupt::InterruptIntent>,
         >(None);
-        let observer = tokio_util::task::AbortOnDropHandle::new(
-            gents_session::request::interrupt::spawn_request_interrupt_observer(
-                self.node.clone(),
-                lifecycle.access()?,
-                lifecycle.request(),
-                interrupt_tx,
-                shutdown.clone(),
-            ),
+        let observer = gents_session::request::interrupt::spawn_request_interrupt_observer(
+            self.node.clone(),
+            lifecycle.access()?,
+            lifecycle.request(),
+            interrupt_tx,
+            shutdown.clone(),
         );
 
         if self
@@ -231,6 +229,7 @@ where
             gents_session::request::lifecycle::RequestExecutionLease::new(
                 lifecycle.execution_generation()?.to_owned(),
                 lifecycle.actor_did()?,
+                &self.node,
             ),
         );
 

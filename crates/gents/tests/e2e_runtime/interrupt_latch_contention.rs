@@ -212,7 +212,7 @@ async fn replay(trace: &Trace, stage: Stage) {
     trace.check(red, &properties);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn replays_interrupt_latch_contention() {
     for json in [
         include_str!("../../proofs/tla/generated/traces/MCInterruptLatchContention.sample-1.json"),

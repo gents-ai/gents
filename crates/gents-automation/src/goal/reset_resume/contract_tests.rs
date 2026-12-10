@@ -107,14 +107,14 @@ pub(super) fn usage_limit(reset_at: Option<i64>) -> String {
     permit_recorded(&text, Utc::now()).0
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+#[nuclei::test(threads = 6)]
 async fn generated_goal_reset_resume_cases_drive_real_transactions() {
     use futures::StreamExt;
     let cases =
         gents_lean_vocab::families::goal_reset_resume_contracts_reset::cases::<String, String>();
     futures::stream::iter(cases)
         .map(|modeled| {
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let case = &modeled.input;
                 let before = serde_json::to_value(&case.before).unwrap();
                 let f = Fixture::new(&before).await;
@@ -242,7 +242,7 @@ async fn generated_goal_reset_resume_cases_drive_real_transactions() {
             })
         })
         .buffer_unordered(6)
-        .for_each(|result| async { result.unwrap() })
+        .for_each(|()| async {})
         .await;
 }
 

@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use defra_node::Node as EmbeddedNode;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use gents_store::agent_identity_watch::AgentIdentityWatch;
 
@@ -76,10 +76,10 @@ impl BackgroundCompletionObserver {
 
     async fn run(&mut self) -> Result<()> {
         self.run_reconcilers(true).await?;
-        let mut reconciler_tick = tokio::time::interval(Duration::from_secs(5));
+        let mut reconciler_tick = nuclei::time::interval(Duration::from_secs(5));
         reconciler_tick.reset();
         loop {
-            let batch = tokio::select! {
+            let batch = nuclei::select! {
                 biased;
                 _ = self.cancel.cancelled() => return Ok(()),
                 _ = reconciler_tick.tick() => {

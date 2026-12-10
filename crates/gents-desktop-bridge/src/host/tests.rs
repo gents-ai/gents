@@ -4,16 +4,15 @@ mod runtime;
 
 use std::sync::Arc;
 
+use crate::host::framing::FrameStream;
 use bytes::Bytes;
-use futures::{SinkExt, StreamExt};
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
-use tokio_util::codec::LengthDelimitedCodec;
-use tokio_util::sync::CancellationToken;
 
 use super::{protocol, ClientHost};
 use crate::tests::support::{attach_host, call_host};
 
-#[tokio::test]
+#[nuclei::test]
 async fn host_attachments_handshake_unconfigured_commands_and_stale_retirement_share_one_core() {
     let (core, _dir) = crate::tests::support::boot_core().await;
     let host = Arc::new(ClientHost::new(core.clone()));
@@ -42,7 +41,7 @@ async fn host_attachments_handshake_unconfigured_commands_and_stale_retirement_s
         clients.push(client);
     }
     drop(clients.remove(0));
-    tasks.remove(0).await.unwrap().unwrap();
+    tasks.remove(0).await.unwrap();
     assert!(!core.node_identity().did().is_empty());
     let response = call_host(
         &mut clients[0],
@@ -52,7 +51,7 @@ async fn host_attachments_handshake_unconfigured_commands_and_stale_retirement_s
     .await;
     assert!(response["error"].is_null(), "{response}");
     drop(clients);
-    tasks.remove(0).await.unwrap().unwrap();
+    tasks.remove(0).await.unwrap();
 
     // Incompatible handshakes and oversized frames are rejected.
     for payload in [
@@ -63,21 +62,21 @@ async fn host_attachments_handshake_unconfigured_commands_and_stale_retirement_s
         br#"{"kind":"call","id":1,"command":{"name":"desktop_client_snapshot","args":{}}}"#
             .to_vec(),
     ] {
-        let (client, server) = tokio::io::duplex(4096);
-        let task = tokio::spawn(host.clone().serve(server, CancellationToken::new()));
-        let mut client = LengthDelimitedCodec::builder().new_framed(client);
+        let (client, server) = nuclei::io::duplex(4096);
+        let task = nuclei::spawn(host.clone().serve(server, CancellationToken::new()));
+        let mut client = FrameStream::with_default_max(client);
         client.send(Bytes::from(payload)).await.unwrap();
-        assert!(task.await.unwrap().is_err());
+        assert!(task.await.is_err());
     }
-    let (mut client, server) = tokio::io::duplex(4096);
-    let task = tokio::spawn(host.clone().serve(server, CancellationToken::new()));
-    tokio::io::AsyncWriteExt::write_all(
+    let (mut client, server) = nuclei::io::duplex(4096);
+    let task = nuclei::spawn(host.clone().serve(server, CancellationToken::new()));
+    futures::AsyncWriteExt::write_all(
         &mut client,
         &((protocol::MAX_FRAME_BYTES + 1) as u32).to_be_bytes(),
     )
     .await
     .unwrap();
-    assert!(task.await.unwrap().is_err());
+    assert!(task.await.is_err());
 
     // Direct command rejections on an unconfigured core.
     let retry_err = host
@@ -161,7 +160,7 @@ async fn host_attachments_handshake_unconfigured_commands_and_stale_retirement_s
             core.node_identity().did()
         );
         drop(client);
-        task.await.unwrap().unwrap();
+        task.await.unwrap();
     }
 
     core.shutdown().await.unwrap();
@@ -349,10 +348,10 @@ fn agent_model_selection_is_scoped_and_not_cancellable() {
     .is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn inference_settings_read_survives_a_concurrent_projection_replacement() {
     let (core, _directory) = crate::tests::support::boot_core().await;
-    let server = wiremock::MockServer::start().await;
+    let server = crate::client_test_support::mock_server::MockServer::start().await;
     let runtime = crate::client_test_support::runtime_key("settings-runtime").await;
     let did = runtime.did.as_str();
     crate::client_test_support::runtime_metadata(&server, &runtime).await;
@@ -367,22 +366,26 @@ async fn inference_settings_read_survives_a_concurrent_projection_replacement() 
         },
     );
     let settings = gents_observe::client_inference::InferenceSetupState::project(&fresh, did);
-    wiremock::Mock::given(wiremock::matchers::method("GET"))
-        .and(wiremock::matchers::path(
-            gents_observe::client_inference::INFERENCE_SETTINGS_PATH,
-        ))
-        .respond_with(move |_: &wiremock::Request| {
+    crate::client_test_support::mock_server::Mock::given(
+        crate::client_test_support::mock_server::matchers::method("GET"),
+    )
+    .and(crate::client_test_support::mock_server::matchers::path(
+        gents_observe::client_inference::INFERENCE_SETTINGS_PATH,
+    ))
+    .respond_with(
+        move |_: &crate::client_test_support::mock_server::Request| {
             store.replace_snapshot(gents_observe::client_projection::store::ClientStore::default());
-            wiremock::ResponseTemplate::new(200).set_body_json(
+            crate::client_test_support::mock_server::ResponseTemplate::new(200).set_body_json(
                 gents_observe::client_inference::InferenceSettingsResponse {
                     contract_version:
                         gents_observe::client_inference::INFERENCE_SETTINGS_CONTRACT_VERSION,
                     state: settings.clone(),
                 },
             )
-        })
-        .mount(&server)
-        .await;
+        },
+    )
+    .mount(&server)
+    .await;
     core.connect_runtime(gents_protocol::runtime_connection::RuntimeConnection {
         node_did: did.into(),
         label: "Settings runtime".into(),
@@ -408,11 +411,11 @@ async fn inference_settings_read_survives_a_concurrent_projection_replacement() 
     core.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn passive_snapshots_keep_the_runtime_identity_locked() {
     use identity::Identity as _;
 
-    let server = wiremock::MockServer::start().await;
+    let server = crate::client_test_support::mock_server::MockServer::start().await;
     let graphql = format!("{}/api/v0/graphql", server.uri());
     let directory = tempfile::tempdir().unwrap();
     let paths = gents_store::client_journal::paths::DesktopPaths::from_root(directory.path());
@@ -512,20 +515,24 @@ async fn passive_snapshots_keep_the_runtime_identity_locked() {
         &gents_observe::client_projection::store::ClientStore::default(),
         &did,
     );
-    wiremock::Mock::given(wiremock::matchers::method("GET"))
-        .and(wiremock::matchers::path(
-            gents_observe::client_inference::INFERENCE_SETTINGS_PATH,
-        ))
-        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(
+    crate::client_test_support::mock_server::Mock::given(
+        crate::client_test_support::mock_server::matchers::method("GET"),
+    )
+    .and(crate::client_test_support::mock_server::matchers::path(
+        gents_observe::client_inference::INFERENCE_SETTINGS_PATH,
+    ))
+    .respond_with(
+        crate::client_test_support::mock_server::ResponseTemplate::new(200).set_body_json(
             gents_observe::client_inference::InferenceSettingsResponse {
                 contract_version:
                     gents_observe::client_inference::INFERENCE_SETTINGS_CONTRACT_VERSION,
                 state: settings,
             },
-        ))
-        .expect(1)
-        .mount(&server)
-        .await;
+        ),
+    )
+    .expect(1)
+    .mount(&server)
+    .await;
     let settings = host
         .execute(
             protocol::ClientCommand::InferenceSetupState {
@@ -560,7 +567,7 @@ async fn passive_snapshots_keep_the_runtime_identity_locked() {
 /// answer used to be sent when the retirement was accepted, while the core
 /// still held the store (BeginStop, Ack, Start, TryLock); it now waits for
 /// the installation's closed core, and the store is free when it arrives.
-#[tokio::test]
+#[nuclei::test]
 async fn retirement_is_acknowledged_only_after_the_installation_closes_its_store() {
     use futures::FutureExt as _;
     let (core, _directory) = crate::tests::support::boot_core().await;
@@ -569,11 +576,9 @@ async fn retirement_is_acknowledged_only_after_the_installation_closes_its_store
         "current-build".into(),
     ));
     let stop = CancellationToken::new();
-    let (client, server) = tokio::io::duplex(64 * 1024);
-    let task = tokio::spawn(host.clone().serve(server, stop.clone()));
-    let mut client = LengthDelimitedCodec::builder()
-        .max_frame_length(protocol::MAX_FRAME_BYTES)
-        .new_framed(client);
+    let (client, server) = nuclei::io::duplex(64 * 1024);
+    let task = nuclei::spawn(host.clone().serve(server, stop.clone()));
+    let mut client = FrameStream::new(client, protocol::MAX_FRAME_BYTES);
     client
         .send(Bytes::from(
             serde_json::to_vec(&json!({ "kind": "hello", "version": protocol::PROTOCOL_VERSION }))
@@ -588,7 +593,7 @@ async fn retirement_is_acknowledged_only_after_the_installation_closes_its_store
         ))
         .await
         .unwrap();
-    task.await.unwrap().unwrap();
+    task.await.unwrap();
     assert!(stop.is_cancelled());
     assert!(
         client.next().now_or_never().is_none(),
@@ -597,7 +602,7 @@ async fn retirement_is_acknowledged_only_after_the_installation_closes_its_store
 
     let paths = core.paths().clone();
     drop(core);
-    let closing = tokio::spawn(host.close_and_acknowledge_retirement());
+    let closing = nuclei::spawn(host.close_and_acknowledge_retirement());
     let mut acknowledged = false;
     while let Some(frame) = client.next().await {
         let response: Value = serde_json::from_slice(&frame.unwrap()).unwrap();
@@ -614,7 +619,7 @@ async fn retirement_is_acknowledged_only_after_the_installation_closes_its_store
         acknowledged,
         "retirement closed without its acknowledgement"
     );
-    closing.await.unwrap().unwrap();
+    closing.await.unwrap();
 }
 #[test]
 fn generated_storage_failures_keep_their_code_in_host_errors() {

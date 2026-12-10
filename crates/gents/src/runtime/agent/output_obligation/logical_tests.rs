@@ -254,7 +254,7 @@ async fn terminalize_accepted_tool(
     tool
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn non_deadline_request_terminalization_does_not_timeout_running_wait() {
     for interrupted in [true, false] {
         let (db, identity) = rooted_node().await;
@@ -352,7 +352,7 @@ async fn non_deadline_request_terminalization_does_not_timeout_running_wait() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_logical_output_obligation_cases_drive_signed_requests_and_durable_writes() {
     for case in
         gents_lean_vocab::families::logical_output_obligation_contracts_gate::cases::<String>()
@@ -549,7 +549,7 @@ async fn generated_logical_output_obligation_cases_drive_signed_requests_and_dur
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dynamic_count_failures_are_observed_not_defaulted() {
     for (arguments, reason) in [
         (
@@ -630,7 +630,7 @@ async fn dynamic_count_failures_are_observed_not_defaulted() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn same_tool_calls_with_conflicting_declared_counts_reject_the_gate() {
     let (db, identity) = rooted_node().await;
     let node = db.node.clone();

@@ -43,8 +43,14 @@ where
         "desktop://client-updated",
         ClientUpdateEvent::coarse("config"),
     );
-    build_client_snapshot_with_grants(Some(core), &state.policy, snapshot_grants(state))
-        .await
-        .map_err(BridgeError::untyped)
+    let core = Arc::clone(core);
+    let policy = state.policy.clone();
+    let grants = snapshot_grants(state);
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        build_client_snapshot_with_grants(Some(&core), &policy, grants)
+            .await
+            .map_err(BridgeError::untyped)
+    })
+    .await
 }
 pub mod workspace;

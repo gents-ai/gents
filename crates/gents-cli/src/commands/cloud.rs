@@ -2,10 +2,10 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use reqwest::StatusCode;
+use net::http::StatusCode;
+use nuclei::time::Instant;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tokio::time::Instant;
 
 use crate::cli::args::CloudLoginArgs;
 use crate::config_writes::ConfigAccess;
@@ -67,8 +67,8 @@ pub(crate) async fn run_cloud_login(
 ) -> Result<CloudLoginOutcome> {
     let base = cloud_base_url(&opts.cloud)?;
     let provider = cloud_provider(&opts.provider)?;
-    let http = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+    let http = gents_protocol::graphql::http_client_builder()?
+        .no_redirect()
         .timeout(REQUEST_TIMEOUT)
         .build()
         .context("building HTTP client")?;
@@ -170,7 +170,7 @@ pub(crate) trait DevicePolls {
 }
 
 struct CloudDevicePolls {
-    http: reqwest::Client,
+    http: net::http::Client,
     poll_url: String,
 }
 
@@ -192,7 +192,7 @@ impl DevicePolls for CloudDevicePolls {
     }
 }
 
-async fn request_device_code(http: &reqwest::Client, base: &reqwest::Url) -> Result<DeviceStart> {
+async fn request_device_code(http: &net::http::Client, base: &url::Url) -> Result<DeviceStart> {
     let url = cloud_endpoint(base, "/auth/device/start");
     let response = http
         .post(&url)
@@ -251,7 +251,7 @@ async fn wait_for_approval(polls: &impl DevicePolls, start: &DeviceStart) -> Res
                 "this sign-in was not approved within {wait_secs} seconds; run `gents accounts login cloud` again"
             );
         }
-        tokio::time::sleep(interval.min(remaining)).await;
+        nuclei::time::sleep(interval.min(remaining)).await;
     }
 }
 
@@ -288,7 +288,7 @@ fn no_expiry_horizon(now: DateTime<Utc>) -> DateTime<Utc> {
 }
 
 /// Allows cleartext only for loopback because workspace tokens have no expiry.
-fn cloud_base_url(cloud: &str) -> Result<reqwest::Url> {
+fn cloud_base_url(cloud: &str) -> Result<url::Url> {
     let cloud = cloud.trim();
     if cloud.is_empty() {
         anyhow::bail!("--cloud must name a gents cloud host, for example app.dev.gents.xyz");
@@ -298,7 +298,7 @@ fn cloud_base_url(cloud: &str) -> Result<reqwest::Url> {
     } else {
         format!("https://{cloud}")
     };
-    let url = reqwest::Url::parse(&absolute)
+    let url = url::Url::parse(&absolute)
         .map_err(|_| anyhow::anyhow!("--cloud value {cloud:?} is not a host or a URL"))?;
     if url.host_str().is_none() {
         anyhow::bail!("--cloud value {cloud:?} is not a host or a URL");
@@ -311,7 +311,7 @@ fn cloud_base_url(cloud: &str) -> Result<reqwest::Url> {
     Ok(url)
 }
 
-fn host_is_loopback(url: &reqwest::Url) -> bool {
+fn host_is_loopback(url: &url::Url) -> bool {
     let Some(host) = url.host_str() else {
         return false;
     };
@@ -345,7 +345,7 @@ fn cloud_provider(provider: &str) -> Result<&str> {
     Ok(provider)
 }
 
-fn cloud_endpoint(base: &reqwest::Url, path: &str) -> String {
+fn cloud_endpoint(base: &url::Url, path: &str) -> String {
     let mut url = base.clone();
     url.set_path(path);
     url.set_query(None);
@@ -364,14 +364,14 @@ fn cloud_said_no(action: &str, status: StatusCode, body: &str) -> anyhow::Error 
     }
 }
 
-fn unreachable_cloud(url: &str, error: &reqwest::Error) -> anyhow::Error {
+fn unreachable_cloud(url: &str, error: &net::Error) -> anyhow::Error {
     anyhow::anyhow!(
         "cannot reach the gents cloud at {url} ({}); check --cloud and that the host is reachable",
         transport_reasons(error)
     )
 }
 
-fn transport_reasons(error: &reqwest::Error) -> String {
+fn transport_reasons(error: &net::Error) -> String {
     let mut reasons = Vec::new();
     let mut source = std::error::Error::source(error);
     while let Some(cause) = source {
@@ -423,7 +423,7 @@ mod tests {
 
     use crate::test_support::ScriptedPolls;
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn the_poll_loop_waits_the_interval_the_server_asked_for() {
         let polls = ScriptedPolls::new([
             PollStep::Pending,
@@ -442,7 +442,7 @@ mod tests {
         );
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn a_zero_interval_from_the_server_still_leaves_a_gap_between_polls() {
         let polls = ScriptedPolls::new([PollStep::Pending, PollStep::SignedIn(signed_in())]);
         wait_for_approval(&polls, &start_with(0, 600))
@@ -455,7 +455,7 @@ mod tests {
         );
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn the_poll_loop_gives_up_when_the_code_expires() {
         let polls = ScriptedPolls::new([]);
         let error = wait_for_approval(&polls, &start_with(5, 20))
@@ -472,7 +472,7 @@ mod tests {
         );
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn the_poll_loop_never_waits_longer_than_the_login_ceiling() {
         let polls = ScriptedPolls::new([]);
         let error = wait_for_approval(&polls, &start_with(MAX_LOGIN_WAIT_SECS, u64::MAX))
@@ -488,7 +488,7 @@ mod tests {
         assert_eq!(polls.asked_at_secs(), vec![0, MAX_LOGIN_WAIT_SECS]);
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn a_refusal_stops_the_poll_loop_with_the_clouds_own_reason() {
         let polls = ScriptedPolls::new([
             PollStep::Pending,
@@ -557,10 +557,11 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_unreachable_cloud_fails_with_one_plain_sentence() {
         let polls = CloudDevicePolls {
-            http: reqwest::Client::builder()
+            http: gents_protocol::graphql::http_client_builder()
+                .unwrap()
                 .timeout(Duration::from_secs(2))
                 .build()
                 .expect("client"),

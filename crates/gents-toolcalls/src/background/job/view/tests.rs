@@ -109,7 +109,7 @@ async fn started_at_ms(job: &Job, row: &str) -> u64 {
     .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn running_job_view_has_address_state_pin_summary_progress_and_children() {
     let mut job = new().await;
     let row = pinned_job_row(&mut job, "call-1").await;
@@ -177,7 +177,7 @@ async fn running_job_view_has_address_state_pin_summary_progress_and_children() 
     job.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn settled_job_view_carries_outcome_for_a_host_code() {
     let mut job = new().await;
     let row = pinned_job_row(&mut job, "call-1").await;
@@ -192,7 +192,7 @@ async fn settled_job_view_carries_outcome_for_a_host_code() {
     job.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn settled_job_view_carries_outcome_for_a_guest_fail_code() {
     let mut job = new().await;
     let row = pinned_job_row(&mut job, "call-1").await;
@@ -211,7 +211,7 @@ async fn settled_job_view_carries_outcome_for_a_guest_fail_code() {
     job.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn job_view_outcome_is_none_without_a_code() {
     let mut job = new().await;
     let settlements = [
@@ -229,7 +229,7 @@ async fn job_view_outcome_is_none_without_a_code() {
     job.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn job_view_state_follows_the_row_lifecycle_first() {
     let mut job = new().await;
     let cases = [
@@ -261,7 +261,7 @@ async fn job_view_state_follows_the_row_lifecycle_first() {
     job.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn job_view_times_are_epoch_ms_from_the_row_and_pin() {
     let mut job = new().await;
     let row = pinned_job_row(&mut job, "call-1").await;
@@ -288,7 +288,7 @@ async fn job_view_times_are_epoch_ms_from_the_row_and_pin() {
     job.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn job_read_errors_are_returned_per_class_and_classified_by_is_transient() {
     let mut job = new().await;
     let missing = "bae-00000000-0000-0000-0000-000000000000".to_owned();
@@ -449,7 +449,7 @@ async fn update_row(job: &Job, row: &str, field: &str, value: &str) {
         .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_jobs_returns_two_session_jobs_newest_first() {
     let mut job = new().await;
     let older = job
@@ -478,7 +478,7 @@ async fn list_jobs_returns_two_session_jobs_newest_first() {
     job.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn repeated_script_runs_keep_their_children_and_controls_separate() {
     let mut job = new().await;
     let first = pinned_job_row(&mut job, "call-1").await;
@@ -513,7 +513,7 @@ async fn repeated_script_runs_keep_their_children_and_controls_separate() {
     job.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_jobs_excludes_non_job_rows() {
     let mut job = new().await;
     job.row("workflow", "call-1", json!({"argv": ["run"]}))
@@ -524,7 +524,7 @@ async fn list_jobs_excludes_non_job_rows() {
     job.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_jobs_skips_an_undecodable_row_with_a_warning() {
     let mut job = new().await;
     let bogus = job
@@ -537,7 +537,7 @@ async fn list_jobs_skips_an_undecodable_row_with_a_warning() {
     job.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_jobs_without_a_session_lists_job_rows_of_every_session() {
     let mut job = new().await;
     let s1 = pinned_job_row(&mut job, "call-1").await;
@@ -563,7 +563,7 @@ async fn list_jobs_without_a_session_lists_job_rows_of_every_session() {
     job.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_jobs_states_keeps_only_the_listed_states() {
     let mut job = new().await;
     let running = pinned_job_row(&mut job, "call-1").await;
@@ -603,7 +603,7 @@ async fn list_jobs_states_keeps_only_the_listed_states() {
     job.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_jobs_keeps_only_the_named_plugins_rows() {
     let mut job = new().await;
     let engine = pinned_job_row(&mut job, "call-1").await;
@@ -636,7 +636,7 @@ async fn list_jobs_keeps_only_the_named_plugins_rows() {
     job.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn job_view_reads_over_a_served_graphql_endpoint() {
     let fixture = published_admission(PublishedAdmissionOptions {
         name: "job-view-http".into(),
@@ -685,7 +685,7 @@ async fn job_view_reads_over_a_served_graphql_endpoint() {
     );
     assert_eq!(over_http, over_local);
     node.shutdown().await.expect("shut down test node");
-    tokio::fs::remove_dir_all(fixture.path).await.unwrap();
+    nuclei::fs::remove_dir_all(fixture.path).await.unwrap();
 }
 
 struct BulkSeedRow {
@@ -975,12 +975,12 @@ async fn assert_list_jobs_past_200_completed(tied_started_at: bool) {
     job.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_jobs_paginates_newest_first_past_200_completed_rows_with_distinct_started_at() {
     assert_list_jobs_past_200_completed(false).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_jobs_handles_tied_started_at_past_200_completed_rows() {
     assert_list_jobs_past_200_completed(true).await;
 }

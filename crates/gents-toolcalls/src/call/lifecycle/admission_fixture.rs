@@ -563,10 +563,10 @@ pub async fn published_admission_with_owner(
     let paired = if options.paired_client {
         let paired_name = format!("{name}-paired-client");
         Some(
-            tokio::task::spawn_blocking(move || {
+            nuclei::task::spawn_blocking(move || {
                 gents_store::test_support::test_identity(&paired_name)
             })
-            .await?,
+            .await,
         )
     } else {
         None
@@ -1367,7 +1367,7 @@ mod lifecycle_tests {
         std::fs::remove_dir_all(path).unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn signed_admission_keeps_user_node_and_agent_distinct() {
         let (fixture, request) = published_admission_with_owner(PublishedAdmissionOptions {
             name: "signed-fixture-identities".to_owned(),
@@ -1402,7 +1402,7 @@ mod lifecycle_tests {
         teardown(fixture.node, fixture.path).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn admitted_native_lifecycle_persists_failure_class() {
         let (node, path, mut tool) = published_spawn_parent("native-fail").await;
         let access = tool.access().unwrap();
@@ -1415,7 +1415,7 @@ mod lifecycle_tests {
         teardown(node, path).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn admitted_native_terminal_is_irreversible() {
         let (node, path, mut tool) = published_spawn_parent("native-terminal").await;
         tool.complete("done").await.unwrap();
@@ -1424,7 +1424,7 @@ mod lifecycle_tests {
         teardown(node, path).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn admitted_native_rejects_duplicate_dispatch_without_duplicate_row() {
         let (node, path, mut tool) = published_spawn_parent("native-duplicate").await;
         let access = tool.access().unwrap();
@@ -1437,7 +1437,7 @@ mod lifecycle_tests {
         teardown(node, path).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn admitted_native_load_preserves_state_deadline_and_terminal_updates() {
         let (node, path, tool) = published_spawn_parent("native-load").await;
         let access = tool.access().unwrap();
@@ -1463,7 +1463,7 @@ mod lifecycle_tests {
         teardown(node, path).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn admitted_native_load_returns_persisted_failure() {
         let (node, path, mut tool) = published_spawn_parent("native-load-failure").await;
         let access = tool.access().unwrap();
@@ -1486,7 +1486,7 @@ mod lifecycle_tests {
         teardown(node, path).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn admitted_native_cancel_during_run_and_after_load_persist_causes() {
         let (node, path, mut tool) = published_spawn_parent("native-cancel").await;
         let access = tool.access().unwrap();
@@ -1526,7 +1526,7 @@ mod lifecycle_tests {
         teardown(node, path).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn admitted_pending_native_cancel_persists_cause() {
         let (node, path, mut tool) = pending_spawn_parent("native-pending-cancel").await;
         let access = tool.access().unwrap();
@@ -1539,7 +1539,7 @@ mod lifecycle_tests {
         teardown(node, path).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn timeout_after_terminal_parent_sweep_matches_the_lean_model() {
         let cases = gents_lean_vocab::families::tool_call_timeout_after_sweep_adoption::cases();
         for (index, case) in cases.iter().enumerate() {

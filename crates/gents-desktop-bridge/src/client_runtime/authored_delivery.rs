@@ -32,7 +32,7 @@ impl ClientRuntime {
         let mut updates = self.store_updates();
         let mut directory = self.runtime_connection_updates();
         let cancel = self.delivery_cancel.clone();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             let mut observed: rapidhash::RapidHashMap<
                 String,
                 Option<(RuntimeConnectionStatus, u64)>,
@@ -47,7 +47,7 @@ impl ClientRuntime {
                 let Some(core) = owner.upgrade() else {
                     break;
                 };
-                let mut next_recheck: Option<tokio::time::Instant> = None;
+                let mut next_recheck: Option<nuclei::time::Instant> = None;
                 let connections = core.runtime_connections();
                 asked.retain(|node_did, _| {
                     connections
@@ -75,7 +75,7 @@ impl ClientRuntime {
                         saved,
                         status,
                     ) {
-                        let now = tokio::time::Instant::now();
+                        let now = nuclei::time::Instant::now();
                         let previous = asked
                             .get(&connection.node_did)
                             .filter(|last| last.covers(changed, saved))
@@ -94,7 +94,7 @@ impl ClientRuntime {
                                 core.request_runtime_reconnect(Some(&connection.node_did))
                                     .await;
                             }
-                            let answer = match tokio::time::timeout(
+                            let answer = match nuclei::time::timeout(
                                 super::access::ACCESS_STATUS_BOUND,
                                 core.runtime_access_status(&connection.node_did),
                             )
@@ -110,7 +110,7 @@ impl ClientRuntime {
                                     None
                                 }
                             };
-                            let finished = tokio::time::Instant::now();
+                            let finished = nuclei::time::Instant::now();
                             asked.insert(
                                 connection.node_did.clone(),
                                 super::access::next_recheck(
@@ -147,18 +147,19 @@ impl ClientRuntime {
                 drop(core);
                 let recheck = async {
                     match next_recheck {
-                        Some(deadline) => tokio::time::sleep_until(deadline).await,
+                        Some(deadline) => nuclei::time::sleep_until(deadline).await,
                         None => std::future::pending().await,
                     }
                 };
-                tokio::select! {
+                nuclei::select! {
                     () = cancel.cancelled() => break,
                     result = updates.changed() => if result.is_err() { break; },
                     result = directory.changed() => if result.is_err() { break; },
                     () = recheck => {}
                 }
             }
-        });
+        })
+        .detach();
     }
 
     pub async fn deliver_authored_for(&self, node_did: &str) -> Result<()> {
@@ -166,7 +167,7 @@ impl ClientRuntime {
         while let Some(record) =
             outbox::next(&self.node, self.node_identity.did(), node_did, None).await?
         {
-            tokio::select! {
+            nuclei::select! {
                 () = self.delivery_cancel.cancelled() => return Ok(()),
                 result = self.deliver_authored_record(&record) => { result?; }
             }

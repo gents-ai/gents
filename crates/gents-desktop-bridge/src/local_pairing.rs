@@ -49,7 +49,7 @@ pub(crate) async fn ensure_managed_runtime_pairing(
     core: Arc<ClientRuntime>,
     node_home: &std::path::Path,
     target: &ManagedPairingTarget,
-    cancel: &tokio_util::sync::CancellationToken,
+    cancel: &nuclei::sync::CancellationToken,
 ) -> Result<(), PairingFailure> {
     let connect = async {
         let connection = core
@@ -89,7 +89,7 @@ pub(crate) async fn ensure_managed_runtime_pairing(
         core.refresh_node(&target.node_did).await?;
         Ok(())
     };
-    tokio::select! {
+    nuclei::select! {
         result = connect => result.map_err(|error| PairingFailure::Transient(format!("{error:#}"))),
         () = cancel.cancelled() => Err(PairingFailure::Cancelled),
     }

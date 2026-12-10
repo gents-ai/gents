@@ -75,7 +75,7 @@ mod tests {
     use serde_json::json;
     use std::sync::Arc;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn replacement_revokes_omitted_groups_without_changing_other_owner() -> Result<()> {
         let node = Arc::new(gents_store::test_support::node_builder().build().await?);
         gents_store::schema::ensure_runtime_schemas(&node).await?;

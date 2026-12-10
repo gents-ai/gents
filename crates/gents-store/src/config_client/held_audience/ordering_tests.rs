@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use gents_protocol::delegation_audience::{CredentialAnswer, ReportedDelegationAudience};
-use tokio::sync::Notify;
+use nuclei::sync::Notify;
 
 use crate::config_client::GraphqlEndpoint;
 use crate::test_support::doubles::{
@@ -16,7 +16,8 @@ use crate::test_support::doubles::{
 
 async fn home(answers: Vec<Answer>) -> Arc<Scripted> {
     Arc::new(Scripted {
-        node: tokio::task::spawn_blocking(|| crate::test_support::test_identity("ordered-home"))
+        node: nuclei::task::spawn_blocking(|| crate::test_support::test_identity("ordered-home"))
+            .join()
             .await
             .unwrap(),
         answers: Mutex::new(answers.into()),
@@ -26,7 +27,8 @@ async fn home(answers: Vec<Answer>) -> Arc<Scripted> {
 }
 
 async fn endpoint(home: &Arc<Scripted>, held: u64) -> GraphqlEndpoint {
-    let user = tokio::task::spawn_blocking(|| crate::test_support::test_identity("ordered-user"))
+    let user = nuclei::task::spawn_blocking(|| crate::test_support::test_identity("ordered-user"))
+        .join()
         .await
         .unwrap();
     let capability = crate::identity::NodeIdentity::client_signing_capability(&user).unwrap();
@@ -42,7 +44,7 @@ async fn endpoint(home: &Arc<Scripted>, held: u64) -> GraphqlEndpoint {
 /// Lets every other task on this thread run until none can go on.
 async fn settle() {
     for _ in 0..64 {
-        tokio::task::yield_now().await;
+        nuclei::task::yield_now().await;
     }
 }
 
@@ -50,7 +52,7 @@ fn refused() -> CredentialAnswer {
     CredentialAnswer::of_status(403)
 }
 
-#[tokio::test(flavor = "current_thread")]
+#[nuclei::test(threads = 0)]
 async fn a_read_answered_late_never_replaces_a_read_that_started_after_it() {
     let gate = Arc::new(Notify::new());
     let home = home(vec![
@@ -67,13 +69,13 @@ async fn a_read_answered_late_never_replaces_a_read_that_started_after_it() {
     ])
     .await;
     let endpoint = endpoint(&home, 1).await;
-    let first = tokio::spawn({
+    let first = nuclei::spawn({
         let endpoint = endpoint.clone();
         let presented = endpoint.delegation_audience.record();
         async move { endpoint.recovers(refused(), &presented).await }
     });
     home.entered.notified().await;
-    let second = tokio::spawn({
+    let second = nuclei::spawn({
         let endpoint = endpoint.clone();
         let presented = endpoint.delegation_audience.record();
         async move { endpoint.recovers(refused(), &presented).await }
@@ -85,8 +87,14 @@ async fn a_read_answered_late_never_replaces_a_read_that_started_after_it() {
         "the second read waits for the first to be kept"
     );
     gate.notify_one();
-    assert!(first.await.unwrap().unwrap(), "the first request resends");
-    assert!(second.await.unwrap().unwrap(), "the second request resends");
+    assert!(
+        first.join().await.unwrap().unwrap(),
+        "the first request resends"
+    );
+    assert!(
+        second.join().await.unwrap().unwrap(),
+        "the second request resends"
+    );
     assert_eq!(home.reads.load(Ordering::SeqCst), 2);
     assert_eq!(
         endpoint.delegation_audience.get(),
@@ -95,7 +103,7 @@ async fn a_read_answered_late_never_replaces_a_read_that_started_after_it() {
     );
 }
 
-#[tokio::test(flavor = "current_thread")]
+#[nuclei::test(threads = 0)]
 async fn a_clock_read_answered_late_never_replaces_a_later_one() {
     let gate = Arc::new(Notify::new());
     let home = home(vec![
@@ -112,20 +120,24 @@ async fn a_clock_read_answered_late_never_replaces_a_later_one() {
     ])
     .await;
     let endpoint = endpoint(&home, 1).await;
-    let dating = tokio::spawn({
+    let dating = nuclei::spawn({
         let endpoint = endpoint.clone();
         async move { endpoint.home_time().await }
     });
     home.entered.notified().await;
-    let recovering = tokio::spawn({
+    let recovering = nuclei::spawn({
         let endpoint = endpoint.clone();
         let presented = endpoint.delegation_audience.record();
         async move { endpoint.recovers(refused(), &presented).await }
     });
     settle().await;
     gate.notify_one();
-    assert_eq!(dating.await.unwrap(), 100, "dated at the status it read");
-    recovering.await.unwrap().unwrap();
+    assert_eq!(
+        dating.join().await.unwrap(),
+        100,
+        "dated at the status it read"
+    );
+    recovering.join().await.unwrap().unwrap();
     let (clock, _) = endpoint.delegation_audience.minting_clock();
     assert_eq!(
         clock.map(|clock| clock.provider_at_read),
@@ -134,7 +146,7 @@ async fn a_clock_read_answered_late_never_replaces_a_later_one() {
     );
 }
 
-#[tokio::test(flavor = "current_thread")]
+#[nuclei::test(threads = 0)]
 async fn a_dropped_read_keeps_nothing_and_frees_the_status_lock() {
     let gate = Arc::new(Notify::new());
     let home = home(vec![
@@ -151,14 +163,14 @@ async fn a_dropped_read_keeps_nothing_and_frees_the_status_lock() {
     ])
     .await;
     let endpoint = endpoint(&home, 1).await;
-    let dropped = tokio::spawn({
+    let dropped = nuclei::spawn({
         let endpoint = endpoint.clone();
         let presented = endpoint.delegation_audience.record();
         async move { endpoint.recovers(refused(), &presented).await }
     });
     home.entered.notified().await;
     dropped.abort();
-    assert!(dropped.await.unwrap_err().is_cancelled());
+    assert!(dropped.join().await.unwrap_err().is_cancelled());
     let presented = endpoint.delegation_audience.record();
     assert!(endpoint.recovers(refused(), &presented).await.unwrap());
     assert_eq!(endpoint.delegation_audience.get(), Some(audience(3)));
@@ -175,7 +187,7 @@ async fn a_dropped_read_keeps_nothing_and_frees_the_status_lock() {
 /// home left are refused; the second waits while the first reads and keeps
 /// the new audience, so its own read changes nothing. It is sent again all
 /// the same, since what it presented is not what is kept.
-#[tokio::test(flavor = "current_thread")]
+#[nuclei::test(threads = 0)]
 async fn a_refusal_queued_behind_another_is_sent_again_with_the_newest_audience() {
     let gate = Arc::new(Notify::new());
     let home = home(vec![
@@ -197,22 +209,25 @@ async fn a_refusal_queued_behind_another_is_sent_again_with_the_newest_audience(
     ])
     .await;
     let endpoint = endpoint(&home, 1).await;
-    let first = tokio::spawn({
+    let first = nuclei::spawn({
         let endpoint = endpoint.clone();
         let presented = endpoint.delegation_audience.record();
         async move { endpoint.recovers(refused(), &presented).await }
     });
     home.entered.notified().await;
-    let second = tokio::spawn({
+    let second = nuclei::spawn({
         let endpoint = endpoint.clone();
         let presented = endpoint.delegation_audience.record();
         async move { endpoint.recovers(refused(), &presented).await }
     });
     settle().await;
     gate.notify_one();
-    assert!(first.await.unwrap().unwrap(), "the first request resends");
     assert!(
-        second.await.unwrap().unwrap(),
+        first.join().await.unwrap().unwrap(),
+        "the first request resends"
+    );
+    assert!(
+        second.join().await.unwrap().unwrap(),
         "the request queued behind it resends"
     );
     assert_eq!(home.reads.load(Ordering::SeqCst), 2);

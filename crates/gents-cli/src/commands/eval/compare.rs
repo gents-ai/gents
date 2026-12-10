@@ -111,7 +111,7 @@ fn pick_cell(report: &EvalReport, named: Option<&str>, flag: &str) -> Result<Str
 #[cfg(test)]
 mod tests {
     use clap::Parser;
-    use tokio_util::sync::CancellationToken;
+    use nuclei::sync::CancellationToken;
 
     use super::super::testing::{eval, executor, row, Fixture, VALIDATION_CASES};
     use super::super::UNCALIBRATED_BANNER;
@@ -124,7 +124,7 @@ mod tests {
         "candidate",
     ];
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn compare_prints_paired_statistics_and_the_banner_with_default_policy() {
         let fixture = Fixture::new().await;
         fixture
@@ -206,7 +206,7 @@ mod tests {
         evidence
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn show_trial_and_compare_print_the_subjects_own_work() {
         use super::super::testing::TRIALS;
         use gents_eval::runner::ScriptKey;
@@ -276,7 +276,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn compare_needs_a_cell_for_a_run_with_several_and_reads_a_policy_file() {
         let fixture = Fixture::new().await;
         fixture
@@ -307,7 +307,7 @@ mod tests {
         assert!(decided.contains("calibrated yes"), "{decided}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_gates_line_prints_an_undetermined_min_effect_and_a_skipped_cost_gate() {
         let fixture = Fixture::new().await;
         fixture
@@ -357,7 +357,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn by_check_and_by_stage_aggregate_and_case_prints_both_sides() {
         let fixture = Fixture::new().await;
         fixture

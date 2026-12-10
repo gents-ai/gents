@@ -20,7 +20,12 @@ impl TransportReplica {
             .own_actor()
             .ok_or(acp::Error::UnsupportedReplicaMembership)?;
         let timer = AcpOpTimer::start("replica_group_member");
-        let result = provider.replica_group_member(&self.0, &receiver).await;
+        let group = self.0.clone();
+        let result = crate::node_scope::on_pool(node, move || async move {
+            provider.replica_group_member(&group, &receiver).await
+        })
+        .await
+        .unwrap_or_else(|error| Err(acp::Error::ProviderUnavailable(error.to_string())));
         timer.finish_result_for_node(node, &self.0.resource, &self.0.relation, &result);
         result
     }
@@ -167,7 +172,7 @@ impl ConfigAccess {
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn shared_home_never_registers_transport_rows_for_a_foreign_publisher() {
         use gents_protocol::schemas::{HomePolicyIds, ALL};
 
@@ -201,7 +206,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_closed_gate_registers_nothing_and_names_no_manager() {
         use gents_protocol::schemas::{HomePolicyIds, ALL};
 

@@ -170,7 +170,7 @@ mod tests {
     use super::*;
     use gents_store::config_client::ConfigAccess;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn native_input_shapes_preserve_compounds_relationships_literals_and_aliases() {
         let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
         node.add_collection("type FilterAuthor { name: String } type FilterBook { title: String score: Int tags: [String] payload: JSON author: FilterAuthor }").await.unwrap();
@@ -217,7 +217,7 @@ mod tests {
         node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn malformed_count_filter_is_refused_before_a_plausible_native_zero() {
         // Scoped to this test's thread: a global default would race the test
         // binary's own scoped event capture.

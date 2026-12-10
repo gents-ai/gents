@@ -41,12 +41,12 @@ struct ActiveManagedExecRecord {
 static NEXT_EXEC_ID: AtomicU64 = AtomicU64::new(1);
 static ACTIVE_EXECS: OnceLock<Mutex<BTreeMap<u64, ActiveManagedExecRecord>>> = OnceLock::new();
 #[cfg(any(test, feature = "test-fixtures"))]
-static ACTIVE_EXEC_NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
+static ACTIVE_EXEC_NOTIFY: OnceLock<nuclei::sync::Notify> = OnceLock::new();
 
 #[cfg(any(test, feature = "test-fixtures"))]
-pub(crate) fn active_executors_notified() -> tokio::sync::futures::Notified<'static> {
+pub(crate) fn active_executors_notified() -> nuclei::sync::futures::Notified<'static> {
     ACTIVE_EXEC_NOTIFY
-        .get_or_init(tokio::sync::Notify::new)
+        .get_or_init(nuclei::sync::Notify::new)
         .notified()
 }
 

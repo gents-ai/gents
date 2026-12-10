@@ -1,7 +1,7 @@
 use super::*;
 use gents_loop::tool_policy::workspace_permissions as policy;
 
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "requires GENTS_APPROVED_BROWSER_WORKSPACE and GENTS_APPROVED_BROWSER_CACHE"]
 async fn one_time_workspace_approval_runs_the_reported_six_browser_cases() {
     let project = PathBuf::from(std::env::var_os("GENTS_APPROVED_BROWSER_WORKSPACE").unwrap())

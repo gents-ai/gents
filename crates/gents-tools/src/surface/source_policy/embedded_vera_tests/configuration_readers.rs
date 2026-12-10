@@ -255,7 +255,7 @@ pub(super) async fn rebind_own_automation(provider: DocumentAcp) -> anyhow::Resu
 /// Lean `Identity.OwnerStaged.an_owner_grants_its_own_configuration_on_any_home`:
 /// an Agent rebinding automation it created grants the newly selected Agent
 /// `reader` of its Trigger and EventSource itself.
-#[tokio::test]
+#[nuclei::test]
 async fn an_agent_rebinding_its_own_automation_grants_its_readers_on_a_local_home(
 ) -> anyhow::Result<()> {
     rebind_own_automation(DocumentAcp::Local).await
@@ -264,7 +264,7 @@ async fn an_agent_rebinding_its_own_automation_grants_its_readers_on_a_local_hom
 /// Lean `Identity.OwnerStaged.a_home_on_the_node_store_grants_configuration_as_before`:
 /// on the node's own store an Agent that did not create the automation
 /// changes its readers itself, as before, and native ACP refuses it.
-#[tokio::test]
+#[nuclei::test]
 async fn another_agents_automation_is_rebound_directly_and_refused_on_a_local_home(
 ) -> anyhow::Result<()> {
     let home = Automated::open(DocumentAcp::Local).await?;
@@ -298,7 +298,7 @@ async fn another_agents_automation_is_rebound_directly_and_refused_on_a_local_ho
 /// Lean `Identity.Household.mayManage`: an Agent that neither created a
 /// Trigger nor manages its readers is refused changing them, on either kind of
 /// home, with a refusal that says who may make the change.
-#[tokio::test]
+#[nuclei::test]
 async fn a_reader_change_on_another_agents_trigger_is_refused_naming_who_may_change_it(
 ) -> anyhow::Result<()> {
     for provider in [DocumentAcp::Local, DocumentAcp::Vera] {

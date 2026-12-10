@@ -31,6 +31,14 @@ impl<'a> Follower<'a> {
         }
     }
 
+    /// The request document this follower reads: its own, then a successor's.
+    pub(super) fn watched_doc_id(&self) -> Option<&str> {
+        self.pinned
+            .as_ref()
+            .and_then(|row| row.doc_id.as_deref())
+            .or(self.target_physical.as_deref())
+    }
+
     fn invalid(&self, reason: &'static str) -> RequestOperationError {
         RequestOperationError::SuccessorInvalid {
             request_id: self.request.request_id.clone(),

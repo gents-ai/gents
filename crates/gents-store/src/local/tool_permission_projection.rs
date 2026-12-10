@@ -1669,7 +1669,7 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn subject_cache_caches_reads_and_tracks_add_then_delete() -> anyhow::Result<()> {
         let store =
             crate::test_support::TestStore::start("subject_cache_coherence", Default::default())

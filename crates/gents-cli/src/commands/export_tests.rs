@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 
 use super::export::{publish, stage_export};
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_export_keeps_long_fields_and_all_cursor_pages() {
     let node = Arc::new(gents::defra_node::Node::builder().build().await.unwrap());
     let access = ConfigAccess::local(node.clone());
@@ -77,7 +77,7 @@ async fn native_export_keeps_long_fields_and_all_cursor_pages() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_export_retains_relationship_ids() {
     let node = Arc::new(gents::defra_node::Node::builder().build().await.unwrap());
     let access = ConfigAccess::local(node.clone());
@@ -129,7 +129,7 @@ async fn native_export_retains_relationship_ids() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_export_preserves_fields_beyond_selection_width_limit() {
     let node = Arc::new(gents::defra_node::Node::builder().build().await.unwrap());
     let access = ConfigAccess::local(node.clone());

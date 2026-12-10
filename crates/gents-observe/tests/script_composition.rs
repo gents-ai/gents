@@ -11,7 +11,7 @@ use gents_toolcalls::call::hook::*;
 use gents_loop::SessionHook;
 use gents_observe::test_support::script_composition::timeline;
 use gents_toolcalls::test_support::script_composition::*;
-#[tokio::test]
+#[nuclei::test]
 async fn a_script_spawned_by_a_script_cannot_call_tools() {
     use gents_toolcalls::test_support::host_call_plugin_wat;
     // Every generation runs the same guest: it asks to spawn itself again.
@@ -101,7 +101,7 @@ async fn a_script_spawned_by_a_script_cannot_call_tools() {
     fixture.db.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_timeline_reads_a_script_child_in_every_state() {
     let (fixture, [completed, pending, running, cancelled]) = script_with_children(
         "script-timeline-states",
@@ -148,7 +148,7 @@ async fn the_timeline_reads_a_script_child_in_every_state() {
     fixture.db.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn one_unreadable_script_child_is_marked_and_the_timeline_still_loads() {
     let (fixture, [completed, pending, _running, _cancelled]) = script_with_children(
         "script-timeline-unreadable",
@@ -193,7 +193,7 @@ async fn one_unreadable_script_child_is_marked_and_the_timeline_still_loads() {
     fixture.db.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn background_plugin_keeps_the_selected_tool_surface() {
     use gents_pack::plugin::test_fixtures::installed_plugin;
     use gents_toolcalls::test_support::host_call_plugin_wat;

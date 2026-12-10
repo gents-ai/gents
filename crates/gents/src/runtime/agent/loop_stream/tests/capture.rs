@@ -1,4 +1,4 @@
-#[tokio::test]
+#[nuclei::test]
 async fn rendered_capture_follows_the_lean_model() {
     use gents_inference::rendered_request::capture_key as derive_capture_key;
     use gents_inference::rendered_request::sink::CaptureOutcome;
@@ -245,7 +245,7 @@ async fn rendered_capture_follows_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn codex_affinity_survives_retry_tool_continuation_and_nested_compaction() {
     for case in gents_lean_vocab::families::contracts_routing_affinity_dispatches::cases() {
         let responses = case.input.responses.clone();

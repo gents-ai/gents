@@ -102,7 +102,7 @@ where
         .expect("decode AgentRequest row")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn enrollment_authority_reloads_each_generation_and_cross_actor_claims_stay_blocked() {
     let member_dir = tempfile::tempdir().unwrap();
     let member: Arc<dyn NodeIdentity> =
@@ -228,7 +228,7 @@ async fn enrollment_authority_reloads_each_generation_and_cross_actor_claims_sta
         .await
         .unwrap_err();
     assert!(format!("{read_error:#}").contains("injected enrollment projection read failure"));
-    command_task.await.unwrap();
+    command_task.await;
 
     // A member-signed request is cross-actor work for the target Agent.
     // Without atomic requester authorization in the claim transaction the

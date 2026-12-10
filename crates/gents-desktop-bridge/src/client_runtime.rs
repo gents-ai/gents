@@ -24,9 +24,9 @@ use gents_protocol::runtime_connection::RuntimeConnection;
 use gents_store::client_journal::paths::DesktopPaths;
 use gents_store::client_journal::principal_identity::PrincipalIdentity;
 use gents_store::client_journal::runtime_directory::RuntimeDirectory;
+use nuclei::sync::{watch, Mutex};
 use rapidhash::RapidHashMap;
 use std::sync::{Arc, RwLock as StdRwLock};
-use tokio::sync::{watch, Mutex};
 
 pub use goal::RetainedGoalSubmission;
 pub use inference_observation::{InferenceActivity, InferenceObservation, InferenceTarget};
@@ -36,6 +36,7 @@ pub use writes::{ChatRouteRefusal, LocalHomeAccessError, RefreshedRequestProject
 pub struct ClientRuntimeOptions {
     pub store_key_custody: gents_store::local::store_key::StoreKeyCustodyChoice,
     pub store_key_provider: Option<Arc<dyn ClientStoreKeyProvider>>,
+    pub edge: Option<edge::Edge>,
 }
 
 /// How a direct refresh read settled (`ObserverResync.Settlement`). Both
@@ -70,11 +71,11 @@ type ShutdownOutcome = std::result::Result<(), String>;
 pub struct ClientRuntime {
     pub(crate) owed: owed_settlement::OwedSettlements,
     delivery_started: std::sync::atomic::AtomicBool,
-    delivery_cancel: tokio_util::sync::CancellationToken,
+    delivery_cancel: nuclei::sync::CancellationToken,
     delivery_lock: Mutex<()>,
     access_requests: Mutex<()>,
     runtime_endpoints: Arc<gents_store::config_client::runtime_endpoints::RuntimeEndpoints>,
-    inference_activity_client: reqwest::Client,
+    inference_activity_client: net::http::Client,
     journal: Arc<ClientJournal>,
     paths: DesktopPaths,
     options: ClientRuntimeOptions,
@@ -111,13 +112,19 @@ impl ClientRuntime {
     pub fn node(&self) -> &defra_node::Node {
         &self.node
     }
+    pub fn edge(&self) -> edge::Edge {
+        gents_store::edge_runtime::node_edge(&self.node)
+            .expect("client journal node has attached edge")
+    }
     pub fn node_arc(&self) -> Arc<defra_node::Node> {
         self.node.clone()
     }
     pub fn runtime_connections(&self) -> Vec<RuntimeConnection> {
         self.directory.records()
     }
-    pub fn runtime_connection_updates(&self) -> watch::Receiver<Vec<RuntimeConnection>> {
+    pub fn runtime_connection_updates(
+        &self,
+    ) -> nuclei::sync::watch::Receiver<Vec<RuntimeConnection>> {
         self.directory.subscribe()
     }
     pub(crate) fn starters(&self) -> &crate::snapshot::runtime_tasks::StarterCache {
@@ -238,13 +245,14 @@ impl ClientRuntime {
             let (result_tx, result_rx) = watch::channel(None);
             *completion = Some(result_rx.clone());
             let owner = Arc::clone(self);
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let result = owner
                     .shutdown_inner()
                     .await
                     .map_err(|error| error.to_string());
                 result_tx.send_replace(Some(result));
-            });
+            })
+            .detach();
         }
         let mut result_rx = completion
             .as_ref()
@@ -253,7 +261,8 @@ impl ClientRuntime {
         drop(completion);
 
         loop {
-            if let Some(result) = result_rx.borrow().clone() {
+            let current = result_rx.borrow().clone();
+            if let Some(result) = current {
                 return result.map_err(anyhow::Error::msg);
             }
             result_rx

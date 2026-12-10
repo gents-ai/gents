@@ -96,7 +96,7 @@ fn wake_context_query_scopes_successors_and_pending_by_agent_did() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn load_candidates_short_circuits_when_no_failed_wakes_exist() {
     let db = AgentHome::start("wake-short-circuit").await;
     let node_did = db.node_did();
@@ -173,7 +173,7 @@ async fn load_candidates_short_circuits_when_no_failed_wakes_exist() {
     db.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn redrive_skips_pin_queries_for_already_redriven_and_non_wake_rows() {
     use gents_protocol::request_input::{QueuePolicy, QueueSource, RequestInput, RequestQueue};
 

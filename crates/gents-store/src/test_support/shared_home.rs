@@ -35,11 +35,11 @@ impl DeviceHome {
         let home = root.join(name);
         let data = home.join("data");
         let (lock_home, lock_data) = (home.clone(), data.clone());
-        let lock = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+        let lock = nuclei::task::spawn_blocking(move || -> anyhow::Result<_> {
             std::fs::create_dir_all(&lock_data)?;
             Ok(crate::local::home::lock_store(&lock_home, &lock_data)?)
         })
-        .await??;
+        .await?;
         Ok(Self {
             data,
             lock,
@@ -94,7 +94,7 @@ impl DeviceHome {
                         .expect("building HTTP config from bound listener")
                         .with_authenticated_routes(router.clone())
                         .with_router_transform(router_transform.clone());
-                    builder.with_http(http)
+                    builder.with_edge(super::test_edge()).with_http(http)
                 },
                 Arc::new(super::NoToolSources),
                 Vec::new(),
@@ -176,8 +176,8 @@ pub async fn account_key(
 ) -> anyhow::Result<(ClientSigningCapability, Vec<u8>)> {
     let path = root.join(name);
     let raw =
-        tokio::task::spawn_blocking(move || crate::identity::load_or_create_file_identity(&path))
-            .await??;
+        nuclei::task::spawn_blocking(move || crate::identity::load_or_create_file_identity(&path))
+            .await?;
     let secret = raw.private_key_bytes().to_vec();
     Ok((ClientSigningCapability::from_ed25519_key(&secret)?, secret))
 }
@@ -186,7 +186,7 @@ pub async fn account_key(
 pub async fn node_identity(root: &Path, name: &str) -> anyhow::Result<Arc<dyn NodeIdentity>> {
     let path = root.join(name);
     Ok(Arc::new(
-        tokio::task::spawn_blocking(move || KeyIdentity::load_or_create(path, None)).await??,
+        nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(path, None)).await?,
     ))
 }
 

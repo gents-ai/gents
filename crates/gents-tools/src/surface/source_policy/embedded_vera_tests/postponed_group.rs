@@ -61,7 +61,7 @@ fn postponed(home: &Household) -> anyhow::Result<Arc<PostponedDeviceGroup>> {
         .context("the device group check of a backup owing requests was not postponed")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_backup_owing_requests_starts_closed_and_opens_once_they_clear() -> anyhow::Result<()> {
     let home = Household::open(DocumentAcp::Vera).await?;
     let account = home.as_user()?;
@@ -77,7 +77,7 @@ async fn a_backup_owing_requests_starts_closed_and_opens_once_they_clear() -> an
     let check = postponed(&home)?;
     assert_closed(&home, &check).await?;
     assert!(
-        tokio::time::timeout(STILL_OWING, check.settle(&home.node))
+        nuclei::time::timeout(STILL_OWING, check.settle(&home.node))
             .await
             .is_err(),
         "the check ran while requests were owed"
@@ -85,7 +85,7 @@ async fn a_backup_owing_requests_starts_closed_and_opens_once_they_clear() -> an
     assert_closed(&home, &check).await?;
 
     owing.store(false, Ordering::Release);
-    tokio::time::timeout(SETTLE_CEILING, check.settle(&home.node)).await??;
+    nuclei::time::timeout(SETTLE_CEILING, check.settle(&home.node)).await??;
     assert!(check.passed());
     assert_eq!(node_publication(&home.node).await?, Publication::Proceeds);
     let network = gents_p2p::p2p_reconcile::ensure_enrollment_network(
@@ -128,7 +128,7 @@ async fn a_backup_owing_requests_starts_closed_and_opens_once_they_clear() -> an
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_device_outside_the_group_is_shut_out_when_the_postponed_check_runs() -> anyhow::Result<()>
 {
     let home = Household::open(DocumentAcp::Vera).await?;
@@ -138,7 +138,7 @@ async fn a_device_outside_the_group_is_shut_out_when_the_postponed_check_runs() 
     assert_closed(&home, &check).await?;
 
     owing.store(false, Ordering::Release);
-    let refused = tokio::time::timeout(SETTLE_CEILING, check.settle(&home.node)).await?;
+    let refused = nuclei::time::timeout(SETTLE_CEILING, check.settle(&home.node)).await?;
     assert!(
         matches!(&refused, Err(BackendProtectionError::DeviceNotAdmitted(account)) if account == &home.user_did),
         "{refused:?}"

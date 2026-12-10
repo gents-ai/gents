@@ -1,8 +1,8 @@
 use rapidhash::{HashMapExt, RapidHashMap};
 use std::sync::Arc;
 
-use tokio::sync::{watch, Mutex};
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
+use nuclei::sync::{watch, Mutex};
 
 use crate::triggers::runtime_snapshot::ActiveRuntimeSnapshot;
 use gents_documents::task_delivery::TriggerKind;
@@ -305,13 +305,13 @@ impl TriggerEngine {
 
     pub(crate) async fn run(self, sources: Vec<Box<dyn TriggerSource>>, cancel: CancellationToken) {
         let engine = Arc::new(self);
-        let mut join_set = tokio::task::JoinSet::new();
+        let mut join_set = nuclei::task::JoinSet::new();
         for mut source in sources {
             let engine = engine.clone();
             let cancel = cancel.clone();
             join_set.spawn(async move {
                 loop {
-                    tokio::select! {
+                    nuclei::select! {
                         biased;
                         _ = cancel.cancelled() => break,
                         intent = source.next_fire() => {

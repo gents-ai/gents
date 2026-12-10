@@ -262,9 +262,10 @@ async fn blocking<T>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Resul
 where
     T: Send + 'static,
 {
-    tokio::task::spawn_blocking(work)
+    nuclei::task::spawn_blocking(work)
+        .join()
         .await
-        .context("the pack authoring task did not finish")?
+        .map_err(|error| anyhow::anyhow!("the pack authoring task did not finish: {error}"))?
 }
 
 fn check_outcome_fields(report: &CheckReport) -> (bool, String) {
@@ -497,7 +498,7 @@ impl ConfigCommandTool {
             }
         }
         let pack_dir = dir.subroot()?;
-        let added = tokio::task::spawn_blocking(move || {
+        let added = nuclei::task::spawn_blocking(move || {
             let mut pack = PackEdit::load(&pack_dir)?;
             let before = pack.manifest["assets"].clone();
             pack.add(addition)?;
@@ -513,8 +514,9 @@ impl ConfigCommandTool {
                     .collect::<Vec<_>>(),
             )
         })
+        .join()
         .await
-        .context("pack add task did not finish")??;
+        .map_err(|error| anyhow::anyhow!("pack add task did not finish: {error}"))??;
         let relative = context.display_path(&dir.path());
         ordered! {
             "completed": true,

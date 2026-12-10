@@ -210,7 +210,7 @@ fn runtime_owned_tool(node: &Arc<EmbeddedNode>) -> SchemaTool {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn contracts_runtime_schema_publication_matches_lean() {
     for case in gents_lean_vocab::families::contracts_runtime_schema_publication::cases() {
         let db = node().await;
@@ -273,7 +273,7 @@ async fn contracts_runtime_schema_publication_matches_lean() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schema_publication_uses_agent_native_authority() {
     use gents_store::config_client::NodePermission;
     use gents_store::identity::{KeyIdentity, NodeIdentity};
@@ -406,7 +406,7 @@ async fn schema_publication_uses_agent_native_authority() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schema_view_and_materialization_use_managed_agent_authority() {
     use gents_store::config_client::NodePermission;
     use gents_store::identity::NodeIdentity;
@@ -566,7 +566,7 @@ async fn schema_view_and_materialization_use_managed_agent_authority() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn additive_recovery_preserves_documents_and_rejects_stale_preview() {
     let (db, tool) = schema_agent_node().await;
     let node = db.node.clone();
@@ -646,7 +646,7 @@ async fn additive_recovery_preserves_documents_and_rejects_stale_preview() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schema_recovery_help_and_grant_are_independent_of_config() {
     let db = node().await;
     let node = db.node.clone();
@@ -710,7 +710,7 @@ const IDENTITY_LENS_WASM: &[u8] = &[
     0x05, 0x00, 0x41, 0x80, 0x08, 0x0b, 0x04, 0x00, 0x10, 0x00, 0x0b,
 ];
 
-#[tokio::test]
+#[nuclei::test]
 async fn inline_lens_migration_carries_existing_rows_through_native_owner() {
     let db = node().await;
     let node = db.node.clone();
@@ -803,7 +803,7 @@ async fn inline_lens_migration_carries_existing_rows_through_native_owner() {
     .contains("file path"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn view_creation_is_previewed_and_discoverable() {
     let (_db, tool) = schema_agent_node().await;
     apply(&tool,json!({"argv":["collection","create"],"options":{"sdl":"type ViewInput { title: String }"}})).await;
@@ -816,7 +816,7 @@ async fn view_creation_is_previewed_and_discoverable() {
     assert_eq!(found["collection"]["Name"], "Titles");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn batch_retains_prior_commit_and_does_not_attempt_later_calls() {
     let db = node().await;
     let node = db.node.clone();
@@ -840,7 +840,7 @@ async fn batch_retains_prior_commit_and_does_not_attempt_later_calls() {
         .is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn malformed_schema_previews_return_executable_help_without_publication() {
     let db = node().await;
     let node = db.node.clone();
@@ -874,7 +874,7 @@ async fn malformed_schema_previews_return_executable_help_without_publication() 
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn config_shaped_schema_calls_preview_then_apply_without_rewriting_the_receipt() {
     let db = node().await;
     let node = db.node.clone();
@@ -924,7 +924,7 @@ async fn config_shaped_schema_calls_preview_then_apply_without_rewriting_the_rec
     .contains("conflicts"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn misplaced_preview_returns_the_corrected_call_without_publishing() {
     let db = node().await;
     let node = db.node.clone();
@@ -952,7 +952,7 @@ async fn misplaced_preview_returns_the_corrected_call_without_publishing() {
         .is_some());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schema_argument_recovery_preserves_intent_without_publishing() {
     let db = node().await;
     let node = db.node.clone();
@@ -982,7 +982,7 @@ async fn schema_argument_recovery_preserves_intent_without_publishing() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schema_help_with_command_context_does_not_mutate() {
     let db = node().await;
     let node = db.node.clone();
@@ -1010,7 +1010,7 @@ async fn schema_help_with_command_context_does_not_mutate() {
         .is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn invalid_sdl_points_to_its_concept_without_rewriting_it() {
     let db = node().await;
     let node = db.node.clone();
@@ -1073,7 +1073,7 @@ async fn seed_scratch(node: &Arc<EmbeddedNode>, title: &str) {
 
 const SCRATCH_SDL: &str = "type Scratch { title: String @index }";
 
-#[tokio::test]
+#[nuclei::test]
 async fn collection_cleanup_empties_removes_and_frees_the_name() {
     let db = node().await;
     let node = db.node.clone();
@@ -1167,7 +1167,7 @@ async fn collection_cleanup_empties_removes_and_frees_the_name() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn collection_cleanup_refuses_managed_and_referenced_collections() {
     use gents_pack::pack::HomePackInstall;
 
@@ -1305,7 +1305,7 @@ async fn collection_cleanup_refuses_managed_and_referenced_collections() {
     ))
     .await;
     let pack_home = home.path().to_owned();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let source = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(source.path().join("schemas")).unwrap();
         std::fs::write(source.path().join("README.md"), "# Board").unwrap();
@@ -1343,8 +1343,7 @@ async fn collection_cleanup_refuses_managed_and_referenced_collections() {
         )
         .unwrap();
     })
-    .await
-    .unwrap();
+    .await;
     let refused = refusal(
         &tool,
         json!({"argv":["collection","preview","remove","Scratch"]}),
@@ -1490,7 +1489,7 @@ async fn collection_cleanup_refuses_managed_and_referenced_collections() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schema_preview_and_publication_expose_ignored_native_directives() {
     use gents_store::config_client::NodePermission;
 
@@ -1596,7 +1595,7 @@ fn collection_listing_matches_lean() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn collection_list_names_application_collections_unless_all_are_asked_for() {
     let db = node().await;
     let node = db.node.clone();
@@ -1632,7 +1631,7 @@ async fn collection_list_names_application_collections_unless_all_are_asked_for(
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schema_definition_names_resources_and_verbs() {
     let db = node().await;
     let tool = DbTool::for_schema(SchemaTool::new(db.node.clone()));
@@ -1655,7 +1654,7 @@ async fn schema_definition_names_resources_and_verbs() {
     db.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schema_command_mistakes_return_executable_recovery() {
     let db = node().await;
     let node = db.node.clone();
@@ -1807,7 +1806,7 @@ async fn schema_command_mistakes_return_executable_recovery() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schema_help_topics_and_dash_help_recover_cleanly() {
     let db = node().await;
     let tool = SchemaTool::new(db.node.clone());
@@ -1878,7 +1877,7 @@ async fn schema_help_topics_and_dash_help_recover_cleanly() {
     db.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn collection_create_constraint_mismatches_name_the_constraint_and_never_advise_update() {
     let db = node().await;
     let tool = SchemaTool::new(db.node.clone());
@@ -1985,7 +1984,7 @@ fn schema_read_aliases_conform_to_lean() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schema_read_only_aliases_execute_while_mutations_stay_strict() {
     let db = node().await;
     let node = db.node.clone();

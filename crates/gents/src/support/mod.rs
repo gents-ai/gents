@@ -20,16 +20,6 @@ pub mod ports;
 pub mod signed_mailbox;
 pub mod snapshots;
 
-/// A test's `#[tokio::test]` runtime is its entry point; constructors take
-/// that runtime's handle from here.
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a test's #[tokio::test] runtime is its entry-point runtime"
-)]
-pub fn runtime_handle() -> tokio::runtime::Handle {
-    tokio::runtime::Handle::current()
-}
-
 pub const NODE_DID: &str = "did:test:test";
 pub const AGENT_NAME: &str = "test";
 pub const BACKEND_ID: &str = "backend-test";
@@ -55,21 +45,19 @@ pub struct ManagedAgentFixture {
 
 pub async fn managed_fixture_user(db: &TestStore) -> gents_store::identity::KeyIdentity {
     let path = db.path().join("fixture-user.key");
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         gents_store::identity::KeyIdentity::load_or_create(path, None)
     })
     .await
-    .expect("join held test user setup")
     .expect("create held test user")
 }
 
 pub async fn load_managed_fixture_user(db: &TestStore) -> gents_store::identity::KeyIdentity {
     let path = db.path().join("fixture-user.key");
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         gents_store::identity::KeyIdentity::load_existing(path, None)
     })
     .await
-    .expect("join retained test user load")
     .expect("load retained test user")
 }
 

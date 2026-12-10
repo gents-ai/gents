@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use tokio::time::Instant;
+use nuclei::time::Instant;
 
 use crate::commands::cloud::{DevicePolls, PollStep};
 use crate::commands::eval::init::turn::Turn;

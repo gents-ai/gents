@@ -1,6 +1,6 @@
 use anyhow::{ensure, Context, Result};
+use nuclei::io::AsyncWriteExt;
 use serde_json::Value;
-use tokio::io::AsyncWriteExt;
 
 use super::cli_core_fixture::LiveCli;
 
@@ -11,12 +11,12 @@ async fn start_paused_goal(
     budget: Option<&str>,
 ) -> Result<(Value, String)> {
     let fifo = live.home.join("goal-release");
-    let status = tokio::process::Command::new("mkfifo")
+    let status = nuclei::process::Command::new("mkfifo")
         .arg(&fifo)
         .status()
         .await?;
     ensure!(status.success(), "creating goal release FIFO");
-    let mut writer = tokio::fs::OpenOptions::new()
+    let mut writer = nuclei::fs::OpenOptions::new()
         .read(true)
         .write(true)
         .open(&fifo)
@@ -75,7 +75,7 @@ async fn start_paused_goal(
     Ok((paused, predecessor))
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "select GENTS_LIVE_TARGET and run the live CLI target"]
 async fn goal_configuration_rejects_implicit_resume_and_clear_is_durable() -> Result<()> {
     let live = LiveCli::start("live-cli-goal-config", true).await?;
@@ -176,7 +176,7 @@ async fn goal_configuration_rejects_implicit_resume_and_clear_is_durable() -> Re
     live.finish(result).await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "select GENTS_LIVE_TARGET and run the live CLI target"]
 async fn goal_resume_request_reuses_signed_predecessor_and_returns_same_child() -> Result<()> {
     let live = LiveCli::start("live-cli-goal-resume", true).await?;

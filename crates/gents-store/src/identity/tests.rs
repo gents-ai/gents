@@ -3,7 +3,7 @@ use crypto::keys::PrivateKey;
 use defra_core::signing::{RemoteSigner, SigningAuthorization, SigningConfig, SigningKeyType};
 use std::sync::Arc;
 
-#[tokio::test]
+#[nuclei::test]
 async fn key_identity_round_trip() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("amy-general.key");
@@ -26,7 +26,7 @@ async fn key_identity_round_trip() {
         .unwrap());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn key_identity_signs_embedded_node_commits() {
     let dir = tempfile::tempdir().unwrap();
     let identity = KeyIdentity::load_or_create(dir.path().join("node.key"), None).unwrap();
@@ -80,7 +80,7 @@ async fn key_identity_signs_embedded_node_commits() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn registered_identity_uses_defradb_local_signing_config() {
     let raw_identity = RawIdentity::from_secp256r1(crypto::generate_secp256r1().unwrap()).unwrap();
     let did = raw_identity.did().unwrap().to_string();
@@ -107,7 +107,7 @@ async fn registered_identity_uses_defradb_local_signing_config() {
     assert!(identity.verify(&did, payload, &signature).await.unwrap());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn registered_identity_delegates_to_defradb_remote_signer() {
     let raw_identity = RawIdentity::from_secp256r1(crypto::generate_secp256r1().unwrap()).unwrap();
     let did = raw_identity.did().unwrap().to_string();
@@ -152,7 +152,7 @@ impl RemoteSigner for TestRemoteSigner {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn verify_resolves_did_key_without_prior_registration() {
     use crypto::Key as _;
     use identity::FullIdentity as _;

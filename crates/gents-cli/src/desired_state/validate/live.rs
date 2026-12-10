@@ -244,7 +244,7 @@ mod tests {
         )
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refuses_native_route_fields_the_receipt_schema_does_not_declare() -> Result<()> {
         let tempdir = tempfile::tempdir()?;
         let access = probe_access(&tempdir).await?;
@@ -267,7 +267,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refuses_a_filter_the_probe_query_cannot_execute() -> Result<()> {
         let tempdir = tempfile::tempdir()?;
         let access = probe_access(&tempdir).await?;
@@ -288,7 +288,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn accepts_native_route_template_fields_the_receipt_schema_declares() -> Result<()> {
         let tempdir = tempfile::tempdir()?;
         let access = probe_access_with(&tempdir, ROUTED_PROBE_SDL).await?;
@@ -300,7 +300,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refuses_a_template_that_does_not_parse_without_a_correlation_or_count() -> Result<()> {
         let tempdir = tempfile::tempdir()?;
         let access = probe_access(&tempdir).await?;
@@ -314,7 +314,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refuses_a_template_path_the_source_collection_does_not_declare() -> Result<()> {
         let tempdir = tempfile::tempdir()?;
         let access = probe_access(&tempdir).await?;
@@ -343,7 +343,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refuses_an_undeclared_session_id_template_field() -> Result<()> {
         let tempdir = tempfile::tempdir()?;
         let access = probe_access(&tempdir).await?;
@@ -373,7 +373,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refuses_a_source_collection_the_node_does_not_have() -> Result<()> {
         let tempdir = tempfile::tempdir()?;
         let access = probe_access(&tempdir).await?;

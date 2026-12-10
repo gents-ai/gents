@@ -244,7 +244,7 @@ impl Fixture {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_provider_recovery_plans_moves_opts_in_and_resumes_once() {
     let fixture = Fixture::new().await;
     let no_reset = fixture

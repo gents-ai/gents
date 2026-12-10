@@ -110,7 +110,7 @@ impl DefraSessionHook {
             ["AgentToolCall", "AgentRequest"],
         )?;
         let mut observation = observation::Observation::new(
-            tokio::time::Instant::now() + BACKGROUND_TOOL_RESCAN_INTERVAL,
+            nuclei::time::Instant::now() + BACKGROUND_TOOL_RESCAN_INTERVAL,
             true,
         );
         loop {
@@ -176,7 +176,7 @@ impl DefraSessionHook {
             observation
                 .wait(
                     &mut changes,
-                    tokio::time::Instant::now() + remaining,
+                    nuclei::time::Instant::now() + remaining,
                     BACKGROUND_TOOL_RESCAN_INTERVAL,
                     |batch| {
                         background_change_relevant(
@@ -340,7 +340,7 @@ mod tests {
                     poll.caller_doc_id.as_deref(),
                 )
             });
-            let now = tokio::time::Instant::now();
+            let now = nuclei::time::Instant::now();
             let later = now + std::time::Duration::from_secs(60);
             let mut observation = Observation::new(later, poll.feed_open);
             let wake = observation.wake(now, later, false, change);

@@ -24,11 +24,12 @@ where
 {
     let data = data.to_path_buf();
     let path = data.join(super::super::DEPLOYMENT_RECORD);
-    tokio::task::spawn_blocking(move || op(&data))
+    nuclei::task::spawn_blocking(move || op(&data))
+        .join()
         .await
         .map_err(|source| DocumentAcpError::Inspect {
             path,
-            source: std::io::Error::other(source),
+            source: std::io::Error::other(source.to_string()),
         })?
 }
 
@@ -128,7 +129,7 @@ async fn resumed(
     let data = data.to_path_buf();
     let key = key.duplicate();
     let node = node.clone();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let (config, _) = vera_config(&data, &key, Open::Serve, false, &node)?;
         let config = HostConfig {
             data_dir: config.data_dir,
@@ -141,8 +142,11 @@ async fn resumed(
         };
         Ok(HostedNode::resume_stopped(&config))
     })
+    .join()
     .await
-    .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?
+    .map_err(|source| {
+        DocumentAcpError::NotMoved(Box::new(std::io::Error::other(source.to_string())))
+    })?
 }
 
 /// The transport key of the device that holds a later term, when the node
@@ -190,4 +194,43 @@ pub(crate) fn settle_started(data: &Path) -> Result<()> {
         PendingSwitch::Active => None,
     };
     finish_with_holder(data, device, holder)
+}
+
+/// After a preflight start closed cleanly on a device recorded active with
+/// no switch pending: if its node learned a later term's certificate before
+/// closing, settle the home's record to follow that holder so the served
+/// start opens as its backup instead of being refused for the earlier term.
+pub(crate) async fn settle_learned_holder(
+    data: &Path,
+    key: &StoreKey,
+    node: &Arc<dyn NodeIdentity>,
+) -> Result<bool> {
+    let Some(deployment) = run_blocking(data, recorded_deployment).await? else {
+        return Ok(false);
+    };
+    let Some((recorded, pending)) = parts(&deployment) else {
+        return Ok(false);
+    };
+    if recorded != super::Part::Active || pending != super::Pending::None {
+        return Ok(false);
+    }
+    let Some(holder) = learned_holder(data, key, node).await else {
+        return Ok(false);
+    };
+    if settle(recorded, pending, Start::Superseded) != Settle::FollowHolder {
+        return Ok(false);
+    }
+    let active = deployment
+        .devices
+        .iter()
+        .find(|device| device.key == holder)
+        .map(|device| device.address)
+        .ok_or_else(|| DocumentAcpError::HolderAddressUnknown {
+            holder: holder.clone(),
+        })?;
+    run_blocking(data, move |data| {
+        finish_with_holder(data, SharedDevice::Backup { active }, Some(&holder))
+    })
+    .await?;
+    Ok(true)
 }

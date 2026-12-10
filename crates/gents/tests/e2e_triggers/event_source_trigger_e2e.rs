@@ -220,7 +220,7 @@ async fn write_webhook_event(access: &ConfigAccess, external_id: &str, kind: &st
     .expect("write User-signed WebhookEvent")
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn event_trigger_fires_on_source_doc_create_end_to_end() {
     let _p2p_guard = super::P2P_E2E_LOCK.lock().await;
     let db = trial_store("event-trigger-e2e").await;
@@ -292,7 +292,7 @@ async fn event_trigger_fires_on_source_doc_create_end_to_end() {
         r#"{{ EventSourceCursor(filter: {{owner_did: {{_eq: "{}"}}, source_collection: {{_eq: "WebhookEvent"}}}}) {{consumer}} }}"#,
         escape_graphql_string(&node_did),
     );
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(10);
     let mut changes = fixture.access.subscribe_changes("EventSourceCursor").await;
     loop {
         let response = fixture
@@ -313,16 +313,16 @@ async fn event_trigger_fires_on_source_doc_create_end_to_end() {
             break;
         }
         assert!(
-            tokio::time::Instant::now() < deadline,
+            nuclei::time::Instant::now() < deadline,
             "trigger arrival cursor was not initialized"
         );
-        tokio::time::timeout_at(deadline, changes.recv())
+        nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .expect("trigger delivery deadline");
     }
     let source_doc_id = write_webhook_event(&fixture.access, EXTERNAL_ID, "signup").await;
 
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(10);
     let mut changes = fixture.access.subscribe_changes("AgentRequest").await;
     let requests = loop {
         let rows = query_agent_requests_for_trigger(&fixture.access, TRIGGER_ID).await;
@@ -330,10 +330,10 @@ async fn event_trigger_fires_on_source_doc_create_end_to_end() {
             break rows;
         }
         assert!(
-            tokio::time::Instant::now() < deadline,
+            nuclei::time::Instant::now() < deadline,
             "timed out waiting for AgentRequest caused_by_trigger_id={TRIGGER_ID}"
         );
-        tokio::time::timeout_at(deadline, changes.recv())
+        nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .expect("trigger delivery deadline");
     };
@@ -370,7 +370,7 @@ async fn event_trigger_fires_on_source_doc_create_end_to_end() {
         "request_id must be populated: {request:?}"
     );
 
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(5);
     let mut changes = fixture.access.subscribe_changes("Trigger").await;
     let fired = loop {
         let row = fetch_event_trigger(&fixture.access, TRIGGER_ID).await;
@@ -378,10 +378,10 @@ async fn event_trigger_fires_on_source_doc_create_end_to_end() {
             break row;
         }
         assert!(
-            tokio::time::Instant::now() < deadline,
+            nuclei::time::Instant::now() < deadline,
             "timed out waiting for Trigger.last_status=\"fired\" (last row: {row:?})"
         );
-        tokio::time::timeout_at(deadline, changes.recv())
+        nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .expect("trigger delivery deadline");
     };
@@ -406,5 +406,5 @@ async fn event_trigger_fires_on_source_doc_create_end_to_end() {
     assert_eq!(fired.concurrency.as_deref(), Some("serial"));
 
     let _ = shutdown_tx.send(true);
-    handle.await.unwrap().unwrap();
+    handle.await.unwrap();
 }

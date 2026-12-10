@@ -66,16 +66,19 @@ pub async fn desktop_init_local_standard(
             .map_err(|error| BridgeError::untyped(error.to_string()))?;
     }
 
-    init_standard_local_runtime(DesktopInitOptions {
-        node_home,
-        desktop_paths,
-        label: request
-            .label
-            .filter(|label| !label.trim().is_empty())
-            .unwrap_or_else(|| "Forge".to_string()),
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        init_standard_local_runtime(DesktopInitOptions {
+            node_home,
+            desktop_paths,
+            label: request
+                .label
+                .filter(|label| !label.trim().is_empty())
+                .unwrap_or_else(|| "Forge".to_string()),
+        })
+        .await
+        .map_err(BridgeError::classify_transport_error)
     })
     .await
-    .map_err(BridgeError::classify_transport_error)
 }
 
 fn ensure_client_stopped_for_init(client_is_running: bool) -> Result<(), BridgeError> {
@@ -110,9 +113,13 @@ where
     if let Some(core) = current_core(&state) {
         super::managed_server::pairing::start_running_managed_pairing(&state, Arc::clone(&core))
             .await;
-        return build_client_snapshot_with_grants(Some(&core), &state.policy, grants)
-            .await
-            .map_err(BridgeError::untyped);
+        let policy = state.policy.clone();
+        return crate::runtime_setup::run_bridge_on_edge(async move {
+            build_client_snapshot_with_grants(Some(&core), &policy, grants)
+                .await
+                .map_err(BridgeError::untyped)
+        })
+        .await;
     }
 
     // Opening the stale store would resume the pairing this retires.
@@ -233,7 +240,7 @@ pub async fn desktop_client_snapshot(
         .map_err(BridgeError::untyped)
 }
 
-pub(super) type ClientLifecycleGuard = tokio::sync::OwnedMutexGuard<()>;
+pub(super) type ClientLifecycleGuard = nuclei::sync::OwnedMutexGuard<()>;
 
 #[tauri::command]
 pub fn desktop_set_selected_node<R>(

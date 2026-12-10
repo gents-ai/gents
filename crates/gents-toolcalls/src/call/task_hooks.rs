@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use chrono::Utc;
 use defra_node::Node as EmbeddedNode;
+use nuclei::sync::CancellationToken;
 use serde::{Deserialize, Serialize};
-use tokio_util::sync::CancellationToken;
 
 use gents_documents::config_projection;
 use gents_documents::{Task, TaskHook, TaskHookPhase};
@@ -362,21 +362,21 @@ impl TaskHookCancellation {
 
     pub fn follow(
         &self,
-        mut interrupt: tokio::sync::watch::Receiver<
+        mut interrupt: nuclei::sync::watch::Receiver<
             Option<gents_session::request::interrupt::InterruptIntent>,
         >,
-        mut shutdown: tokio::sync::watch::Receiver<bool>,
+        mut shutdown: nuclei::sync::watch::Receiver<bool>,
         ownership_lost: CancellationToken,
-    ) -> tokio::task::JoinHandle<()> {
+    ) -> nuclei::Task<()> {
         if *shutdown.borrow() {
             self.shutdown();
         } else if interrupt.borrow().is_some() || ownership_lost.is_cancelled() {
             self.interrupt();
         }
         let cancellation = self.clone();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             let ordinary = async {
-                tokio::select! {
+                nuclei::select! {
                     Ok(_) = interrupt.wait_for(Option::is_some) => {}
                     () = ownership_lost.cancelled() => {}
                 }
@@ -387,7 +387,7 @@ impl TaskHookCancellation {
                     cancellation.shutdown();
                 }
             };
-            tokio::join!(ordinary, all);
+            nuclei::join!(ordinary, all);
         })
     }
 }

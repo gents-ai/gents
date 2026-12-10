@@ -119,7 +119,7 @@ async fn assert_genesis_signer(
 /// The selected-by edges and canonical policy are supplied by the configuration
 /// selection owner. Client publication uses an actual held user key over HTTP;
 /// Agent writes use the retained managed signer from the Node root.
-#[tokio::test]
+#[nuclei::test]
 async fn held_client_and_agent_mcp_selection_isolation_rebind_and_rollback() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let runtime =
@@ -239,11 +239,11 @@ async fn held_client_and_agent_mcp_selection_isolation_rebind_and_rollback() -> 
             let observed = observed_endpoints.clone();
             async move {
                 observed.lock().unwrap().push(endpoint);
-                Ok(rmcp::model::ListToolsResult::with_all_items(vec![
-                    rmcp::model::Tool::new(
+                Ok(gents_protocol::mcp::ListToolsResult::with_all_items(vec![
+                    gents_protocol::mcp::Tool::new(
                         "selected",
                         "selected",
-                        Arc::new(json!({"type":"object"}).as_object().unwrap().clone()),
+                        json!({"type":"object"}).as_object().unwrap().clone(),
                     ),
                 ]))
             }
@@ -252,8 +252,8 @@ async fn held_client_and_agent_mcp_selection_isolation_rebind_and_rollback() -> 
             let count = call_count.clone();
             async move {
                 count.fetch_add(1, Ordering::SeqCst);
-                Ok(rmcp::model::CallToolResult::success(vec![
-                    rmcp::model::Content::text("invoked"),
+                Ok(gents_protocol::mcp::CallToolResult::success(vec![
+                    gents_protocol::mcp::Content::text("invoked"),
                 ]))
             }
         },
@@ -404,10 +404,10 @@ async fn held_client_and_agent_mcp_selection_isolation_rebind_and_rollback() -> 
     )
     .await?;
     observed.insert("same_selection", lookup_service(&ctx, "one").await.is_ok());
-    let cases = tokio::task::spawn_blocking(|| {
+    let cases = nuclei::task::spawn_blocking(|| {
         gents_lean_vocab::families::household_mcp_service_native_policy::cases()
     })
-    .await?;
+    .await;
     for case in cases {
         let input = &case.input;
         let changed = [

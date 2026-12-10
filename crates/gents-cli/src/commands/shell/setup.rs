@@ -17,10 +17,10 @@ use gents_shell::source::{
     SetupProvider, SetupSetting,
 };
 use gents_store::config_client::ConfigAccess;
+use nuclei::sync::CancellationToken;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
-use tokio_util::sync::CancellationToken;
 
 use crate::cli::args::BackendPresetArg;
 use crate::commands::accounts::AccountRow;
@@ -491,10 +491,10 @@ pub(super) async fn waited<F, T>(
 where
     F: Future<Output = anyhow::Result<T>>,
 {
-    tokio::pin!(login);
-    tokio::select! {
+    let mut login = std::pin::pin!(login);
+    nuclei::select! {
         signed = &mut login => return signed.map_err(|error| format!("{error:#}")),
-        () = tokio::time::sleep(SIGN_IN_WAIT) => {}
+        () = nuclei::time::sleep(SIGN_IN_WAIT) => {}
     }
     cancel.cancel();
     login
@@ -710,7 +710,7 @@ mod tests {
         found.cloned().unwrap_or_default()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn saving_adds_a_backend_beside_the_existing_one() {
         let served = gents_host::test_support::served_config(owner_with_anthropic()).await;
         let access = ConfigAccess::Graphql(served.user.clone());
@@ -849,12 +849,12 @@ mod tests {
 
     /// Refuses one request, echoing `key` in its body as some providers do.
     async fn echoing_refusal(key: &str) -> String {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use nuclei::io::{AsyncReadExt, AsyncWriteExt};
 
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
         let body = format!(r#"{{"error":"Incorrect API key provided: {key}"}}"#);
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             let _ = stream.read(&mut [0; 4096]).await;
             let length = body.len();
@@ -862,11 +862,12 @@ mod tests {
                 "HTTP/1.1 401 Unauthorized\r\ncontent-type: application/json\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}"
             );
             stream.write_all(answer.as_bytes()).await.unwrap();
-        });
+        })
+        .detach();
         endpoint
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn errors_never_carry_the_key() {
         let unreachable = GraphqlEndpoint::anonymous("http://127.0.0.1:9/api/v0/graphql");
         let access = ConfigAccess::Graphql(unreachable);

@@ -96,7 +96,7 @@ async fn rows(node: &EmbeddedNode) -> Result<Vec<(String, OutputSegment)>> {
         .collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn canonical_segment_genesis_is_immutable_under_concurrent_and_repeated_create() -> Result<()>
 {
     let directory = tempfile::tempdir()?;
@@ -111,7 +111,7 @@ async fn canonical_segment_genesis_is_immutable_under_concurrent_and_repeated_cr
     ensure_runtime_schemas(&node).await?;
     let original = segment("original");
 
-    let (first, second) = tokio::join!(create(&node, &original), create(&node, &original));
+    let (first, second) = nuclei::join!(create(&node, &original), create(&node, &original));
     let first_id = created_id(&first)?;
     let second_id = created_id(&second)?;
     tracing::info!(?first_id, ?second_id, first_errors = ?first.errors, second_errors = ?second.errors,
@@ -197,7 +197,7 @@ async fn canonical_segment_genesis_is_immutable_under_concurrent_and_repeated_cr
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_tool_call_carries_only_generic_background_fields() {
     let node = Arc::new(
         crate::test_support::node_builder()
@@ -327,7 +327,7 @@ fn rows_or_errors(response: QueryResponse) -> Result<Vec<String>, String> {
 /// set: a deleted id, a well-formed id that never existed, a malformed id and
 /// a document the reader may not read are absent, as they were under
 /// `_docID: {_in: [...]}`, and the read does not fail.
-#[tokio::test]
+#[nuclei::test]
 async fn a_doc_id_list_reads_only_the_live_documents_it_names() -> Result<()> {
     use gents_protocol::document_query::{Create, Delete, Input};
     use gents_schemas::fields::agent_request as request;

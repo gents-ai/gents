@@ -2,7 +2,7 @@ use super::*;
 use crate::test_support::doubles::{HistoryReader, UnchangedAssignmentReader};
 use std::sync::Mutex;
 
-#[tokio::test]
+#[nuclei::test]
 async fn retained_history_is_complete_across_bounded_reconstruction_queries() {
     let reader = HistoryReader {
         calls: Mutex::new(Vec::new()),
@@ -45,7 +45,7 @@ async fn retained_history_is_complete_across_bounded_reconstruction_queries() {
     assert_eq!(latest[0].objective, "commit-066");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unavailable_or_incomplete_batches_never_return_partial_assignment_history() {
     for (fault, expected) in [
         ("unavailable", "batch 2"),
@@ -66,7 +66,7 @@ async fn unavailable_or_incomplete_batches_never_return_partial_assignment_histo
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unknown_or_changed_projection_metadata_requires_native_reconstruction() {
     for fault in [
         "missing_link",
@@ -99,7 +99,7 @@ async fn unknown_or_changed_projection_metadata_requires_native_reconstruction()
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn projection_failures_never_supply_partial_assignment_evidence() {
     for (fault, expected) in [
         ("unavailable", "retained block unavailable"),

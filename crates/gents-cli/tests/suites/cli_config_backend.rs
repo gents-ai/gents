@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use serde_json::json;
 use uuid::Uuid;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn config_backend_discover_models_supports_explicit_probe() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let home = tempdir.path().join("home");
@@ -37,7 +37,7 @@ async fn config_backend_discover_models_supports_explicit_probe() -> Result<()> 
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn config_backend_set_accepts_canonical_document_and_supports_discovery() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home = tempdir.path().join("home");

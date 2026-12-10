@@ -22,7 +22,7 @@ fn rust_mailbox_vocabularies_serialize_as_their_wire_names() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rust_mailbox_dismiss_owner_resolves_an_open_item_once() {
     let directory = tempfile::tempdir().unwrap();
     let identity =

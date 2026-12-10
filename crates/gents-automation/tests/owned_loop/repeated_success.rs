@@ -12,12 +12,12 @@ fn call(
     ))
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn repeated_success_stops_after_persisting_the_eighth_result() {
     check(false).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn repeated_success_does_not_dispatch_a_later_read_in_the_same_batch() {
     check(true).await;
 }

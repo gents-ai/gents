@@ -221,13 +221,13 @@ fn workspace_command_grants_revocations_match_lean() {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn automatic_review_reuses_remembered_invocations_until_revocation() {
     remembered_invocations_until_revocation(true).await;
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn automatic_review_admission_reuses_remembered_invocations_until_revocation() {
     remembered_invocations_until_revocation(false).await;
 }
@@ -294,7 +294,7 @@ async fn remembered_invocations_until_revocation(launch: bool) {
             )
             .await
             .unwrap();
-        let (first, prompt) = tokio::join!(run(), operator);
+        let (first, prompt) = nuclei::join!(run(), operator);
         let prompt = prompt.unwrap();
         assert!(!observation.id().unwrap().is_empty());
         assert!(!prompt.is_empty());
@@ -306,13 +306,13 @@ async fn remembered_invocations_until_revocation(launch: bool) {
         let operator = crate::plugin::approval::testing::Operator::answer(&home, Answer::Once)
             .await
             .unwrap();
-        let (again, observed) = tokio::join!(run(), operator);
+        let (again, observed) = nuclei::join!(run(), operator);
         observed.unwrap();
         again.unwrap();
         let operator = crate::plugin::approval::testing::Operator::answer(&home, Answer::Deny)
             .await
             .unwrap();
-        let (once_more, observed) = tokio::join!(run(), operator);
+        let (once_more, observed) = nuclei::join!(run(), operator);
         observed.unwrap();
         assert!(once_more.is_err());
     }
@@ -320,7 +320,7 @@ async fn remembered_invocations_until_revocation(launch: bool) {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn one_time_workspace_approval_creates_a_profile_only_inside_its_write_root() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().canonicalize().unwrap();
@@ -380,7 +380,7 @@ async fn one_time_workspace_approval_creates_a_profile_only_inside_its_write_roo
             )
             .await
             .unwrap();
-        let (result, prompt) = tokio::join!(run(), operator);
+        let (result, prompt) = nuclei::join!(run(), operator);
         let prompt = prompt.unwrap();
         assert!(!prompt.is_empty());
         let original = observation.id().unwrap();
@@ -408,7 +408,7 @@ async fn one_time_workspace_approval_creates_a_profile_only_inside_its_write_roo
             )
             .await
             .unwrap();
-        let (result, observed) = tokio::join!(run(), operator);
+        let (result, observed) = nuclei::join!(run(), operator);
         let observed = observed.unwrap();
         assert!(!observed.is_empty());
         // A one-time answer is deliberately not remembered; a later
@@ -489,7 +489,7 @@ fn invocation_digest_covers_every_command_boundary_and_old_producers_offer_no_re
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-#[tokio::test]
+#[nuclei::test]
 async fn guarded_command_launch_rejects_unsupported_isolation_before_asking() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().canonicalize().unwrap();

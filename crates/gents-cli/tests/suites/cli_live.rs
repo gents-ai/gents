@@ -8,8 +8,8 @@ use live_process::{
     run_init_json, spawn_cli, spawn_server_with_ready_json,
 };
 
+use nuclei::fs;
 use std::time::Duration;
-use tokio::fs;
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::Value;
@@ -147,7 +147,7 @@ fn read_only_files(root: &std::path::Path) -> Result<Value> {
     }))
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "requires a reachable external OpenAI-compatible endpoint"]
 async fn standard_onboarding_live_demo_runs_real_conversation_with_filesystem_tools() -> Result<()>
 {
@@ -373,7 +373,7 @@ async fn standard_onboarding_live_demo_runs_real_conversation_with_filesystem_to
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "requires a reachable external OpenAI-compatible endpoint"]
 async fn trace_project_exports_live_inference_turn_as_adapter_artifacts() -> Result<()> {
     let tempdir = live_process::tempdir().await?;
@@ -764,7 +764,7 @@ async fn trace_project_exports_live_inference_turn_as_adapter_artifacts() -> Res
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "requires a reachable external OpenAI-compatible endpoint"]
 async fn cli_flow_runs_real_tool_loop_against_live_endpoint() -> Result<()> {
     let tempdir = live_process::tempdir().await?;
@@ -952,7 +952,7 @@ async fn cli_flow_runs_real_tool_loop_against_live_endpoint() -> Result<()> {
     let mut outputs = Vec::new();
     let mut wait_errors = Vec::new();
     for (spec, child) in children {
-        match tokio::time::timeout(Duration::from_secs(300), child.wait_with_output())
+        match nuclei::time::timeout(Duration::from_secs(300), child.wait_with_output())
             .await
             .context("live request process deadline")
             .and_then(|result| result.map_err(anyhow::Error::from))
@@ -1040,18 +1040,18 @@ async fn live_eval_target() -> Result<(String, String, Option<String>)> {
     ))
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "select GENTS_LIVE_TARGET and run the live CLI target"]
 async fn live_cli_steering_edits_reorders_and_removes_pending_messages() -> Result<()> {
     use gents_store::test_support::snapshot_reader::SnapshotReader;
-    use tokio::process::Child;
+    use nuclei::process::Child;
 
     struct ChildGuard(Option<Child>);
     struct Release(Option<std::fs::File>);
     impl Drop for Release {
         fn drop(&mut self) {
             if let Some(writer) = self.0.take() {
-                tokio::task::spawn_blocking(move || live_process::release_fifo(writer));
+                nuclei::task::spawn_blocking(move || live_process::release_fifo(writer)).detach();
             }
         }
     }
@@ -1081,7 +1081,7 @@ async fn live_cli_steering_edits_reorders_and_removes_pending_messages() -> Resu
             .with_context(|| format!("{content} is not pending: {snapshot}"))
     }
     async fn wait_child(child: Child, what: &str) -> Result<Value> {
-        let output = tokio::time::timeout(Duration::from_secs(600), child.wait_with_output())
+        let output = nuclei::time::timeout(Duration::from_secs(600), child.wait_with_output())
             .await
             .with_context(|| format!("harness: {what} did not exit within 600s"))??;
         anyhow::ensure!(
@@ -1099,7 +1099,7 @@ async fn live_cli_steering_edits_reorders_and_removes_pending_messages() -> Resu
     fs::create_dir_all(&home).await?;
     fs::create_dir_all(&workspace).await?;
     let release = workspace.join("hold.release");
-    let fifo_status = tokio::process::Command::new("mkfifo")
+    let fifo_status = nuclei::process::Command::new("mkfifo")
         .arg(&release)
         .status()
         .await?;
@@ -1241,7 +1241,7 @@ async fn live_cli_steering_edits_reorders_and_removes_pending_messages() -> Resu
         args.into_iter().map(str::to_owned).collect::<Vec<_>>()
     };
     let spawn = |args: Vec<String>| {
-        tokio::process::Command::new(cli_bin())
+        nuclei::process::Command::new(cli_bin())
             .env("HOME", &home)
             .env("RUST_LOG", "error")
             .current_dir(&home)
@@ -1284,7 +1284,7 @@ async fn live_cli_steering_edits_reorders_and_removes_pending_messages() -> Resu
         let access = &access;
         async move {
             let mut changes = access.subscribe_changes("AgentRequest").await;
-            tokio::time::timeout(Duration::from_secs(60), async {
+            nuclei::time::timeout(Duration::from_secs(60), async {
                 loop {
                     let snapshot = pending().await?;
                     if contents(&snapshot) == expected {
@@ -1455,7 +1455,7 @@ async fn live_cli_steering_edits_reorders_and_removes_pending_messages() -> Resu
         .0
         .take()
         .context("steering FIFO writer")?;
-    tokio::task::spawn_blocking(move || live_process::release_fifo(writer)).await??;
+    nuclei::task::spawn_blocking(move || live_process::release_fifo(writer)).await?;
     let first_result = wait_child(first.0.take().unwrap(), "first request submit --wait").await?;
     let waited = wait_child(waiter.0.take().unwrap(), "edited message's submit --wait").await?;
     assert_eq!(

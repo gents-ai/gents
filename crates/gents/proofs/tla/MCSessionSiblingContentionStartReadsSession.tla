@@ -1,0 +1,4 @@
+---- MODULE MCSessionSiblingContentionStartReadsSession ----
+EXTENDS SessionSiblingContention
+
+====

@@ -1,7 +1,7 @@
 use clap::Parser;
 
 use gents_eval::checks::CheckRegistry;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use super::testing::{
     accepted_job, delete_definition, optimization, optimization_command, optimization_scripted,
@@ -14,7 +14,7 @@ use crate::cli::Cli;
 use crate::commands::eval::testing::{deps, eval, executor, Fixture, DEFINITION};
 use crate::commands::eval::UNCALIBRATED_BANNER;
 
-#[tokio::test]
+#[nuclei::test]
 async fn run_refuses_without_a_proposer_and_an_unknown_proposer_is_a_usage_error() {
     let fixture = Fixture::new().await;
     let pack = fixture.pack_arg();
@@ -112,7 +112,7 @@ fn the_subject_preamble_is_the_dossier_naming_the_subject_tools() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_proposer_behavior_with_tools_is_refused_before_anything_runs() {
     let fixture = Fixture::new().await;
     let pack = fixture.pack_arg();
@@ -198,7 +198,7 @@ fn cli_tools_a_target_outside_the_pack_or_skills_are_refused() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_behavior_proposer_needs_a_served_home() {
     let fixture = Fixture::new().await.unserved();
     let pack = fixture.pack_arg();
@@ -225,7 +225,7 @@ async fn a_behavior_proposer_needs_a_served_home() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_proposer_pack_missing_offline_fails_in_one_sentence() {
     let fixture = Fixture::new().await;
     let pack = fixture.pack_arg();
@@ -253,7 +253,7 @@ async fn a_proposer_pack_missing_offline_fails_in_one_sentence() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_refused_job_is_refused_before_the_proposer_is_built() {
     let fixture = Fixture::new().await;
     let pack = fixture.pack_arg();
@@ -302,7 +302,7 @@ async fn a_refused_job_is_refused_before_the_proposer_is_built() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_scripted_job_runs_to_ready_to_promote_and_show_recomputes_its_decisions() {
     let fixture = Fixture::new().await;
     let output = accepted_job(&fixture, "job-1").await;
@@ -351,7 +351,7 @@ async fn a_scripted_job_runs_to_ready_to_promote_and_show_recomputes_its_decisio
     assert!(!shown.contains("MISMATCH"), "{shown}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn policy_defaults_is_sized_to_rounds_and_a_policy_file_is_taken_as_written() {
     use crate::commands::eval::testing::VALIDATION_CASES;
 
@@ -435,7 +435,7 @@ async fn policy_defaults_is_sized_to_rounds_and_a_policy_file_is_taken_as_writte
     assert!(!output.contains(UNCALIBRATED_BANNER), "{output}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_job_id_that_is_not_one_path_component_is_refused_verbatim() {
     let fixture = Fixture::new().await;
     let pack = fixture.pack_arg();
@@ -468,7 +468,7 @@ async fn a_job_id_that_is_not_one_path_component_is_refused_verbatim() {
     assert_eq!(format!("{:#}", super::surface_refusal(wrapped)), refusal);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_interrupted_job_says_how_to_resume_and_the_same_command_finishes_it() {
     use crate::commands::eval::testing::VALIDATION_CASES;
 
@@ -574,7 +574,7 @@ async fn an_interrupted_job_says_how_to_resume_and_the_same_command_finishes_it(
     assert_eq!(json["job"]["job_id"], "job-json");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_failure_before_the_freeze_does_not_say_resume() {
     let fixture = Fixture::new().await;
     let subject = format!("{}:no-such-agent", fixture.pack_arg());
@@ -606,7 +606,7 @@ async fn a_failure_before_the_freeze_does_not_say_resume() {
     .is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_script_with_fewer_proposals_than_rounds_is_refused_before_the_freeze() {
     let fixture = Fixture::new().await;
     let path = proposer_file(&fixture);
@@ -630,7 +630,7 @@ async fn a_script_with_fewer_proposals_than_rounds_is_refused_before_the_freeze(
     .is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn promote_refuses_a_wrong_digest_then_promotes_and_revert_closes_the_job() {
     let fixture = Fixture::new().await;
     accepted_job(&fixture, "job-1").await;
@@ -701,7 +701,7 @@ async fn promote_refuses_a_wrong_digest_then_promotes_and_revert_closes_the_job(
     assert!(shown.contains("state reverted"), "{shown}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rm_keeps_running_and_ready_jobs_and_removes_a_reverted_one() {
     let fixture = Fixture::new().await;
     let pack = fixture.pack_arg();
@@ -796,7 +796,7 @@ async fn rm_keeps_running_and_ready_jobs_and_removes_a_reverted_one() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rm_force_of_a_ready_job_says_a_later_promote_will_refuse() {
     let fixture = Fixture::new().await;
     accepted_job(&fixture, "job-1").await;
@@ -860,7 +860,7 @@ fn run_and_rm_help_say_what_absence_and_force_mean() {
     assert_eq!(args.max_tokens, None);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rm_refuses_a_job_directory_that_is_not_under_this_home() {
     let fixture = Fixture::new().await;
     accepted_job(&fixture, "job-1").await;
@@ -891,7 +891,7 @@ async fn rm_refuses_a_job_directory_that_is_not_under_this_home() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rm_refuses_a_job_id_that_is_not_one_path_component() {
     let fixture = Fixture::new().await;
     let outside = fixture.ctx.home_dir.join("outside");

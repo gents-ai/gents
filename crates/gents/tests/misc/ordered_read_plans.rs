@@ -671,7 +671,7 @@ fn typed_queries_leave_ordered_bounded_reads_to_the_plan_screen() {
 /// Pinned DefraDB can bound an ordered index scan before its residual filter;
 /// an explicit order node keeps the result limit after filtering. Only exact
 /// templates whose filters constrain complete index prefixes bypass that guard.
-#[tokio::test]
+#[nuclei::test]
 async fn ordered_bounded_reads_keep_filtering_above_unbounded_scans() {
     let proofs = gents_lean_contract::proofs_dir().expect("runtime source anchor");
     let root = proofs.ancestors().nth(3).expect("repository proofs layout");

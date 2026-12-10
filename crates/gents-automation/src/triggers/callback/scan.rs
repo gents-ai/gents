@@ -5,8 +5,8 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::event_delivery::EventConsumer;
+use nuclei::time::MissedTickBehavior;
 use serde_json::Value;
-use tokio::time::MissedTickBehavior;
 
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::{document_composite_version, escape_graphql_string};
@@ -70,8 +70,8 @@ fn callback_settled_fingerprint(entry: &LoadedCallbackConfig) -> String {
     .to_string()
 }
 
-pub(super) fn rescan_tick() -> tokio::time::Interval {
-    let mut tick = tokio::time::interval(CALLBACK_RESCAN_INTERVAL);
+pub(super) fn rescan_tick() -> nuclei::time::Interval {
+    let mut tick = nuclei::time::interval(CALLBACK_RESCAN_INTERVAL);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     tick
 }
@@ -81,7 +81,7 @@ impl CallbackEngine {
         node: Arc<EmbeddedNode>,
         node_did: String,
         ceiling: Option<std::path::PathBuf>,
-        cancel: tokio_util::sync::CancellationToken,
+        cancel: nuclei::sync::CancellationToken,
     ) -> Self {
         Self::with_subscription_source(node.clone(), node, node_did, ceiling, cancel)
     }
@@ -91,7 +91,7 @@ impl CallbackEngine {
         node: Arc<EmbeddedNode>,
         node_did: String,
         ceiling: Option<std::path::PathBuf>,
-        cancel: tokio_util::sync::CancellationToken,
+        cancel: nuclei::sync::CancellationToken,
     ) -> Self {
         Self {
             node,
@@ -427,7 +427,7 @@ impl CallbackEngine {
                     continue;
                 }
             };
-            let rows = tokio::select! {
+            let rows = nuclei::select! {
                 biased;
                 _ = self.cancel.cancelled() => return Ok(()),
                 rows = load_source_rows(&access, collection, (collection == "CallbackResult").then_some("parent_linked"), None) => rows?,
@@ -491,7 +491,7 @@ impl CallbackEngine {
                         continue;
                     }
                 };
-                let read = tokio::select! {
+                let read = nuclei::select! {
                     biased;
                     _ = self.cancel.cancelled() => return,
                     ids = load_doc_ids(&access, &collection) => ids,
@@ -1471,7 +1471,7 @@ mod grouped_tests {
     /// Each case seeds a grouped callback binding whose source holds the case's
     /// members, quiesces the group first when the case says so, and runs the
     /// scan's `materialize_group`.
-    #[tokio::test]
+    #[nuclei::test]
     async fn group_capture_follows_the_model() {
         gents_lean_vocab::snapshot().await;
         for case in gents_lean_vocab::families::event_delivery_group_capture::cases() {
@@ -1517,7 +1517,7 @@ mod grouped_tests {
                 node.clone(),
                 owner.into(),
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             );
             engine.snapshots = Some(crate::triggers::callback::test_snapshot());
             let delivery = Delivery::Callback {
@@ -1560,7 +1560,7 @@ mod grouped_tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn group_invocation_freezes_projected_array_once_and_surfaces_planner_error() {
         let db = crate::triggers::callback::test_node_builder("callback-grouped").await;
         let node = db.node.clone();
@@ -1600,7 +1600,7 @@ mod grouped_tests {
             node.clone(),
             owner.into(),
             None,
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         );
         engine.snapshots = Some(crate::triggers::callback::test_snapshot());
         assert!(engine

@@ -130,7 +130,7 @@ pub(super) async fn observe_port_readiness_at(
     let PortReadiness::Ready(status) = classified else {
         return Ok(classified);
     };
-    let mut graphql = reqwest::Url::parse(&config.status_url())
+    let mut graphql = url::Url::parse(&config.status_url())
         .map_err(|error| BridgeError::untyped(error.to_string()))?;
     graphql.set_path("/api/v0/graphql");
     let record = gents_protocol::runtime_connection::RuntimeConnection {

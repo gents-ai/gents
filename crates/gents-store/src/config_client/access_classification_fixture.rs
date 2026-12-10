@@ -25,8 +25,8 @@ impl AccessFailure {
             body: String::new(),
         };
         match self {
-            Self::Unauthorized => begin(reqwest::StatusCode::UNAUTHORIZED),
-            Self::Forbidden => begin(reqwest::StatusCode::FORBIDDEN),
+            Self::Unauthorized => begin(net::http::StatusCode::UNAUTHORIZED),
+            Self::Forbidden => begin(net::http::StatusCode::FORBIDDEN),
             Self::PermissionDeniedCode => {
                 ConfigClientError::Database(gents_protocol::database_error::GraphqlFailure::new(
                     "read",
@@ -39,7 +39,7 @@ impl AccessFailure {
                 ))
             }
             Self::TransactionConflict => transaction_conflict(ConflictSource::StructuredCode),
-            Self::Other => begin(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
+            Self::Other => begin(net::http::StatusCode::INTERNAL_SERVER_ERROR),
         }
     }
 }

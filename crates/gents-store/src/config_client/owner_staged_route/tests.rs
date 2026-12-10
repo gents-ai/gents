@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use gents_protocol::owner_staged::{
     OwnerStagedChange, OwnerStagedCommand, OWNER_STAGED_COMMAND_VERSION, OWNER_STAGED_PATH,
 };
-use reqwest::StatusCode;
+use net::http::StatusCode;
 use serde_json::Value;
 
 use crate::config_client::{
@@ -55,7 +55,7 @@ where
     T: Send + 'static,
     F: FnOnce() -> Vec<T> + Send + 'static,
 {
-    tokio::task::spawn_blocking(cases).await.unwrap()
+    nuclei::task::spawn_blocking(cases).join().await.unwrap()
 }
 
 fn pairing(author: &str, peer: &str) -> String {
@@ -277,9 +277,11 @@ impl Fixture {
         command: &OwnerStagedCommand,
         bearer: Option<&dyn NodeIdentity>,
     ) -> (StatusCode, Value) {
-        let mut url = reqwest::Url::parse(&self.graphql).unwrap();
+        let mut url = url::Url::parse(&self.graphql).unwrap();
         url.set_path(OWNER_STAGED_PATH);
-        let request = reqwest::Client::new().post(url).json(command);
+        let request = net::http::Client::new(crate::test_support::test_edge())
+            .post(url)
+            .json(command);
         let request = match bearer {
             Some(key) => endpoint(&self.graphql, key)
                 .authorize_runtime(request)
@@ -480,7 +482,7 @@ fn error_outcome(result: &Result<(), ConfigClientError>, doc: &str) -> &'static 
 /// Lean `Conformance.OwnerStaged.pairing`, with `outcome` decided in the
 /// requester's embedded transaction and `http` answered by a signed command to
 /// the served route, and `Conformance.OwnerStaged.routeCommands`.
-#[tokio::test]
+#[nuclei::test]
 async fn owner_staged_route_replays_generated_cases_over_signed_http() {
     let f = Fixture::start().await;
     let mut denied_bodies: Vec<(String, StatusCode, Value)> = Vec::new();
@@ -619,7 +621,7 @@ async fn owner_staged_route_replays_generated_cases_over_signed_http() {
 /// transaction a refused revocation aborts the apply before its documents
 /// commit, and a refused grant is the apply's `CommittedRelationshipsIncomplete`
 /// error after they commit, with that grant pending.
-#[tokio::test]
+#[nuclei::test]
 async fn http_apply_orders_revocations_before_and_grants_after_commit() {
     let f = Fixture::start().await;
     for case in generated(gents_lean_vocab::families::owner_staged_http_apply::cases).await {
@@ -881,7 +883,7 @@ async fn agent_row(
 /// Agent's placement is staged. Local writes keep `agent_did` unique, so a
 /// duplicated genuine row arises only from a replicated merge: here its second
 /// local write is refused.
-#[tokio::test]
+#[nuclei::test]
 async fn forged_agent_row_never_makes_the_runtime_stage_as_its_did() {
     let f = Fixture::start().await;
     let runtime = f.runtime.clone();
@@ -993,7 +995,7 @@ async fn forged_agent_row_never_makes_the_runtime_stage_as_its_did() {
 /// must name a Callback bound to the Agent (its configuration selects the
 /// Agent), and a writer of the cursor (document `update` without Node
 /// authority) is denied.
-#[tokio::test]
+#[nuclei::test]
 async fn owner_staged_targets_follow_their_operation_kind() {
     let f = Fixture::start().await;
     crate::node_extension::attach_all(
@@ -1253,7 +1255,7 @@ async fn owner_staged_targets_follow_their_operation_kind() {
 /// from the Agent's derived signer it stages a sibling Agent and refuses a
 /// forged row's DID and an outsider by kind; through an embedded transaction
 /// without the runtime key every target is refused by kind.
-#[tokio::test]
+#[nuclei::test]
 async fn host_access_stages_only_controlled_cursor_writers() {
     let f = Fixture::start().await;
     let runtime = f.runtime.clone();
@@ -1371,7 +1373,7 @@ async fn host_access_stages_only_controlled_cursor_writers() {
 /// - Dispatched client-signed graph without replay authorization revokes nothing.
 /// - Unauthorized signed commands are denied before consuming a nonce, while an
 ///   authorized command consumes its nonce once.
-#[tokio::test]
+#[nuclei::test]
 async fn owner_staged_plan_guards_and_unauthorized_nonce_protection() {
     let f = Fixture::start().await;
     f.client(f.user.as_ref())
@@ -1382,7 +1384,7 @@ async fn owner_staged_plan_guards_and_unauthorized_nonce_protection() {
 
     let passes = std::sync::atomic::AtomicUsize::new(0);
     let client = f.client(f.admin.as_ref());
-    let reached = Arc::new(tokio::sync::Notify::new());
+    let reached = Arc::new(nuclei::sync::Notify::new());
     let cleanup = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let applied = crate::config_client::ConfigApplyTxn::with_rollback_failure_retry_boundary(
         reached,

@@ -2,8 +2,8 @@ use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use tokio::sync::{mpsc, watch, Mutex};
-use tokio::task::{JoinError, JoinSet};
+use nuclei::sync::{mpsc, watch, Mutex};
+use nuclei::task::{JoinError, JoinSet};
 use tracing::Instrument;
 
 use crate::runtime::agent::retry::RetryPolicy;
@@ -73,7 +73,7 @@ fn slot_join_result(
 ) -> Result<()> {
     match joined {
         Ok(result) => result.with_context(|| context.to_owned()),
-        Err(error) => Err(error).with_context(|| context.to_owned()),
+        Err(error) => Err(anyhow::anyhow!("{context}: {error}")),
     }
 }
 
@@ -115,7 +115,7 @@ impl StagedSlots {
             slot.retire();
             drop(slot.dispatcher);
             if let Err(error) = slot_join_result(
-                slot.handle.await,
+                slot.handle.join().await,
                 "staged agent slot failed during rollback",
             ) {
                 tracing::error!(agent_did, generation, error = %error, "staged agent slot failed during rollback");
@@ -237,7 +237,7 @@ where
     ) -> Result<()> {
         let mut fatal_error = None;
         loop {
-            tokio::select! {
+            nuclei::select! {
                 _ = shutdown.changed() => break,
                 proposal = proposals_rx.recv() => {
                     let Some(proposal) = proposal else {
@@ -544,7 +544,8 @@ where
             let observer = self.observer.clone();
             let placement = self.placement.clone();
             self.retiring_slots.spawn(async move {
-                let joined = slot_join_result(slot.handle.await, "retired agent slot failed");
+                let joined =
+                    slot_join_result(slot.handle.join().await, "retired agent slot failed");
                 tracing::info!(agent_did = %agent_did, generation, "retired agent slot joined");
                 placement.joined(&agent_did, generation);
                 if let Some(observer) = observer {
@@ -579,9 +580,10 @@ where
             let generation = slot.generation;
             slot.retire();
             drop(slot.dispatcher);
-            if let Err(error) =
-                slot_join_result(slot.handle.await, "agent slot failed during shutdown")
-            {
+            if let Err(error) = slot_join_result(
+                slot.handle.join().await,
+                "agent slot failed during shutdown",
+            ) {
                 tracing::error!(agent_did, generation, error = %error, "agent slot failed during shutdown");
                 if first_error.is_none() {
                     first_error = Some(error);

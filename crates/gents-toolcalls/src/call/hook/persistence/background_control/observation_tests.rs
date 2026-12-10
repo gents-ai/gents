@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn generated_observation_cases_preserve_deadlines_and_closed_feed_recovery() {
-    let origin = tokio::time::Instant::now();
+    let origin = nuclei::time::Instant::now();
     let at = |offset| origin + std::time::Duration::from_millis(offset);
     gents_lean_vocab::families::native_refinement_observation::replay::<Change, Wake>(|i| {
         let mut state = Observation::new(at(i.rescan_at), i.feed_open);
@@ -16,9 +16,9 @@ fn generated_observation_cases_preserve_deadlines_and_closed_feed_recovery() {
     });
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn closed_feed_is_polled_once_and_still_reaches_the_durable_rescan() {
-    let start = tokio::time::Instant::now();
+    let start = nuclei::time::Instant::now();
     let interval = std::time::Duration::from_secs(5);
     let polls = std::cell::Cell::new(0);
     let mut changes = futures::stream::poll_fn(|_| {
@@ -31,18 +31,18 @@ async fn closed_feed_is_polled_once_and_still_reaches_the_durable_rescan() {
         .wait(&mut changes, deadline, interval, |_| true)
         .await;
     assert!(!observation.feed_open());
-    assert_eq!(tokio::time::Instant::now(), start);
+    assert_eq!(nuclei::time::Instant::now(), start);
     observation
         .wait(&mut changes, deadline, interval, |_| true)
         .await;
-    assert_eq!(tokio::time::Instant::now(), start + interval);
+    assert_eq!(nuclei::time::Instant::now(), start + interval);
     assert_eq!(polls.get(), 1);
     assert_eq!(observation.rescan_at(), start + interval * 2);
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn ready_unrelated_traffic_cannot_postpone_the_actual_timer() {
-    let start = tokio::time::Instant::now();
+    let start = nuclei::time::Instant::now();
     let interval = std::time::Duration::from_secs(5);
     let mut changes = futures::stream::poll_fn(|_| {
         std::task::Poll::Ready(Some(events::DocumentChangeBatch {
@@ -56,14 +56,14 @@ async fn ready_unrelated_traffic_cannot_postpone_the_actual_timer() {
         observation
             .wait(&mut changes, start + interval * 4, interval, |_| false)
             .await;
-        tokio::time::Instant::now()
+        nuclei::time::Instant::now()
     };
     let advance = async {
         for _ in 0..20 {
-            tokio::time::advance(std::time::Duration::from_secs(1)).await;
-            tokio::task::yield_now().await;
+            nuclei::time::advance(std::time::Duration::from_secs(1)).await;
+            nuclei::task::yield_now().await;
         }
     };
-    let (finished, ()) = tokio::join!(wait, advance);
+    let (finished, ()) = nuclei::join!(wait, advance);
     assert_eq!(finished, start + interval);
 }

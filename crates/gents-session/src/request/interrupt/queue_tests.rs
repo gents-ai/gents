@@ -10,10 +10,10 @@ use gents_lean_vocab::families::interrupt_queue_contracts_sequential::{
 use gents_protocol::row::AgentRequest;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use gents_store::identity::NodeIdentity;
+use nuclei::sync::Notify;
 use rapidhash::{HashMapExt, RapidHashMap, RapidHashSet};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
-use tokio::sync::Notify;
 
 struct QueueFixture {
     home: gents_documents::test_support::SignedHome,
@@ -272,7 +272,7 @@ fn assert_generated_queue_row_metadata(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_interrupt_queue_events_bind_to_native_rows() {
     let cases = gents_lean_vocab::families::interrupt_queue_contracts_sequential::cases();
     for modeled in &cases {
@@ -443,7 +443,7 @@ async fn generated_interrupt_queue_events_bind_to_native_rows() {
     signed_interrupt_rebuilds_after_an_execution_renewal_conflict(&cases[0].input).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_http_overlap_cases_preserve_cutoff() {
     for modeled in gents_lean_vocab::families::interrupt_queue_contracts_overlap::cases() {
         let case: ModeledCase = gents_lean_vocab::family::recode(&modeled.input);
@@ -499,7 +499,7 @@ async fn generated_http_overlap_cases_preserve_cutoff() {
         // A write committed inside the pause can abort the interrupt; like
         // the production owner, it then rebuilds from fresh reads
         // (InterruptLatchContention.tla).
-        let interrupt = tokio::spawn(async move {
+        let interrupt = nuclei::spawn(async move {
             access
                 .transact_signed_conflict_rebuild("test.http_interrupt_overlap", |txn| {
                     let reached = Arc::clone(&reached_in);
@@ -517,7 +517,7 @@ async fn generated_http_overlap_cases_preserve_cutoff() {
                 })
                 .await
         });
-        tokio::time::timeout(Duration::from_secs(10), reached.notified())
+        nuclei::time::timeout(Duration::from_secs(10), reached.notified())
             .await
             .expect("HTTP transaction must pause after modeled queue scan");
         assert_eq!(
@@ -526,7 +526,7 @@ async fn generated_http_overlap_cases_preserve_cutoff() {
             "staged HTTP latch must remain invisible before commit"
         );
         if let Some(entry) = during_pause {
-            let doc = tokio::time::timeout(
+            let doc = nuclei::time::timeout(
                 Duration::from_secs(10),
                 enqueue_generated_wake(&fixture.agent_access, &node, parent, case, entry),
             )
@@ -545,10 +545,9 @@ async fn generated_http_overlap_cases_preserve_cutoff() {
             );
         }
         release.notify_one();
-        let interrupted = tokio::time::timeout(Duration::from_secs(10), interrupt)
+        let interrupted = nuclei::time::timeout(Duration::from_secs(10), interrupt)
             .await
             .expect("HTTP interrupt must commit after release")
-            .unwrap()
             .unwrap();
         assert!(
             matches!(
@@ -727,7 +726,7 @@ async fn a_failed_interrupt_covers_nothing(case: &ModeledCase) {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn desktop_user_signed_interrupt_latches_and_drains_the_modeled_wake() {
     for modeled in
         gents_lean_vocab::families::interrupt_queue_contracts_completion_before_interrupt::cases()
@@ -760,8 +759,8 @@ async fn desktop_interrupt_observation(
         entry,
     )
     .await;
-    let (interrupt_tx, mut interrupt_rx) = tokio::sync::watch::channel(None);
-    let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let (interrupt_tx, mut interrupt_rx) = nuclei::sync::watch::channel(None);
+    let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
     let observer = spawn_request_interrupt_observer(
         fixture.home.store.node.clone(),
         fixture.agent_access.clone(),
@@ -796,7 +795,7 @@ async fn desktop_interrupt_observation(
         first,
         "the final latch check must use the selected Agent"
     );
-    let intent = tokio::time::timeout(
+    let intent = nuclei::time::timeout(
         Duration::from_secs(5),
         interrupt_rx.wait_for(|intent| intent.is_some()),
     )
@@ -811,7 +810,7 @@ async fn desktop_interrupt_observation(
             .unwrap()
             .with_timezone(&Utc)
     );
-    observer.await.unwrap();
+    observer.await;
     claim_pending(&fixture).await;
     let after = rows(&fixture.agent_access, &parent.session_id).await;
     let state = &after.iter().find(|row| row["_docID"] == wake).unwrap()["lifecycle_state"];
@@ -859,7 +858,7 @@ async fn signed_interrupt_rebuilds_after_an_execution_renewal_conflict(case: &Mo
         ),
     );
     let stream = async {
-        tokio::time::timeout(Duration::from_secs(10), reached.notified())
+        nuclei::time::timeout(Duration::from_secs(10), reached.notified())
             .await
             .unwrap();
         let physical = escape_graphql_string(&parent.doc_id);
@@ -875,7 +874,7 @@ async fn signed_interrupt_rebuilds_after_an_execution_renewal_conflict(case: &Mo
         }).await.unwrap();
         release.notify_one();
     };
-    let ((result, paused, mutations), ()) = tokio::join!(interrupt, stream);
+    let ((result, paused, mutations), ()) = nuclei::join!(interrupt, stream);
     result.unwrap();
     assert!(paused);
     assert!(
@@ -925,7 +924,7 @@ where
     let (mut owner, mut driver) = (owner, driver);
     let mut driven = false;
     loop {
-        tokio::select! {
+        nuclei::select! {
             output = &mut owner => return (output, paused.load(Ordering::SeqCst)),
             () = &mut driver, if !driven => driven = true,
         }
@@ -937,7 +936,7 @@ where
 /// before its commit. The interrupt covers every wake committed before it
 /// commits (`InterruptCases`, `empty_scan_completion_before_latch_commit`),
 /// so the wake is drained, not left to run after the interrupt.
-#[tokio::test]
+#[nuclei::test]
 async fn an_interrupt_drains_a_wake_committed_before_it_commits() {
     let case: ModeledCase = serde_json::from_value(json!({
         "name": "wake-race", "node_id": 1, "requester_id": 1, "session_id": 900,
@@ -991,7 +990,7 @@ async fn an_interrupt_drains_a_wake_committed_before_it_commits() {
 /// request race: the claim commits after the interrupt's active-request scan
 /// and before its commit. The interrupt covers the request claimed before it
 /// commits, so the claimed request carries the latch.
-#[tokio::test]
+#[nuclei::test]
 async fn a_session_interrupt_latches_a_request_claimed_before_it_commits() {
     use crate::request::lifecycle::ClaimOutcome;
 
@@ -1043,7 +1042,7 @@ async fn a_session_interrupt_latches_a_request_claimed_before_it_commits() {
 /// wakes are published into the session, and the interrupt still commits
 /// within its attempts. The wakes committed before it are drained when
 /// claimed.
-#[tokio::test]
+#[nuclei::test]
 async fn an_interrupt_commits_over_concurrent_claims_wakes_and_terminals() {
     use crate::request::lifecycle::RequestTerminalOutcome;
     let case: ModeledCase = serde_json::from_value(json!({
@@ -1110,7 +1109,7 @@ async fn an_interrupt_commits_over_concurrent_claims_wakes_and_terminals() {
 
 /// Client submission refuses a request whose requester is not its session's:
 /// it is never created.
-#[tokio::test]
+#[nuclei::test]
 async fn a_request_whose_requester_is_not_its_sessions_is_refused() {
     use crate::request::lifecycle::RequestIdentity;
     let UnclaimedFixture { home, agent, .. } = unclaimed_fixture(
@@ -1162,7 +1161,7 @@ async fn a_request_whose_requester_is_not_its_sessions_is_refused() {
 /// running request commits beside it and costs it no attempt; another
 /// interrupt of the session, which writes the marker, aborts that attempt and
 /// the interrupt lands on the next.
-#[tokio::test]
+#[nuclei::test]
 async fn only_another_interrupt_aborts_a_session_interrupt() {
     for (writer, expected_attempts) in [("session", 1), ("request", 1), ("interrupt", 2)] {
         let case: ModeledCase = serde_json::from_value(json!({
@@ -1255,13 +1254,111 @@ async fn only_another_interrupt_aborts_a_session_interrupt() {
     }
 }
 
+/// External premise of `InterruptGeneration.markerReadFootprint`
+/// (`only_a_marker_write_aborts_a_marker_read`): with a transaction that called
+/// `read_for_session_in_txn` paused before commit, a concurrent write of
+/// `AgentSession` commits beside it and costs it no attempt; an interrupt that
+/// bumps the marker aborts that attempt and it commits on the next.
+#[nuclei::test]
+async fn only_an_interrupt_aborts_a_marker_read() {
+    for (writer, expected_attempts) in [("session", 1), ("interrupt", 2)] {
+        let case: ModeledCase = serde_json::from_value(json!({
+            "name": format!("marker-read-{writer}"), "node_id": 1, "requester_id": 1,
+            "session_id": 904, "active_request_id": 104, "inputs": []
+        }))
+        .unwrap();
+        let fixture = fixture(&case).await;
+        let parent = fixture.parent.clone();
+        let attempts = std::sync::atomic::AtomicUsize::new(0);
+        let reader = fixture
+            .agent_access
+            .transact_write("test.marker_read_footprint", |txn| {
+                let (parent, attempts) = (&parent, &attempts);
+                Box::pin(async move {
+                    attempts.fetch_add(1, Ordering::SeqCst);
+                    let marker = crate::session::interrupt_marker::read_for_session_in_txn(
+                        txn,
+                        &parent.node_did,
+                        &parent.session_id,
+                    )
+                    .await?;
+                    anyhow::ensure!(marker.is_some(), "session marker must exist");
+                    txn.execute(&format!(
+                        r#"mutation {{ update_AgentRequest(docID: "{}", input: {{ deadline: "2099-01-01T00:00:00Z" }}) {{ _docID }} }}"#,
+                        parent.doc_id
+                    ))
+                    .await?;
+                    Ok::<_, anyhow::Error>(())
+                })
+            });
+        let write = async {
+            if writer == "interrupt" {
+                fixture
+                    .agent_access
+                    .transact_write("test.marker_read_footprint.interrupt", |txn| {
+                        let parent = &parent;
+                        Box::pin(async move {
+                            interrupt_session_in_txn(
+                                txn,
+                                &parent.session_id,
+                                &parent.node_did,
+                                parent.requester_did.as_deref(),
+                            )
+                            .await
+                        })
+                    })
+                    .await
+                    .expect("the interrupt commits")
+                    .expect("the interrupt is permitted");
+                return;
+            }
+            let session = fixture
+                .agent_access
+                .execute(&format!(
+                    r#"{{ AgentSession(filter: {{ node_did: {{ _eq: "{}" }}, session_id: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+                    parent.node_did, parent.session_id
+                ))
+                .await
+                .expect("read the session")["data"]["AgentSession"][0]["_docID"]
+                .as_str()
+                .expect("the session")
+                .to_owned();
+            fixture
+                .agent_access
+                .write(
+                    "test.marker_read_footprint.session",
+                    &format!(
+                        r#"mutation {{ update_AgentSession(docID: "{session}", input: {{ tags: ["written"] }}) {{ _docID }} }}"#
+                    ),
+                )
+                .await
+                .expect("the concurrent session write commits");
+        };
+        let (result, paused) = with_write_before_commit(reader, write).await;
+        assert!(paused, "the write must commit inside the marker reader");
+        result.unwrap();
+        assert_eq!(
+            attempts.load(Ordering::SeqCst),
+            expected_attempts,
+            "concurrent write: {writer}"
+        );
+        fixture
+            .home
+            .store
+            .node
+            .shutdown()
+            .await
+            .expect("shut down test node");
+    }
+}
+
 /// A session interrupt lands while its session is written continuously
 /// (`InterruptGeneration.only_another_interrupt_aborts_an_interrupt`,
 /// `InterruptCoverage.tla` `InterruptCommits`): rounds of a wake publication,
 /// a title, the running turn's terminal and the claim of the next turn commit
 /// through their production owners before the interrupt starts and until it
 /// has landed, and it lands on its first attempt.
-#[tokio::test]
+#[nuclei::test]
 async fn an_interrupt_lands_while_its_session_is_written_continuously() {
     use crate::request::lifecycle::{ClaimOutcome, RequestTerminalOutcome};
     let case: ModeledCase = serde_json::from_value(json!({
@@ -1369,7 +1466,7 @@ async fn an_interrupt_lands_while_its_session_is_written_continuously() {
         landed.store(true, Ordering::SeqCst);
         interrupted
     };
-    let (interrupted, ()) = tokio::join!(interrupt, writers);
+    let (interrupted, ()) = nuclei::join!(interrupt, writers);
     let interrupted = interrupted.unwrap().expect("the interrupt is permitted");
     assert_eq!(interrupted.generation, 1);
     assert_eq!(

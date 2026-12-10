@@ -156,7 +156,7 @@ async fn check_filters(
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn event_filters_validate_with_owner_bound_runtime_schemas() {
         let directory = super::super::test_support::fixture_dir("documents_fixture");
         let (bytes, _) = pack_dir(&directory).unwrap();
@@ -169,7 +169,7 @@ mod tests {
         assert!(problems.is_empty(), "{problems:#?}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn every_fixture_pack_passes_the_check() {
         let dirs = super::super::test_support::every_fixture_dir();
         assert!(!dirs.is_empty());
@@ -193,7 +193,7 @@ mod tests {
         copy
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn missing_and_undeclared_files_are_each_named() {
         let dir = copy_pack(&super::super::test_support::fixture_dir(
             "documents_fixture",
@@ -238,7 +238,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_invalid_filter_is_reported_with_its_event_source() {
         let dir = copy_pack(&super::super::test_support::fixture_dir(
             "documents_fixture",
@@ -262,7 +262,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_scenario_that_fails_validation_fails_the_check() {
         let dir = copy_pack(&super::super::test_support::fixture_dir(
             "documents_fixture",
@@ -282,7 +282,7 @@ mod tests {
         assert!(!report.problems.is_empty(), "{:#?}", report.problems);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn allowed_folders_without_a_tool_root_fail_the_check() {
         let dir = copy_pack(&super::super::test_support::fixture_dir(
             "documents_fixture",
@@ -309,7 +309,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_undeclared_experiment_json_does_not_run_scenario_validation() {
         let dir = copy_pack(&super::super::test_support::fixture_dir(
             "documents_fixture",
@@ -333,7 +333,7 @@ mod tests {
         assert_eq!(report.undeclared, vec!["experiment.json"]);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn undeclared_schema_files_do_not_affect_filter_checks() {
         let dir = copy_pack(&super::super::test_support::fixture_dir(
             "documents_fixture",

@@ -3124,7 +3124,7 @@ async fn run_script(
     observations
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn every_generated_native_execution_script_runs_to_completion() {
     for case in gents_lean_vocab::families::native_execution_contracts_script::cases() {
         let (seed, operations) = decoded_script(&case.input.seed, &case.input.operations);
@@ -3146,7 +3146,7 @@ async fn every_generated_native_execution_script_runs_to_completion() {
 /// Negative controls outside Lean's valid Time domain: a missing durable
 /// deadline fails in the append owner, malformed input is rejected by
 /// DefraDB's DateTime scalar.
-#[tokio::test]
+#[nuclei::test]
 async fn generated_tool_append_rejects_invalid_durable_deadline_without_writing() {
     for case in gents_lean_vocab::families::native_execution_contracts_tool_append_deadline::cases()
     {
@@ -3261,7 +3261,7 @@ async fn tool_append_with_invalid_deadline(
     before
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_renewal_commits_while_ordinary_write_gate_is_held() {
     for case in
         gents_lean_vocab::families::native_execution_contracts_renewal_under_held_gate::cases()
@@ -3367,7 +3367,7 @@ async fn renewal_then_recovery(
     )
     .await
     .unwrap();
-    let renewed = tokio::time::timeout(
+    let renewed = nuclei::time::timeout(
         std::time::Duration::from_secs(10),
         gents_session::request::lifecycle::renew_execution_lease_once_at_with_access(
             &native.access,
@@ -3407,7 +3407,7 @@ async fn renewal_then_recovery(
         .collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn terminal_request_without_tool_handoff_still_reports_in_flight() {
     for case in
         gents_lean_vocab::families::native_execution_contracts_foreground_dispatch_prefix::cases()
@@ -3456,7 +3456,7 @@ async fn forced_terminal_keeps_in_flight(native: &mut NativeCanonicalExecution) 
     assert!(after.in_flight);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn canonical_tool_output_uses_modeled_physical_source_facts() {
     for case in gents_lean_vocab::families::contracts_tool_output_canonical_source::cases() {
         let seed: wire::Seed = wire::decode(&case.input.seed.0);

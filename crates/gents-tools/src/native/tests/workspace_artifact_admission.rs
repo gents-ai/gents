@@ -5,7 +5,7 @@ use gents_session::workspace::artifact_test_fixture;
 use gents_session::workspace::overlay::overlay_tests::artifact_alternate_owner;
 
 #[cfg(target_os = "macos")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+#[nuclei::test(threads = 6)]
 async fn generated_artifact_admission_cases_drive_live_binding_and_launch_policy() {
     use crate::native::CommandConstraints;
     use crate::runtime_context::ToolWorkspaceScope;
@@ -23,7 +23,7 @@ async fn generated_artifact_admission_cases_drive_live_binding_and_launch_policy
     futures::stream::iter(cases)
         .map(|case| {
             let shared_fx = std::sync::Arc::clone(&shared_fx);
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let name = case.input.name.as_str();
                 let binding = &serde_json::to_value(&case.input.binding).expect("binding encodes");
                 let mode = CommandExecutionMode::parse(&case.input.mode).unwrap();
@@ -137,7 +137,7 @@ async fn generated_artifact_admission_cases_drive_live_binding_and_launch_policy
                     },
                     gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                         None,
-                        tokio_util::sync::CancellationToken::new(),
+                        nuclei::sync::CancellationToken::new(),
                     ),
                 );
                 let result = crate::native::prepare_managed_command(
@@ -160,6 +160,6 @@ async fn generated_artifact_admission_cases_drive_live_binding_and_launch_policy
             })
         })
         .buffer_unordered(6)
-        .for_each(|result| async { result.unwrap() })
+        .for_each(|()| async {})
         .await;
 }

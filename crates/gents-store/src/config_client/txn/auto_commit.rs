@@ -39,7 +39,7 @@ where
                 if retry::is_retryable_ambiguous_write(error.as_ref())
                     && retry_index < retry::RECEIPT_WRITE_MAX_RETRIES =>
             {
-                tokio::time::sleep(retry::receipt_write_backoff(retry_index)).await;
+                nuclei::time::sleep(retry::receipt_write_backoff(retry_index)).await;
             }
             Err(error) => return Err(error),
         }
@@ -380,7 +380,7 @@ impl ConfigAccess {
                         },
                         ReceiptRecovery::StableIdAbsent,
                     );
-                    tokio::time::sleep(backoff).await;
+                    nuclei::time::sleep(backoff).await;
                 }
                 Ok(false) => {
                     telemetry.record_with_receipt(
@@ -507,7 +507,7 @@ impl ConfigAccess {
             telemetry: Arc::clone(&telemetry),
             completed: false,
         };
-        let (send, receive) = tokio::sync::oneshot::channel();
+        let (send, receive) = nuclei::sync::oneshot::channel();
         let node = Arc::clone(node);
         let mutation = mutation.to_owned();
         let dispatcher = tracing::dispatcher::get_default(Clone::clone);
@@ -517,7 +517,7 @@ impl ConfigAccess {
             .try_with(|fault| fault.native_pause.clone())
             .ok()
             .flatten();
-        tokio::spawn(
+        nuclei::spawn(
             async move {
                 let mut native_completion = AutoCommitNativeCompletion {
                     telemetry: Arc::clone(&telemetry),
@@ -572,8 +572,9 @@ impl ConfigAccess {
             }
             .with_subscriber(dispatcher)
             .instrument(span),
-        );
-        let result = tokio::time::timeout(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT, receive)
+        )
+        .detach();
+        let result = nuclei::time::timeout(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT, receive)
             .await
             .map_err(|_| native_operation_abandoned(ConfigClientError::AutoCommitCallerTimeout))?;
         caller_observation.complete();

@@ -255,7 +255,7 @@ pub(crate) async fn init_home_with_core_packs(
     let store_lock = lock_init_store(&home_dir, &data_dir, args.dangerously_overwrite).await?;
     let recorded_registry = gents_store::local::home::normalize_registry(registry.as_deref())
         .or_else(|| gents_store::local::home::recorded_registry(&home_dir));
-    let fresh_store = tokio::fs::read_dir(&data_dir)
+    let fresh_store = nuclei::fs::read_dir(&data_dir)
         .await?
         .next_entry()
         .await?
@@ -827,7 +827,7 @@ async fn prepare_vera_connection(
     validate_vera_init_args_preflight(args, requested_acp)?;
 
     if let Some(path) = &args.vera_anchor {
-        let bytes = tokio::fs::read(path)
+        let bytes = nuclei::fs::read(path)
             .await
             .with_context(|| format!("reading the Vera anchor at {}", path.display()))?;
         let anchor: VeraDeploymentAnchor = serde_json::from_slice(&bytes)
@@ -840,7 +840,7 @@ async fn prepare_vera_connection(
             struct Admission {
                 node_registration: Value,
             }
-            let bytes = tokio::fs::read(admission_path).await.with_context(|| {
+            let bytes = nuclei::fs::read(admission_path).await.with_context(|| {
                 format!("reading device admission at {}", admission_path.display())
             })?;
             Some(
@@ -877,7 +877,7 @@ async fn prepare_vera_connection(
             .vera_cluster_trust
             .as_ref()
             .context("--vera-rpc-url without --vera-anchor requires --vera-cluster-trust")?;
-        let bytes = tokio::fs::read(path)
+        let bytes = nuclei::fs::read(path)
             .await
             .with_context(|| format!("reading Vera cluster trust at {}", path.display()))?;
         let trust: VeraClusterTrust = serde_json::from_slice(&bytes)
@@ -917,11 +917,11 @@ async fn reserve_fresh_bootstrap(home: &Path) -> Result<()> {
 /// error of the home's filesystem, and the marker it leaves stays consumed.
 async fn reserve_fresh_bootstrap_with<S, F>(home: &Path, sync_marker: S) -> Result<()>
 where
-    S: FnOnce(tokio::fs::File) -> F,
+    S: FnOnce(nuclei::fs::File) -> F,
     F: std::future::Future<Output = std::io::Result<()>>,
 {
     let marker = home.join(BOOTSTRAP_CONSUMED_FILE_NAME);
-    let file = tokio::fs::OpenOptions::new()
+    let file = nuclei::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&marker)
@@ -931,7 +931,7 @@ where
         .await
         .context("syncing bootstrap reservation")?;
     #[cfg(unix)]
-    tokio::fs::File::open(home)
+    nuclei::fs::File::open(home)
         .await?
         .sync_all()
         .await
@@ -1051,7 +1051,7 @@ async fn maybe_inline_grok_login(
             label: None,
         },
         crate::commands::grok_login::print_grok_sign_in_url,
-        &tokio_util::sync::CancellationToken::new(),
+        &nuclei::sync::CancellationToken::new(),
     )
     .await
     {
@@ -1133,7 +1133,7 @@ async fn maybe_inline_claude_login(
             token_url: None,
         },
         |url| eprintln!("Open this URL to sign in with Claude:\n{url}"),
-        &tokio_util::sync::CancellationToken::new(),
+        &nuclei::sync::CancellationToken::new(),
     )
     .await
     {
@@ -1193,7 +1193,7 @@ async fn maybe_inline_codex_login(
             device_auth: false,
         },
         |url| eprintln!("Open this URL to sign in with ChatGPT:\n{url}"),
-        &tokio_util::sync::CancellationToken::new(),
+        &nuclei::sync::CancellationToken::new(),
     )
     .await
     {
@@ -2555,7 +2555,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn identity_failure_does_not_consume_fresh_bootstrap() {
         let temp = tempfile::tempdir().unwrap();
         let owner = KeyIdentity::load_or_create(temp.path().join("owner.key"), None).unwrap();
@@ -2588,7 +2588,7 @@ mod tests {
         assert!(home.join(BOOTSTRAP_CONSUMED_FILE_NAME).exists());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_identity_only_home_protects_its_fresh_store_for_later_openers() {
         let temp = tempfile::tempdir().unwrap();
         let owner = KeyIdentity::load_or_create(temp.path().join("owner.key"), None).unwrap();
@@ -2664,7 +2664,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_overwrite_never_wipes_the_user_home_through_an_alias() {
         let temp = tempfile::tempdir().unwrap();
         let user_home = temp.path().join("user");
@@ -2696,7 +2696,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_overwrite_refuses_a_data_directory_linked_out_of_the_home() {
         let temp = tempfile::tempdir().unwrap();
         let user_home = temp.path().join("user");
@@ -2720,7 +2720,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_overwrite_through_a_linked_home_keeps_one_lock() {
         let temp = tempfile::tempdir().unwrap();
         let user_home = temp.path().join("user");
@@ -2745,7 +2745,7 @@ mod tests {
         drop(held);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_overwrite_is_refused_when_the_user_home_is_unknown_or_unresolvable() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");
@@ -2772,7 +2772,7 @@ mod tests {
             .expect("init without an overwrite does not need the user home");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn init_holds_the_store_lock_until_it_finishes() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");
@@ -2789,7 +2789,7 @@ mod tests {
         gents_store::local::home::lock_store(&home, &data).expect("init releases the store");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_overwrite_wipes_under_the_lock_and_keeps_excluding_others() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");
@@ -2869,7 +2869,7 @@ mod tests {
         (home, user_home, binding, summary)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_engineer_starts_at_default_max_turns_and_can_update_them() {
         let (home, _user_home, binding, summary) = initialized_runtime_home(false).await;
         let identity = home.node_identity.clone();
@@ -2980,7 +2980,7 @@ mod tests {
             )
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_fresh_engineer_gets_agent_new_and_p2p_and_other_presets_do_not() {
         let db = gents_protocol::tool_names::DB_TOOL_NAME;
 
@@ -3016,7 +3016,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn failed_init_publishes_no_default_agent() {
         let temp = tempfile::tempdir().unwrap();
         let identity = KeyIdentity::load_or_create(temp.path().join("node.key"), None).unwrap();
@@ -3106,7 +3106,7 @@ mod tests {
         init_home(args).await
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn fresh_init_writes_backend_metadata_with_the_installed_schema() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let home = temp.path().join("home");
@@ -3157,7 +3157,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn fresh_backend_baseline_commits_before_http_is_started() -> Result<()> {
         for case in gents_lean_vocab::families::household_fresh_backend_origin::cases() {
             let directory = tempfile::tempdir()?;
@@ -3170,19 +3170,19 @@ mod tests {
                 let foreign_data = foreign_home.join("data");
                 Some(lock_init_store(&foreign_home, &foreign_data, false).await?)
             };
-            assert!(tokio::fs::read_dir(&data)
+            assert!(nuclei::fs::read_dir(&data)
                 .await?
                 .next_entry()
                 .await?
                 .is_none());
             if !case.input.empty {
-                tokio::fs::write(data.join("stray"), b"not fresh").await?;
+                nuclei::fs::write(data.join("stray"), b"not fresh").await?;
             }
             let key = gents_store::local::store_key::StoreKey::from_host(&[7; 32])?;
             let path = directory.path().join("node.key");
             let owner_path = directory.path().join("owner.key");
             let (runtime, owner) =
-                tokio::task::spawn_blocking(move || -> Result<(Arc<dyn NodeIdentity>, String)> {
+                nuclei::task::spawn_blocking(move || -> Result<(Arc<dyn NodeIdentity>, String)> {
                     Ok((
                         Arc::new(KeyIdentity::load_or_create(path, None)?),
                         KeyIdentity::load_or_create(owner_path, None)?
@@ -3190,7 +3190,7 @@ mod tests {
                             .to_owned(),
                     ))
                 })
-                .await??;
+                .await?;
             let did = runtime.did().to_owned();
             let initialized =
                 match gents_store::local::backend_protection::FreshBackendStore::observe(
@@ -3214,14 +3214,15 @@ mod tests {
             if !initialized {
                 continue;
             }
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            let listener = nuclei::net::TcpListener::bind("127.0.0.1:0")
                 .await?
-                .into_std()?;
+                .into_inner();
             let node = gents_store::local::store_key::persistent_builder(
                 &data,
                 &key,
                 gents_store::local::storage_backend::StoreMemory::SERVER,
             )?
+            .with_edge(gents_store::test_support::test_edge())
             .with_node_identity_did(did)
             .with_http(gents::defra_node::HttpConfig::with_listener(listener)?)
             .build()
@@ -3239,7 +3240,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
+    #[nuclei::test]
     async fn fresh_init_grants_native_operations_once_without_regranting_revocation() {
         use std::os::unix::fs::PermissionsExt;
         for case in gents_lean_vocab::families::node_provisioning_bootstrap_grant::cases() {
@@ -3482,7 +3483,7 @@ mod tests {
         granted
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn init_then_first_runtime_start_projects_engineer_tools() {
         use gents_store::config_client::NodePermission;
         let temp = tempfile::tempdir().unwrap();
@@ -3528,7 +3529,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
+    #[nuclei::test]
     async fn consumed_bootstrap_reservation_is_not_replayed() {
         use std::os::unix::fs::PermissionsExt;
         for case in gents_lean_vocab::families::node_provisioning_reservation::cases() {
@@ -3566,7 +3567,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_set_aside_home_bootstraps_fresh() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");
@@ -3579,7 +3580,7 @@ mod tests {
         initialize_disposable_home(&home, false).await.unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn provisioning_succeeds_after_a_home_was_archived() {
         use gents_store::local::home::{
             home_entries, retire_entries, RetireDisposition, RetireGroup,
@@ -3609,7 +3610,7 @@ mod tests {
             .exists());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_initialized_home_reopens_without_ending_the_callers_runtime() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");
@@ -3624,7 +3625,7 @@ mod tests {
         assert_eq!(fs::read_to_string(home.join("retained")).unwrap(), "keep");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_failed_initialization_releases_the_store_for_a_valid_retry() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");
@@ -3678,7 +3679,7 @@ mod tests {
     }
 
     #[cfg(not(feature = "vera"))]
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_build_without_the_vera_node_refuses_an_embedded_vera_home_before_anything_is_written(
     ) {
         let temp = tempfile::tempdir().unwrap();
@@ -3691,7 +3692,7 @@ mod tests {
         assert!(!home.exists());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_node_key_that_cannot_sign_for_vera_is_refused_before_anything_is_written() {
         use gents_store::local::document_acp::DocumentAcpError;
         let temp = tempfile::tempdir().unwrap();
@@ -3710,7 +3711,7 @@ mod tests {
     }
 
     #[cfg(not(feature = "vera"))]
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_build_without_the_vera_node_refuses_a_rerun_on_a_home_that_recorded_embedded_vera() {
         use gents_store::local::document_acp::DocumentAcp;
         let temp = tempfile::tempdir().unwrap();
@@ -3723,7 +3724,7 @@ mod tests {
         assert!(!default_data_dir(&home).exists());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_rerun_cannot_switch_the_choice_an_unfinished_init_recorded() {
         use gents_store::local::document_acp::{DocumentAcp, DocumentAcpError};
         let temp = tempfile::tempdir().unwrap();
@@ -3743,7 +3744,7 @@ mod tests {
         assert!(!default_data_dir(&home).exists());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn external_vera_preflight_and_connection_resolution_validate_all_modes() {
         use gents_store::local::document_acp::{
             DocumentAcp, SharedDevice, VeraConnection, VeraDeploymentAnchor,
@@ -3906,7 +3907,7 @@ mod tests {
         assert!(err.to_string().contains("--vera-rpc-url"), "{err:#}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn dangerously_overwrite_preserves_existing_home_when_external_vera_input_is_invalid() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");

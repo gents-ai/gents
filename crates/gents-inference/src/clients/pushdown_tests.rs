@@ -91,7 +91,7 @@ where
     .completion_model("test-model")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn chat_projection_matches_the_wire_body_and_omits_reasoning() {
     let counter = ProviderInputCounter::new(
         BackendProviderKind::OpenAiCompatible,
@@ -160,7 +160,7 @@ fn component_partition_stays_exact_across_json_remainders() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn normalized_responses_projection_matches_the_terminal_wire_body() {
     let terminal = RecordingTransport::default();
     let model = responses_model(terminal.clone(), ResponsesDialect::OpenAi, None);
@@ -175,7 +175,7 @@ async fn normalized_responses_projection_matches_the_terminal_wire_body() {
     assert_eq!(projected_body, sent_body(&model, &terminal, &request).await);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn codex_responses_projection_matches_the_terminal_rewritten_body() {
     let terminal = RecordingTransport::default();
     let transport = crate::clients::chatgpt_codex::ChatGptCodexHttpClient::with_inner(
@@ -205,7 +205,7 @@ fn xai_model(terminal: &RecordingTransport) -> impl ProviderModel {
     )
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn xai_responses_projection_matches_the_terminal_rewritten_body() {
     let terminal = RecordingTransport::default();
     let request = core_request("xai-visible reasoning");
@@ -222,7 +222,7 @@ async fn xai_responses_projection_matches_the_terminal_rewritten_body() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn openrouter_projection_matches_the_wire_body() {
     let terminal = RecordingTransport::default();
     let model =
@@ -377,7 +377,7 @@ fn requests_encrypted_reasoning(body: &Value) -> bool {
     })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn xai_wire_body_without_effort_requests_encrypted_reasoning() {
     let request = core_request("xai-visible reasoning");
     assert!(request
@@ -392,7 +392,7 @@ async fn xai_wire_body_without_effort_requests_encrypted_reasoning() {
     assert!(requests_encrypted_reasoning(&body), "{body}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn openai_responses_wire_body_never_adds_encrypted_reasoning_even_when_stateless() {
     let mut request = core_request("openai-visible reasoning");
     request.additional_params = Some(serde_json::json!({ "store": false }));
@@ -412,7 +412,7 @@ async fn openai_responses_wire_body_never_adds_encrypted_reasoning_even_when_sta
     assert!(!requests_encrypted_reasoning(&body), "{body}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn openai_responses_wire_body_leaves_include_to_the_server_default_store() {
     let request = core_request("openai-visible reasoning");
     let terminal = RecordingTransport::default();
@@ -436,7 +436,7 @@ fn service_tier_validation_follows_the_lean_model() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn service_tier_transport_follows_the_lean_model() {
     for case in gents_lean_vocab::families::contracts_service_tier_transport::cases() {
         let tier: Option<crate::resolved::ServiceTier> =

@@ -204,7 +204,7 @@ mod tests {
         assert_eq!(observed.provider_total_tokens, Some(120));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn context_usage_fills_zero_counters_of_a_multi_line_event() {
         use crate::provider::streaming::RawStreamingChoice;
         let usage = context_usage();

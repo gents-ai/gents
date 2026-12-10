@@ -37,7 +37,7 @@ async fn node(identity: Arc<KeyIdentity>, directory: &std::path::Path) -> Arc<de
     node
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn mailbox_recipient_access_and_unrelated_exact_peer_pull() {
     let keys = tempfile::tempdir().unwrap();
     let source_key =

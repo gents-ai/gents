@@ -1,7 +1,7 @@
 use gents_session::request::watcher::DefraWatcher;
 use gents_session::test_support::ScopedWatcherFixture;
 
-#[tokio::test]
+#[nuclei::test]
 async fn pending_requests_are_scoped_by_node_did_without_host_identity() {
     let fixture = ScopedWatcherFixture::new().await;
     let node_did = fixture.node_did.as_str();

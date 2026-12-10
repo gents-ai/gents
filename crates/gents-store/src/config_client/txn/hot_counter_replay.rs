@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use gents_lean_vocab::tla::replay::{Red, Step, Trace};
+use nuclei::Task as JoinHandle;
 use rapidhash::RapidHashMap;
 use serde_json::{json, Value};
-use tokio::task::JoinHandle;
 
 use super::{mutation_write_gate, WriteOperation, MUTATION_WRITE_GATE_CAPACITY};
 use crate::config_client::{
@@ -49,9 +49,9 @@ fn call(step: &Step, actor: &Value) -> Call {
 
 // Native discard runs outside Tokio. Keep the clock live between the two held phases.
 async fn expire_held_phase(duration: std::time::Duration) {
-    tokio::time::pause();
-    tokio::time::advance(duration).await;
-    tokio::time::resume();
+    nuclei::time::pause();
+    nuclei::time::advance(duration).await;
+    nuclei::time::resume();
 }
 
 struct Running {
@@ -64,7 +64,7 @@ impl Running {
     fn launch(access: ConfigAccess, id: Call, receipt: CommitReceipt) -> Self {
         let actor = Arc::new(EmbeddedWriteActor::default());
         let driver = actor.clone();
-        let task = tokio::spawn(async move {
+        let task = nuclei::spawn(async move {
             let write = access.transact_write_with_finality("writer_probe.increment", |txn| {
                 Box::pin(driver.callback(async move {
                     let value = writer_counter::read(txn).await?;
@@ -113,9 +113,9 @@ impl Running {
     }
 
     async fn settle(self) -> Result<(Outcome, usize)> {
-        let result = tokio::time::timeout(STALL_CEILING, self.task)
+        let result = nuclei::time::timeout(STALL_CEILING, self.task)
             .await
-            .context("writer did not settle")???;
+            .context("writer did not settle")??;
         Ok((result, self.actor.attempts()))
     }
 }
@@ -400,7 +400,7 @@ async fn replay(trace: &Trace, receipt: CommitReceipt) -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "crate::test_support::test_runtime_builder")]
 async fn shared_owner_hot_counter_traces() -> Result<()> {
     for json in [
         include_str!("../../../../gents/proofs/tla/generated/traces/MCSharedOwnerHotCounter.sample-1.json"),

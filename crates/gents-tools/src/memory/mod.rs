@@ -818,7 +818,7 @@ pub async fn build_memory_tool(
     }))
 }
 
-static EMBEDDER: tokio::sync::OnceCell<Arc<StaticEmbedder>> = tokio::sync::OnceCell::const_new();
+static EMBEDDER: nuclei::sync::OnceCell<Arc<StaticEmbedder>> = nuclei::sync::OnceCell::const_new();
 
 pub(crate) async fn embedder() -> anyhow::Result<Arc<StaticEmbedder>> {
     EMBEDDER

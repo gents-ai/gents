@@ -58,11 +58,12 @@ impl ToolRuntimeContext {
         node_did: impl Into<String>,
         identity: Option<Arc<dyn NodeIdentity>>,
     ) -> Self {
+        let lsp_pool = LspPool::for_node(&node);
         Self {
             usage_cache: Arc::default(),
             node,
             mcp_pool,
-            lsp_pool: LspPool::new(),
+            lsp_pool,
             health_map,
             local_hostname: local_hostname.into(),
             local_subnet,
@@ -83,11 +84,13 @@ impl ToolRuntimeContext {
     }
 
     pub fn oneshot_with_node_did(node: Arc<EmbeddedNode>, node_did: impl Into<String>) -> Self {
+        let mcp_pool = McpPool::for_node(&node);
+        let lsp_pool = LspPool::for_node(&node);
         Self {
             usage_cache: Arc::default(),
             node,
-            mcp_pool: McpPool::default(),
-            lsp_pool: LspPool::new(),
+            mcp_pool,
+            lsp_pool,
             health_map: ServiceHealthMap::default(),
             local_hostname: "localhost".to_string(),
             local_subnet: None,

@@ -193,7 +193,7 @@ impl Refusal {
 
 pub struct Session {
     endpoint: ModelEndpoint,
-    client: reqwest::Client,
+    client: net::http::Client,
     failed_rounds: u32,
     requests_sent: usize,
     answer_bytes: usize,
@@ -203,10 +203,13 @@ pub struct Session {
 
 impl Session {
     pub fn new(endpoint: ModelEndpoint) -> Result<Self> {
-        let client = reqwest::Client::builder()
-            .connect_timeout(endpoint.connect_timeout)
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
+        let client = gents_protocol::graphql::http_client_builder()
+            .and_then(|builder| {
+                builder
+                    .connect_timeout(endpoint.connect_timeout)
+                    .no_redirect()
+                    .build()
+            })
             .context("building the model client")?;
         Ok(Self {
             endpoint,
@@ -297,8 +300,8 @@ impl Session {
         body["max_tokens"] = json!(token_limit(request.max_tokens, endpoint.max_output_tokens));
         let body = serde_json::to_vec(&body)
             .map_err(|_| "the model request could not be encoded".to_owned())?;
-        let wall = tokio::time::Instant::from_std(deadline);
-        let _permit = match tokio::time::timeout_at(wall, endpoint.admission.admit()).await {
+        let wall = nuclei::time::Instant::from_std(deadline);
+        let _permit = match nuclei::time::timeout_at(wall, endpoint.admission.admit()).await {
             Ok(Ok(permit)) => permit,
             Ok(Err(gents_inference::admission::BackendCallRefused::QueueFull)) => {
                 return Err("the model endpoint is busy; this request was not sent".to_owned())
@@ -310,7 +313,7 @@ impl Session {
         };
         let mut runtime_key = None;
         if let Some(visibility) = &endpoint.profile_visibility {
-            match tokio::time::timeout_at(wall, check_profile_visibility(visibility)).await {
+            match nuclei::time::timeout_at(wall, check_profile_visibility(visibility)).await {
                 Ok(Ok(key)) => {
                     runtime_key = key;
                 }
@@ -321,7 +324,7 @@ impl Session {
         let mut call = self
             .client
             .post(&endpoint.url)
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .header(net::http::header::CONTENT_TYPE, "application/json")
             .body(body);
         let private_key = runtime_key.as_deref().or(endpoint.api_key.as_deref());
         if let Some(key) = private_key {
@@ -364,8 +367,8 @@ impl Session {
             }
             Ok(text)
         };
-        let limit = (tokio::time::Instant::now() + endpoint.request_timeout).min(wall);
-        match tokio::time::timeout_at(limit, exchange).await {
+        let limit = (nuclei::time::Instant::now() + endpoint.request_timeout).min(wall);
+        match nuclei::time::timeout_at(limit, exchange).await {
             Ok(result) => result,
             Err(_) => Err("the model request timed out".to_owned()),
         }

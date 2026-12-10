@@ -14,7 +14,7 @@ use gents_inference::test_support::scripted_backend::{
 };
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn authenticated_process_control_stops_only_the_selected_native_worker() {
     let dir = tempfile::tempdir().unwrap();
     // The enrolled User publishes the Node and its managed Agent through its
@@ -85,14 +85,14 @@ async fn authenticated_process_control_stops_only_the_selected_native_worker() {
     .await
     .unwrap()
     .with_background_process_records(records.clone());
-    let (shutdown, shutdown_rx) = tokio::sync::watch::channel(false);
-    let mut running = tokio::spawn(runtime.run(shutdown_rx));
+    let (shutdown, shutdown_rx) = nuclei::sync::watch::channel(false);
+    let mut running = nuclei::spawn(runtime.run(shutdown_rx));
     // A runtime that refuses its configuration exits; report that refusal
     // rather than waiting out readiness.
-    tokio::select! {
+    nuclei::select! {
         ready = gents::runtime::embedded::wait_for_runtime_ready(&node, &did) => ready.unwrap(),
         exited = &mut running => panic!("runtime exited before readiness: {:?}",
-            exited.map(|run| run.map_err(|error| format!("{error:#}")))),
+            exited.map_err(|error| format!("{error:#}"))),
     }
 
     let session = "process-control-session";
@@ -122,7 +122,7 @@ async fn authenticated_process_control_stops_only_the_selected_native_worker() {
     // (TLA+ `NativeWorkerRecordObservation`).
     let mut tool_calls =
         gents_store::subscription_source::subscribe_collections(&node, ["AgentToolCall"]).unwrap();
-    let (record_tx, mut record_changes) = tokio::sync::mpsc::unbounded_channel();
+    let (record_tx, mut record_changes) = nuclei::sync::mpsc::unbounded_channel();
     let mut record_watch = notify::recommended_watcher(move |event| {
         let _ = record_tx.send(event);
     })
@@ -145,7 +145,7 @@ async fn authenticated_process_control_stops_only_the_selected_native_worker() {
             assert_eq!(row["await_mode"], "background");
             let doc = row["_docID"].as_str().unwrap();
             let path = gents_session::exec::ownership::record_path(&records, doc);
-            if let Ok(bytes) = tokio::fs::read(path).await {
+            if let Ok(bytes) = nuclei::fs::read(path).await {
                 let record: Value = serde_json::from_slice(&bytes).unwrap();
                 assert_eq!(record["tool_call_doc_id"], doc);
                 assert_eq!(record["tool_call_id"], row["tool_call_id"]);
@@ -158,8 +158,8 @@ async fn authenticated_process_control_stops_only_the_selected_native_worker() {
         if rows.len() == 2 && found.len() == 2 {
             break found;
         }
-        tokio::time::timeout(STALL_CEILING, async {
-            tokio::select! {
+        nuclei::time::timeout(STALL_CEILING, async {
+            nuclei::select! {
                 change = tool_calls.recv() => {
                     change.expect("the AgentToolCall change feed closed");
                 }
@@ -273,7 +273,7 @@ async fn authenticated_process_control_stops_only_the_selected_native_worker() {
         {
             break receipt;
         }
-        tokio::time::timeout(STALL_CEILING, changes.recv())
+        nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .unwrap_or_else(|_| panic!("selected agent must confirm control: AgentToolControl unchanged for {STALL_CEILING:?}"))
             .expect("control observation closed");
@@ -312,7 +312,7 @@ async fn authenticated_process_control_stops_only_the_selected_native_worker() {
         {
             break receipt;
         }
-        tokio::time::timeout(STALL_CEILING, changes.recv())
+        nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .unwrap_or_else(|_| panic!("selected agent must confirm sibling control: AgentToolControl unchanged for {STALL_CEILING:?}"))
             .expect("control observation closed");
@@ -325,7 +325,7 @@ async fn authenticated_process_control_stops_only_the_selected_native_worker() {
     );
     assert!(!process_alive(workers[1].1));
     shutdown.send(true).unwrap();
-    running.await.unwrap().unwrap();
+    running.await.unwrap();
     node.shutdown().await.expect("node shutdown");
 }
 

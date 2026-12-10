@@ -200,15 +200,24 @@ pub async fn pair_device(
         owner.clone(),
         request.clone(),
     );
-    let pairing = tokio::spawn(async move {
-        let changes = device_state::membership_changes(&node);
-        let _changing = changes.0.lock().await;
-        let (pairing, rollback) = pair_device_inner(&data, &node, &owner, &request).await?;
-        device_state::remove_replaced(&node, &owner, &rollback.account, &rollback.listed).await;
-        Ok::<_, DocumentAcpError>(pairing)
+    let (done_tx, done_rx) = nuclei::sync::oneshot::channel();
+    nuclei::spawn(async move {
+        let outcome = async move {
+            let changes = device_state::membership_changes(&node);
+            let _changing = changes.0.lock().await;
+            let (pairing, rollback) = pair_device_inner(&data, &node, &owner, &request).await?;
+            device_state::remove_replaced(&node, &owner, &rollback.account, &rollback.listed).await;
+            Ok::<_, DocumentAcpError>(pairing)
+        }
+        .await;
+        let _ = done_tx.send(outcome);
     })
-    .await
-    .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))??;
+    .detach();
+    let pairing = done_rx.await.map_err(|_| {
+        DocumentAcpError::NotPaired(Box::new(std::io::Error::other(
+            "pairing task did not complete",
+        )))
+    })??;
     Ok(pairing)
 }
 
@@ -404,36 +413,54 @@ pub async fn pair_and_seal_device(
         owner.clone(),
         request.clone(),
     );
-    tokio::spawn(async move {
-        let changes = device_state::membership_changes(&node);
-        let _changing = changes.0.lock().await;
-        let (pairing, rollback) = pair_device_inner(&data, &node, &owner, &request).await?;
-        match seal_pairing(pairing, &request) {
-            Ok(sealed) => {
-                device_state::remove_replaced(&node, &owner, &rollback.account, &rollback.listed)
+    let (done_tx, done_rx) = nuclei::sync::oneshot::channel();
+    nuclei::spawn(async move {
+        let outcome = async move {
+            let changes = device_state::membership_changes(&node);
+            let _changing = changes.0.lock().await;
+            let (pairing, rollback) = pair_device_inner(&data, &node, &owner, &request).await?;
+            match seal_pairing(pairing, &request) {
+                Ok(sealed) => {
+                    device_state::remove_replaced(
+                        &node,
+                        &owner,
+                        &rollback.account,
+                        &rollback.listed,
+                    )
                     .await;
-                Ok(sealed)
-            }
-            Err(error) => {
-                let _ = device_state::change(
-                    &node,
-                    &owner,
-                    &rollback.account,
-                    DeviceChange::Remove(rollback.device_key),
-                )
-                .await;
-                let _ = rollback_admit(&data, &node, rollback.key, rollback.previous).await;
-                if !rollback.had_membership {
-                    let _ = owner
-                        .set_shared_device_membership(&rollback.group, &rollback.candidate, false)
-                        .await;
+                    Ok(sealed)
                 }
-                Err(error)
+                Err(error) => {
+                    let _ = device_state::change(
+                        &node,
+                        &owner,
+                        &rollback.account,
+                        DeviceChange::Remove(rollback.device_key),
+                    )
+                    .await;
+                    let _ = rollback_admit(&data, &node, rollback.key, rollback.previous).await;
+                    if !rollback.had_membership {
+                        let _ = owner
+                            .set_shared_device_membership(
+                                &rollback.group,
+                                &rollback.candidate,
+                                false,
+                            )
+                            .await;
+                    }
+                    Err(error)
+                }
             }
         }
+        .await;
+        let _ = done_tx.send(outcome);
     })
-    .await
-    .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?
+    .detach();
+    done_rx.await.map_err(|_| {
+        DocumentAcpError::NotPaired(Box::new(std::io::Error::other(
+            "pairing task did not complete",
+        )))
+    })?
 }
 
 fn pairing_peer_address(request: &EnrollmentRequestRecord, own: &str) -> Result<Option<String>> {

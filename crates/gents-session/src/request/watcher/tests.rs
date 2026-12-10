@@ -20,23 +20,22 @@ fn publish_watcher_update(bus: &events::ChannelBus, collection_id: &str, doc_id:
     )));
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn unrelated_changes_do_not_wake_or_postpone_the_request_scan() {
     use events::Bus;
     let bus = events::ChannelBus::new();
     let mut subscription: gents_store::subscription_source::ChangeSubscription = bus
         .subscribe_collection_changes(vec!["requests".into()])
         .into();
-    let wait = wait_for_request_change(&mut subscription);
-    tokio::pin!(wait);
+    let mut wait = std::pin::pin!(wait_for_request_change(&mut subscription));
     for _ in 0..30 {
         publish_watcher_update(&bus, "output", "streaming-output");
-        tokio::select! {
+        nuclei::select! {
             biased;
-            result = &mut wait => panic!("unrelated output woke the queue scan: {result:?}"),
-            _ = tokio::task::yield_now() => {}
+            result = wait.as_mut() => panic!("unrelated output woke the queue scan: {result:?}"),
+            _ = nuclei::task::yield_now() => {}
         }
-        tokio::time::advance(Duration::from_secs(1)).await;
+        nuclei::time::advance(Duration::from_secs(1)).await;
     }
     assert!(
         wait.await.is_err(),
@@ -44,7 +43,7 @@ async fn unrelated_changes_do_not_wake_or_postpone_the_request_scan() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn request_changes_wake_without_waiting_for_the_fallback() {
     use events::Bus;
     let bus = events::ChannelBus::new();
@@ -53,17 +52,17 @@ async fn request_changes_wake_without_waiting_for_the_fallback() {
         .into();
     publish_watcher_update(&bus, "output", "first");
     publish_watcher_update(&bus, "requests", "second");
-    let started = tokio::time::Instant::now();
+    let started = nuclei::time::Instant::now();
     let batch = wait_for_request_change(&mut subscription)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(tokio::time::Instant::now(), started);
+    assert_eq!(nuclei::time::Instant::now(), started);
     assert_eq!(batch.changes.len(), 1);
     assert_eq!(batch.changes[0].doc_id, "second");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_closed_request_change_feed_stops_the_watcher_wait() {
     use events::Bus;
     let bus = events::ChannelBus::new();
@@ -77,7 +76,7 @@ async fn a_closed_request_change_feed_stops_the_watcher_wait() {
         .is_none());
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn closed_feed_reopens_only_at_fallback_and_wait_is_cancellable() {
     use events::Bus;
     use std::cell::Cell;
@@ -93,10 +92,10 @@ async fn closed_feed_reopens_only_at_fallback_and_wait_is_cancellable() {
         Err(anyhow::anyhow!("transient subscription failure"))
     }));
     assert!(futures::poll!(first.as_mut()).is_pending());
-    tokio::time::advance(GOSSIP_FALLBACK_POLL - Duration::from_millis(1)).await;
+    nuclei::time::advance(GOSSIP_FALLBACK_POLL - Duration::from_millis(1)).await;
     assert!(futures::poll!(first.as_mut()).is_pending());
     assert_eq!(attempts.get(), 0);
-    tokio::time::advance(Duration::from_millis(1)).await;
+    nuclei::time::advance(Duration::from_millis(1)).await;
     assert!(matches!(
         futures::poll!(first.as_mut()),
         std::task::Poll::Ready(Err(_))
@@ -111,10 +110,10 @@ async fn closed_feed_reopens_only_at_fallback_and_wait_is_cancellable() {
             .into())
     }));
     assert!(futures::poll!(second.as_mut()).is_pending());
-    tokio::time::advance(GOSSIP_FALLBACK_POLL - Duration::from_millis(1)).await;
+    nuclei::time::advance(GOSSIP_FALLBACK_POLL - Duration::from_millis(1)).await;
     assert!(futures::poll!(second.as_mut()).is_pending());
     assert_eq!(attempts.get(), 1, "a failed reopen cannot spin");
-    tokio::time::advance(Duration::from_millis(1)).await;
+    nuclei::time::advance(Duration::from_millis(1)).await;
     assert!(matches!(
         futures::poll!(second.as_mut()),
         std::task::Poll::Ready(Ok(()))
@@ -134,11 +133,11 @@ async fn closed_feed_reopens_only_at_fallback_and_wait_is_cancellable() {
     }));
     assert!(futures::poll!(cancelled.as_mut()).is_pending());
     drop(cancelled);
-    tokio::time::advance(GOSSIP_FALLBACK_POLL).await;
+    nuclei::time::advance(GOSSIP_FALLBACK_POLL).await;
     assert_eq!(attempts.get(), 2, "dropping the wait cancels the reopen");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_release_cases_preserve_native_session_order() {
     use gents_lean_vocab::families::event_delivery_watcher_releases as family;
     for case in family::cases::<String>() {
@@ -176,7 +175,7 @@ async fn generated_release_cases_preserve_native_session_order() {
             })
             .collect();
         let selected =
-            tokio::time::timeout(std::time::Duration::from_secs(2), watcher.next_request())
+            nuclei::time::timeout(std::time::Duration::from_secs(2), watcher.next_request())
                 .await
                 .unwrap()
                 .unwrap()
@@ -191,7 +190,7 @@ async fn generated_release_cases_preserve_native_session_order() {
         retained.sort();
         fixture.set_completed(&head).await;
         let released =
-            tokio::time::timeout(std::time::Duration::from_secs(2), watcher.next_request())
+            nuclei::time::timeout(std::time::Duration::from_secs(2), watcher.next_request())
                 .await
                 .unwrap()
                 .unwrap()
@@ -203,7 +202,7 @@ async fn generated_release_cases_preserve_native_session_order() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_watcher_transitions_observe_delivery() {
     use gents_lean_vocab::families::event_delivery_watcher_transitions as family;
     for case in family::cases::<String>() {
@@ -237,7 +236,7 @@ async fn generated_watcher_transitions_observe_delivery() {
             .collect();
         let mut observed = Vec::new();
         if input.operation == "handle" {
-            let request = tokio::time::timeout(Duration::from_secs(2), watcher.next_request())
+            let request = nuclei::time::timeout(Duration::from_secs(2), watcher.next_request())
                 .await
                 .unwrap()
                 .unwrap()
@@ -258,7 +257,7 @@ async fn generated_watcher_transitions_observe_delivery() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_arrival_head_is_delivered_despite_reverse_lexical_timestamp_tie() {
     let fixture = ScopedWatcherFixture::new().await;
     let first = fixture
@@ -271,7 +270,7 @@ async fn native_arrival_head_is_delivered_despite_reverse_lexical_timestamp_tie(
     let held = gents_store::config_client::ConfigApplyTxn::begin_local(&fixture.node, None)
         .await
         .unwrap();
-    let pending = tokio::time::timeout(Duration::from_secs(5), watcher.pending_requests())
+    let pending = nuclei::time::timeout(Duration::from_secs(5), watcher.pending_requests())
         .await
         .expect("arrival observation must not wait for the mutation gate")
         .unwrap();
@@ -315,7 +314,7 @@ async fn native_arrival_head_is_delivered_despite_reverse_lexical_timestamp_tie(
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pending_requests_skip_queued_same_session_rows_until_claimable() {
     let fixture = ScopedWatcherFixture::new().await;
     let active_doc_id = fixture
@@ -359,7 +358,7 @@ async fn pending_requests_skip_queued_same_session_rows_until_claimable() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pending_requests_quarantines_incoherent_row_without_hiding_valid_work() {
     let fixture = ScopedWatcherFixture::new().await;
     let mut incoherent = fixture.request_input("req-incoherent-pending", "sess-incoherent");
@@ -389,7 +388,7 @@ async fn pending_requests_quarantines_incoherent_row_without_hiding_valid_work()
         .is_some_and(|reason| reason.contains("incoherent durable lineage")));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn malformed_pending_row_terminalizes_by_doc_id_without_poisoning_valid_row() {
     let fixture = ScopedWatcherFixture::new().await;
     let mut malformed = fixture.request_input("unused", "sess-malformed-a");
@@ -413,7 +412,7 @@ async fn malformed_pending_row_terminalizes_by_doc_id_without_poisoning_valid_ro
     assert!(malformed["claimed_at"].is_null());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn malformed_row_without_selected_agent_stays_pending_without_blocking_valid_work() {
     let fixture = ScopedWatcherFixture::new().await;
     let mut malformed = fixture.request_input("unused", "sess-no-agent");
@@ -438,7 +437,7 @@ async fn malformed_row_without_selected_agent_stays_pending_without_blocking_val
     assert!(malformed["claimed_at"].is_null());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unresolved_agent_request_stays_pending_until_identity_is_available() {
     let fixture = ScopedWatcherFixture::new().await;
     let doc = fixture
@@ -457,7 +456,7 @@ async fn unresolved_agent_request_stays_pending_until_identity_is_available() {
     assert_eq!(resolved[0].doc_id, doc);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn revoked_request_is_not_rejected_or_reported_as_terminalized() {
     use crate::request::admission::{
         terminalize_pending_request_rejection, PendingRejectionOutcome,
@@ -624,7 +623,7 @@ async fn revoked_request_is_not_rejected_or_reported_as_terminalized() {
     assert_eq!(row["data"]["AgentRequest"][0]["lifecycle_state"], "pending");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn incoherent_live_row_still_blocks_a_second_same_session_claim() {
     let fixture = ScopedWatcherFixture::new().await;
     let incoherent_doc_id = fixture
@@ -649,7 +648,7 @@ async fn incoherent_live_row_still_blocks_a_second_same_session_claim() {
     assert!(watcher.pending_requests().await.unwrap().is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn try_fetch_request_terminalizes_incoherent_parent_linkage() {
     let fixture = ScopedWatcherFixture::new().await;
     let mut incoherent = fixture.request_input("req-incoherent-fetch", "sess-incoherent");
@@ -666,7 +665,7 @@ async fn try_fetch_request_terminalizes_incoherent_parent_linkage() {
     assert_eq!(terminal["terminal_redrive_attempts"], 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn later_request_cannot_overtake_delivered_native_session_head() {
     use crate::request::lifecycle::{ClaimOutcome, ExecutionOrigin, RequestLifecycle};
 
@@ -715,7 +714,7 @@ async fn later_request_cannot_overtake_delivered_native_session_head() {
     continuation_input["created_at"] = serde_json::json!(second);
     let continuation_doc = fixture.create_request(continuation_input).await;
     let mut watcher = fixture.watcher();
-    let continuation = tokio::time::timeout(deliver, watcher.next_request())
+    let continuation = nuclei::time::timeout(deliver, watcher.next_request())
         .await
         .expect("first delivery")
         .expect("watcher open")
@@ -749,7 +748,7 @@ async fn later_request_cannot_overtake_delivered_native_session_head() {
             .len(),
         1
     );
-    let wake = tokio::time::timeout(deliver, watcher.next_request())
+    let wake = nuclei::time::timeout(deliver, watcher.next_request())
         .await
         .expect("next native arrival")
         .expect("watcher open")
@@ -757,7 +756,7 @@ async fn later_request_cannot_overtake_delivered_native_session_head() {
     assert_eq!(wake.request_id, wake_id);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_watcher_convergence_reaches_fixed_point() {
     for case in gents_lean_vocab::families::event_delivery_watcher_convergence::cases::<String>() {
         assert!(case.input.initial_world.persistent_set.is_empty());
@@ -820,7 +819,7 @@ async fn generated_watcher_convergence_reaches_fixed_point() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn watcher_hydrates_aged_background_wake_with_narrow_active_scan() {
     let fixture = ScopedWatcherFixture::new().await;
     fixture
@@ -864,7 +863,7 @@ async fn watcher_hydrates_aged_background_wake_with_narrow_active_scan() {
     assert!(pending[0].input.queue.is_some());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn watcher_gates_delegated_recovery_between_scans_until_change_or_poll_period() {
     let fixture = ScopedWatcherFixture::new().await;
     let mut watcher = fixture.watcher();
@@ -903,7 +902,7 @@ async fn watcher_gates_delegated_recovery_between_scans_until_change_or_poll_per
         .is_some());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pending_requests_quarantines_malformed_input_row_and_returns_valid_row_in_same_session() {
     let fixture = ScopedWatcherFixture::new().await;
     let mut bad = fixture.request_input("req-malformed-input", "sess-malformed-input");
@@ -932,7 +931,7 @@ async fn pending_requests_quarantines_malformed_input_row_and_returns_valid_row_
 /// exactly once, in the native arrival order the merge owner keeps. Rows
 /// interleave across Agents, so neither the actor order nor one Agent's
 /// timestamps reproduce it.
-#[tokio::test]
+#[nuclei::test]
 async fn multi_agent_scan_covers_every_per_agent_row_once_in_arrival_order() {
     let fixture = ScopedWatcherFixture::with_agent_count(3).await;
     let inserted = [
@@ -1015,7 +1014,7 @@ async fn multi_agent_scan_covers_every_per_agent_row_once_in_arrival_order() {
 
 /// Only held Agents are scanned: an Agent removed between scans contributes no
 /// rows, and an Agent added contributes its own, each still handed out once.
-#[tokio::test]
+#[nuclei::test]
 async fn multi_agent_scan_follows_the_held_agent_set_between_scans() {
     let fixture = ScopedWatcherFixture::with_agent_count(2).await;
     fixture
@@ -1082,7 +1081,7 @@ async fn multi_agent_scan_follows_the_held_agent_set_between_scans() {
 /// `reader`, session read and Agent `session_read`, so an Agent reads only its
 /// own rows and the hosting node key is refused `RequestWatch` outright
 /// (`Identity.RuntimeActorAuthority`). This is why the scan fans out per Agent.
-#[tokio::test]
+#[nuclei::test]
 async fn no_single_agent_identity_reads_every_held_agents_requests() {
     let fixture = ScopedWatcherFixture::with_agent_count(2).await;
     fixture
@@ -1132,7 +1131,7 @@ async fn no_single_agent_identity_reads_every_held_agents_requests() {
 
 /// Profile: reports the cost of one scan by Agent count (1, 6, 20) rather than
 /// asserting a budget. Run with `--ignored --nocapture`.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "profile: reports measurements rather than asserting them"]
 async fn scan_pending_requests_profile() {
     for count in [1_usize, 6, 20] {
@@ -1173,7 +1172,7 @@ async fn scan_pending_requests_profile() {
 /// 20 Agents. Each sample submits a User-signed request, takes the watcher's
 /// scan, and claims the row as its Agent, so the scan's cost is inside the
 /// measurement. Reports rather than asserts a budget.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "profile: reports measurements rather than asserting them"]
 async fn send_to_claim_profile() {
     use crate::request::lifecycle::{ClaimOutcome, ExecutionOrigin, RequestLifecycle};
@@ -1233,7 +1232,7 @@ async fn send_to_claim_profile() {
 /// A request written *during* a scan sits between the concurrent reads and the
 /// merge, so that scan cannot see it; the next scan must, and it must neither
 /// drop nor reorder the rows the first scan handed out.
-#[tokio::test]
+#[nuclei::test]
 async fn a_request_created_during_a_scan_is_picked_up_by_the_next_scan_in_order() {
     use std::sync::Arc;
 
@@ -1262,12 +1261,11 @@ async fn a_request_created_during_a_scan_is_picked_up_by_the_next_scan_in_order(
     let reached = Arc::clone(&gate.reached);
     let release = Arc::clone(&gate.release);
     let watcher = fixture.watcher_for_all().with_scan_gate(gate);
-    let scan = watcher.pending_requests();
-    tokio::pin!(scan);
-    tokio::select! {
+    let mut scan = std::pin::pin!(watcher.pending_requests());
+    nuclei::select! {
         biased;
         _ = reached.notified() => {}
-        result = &mut scan => panic!("the scan finished before its reads: {result:?}"),
+        result = scan.as_mut() => panic!("the scan finished before its reads: {result:?}"),
     }
     fixture
         .insert_request_for_index(
@@ -1302,7 +1300,7 @@ async fn a_request_created_during_a_scan_is_picked_up_by_the_next_scan_in_order(
 /// A parked Agent and a cooling-down Agent are scanned alongside active ones:
 /// the parked Agent's row is observed and left parked, the cooling-down Agent's
 /// row is not re-offered, and the active Agent's work is still handed out once.
-#[tokio::test]
+#[nuclei::test]
 async fn a_parked_and_a_cooling_agent_do_not_block_the_other_agents_rows() {
     use crate::request::watcher::cooldown::ProcessedMark;
     use crate::request::watcher::Watcher as _;

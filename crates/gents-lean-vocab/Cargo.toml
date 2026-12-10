@@ -14,7 +14,7 @@ gents-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 syn = { version = "2", features = ["full", "visit", "visit-mut"] }
-tokio = { workspace = true, features = ["rt"] }
+nuclei.workspace = true
 toml.workspace = true
 
 [build-dependencies]

@@ -106,11 +106,11 @@ pub struct RequestExecutionLease {
 }
 
 impl RequestExecutionLease {
-    pub fn new(generation: String, actor: identity::Did) -> Self {
+    pub fn new(generation: String, actor: identity::Did, node: &defra_node::Node) -> Self {
         Self {
             generation: ExecutionGeneration(generation),
             actor,
-            runtime: gents_store::drop_cleanup::DropCleanup::current(),
+            runtime: gents_store::drop_cleanup::DropCleanup::for_node(node),
         }
     }
 }
@@ -315,7 +315,7 @@ impl RequestLifecycle {
         Ok(())
     }
 
-    pub fn ownership_lost(&self) -> tokio_util::sync::CancellationToken {
+    pub fn ownership_lost(&self) -> nuclei::sync::CancellationToken {
         self.renewal_task
             .as_ref()
             .map(super::execution_renewal::RenewalTask::ownership_lost)

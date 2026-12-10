@@ -722,7 +722,7 @@ impl DefraSessionHook {
                     .await?,
                 ))
             }
-            AgentCommand::Read(parsed) => {
+            AgentCommand::Read(mut parsed) => {
                 if let Err(error) = parsed.validate() {
                     return Ok(invalid_tool_arguments_payload(
                         tool_name,
@@ -730,7 +730,37 @@ impl DefraSessionHook {
                         error.to_string(),
                     ));
                 }
-                if parsed.session_id.trim() == caller.session_id {
+                // A request id alone resolves to its one owning session; the
+                // read then runs on that exact session like a named one.
+                use gents_session::session::message::ReadSession;
+                match gents_session::session::message::read_session(
+                    &self.node, &caller, &tools, &parsed,
+                )
+                .await?
+                {
+                    ReadSession::Session(session_id) => {
+                        parsed.session_id.get_or_insert(session_id);
+                    }
+                    ReadSession::RequestNotReadable => {
+                        return Ok(tool_not_allowed_payload(
+                            tool_name,
+                            "/request_id",
+                            parsed.request_id().unwrap_or_default(),
+                            gents_session::session::message::REQUEST_NOT_READABLE,
+                            tools.target_names(),
+                        ));
+                    }
+                    ReadSession::RequestAmbiguous => {
+                        return Ok(invalid_tool_arguments_payload(
+                            tool_name,
+                            "/request_id",
+                            gents_session::session::message::REQUEST_AMBIGUOUS,
+                        ));
+                    }
+                }
+                let requested_session = parsed.session_id.as_deref().unwrap_or_default();
+                let session_id = requested_session.trim();
+                if session_id == caller.session_id {
                     return Ok(invalid_tool_arguments_payload(
                         tool_name,
                         "/session_id",
@@ -742,14 +772,14 @@ impl DefraSessionHook {
                     &caller.node_did,
                     &caller.agent_did,
                     &tools,
-                    parsed.session_id.trim(),
+                    session_id,
                 )
                 .await?
                 else {
                     return Ok(tool_not_allowed_payload(
                         tool_name,
                         "/session_id",
-                        &parsed.session_id,
+                        requested_session,
                         "session is not messageable; discover available sessions with agent sessions",
                         tools.target_names(),
                     ));

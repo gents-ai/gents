@@ -6,7 +6,7 @@ use crate::schema::catalog::{check_lineages, ensure_runtime, SchemaError};
 /// A collection an earlier build registered before its current fields existed
 /// is on an older lineage: preflight and startup refuse it alike, and neither
 /// its schema nor its rows change.
-#[tokio::test]
+#[nuclei::test]
 async fn a_collection_from_before_its_current_fields_is_refused_without_conversion() {
     let node = fresh_node().await;
     let ids = schemas::HomePolicyIds::node_store();
@@ -44,7 +44,7 @@ async fn a_collection_from_before_its_current_fields_is_refused_without_conversi
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn health_schema_without_its_scoped_key_is_refused_with_all_observations_intact() {
     use crate::config_client::ConfigAccess;
     use crate::schema::catalog::validate_existing_schema;

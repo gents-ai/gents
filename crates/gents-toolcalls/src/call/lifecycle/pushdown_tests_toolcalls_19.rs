@@ -1,6 +1,6 @@
 use gents_session::test_support::{fixture, fixture_access, fixture_query};
 
-#[tokio::test]
+#[nuclei::test]
 async fn post_commit_receipt_loss_replays_into_exact_committed_publication() {
     use gents_protocol::message::{AssistantContent, Message, ToolCall, ToolFunction};
     let (node, path, lifecycle, writer) = fixture("receipt-loss").await;
@@ -97,7 +97,7 @@ async fn post_commit_receipt_loss_replays_into_exact_committed_publication() {
         gents_protocol::tool_call::AwaitMode::Foreground,
     )
     .unwrap();
-    let (first_start, replay_start) = tokio::join!(
+    let (first_start, replay_start) = nuclei::join!(
         first_dispatch.start_running(),
         replay_dispatch.start_running(),
     );

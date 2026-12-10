@@ -21,7 +21,7 @@ enum State {
     Failed,
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn inference_activity_views_match_model_on_served_node() -> anyhow::Result<()> {
     let db = gents_store::test_support::TestStore::start(
         "inference-activity-views",
@@ -29,10 +29,10 @@ async fn inference_activity_views_match_model_on_served_node() -> anyhow::Result
     )
     .await;
     let owner = ConfigAccess::local_as(db.node.clone(), db.node_identity.did().parse()?);
-    let reader = tokio::task::spawn_blocking(|| {
+    let reader = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("inference-activity-reader")
     })
-    .await?;
+    .await;
     let reader_did = reader.did().parse()?;
     GrantSet::OperatorUser.grant(&owner, &reader_did).await?;
     let access = db.client_access(&reader);

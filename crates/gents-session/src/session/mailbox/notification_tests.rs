@@ -65,7 +65,7 @@ fn notification_identity_is_configuration_and_runtime_owned() {
         .is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_notification_cases_drive_durable_writes() {
     let node = tests::test_node().await;
     let access = gents_store::test_support::fixture_agent_access(&node, tests::AGENT_NONCE);
@@ -179,7 +179,7 @@ async fn generated_notification_cases_drive_durable_writes() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn notification_content_cannot_override_identity_or_policy() {
     use gents_loop::tool::Tool;
     let node = tests::test_node().await;
@@ -220,7 +220,7 @@ async fn notification_content_cannot_override_identity_or_policy() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn notification_updates_reject_route_policy_and_terminal_races() {
     let node = tests::test_node().await;
     let access = gents_store::test_support::fixture_agent_access(&node, tests::AGENT_NONCE);
@@ -278,7 +278,7 @@ async fn notification_updates_reject_route_policy_and_terminal_races() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn content_tool_provenance_follows_lean_model() {
     use gents_loop::tool::{AdmittedClientContext, Tool, ToolRequestContext};
     let cases = gents_lean_vocab::families::mailbox_content_provenance::cases();
@@ -348,7 +348,7 @@ async fn content_tool_provenance_follows_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn concurrent_notifications_converge_without_cross_requester_collisions() {
     let node = tests::test_node().await;
     let access = gents_store::test_support::fixture_agent_access(&node, tests::AGENT_NONCE);
@@ -402,7 +402,7 @@ async fn concurrent_notifications_converge_without_cross_requester_collisions() 
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn question_files_an_ask_whatever_the_surface_policy_and_refuses_invalid_payloads() {
     use gents_loop::tool::{AdmittedClientContext, Tool, ToolRequestContext};
     use gents_protocol::mailbox_question::{
@@ -528,7 +528,7 @@ async fn question_files_an_ask_whatever_the_surface_policy_and_refuses_invalid_p
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn mailbox_tool_supports_full_crud_updates_help_and_acp_boundaries() {
     use gents_loop::tool::{AdmittedClientContext, Tool, ToolRequestContext};
     use gents_protocol::mailbox_question::{
@@ -751,7 +751,7 @@ async fn mailbox_tool_supports_full_crud_updates_help_and_acp_boundaries() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn event_file_creates_distinct_notices_in_one_request_and_reuses_exact_retry() {
     use gents_loop::tool::{AdmittedClientContext, Tool, ToolRequestContext};
 

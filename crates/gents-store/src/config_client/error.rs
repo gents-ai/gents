@@ -14,9 +14,9 @@ pub enum ConfigClientError {
     #[error("runtime endpoint cache is unavailable")]
     RuntimeEndpointCache,
     #[error("reading the selected runtime's authentication metadata")]
-    RuntimeAuthenticationHttp(#[source] reqwest::Error),
+    RuntimeAuthenticationHttp(#[source] Box<net::Error>),
     #[error("runtime authentication metadata returned HTTP {0}")]
-    RuntimeAuthenticationStatus(reqwest::StatusCode),
+    RuntimeAuthenticationStatus(net::http::StatusCode),
     #[error("runtime authentication metadata does not identify the selected Node")]
     RuntimeAuthenticationIdentity,
     #[error("the runtime has not advertised usable client authentication; reconnect the runtime")]
@@ -24,11 +24,11 @@ pub enum ConfigClientError {
     #[error("the home's status could not be authenticated: {0}")]
     HomeStatusUnauthenticated(gents_protocol::home_attestation::HomeStatusRefusal),
     #[error("preparing the held client key for a runtime delegation")]
-    ClientDelegationSigner(#[source] Box<vera::vera_rs::SignerError>),
-    #[error("client delegation signing task failed")]
-    ClientDelegationTask(#[source] tokio::task::JoinError),
+    ClientDelegationSigner(#[source] Box<vera_delegation::SignerError>),
+    #[error("client delegation signing task failed: {0}")]
+    ClientDelegationTask(String),
     #[error("signing the client delegation for the selected runtime")]
-    ClientDelegation(#[source] Box<vera::vera_rs::BearerError>),
+    ClientDelegation(#[source] Box<vera_delegation::BearerError>),
     #[error("this read adapter does not support GraphQL variables")]
     ReadVariablesUnsupported,
     #[error(transparent)]
@@ -83,14 +83,14 @@ pub enum ConfigClientError {
     ClientVerifiedMutationGraph(#[source] Box<db::Error>),
     #[error("building the client-signed Agent graph")]
     ClientAgentGraph(#[source] Box<db::Error>),
-    #[error("joining client-signed Agent graph preparation")]
-    ClientAgentGraphJoin(#[source] tokio::task::JoinError),
+    #[error("joining client-signed Agent graph preparation: {0}")]
+    ClientAgentGraphJoin(String),
     #[error("client-signed Agent conversation failed")]
     ClientAgentSigning(#[source] Box<defra_http::HttpError>),
     #[error("client-signed Agent connection failed")]
-    ClientAgentConnection(#[source] Box<tokio_tungstenite::tungstenite::Error>),
+    ClientAgentConnection(#[source] Box<crate::ws::WsConnectError>),
     #[error("client-signed Agent conversation timed out")]
-    ClientAgentTimeout(#[source] tokio::time::error::Elapsed),
+    ClientAgentTimeout(#[source] nuclei::time::error::Elapsed),
     #[error("a DefraDB Bearer authorization is required")]
     BearerRequired,
     #[error("GraphQL subscriptions require an authenticated remote endpoint")]
@@ -98,9 +98,9 @@ pub enum ConfigClientError {
     #[error("GraphQL subscription response is not an event stream: {0:?}")]
     SubscriptionContentType(Option<String>),
     #[error("GraphQL subscription handshake timed out")]
-    SubscriptionHandshake(#[source] tokio::time::error::Elapsed),
+    SubscriptionHandshake(#[source] nuclei::time::error::Elapsed),
     #[error("reading GraphQL subscription events")]
-    SubscriptionStream(#[source] eventsource_stream::EventStreamError<reqwest::Error>),
+    SubscriptionStream(#[source] Box<eventsource_stream::EventStreamError<net::Error>>),
     #[error("unexpected GraphQL subscription event: {0}")]
     SubscriptionEvent(String),
     /// The runtime ended the stream because its subscriber no longer holds
@@ -109,7 +109,7 @@ pub enum ConfigClientError {
     #[error("the runtime ended this subscription: its subscriber lost node read permission")]
     SubscriptionRevoked,
     #[error("invalid authorization header")]
-    AuthorizationHeader(#[source] reqwest::header::InvalidHeaderValue),
+    AuthorizationHeader(#[source] net::http::header::InvalidHeaderValue),
     #[error("expected GraphQL endpoint ending in /graphql, got {graphql}")]
     GraphqlApiBase { graphql: String },
     #[error("ConfigAccess::write requires a GraphQL mutation document")]
@@ -141,21 +141,21 @@ pub enum ConfigClientError {
     #[error(transparent)]
     Query(Box<query::error::QueryError>),
     #[error(transparent)]
-    Http(#[from] reqwest::Error),
+    Http(Box<net::Error>),
     #[error(transparent)]
-    AuthorizationValue(#[from] reqwest::header::ToStrError),
+    AuthorizationValue(#[from] net::http::header::ToStrError),
     #[error(transparent)]
     Response(#[from] crate::graphql::GraphqlResponseError),
     #[error("parsing GraphQL endpoint {url}")]
     ParseEndpoint {
         url: String,
         #[source]
-        source: <reqwest::Url as std::str::FromStr>::Err,
+        source: <url::Url as std::str::FromStr>::Err,
     },
     #[error("GraphQL endpoint {url} has no host")]
     EndpointHost { url: String },
     #[error("encoding DefraDB bearer header")]
-    BearerHeader(#[source] reqwest::header::InvalidHeaderValue),
+    BearerHeader(#[source] net::http::header::InvalidHeaderValue),
     #[error("owned native operation requires local access")]
     LocalAccessRequired,
     #[error("plugin data actor does not match the transaction actor")]
@@ -220,13 +220,13 @@ pub enum ConfigClientError {
     NativePermissionObservation(#[source] Box<db::Error>),
     #[error("node permission grant failed ({status}): {body}")]
     NodePermissionStatus {
-        status: reqwest::StatusCode,
+        status: net::http::StatusCode,
         body: String,
     },
     #[error("{operation} returned HTTP {status}")]
     HttpOperationStatus {
         operation: &'static str,
-        status: reqwest::StatusCode,
+        status: net::http::StatusCode,
     },
     #[error(transparent)]
     PolicyId(#[from] crate::identity::PolicyIdError),
@@ -242,7 +242,7 @@ pub enum ConfigClientError {
     DeterministicVeraPolicyRequiresNodeActor { policy_id: String, node_did: String },
     #[error("transactional relationship request failed ({status}): {body}")]
     RelationshipStatus {
-        status: reqwest::StatusCode,
+        status: net::http::StatusCode,
         body: String,
     },
     #[error(
@@ -295,17 +295,17 @@ pub enum ConfigClientError {
     OwnerStagedPlanReplayUnauthorized,
     #[error("owner-staged route refused the command ({status}): {body}")]
     OwnerStagedRouteStatus {
-        status: reqwest::StatusCode,
+        status: net::http::StatusCode,
         body: String,
     },
     #[error("the runtime refused the Agent's host grant ({status}): {body}")]
     HostGrantStatus {
-        status: reqwest::StatusCode,
+        status: net::http::StatusCode,
         body: String,
     },
     #[error("document relationship request failed ({status}): {body}")]
     DocumentRelationshipStatus {
-        status: reqwest::StatusCode,
+        status: net::http::StatusCode,
         body: String,
     },
     #[error("transactional permission observation returned no decision")]
@@ -322,18 +322,18 @@ pub enum ConfigClientError {
     PostSchema {
         url: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
     },
     #[error("reading schema SDL response from {url}")]
     ReadSchemaResponse {
         url: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
     },
     #[error("schema SDL request to {url} failed with {status}: {body}")]
     SchemaStatus {
         url: String,
-        status: reqwest::StatusCode,
+        status: net::http::StatusCode,
         body: String,
     },
     #[error("adding schema SDL")]
@@ -342,13 +342,13 @@ pub enum ConfigClientError {
     FetchCollectionVersions {
         url: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
     },
     #[error("decoding collection versions from {url}")]
     DecodeCollectionVersions {
         url: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
     },
     #[error(transparent)]
     Json(#[from] serde_json::Error),
@@ -362,36 +362,36 @@ pub enum ConfigClientError {
     SchemaOperation {
         url: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
     },
     #[error("schema operation failed ({status}): {body}")]
     SchemaOperationStatus {
-        status: reqwest::StatusCode,
+        status: net::http::StatusCode,
         body: String,
     },
     #[error("serializing active collection version")]
     SerializeCollectionVersion(#[source] serde_json::Error),
     #[error("building DefraDB configuration HTTP client")]
-    HttpClientBuild(#[source] reqwest::Error),
-    #[error("joining DefraDB configuration HTTP client initialization")]
-    HttpClientJoin(#[source] tokio::task::JoinError),
+    HttpClientBuild(#[source] Box<net::Error>),
+    #[error("joining DefraDB configuration HTTP client initialization: {0}")]
+    HttpClientJoin(String),
     #[error("posting GraphQL mutation to {endpoint}")]
     PostMutation {
         endpoint: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
     },
     #[error("reading GraphQL mutation response from {endpoint}")]
     ReadMutationResponse {
         endpoint: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
     },
     #[error("decoding GraphQL mutation response from {endpoint}")]
     DecodeMutationResponse {
         endpoint: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
     },
     /// Error list returned by DefraDB; its source exposes storage exhaustion.
     #[error(fmt = gents_protocol::error_chain::held)]
@@ -405,19 +405,19 @@ pub enum ConfigClientError {
     PostTxBegin {
         endpoint: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
     },
     #[error("reading tx begin body")]
-    ReadTxBegin(#[source] reqwest::Error),
+    ReadTxBegin(#[source] Box<net::Error>),
     #[error("tx begin returned HTTP {status} from {endpoint}: {body}")]
     TxBeginStatus {
-        status: reqwest::StatusCode,
+        status: net::http::StatusCode,
         endpoint: String,
         body: String,
     },
     #[error("tx begin returned HTTP {status} from {endpoint}")]
     TxBeginStorageFull {
-        status: reqwest::StatusCode,
+        status: net::http::StatusCode,
         endpoint: String,
         #[source]
         source: gents_protocol::database_error::StorageFull,
@@ -430,37 +430,37 @@ pub enum ConfigClientError {
     PostTxGraphql {
         endpoint: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
     },
     #[error("reading transactional GraphQL from {endpoint}")]
     ReadTxGraphql {
         endpoint: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
     },
     #[error("decoding transactional GraphQL from {endpoint}")]
     DecodeTxGraphql {
         endpoint: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
     },
     #[error("posting tx commit to {endpoint}")]
     PostTxCommit {
         endpoint: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
     },
     #[error("reading tx commit body")]
-    ReadTxCommit(#[source] reqwest::Error),
+    ReadTxCommit(#[source] Box<net::Error>),
     #[error("tx commit returned HTTP {status} from {endpoint}: {body}")]
     TxCommitStatus {
-        status: reqwest::StatusCode,
+        status: net::http::StatusCode,
         endpoint: String,
         body: String,
     },
     #[error("tx commit returned HTTP {status} from {endpoint}: {body}")]
     TxCommitStorageFull {
-        status: reqwest::StatusCode,
+        status: net::http::StatusCode,
         endpoint: String,
         body: String,
         #[source]
@@ -470,22 +470,22 @@ pub enum ConfigClientError {
     PostTxDiscard {
         endpoint: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
     },
     #[error("reading tx discard body")]
-    ReadTxDiscard(#[source] reqwest::Error),
+    ReadTxDiscard(#[source] Box<net::Error>),
     #[error("tx discard returned HTTP {status} from {endpoint}: {body}")]
     TxDiscardStatus {
-        status: reqwest::StatusCode,
+        status: net::http::StatusCode,
         endpoint: String,
         body: String,
     },
     #[error("owned embedded operation ended without a result")]
-    OwnedOperationEnded(#[source] tokio::sync::oneshot::error::RecvError),
+    OwnedOperationEnded(#[source] nuclei::sync::oneshot::error::RecvError),
     #[error("embedded node already has a live store claim")]
     StoreClaimHeld,
     #[error("embedded write gate is closed: {error}")]
-    WriteGateClosed { error: tokio::sync::AcquireError },
+    WriteGateClosed { error: nuclei::sync::AcquireError },
     #[error(
         "embedded transaction write admission for {operation} timed out after {timeout:?}; {active_owner_count} active owners, longest-held owner {owner_operation} held for {owner_held_ms}ms"
     )]
@@ -529,9 +529,9 @@ pub enum ConfigClientError {
     #[error("native transaction owner ended before registration")]
     OwnerEndedBeforeRegistration,
     #[error("native transaction registration")]
-    Registration(#[source] tokio::sync::oneshot::error::RecvError),
-    #[error("begin HTTP transaction task")]
-    BeginTask(#[source] tokio::task::JoinError),
+    Registration(#[source] nuclei::sync::oneshot::error::RecvError),
+    #[error("begin HTTP transaction task: {0}")]
+    BeginTask(String),
     #[error("GraphQL variables must be an object")]
     VariablesNotObject,
     #[error("native transaction responses require embedded access")]
@@ -575,10 +575,10 @@ impl ConfigClientError {
     /// DefraDB's explicit structured refusal or an HTTP authentication/ACP
     /// rejection. A missing or hidden document is not evidence of either.
     pub fn is_permission_denied(&self) -> bool {
-        let denied = |status: reqwest::StatusCode| {
+        let denied = |status: net::http::StatusCode| {
             matches!(
                 status,
-                reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+                net::http::StatusCode::UNAUTHORIZED | net::http::StatusCode::FORBIDDEN
             )
         };
         match self {
@@ -619,11 +619,11 @@ impl ConfigClientError {
     /// so it is serving and refused this caller before reading a document.
     pub fn refused_by_runtime(&self) -> bool {
         self.transport_error()
-            .and_then(reqwest::Error::status)
+            .and_then(net::Error::status)
             .is_some_and(|status| {
                 matches!(
                     status,
-                    reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+                    net::http::StatusCode::UNAUTHORIZED | net::http::StatusCode::FORBIDDEN
                 )
             })
             || self
@@ -637,8 +637,8 @@ impl ConfigClientError {
     /// answers 401 with `DELEGATION_REQUIRED_CODE`.
     pub fn edge_requires_delegation(&self) -> bool {
         use gents_protocol::delegation_audience::DELEGATION_REQUIRED_CODE;
-        let named = |status: &reqwest::StatusCode, body: &str| {
-            *status == reqwest::StatusCode::UNAUTHORIZED
+        let named = |status: &net::http::StatusCode, body: &str| {
+            *status == net::http::StatusCode::UNAUTHORIZED
                 && serde_json::from_str::<serde_json::Value>(body).is_ok_and(|body| {
                     body.get("code").and_then(serde_json::Value::as_str)
                         == Some(DELEGATION_REQUIRED_CODE)
@@ -646,7 +646,7 @@ impl ConfigClientError {
         };
         match self.access() {
             Self::Protocol(error) => error.refusal_code().is_some_and(|(status, code)| {
-                status == reqwest::StatusCode::UNAUTHORIZED && code == DELEGATION_REQUIRED_CODE
+                status == net::http::StatusCode::UNAUTHORIZED && code == DELEGATION_REQUIRED_CODE
             }),
             Self::StorageFailure(error) | Self::HttpQuery { source: error, .. } => {
                 error.edge_requires_delegation()
@@ -691,7 +691,7 @@ impl ConfigClientError {
 
     /// The 401 or 403 a node answered this request with, which may refuse
     /// the credential it presented (`Identity.HeldAudience.refusalOf`).
-    pub(crate) fn credential_refusal_status(&self) -> Option<reqwest::StatusCode> {
+    pub(crate) fn credential_refusal_status(&self) -> Option<net::http::StatusCode> {
         let status = match self.access() {
             Self::NodePermissionStatus { status, .. }
             | Self::HttpOperationStatus { status, .. }
@@ -703,17 +703,17 @@ impl ConfigClientError {
             | Self::TxBeginStatus { status, .. }
             | Self::TxCommitStatus { status, .. }
             | Self::TxDiscardStatus { status, .. } => Some(*status),
-            access => access.transport_error().and_then(reqwest::Error::status),
+            access => access.transport_error().and_then(net::Error::status),
         }?;
         matches!(
             status,
-            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+            net::http::StatusCode::UNAUTHORIZED | net::http::StatusCode::FORBIDDEN
         )
         .then_some(status)
     }
 
     /// The HTTP transport source held by this typed access error, if any.
-    pub fn transport_error(&self) -> Option<&reqwest::Error> {
+    pub fn transport_error(&self) -> Option<&net::Error> {
         match self {
             Self::Http(source)
             | Self::RuntimeAuthenticationHttp(source)
@@ -734,7 +734,7 @@ impl ConfigClientError {
             | Self::ReadTxGraphql { source, .. }
             | Self::DecodeTxGraphql { source, .. }
             | Self::PostTxCommit { source, .. }
-            | Self::PostTxDiscard { source, .. } => Some(source),
+            | Self::PostTxDiscard { source, .. } => Some(source.as_ref()),
             Self::Protocol(error) => error.transport_error(),
             Self::StorageFailure(source) | Self::HttpQuery { source, .. } => {
                 source.transport_error()
@@ -766,6 +766,14 @@ impl ConfigClientError {
     pub fn conflict_repeatable(&self) -> Option<bool> {
         match self.access() {
             Self::TransactionConflict(conflict) => Some(conflict.repeatable),
+            _ => None,
+        }
+    }
+
+    /// The store's account of the race a conflict lost, for diagnostics.
+    pub fn conflict_detail(&self) -> Option<&str> {
+        match self.access() {
+            Self::TransactionConflict(conflict) => conflict.detail.as_deref(),
             _ => None,
         }
     }
@@ -909,6 +917,12 @@ impl From<defra_node::Error> for ConfigClientError {
     }
 }
 
+impl From<net::Error> for ConfigClientError {
+    fn from(error: net::Error) -> Self {
+        Self::Http(Box::new(error))
+    }
+}
+
 /// An opaque cause a transaction callback names when it asks to be run again
 /// ([`ConfigClientError::RerunRequested`]). Later attempts of the same
 /// transaction read it back through [`super::ConfigApplyTxn::rerun_notes`];
@@ -962,6 +976,8 @@ impl ConfigClientError {
 pub struct TransactionConflict {
     pub(super) origin: ConflictSource,
     pub(super) repeatable: bool,
+    /// The store's account of the lost race, when it gave one; it names no key.
+    pub(super) detail: Option<String>,
 }
 
 /// External premise: DefraDB can wrap a policy refusal in the document

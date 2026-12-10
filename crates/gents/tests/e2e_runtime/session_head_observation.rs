@@ -138,7 +138,7 @@ async fn replay(trace: Trace) {
     trace.check(Red::Defect, &props);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_head_observation_traces() {
     for json in [
         include_str!("../../proofs/tla/generated/traces/MCSessionHeadObservation.sample-1.json"),

@@ -172,7 +172,7 @@ async fn user_signed_node(
         defra_core::signing::get_identity(user_did).context("test user signer missing")?;
     let input = json!({"node_did": runtime_did});
     let input_for_graph = input.clone();
-    let mut graph = tokio::task::spawn_blocking(move || -> Result<_> {
+    let mut graph = nuclei::task::spawn_blocking(move || -> Result<_> {
         let mut schemas = query::parse_sdl(gents_protocol::schemas::NODE)?;
         Ok(db::block::builder::ClientCreateSignatures::from_input(
             &storage::Crdts::default(),
@@ -181,8 +181,8 @@ async fn user_signed_node(
             &signing,
         )?)
     })
-    .await??;
-    let mut url = reqwest::Url::parse(endpoint.url())?;
+    .await?;
+    let mut url = url::Url::parse(endpoint.url())?;
     anyhow::ensure!(url.set_scheme("ws").is_ok(), "test endpoint must be HTTP");
     url.set_path(&format!("{}/client-sign", url.path()));
     let request = defra_http::client_signed::websocket_request(
@@ -192,10 +192,9 @@ async fn user_signed_node(
             .await?
             .context("test user authorization missing")?,
     )?;
-    let (socket, _) = tokio_tungstenite::connect_async_with_config(
+    let (socket, _) = gents_store::ws::connect_with_config(
         request,
         Some(defra_http::client_signed::websocket_config()),
-        false,
     )
     .await?;
     let query = query::QueryRequest::new(
@@ -208,7 +207,7 @@ async fn user_signed_node(
         .map_err(Into::into)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()> {
     let home = tempfile::tempdir()?;
     // The node runs the runtime's tool ceiling as its permission projector,
@@ -477,10 +476,10 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     let other_runtime = KeyIdentity::load_or_create(home.path().join("other-runtime"), None)?;
     let sibling_signer = gents_store::identity::resolve_agent_identity(runtime.as_ref(), &sibling)?;
     let unmanaged = crate::test_support::identity::UnmanagedSigner(signer.clone());
-    let cases = tokio::task::spawn_blocking(|| {
+    let cases = nuclei::task::spawn_blocking(|| {
         gents_lean_vocab::families::node_provisioning_agent_creator::cases()
     })
-    .await?;
+    .await;
     for case in cases {
         let root: &dyn NodeIdentity = if case.input.runtime_matches {
             runtime.as_ref()
@@ -1343,10 +1342,10 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     let sibling_tools_doc = tools_rows["data"]["Tools"][0]["_docID"]
         .as_str()
         .context("Tools missing")?;
-    let read_started = Arc::new(tokio::sync::Notify::new());
-    let resume = Arc::new(tokio::sync::Notify::new());
+    let read_started = Arc::new(nuclei::sync::Notify::new());
+    let resume = Arc::new(nuclei::sync::Notify::new());
     let paused_once = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let mut in_flight = tokio::spawn({
+    let mut in_flight = nuclei::spawn({
         let access = sibling_writer.clone();
         let owner = runtime.did().to_owned();
         let declaration = declaration.clone();
@@ -1372,8 +1371,8 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
             }).await
         }
     });
-    let started = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        tokio::select! {
+    let started = nuclei::time::timeout(std::time::Duration::from_secs(10), async {
+        nuclei::select! {
             _ = read_started.notified() => Ok(()),
             result = &mut in_flight => anyhow::bail!("cached tool transaction exited before its source read: {result:?}"),
         }
@@ -1383,11 +1382,11 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
         Err(_) => {
             resume.notify_one();
             in_flight.abort();
-            let _ = in_flight.await;
+            let _ = in_flight.join().await;
             anyhow::bail!("cached tool source read did not start");
         }
     }
-    let revocation = tokio::time::timeout(
+    let revocation = nuclei::time::timeout(
         std::time::Duration::from_secs(10),
         user_access.transact_write("test.surface.revoke", |txn| {
             Box::pin(async move {
@@ -1406,15 +1405,15 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     )
     .await;
     resume.notify_one();
-    let raced = match tokio::time::timeout(std::time::Duration::from_secs(10), &mut in_flight).await
-    {
-        Ok(result) => result?,
-        Err(_) => {
-            in_flight.abort();
-            let _ = in_flight.await;
-            anyhow::bail!("cached tool transaction did not finish");
-        }
-    };
+    let raced =
+        match nuclei::time::timeout(std::time::Duration::from_secs(10), &mut in_flight).await {
+            Ok(result) => result,
+            Err(_) => {
+                in_flight.abort();
+                let _ = in_flight.join().await;
+                anyhow::bail!("cached tool transaction did not finish");
+            }
+        };
     revocation.context("surface revocation was blocked by cached tool transaction")??;
     let raced_write = raced.is_ok();
     let raced_rows = sibling_writer
@@ -1829,7 +1828,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     // A plugin-only pack is retired through plugin removal: the local store
     // releases its plugins, then the Agent records the disappearance.
     let local_home = plugin_home.path().to_owned();
-    let local = tokio::task::spawn_blocking(move || {
+    let local = nuclei::task::spawn_blocking(move || {
         gents_pack::pack::plugin_lifecycle::remove_local(
             &local_home,
             "fixture/native_echo_pack",
@@ -1837,7 +1836,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
             |()| Ok(()),
         )
     })
-    .await??;
+    .await?;
     assert!(!local.plugins.is_empty());
     gents_pack::pack::record_plugin_store_change_as(
         &creator_access,
@@ -1882,7 +1881,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
             .map(|signature| signature.identity.as_str()),
         Some(creator_signer.as_str())
     );
-    let archive =tokio::task::spawn_blocking(|| -> Result<gents_pack::pack::archive::PackArchive> {
+    let archive =nuclei::task::spawn_blocking(|| -> Result<gents_pack::pack::archive::PackArchive> {
         let directory = tempfile::tempdir()?;
         let manifest = json!({"manifest_version":1,"name":"native_child","namespace":"fixture","version":"1.0.0",
             "description":"Agent provisioning fixture","authors":["Fixture"],
@@ -1895,7 +1894,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
         std::fs::write(directory.path().join("README.md"), "# Fixture\n\n## Usage\nFixture")?;
         let (bytes, _) = gents_pack::pack::archive::pack_dir(directory.path())?;
         Ok(gents_pack::pack::archive::PackArchive::from_bytes(&bytes)?)
-    }).await??;
+    }).await?;
     let distribution = gents_pack::pack::node_packs::Distribution::stored(
         archive,
         gents_pack::pack::PackSource::Store,

@@ -421,7 +421,7 @@ impl Tool for UnrestrictedBashTool {
 mod input_tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn read_only_bash_malformed_command_reports_corrective_invalid_argument() {
         let root = tempfile::tempdir().unwrap();
         let tool = ReadOnlyBashTool::new(

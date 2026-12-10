@@ -14,7 +14,7 @@ async fn open(
     interactive: bool,
     cache: Cache,
 ) -> (Result<ClientRuntime>, Option<Vec<u8>>) {
-    let (native, editor) = tokio::io::duplex(MAX_FRAME_BYTES);
+    let (native, editor) = nuclei::io::duplex(MAX_FRAME_BYTES);
     let provider = Arc::new(Provider::new(paths.root().to_owned(), interactive, native));
     let options = ClientRuntimeOptions {
         store_key_custody: gents_store::local::store_key::StoreKeyCustodyChoice::Keychain,
@@ -59,7 +59,7 @@ async fn open(
         // acknowledging custody; native startup must not open the database.
         Some(bytes)
     };
-    tokio::join!(
+    nuclei::join!(
         ClientRuntime::start_with_paths_and_options(paths.clone(), options),
         exchange
     )
@@ -98,9 +98,7 @@ fn explicit_unlock_preserves_history_when_the_editor_cannot_cache_its_key() {
         return;
     }
     gents_server::without_keychain_prompts(|| {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()?;
+        let runtime = nuclei::runtime::Builder::new().build()?;
         runtime.block_on(async {
             let home = tempfile::tempdir()?;
             let paths = DesktopPaths::from_root(home.path().to_owned());

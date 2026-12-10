@@ -20,7 +20,7 @@ async fn moved(
     Ok(home.serve().await?.0)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_backup_follows_its_active_device_to_a_new_address_across_restarts() -> anyhow::Result<()>
 {
     let paired = Paired::start().await?;

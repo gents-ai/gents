@@ -32,7 +32,7 @@ fn completed() -> serde_json::Value {
     } } })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn tool_call_deltas_share_one_call_yielded_after_everything_said() {
     let events = [
         json!({ "type": "response.created", "response": {} }),
@@ -76,7 +76,7 @@ async fn tool_call_deltas_share_one_call_yielded_after_everything_said() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn reasoning_streams_as_plaintext_deltas_then_its_summary_and_encrypted_content() {
     let read = responses(&[
         json!({ "type": "response.reasoning_summary_text.delta", "item_id": "rs_1", "delta": "Weighing " }),
@@ -109,7 +109,7 @@ async fn reasoning_streams_as_plaintext_deltas_then_its_summary_and_encrypted_co
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn usage_without_cache_details_is_unreported_and_absent_usage_charges_nothing() {
     let unreported = responses(&[
         json!({ "type": "response.output_text.delta", "delta": "Hi" }),
@@ -140,7 +140,7 @@ async fn usage_without_cache_details_is_unreported_and_absent_usage_charges_noth
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_and_error_frames_fail_the_response_with_the_provider_wording() {
     let failed = responses(&[
         json!({ "type": "response.output_text.delta", "delta": "partial" }),
@@ -172,7 +172,7 @@ async fn failed_and_error_frames_fail_the_response_with_the_provider_wording() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_response_cut_at_its_output_limit_keeps_its_usage_and_finished_calls() {
     let cut = responses(&[
         json!({ "type": "response.output_text.delta", "delta": "partial" }),
@@ -212,7 +212,7 @@ async fn a_response_cut_at_its_output_limit_keeps_its_usage_and_finished_calls()
 const UNTERMINATED: &str =
     "error ResponseError: provider stream ended without an explicit protocol terminal event";
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_event_that_is_not_json_or_a_body_without_a_terminal_event_fails_the_response() {
     let unreadable = body(&[json!({ "type": "response.output_text.delta", "delta": "partial" })])
         + "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"lo\n\n"
@@ -244,7 +244,7 @@ async fn an_event_that_is_not_json_or_a_body_without_a_terminal_event_fails_the_
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_response_ends_at_its_terminal_event_on_a_connection_the_server_keeps_open() {
     use crate::provider::sse::replay::kept_alive;
     let text = json!({ "type": "response.output_text.delta", "delta": "Hi" });
@@ -269,7 +269,7 @@ async fn the_response_ends_at_its_terminal_event_on_a_connection_the_server_keep
     assert_eq!(trace(&read), ["text Hi", "error ProviderError: boom"]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn each_finished_call_is_yielded_once_in_the_order_of_the_output() {
     let call = |id: &str, arguments: &str| {
         json!({
@@ -308,7 +308,7 @@ async fn each_finished_call_is_yielded_once_in_the_order_of_the_output() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_call_finished_only_by_its_arguments_event_is_a_call() {
     let read = responses(&[
         json!({ "type": "response.output_item.added", "item": function_call("") }),
@@ -331,7 +331,7 @@ async fn a_call_finished_only_by_its_arguments_event_is_a_call() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_call_finished_by_its_argument_text_takes_what_it_lacks_from_the_terminal_output() {
     let mut terminal = completed();
     terminal["response"]["output"] = json!([
@@ -357,7 +357,7 @@ async fn a_call_finished_by_its_argument_text_takes_what_it_lacks_from_the_termi
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_finished_call_without_its_name_fails_the_response() {
     let events = [
         json!({ "type": "response.output_text.delta", "delta": "partial" }),
@@ -373,7 +373,7 @@ async fn a_finished_call_without_its_name_fails_the_response() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_failure_without_a_message_is_reported_by_its_code_or_type() {
     for (event, expected) in [
         (

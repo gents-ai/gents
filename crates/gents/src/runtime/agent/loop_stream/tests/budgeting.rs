@@ -86,7 +86,7 @@ fn turn_budgets_follow_the_lean_model() {
 
 /// A staged per-turn reduction writes its row only once the rebuilt request
 /// fits.
-#[tokio::test]
+#[nuclei::test]
 async fn staged_turn_reduction_commits_its_row_only_when_the_rebuilt_request_fits() {
     use gents_store::identity::NodeIdentity as _;
     for case in gents_lean_vocab::families::contract_cases_compaction_projection_join_staged_turn_reduction::cases() {

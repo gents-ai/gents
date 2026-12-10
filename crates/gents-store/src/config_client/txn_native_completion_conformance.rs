@@ -7,7 +7,7 @@ use crypto::keys::PrivateKey;
 use defra_core::signing::{RemoteSigner, SigningAuthorization, SigningConfig, SigningKeyType};
 use defra_node::Node as EmbeddedNode;
 use identity::{Identity as _, RawIdentity};
-use tokio::sync::Notify;
+use nuclei::sync::Notify;
 
 use super::{
     mutation_write_gate, ConfigAccess, ConfigApplyTxn, NativeOperationTracker, TxnBackend,
@@ -105,7 +105,7 @@ async fn signed_node() -> (Arc<EmbeddedNode>, Arc<BlockingSigner>, ReleaseSigner
     (node, signer, release)
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "crate::test_support::test_runtime_builder")]
 async fn lean_auto_commit_completion_owns_the_real_signed_worker() {
     for case in
         gents_lean_vocab::families::native_completion_auto_commit_scenario::cases::<String>()
@@ -120,7 +120,7 @@ async fn lean_auto_commit_completion_owns_the_real_signed_worker() {
                 "native_started" => {
                     signer.armed.store(true, Ordering::Release);
                     let node = node.clone();
-                    caller = Some(tokio::spawn(async move {
+                    caller = Some(nuclei::spawn(async move {
                         ConfigAccess::write_local(
                             &node,
                             "test.native_completion.actual_signer",
@@ -128,7 +128,7 @@ async fn lean_auto_commit_completion_owns_the_real_signed_worker() {
                         )
                         .await
                     }));
-                    tokio::time::timeout(Duration::from_secs(10), signer.entered.notified())
+                    nuclei::time::timeout(Duration::from_secs(10), signer.entered.notified())
                         .await
                         .expect("the real signed database worker reaches the signer");
                     for _ in 1..super::MUTATION_WRITE_GATE_CAPACITY {
@@ -143,10 +143,10 @@ async fn lean_auto_commit_completion_owns_the_real_signed_worker() {
                     }
                 }
                 "caller_timed_out" => {
-                    tokio::time::pause();
-                    tokio::time::advance(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT).await;
-                    let result = caller.take().unwrap().await.unwrap();
-                    tokio::time::resume();
+                    nuclei::time::pause();
+                    nuclei::time::advance(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT).await;
+                    let result = caller.take().unwrap().join().await.unwrap();
+                    nuclei::time::resume();
                     let error = result.expect_err("caller must observe timeout");
                     assert!(
                         crate::config_client::is_transaction_step_unavailable(&error),
@@ -157,11 +157,11 @@ async fn lean_auto_commit_completion_owns_the_real_signed_worker() {
                 "caller_cancelled" => {
                     let task = caller.take().unwrap();
                     task.abort();
-                    assert!(task.await.unwrap_err().is_cancelled());
+                    assert!(task.join().await.unwrap_err().is_cancelled());
                 }
                 "native_returned" => {
                     signer.release();
-                    let acquired = tokio::time::timeout(
+                    let acquired = nuclei::time::timeout(
                         Duration::from_secs(10),
                         gate.acquire(
                             WriteOperation::new("test.native_completion.drained").unwrap(),
@@ -208,20 +208,20 @@ async fn lean_auto_commit_completion_owns_the_real_signed_worker() {
 }
 
 async fn wait_for_native_count(tracker: &NativeOperationTracker, expected: usize) {
-    tokio::time::timeout(Duration::from_secs(10), async {
+    nuclei::time::timeout(Duration::from_secs(10), async {
         loop {
             let count = tracker.state.lock().unwrap().in_flight;
             if count == expected {
                 return;
             }
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         }
     })
     .await
     .expect("native operation count reaches the modeled observation");
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "crate::test_support::test_runtime_builder")]
 async fn lean_abandoned_registry_retains_gate_until_every_native_operation_drains() {
     for case in gents_lean_vocab::families::native_completion_registry_scenario::cases::<String>() {
         case.check(abandoned_registry_observations(&case.input.events).await);
@@ -263,7 +263,7 @@ async fn abandoned_registry_observations(
     let entered = Arc::new(Notify::new());
     let release = Arc::new(Notify::new());
     let worker_release = release.clone();
-    let caller = tokio::spawn(async move {
+    let caller = nuclei::spawn(async move {
         ConfigApplyTxn::with_native_operation_pause(entered, worker_release, async {
             futures::future::join_all(
                 (0..operation_count).map(|_| txn.execute("{ NativeCompletionProbe { value } }")),
@@ -273,10 +273,10 @@ async fn abandoned_registry_observations(
         .await
     });
     wait_for_native_count(&tracker, operation_count).await;
-    tokio::time::pause();
-    tokio::time::advance(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT).await;
-    let results = caller.await.unwrap();
-    tokio::time::resume();
+    nuclei::time::pause();
+    nuclei::time::advance(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT).await;
+    let results = caller.join().await.unwrap();
+    nuclei::time::resume();
     assert!(results.iter().all(Result::is_err));
 
     let response = node
@@ -312,7 +312,7 @@ async fn abandoned_registry_observations(
     release.notify_one();
     let acquire_after_drain =
         gate.acquire(WriteOperation::new("test.native_completion.all_drained").unwrap());
-    let acquired = tokio::time::timeout(Duration::from_secs(10), acquire_after_drain)
+    let acquired = nuclei::time::timeout(Duration::from_secs(10), acquire_after_drain)
         .await
         .unwrap()
         .unwrap();
@@ -369,7 +369,7 @@ async fn release_outstanding_native(tracker: &NativeOperationTracker, release: &
     }
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "crate::test_support::test_runtime_builder")]
 async fn lean_abandoned_transaction_defers_explicit_rollback_to_its_drop() {
     for case in gents_lean_vocab::families::native_completion_transaction_trace::cases::<String>() {
         let observed = abandoned_transaction_trace(&case.input.events).await;
@@ -408,22 +408,22 @@ async fn abandoned_transaction_trace(events: &[String]) -> Vec<TransactionTraceV
                     async move { txn.execute("{ NativeCompletionProbe { value } }").await },
                 ));
                 let expected = tracker.state.lock().unwrap().in_flight + 1;
-                tokio::select! {
+                nuclei::select! {
                     _ = caller.as_mut() => panic!("the paused native statement cannot return"),
                     () = wait_for_native_count(&tracker, expected) => {}
                 }
                 callers.push(caller);
             }
             "caller_timed_out" => {
-                tokio::time::pause();
-                tokio::time::advance(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT).await;
+                nuclei::time::pause();
+                nuclei::time::advance(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT).await;
                 for caller in callers.drain(..) {
                     let error = caller.await.expect_err("the caller times out");
                     assert!(crate::config_client::is_transaction_step_unavailable(
                         &error
                     ));
                 }
-                tokio::time::resume();
+                nuclei::time::resume();
                 caller_timed_out = true;
             }
             "caller_cancelled" => callers.clear(),

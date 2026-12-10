@@ -11,7 +11,7 @@ fn parsed_request_state(value: &str) -> RequestLifecycleState {
     })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn claim_atomically_projects_the_request_owned_session() {
     let db = support::trial_store("claim-atomically-projects-session").await;
     let fixture = support::managed_agent_fixture(&db).await;
@@ -83,7 +83,7 @@ async fn claim_atomically_projects_the_request_owned_session() {
     assert_eq!(latest.lifecycle_state, RequestLifecycleState::Claimed);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn terminalizing_an_older_request_preserves_the_latest_projection() {
     let db = trial_store("older-request-terminal-preserves-latest").await;
     let actors = support::agent_requests::RequestActors::new(&db).await;
@@ -552,7 +552,7 @@ fn scoped_matrix_lifecycle(
     lifecycle
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn production_request_writers_only_reach_contracted_edges() {
     const START_STATES: [&str; 9] = [
         "pending",
@@ -797,7 +797,7 @@ async fn production_request_writers_only_reach_contracted_edges() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn materialized_lineage_follows_the_lean_model() {
     use gents_session::request::lifecycle::materialize::TriggerProvenanceRefusal;
     let db = support::trial_store("materialized-lineage").await;
@@ -1572,7 +1572,7 @@ async fn fetch_deadline_runtime_row(
     serde_json::from_value(response["data"]["AgentRequest"][0].clone()).expect("deadline row")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn terminal_repair_sweep_follows_the_lean_scope_model() {
     use gents_lean_vocab::families::request_repair_scope_sweep;
     for case in
@@ -1580,11 +1580,10 @@ async fn terminal_repair_sweep_follows_the_lean_scope_model() {
     {
         let db = trial_store("terminal-repair-scope").await;
         let actors = support::agent_requests::RequestActors::new(&db).await;
-        let foreign = tokio::task::spawn_blocking(|| {
+        let foreign = nuclei::task::spawn_blocking(|| {
             gents_store::test_support::test_identity("foreign-owner")
         })
-        .await
-        .unwrap();
+        .await;
         let expired = (chrono::Utc::now() - chrono::Duration::seconds(1)).to_rfc3339();
         let live = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
         let mut docs = Vec::new();

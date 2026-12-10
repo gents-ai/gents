@@ -13,9 +13,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
 use defra_node::Node as EmbeddedNode;
+use nuclei::sync::{Barrier, Notify};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::sync::{Barrier, Notify};
 use tracing::field::{Field, Visit};
 use tracing_subscriber::layer::{Context as LayerContext, SubscriberExt};
 use tracing_subscriber::{Layer, Registry};
@@ -33,14 +33,15 @@ fn transaction_id(txn: &ConfigApplyTxn<'_>) -> String {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn tracked_transaction_finality_distinguishes_rejection_from_lost_receipt() {
     let cases =
-        tokio::task::spawn_blocking(|| {
+        nuclei::task::spawn_blocking(|| {
             gents_lean_vocab::families::contracts_pack_installation_finality_transaction::cases::<
                 String,
             >()
         })
+        .join()
         .await
         .unwrap();
     let node = Arc::new(crate::test_support::node_builder().build().await.unwrap());
@@ -129,23 +130,24 @@ async fn tracked_transaction_finality_distinguishes_rejection_from_lost_receipt(
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn http_transaction_cursors_keep_all_pages() {
     let root = tempfile::tempdir().unwrap();
     let key = root.path().join("cursor.key");
-    let identity = tokio::task::spawn_blocking(move || {
+    let identity = nuclei::task::spawn_blocking(move || {
         crate::identity::KeyIdentity::load_or_create(key, None)
     })
+    .join()
     .await
     .unwrap()
     .unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
     let node = Arc::new(
         EmbeddedNode::builder()
             .with_node_identity_did(identity.did())
             .with_node_acp_enabled()
-            .with_http(defra_node::HttpConfig::with_listener(listener.into_std().unwrap()).unwrap())
+            .with_http(defra_node::HttpConfig::with_listener(listener.into_inner()).unwrap())
             .build()
             .await
             .unwrap(),
@@ -204,7 +206,7 @@ async fn http_transaction_cursors_keep_all_pages() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn config_access_entry_admission_matches_lean() {
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
     ConfigAccess::local(Arc::clone(&node))
@@ -243,7 +245,7 @@ async fn config_access_entry_admission_matches_lean() {
             "write" => false,
             other => panic!("unknown operation {other}"),
         };
-        let mut operation = tokio::spawn(async move {
+        let mut operation = nuclei::spawn(async move {
             if read_only {
                 let access = ConfigAccess::local(operation_node);
                 access
@@ -271,16 +273,16 @@ async fn config_access_entry_admission_matches_lean() {
                 .map_err(|error| format!("{error:#}"))
             }
         });
-        let proceeded = tokio::select! {
+        let proceeded = nuclei::select! {
             result = &mut operation => {
-                assert!(result.unwrap().unwrap(), "{:?}", case.input);
+                assert!(result.unwrap(), "{:?}", case.input);
                 true
             }
             () = wait_for_gate_waiters(&gate, 1) => false,
         };
         drop(held);
         if !proceeded {
-            assert!(operation.await.unwrap().unwrap(), "{:?}", case.input);
+            assert!(operation.join().await.unwrap().unwrap(), "{:?}", case.input);
         }
         case.check(proceeded);
     }
@@ -392,7 +394,7 @@ fn write_attempt_capture_sees_a_callsite_first_reached_on_an_unsubscribed_thread
 /// clean known no-op commit and INFO for a mutation. Capture relies on
 /// `enable_scoped_event_capture`, since tracing's process-wide callsite
 /// interest would otherwise depend on which test thread reached it first.
-#[tokio::test]
+#[nuclei::test]
 async fn clean_known_noop_commit_is_debug_but_mutation_is_info() {
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
     node.add_collection("type WriteTelemetryLevelProbe { value: String }")
@@ -435,7 +437,7 @@ async fn clean_known_noop_commit_is_debug_but_mutation_is_info() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn queued_auto_commit_cancellation_is_not_reported_as_native_pending() {
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
     let gate = super::mutation_write_gate(&node);
@@ -443,7 +445,7 @@ async fn queued_auto_commit_cancellation_is_not_reported_as_native_pending() {
     let (events, subscriber) = write_attempt_capture();
     let _subscriber_guard = tracing::dispatcher::set_default(&subscriber);
 
-    let result = tokio::time::timeout(
+    let result = nuclei::time::timeout(
         Duration::from_secs(1),
         ConfigAccess::write_local(
             &node,
@@ -472,7 +474,7 @@ async fn queued_auto_commit_cancellation_is_not_reported_as_native_pending() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn successful_mutation_pause_is_one_shot_and_task_scoped() {
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
     node.add_collection("type MutationPauseProbe { value: String }")
@@ -502,8 +504,8 @@ async fn successful_mutation_pause_is_one_shot_and_task_scoped() {
         }),
     ));
 
-    tokio::time::timeout(Duration::from_secs(30), async {
-        tokio::select! {
+    nuclei::time::timeout(Duration::from_secs(30), async {
+        nuclei::select! {
             () = reached.notified() => {}
             result = &mut paused => panic!("transaction finished before selected pause: {result:?}"),
         }
@@ -540,8 +542,8 @@ async fn successful_mutation_pause_is_one_shot_and_task_scoped() {
             })
         }),
     ));
-    tokio::time::timeout(Duration::from_secs(30), async {
-        tokio::select! {
+    nuclei::time::timeout(Duration::from_secs(30), async {
+        nuclei::select! {
             () = queued.notified() => {}
             result = &mut contender => panic!("contender acquired a held write gate: {result:?}"),
         }
@@ -553,13 +555,13 @@ async fn successful_mutation_pause_is_one_shot_and_task_scoped() {
         "contender acquired the gate before release"
     );
     release.notify_one();
-    let (result, fired) = tokio::time::timeout(Duration::from_secs(30), paused)
+    let (result, fired) = nuclei::time::timeout(Duration::from_secs(30), paused)
         .await
         .expect("paused transaction did not resume after release");
     result.expect("paused transaction commits after release");
     assert!(fired, "selected pause never fired");
     assert_eq!(completed.load(Ordering::Relaxed), 3);
-    tokio::time::timeout(Duration::from_secs(30), contender)
+    nuclei::time::timeout(Duration::from_secs(30), contender)
         .await
         .expect("queued contender did not resume")
         .expect("queued contender committed after gate release");
@@ -577,7 +579,7 @@ async fn successful_mutation_pause_is_one_shot_and_task_scoped() {
         async {},
     )
     .await;
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(10),
         ConfigAccess::transact_local_write(&node, None, "test.after_mutation_pause", |txn| {
             Box::pin(async move {
@@ -617,7 +619,7 @@ async fn successful_mutation_pause_is_one_shot_and_task_scoped() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn armed_mutation_pause_does_not_consume_an_out_of_scope_write() {
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
     node.add_collection("type ArmedMutationPauseProbe { value: String }")
@@ -647,15 +649,15 @@ async fn armed_mutation_pause_does_not_consume_an_out_of_scope_write() {
         },
     ));
 
-    tokio::time::timeout(Duration::from_secs(30), async {
-        tokio::select! {
+    nuclei::time::timeout(Duration::from_secs(30), async {
+        nuclei::select! {
             () = armed.notified() => {}
             result = &mut scoped => panic!("armed scope completed before its trigger: {result:?}"),
         }
     })
     .await
     .expect("pause scope was not armed");
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(30),
         ConfigAccess::transact_local_write(&node, None, "test.outside_armed_mutation_pause", |txn| {
             Box::pin(async move {
@@ -670,8 +672,8 @@ async fn armed_mutation_pause_does_not_consume_an_out_of_scope_write() {
     .expect("out-of-scope write committed");
 
     trigger.notify_one();
-    tokio::time::timeout(Duration::from_secs(30), async {
-        tokio::select! {
+    nuclei::time::timeout(Duration::from_secs(30), async {
+        nuclei::select! {
             () = reached.notified() => {}
             result = &mut scoped => panic!("scoped mutation bypassed its armed pause: {result:?}"),
         }
@@ -679,7 +681,7 @@ async fn armed_mutation_pause_does_not_consume_an_out_of_scope_write() {
     .await
     .expect("scoped first mutation did not reach its pause");
     release.notify_one();
-    let (result, fired) = tokio::time::timeout(Duration::from_secs(30), scoped)
+    let (result, fired) = nuclei::time::timeout(Duration::from_secs(30), scoped)
         .await
         .expect("scoped transaction did not resume after release");
     result.expect("scoped transaction committed after release");
@@ -800,7 +802,7 @@ async fn cancelled_after_begin_trace(steps: usize) -> Vec<NativeObservation> {
         |_| Box::pin(async { Ok::<_, TestError>(()) }),
     ));
 
-    tokio::select! {
+    nuclei::select! {
         () = registered_notify.notified() => {}
         result = &mut transaction => panic!("transaction finished before cancellation: {result:?}"),
     }
@@ -873,7 +875,7 @@ async fn abandoned_statement_trace(steps: usize) -> Vec<NativeObservation> {
     let node_for_transaction = Arc::clone(&node);
     let reached_for_task = Arc::clone(&reached);
     let release_for_task = Arc::clone(&release);
-    let transaction = tokio::spawn(async move {
+    let transaction = nuclei::spawn(async move {
         ConfigApplyTxn::with_native_operation_pause(
             reached_for_task,
             release_for_task,
@@ -904,17 +906,20 @@ async fn abandoned_statement_trace(steps: usize) -> Vec<NativeObservation> {
         .await
     });
 
-    tokio::time::timeout(Duration::from_secs(5), reached.notified())
+    nuclei::time::timeout(Duration::from_secs(5), reached.notified())
         .await
         .expect("signed native-operation owner reached its test pause");
-    tokio::time::pause();
-    tokio::time::advance(super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT + Duration::from_secs(1))
-        .await;
+    nuclei::time::pause();
+    nuclei::time::advance(
+        super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT + Duration::from_secs(1),
+    )
+    .await;
     let error = transaction
+        .join()
         .await
         .expect("transaction caller task")
         .expect_err("abandoned statement must fail its transaction");
-    tokio::time::resume();
+    nuclei::time::resume();
     let caller = if crate::config_client::is_transaction_step_unavailable(&error) {
         "timed_out"
     } else {
@@ -936,9 +941,9 @@ async fn abandoned_statement_trace(steps: usize) -> Vec<NativeObservation> {
     }];
 
     release.notify_one();
-    tokio::time::timeout(Duration::from_secs(30), async {
+    nuclei::time::timeout(Duration::from_secs(30), async {
         while in_flight(&tracker) > 0 || gate_owns(&gate, "test.native_completion_abandonment") {
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         }
     })
     .await
@@ -964,7 +969,7 @@ async fn abandoned_statement_trace(steps: usize) -> Vec<NativeObservation> {
     observed
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "crate::test_support::test_runtime_builder")]
 async fn native_abandonment_traces_match_lean() {
     for case in gents_lean_vocab::families::native_completion_trace_abandonment::cases::<
         String,
@@ -980,7 +985,7 @@ async fn native_abandonment_traces_match_lean() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "crate::test_support::test_runtime_builder")]
 async fn swallowed_abandoned_statement_cannot_start_another_statement_or_commit() {
     let dir = tempfile::tempdir().unwrap();
     let identity = crate::identity::KeyIdentity::load_or_create(dir.path().join("node.key"), None)
@@ -1004,7 +1009,7 @@ async fn swallowed_abandoned_statement_cannot_start_another_statement_or_commit(
     let release_for_task = Arc::clone(&release);
     let attempts_for_task = Arc::clone(&attempts);
     let node_for_transaction = Arc::clone(&node);
-    let transaction = tokio::spawn(async move {
+    let transaction = nuclei::spawn(async move {
         ConfigApplyTxn::with_native_operation_pause(
             reached_for_task,
             release_for_task,
@@ -1039,13 +1044,16 @@ async fn swallowed_abandoned_statement_cannot_start_another_statement_or_commit(
         .await
     });
 
-    tokio::time::timeout(Duration::from_secs(5), reached.notified())
+    nuclei::time::timeout(Duration::from_secs(5), reached.notified())
         .await
         .expect("signed native operation reached its pause");
-    tokio::time::pause();
-    tokio::time::advance(super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT + Duration::from_secs(1))
-        .await;
+    nuclei::time::pause();
+    nuclei::time::advance(
+        super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT + Duration::from_secs(1),
+    )
+    .await;
     let error = transaction
+        .join()
         .await
         .expect("transaction task")
         .expect_err("callback cannot commit after swallowing an abandoned operation");
@@ -1057,7 +1065,7 @@ async fn swallowed_abandoned_statement_cannot_start_another_statement_or_commit(
         1,
         "poisoned callback replayed"
     );
-    tokio::time::resume();
+    nuclei::time::resume();
     release.notify_one();
 
     ConfigAccess::write_local(
@@ -1079,7 +1087,7 @@ async fn swallowed_abandoned_statement_cannot_start_another_statement_or_commit(
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn cancellation_before_begin_reports_no_scheduled_rollback() {
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
     let gate = super::mutation_write_gate(&node);
@@ -1093,7 +1101,7 @@ async fn cancellation_before_begin_reports_no_scheduled_rollback() {
         |_| Box::pin(async { Ok::<_, TestError>(()) }),
     ));
 
-    tokio::time::timeout(Duration::from_millis(10), &mut transaction)
+    nuclei::time::timeout(Duration::from_millis(10), &mut transaction)
         .await
         .expect_err("transaction remains blocked before begin");
     drop(transaction);
@@ -1112,7 +1120,7 @@ async fn cancellation_before_begin_reports_no_scheduled_rollback() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "crate::test_support::test_runtime_builder")]
 async fn stalled_callback_releases_the_embedded_write_gate() {
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
     node.add_collection("type WriteAfterStall { value: String }")
@@ -1133,14 +1141,14 @@ async fn stalled_callback_releases_the_embedded_write_gate() {
         },
     ));
 
-    tokio::select! {
+    nuclei::select! {
         () = entered.notified() => {}
         result = &mut stalled => panic!("transaction finished before callback stalled: {result:?}"),
     }
-    tokio::time::pause();
-    tokio::time::advance(super::EMBEDDED_TRANSACTION_CALLBACK_TIMEOUT).await;
+    nuclei::time::pause();
+    nuclei::time::advance(super::EMBEDDED_TRANSACTION_CALLBACK_TIMEOUT).await;
     let error = stalled.await.expect_err("stalled transaction times out");
-    tokio::time::resume();
+    nuclei::time::resume();
     assert!(
         error.to_string().contains("callback timed out"),
         "{}",
@@ -1166,7 +1174,7 @@ async fn stalled_callback_releases_the_embedded_write_gate() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn nested_canonical_write_fails_fast_and_releases_the_embedded_write_gate() {
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
     node.add_collection("type NestedWriteProbe { value: String }")
@@ -1287,7 +1295,7 @@ async fn nested_canonical_write_fails_fast_and_releases_the_embedded_write_gate(
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn write_gate_timeout_names_waiter_and_current_owner() {
     let gate = Arc::new(super::MutationWriteGate::new());
     let owners = fill_write_gate(&gate, "test.current_owner").await;
@@ -1298,12 +1306,12 @@ async fn write_gate_timeout_names_waiter_and_current_owner() {
         ),
     );
 
-    tokio::select! {
+    nuclei::select! {
         biased;
         _ = &mut waiting => panic!("waiter completed while the owner holds the gate"),
-        _ = tokio::task::yield_now() => {}
+        _ = nuclei::task::yield_now() => {}
     }
-    tokio::time::advance(super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT).await;
+    nuclei::time::advance(super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT).await;
     let error = match waiting.as_mut().await {
         Ok(_) => panic!("waiting operation acquired a gate that is still owned"),
         Err(error) => error,
@@ -1326,7 +1334,7 @@ async fn write_gate_timeout_names_waiter_and_current_owner() {
     drop(owners);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_rollback_abandons_before_transaction_retry_backoff() {
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
     let node_for_begin = &node;
@@ -1374,8 +1382,8 @@ async fn failed_rollback_abandons_before_transaction_retry_backoff() {
         ),
     ));
 
-    tokio::time::timeout(Duration::from_secs(30), async {
-        tokio::select! {
+    nuclei::time::timeout(Duration::from_secs(30), async {
+        nuclei::select! {
             () = retry_boundary.notified() => {}
             result = &mut transaction => panic!("transaction completed before retry backoff: {result:?}"),
         }
@@ -1407,19 +1415,20 @@ async fn failed_rollback_abandons_before_transaction_retry_backoff() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn stalled_cancellation_cleanup_releases_the_embedded_write_gate() {
     let gate = Arc::new(super::MutationWriteGate::new());
     let mut owners = fill_write_gate(&gate, "test.stalled_cleanup_owner").await;
     let guard = owners.remove(0);
-    let cleanup = tokio::spawn(super::cleanup_while_holding_write_gate(
+    let cleanup = nuclei::spawn(super::cleanup_while_holding_write_gate(
         Some(guard),
         std::future::pending::<()>(),
     ));
 
     assert_eq!(gate.permits.available_permits(), 0);
-    tokio::time::advance(super::EMBEDDED_TRANSACTION_ROLLBACK_TIMEOUT).await;
+    nuclei::time::advance(super::EMBEDDED_TRANSACTION_ROLLBACK_TIMEOUT).await;
     cleanup
+        .join()
         .await
         .expect("cleanup task joins")
         .expect_err("stalled cleanup times out");
@@ -1436,49 +1445,61 @@ async fn stalled_cancellation_cleanup_releases_the_embedded_write_gate() {
     );
 }
 
-/// Embedded workers run outside the paused Tokio clock; real setup and shutdown
+/// Embedded workers run outside the paused clock; real setup and shutdown
 /// must complete before and after the modeled cleanup-timeout interval.
-#[tokio::test]
-async fn lean_cancelled_rollback_timeout_releases_actual_transaction_gate() {
+#[test]
+fn lean_cancelled_rollback_timeout_releases_actual_transaction_gate() {
     use gents_lean_vocab::families::storage_write_gate_contracts_handoff as family;
 
-    for case in family::cases() {
-        let scenario = &case.input;
-        assert!(!scenario.independently_scheduled);
-        assert!(scenario.cleanup_times_out);
+    crate::test_support::paused_edge(|edge| async move {
+        nuclei::time::resume();
+        for case in family::cases() {
+            let scenario = &case.input;
+            assert!(!scenario.independently_scheduled);
+            assert!(scenario.cleanup_times_out);
 
-        let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
-        let started = Arc::new(Notify::new());
-        let release = Arc::new(Notify::new());
-        let mut txn = ConfigApplyTxn::begin_local(&node, None).await.unwrap();
-        txn.pause_drop_rollback_for_test(Arc::new(super::RollbackDropCleanupPause {
-            started: started.clone(),
-            release,
-        }));
-        tokio::time::pause();
-        drop(txn);
+            let node = Arc::new(
+                EmbeddedNode::builder()
+                    .with_edge(edge.clone())
+                    .build()
+                    .await
+                    .unwrap(),
+            );
+            let mut extensions = crate::node_extension::Extensions::none();
+            extensions.attach(Arc::new(edge.clone())).unwrap();
+            crate::test_support::attach_node_extensions(&node, &extensions);
+            let started = Arc::new(Notify::new());
+            let release = Arc::new(Notify::new());
+            let mut txn = ConfigApplyTxn::begin_local(&node, None).await.unwrap();
+            txn.pause_drop_rollback_for_test(Arc::new(super::RollbackDropCleanupPause {
+                started: started.clone(),
+                release,
+            }));
+            nuclei::time::pause();
+            drop(txn);
 
-        let gate = super::mutation_write_gate(&node);
-        started.notified().await;
-        let gate_held_after_owner_handoff =
-            gate.permits.available_permits() < super::MUTATION_WRITE_GATE_CAPACITY;
-        if scenario.cleanup_times_out {
-            tokio::time::advance(super::EMBEDDED_TRANSACTION_ROLLBACK_TIMEOUT).await;
-        }
-        tokio::time::resume();
-        let released = tokio::time::timeout(Duration::from_secs(1), async {
-            while gate.permits.available_permits() < super::MUTATION_WRITE_GATE_CAPACITY {
-                tokio::task::yield_now().await;
+            let gate = super::mutation_write_gate(&node);
+            started.notified().await;
+            let gate_held_after_owner_handoff =
+                gate.permits.available_permits() < super::MUTATION_WRITE_GATE_CAPACITY;
+            if scenario.cleanup_times_out {
+                nuclei::time::advance(super::EMBEDDED_TRANSACTION_ROLLBACK_TIMEOUT).await;
             }
-        })
-        .await
-        .is_ok();
-        case.check(family::HandoffOutput {
-            gate_held_after_owner_handoff,
-            gate_held: !released,
-        });
-        node.shutdown().await.expect("node shutdown");
-    }
+            nuclei::time::resume();
+            let released = nuclei::time::timeout(Duration::from_secs(1), async {
+                while gate.permits.available_permits() < super::MUTATION_WRITE_GATE_CAPACITY {
+                    nuclei::task::yield_now().await;
+                }
+            })
+            .await
+            .is_ok();
+            case.check(family::HandoffOutput {
+                gate_held_after_owner_handoff,
+                gate_held: !released,
+            });
+            node.shutdown().await.expect("node shutdown");
+        }
+    });
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -1516,12 +1537,12 @@ fn boundary_pause() -> super::BoundaryPause {
 async fn wait_for_finalization_boundary<T>(
     label: &str,
     reached: &Notify,
-    transaction: &mut tokio::task::JoinHandle<T>,
+    transaction: &mut nuclei::Task<T>,
 ) where
     T: std::fmt::Debug,
 {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        tokio::select! {
+    nuclei::time::timeout(Duration::from_secs(10), async {
+        nuclei::select! {
             () = reached.notified() => {}
             result = transaction => panic!("transaction ended before {label}: {result:?}"),
         }
@@ -1584,7 +1605,7 @@ async fn replay_write_gate_lifecycle_case(
     }));
 
     let tx_node = Arc::clone(&node);
-    let mut transaction = tokio::spawn(super::EMBEDDED_FINALIZATION_LIFECYCLE.scope(
+    let mut transaction = nuclei::spawn(super::EMBEDDED_FINALIZATION_LIFECYCLE.scope(
         controller,
         async move {
             ConfigAccess::transact_local_write(&tx_node, None, OPERATION, |txn| {
@@ -1614,10 +1635,10 @@ async fn replay_write_gate_lifecycle_case(
     for &event in events {
         let held = match event {
             WriteGateLifecycleEvent::Elapsed => {
-                tokio::time::pause();
-                tokio::time::advance(Duration::from_secs(1)).await;
-                tokio::task::yield_now().await;
-                tokio::time::resume();
+                nuclei::time::pause();
+                nuclei::time::advance(Duration::from_secs(1)).await;
+                nuclei::task::yield_now().await;
+                nuclei::time::resume();
                 assert!(
                     !transaction.is_finished(),
                     "{name}: elapsed time alone must not end the storage phase"
@@ -1637,12 +1658,12 @@ async fn replay_write_gate_lifecycle_case(
             }
             WriteGateLifecycleEvent::DeadlineObserved => {
                 expect_timeout = true;
-                tokio::time::pause();
-                tokio::time::advance(
+                nuclei::time::pause();
+                nuclei::time::advance(
                     super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT + Duration::from_secs(1),
                 )
                 .await;
-                tokio::time::resume();
+                nuclei::time::resume();
                 wait_for_finalization_boundary(
                     "before_rollback",
                     &pauses.before_rollback.reached,
@@ -1663,12 +1684,12 @@ async fn replay_write_gate_lifecycle_case(
                 write_gate_held_by(&gate, OPERATION)
             }
             WriteGateLifecycleEvent::CleanupDeadlineObserved => {
-                tokio::time::pause();
-                tokio::time::advance(
+                nuclei::time::pause();
+                nuclei::time::advance(
                     super::EMBEDDED_TRANSACTION_ROLLBACK_TIMEOUT + Duration::from_secs(1),
                 )
                 .await;
-                tokio::time::resume();
+                nuclei::time::resume();
                 wait_for_finalization_boundary(
                     "before_rollback_timeout_release",
                     &pauses.before_rollback_timeout_release.reached,
@@ -1691,10 +1712,9 @@ async fn replay_write_gate_lifecycle_case(
                     .take()
                     .expect("release follows a releasable finalization boundary")
                     .notify_one();
-                let outcome = tokio::time::timeout(Duration::from_secs(10), &mut transaction)
+                let outcome = nuclei::time::timeout(Duration::from_secs(10), &mut transaction)
                     .await
-                    .unwrap_or_else(|_| panic!("{name}: transaction did not finish after release"))
-                    .expect("transaction task did not panic");
+                    .unwrap_or_else(|_| panic!("{name}: transaction did not finish after release"));
                 if expect_timeout {
                     let error = outcome.expect_err("timed-out storage commit must fail");
                     assert!(
@@ -1719,7 +1739,7 @@ async fn replay_write_gate_lifecycle_case(
     }
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "crate::test_support::test_runtime_builder")]
 async fn lean_storage_write_gate_lifecycle_matches_transaction_owner() {
     use gents_lean_vocab::families::storage_write_gate_contracts_lifecycle as family;
 
@@ -1742,12 +1762,12 @@ fn count_u64(count: usize) -> u64 {
 }
 
 async fn wait_for_gate_waiters(gate: &super::MutationWriteGate, expected: usize) {
-    tokio::time::timeout(Duration::from_secs(5), async {
+    nuclei::time::timeout(Duration::from_secs(5), async {
         loop {
             if lock(&gate.pending_acquires).len() == expected {
                 return;
             }
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         }
     })
     .await
@@ -1755,7 +1775,7 @@ async fn wait_for_gate_waiters(gate: &super::MutationWriteGate, expected: usize)
 }
 
 async fn settle_gate(gate: &super::MutationWriteGate, outstanding: usize) -> usize {
-    tokio::time::timeout(Duration::from_secs(5), async {
+    nuclei::time::timeout(Duration::from_secs(5), async {
         loop {
             let waiting = lock(&gate.pending_acquires).len();
             let active = lock(&gate.owners).len();
@@ -1764,14 +1784,14 @@ async fn settle_gate(gate: &super::MutationWriteGate, outstanding: usize) -> usi
             if permits_in_use == active && waiting + active == outstanding {
                 return active;
             }
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         }
     })
     .await
     .expect("native gate settles with every outstanding lease active or waiting")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn lean_write_admission_traces_match_native_independent_leases_and_capacity() {
     use gents_lean_vocab::families::storage_write_gate_admission_lease_trace as family;
 
@@ -1802,7 +1822,7 @@ async fn lean_write_admission_traces_match_native_independent_leases_and_capacit
         let mut held = BTreeMap::new();
         let mut pending: Vec<u64> = Vec::new();
         let mut outstanding = 0_usize;
-        let mut acquiring = tokio::task::JoinSet::new();
+        let mut acquiring = nuclei::task::JoinSet::new();
         let mut snapshots = Vec::new();
 
         for step in &scenario.actions {
@@ -1843,7 +1863,7 @@ async fn lean_write_admission_traces_match_native_independent_leases_and_capacit
 
             let active = settle_gate(&gate, outstanding).await;
             while held.len() < active {
-                let acquired = tokio::time::timeout(Duration::from_secs(5), acquiring.join_next())
+                let acquired = nuclei::time::timeout(Duration::from_secs(5), acquiring.join_next())
                     .await
                     .expect("native write permit admission made progress")
                     .expect("one lease acquisition remains to be joined")
@@ -1892,7 +1912,7 @@ async fn lean_write_admission_traces_match_native_independent_leases_and_capacit
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn embedded_conflict_replays_complete_callback_with_fresh_snapshot() {
     let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
     node.add_collection("type OwnedWriteFact { value: String }")
@@ -1963,7 +1983,7 @@ async fn embedded_conflict_replays_complete_callback_with_fresh_snapshot() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn thirty_two_hot_document_writers_converge_without_event_loss() {
     const WORKERS: usize = 32;
 
@@ -2000,7 +2020,7 @@ async fn thirty_two_hot_document_writers_converge_without_event_loss() {
     for value in 1..=WORKERS {
         let node = Arc::clone(&node);
         let start = Arc::clone(&start);
-        writers.push(tokio::spawn(async move {
+        writers.push(nuclei::spawn(async move {
             start.wait().await;
             let mutation = format!(
                 r#"mutation {{ update_HotMutationState(filter: {{key: {{_eq: "shared"}}}}, input: {{value: {value}}}) {{ _docID }} }}"#
@@ -2015,14 +2035,15 @@ async fn thirty_two_hot_document_writers_converge_without_event_loss() {
     }
     start.wait().await;
 
-    let results = tokio::time::timeout(Duration::from_secs(30), futures::future::join_all(writers))
-        .await
-        .expect("32 canonical writers complete within the liveness bound");
+    let results =
+        nuclei::time::timeout(Duration::from_secs(30), futures::future::join_all(writers))
+            .await
+            .expect("32 canonical writers complete within the liveness bound");
     for result in results {
-        result.expect("writer task joins").expect("writer commits");
+        result.expect("writer commits");
     }
 
-    let batch = tokio::time::timeout(Duration::from_secs(2), changes.recv())
+    let batch = nuclei::time::timeout(Duration::from_secs(2), changes.recv())
         .await
         .expect("document observer is woken")
         .expect("document observer remains open");
@@ -2033,7 +2054,7 @@ async fn thirty_two_hot_document_writers_converge_without_event_loss() {
     assert_eq!(batch.changes[0].doc_id, doc_id);
     assert!(batch.changes[0].has_local_write);
 
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(2),
         ConfigAccess::write_local(
             &node,
@@ -2050,7 +2071,7 @@ async fn thirty_two_hot_document_writers_converge_without_event_loss() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn embedded_transaction_carries_the_supplied_did_to_document_acp() {
     const POLICY: &str = r#"
 name: Transaction identity test
@@ -2067,7 +2088,7 @@ resources:
 
     let root = tempfile::tempdir().unwrap();
     let key = root.path().join("identity-owner.key");
-    let (identity, reader, denied) = tokio::task::spawn_blocking(move || {
+    let (identity, reader, denied) = nuclei::task::spawn_blocking(move || {
         let identity = crate::identity::KeyIdentity::load_or_create(key, None).unwrap();
         let binding = crate::identity::provision_agent_identity(&identity).unwrap();
         let reader = crate::identity::resolve_agent_identity(&identity, &binding).unwrap();
@@ -2075,6 +2096,7 @@ resources:
         let denied = crate::identity::resolve_agent_identity(&identity, &denied_binding).unwrap();
         (identity, reader, denied)
     })
+    .join()
     .await
     .unwrap();
     let owner = identity.did();
@@ -2211,16 +2233,17 @@ resources:
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn embedded_reader_owner_observations_do_not_inherit_the_node_identity() {
     let home = tempfile::tempdir().unwrap();
     let key_path = home.path().join("owner.key");
-    let (key, reader_agent) = tokio::task::spawn_blocking(move || {
+    let (key, reader_agent) = nuclei::task::spawn_blocking(move || {
         let key = crate::identity::KeyIdentity::load_or_create(key_path, None).unwrap();
         let binding = crate::identity::provision_agent_identity(&key).unwrap();
         let reader = crate::identity::resolve_agent_identity(&key, &binding).unwrap();
         (key, reader)
     })
+    .join()
     .await
     .unwrap();
     let owner = key.did();
@@ -2397,7 +2420,7 @@ async fn embedded_reader_owner_observations_do_not_inherit_the_node_identity() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn readonly_transaction_preserves_snapshot_and_rejects_native_mutation() {
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
     ConfigAccess::local(Arc::clone(&node))
@@ -2416,7 +2439,7 @@ async fn readonly_transaction_preserves_snapshot_and_rejects_native_mutation() {
     let reading_node = Arc::clone(&node);
     let reading_entered = Arc::clone(&entered);
     let reading_resume = Arc::clone(&resume);
-    let reader = tokio::spawn(async move {
+    let reader = nuclei::spawn(async move {
         ConfigAccess::transact_local_readonly(
             &reading_node,
             None,
@@ -2435,7 +2458,7 @@ async fn readonly_transaction_preserves_snapshot_and_rejects_native_mutation() {
         )
         .await
     });
-    tokio::time::timeout(Duration::from_secs(10), entered.notified())
+    nuclei::time::timeout(Duration::from_secs(10), entered.notified())
         .await
         .unwrap();
     ConfigAccess::write_local(
@@ -2446,9 +2469,8 @@ async fn readonly_transaction_preserves_snapshot_and_rejects_native_mutation() {
     .await
     .unwrap();
     resume.notify_one();
-    let (first, second) = tokio::time::timeout(Duration::from_secs(10), reader)
+    let (first, second) = nuclei::time::timeout(Duration::from_secs(10), reader)
         .await
-        .unwrap()
         .unwrap()
         .unwrap();
     assert_eq!(first["data"]["ReadSnapshotProbe"][0]["value"], "before");
@@ -2601,9 +2623,7 @@ async fn discard_transaction(
     }
 }
 
-async fn fake_transaction_server(
-    faults: Vec<Failure>,
-) -> (String, FakeTxnState, tokio::task::JoinHandle<()>) {
+async fn fake_transaction_server(faults: Vec<Failure>) -> (String, FakeTxnState, nuclei::Task<()>) {
     let state = FakeTxnState::new(faults);
     let app = Router::new()
         .route("/api/v0/tx", post(begin_transaction))
@@ -2613,17 +2633,14 @@ async fn fake_transaction_server(
             post(commit_transaction).delete(discard_transaction),
         )
         .with_state(state.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let server = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
+    let (address, server) = crate::test_support::spawn_test_router(app).await;
     (format!("http://{address}/api/v0/graphql"), state, server)
 }
 
 async fn held_fake_access(endpoint: String) -> ConfigAccess {
     let identity =
-        tokio::task::spawn_blocking(|| crate::test_support::test_identity("signed-conflict"))
+        nuclei::task::spawn_blocking(|| crate::test_support::test_identity("signed-conflict"))
+            .join()
             .await
             .unwrap();
     let endpoint = super::GraphqlEndpoint::as_principal(endpoint, identity.did())
@@ -2734,11 +2751,12 @@ async fn replay_http_scenario(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn http_transaction_replay_matches_the_lean_model() {
-    let cases = tokio::task::spawn_blocking(
+    let cases = nuclei::task::spawn_blocking(
         gents_lean_vocab::families::transaction_replay_http::cases::<Entry, Failure, Outcome>,
     )
+    .join()
     .await
     .unwrap();
     let observed =
@@ -2748,7 +2766,7 @@ async fn http_transaction_replay_matches_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancelling_callback_schedules_http_transaction_discard() {
     const OBSERVATION_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -2765,8 +2783,8 @@ async fn cancelling_callback_schedules_http_transaction_discard() {
         })
     }));
 
-    tokio::time::timeout(OBSERVATION_TIMEOUT, async {
-        tokio::select! {
+    nuclei::time::timeout(OBSERVATION_TIMEOUT, async {
+        nuclei::select! {
             _ = stage_observed.notified() => {}
             result = &mut transaction => panic!("transaction finished before cancellation: {result:?}"),
         }
@@ -2774,7 +2792,7 @@ async fn cancelling_callback_schedules_http_transaction_discard() {
         .await
         .expect("callback should stage its mutation");
     drop(transaction);
-    tokio::time::timeout(OBSERVATION_TIMEOUT, state.discard_observed.notified())
+    nuclei::time::timeout(OBSERVATION_TIMEOUT, state.discard_observed.notified())
         .await
         .expect("cancellation should discard the open transaction");
 
@@ -2809,7 +2827,7 @@ async fn assert_native_transaction_abandoned(
 /// Property: a cancelled embedded callback commits none of its writes, releases
 /// the per-node mutation gate, and still emits its one write-attempt event as
 /// cancelled before the owner returns.
-#[tokio::test]
+#[nuclei::test]
 async fn aborting_embedded_callback_discards_writes_and_releases_the_gate() {
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
     ConfigAccess::local(Arc::clone(&node))
@@ -2823,7 +2841,7 @@ async fn aborting_embedded_callback_discards_writes_and_releases_the_gate() {
     let reached = Arc::new(Notify::new());
     let reached_for_callback = Arc::clone(&reached);
     let task_node = Arc::clone(&node);
-    let task = tokio::spawn(tracing::instrument::WithSubscriber::with_subscriber(
+    let task = nuclei::spawn(tracing::instrument::WithSubscriber::with_subscriber(
         async move {
             ConfigAccess::transact_local_write(&task_node, None, "test.abort_embedded_callback", |txn| {
             let registered = Arc::clone(&registered_for_callback);
@@ -2839,13 +2857,13 @@ async fn aborting_embedded_callback_discards_writes_and_releases_the_gate() {
         },
         subscriber.clone(),
     ));
-    tokio::time::timeout(Duration::from_secs(5), reached.notified())
+    nuclei::time::timeout(Duration::from_secs(5), reached.notified())
         .await
         .expect("callback staged its write");
     let handle = lock(&registered).clone().unwrap();
     let gate = super::mutation_write_gate(&node);
     task.abort();
-    assert!(task.await.unwrap_err().is_cancelled());
+    assert!(task.join().await.unwrap_err().is_cancelled());
     {
         let events = lock(&events);
         let event = events
@@ -2879,7 +2897,7 @@ async fn aborting_embedded_callback_discards_writes_and_releases_the_gate() {
 
 #[test]
 fn dropping_embedded_transaction_after_runtime_shutdown_abandons_synchronously() {
-    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let runtime = nuclei::Builder::new().build().unwrap();
     let node = runtime.block_on(async {
         let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
         node.add_collection("type RuntimeShutdownProbe { value: String }")
@@ -2898,14 +2916,14 @@ fn dropping_embedded_transaction_after_runtime_shutdown_abandons_synchronously()
     });
     let handle = transaction_handle(&txn);
     let gate = super::mutation_write_gate(&node);
-    runtime.shutdown_background();
+    drop(runtime);
     drop(txn);
     assert_eq!(
         gate.permits.available_permits(),
         super::MUTATION_WRITE_GATE_CAPACITY
     );
 
-    tokio::runtime::Runtime::new().unwrap().block_on(async {
+    nuclei::Builder::new().build().unwrap().block_on(async {
         assert_native_transaction_abandoned(&node, &handle).await;
         let response = crate::graphql::graphql_with_transaction_retry(
             &node,
@@ -2926,7 +2944,7 @@ fn dropping_embedded_transaction_after_runtime_shutdown_abandons_synchronously()
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancellation_at_embedded_finalization_boundaries_preserves_commit_outcome() {
     use super::EmbeddedFinalizationBoundary::{AfterCommit, BeforeCommit, BeforeRollback};
 
@@ -2959,8 +2977,8 @@ async fn cancellation_at_embedded_finalization_boundaries_preserves_commit_outco
                 }
             },
         ));
-        tokio::time::timeout(Duration::from_secs(5), async {
-            tokio::select! {
+        nuclei::time::timeout(Duration::from_secs(5), async {
+            nuclei::select! {
                 () = reached.notified() => {}
                 result = &mut finalization => panic!("finalizer skipped its boundary: {result:?}"),
             }
@@ -3008,7 +3026,7 @@ async fn cancellation_at_embedded_finalization_boundaries_preserves_commit_outco
 /// commit, which reads back, and refuses the other, which leaves nothing. Each
 /// first reads the key as absent; the plain read is not validated at commit, so
 /// the refusal is the index's.
-#[tokio::test]
+#[nuclei::test]
 async fn defradb_unique_index_refuses_a_concurrent_duplicate_insert() {
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
     ConfigAccess::local(Arc::clone(&node))

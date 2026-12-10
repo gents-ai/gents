@@ -110,7 +110,7 @@ async fn dispatch_with_lost_receipt(
     (tool_doc_id, caused[0].clone())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_new_inherits_the_signed_caller_directory() {
     let home = gents_session::test_support::AgentHome::start("agent-new-cwd").await;
     let node = home.node.clone();
@@ -155,7 +155,7 @@ async fn agent_new_inherits_the_signed_caller_directory() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_lost_commit_receipt_is_decided_by_the_durable_row() {
     let home = gents_session::test_support::AgentHome::start("lost-commit-receipt").await;
     let node = home.node.clone();

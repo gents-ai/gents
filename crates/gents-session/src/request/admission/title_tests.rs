@@ -527,7 +527,7 @@ async fn replay_case(case: &LeanTitleRequestAdmissionCase, variation: Variation)
     replay
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_title_admission_cases_bind_the_fresh_verifier() {
     for case in gents_lean_vocab::families::contracts_title_admission_fresh_verifier::cases() {
         let disposition = verify_generated_case(&case.input).await;
@@ -535,7 +535,7 @@ async fn generated_title_admission_cases_bind_the_fresh_verifier() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_title_join_cases_bind_admission_and_claim() {
     use gents_lean_vocab::families::title_admission_join::JoinObservation;
     for case in gents_lean_vocab::families::title_admission_join::cases::<String>() {

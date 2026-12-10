@@ -81,7 +81,7 @@ fn nested_fork_keeps_automated_input_origin_without_child_turn_membership() {
     assert!(!messages[0].owns_turn);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn real_fork_reads_exact_input_metadata_and_preserves_provider_history() {
     use gents_protocol::output::rows::{
         output_segment_create_variables, transcript_message_create_variables,

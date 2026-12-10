@@ -10,8 +10,8 @@ use axum::{
     routing::{get, post},
     Router,
 };
+use nuclei::sync::{watch, OnceCell};
 use serde_json::json;
-use tokio::sync::{watch, OnceCell};
 
 use crate::http::enrollment::{EnrollmentDecisionServiceHandle, EnrollmentOfferIssuerHandle};
 use crate::http::prometheus::{p2p::P2pMetricsSnapshot, StoreSizeCache};
@@ -56,12 +56,12 @@ pub struct RuntimeHttpState {
     pub activation_observation: watch::Receiver<RuntimeActivationObservation>,
     pub replicated_schema: Arc<OnceCell<gents_protocol::peer_schema::ReplicatedSchema>>,
     pub serve_lifecycle: ServeLifecycleHandle,
-    pub client_access_decisions: Arc<tokio::sync::Mutex<()>>,
+    pub client_access_decisions: Arc<nuclei::sync::Mutex<()>>,
     pub document_acp: gents_store::local::document_acp::DocumentAcp,
     /// The home's node key, which signs its status before the runtime that
     /// holds it too has started.
     pub node_identity: Option<Arc<dyn gents_store::identity::NodeIdentity>>,
-    pub pack_watch_slots: Arc<tokio::sync::Semaphore>,
+    pub pack_watch_slots: Arc<nuclei::sync::Semaphore>,
 }
 
 impl RuntimeHttpState {
@@ -204,7 +204,7 @@ pub fn runtime_contract_router(
     let operator_did = node_did.clone();
     let graphql_for_mcp = graphql.clone();
     let state = RuntimeHttpState {
-        client_access_decisions: Arc::new(tokio::sync::Mutex::new(())),
+        client_access_decisions: Arc::new(nuclei::sync::Mutex::new(())),
         p2p_graphql,
         graphql: GraphqlEndpoint::anonymous(graphql),
         node_name,
@@ -229,7 +229,7 @@ pub fn runtime_contract_router(
         serve_lifecycle,
         document_acp,
         node_identity,
-        pack_watch_slots: Arc::new(tokio::sync::Semaphore::new(pack_watch_limit as usize)),
+        pack_watch_slots: Arc::new(nuclei::sync::Semaphore::new(pack_watch_limit as usize)),
     };
 
     let operator_routes = Router::new()
@@ -361,7 +361,7 @@ pub fn metrics_scrape_router(state: RuntimeHttpState) -> Router {
 }
 
 async fn activation_handler(State(state): State<RuntimeHttpState>) -> Response {
-    match tokio::time::timeout(Duration::from_secs(30), wait_for_activation(state)).await {
+    match nuclei::time::timeout(Duration::from_secs(30), wait_for_activation(state)).await {
         Ok(response) => response,
         Err(_) => (
             StatusCode::GATEWAY_TIMEOUT,

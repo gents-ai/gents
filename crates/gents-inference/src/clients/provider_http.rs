@@ -8,18 +8,26 @@ use gents_loop::provider::http::{
     self as http_client, HeaderMap, Request, Response, StreamingResponse, Transport,
 };
 use gents_loop::provider_limit::ProviderLimitHeaders;
-use reqwest::Client as ReqwestClient;
-use reqwest::StatusCode;
+use net::http::Client as HttpClient;
+use net::http::StatusCode;
 
 use crate::usage_observation::UsageReporter;
 
-/// The reqwest transport every provider client ends in. A refused response
+/// The `net::http` transport every provider client ends in. A refused response
 /// keeps its rate-limit headers, annotated onto the error for
 /// `gents_loop::provider_limit`.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct ProviderHttpClient {
-    inner: ReqwestClient,
+    inner: HttpClient,
     usage: Option<Arc<UsageReporter>>,
+}
+
+impl Default for ProviderHttpClient {
+    fn default() -> Self {
+        Self::new(HttpClient::new(
+            gents_protocol::graphql::process_edge().expect("network edge"),
+        ))
+    }
 }
 
 /// External premise: local model servers close a kept-alive connection once it
@@ -35,18 +43,24 @@ const POOL_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4)
 
 impl ProviderHttpClient {
     /// Credentials are scoped to their configured provider destination.
-    pub(crate) fn credential_client() -> Result<ReqwestClient, reqwest::Error> {
-        ReqwestClient::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .pool_idle_timeout(POOL_IDLE_TIMEOUT)
+    pub(crate) fn credential_client() -> Result<HttpClient, net::Error> {
+        Self::credential_client_with_idle_timeout(POOL_IDLE_TIMEOUT)
+    }
+
+    pub(crate) fn credential_client_with_idle_timeout(
+        idle_timeout: std::time::Duration,
+    ) -> Result<HttpClient, net::Error> {
+        gents_protocol::graphql::http_client_builder()?
+            .no_redirect()
+            .pool_idle_timeout(Some(idle_timeout))
             .build()
     }
 
-    pub fn new(inner: ReqwestClient) -> Self {
+    pub fn new(inner: HttpClient) -> Self {
         Self { inner, usage: None }
     }
 
-    pub(crate) fn with_usage(inner: ReqwestClient, reporter: Arc<UsageReporter>) -> Self {
+    pub(crate) fn with_usage(inner: HttpClient, reporter: Arc<UsageReporter>) -> Self {
         Self {
             inner,
             usage: Some(reporter),
@@ -54,14 +68,55 @@ impl ProviderHttpClient {
     }
 }
 
-/// Every transport error here is a reqwest error, mapped as
-/// `instance_error(error.without_url())`: a provider URL can carry a key in
-/// its query, and this error's text reaches failure reasons and logs.
-fn instance_error<E>(error: E) -> http_client::Error
-where
-    E: std::error::Error + Send + Sync + 'static,
-{
-    http_client::Error::Instance(Box::new(error))
+/// Formats a `net::Error` without interpolating its URL (which may carry a
+/// provider key in its query string) while keeping the underlying transport
+/// cause on `source()`.
+struct RedactedNetError(net::Error);
+
+impl std::fmt::Debug for RedactedNetError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
+    }
+}
+
+impl std::fmt::Display for RedactedNetError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0.http() {
+            Some(net::http::Error::Builder(_)) => f.write_str("invalid HTTP request"),
+            Some(net::http::Error::Form(source)) => write!(f, "invalid HTTP form body: {source}"),
+            Some(net::http::Error::Connect { source, .. }) => {
+                write!(f, "cannot connect: {source}")
+            }
+            Some(net::http::Error::Timeout { .. }) => f.write_str("the request timed out"),
+            Some(net::http::Error::Request { source, .. }) => {
+                write!(f, "the request failed: {source}")
+            }
+            Some(net::http::Error::Status { status, .. }) => write!(f, "HTTP status {status}"),
+            Some(net::http::Error::Body { source, .. }) => {
+                write!(f, "reading the response failed: {source}")
+            }
+            Some(net::http::Error::Decode { source, .. }) => {
+                write!(f, "decoding the response failed: {source}")
+            }
+            Some(net::http::Error::TooManyRedirects { limit, .. }) => {
+                write!(f, "redirected more than {limit} times")
+            }
+            _ => f.write_str("network request failed"),
+        }
+    }
+}
+
+impl std::error::Error for RedactedNetError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self.0.http() {
+            Some(http) => http.source(),
+            None => self.0.source(),
+        }
+    }
+}
+
+fn instance_error(error: net::Error) -> http_client::Error {
+    http_client::Error::Instance(Box::new(RedactedNetError(error)))
 }
 
 pub(crate) fn observe(
@@ -100,15 +155,10 @@ impl Transport for ProviderHttpClient {
             .inner
             .request(parts.method, parts.uri.to_string())
             .headers(parts.headers)
-            .body(body)
-            .build();
-        let client = self.inner.clone();
+            .body(body);
         let usage = self.usage.clone();
         async move {
-            let response = client
-                .execute(request.map_err(|error| instance_error(error.without_url()))?)
-                .await
-                .map_err(|error| instance_error(error.without_url()))?;
+            let response = request.send().await.map_err(instance_error)?;
             let status = response.status();
             if !status.is_success() {
                 let headers = response.headers().clone();
@@ -127,7 +177,7 @@ impl Transport for ProviderHttpClient {
             let stream: http_client::BoxedStream = Box::pin(
                 response
                     .bytes_stream()
-                    .map(|chunk| chunk.map_err(|error| instance_error(error.without_url()))),
+                    .map(|chunk| chunk.map_err(instance_error)),
             );
             builder.body(stream).map_err(http_client::Error::Protocol)
         }

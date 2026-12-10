@@ -25,7 +25,7 @@ pub mod inference_target;
 pub use inference_target::InferenceTarget;
 
 pub async fn live_target() -> InferenceTarget {
-    let mut target = tokio::task::spawn_blocking(|| {
+    let mut target = nuclei::task::spawn_blocking(|| {
         let selector = std::env::var("GENTS_LIVE_TARGET").map_err(|_| {
             anyhow::anyhow!("GENTS_LIVE_TARGET is required: choose workstation-1 or workstation-2")
         })?;
@@ -36,7 +36,6 @@ pub async fn live_target() -> InferenceTarget {
         InferenceTarget::load(&selector)
     })
     .await
-    .expect("load live inference target")
     .unwrap_or_else(|error| {
         panic!("{error:#}; run GENTS_LIVE_TARGET=workstation-1 make live-agent PROFILE=fast-dev")
     });
@@ -328,17 +327,17 @@ pub async fn wait_for_assistant_answer<R>(reader: &R, request_id: &str, timeout:
 where
     R: SnapshotReader + ?Sized,
 {
-    let deadline = tokio::time::Instant::now() + timeout;
+    let deadline = nuclei::time::Instant::now() + timeout;
     let mut changes = reader.subscribe_changes("AgentMessage").await;
     loop {
         let answer = terminal_assistant_answer(reader, request_id).await;
         if !answer.trim().is_empty() {
             return answer;
         }
-        if tokio::time::Instant::now() >= deadline {
+        if nuclei::time::Instant::now() >= deadline {
             return answer;
         }
-        if tokio::time::timeout_at(deadline, changes.recv())
+        if nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .is_err()
         {

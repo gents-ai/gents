@@ -4,6 +4,7 @@ use std::ptr;
 use std::sync::{mpsc as blocking, Arc};
 use std::time::Instant;
 
+use nuclei::sync::{mpsc, oneshot, watch};
 use objc2_core_foundation::{
     kCFRunLoopDefaultMode, CFRetained, CFRunLoop, CFRunLoopSource, CFRunLoopSourceContext,
 };
@@ -12,7 +13,6 @@ use objc2_io_kit::{
     IOAllowPowerChange, IODeregisterForSystemPower, IONotificationPort, IONotificationPortRef,
     IORegisterForSystemPower, IOServiceClose,
 };
-use tokio::sync::{mpsc, oneshot, watch};
 
 use super::{hand_over_on_leave_bounded, Moved, SLEEP_ALLOWANCE};
 
@@ -20,10 +20,10 @@ pub(super) async fn watch(node: Arc<defra_node::Node>, mut shutdown: watch::Rece
     let (requests, mut pending) = mpsc::channel(1);
     let (started, ready) = oneshot::channel();
     let closing = shutdown.clone();
-    let listener = tokio::task::spawn_blocking(move || listen(requests, closing, started));
+    let listener = nuclei::task::spawn_blocking(move || listen(requests, closing, started));
     if let Ok(stop) = ready.await {
         loop {
-            let request = tokio::select! {
+            let request = nuclei::select! {
                 biased;
                 _ = shutdown.wait_for(|stopping| *stopping) => break,
                 request = pending.recv() => request,
@@ -46,10 +46,8 @@ pub(super) async fn watch(node: Arc<defra_node::Node>, mut shutdown: watch::Rece
         drop(stop);
     }
     drop(pending);
-    match listener.await {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => tracing::warn!(%error, "could not listen for macOS sleep"),
-        Err(error) => tracing::warn!(%error, "the macOS sleep listener failed"),
+    if let Err(error) = listener.await {
+        tracing::warn!(%error, "could not listen for macOS sleep");
     }
 }
 

@@ -5,9 +5,9 @@ use gents_inference::test_support::scripted_backend::{
     ScriptedBackend, StreamPlan, StreamResponse,
 };
 use gents_store::test_support::UNREACHED_DEADLINE;
+use nuclei::sync::watch;
+use nuclei::sync::CancellationToken;
 use serde_json::json;
-use tokio::sync::watch;
-use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::runner::embedded::executor::install::install;
@@ -66,7 +66,7 @@ fn rows<'a>(evidence: &'a crate::runner::executor::StageEvidence, capture: &str)
     rows
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick() {
     let backend = ScriptedBackend::start_with_plans(
         "frozen-model",
@@ -219,7 +219,7 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
     close(home).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_harness_seed_with_nothing_configured_names_what_is_missing() {
     let dir = tempfile::tempdir().unwrap();
     let (home, spec, _agent) = configured_trial(dir.path(), "harness-unconfigured").await;
@@ -301,7 +301,7 @@ fn only_an_enabled_schedule_trigger_the_selector_names_is_selected() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_failed_or_denied_callback_invocation_fails_delivery_observation() {
     use crate::runner::embedded::executor::submit::{seed_step, SeedObservation, SeedStep};
     use gents_store::graphql::{created_doc_id, escape_graphql_string};
@@ -318,7 +318,7 @@ async fn a_failed_or_denied_callback_invocation_fails_delivery_observation() {
     };
     let runtime = crate::runner::embedded::home::RunningRuntime {
         shutdown: watch::channel(false).0,
-        handle: tokio::spawn(std::future::pending::<anyhow::Result<()>>()),
+        handle: nuclei::spawn(std::future::pending::<anyhow::Result<()>>()),
         node_did: home.did().to_owned(),
     };
     let stage = harness_stage(

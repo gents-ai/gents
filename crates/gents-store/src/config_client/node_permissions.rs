@@ -75,7 +75,13 @@ impl ConfigAccess {
             Self::Local(local) => {
                 local
                     .run_owned(move |node| async move {
-                        Ok::<_, ConfigClientError>(node.nac_manager().is_enabled().await)
+                        let nac = std::sync::Arc::clone(node.nac_manager());
+                        Ok::<_, ConfigClientError>(
+                            crate::node_scope::on_pool(&node, move || async move {
+                                nac.is_enabled().await
+                            })
+                            .await?,
+                        )
                     })
                     .await
             }
@@ -344,13 +350,17 @@ impl ConfigAccess {
                             Some(admit_permission_grant(&node, &target).await?)
                         };
                         let context = match node.node_identity_did() == Some(actor.as_str()) {
-                            true => defra_core::RequestContext::default().with_identity(Some(
-                                node.nac_manager()
-                                    .owner()
-                                    .await
+                            true => {
+                                let nac = std::sync::Arc::clone(node.nac_manager());
+                                defra_core::RequestContext::default().with_identity(Some(
+                                    crate::node_scope::on_pool(&node, move || async move {
+                                        nac.owner().await
+                                    })
+                                    .await?
                                     .ok_or(ConfigClientError::NodeAcpOwnerUnknown)?
                                     .to_string(),
-                            )),
+                                ))
+                            }
                             false => context,
                         };
                         if delete {
@@ -405,7 +415,7 @@ impl ConfigAccess {
 pub(super) async fn admit_permission_grant(
     node: &std::sync::Arc<defra_node::Node>,
     target: &identity::Did,
-) -> Result<tokio::sync::OwnedMutexGuard<()>, ConfigClientError> {
+) -> Result<nuclei::sync::OwnedMutexGuard<()>, ConfigClientError> {
     let guard = crate::identity::enrollment_decision_gate(node)
         .lock_owned()
         .await;
@@ -427,14 +437,18 @@ pub async fn holds_node_read(
     node: &defra_node::Node,
     did: &str,
 ) -> std::result::Result<bool, ConfigClientError> {
-    let nac = node.nac_manager();
-    if !nac.is_enabled().await {
-        return Ok(true);
-    }
-    let Ok(did) = identity::Did::new(did) else {
-        return Ok(false);
-    };
-    nac.check_permission(&did, acp::nac::NodePermission::DocumentRead)
-        .await
-        .map_err(|source| ConfigClientError::NativePermissionObservation(Box::new(source)))
+    let nac = std::sync::Arc::clone(node.nac_manager());
+    let did = identity::Did::new(did).ok();
+    crate::node_scope::on_pool(node, move || async move {
+        if !nac.is_enabled().await {
+            return Ok(true);
+        }
+        let Some(did) = did else {
+            return Ok(false);
+        };
+        nac.check_permission(&did, acp::nac::NodePermission::DocumentRead)
+            .await
+    })
+    .await?
+    .map_err(|source| ConfigClientError::NativePermissionObservation(Box::new(source)))
 }

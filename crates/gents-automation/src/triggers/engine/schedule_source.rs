@@ -6,10 +6,10 @@ use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use defra_node::Node as EmbeddedNode;
+use nuclei::sync::CancellationToken;
+use nuclei::sync::{watch, Notify};
+use nuclei::time::Instant;
 use rapidhash::{RapidHashMap, RapidHashSet};
-use tokio::sync::{watch, Notify};
-use tokio::time::Instant;
-use tokio_util::sync::CancellationToken;
 
 use crate::triggers::engine::{FireIntent, FireResult, TriggerSource};
 use crate::triggers::runtime_snapshot::ActiveRuntimeSnapshot;
@@ -897,7 +897,7 @@ impl TriggerSource for ScheduleSource {
                                         }
                                     }
                                 };
-                                tokio::spawn(async move {
+                                nuclei::spawn(async move {
                                     match update_trigger_runtime_fields(
                                         &node_for_callback,
                                         &owner_for_callback,
@@ -959,7 +959,8 @@ impl TriggerSource for ScheduleSource {
                                             }
                                         }
                                     }
-                                });
+                                })
+                                .detach();
                             }),
                         });
                     }
@@ -970,7 +971,7 @@ impl TriggerSource for ScheduleSource {
                 let wake_deadline = Instant::now() + wait_for;
 
                 let timer_fired = loop {
-                    tokio::select! {
+                    nuclei::select! {
                         biased;
                         _ = self.cancel.cancelled() => return None,
                         changed = self.snapshot_rx.changed(), if self.snapshot_open => {
@@ -1005,7 +1006,7 @@ impl TriggerSource for ScheduleSource {
                             }
                         }
                         _ = self.advance_wake.notified() => break false,
-                        _ = tokio::time::sleep_until(wake_deadline) => {
+                        _ = nuclei::time::sleep_until(wake_deadline) => {
                             self.visible_schedules.clear();
                             break true;
                         }

@@ -2,7 +2,7 @@ use super::*;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_store::config_client::{ConfigAccess, IdempotentTransactionRetry};
 
-#[tokio::test]
+#[nuclei::test]
 async fn request_head_uses_exact_scope_and_timestamp_then_logical_id() {
     let node_db = gents_store::test_support::TestStore::start(
         "request-head-uses-exact-scope-and-timest",
@@ -38,7 +38,7 @@ async fn request_head_uses_exact_scope_and_timestamp_then_logical_id() {
     ).await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn batched_request_heads_preserve_scope_order_and_bound_query_count() {
     let node_db = gents_store::test_support::TestStore::start(
         "batched-request-heads-preserve-scope-ord",
@@ -136,7 +136,7 @@ async fn batched_request_heads_preserve_scope_order_and_bound_query_count() {
     .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_observation_traces_match_the_lean_model() {
     let base = chrono::DateTime::parse_from_rfc3339("2030-01-01T00:00:00Z").unwrap();
     let at_ms = move |ms: u64| (base + chrono::Duration::milliseconds(ms as i64)).to_rfc3339();
@@ -352,7 +352,7 @@ async fn trace_fact(
 
 /// Lean `AgentSession.latest` selection cases, run through the native fact
 /// query and head selection over DefraDB.
-#[tokio::test]
+#[nuclei::test]
 async fn generated_selection_cases_drive_the_native_request_head() {
     let base = chrono::DateTime::parse_from_rfc3339("2030-01-01T00:00:00Z").unwrap();
     let seconds =

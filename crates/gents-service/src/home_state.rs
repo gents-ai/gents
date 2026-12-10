@@ -273,7 +273,7 @@ pub async fn resolve_graphql_endpoint(
     let home_dir = resolve_home_dir(home);
     let identity = client_identity_for(&home_dir).await?;
     if let Some(graphql) = explicit.map(str::trim).filter(|value| !value.is_empty()) {
-        let url = reqwest::Url::parse(graphql).context("invalid GraphQL endpoint")?;
+        let url = url::Url::parse(graphql).context("invalid GraphQL endpoint")?;
         anyhow::ensure!(
             matches!(url.scheme(), "http" | "https")
                 && url.username().is_empty()
@@ -550,14 +550,13 @@ pub async fn client_identity_in(
     gents_store::client_journal::principal_identity::PrincipalIdentity,
     ClientIdentityError,
 > {
-    let key_present = tokio::fs::try_exists(paths.identity_key_path())
+    let key_present = nuclei::fs::try_exists(paths.identity_key_path())
         .await
         .map_err(ClientIdentityError::load)?;
     if !key_present {
         let selected = home.to_path_buf();
-        let set_up = tokio::task::spawn_blocking(move || home_is_set_up(&selected))
+        let set_up = nuclei::task::spawn_blocking(move || home_is_set_up(&selected))
             .await
-            .map_err(ClientIdentityError::load)?
             .map_err(ClientIdentityError::load)?;
         if set_up {
             return Err(ClientIdentityError::MissingForSetUpHome {
@@ -624,7 +623,7 @@ fn endpoint_serves_home(home_dir: &Path, url: &str) -> bool {
     {
         return true;
     }
-    reqwest::Url::parse(url).is_ok_and(|parsed| match parsed.host() {
+    url::Url::parse(url).is_ok_and(|parsed| match parsed.host() {
         Some(url::Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
         Some(url::Host::Ipv4(address)) => address.is_loopback(),
         Some(url::Host::Ipv6(address)) => address.is_loopback(),
@@ -680,7 +679,7 @@ mod tests {
         assert!(super::has_served(home.path()));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn cli_and_desktop_keep_distinct_stable_identities() {
         let home = tempfile::tempdir().unwrap();
         let desktop = gents_store::client_journal::paths::DesktopPaths::from_root(home.path());
@@ -708,7 +707,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn home_endpoint_requires_and_uses_the_cli_principal() {
         let home = tempfile::tempdir().unwrap();
         let paths =
@@ -762,7 +761,7 @@ mod tests {
         .is_err());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_remote_endpoint_signs_as_the_cli_user_for_the_saved_node() {
         let home = tempfile::tempdir().unwrap();
         let paths =
@@ -809,6 +808,7 @@ mod tests {
         node: std::sync::Arc<gents_store::identity::KeyIdentity>,
         status: std::sync::Arc<std::sync::Mutex<serde_json::Value>>,
         presented: std::sync::Arc<std::sync::Mutex<Vec<Option<u64>>>>,
+        _server: nuclei::Task<()>,
     }
 
     impl Runtime {
@@ -853,9 +853,8 @@ mod tests {
         ));
         let presented = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let node = std::sync::Arc::new(
-            tokio::task::spawn_blocking(|| gents_store::test_support::test_identity("runtime"))
-                .await
-                .unwrap(),
+            nuclei::task::spawn_blocking(|| gents_store::test_support::test_identity("runtime"))
+                .await,
         );
         let (reported, taking, seen, signer) = (
             status.clone(),
@@ -926,14 +925,13 @@ mod tests {
                     }
                 }
             });
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, router).await });
+        let (address, _server) = gents_store::test_support::spawn_test_router(router).await;
         Runtime {
             url: format!("http://{address}/api/v0/graphql"),
             node,
             status,
             presented,
+            _server,
         }
     }
 
@@ -961,7 +959,7 @@ mod tests {
             .is_ok()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn cli_endpoint_recovers_audience_rotations_and_local_identity_presentation() {
         let runtime = runtime().await;
         let early = cli_endpoint(&runtime).await;

@@ -3,7 +3,7 @@
 use std::io::{self, IoSlice};
 
 use bytes::{Buf, BytesMut};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use nuclei::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use super::error::TransportError;
 
@@ -22,6 +22,7 @@ impl<T> Stream for T where T: AsyncRead + AsyncWrite + Send + Unpin {}
 pub(crate) struct Conn {
     io: Box<dyn Stream>,
     pub(crate) buf: BytesMut,
+    scratch: Box<[u8]>,
 }
 
 /// A parsed response head.
@@ -36,13 +37,15 @@ impl Conn {
         Self {
             io,
             buf: BytesMut::with_capacity(READ_RESERVE),
+            scratch: vec![0u8; READ_RESERVE].into_boxed_slice(),
         }
     }
 
     /// Reads once into the buffer; zero means the peer closed.
     pub(crate) async fn fill(&mut self) -> io::Result<usize> {
-        self.buf.reserve(READ_RESERVE);
-        self.io.read_buf(&mut self.buf).await
+        let n = self.io.read(&mut self.scratch).await?;
+        self.buf.extend_from_slice(&self.scratch[..n]);
+        Ok(n)
     }
 
     /// Writes head then body with vectored writes, then flushes.

@@ -388,7 +388,7 @@ mod tests {
         assert!(schema_install_mismatch(other.as_ref()).is_none());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn additive_series_preserves_exact_install_and_requires_declared_fields() {
         let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
         let access = ConfigAccess::local(node.clone());
@@ -454,7 +454,7 @@ mod tests {
         node.shutdown().await.expect("node shutdown");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn additive_schema_contract_preview_digest_and_reinstall() {
         let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
         let access = ConfigAccess::local(node.clone());

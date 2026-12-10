@@ -236,7 +236,7 @@ fn scenario_refuses_a_pack_that_selects_the_default_agent() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn documents_fixture_staging_installs_its_declared_schemas() {
     let pack = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../gents/tests/fixtures/packs/documents_fixture");
@@ -728,7 +728,7 @@ fn readonly_pack_requires_tool_root() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn projection_traces_read_as_the_served_home() {
     let temp = tempfile::tempdir().unwrap();
     let calls = temp.path().join("calls");

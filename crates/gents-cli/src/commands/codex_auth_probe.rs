@@ -25,7 +25,7 @@ struct OpenAiModelSummary {
     id: String,
 }
 
-pub(crate) async fn codex_auth_probe(args: CodexAuthProbeArgs) -> Result<()> {
+pub(crate) async fn codex_auth_probe(args: CodexAuthProbeArgs, edge: edge::Edge) -> Result<()> {
     let (access, home_dir) =
         resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
     let node_did = resolve_node_did(Some(&home_dir), args.node_did.as_deref())?;
@@ -41,6 +41,7 @@ pub(crate) async fn codex_auth_probe(args: CodexAuthProbeArgs) -> Result<()> {
                 &node_did,
                 &provider,
                 args.max_models,
+                edge.clone(),
             )
         },
     )
@@ -68,12 +69,13 @@ async fn probe_account(
     node_did: &str,
     provider: &str,
     max_models: usize,
+    edge: edge::Edge,
 ) -> Result<String> {
     use std::fmt::Write;
     let mut out = String::new();
     let backend_url = gents_inference::clients::chatgpt_codex::default_backend_endpoint();
     let models_url = format!("{}/models", backend_url.trim_end_matches('/'));
-    let mut request = reqwest::Client::new()
+    let mut request = net::http::Client::new(edge)
         .get(&models_url)
         .query(&[(
             "client_version",

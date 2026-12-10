@@ -3,20 +3,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use futures::{SinkExt, StreamExt};
 use gents_desktop_bridge::client_runtime::{ClientRuntime, ClientRuntimeOptions};
+use gents_desktop_bridge::host::framing::FrameStream;
 use gents_desktop_bridge::host::{local, protocol, ClientHost};
 use gents_store::client_error::BridgeError;
 use gents_store::client_error::BridgeErrorCode;
 use gents_store::client_journal::paths::DesktopPaths;
+use nuclei::process::Command;
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
-use tokio::process::Command;
-use tokio_util::codec::{FramedRead, LengthDelimitedCodec};
-use tokio_util::sync::CancellationToken;
 
 use crate::support::homes;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_full_listener_reports_a_retryable_initialization_failure_without_retiring_its_clients() {
     let directory = tempfile::tempdir().unwrap();
     let paths = DesktopPaths::from_root(directory.path().join("busy history"));
@@ -38,12 +37,13 @@ async fn a_full_listener_reports_a_retryable_initialization_failure_without_reti
         "busy-build".into(),
     ));
     let stop = CancellationToken::new();
-    let serving = tokio::spawn(listener.serve(host, stop.clone()));
+    let serving = nuclei::spawn(listener.serve(host, stop.clone()));
     let mut clients = Vec::new();
     for _ in 0..local::MAX_ATTACHMENTS {
-        let mut client = LengthDelimitedCodec::builder()
-            .max_frame_length(protocol::MAX_FRAME_BYTES)
-            .new_framed(local::connect(&paths).await.unwrap());
+        let mut client = FrameStream::new(
+            local::connect(&paths).await.unwrap(),
+            protocol::MAX_FRAME_BYTES,
+        );
         client
             .send(Bytes::from(
                 serde_json::to_vec(&json!({"kind":"hello", "version":protocol::PROTOCOL_VERSION}))
@@ -65,8 +65,8 @@ async fn a_full_listener_reports_a_retryable_initialization_failure_without_reti
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    let mut output = FramedRead::new(child.stdout.take().unwrap(), LengthDelimitedCodec::new());
-    let frame = tokio::time::timeout(Duration::from_secs(30), output.next())
+    let mut output = FrameStream::with_default_max(child.stdout.take().unwrap());
+    let frame = nuclei::time::timeout(Duration::from_secs(30), output.next())
         .await
         .unwrap()
         .unwrap()
@@ -76,11 +76,13 @@ async fn a_full_listener_reports_a_retryable_initialization_failure_without_reti
     let error: BridgeError = serde_json::from_value(message["error"].clone()).unwrap();
     assert_eq!(error.code, BridgeErrorCode::ClientStartFailed);
     assert!(error.retryable);
-    assert!(!tokio::time::timeout(Duration::from_secs(10), child.wait())
-        .await
-        .unwrap()
-        .unwrap()
-        .success());
+    assert!(
+        !nuclei::time::timeout(Duration::from_secs(10), child.wait())
+            .await
+            .unwrap()
+            .unwrap()
+            .success()
+    );
     assert!(!stop.is_cancelled());
     clients[0]
         .send(Bytes::from_static(
@@ -88,7 +90,7 @@ async fn a_full_listener_reports_a_retryable_initialization_failure_without_reti
         ))
         .await
         .unwrap();
-    let response = tokio::time::timeout(Duration::from_secs(10), async {
+    let response = nuclei::time::timeout(Duration::from_secs(10), async {
         loop {
             let frame = clients[0].next().await.unwrap().unwrap();
             let message: Value = serde_json::from_slice(&frame).unwrap();
@@ -103,6 +105,6 @@ async fn a_full_listener_reports_a_retryable_initialization_failure_without_reti
     assert_eq!(response["result"]["client"]["clientDid"], client_did);
     drop(clients);
     stop.cancel();
-    serving.await.unwrap().unwrap();
+    serving.await.unwrap();
     core.shutdown().await.unwrap();
 }

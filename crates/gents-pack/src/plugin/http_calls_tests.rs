@@ -198,7 +198,7 @@ fn a_sealed_or_empty_grant_offers_no_network() {
         .is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_host_outside_the_allow_list_is_refused_with_the_next_step() {
     let server = Server::start().await;
     let mut session = session(&["api.example.com".into()]);
@@ -230,7 +230,7 @@ fn error_of(results: &Map<String, Value>, id: &str) -> String {
     error(results, id)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn loopback_and_private_targets_are_refused_unless_named_literally() {
     let server = Server::start().await;
     let mut named = session(&[format!("http://localhost:{}", server.port)]);
@@ -272,7 +272,7 @@ async fn loopback_and_private_targets_are_refused_unless_named_literally() {
     assert!(server.hits().is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_rebinding_name_is_checked_on_the_addresses_the_connection_uses() {
     let server = Server::start().await;
     let grant = [format!("http://rebind.test:{}", server.port)];
@@ -298,7 +298,7 @@ async fn a_rebinding_name_is_checked_on_the_addresses_the_connection_uses() {
     assert!(server.hits().is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_redirect_comes_back_to_the_plugin() {
     let server = Server::start().await;
     let port = server.port;
@@ -330,7 +330,7 @@ async fn a_redirect_comes_back_to_the_plugin() {
     assert_eq!(server.hits(), [moved]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn caps_bound_bodies_requests_and_time() {
     let server = Server::start().await;
     let mut session = Session::for_grant(
@@ -396,7 +396,7 @@ async fn caps_bound_bodies_requests_and_time() {
     assert!(error.contains("larger than"), "{error}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_response_budget_is_charged_as_bytes_are_read() {
     let server = Server::start().await;
     let mut session = session_bytes(&server, 8);
@@ -453,7 +453,7 @@ fn session_bytes(server: &Server, max_response_bytes: usize) -> Session {
     session
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn requests_carry_only_what_the_plugin_sets() {
     let server = Server::start().await;
     let mut session = session(&[server.literal()]);

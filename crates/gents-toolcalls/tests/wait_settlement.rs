@@ -3,7 +3,7 @@ use gents_inference::llm::ToolCallHookAction;
 use gents_toolcalls::call::hook::fixtures::*;
 use gents_toolcalls::call::hook::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn wait_process_refuses_a_job_row_with_the_completion_message_text() {
     let node_db = gents_store::test_support::TestStore::start(
         "wait-process-refuses-a-job-row-with-the-",
@@ -55,7 +55,7 @@ async fn wait_process_refuses_a_job_row_with_the_completion_message_text() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn wait_process_refuses_a_session_message_row_with_sessions_guidance() {
     let node_db = gents_store::test_support::TestStore::start(
         "wait-process-refuses-session-message-row",

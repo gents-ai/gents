@@ -14,6 +14,37 @@ mod context_calls;
 
 pub use context_calls::ContextCalls;
 
+/// Runs the store call `make` builds on `pool`: in place when the caller is
+/// already a worker or `pool` is `None`.
+pub async fn on_worker_pool<F, Fut>(
+    pool: Option<&workers::Pool>,
+    make: F,
+) -> defra_node::Result<Fut::Output>
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: std::future::Future + 'static,
+    Fut::Output: Send + 'static,
+{
+    workers::run_on(pool, workers::Target::LeastLoaded, make)
+        .await
+        .map_err(|error| {
+            error.report("store call");
+            defra_node::Error::WorkerPoolCall(error)
+        })
+}
+
+/// Runs the node call `make` builds on `node`'s worker pool: in place when
+/// the caller is already a worker or the node has no pool. `make` owns what
+/// it uses, as it is built on the worker that runs it.
+pub async fn on_pool<F, Fut>(node: &Node, make: F) -> defra_node::Result<Fut::Output>
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: std::future::Future + 'static,
+    Fut::Output: Send + 'static,
+{
+    on_worker_pool(node.database().pool(), make).await
+}
+
 /// The node acting as `context`'s caller, or as no one when it names none,
 /// with the bearer and signing key it carries and the document access
 /// control bypass it was granted. A denied bypass belongs to a request and

@@ -9,7 +9,7 @@ use gents_loop::stream_processor::AssistantTurnAccumulator;
 use gents_loop::stream_writer::PendingOutput;
 use gents_protocol::output::OutputSource;
 use gents_protocol::rendered_request::CaptureScope;
-use tokio::sync::Mutex;
+use nuclei::sync::Mutex;
 
 use super::{canonical::ProviderAttemptClose, DefraStreamWriter, StreamWriter};
 

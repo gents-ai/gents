@@ -16,7 +16,7 @@ pub async fn exercise(
     installed: bool,
 ) -> Result<Attachment> {
     let held_key = operator_key.with_extension("held-by-metadata-fixture");
-    tokio::fs::rename(operator_key, &held_key).await?;
+    nuclei::fs::rename(operator_key, &held_key).await?;
     let result = async {
         if installed {
             installed_editor(paths, node).await?;
@@ -95,7 +95,7 @@ pub async fn exercise(
         Ok(client)
     }
     .await;
-    tokio::fs::rename(&held_key, operator_key)
+    nuclei::fs::rename(&held_key, operator_key)
         .await
         .context("restoring the disposable runtime key")?;
     result
@@ -113,7 +113,7 @@ async fn installed_editor(paths: &DesktopPaths, node: &str) -> Result<()> {
         .root()
         .parent()
         .context("disposable settings fixture root")?;
-    let output = tokio::process::Command::new("node")
+    let output = nuclei::process::Command::new("node")
         .envs(super::support::homes::ProcessHomes::under(root).env())
         .arg(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -127,14 +127,14 @@ async fn installed_editor(paths: &DesktopPaths, node: &str) -> Result<()> {
         .output()
         .await
         .context("running installed model-settings observer")?;
-    tokio::fs::write(root.join("editor-passive-settings.log"), &output.stderr).await?;
+    nuclei::fs::write(root.join("editor-passive-settings.log"), &output.stderr).await?;
     ensure!(
         output.status.success(),
         "installed model-settings observer failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
     let evidence: serde_json::Value = serde_json::from_slice(
-        &tokio::fs::read(root.join("installed-passive-settings.json")).await?,
+        &nuclei::fs::read(root.join("installed-passive-settings.json")).await?,
     )?;
     ensure!(
         evidence["draftPreserved"] == true,

@@ -1373,7 +1373,7 @@ mod session_message_tests {
     use super::*;
     use gents_store::test_support::{pin_fixed_signing_identity, PIN_FIXED_DID};
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn session_message_request_carries_the_cwd() {
         let tempdir = tempfile::tempdir().unwrap();
         let identity = pin_fixed_signing_identity(tempdir.path());
@@ -1430,7 +1430,7 @@ mod session_message_tests {
         assert_eq!(unset.input.cwd, None);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn session_message_content_names_its_sender_after_skill_selection() {
         let tempdir = tempfile::tempdir().unwrap();
         let identity = pin_fixed_signing_identity(tempdir.path());

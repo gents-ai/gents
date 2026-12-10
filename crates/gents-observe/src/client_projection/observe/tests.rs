@@ -35,12 +35,15 @@ enum ProxyMode {
 }
 
 type ProxyCommands =
-    tokio::sync::mpsc::UnboundedSender<(ProxyMode, tokio::sync::oneshot::Sender<()>)>;
+    nuclei::sync::mpsc::UnboundedSender<(ProxyMode, nuclei::sync::oneshot::Sender<()>)>;
 
 /// Reads the rest of a request whose head is `head`, so the refusal is sent
 /// after the client finished writing.
-async fn read_request_body(client: &mut tokio::net::TcpStream, head: &[u8]) -> std::io::Result<()> {
-    use tokio::io::AsyncReadExt;
+async fn read_request_body(
+    client: &mut nuclei::net::TcpStream,
+    head: &[u8],
+) -> std::io::Result<()> {
+    use nuclei::io::AsyncReadExt;
     let mut request = head.to_vec();
     let end = request
         .windows(4)
@@ -63,8 +66,8 @@ async fn read_request_body(client: &mut tokio::net::TcpStream, head: &[u8]) -> s
     Ok(())
 }
 
-async fn request_head(client: &mut tokio::net::TcpStream) -> Option<Vec<u8>> {
-    use tokio::io::AsyncReadExt;
+async fn request_head(client: &mut nuclei::net::TcpStream) -> Option<Vec<u8>> {
+    use nuclei::io::AsyncReadExt;
     let mut head = Vec::new();
     let mut buffer = [0_u8; 4096];
     while !head.windows(4).any(|window| window == b"\r\n\r\n") {
@@ -104,32 +107,36 @@ fn single_request(head: Vec<u8>) -> Vec<u8> {
 }
 
 /// Forwards a connection whose first bytes, `head`, were already read.
-async fn forward(mut client: tokio::net::TcpStream, head: Vec<u8>, upstream: std::net::SocketAddr) {
-    use tokio::io::AsyncWriteExt;
-    if let Ok(mut server) = tokio::net::TcpStream::connect(upstream).await {
+async fn forward(
+    mut client: nuclei::net::TcpStream,
+    head: Vec<u8>,
+    upstream: std::net::SocketAddr,
+) {
+    use nuclei::io::AsyncWriteExt;
+    if let Ok(mut server) = nuclei::net::TcpStream::connect(upstream).await {
         if server.write_all(&head).await.is_ok() {
-            let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+            let _ = nuclei::io::copy_bidirectional(&mut client, &mut server).await;
         }
     }
 }
 
 async fn interruptible_proxy(
     upstream: std::net::SocketAddr,
-) -> (String, ProxyCommands, tokio::task::JoinHandle<()>) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+) -> (String, ProxyCommands, nuclei::Task<()>) {
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
     let (commands, mut command_rx) =
-        tokio::sync::mpsc::unbounded_channel::<(ProxyMode, tokio::sync::oneshot::Sender<()>)>();
-    let task = tokio::spawn(async move {
+        nuclei::sync::mpsc::unbounded_channel::<(ProxyMode, nuclei::sync::oneshot::Sender<()>)>();
+    let task = nuclei::spawn(async move {
         let mode = Arc::new(std::sync::Mutex::new(ProxyMode::Online));
         // A connection is classified by its first request: subscriptions and
         // reads are cut separately.
-        let mut subscriptions = tokio::task::JoinSet::new();
-        let mut reads = tokio::task::JoinSet::new();
+        let mut subscriptions = nuclei::task::JoinSet::new();
+        let mut reads = nuclei::task::JoinSet::new();
         let (classified_tx, mut classified) =
-            tokio::sync::mpsc::unbounded_channel::<(tokio::net::TcpStream, Vec<u8>)>();
+            nuclei::sync::mpsc::unbounded_channel::<(nuclei::net::TcpStream, Vec<u8>)>();
         loop {
-            tokio::select! {
+            nuclei::select! {
                 command = command_rx.recv() => {
                     let Some((next, done)) = command else { break };
                     *mode.lock().unwrap() = next;
@@ -170,7 +177,7 @@ async fn interruptible_proxy(
                         }
                         ProxyMode::Refusing | ProxyMode::RefusingReads => {
                             reads.spawn(async move {
-                                use tokio::io::AsyncWriteExt;
+                                use nuclei::io::AsyncWriteExt;
                                 if read_request_body(&mut client, &head).await.is_ok() {
                                     let _ = client
                                         .write_all(b"HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
@@ -191,7 +198,7 @@ async fn interruptible_proxy(
 }
 
 async fn set_proxy_mode(commands: &ProxyCommands, mode: ProxyMode) {
-    let (done, completed) = tokio::sync::oneshot::channel();
+    let (done, completed) = nuclei::sync::oneshot::channel();
     commands.send((mode, done)).unwrap();
     completed.await.unwrap();
 }
@@ -219,25 +226,23 @@ struct ObservedRuntime {
     direct_url: String,
     peers: RuntimeDirectory,
     proxy_commands: ProxyCommands,
-    proxy_task: tokio::task::JoinHandle<()>,
+    proxy_task: nuclei::Task<()>,
 }
 
 impl ObservedRuntime {
     async fn start() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let key_path = directory.path().join("client.key");
-        let client = tokio::task::spawn_blocking(move || {
+        let client = nuclei::task::spawn_blocking(move || {
             KeyIdentity::load_or_create(key_path, None).unwrap()
         })
-        .await
-        .unwrap();
+        .await;
         let node_path = directory.path().join("runtime.key");
-        let runtime_identity = tokio::task::spawn_blocking(move || {
+        let runtime_identity = nuclei::task::spawn_blocking(move || {
             KeyIdentity::load_or_create(node_path, None).unwrap()
         })
-        .await
-        .unwrap();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        .await;
+        let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let url = format!("http://{address}/api/v0/graphql");
         let (proxy_url, proxy_commands, proxy_task) = interruptible_proxy(address).await;
@@ -245,7 +250,7 @@ impl ObservedRuntime {
             gents_store::test_support::node_builder()
                 .with_node_identity_did(runtime_identity.did())
                 .with_http(
-                    defra_node::HttpConfig::with_listener(listener.into_std().unwrap())
+                    defra_node::HttpConfig::with_listener(listener.into_inner())
                         .unwrap()
                         .with_extra_routes(runtime_status(&directory.path().join("runtime.key"))),
                 )
@@ -312,12 +317,12 @@ impl ObservedRuntime {
 
     async fn stop(self) {
         drop(self.proxy_commands);
-        self.proxy_task.await.unwrap();
+        self.proxy_task.await;
         self.runtime.shutdown().await.unwrap();
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_committed_reduction_invalidates_the_authenticated_transcript() {
     use gents_protocol::document_query::{
         fields::{agent_session as session, provider_context_reduction as reduction},
@@ -412,7 +417,7 @@ async fn a_committed_reduction_invalidates_the_authenticated_transcript() {
     };
     let before = changes.borrow_and_update().revision;
     write_reduction("live-reduction").await.unwrap();
-    let live = tokio::time::timeout(
+    let live = nuclei::time::timeout(
         STALL_CEILING,
         changes.wait_for(|notice| notice.revision.store_version > before.store_version),
     )
@@ -470,7 +475,7 @@ async fn a_committed_reduction_invalidates_the_authenticated_transcript() {
     );
     let reconnected = changes.borrow_and_update().revision.store_version;
     write_reduction("after-reconnect").await.unwrap();
-    tokio::time::timeout(
+    nuclei::time::timeout(
         STALL_CEILING,
         changes.wait_for(|notice| notice.revision.store_version > reconnected),
     )
@@ -479,10 +484,10 @@ async fn a_committed_reduction_invalidates_the_authenticated_transcript() {
     .unwrap();
 
     let second_key = fixture.directory.path().join("other-client.key");
-    let second = tokio::task::spawn_blocking(move || KeyIdentity::load_or_create(second_key, None))
-        .await
-        .unwrap()
-        .unwrap();
+    let second =
+        nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(second_key, None))
+            .await
+            .unwrap();
     owner
         .add_actor_relationship(
             "Node",
@@ -511,18 +516,18 @@ async fn a_committed_reduction_invalidates_the_authenticated_transcript() {
 }
 
 /// Arms every subscription and then never answers a snapshot query.
-async fn stalled_runtime() -> (String, watch::Receiver<u64>, tokio::task::JoinHandle<()>) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+async fn stalled_runtime() -> (String, watch::Receiver<u64>, nuclei::Task<()>) {
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
     let (queries_tx, queries) = watch::channel(0_u64);
     let queries_tx = Arc::new(queries_tx);
-    let task = tokio::spawn(async move {
-        let mut connections = tokio::task::JoinSet::new();
+    let task = nuclei::spawn(async move {
+        let mut connections = nuclei::task::JoinSet::new();
         loop {
             let (mut client, _) = listener.accept().await.unwrap();
             let queries_tx = queries_tx.clone();
             connections.spawn(async move {
-                use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                use nuclei::io::{AsyncReadExt, AsyncWriteExt};
                 let mut head = Vec::new();
                 let mut buffer = [0_u8; 4096];
                 while !head.windows(4).any(|window| window == b"\r\n\r\n") {
@@ -549,21 +554,19 @@ async fn stalled_runtime() -> (String, watch::Receiver<u64>, tokio::task::JoinHa
     (url, queries, task)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn authenticated_runtime_reconnect_reloads_and_resubscribes() {
     let directory = tempfile::tempdir().unwrap();
     let key_path = directory.path().join("client.key");
     let client =
-        tokio::task::spawn_blocking(move || KeyIdentity::load_or_create(key_path, None).unwrap())
-            .await
-            .unwrap();
+        nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(key_path, None).unwrap())
+            .await;
     let node_path = directory.path().join("runtime.key");
     let runtime_identity =
-        tokio::task::spawn_blocking(move || KeyIdentity::load_or_create(node_path, None).unwrap())
-            .await
-            .unwrap();
+        nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(node_path, None).unwrap())
+            .await;
     assert_ne!(client.did(), runtime_identity.did());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let url = format!("http://{address}/api/v0/graphql");
     let (proxy_url, proxy_commands, proxy_task) = interruptible_proxy(address).await;
@@ -571,7 +574,7 @@ async fn authenticated_runtime_reconnect_reloads_and_resubscribes() {
         gents_store::test_support::node_builder()
             .with_node_identity_did(runtime_identity.did())
             .with_http(
-                defra_node::HttpConfig::with_listener(listener.into_std().unwrap())
+                defra_node::HttpConfig::with_listener(listener.into_inner())
                     .unwrap()
                     .with_extra_routes(runtime_status(&directory.path().join("runtime.key"))),
             )
@@ -660,7 +663,7 @@ async fn authenticated_runtime_reconnect_reloads_and_resubscribes() {
     );
     wait_for_name(&store, Some("remote")).await;
     let mut notices = store.subscribe();
-    tokio::time::timeout(Duration::from_secs(15), async {
+    nuclei::time::timeout(Duration::from_secs(15), async {
         loop {
             if store
                 .snapshot(runtime_identity.did())
@@ -678,7 +681,7 @@ async fn authenticated_runtime_reconnect_reloads_and_resubscribes() {
     store
         .ensure(runtime_identity.did())
         .clear_after_refused_read();
-    tokio::time::timeout(Duration::from_secs(15), async {
+    nuclei::time::timeout(Duration::from_secs(15), async {
         loop {
             if store
                 .snapshot(runtime_identity.did())
@@ -773,12 +776,12 @@ async fn authenticated_runtime_reconnect_reloads_and_resubscribes() {
     assert!(handle.metrics_snapshot().events_received >= 2);
     handle.shutdown().await;
     drop(proxy_commands);
-    proxy_task.await.unwrap();
+    proxy_task.await;
     desktop.shutdown().await.unwrap();
     runtime.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn missing_endpoint_never_reads_runtime_data_from_desktop_store() {
     let desktop = Arc::new(
         gents_store::test_support::node_builder()
@@ -792,11 +795,10 @@ async fn missing_endpoint_never_reads_runtime_data_from_desktop_store() {
     ConfigAccess::local(desktop.clone()).write("test.observer.local", "mutation { create_Node(input: {node_did: \"did:test:runtime\", display_name: \"stale\", enabled: true, created_at: \"now\", created_by: \"old\"}) {_docID} }").await.unwrap();
     let directory = tempfile::tempdir().unwrap();
     let key_path = directory.path().join("client.key");
-    let client = tokio::task::spawn_blocking(move || {
+    let client = nuclei::task::spawn_blocking(move || {
         gents_store::identity::KeyIdentity::load_or_create(key_path, None)
     })
     .await
-    .unwrap()
     .unwrap();
     let endpoints = gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(
         client.client_signing_capability().unwrap(),
@@ -943,7 +945,7 @@ fn generated_runtime_connection_observations_drive_the_owner() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn retry_now_answers_a_connected_runtime_without_reconnecting() {
     let fixture = ObservedRuntime::start().await;
     let configured = fixture.peers.clone();
@@ -966,14 +968,14 @@ async fn retry_now_answers_a_connected_runtime_without_reconnecting() {
     let mut changes = store.subscribe();
 
     handle.retry_all_now();
-    let answer = tokio::time::timeout(
+    let answer = nuclei::time::timeout(
         Duration::from_secs(1),
         handle.retry_now(&fixture.runtime_did),
     )
     .await
     .expect("a connected runtime is answered at once");
     assert_eq!(answer, Some(RuntimeConnectionStatus::Connected));
-    let _ = tokio::time::timeout(Duration::from_millis(500), async {
+    let _ = nuclei::time::timeout(Duration::from_millis(500), async {
         loop {
             assert_eq!(
                 store.runtime_connection(&fixture.runtime_did),
@@ -1038,7 +1040,7 @@ fn lean_event(name: &str) -> RuntimeConnectionEvent {
 /// the rows are dropped, the status reads refused across every reconnect,
 /// and the source reconnects on the backoff until the runtime accepts the
 /// client again at the same endpoint.
-#[tokio::test]
+#[nuclei::test]
 async fn refused_runtime_reconnects_until_access_returns_at_the_same_endpoint() {
     let fixture = ObservedRuntime::start().await;
     let configured = fixture.peers.clone();
@@ -1070,7 +1072,7 @@ async fn refused_runtime_reconnects_until_access_returns_at_the_same_endpoint() 
     .await;
     assert!(store.snapshot(&fixture.runtime_did).nodes.is_empty());
     let mut changes = store.subscribe();
-    tokio::time::timeout(Duration::from_secs(15), async {
+    nuclei::time::timeout(Duration::from_secs(15), async {
         while handle.metrics_snapshot().reconnects < 3 {
             assert_eq!(
                 store.runtime_connection(&fixture.runtime_did),
@@ -1108,7 +1110,7 @@ async fn refused_runtime_reconnects_until_access_returns_at_the_same_endpoint() 
 /// reload reads each self-contained root exactly as the full snapshot does,
 /// so replacing those roots in the full snapshot changes nothing, and like
 /// the full snapshot it refuses a client that cannot observe the Node.
-#[tokio::test]
+#[nuclei::test]
 async fn collection_reload_reads_the_rows_a_full_load_shows() {
     use crate::client_projection::query::{
         load_collection_roots_on, replace_collection_roots, CollectionRoot, OBSERVED_COLLECTIONS,
@@ -1143,9 +1145,7 @@ async fn collection_reload_reads_the_rows_a_full_load_shows() {
     let directory = tempfile::tempdir().unwrap();
     let key = directory.path().join("ungranted.key");
     let ungranted =
-        tokio::task::spawn_blocking(move || KeyIdentity::load_or_create(key, None).unwrap())
-            .await
-            .unwrap();
+        nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(key, None).unwrap()).await;
     let refused = load_collection_roots_on(&read_as(&ungranted), &fixture.runtime_did, &roots)
         .await
         .unwrap_err();
@@ -1157,7 +1157,7 @@ async fn collection_reload_reads_the_rows_a_full_load_shows() {
 /// request's change event carries its session scope, and a request's its
 /// trigger, when it is created and when it is updated, so the delivery routes
 /// it without a read.
-#[tokio::test]
+#[nuclei::test]
 async fn session_and_request_change_events_name_their_session_scope() {
     let fixture = ObservedRuntime::start().await;
     let mut sessions = fixture
@@ -1259,7 +1259,7 @@ async fn session_and_request_change_events_name_their_session_scope() {
 /// node, a session's and a request's change event names its session scope, so
 /// `reread` reads that scope alone, and a session's or a request's deletion
 /// is delivered marked deleted, so it reads the node.
-#[tokio::test]
+#[nuclei::test]
 async fn a_node_filtered_change_subscription_names_the_session_scope() {
     use gents_protocol::schemas::{AGENT_REQUEST_NAME, AGENT_SESSION_NAME};
     use gents_protocol::session::SessionScope;
@@ -1267,7 +1267,7 @@ async fn a_node_filtered_change_subscription_names_the_session_scope() {
     use gents_store::test_support::STALL_CEILING;
 
     async fn next(stream: &mut GraphqlSubscription) -> serde_json::Value {
-        tokio::time::timeout(STALL_CEILING, stream.recv())
+        nuclei::time::timeout(STALL_CEILING, stream.recv())
             .await
             .expect("the change is delivered")
             .unwrap()
@@ -1378,7 +1378,7 @@ async fn a_node_filtered_change_subscription_names_the_session_scope() {
 /// without the earlier turn's finished request. Once the
 /// scope holds a trigger-caused request the read publishes nothing
 /// (`SessionRequestReload.derivesAlone`).
-#[tokio::test]
+#[nuclei::test]
 async fn session_reload_leaves_the_requests_a_full_load_shows() {
     use crate::client_projection::query::load_partial_read_on;
     use gents_protocol::session::SessionScope;
@@ -1509,7 +1509,7 @@ async fn session_reload_leaves_the_requests_a_full_load_shows() {
 /// Lean `failed_snapshot_reconnects_iff_refused`: a snapshot read the runtime
 /// refuses while every subscription stays armed names the refusal and ends
 /// the source, which reconnects on the backoff instead of retrying the read.
-#[tokio::test]
+#[nuclei::test]
 async fn refused_snapshot_read_reconnects_the_source() {
     let fixture = ObservedRuntime::start().await;
     let configured = fixture.peers.clone();
@@ -1549,7 +1549,7 @@ async fn refused_snapshot_read_reconnects_the_source() {
     )
     .await;
     let mut changes = store.subscribe();
-    tokio::time::timeout(Duration::from_secs(15), async {
+    nuclei::time::timeout(Duration::from_secs(15), async {
         while handle.metrics_snapshot().reconnects < before.reconnects + 2 {
             changes.changed().await.unwrap();
         }
@@ -1573,7 +1573,7 @@ async fn refused_snapshot_read_reconnects_the_source() {
 /// fails for a transport reason while every subscription stays armed shows
 /// the outage and retries the read; it never ends the source, so the healthy
 /// streams are not torn down and no reconnect is scheduled.
-#[tokio::test]
+#[nuclei::test]
 async fn failed_snapshot_read_keeps_the_streams_armed() {
     let fixture = ObservedRuntime::start().await;
     let configured = fixture.peers.clone();
@@ -1639,7 +1639,7 @@ async fn failed_snapshot_read_keeps_the_streams_armed() {
     fixture.stop().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stalled_runtime_snapshot_delays_neither_another_runtime_nor_shutdown() {
     let fixture = ObservedRuntime::start().await;
     let (stalled_url, mut stalled_queries, stalled_task) = stalled_runtime().await;
@@ -1665,7 +1665,7 @@ async fn stalled_runtime_snapshot_delays_neither_another_runtime_nor_shutdown() 
             ),
         ),
     );
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(15),
         stalled_queries.wait_for(|count| *count > 0),
     )
@@ -1688,7 +1688,7 @@ async fn stalled_runtime_snapshot_delays_neither_another_runtime_nor_shutdown() 
         )
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(15), async {
+    nuclei::time::timeout(Duration::from_secs(15), async {
         loop {
             if store
                 .snapshot(&fixture.runtime_did)
@@ -1711,7 +1711,7 @@ async fn stalled_runtime_snapshot_delays_neither_another_runtime_nor_shutdown() 
         store.runtime_connection("did:test:stalled"),
         Some(RuntimeConnectionStatus::Connecting)
     );
-    tokio::time::timeout(Duration::from_secs(2), handle.shutdown())
+    nuclei::time::timeout(Duration::from_secs(2), handle.shutdown())
         .await
         .expect("shutdown while a snapshot is stalled");
     stalled_task.abort();
@@ -1776,7 +1776,7 @@ fn generated_reconnect_backoff_drives_the_sources() {
 /// source stays connected for the stable period. A snapshot that failed for
 /// a transport reason is not a reconnect: the source stays armed. A runtime
 /// that connects and then drops at once keeps backing off.
-#[tokio::test]
+#[nuclei::test]
 async fn every_reconnect_path_uses_the_backoff_and_only_a_stable_connection_resets_it() {
     let store = ObservedStores::new();
     let metrics = ObserverMetrics::default();
@@ -1867,13 +1867,13 @@ async fn every_reconnect_path_uses_the_backoff_and_only_a_stable_connection_rese
 /// and the loop applying its end notice keeps the source, so the notice
 /// schedules the reconnect on the backoff instead of the reconcile restarting
 /// the source at once.
-#[tokio::test]
+#[nuclei::test]
 async fn reconcile_keeps_an_ended_source_until_its_notice_schedules_the_reconnect() {
     let store = ObservedStores::new();
     let store = Arc::new(store);
     let metrics = Arc::new(ObserverMetrics::default());
     let mut sources = remote::Sources::default();
-    let (notices, mut notice_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (notices, mut notice_rx) = nuclei::sync::mpsc::unbounded_channel();
     let mut peer = gents_protocol::runtime_connection::RuntimeConnection {
         label: ("runtime").to_string(),
         node_did: ("did:test:ended").to_string(),
@@ -1885,19 +1885,18 @@ async fn reconcile_keeps_an_ended_source_until_its_notice_schedules_the_reconnec
     // Nothing listens on the discard port, so the first handshake fails.
     peer.graphql = "http://127.0.0.1:9/api/v0/graphql".into();
     let directory = tempfile::tempdir().unwrap();
-    let client = tokio::task::spawn_blocking({
+    let client = nuclei::task::spawn_blocking({
         let path = directory.path().join("client.key");
         move || KeyIdentity::load_or_create(path, None).unwrap()
     })
-    .await
-    .unwrap();
+    .await;
     let endpoints = gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(
         client.client_signing_capability().unwrap(),
     );
     let peers = std::slice::from_ref(&peer);
     sources.reconcile(peers, &endpoints, &notices, &store, &metrics);
     let generation = sources.entries["did:test:ended"].generation;
-    let notice = tokio::time::timeout(Duration::from_secs(15), notice_rx.recv())
+    let notice = nuclei::time::timeout(Duration::from_secs(15), notice_rx.recv())
         .await
         .expect("the failed handshake ends the task")
         .unwrap();
@@ -1933,7 +1932,7 @@ async fn reconcile_keeps_an_ended_source_until_its_notice_schedules_the_reconnec
 /// `apply_settlement`, so the reconnect owner `Sources` runs as in the loop),
 /// and checks every step against the executed Lean `ObserverResync` owner. A
 /// slot is armed only while its source has not ended for a reconnect.
-#[tokio::test]
+#[nuclei::test]
 async fn generated_observer_resync_traces_match_the_lean_owner() {
     use crate::client_projection::store::ClientStoreRows;
     use gents_protocol::schemas::{
@@ -2087,7 +2086,7 @@ async fn generated_observer_resync_traces_match_the_lean_owner() {
         }
     }
     let serialized = serde_json::to_string(&traces).unwrap();
-    let output = tokio::task::spawn_blocking(move || {
+    let output = nuclei::task::spawn_blocking(move || {
         gents_lean_contract::run_prepared_generator_with_input(
             &gents_lean_contract::proofs_dir().unwrap(),
             "Proofs.Conformance.ObserverResync:olean",
@@ -2096,7 +2095,6 @@ async fn generated_observer_resync_traces_match_the_lean_owner() {
         )
     })
     .await
-    .unwrap()
     .unwrap();
     let modeled: Vec<serde_json::Value> = serde_json::from_str(&output).unwrap();
     assert_eq!(modeled.len(), traces.len());
@@ -2417,7 +2415,7 @@ fn runtime_status(key_path: &std::path::Path) -> axum::Router {
     ))
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn node_update_reloads_only_nodes_and_node_delete_refuses() {
     let fixture = ObservedRuntime::start().await;
     let store = ObservedStores::new();
@@ -2477,7 +2475,7 @@ async fn node_update_reloads_only_nodes_and_node_delete_refuses() {
     fixture.stop().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn trigger_update_reloads_only_triggers_without_full_resync() {
     let fixture = ObservedRuntime::start().await;
     let store = ObservedStores::new();
@@ -2529,7 +2527,7 @@ async fn trigger_update_reloads_only_triggers_without_full_resync() {
     .await
     .unwrap();
     let mut updates = store.subscribe();
-    tokio::time::timeout(Duration::from_secs(15), async {
+    nuclei::time::timeout(Duration::from_secs(15), async {
         while store
             .snapshot(&fixture.runtime_did)
             .trigger_observations
@@ -2559,7 +2557,7 @@ async fn trigger_update_reloads_only_triggers_without_full_resync() {
         )
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(15), async {
+    nuclei::time::timeout(Duration::from_secs(15), async {
         while store
             .snapshot(&fixture.runtime_did)
             .trigger_observations
@@ -2593,7 +2591,7 @@ async fn trigger_update_reloads_only_triggers_without_full_resync() {
     fixture.stop().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn triggered_request_updates_patch_narrowly_without_full_resync() {
     let fixture = ObservedRuntime::start().await;
     let store = ObservedStores::new();
@@ -2666,7 +2664,7 @@ async fn triggered_request_updates_patch_narrowly_without_full_resync() {
         .await
         .unwrap();
     let mut updates = store.subscribe();
-    tokio::time::timeout(Duration::from_secs(15), async {
+    nuclei::time::timeout(Duration::from_secs(15), async {
         while store
             .snapshot(&fixture.runtime_did)
             .request_row("req-trg-1")
@@ -2695,7 +2693,7 @@ async fn triggered_request_updates_patch_narrowly_without_full_resync() {
             .await
             .unwrap();
     }
-    tokio::time::timeout(Duration::from_secs(15), async {
+    nuclei::time::timeout(Duration::from_secs(15), async {
         while !store
             .snapshot(&fixture.runtime_did)
             .request_row("req-trg-1")
@@ -2716,7 +2714,7 @@ async fn triggered_request_updates_patch_narrowly_without_full_resync() {
     fixture.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn steady_state_renewal_increments_renewals_with_zero_scope_reloads() {
     let fixture = ObservedRuntime::start().await;
     let mut peer = fixture
@@ -2743,15 +2741,14 @@ async fn steady_state_renewal_increments_renewals_with_zero_scope_reloads() {
     assert_eq!(before.scope_reloads, 1);
 
     let mut changes = store.subscribe();
-    let waited = tokio::time::timeout(Duration::from_secs(20), async {
+    let waited = nuclei::time::timeout(Duration::from_secs(20), async {
         loop {
-            let notified = handle.metrics_notified();
-            tokio::pin!(notified);
+            let mut notified = std::pin::pin!(handle.metrics_notified());
             notified.as_mut().enable();
             if handle.metrics_snapshot().subscription_renewals > before.subscription_renewals {
                 break;
             }
-            tokio::select! {
+            nuclei::select! {
                 changed = changes.changed() => changed.unwrap(),
                 () = &mut notified => {}
             }

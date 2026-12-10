@@ -55,7 +55,7 @@ use defra_node::Node as EmbeddedNode;
 
 pub async fn wait_for_listen_addr(node: &EmbeddedNode) -> String {
     let p2p = crate::node_access::operations(node).expect("P2P enabled");
-    let addresses = tokio::time::timeout(Duration::from_secs(10), p2p.listen_addresses())
+    let addresses = nuclei::time::timeout(Duration::from_secs(10), p2p.listen_addresses())
         .await
         .expect("P2P listen-address deadline")
         .expect("P2P listen addresses");
@@ -74,7 +74,7 @@ pub async fn wait_for_listen_addr(node: &EmbeddedNode) -> String {
 }
 
 pub async fn wait_for_connected_peer(node: &EmbeddedNode) {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(10);
     let mut changes = node.subscribe(&[defra_node::EventName::PeerConnection]);
     loop {
         let peers = crate::node_access::operations(node)
@@ -85,7 +85,7 @@ pub async fn wait_for_connected_peer(node: &EmbeddedNode) {
         if !peers.is_empty() {
             return;
         }
-        tokio::time::timeout_at(deadline, changes.recv())
+        nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .expect("no connected peer before the connection deadline")
             .expect("peer connection subscription closed");
@@ -110,7 +110,7 @@ impl LoopbackEndpoint {
             generate_seed().expect("generate loopback pinc seed"),
             std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
         );
-        let edge = edge::on_demand().unwrap().clone();
+        let edge = gents_store::test_support::test_edge();
         let (transport, events, _, task) = spawn_endpoint(config, edge.clone()).await.unwrap();
         Self {
             transport,

@@ -7,8 +7,8 @@ mod resume;
 use std::path::PathBuf;
 
 use anyhow::Result;
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
-use tokio_util::sync::CancellationToken;
 
 use self::fixtures::{
     base_executor, budgets, context, definition, fail, policy, repeating_proposer, script, tools,
@@ -216,7 +216,7 @@ impl Harness {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fixture_installs_bound_pack_documents_with_authored_origin() {
     let harness = Harness::new().await;
     let response = harness
@@ -429,7 +429,7 @@ async fn install_task_definition(harness: &Harness, seeded_splits: &[&str]) {
         .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unexercised_task_target_is_refused_before_any_job_or_trial_is_created() {
     let (harness, pack) = task_harness().await;
     for case in gents_lean_vocab::families::optimization_seed_coverage_refused::cases::<String>() {
@@ -487,7 +487,7 @@ async fn an_unexercised_task_target_is_refused_before_any_job_or_trial_is_create
     assert_eq!(rows["data"]["EvalRun"], json!([]));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn exact_seed_failures_reject_candidates_before_validation() {
     for case in gents_lean_vocab::families::optimization_seed_rendering_candidate::cases() {
         let row = &case.input;

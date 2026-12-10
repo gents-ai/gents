@@ -266,7 +266,7 @@ impl MemoryStore<'_> {
                 let dense_query = format!(
                     "{{AgentMemory(filter: {filter}, limit: {pool}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
                 );
-                let (bm25, dense) = tokio::join!(
+                let (bm25, dense) = nuclei::join!(
                     self.read_document(&bm25_query),
                     self.read_document(&dense_query)
                 );
@@ -1019,7 +1019,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn empty_memory_store_short_circuits_without_initializing_embedder() {
         let db = gents_session::test_support::AgentHome::start("memory-empty-short-circuit").await;
         assert_eq!(

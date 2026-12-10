@@ -592,7 +592,7 @@ fn failed(row: &Value, class: &str) {
     assert!(row["job_pin"].is_null(), "{row}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn named_run_source_boundaries_follow_the_model_and_preserve_accepted_arguments() {
     gents_lean_vocab::snapshot().await;
     let step = step0(
@@ -656,7 +656,7 @@ async fn named_run_source_boundaries_follow_the_model_and_preserve_accepted_argu
     step.finish().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pinless_effects_are_refused_with_policy_denied() {
     let step = step0(json!({"effects": {}}), Options::default()).await;
     let answer = step.call(r#"{"argv": ["run"]}"#).await;
@@ -672,7 +672,7 @@ async fn pinless_effects_are_refused_with_policy_denied() {
     step.finish().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pinless_scratch_is_refused() {
     let step = step0(
         json!({"result": "done", "scratch": [{"name": "a.txt", "content": "x"}]}),
@@ -691,7 +691,7 @@ async fn pinless_scratch_is_refused() {
     step.finish().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn nested_job_is_refused_at_depth_1_and_2() {
     for depth in [1, 2] {
         let step = step0(
@@ -712,7 +712,7 @@ async fn nested_job_is_refused_at_depth_1_and_2() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pin_under_the_empty_ceiling_is_not_available_with_the_next_call() {
     let step = step0(
         pinned_result(),
@@ -732,7 +732,7 @@ async fn pin_under_the_empty_ceiling_is_not_available_with_the_next_call() {
     step.finish().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn engine_guard_refusal_completes_the_call_foreground_failed() {
     let step = step0(
         json!({"result": "done"}),
@@ -754,7 +754,7 @@ async fn engine_guard_refusal_completes_the_call_foreground_failed() {
     step.finish().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn job_tool_without_the_runtime_job_driver_fails_before_any_write() {
     let step = step0(
         json!({
@@ -814,7 +814,7 @@ async fn finish_job(step: &Step0, row: &str) {
         .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn adoption_commits_flip_pin_progress_effects_and_receipt_in_one_transaction() {
     let step = step0(adopting(), Options::default()).await;
     let answer = step.call(ARGS).await;
@@ -844,7 +844,7 @@ async fn adoption_commits_flip_pin_progress_effects_and_receipt_in_one_transacti
     step.finish().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resume_row_copies_the_chain_root_args_digest_handle_and_chain_root() {
     let step = step0(
         adopting(),
@@ -970,7 +970,7 @@ fn pin_args(script: &str, budget: u32, handle: &str) -> Value {
 /// step-0 spawn adopts with the pin the script returns (here the digest the
 /// test computed), the run is `dynamic`, and the job policy applies to it like
 /// any dynamic origin.
-#[tokio::test]
+#[nuclei::test]
 async fn a_script_step_through_the_import_adopts_its_pin_as_a_dynamic_run() {
     let step = step0(
         adopting(),
@@ -1005,7 +1005,7 @@ async fn a_script_step_through_the_import_adopts_its_pin_as_a_dynamic_run() {
 /// A script that throws on a later step is one failed invocation: the row
 /// stays running under the three-strikes rule (the adoption kicks that later
 /// step at once) instead of ending, exactly as before the import.
-#[tokio::test]
+#[nuclei::test]
 async fn a_script_that_throws_on_a_later_step_counts_one_failure_and_keeps_the_run() {
     const THROWS_LATER: &str = "module.exports = (i) => { if (i.pin) { throw new Error(\"boom\") } return {effects: {pin: i.args.pin, spawn: [{slot: \"s\", attempt: 0, target: \"t-worker\", prompt: \"go\", title: \"t\"}]}} };";
     let step = step0(
@@ -1032,7 +1032,7 @@ async fn a_script_that_throws_on_a_later_step_counts_one_failure_and_keeps_the_r
 /// A script that throws on step 0 answers with the engine's wording through
 /// the import, as the host runtime did: "did not return a result: the script
 /// failed: …" plus the retry hint.
-#[tokio::test]
+#[nuclei::test]
 async fn a_script_that_throws_on_step_0_answers_with_the_engines_message() {
     let step = step0(
         adopting(),
@@ -1055,7 +1055,7 @@ async fn a_script_that_throws_on_step_0_answers_with_the_engines_message() {
 /// Under `policy.dynamic: check` the script's first spawn is refused like any
 /// dynamic run, and a job target outside the caller's configured scope names
 /// that scope and the next help call.
-#[tokio::test]
+#[nuclei::test]
 async fn refused_dispatches_name_their_policy_and_next_help() {
     for case in gents_lean_vocab::families::plugin_job_dispatch_refusal::cases() {
         let name = case.input.name.as_str();
@@ -1159,7 +1159,7 @@ async fn refused_dispatches_name_their_policy_and_next_help() {
 
 /// A call without a `script` is `installed` (Lean `callOrigin`), so the `check`
 /// policy, which refuses a dynamic run's first spawn, admits it.
-#[tokio::test]
+#[nuclei::test]
 async fn a_scriptless_call_adopts_as_installed_under_check() {
     let step = step0(
         adopting(),
@@ -1192,7 +1192,7 @@ fn resuming(row: &str) -> Value {
     }})
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resume_of_a_missing_row_names_the_cause_and_the_next_call() {
     let step = step0(resuming("no-such-row"), idle()).await;
     let refused = step
@@ -1214,7 +1214,7 @@ async fn resume_of_a_missing_row_names_the_cause_and_the_next_call() {
     step.finish().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn adoption_writes_no_execution_receipt() {
     let step = step0(adopting(), Options::default()).await;
     step.call(ARGS).await;
@@ -1231,7 +1231,7 @@ async fn adoption_writes_no_execution_receipt() {
     step.finish().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn background_receipt_shows_address_handle_script_id_and_tier_line() {
     let output = json!({"effects": {
         "pin": {"script_id": "s", "source_digest": "sha256:s", "agent_budget": 2, "handle": "h"},
@@ -1261,7 +1261,7 @@ async fn background_receipt_shows_address_handle_script_id_and_tier_line() {
 /// A pin that does not name the call's script is refused: a script cannot
 /// claim another source's digest as its own, so the run cannot pass as that
 /// source.
-#[tokio::test]
+#[nuclei::test]
 async fn a_pin_that_does_not_name_the_calls_script_is_refused() {
     let step = step0(
         adopting(),
@@ -1280,7 +1280,7 @@ async fn a_pin_that_does_not_name_the_calls_script_is_refused() {
 
 /// Under `policy.dynamic: off` a call that carries a `script` runs dynamic
 /// code whatever its `argv`, so a pinless script answer is refused.
-#[tokio::test]
+#[nuclei::test]
 async fn a_script_without_argv_is_refused_under_off() {
     let step = step0(
         adopting(),
@@ -1325,7 +1325,7 @@ impl Step0 {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn step0_budget_pause_with_a_pin_settles_paused_inline_and_is_resumable() {
     let step = step0(
         pinned(r#""suspend": {"kind": "pause", "reason": "budget_exceeded", "message": "out of budget"}"#),
@@ -1362,7 +1362,7 @@ async fn step0_budget_pause_with_a_pin_settles_paused_inline_and_is_resumable() 
     step.finish().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn step0_result_with_scratch_and_a_pin_completes_with_the_file_present() {
     let step = step0(
         pinned(r#""result": "done", "scratch": [{"name": "a.txt", "content": "x"}]"#),
@@ -1390,7 +1390,7 @@ async fn step0_result_with_scratch_and_a_pin_completes_with_the_file_present() {
     step.finish().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pinned_step0_terminal_adopts_and_settles_in_one_transaction() {
     let step = step0(pinned(r#""result": "done""#), Options::default()).await;
     accept_hook_tool_call(&step.hook, "call-1", TOOL, ARGS, None).await;
@@ -1429,7 +1429,7 @@ async fn pinned_step0_terminal_adopts_and_settles_in_one_transaction() {
     step.finish().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pinned_step0_with_a_write_outside_the_grant_completes_foreground_failed() {
     const WRITE: &str = r#"{"op": "insert", "collection": "Other", "fields": {"body": "x"}}"#;
     let outputs = [
@@ -1551,7 +1551,7 @@ impl Step0 {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn non_job_pause_ends_an_own_running_job_completed_paused() {
     let step = step0(adopting(), idle()).await;
     let (job, child) = step.running_job().await;
@@ -1698,7 +1698,7 @@ impl Step0 {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn non_job_step0_answers_settle_the_calling_row_as_the_lean_model_says() {
     use gents_lean_vocab::families::plugin_job_dispatch_non_job::Step0Observed;
 
@@ -1790,7 +1790,7 @@ async fn non_job_step0_answers_settle_the_calling_row_as_the_lean_model_says() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn step0_adoptions_suffix_handles_and_keep_scratch_by_call_as_the_lean_model_says() {
     use gents_lean_vocab::families::plugin_job_dispatch_adoptions::Adopted;
     use gents_lean_vocab::families::plugin_job_dispatch_adoptions::ScratchFile;
@@ -1862,7 +1862,7 @@ async fn step0_adoptions_suffix_handles_and_keep_scratch_by_call_as_the_lean_mod
 /// A later step uses the runtime Node's hop cap as the runtime: the Agent's
 /// own Node visibility is not an unset cap, and a Node the runtime may not use
 /// bounds every spawn at hop 0.
-#[tokio::test]
+#[nuclei::test]
 async fn later_steps_read_the_runtime_hop_cap_as_the_lean_model_says() {
     use crate::background::job::driver::StepOutcome;
     use gents_lean_vocab::families::plugin_job_dispatch_later_step::LaterObserved;

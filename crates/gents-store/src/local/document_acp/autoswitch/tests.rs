@@ -68,7 +68,7 @@ fn peer(home: &DeviceHome, node: &Arc<Node>) -> anyhow::Result<Arc<dyn DevicePee
     Ok(Arc::new(HomePeer::new(desk)))
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn quitting_hands_the_home_to_a_backup_that_answers() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     paired.connected().await?;
@@ -87,7 +87,7 @@ async fn quitting_hands_the_home_to_a_backup_that_answers() -> anyhow::Result<()
     paired.stop().await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn quitting_with_no_backup_that_answers_keeps_the_home_active() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     let gone: Arc<dyn DevicePeer> = Arc::new(GonePeer(paired.key_of(&paired.backup_home)?));
@@ -97,7 +97,7 @@ async fn quitting_with_no_backup_that_answers_keeps_the_home_active() -> anyhow:
     paired.stop().await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn only_an_active_reply_from_the_holder_prevents_takeover() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     let account = paired.account()?;
@@ -135,7 +135,7 @@ async fn only_an_active_reply_from_the_holder_prevents_takeover() -> anyhow::Res
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn the_last_device_takes_a_home_whose_active_device_is_gone_with_the_account_key(
 ) -> anyhow::Result<()> {
     let paired = Paired::start().await?;
@@ -172,7 +172,7 @@ async fn the_last_device_takes_a_home_whose_active_device_is_gone_with_the_accou
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn an_answering_active_device_is_not_taken_over() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     let account = paired.account()?;
@@ -192,7 +192,7 @@ async fn an_answering_active_device_is_not_taken_over() -> anyhow::Result<()> {
     paired.stop().await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn two_backups_take_over_a_home_whose_active_device_is_gone() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     let third_dir = tempfile::tempdir()?;
@@ -248,7 +248,7 @@ async fn two_backups_take_over_a_home_whose_active_device_is_gone() -> anyhow::R
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn unconfirmed_handover_stays_fenced_and_redelivers_journaled_certificate(
 ) -> anyhow::Result<()> {
     use crate::test_support::device_peers::UnconfirmedTakeoverPeer;
@@ -335,7 +335,7 @@ async fn unconfirmed_handover_stays_fenced_and_redelivers_journaled_certificate(
     paired.stop().await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn signed_refusal_from_active_prevents_takeover() -> anyhow::Result<()> {
     use crate::test_support::device_peers::SignedRefusalPeer;
     let paired = Paired::start().await?;
@@ -360,7 +360,7 @@ async fn signed_refusal_from_active_prevents_takeover() -> anyhow::Result<()> {
     paired.stop().await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_backup_refuses_peer_takeover_vote_while_active_chain_is_fresh() -> anyhow::Result<()> {
     use crate::local::document_acp::ApprovalError;
     let paired = Paired::start().await?;

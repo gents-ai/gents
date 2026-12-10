@@ -6,7 +6,7 @@ use anyhow::Result;
 use gents_protocol::node_readiness::{
     AgentReadinessUnavailableReason, NodeReadinessProcessState, NodeReadinessSnapshot,
 };
-use tokio::sync::{mpsc, Mutex as AsyncMutex, Notify, Semaphore};
+use nuclei::sync::{mpsc, Mutex as AsyncMutex, Notify, Semaphore};
 
 use crate::runtime::node_readiness_publisher::{FatalNodeReadinessWrite, NodeReadinessWriter};
 
