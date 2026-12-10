@@ -37,7 +37,7 @@ clap = { version = "4", features = ["derive", "env"] }
 clap_builder = { version = "4", default-features = false, features = ["color", "env", "help", "std", "suggestions", "usage"] }
 compact_str = { version = "0.9", features = ["serde"] }
 const-hex = { version = "1", default-features = false, features = ["core-error", "serde", "std"] }
-cranelift-bitset = { version = "0.137", default-features = false, features = ["enable-serde"] }
+cranelift-bitset = { version = "0.138", default-features = false, features = ["enable-serde"] }
 crossbeam-epoch = { version = "0.9" }
 crossbeam-utils = { version = "0.8" }
 crypto-common-6f8ce4dd05d13bba = { package = "crypto-common", version = "0.2", default-features = false, features = ["getrandom"] }
@@ -49,7 +49,7 @@ db = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5
 defra-p2p-adapter = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd", default-features = false, features = ["pinc", "wasmtime-runtime"] }
 der = { version = "0.7", default-features = false, features = ["oid", "pem", "std"] }
 deranged = { version = "0.5", features = ["powerfmt", "serde"] }
-derive_more = { version = "2", features = ["add", "add_assign", "as_ref", "debug", "deref", "deref_mut", "display", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "not"] }
+derive_more = { version = "2", features = ["add", "add_assign", "as_ref", "deref", "deref_mut", "display", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "not"] }
 digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["mac", "oid", "std"] }
 digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "mac", "oid", "zeroize"] }
 ed25519 = { version = "3", default-features = false, features = ["alloc", "serde"] }
@@ -107,8 +107,8 @@ polyval = { version = "0.7", default-features = false, features = ["hazmat", "ze
 portable-atomic = { version = "1", features = ["require-cas"] }
 postcard = { version = "1", features = ["use-std"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
+pulley-interpreter-11e0228123940203 = { package = "pulley-interpreter", version = "51", default-features = false, features = ["disas", "interp", "std"] }
 pulley-interpreter-250b128af4f17eb8 = { package = "pulley-interpreter", version = "49", default-features = false, features = ["disas", "interp", "std"] }
-pulley-interpreter-dd80b6c4edb4134e = { package = "pulley-interpreter", version = "50", default-features = false, features = ["disas", "interp", "std"] }
 quote = { version = "1" }
 rand = { version = "0.8", default-features = false, features = ["std", "std_rng"] }
 rand_chacha = { version = "0.3", default-features = false, features = ["std"] }
@@ -149,8 +149,8 @@ uuid = { version = "1", features = ["serde", "v4", "v5"] }
 wasm-encoder = { version = "0.258", features = ["wasmparser"] }
 wasmparser = { version = "0.258", default-features = false, features = ["component-model", "features", "serde", "simd", "std", "validate"] }
 wasmtime-environ = { version = "49", default-features = false, features = ["anyhow", "backtrace", "compile", "component-model", "demangle", "gc-copying", "gc-drc", "gc-null", "stack-switching", "threads"] }
+wasmtime-internal-core-11e0228123940203 = { package = "wasmtime-internal-core", version = "51", default-features = false, features = ["serde", "std"] }
 wasmtime-internal-core-250b128af4f17eb8 = { package = "wasmtime-internal-core", version = "49", default-features = false, features = ["anyhow", "backtrace", "serde"] }
-wasmtime-internal-core-dd80b6c4edb4134e = { package = "wasmtime-internal-core", version = "50", default-features = false, features = ["serde", "std"] }
 zerocopy = { version = "0.8", default-features = false, features = ["derive", "simd"] }
 zeroize = { version = "1", features = ["derive"] }
 zstd = { version = "0.13" }
@@ -166,7 +166,7 @@ cc = { version = "1", default-features = false, features = ["parallel"] }
 const-hex = { version = "1", default-features = false, features = ["alloc", "core-error"] }
 crypto-common-c65f7effa3be6d31 = { package = "crypto-common", version = "0.1", default-features = false, features = ["std"] }
 data-encoding = { version = "2", default-features = false, features = ["alloc"] }
-derive_more-impl = { version = "2", features = ["add", "add_assign", "as_ref", "debug", "deref", "deref_mut", "display", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "not"] }
+derive_more-impl = { version = "2", features = ["add", "add_assign", "as_ref", "deref", "deref_mut", "display", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "not"] }
 digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["std"] }
 digest-a6292c17cd707f01 = { package = "digest", version = "0.11" }
 either = { version = "1", default-features = false, features = ["use_std"] }
