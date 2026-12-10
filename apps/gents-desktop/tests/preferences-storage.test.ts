@@ -30,6 +30,7 @@ const defaults: Preferences = {
   hiddenNodes: [],
   hiddenAgents: [],
   notify: { finished: true, failed: true, question: true, mailbox: true },
+  notifyOffered: false,
   pluginNotify: [],
   starterPacksDismissed: [],
   thingsToTrySeen: [],
@@ -76,6 +77,7 @@ describe("preferences read back from storage", () => {
       hiddenNodes: [],
       hiddenAgents: [],
       notify: { finished: true, failed: true, question: true, mailbox: true },
+      notifyOffered: false,
       pluginNotify: [],
       starterPacksDismissed: [],
       thingsToTrySeen: [],
@@ -86,6 +88,12 @@ describe("preferences read back from storage", () => {
     expect(restorePreferences({ sentTurn: "top" }, defaults).sentTurn).toBe("follow");
     expect(restorePreferences({ followUp: "steer" }, defaults).followUp).toBe("steer");
     expect(restorePreferences({ followUp: "later" }, defaults).followUp).toBe("queue");
+    expect(restorePreferences({ notifyOffered: true }, defaults).notifyOffered).toBe(
+      true,
+    );
+    expect(restorePreferences({ notifyOffered: "yes" }, defaults).notifyOffered).toBe(
+      false,
+    );
   });
 
   it("keeps a hidden sidebar, and a width only within the sidebar's range", () => {

@@ -26,5 +26,6 @@ import Proofs.Clients.ClientShell.SessionShown
 import Proofs.Clients.ClientShell.Attention
 import Proofs.Clients.ClientShell.SentTurnRecall
 import Proofs.Clients.ClientShell.DeviceAccess
+import Proofs.Clients.ClientShell.NotifyPermission
 
 import Proofs.Clients.ClientShell.Telemetry

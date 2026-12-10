@@ -1,13 +1,14 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@gents/ui/components/button";
 import {
   notifyPlatform,
-  SYSTEM_BLOCKED,
+  systemBlocked,
   type NotifyPermission,
 } from "@/lib/notify/platform";
 import type { NotifyKind } from "@/lib/notify/events";
-import { IS_MAC } from "@/screens/shortcutKeys";
+import { showNotificationsOn, turnOn } from "@/lib/notify/permission";
 import { openNotificationSettings } from "../../../lib/nativeShell";
+import { isMacTauriShell } from "../../../lib/shellPlatform";
 import { errorText } from "../../../lib/errorText";
 import { notifierKey } from "@/contrib/activate";
 import { useUxPluginRecords, type UxPluginRecord } from "@/contrib/plugins-store";
@@ -40,45 +41,51 @@ const KINDS: { kind: NotifyKind; label: string; description: string }[] = [
   },
 ];
 
-/** How the app's notifications reach this device. Showing it is what asks
-    the system for permission, the first time. */
-const TEST_SENT = IS_MAC
-  ? "Sent. If nothing appeared, check that Gents is allowed in System Settings, Notifications, and that Focus is off."
-  : "Sent. If nothing appeared, check that notifications are on for Gents in your system's settings.";
+const testSent = () =>
+  isMacTauriShell()
+    ? "Sent. If nothing appeared, check that Gents is allowed in System Settings, Notifications, and that Focus is off."
+    : "Sent. If nothing appeared, check that notifications are on for Gents in your system's settings.";
 
+/** How the app's notifications reach this device. Showing it never asks
+    the system for permission; only the person's Turn on does. */
 export function NotificationsGroup() {
   const fromPacks = useFlag("pack-notifications");
-  const permission = useNotifyPermission();
+  const { permission, onTurnOn } = useNotifyPermission();
+  if (!notifyPlatform.supported)
+    return (
+      <Group title="Notifications">
+        <Row label="Notifications aren't available on this device" />
+      </Group>
+    );
   return (
     <>
-      <AppNotifications permission={permission} />
+      <AppNotifications permission={permission} onTurnOn={onTurnOn} />
       {fromPacks && <PluginNotifications blocked={permission === "denied"} />}
     </>
   );
 }
 
+/* null until the first read settles; "unread" when the system wouldn't say.
+   The latest read or answer wins over one that settles after it. */
+type ShownPermission = NotifyPermission | "unread" | null;
+
 function useNotifyPermission() {
-  const [permission, setPermission] = useState<NotifyPermission | null>(null);
-  useEffect(() => {
-    let live = true;
-    let reading = 0;
-    const read = (ask: boolean) => {
-      const request = ++reading;
-      void notifyPlatform
-        .permission()
-        .then((now) => (ask && now === "default" ? notifyPlatform.request() : now))
-        .then((now) => live && request === reading && setPermission(now))
-        .catch(() => live && request === reading && setPermission(null));
-    };
-    const refresh = () => read(false);
-    read(true);
-    window.addEventListener("focus", refresh);
-    return () => {
-      live = false;
-      window.removeEventListener("focus", refresh);
-    };
+  const [permission, setPermission] = useState<ShownPermission>(null);
+  const reading = useRef(0);
+  const settle = useCallback((answer: Promise<NotifyPermission>) => {
+    const request = ++reading.current;
+    void answer.then(
+      (now) => request === reading.current && setPermission(now),
+      () => request === reading.current && setPermission("unread"),
+    );
   }, []);
-  return permission;
+  useEffect(() => {
+    const refresh = () => settle(notifyPlatform.permission());
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [settle]);
+  return { permission, onTurnOn: () => settle(turnOn(notifyPlatform)) };
 }
 
 const switchId = (key: string, kind: string) =>
@@ -92,7 +99,6 @@ const origin = (record: UxPluginRecord) =>
     it on, grouped under the plugin that declares it: a kind is listed once
     its plugin has loaded, since the module is what declares it. */
 function PluginNotifications({ blocked }: { blocked: boolean }) {
-  const [settingsError, setSettingsError] = useState<string | null>(null);
   const records = useUxPluginRecords();
   const on = usePluginNotify();
   const notifying = Object.values(records)
@@ -111,27 +117,7 @@ function PluginNotifications({ blocked }: { blocked: boolean }) {
     <>
       {blocked && (
         <Group title="From packs">
-          <Row
-            label="Blocked by the system"
-            description={settingsError ?? SYSTEM_BLOCKED}
-          >
-            {IS_MAC && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setSettingsError(null);
-                  void openNotificationSettings().catch((error: unknown) =>
-                    setSettingsError(
-                      `Could not open System Settings: ${errorText(error)}`,
-                    ),
-                  );
-                }}
-              >
-                Open System Settings
-              </Button>
-            )}
-          </Row>
+          <Row label="Blocked by the system" description={systemBlocked()} />
         </Group>
       )}
       {notifying.map((record) => {
@@ -161,22 +147,24 @@ function PluginNotifications({ blocked }: { blocked: boolean }) {
   );
 }
 
-function AppNotifications({ permission }: { permission: NotifyPermission | null }) {
+function AppNotifications({
+  permission,
+  onTurnOn,
+}: {
+  permission: ShownPermission;
+  onTurnOn: () => void;
+}) {
   const kinds = useNotifyKinds();
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   /* what the last test said: the system takes a notice without saying
      whether it showed it, so a sent test only rules out a refusal */
   const [test, setTest] = useState<{ sent: true } | { failed: string } | null>(null);
   const sendTest = () => {
     setTest(null);
-    notifyPlatform
-      .show({
-        title: "Notifications are on",
-        body: "The app tells you here when a session finishes or needs you.",
-      })
-      .then(
-        () => setTest({ sent: true }),
-        (error: unknown) => setTest({ failed: errorText(error) }),
-      );
+    showNotificationsOn(notifyPlatform).then(
+      () => setTest({ sent: true }),
+      (error: unknown) => setTest({ failed: errorText(error) }),
+    );
   };
   return (
     <Group title="Notifications">
@@ -184,10 +172,36 @@ function AppNotifications({ permission }: { permission: NotifyPermission | null 
         label="When the window is in the background"
         description={
           permission === "denied"
-            ? SYSTEM_BLOCKED
-            : "The app tells you about your sessions through the system's notifications, and stays quiet about the session on screen."
+            ? (settingsError ?? systemBlocked())
+            : permission === "default"
+              ? "Turn on to get the system's notifications when a session finishes or needs you."
+              : permission === "granted"
+                ? "The app tells you about your sessions through the system's notifications, and stays quiet about the session on screen."
+                : permission === "unread"
+                  ? "The app couldn't read the system's notification settings, so it can't tell you anything yet."
+                  : "Checking the system's notification settings…"
         }
-      />
+      >
+        {permission === "default" && (
+          <Button variant="outline" size="sm" onClick={onTurnOn}>
+            Turn on
+          </Button>
+        )}
+        {permission === "denied" && isMacTauriShell() && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setSettingsError(null);
+              void openNotificationSettings().catch((error: unknown) =>
+                setSettingsError(`Could not open System Settings: ${errorText(error)}`),
+              );
+            }}
+          >
+            Open System Settings
+          </Button>
+        )}
+      </Row>
       {KINDS.map(({ kind, label, description }) => (
         <SwitchRow
           key={kind}
@@ -204,7 +218,7 @@ function AppNotifications({ permission }: { permission: NotifyPermission | null 
           test && "failed" in test
             ? `Couldn't show a notification: ${test.failed}`
             : test
-              ? TEST_SENT
+              ? testSent()
               : "Shows a notification now, even with the window in front."
         }
       >
