@@ -10,7 +10,7 @@ use vera_embedded::{DeviceApproval, TermCertificate, TermChange};
 
 use super::admission::{self, takes_answer};
 use super::letter::{Answer, Ask, Letter, Sealed};
-use super::{Desk, Verdict, MAX_LETTER, PROTOCOL};
+use super::{Desk, MAX_LETTER, PROTOCOL, Verdict};
 
 /// Why an ask over the channel got no answer this device takes.
 #[derive(Debug, thiserror::Error)]
@@ -155,7 +155,7 @@ impl DevicePeer for RemoteDevice {
         expires_at: u64,
     ) -> Result<vera_embedded::AdministrativeRequest, ApprovalError> {
         let answer =
-            tokio::time::timeout(RPC_TIMEOUT, self.ask(Ask::VoterEnrollment { expires_at }))
+            nuclei::time::timeout(RPC_TIMEOUT, self.ask(Ask::VoterEnrollment { expires_at }))
                 .await
                 .map_err(|error| ApprovalError::Unreached(Box::new(error)))?;
         match answer {
@@ -177,7 +177,7 @@ impl DevicePeer for RemoteDevice {
         gents_store::local::document_acp::device_transport::StagedDeviceTransport,
         ApprovalError,
     > {
-        let answer = tokio::time::timeout(
+        let answer = nuclei::time::timeout(
             RPC_TIMEOUT,
             self.ask(Ask::TransportEnrollment { context, retained }),
         )
@@ -214,7 +214,7 @@ impl DevicePeer for RemoteDevice {
             serde_json::to_value(evidence)
                 .map_err(|error| ApprovalError::Unreached(Box::new(error)))?,
         );
-        let answer = tokio::time::timeout(
+        let answer = nuclei::time::timeout(
             RPC_TIMEOUT,
             self.ask(Ask::TransportBinding { context, evidence }),
         )
