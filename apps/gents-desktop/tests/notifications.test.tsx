@@ -24,7 +24,7 @@ import {
   noticesFor,
   watchNotifications,
 } from "../src/ui/lib/notify/watch";
-import { preferences, resetPreferences } from "../src/ui/preferences";
+import { notifyOffered, preferences, resetPreferences } from "../src/ui/preferences";
 
 const NODE = "did:key:node";
 const START = Date.parse("2026-11-02T12:00:00Z");
@@ -986,6 +986,17 @@ describe("the notification settings", () => {
     );
     expect(request).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "Turn on" })).toBeNull();
+  });
+
+  it("count Turn on as the offer, even when the system leaves it unanswered", async () => {
+    const { NotificationsGroup } =
+      await import("../src/ui/screens/settings/NotificationsGroup");
+    vi.spyOn(notifyPlatform, "permission").mockResolvedValue("default");
+    vi.spyOn(notifyPlatform, "request").mockResolvedValue("default");
+    render(<NotificationsGroup />);
+    expect(notifyOffered()).toBe(false);
+    fireEvent.click(await screen.findByRole("button", { name: "Turn on" }));
+    expect(notifyOffered()).toBe(true);
   });
 
   it("say so where the device has no system notifications", async () => {

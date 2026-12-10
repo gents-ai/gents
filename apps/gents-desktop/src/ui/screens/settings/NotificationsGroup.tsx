@@ -85,7 +85,15 @@ function useNotifyPermission() {
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, [settle]);
-  return { permission, onTurnOn: () => settle(turnOn(notifyPlatform)) };
+  return {
+    permission,
+    /* pressing Turn on here was the offer, so a system prompt left
+       unanswered is not offered again once a notification falls due */
+    onTurnOn: () => {
+      preferences.markNotifyOffered();
+      settle(turnOn(notifyPlatform));
+    },
+  };
 }
 
 const switchId = (key: string, kind: string) =>
