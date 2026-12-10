@@ -45,8 +45,8 @@ crypto-common-c65f7effa3be6d31 = { package = "crypto-common", version = "0.1", d
 ctutils = { version = "0.4", default-features = false, features = ["subtle"] }
 curve25519-dalek = { version = "5", default-features = false, features = ["alloc", "digest", "precomputed-tables", "zeroize"] }
 data-encoding = { version = "2" }
-db = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd", default-features = false, features = ["native", "wasmtime-runtime"] }
-defra-p2p-adapter = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd", default-features = false, features = ["pinc", "wasmtime-runtime"] }
+db = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "643d91161dab5e0c967f575f0c083cc17e2abebe", default-features = false, features = ["native", "wasmtime-runtime"] }
+defra-p2p-adapter = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "643d91161dab5e0c967f575f0c083cc17e2abebe", default-features = false, features = ["pinc", "wasmtime-runtime"] }
 der = { version = "0.7", default-features = false, features = ["oid", "pem", "std"] }
 deranged = { version = "0.5", features = ["powerfmt", "serde"] }
 derive_more = { version = "2", features = ["add", "add_assign", "as_ref", "deref", "deref_mut", "display", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "not"] }
@@ -83,7 +83,7 @@ idna = { version = "1" }
 indexmap = { version = "2", features = ["serde"] }
 itertools = { version = "0.14" }
 lazy_static = { version = "1", default-features = false, features = ["spin_no_std"] }
-lens = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd", default-features = false, features = ["wasmtime-runtime"] }
+lens = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "643d91161dab5e0c967f575f0c083cc17e2abebe", default-features = false, features = ["wasmtime-runtime"] }
 libc = { version = "0.2", features = ["extra_traits"] }
 log = { version = "0.4", default-features = false, features = ["std"] }
 memchr = { version = "2" }
@@ -98,7 +98,7 @@ object = { version = "0.40", default-features = false, features = ["read_core", 
 once_cell = { version = "1", features = ["critical-section"] }
 opentelemetry = { version = "0.32", default-features = false, features = ["metrics", "trace"] }
 oxc_data_structures = { version = "0.127", features = ["code_buffer", "fieldless_enum", "inline_string", "rope", "slice_iter", "stack"] }
-p2p = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd", features = ["kms"] }
+p2p = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "643d91161dab5e0c967f575f0c083cc17e2abebe", features = ["kms"] }
 pbkdf2 = { version = "0.12" }
 percent-encoding = { version = "2" }
 phf = { version = "0.13", features = ["macros"] }
@@ -237,7 +237,7 @@ getrandom-9fbad63c4bcf4a8f = { package = "getrandom", version = "0.4", default-f
 ipnet = { version = "2", features = ["serde"] }
 mimalloc = { version = "0.1" }
 mio = { version = "1", features = ["net", "os-ext"] }
-net = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd", default-features = false, features = ["hybrid-tls"] }
+net = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "643d91161dab5e0c967f575f0c083cc17e2abebe", default-features = false, features = ["hybrid-tls"] }
 objc2 = { version = "0.6", features = ["disable-encoding-assertions", "exception"] }
 objc2-core-foundation = { version = "0.3", features = ["CFBase"] }
 objc2-foundation = { version = "0.3" }
@@ -266,7 +266,7 @@ ipnet = { version = "2", features = ["serde"] }
 linux-raw-sys = { version = "0.12", default-features = false, features = ["auxvec", "elf", "errno", "general", "if_ether", "ioctl", "net", "netlink", "no_std", "prctl", "xdp"] }
 mimalloc = { version = "0.1" }
 mio = { version = "1", features = ["net", "os-ext"] }
-net = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd", default-features = false, features = ["hybrid-tls"] }
+net = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "643d91161dab5e0c967f575f0c083cc17e2abebe", default-features = false, features = ["hybrid-tls"] }
 pinc-crypto = { version = "0.1", features = ["alloc"] }
 rustix = { version = "1", features = ["event", "mm", "net", "param", "pipe", "process", "pty", "stdio", "termios", "thread", "time"] }
 rustls = { version = "0.23", default-features = false, features = ["prefer-post-quantum"] }

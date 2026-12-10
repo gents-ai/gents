@@ -17,8 +17,8 @@ third-party = [
     { name = "tokio" },
     { name = "tokio-util" },
     { name = "hyper-util" },
-    { name = "edge", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd" },
-    { name = "defra-node", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd" },
+    { name = "edge", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "643d91161dab5e0c967f575f0c083cc17e2abebe" },
+    { name = "defra-node", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "643d91161dab5e0c967f575f0c083cc17e2abebe" },
 ]
 
 # The Vera crates behind the opt-in `vera` feature, and vera-modules, which
@@ -27,8 +27,8 @@ third-party = [
 # The revision is the DefraDB pin in Cargo.toml.
 [traversal-excludes]
 third-party = [
-    { name = "vera-embedded", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd" },
-    { name = "vera", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd" },
+    { name = "vera-embedded", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "643d91161dab5e0c967f575f0c083cc17e2abebe" },
+    { name = "vera", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "643d91161dab5e0c967f575f0c083cc17e2abebe" },
     { name = "vera-node", git = "https://github.com/sourcenetwork/vera.rs", rev = "c88f79f5b2aaed5f733f0d54eff6471001ea3c87" },
     { name = "vera-modules", git = "https://github.com/sourcenetwork/vera.rs", rev = "c88f79f5b2aaed5f733f0d54eff6471001ea3c87" },
 ]
