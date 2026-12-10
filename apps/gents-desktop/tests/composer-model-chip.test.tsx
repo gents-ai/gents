@@ -72,7 +72,36 @@ const CONFIGURE = href({
 describe("the composer's model chip", () => {
   it("shows the chosen agent's model and its reasoning effort", () => {
     show({ agentEnvironments: environments({ reasoningEffort: "high" }) });
-    expect(chip()).toHaveTextContent("model-a· high");
+    expect(chip()).toHaveTextContent(/^model-aHigh$/);
+  });
+
+  it("names the model as its catalog does, beside its provider's logo", async () => {
+    show({
+      agentEnvironments: environments({ reasoningEffort: "xhigh" }),
+      inferenceBackends: [
+        {
+          ...deployment.inferenceBackends[0]!,
+          providerKind: "AnthropicApiKey",
+          advertisedModels: [
+            {
+              model_name: "model-a",
+              display_name: "Opus 5.5",
+              context_window: null,
+              max_context_window: null,
+              max_output_tokens: null,
+              reasoning_efforts: null,
+            },
+          ],
+        },
+        deployment.inferenceBackends[1]!,
+      ],
+    });
+    expect(chip()).toHaveTextContent(/^Opus 5\.5Extra high$/);
+    expect(chip().querySelector("img")).toHaveAttribute("src", "/logos/claude.svg");
+    fireEvent.click(chip());
+    const popover = await screen.findByRole("dialog", { name: "Model and effort" });
+    expect(popover).toHaveTextContent("ModelOpus 5.5");
+    expect(popover.querySelector("img")).toHaveAttribute("src", "/logos/claude.svg");
   });
 
   it("shows the model alone when the effort is the provider's default", () => {
@@ -91,13 +120,20 @@ describe("the composer's model chip", () => {
       agentConfigs: [],
       inferenceProfiles: [],
       contexts: [],
+      agents: deployment.agents.map((agent) => ({
+        ...agent,
+        contextId: null,
+        inferenceProfileId: null,
+      })),
       agentEnvironments: environments({
         inferenceProfileName: null,
         workspaceRoot: null,
         reasoningEffort: "low",
       }),
     });
-    expect(chip()).toHaveTextContent("model-a· low");
+    /* without the profile there is no backend to name the model or its provider */
+    expect(chip()).toHaveTextContent(/^model-aLow$/);
+    expect(chip().querySelector("img, svg")).toBeNull();
   });
 
   it("names nothing it can't see on a node whose configuration isn't read here", () => {
@@ -144,7 +180,7 @@ describe("the composer's model chip", () => {
     fireEvent.click(chip());
     const popover = await screen.findByRole("dialog", { name: "Model and effort" });
     expect(popover).toHaveTextContent("Modelmodel-a");
-    expect(popover).toHaveTextContent("Efforthigh");
+    expect(popover).toHaveTextContent("EffortHigh");
     expect(popover).toHaveTextContent("Applies to every session with Default");
     expect(within(popover).getByRole("link", { name: "Configure" })).toHaveAttribute(
       "href",
@@ -154,13 +190,37 @@ describe("the composer's model chip", () => {
 
   it("shows an open session its own agent's model", () => {
     showOpenSession(null);
-    expect(chip()).toHaveTextContent("model-b· medium");
+    expect(chip()).toHaveTextContent(/^model-bMedium$/);
   });
 
   it("is gone from an open session that takes no messages from here", () => {
     showOpenSession("Read-only. Message the session that started it.");
     expect(screen.getByTestId("composer-reason")).toBeInTheDocument();
     expect(screen.queryByTestId("composer-model")).toBeNull();
+  });
+});
+
+describe("the composer's attach button", () => {
+  const precedes = (a: Element, b: Element) =>
+    Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  function attachesFirst(before: Element) {
+    const attach = screen.getAllByRole("button", { name: "Attach files" });
+    expect(attach).toHaveLength(1);
+    expect(precedes(attach[0]!, before)).toBe(true);
+    const click = vi.spyOn(screen.getByLabelText("Choose attachments"), "click");
+    fireEvent.click(attach[0]!);
+    expect(click).toHaveBeenCalledOnce();
+  }
+
+  it("leads a new chat's action row, before the agent picker, and still attaches", () => {
+    show({});
+    attachesFirst(screen.getByRole("button", { name: "Agent" }));
+  });
+
+  it("leads an open session's action row, and still attaches", () => {
+    showOpenSession(null);
+    attachesFirst(chip());
   });
 });
 

@@ -5,6 +5,7 @@ import type { NodeView } from "../../../hooks/fleetStore";
 import { useNodeConfigReadOnly } from "@/hooks/useClient";
 import { useExclusivePopover } from "@/hooks/useExclusivePopover";
 import { href } from "@/lib/router";
+import { ProviderLogo } from "../ProviderLogo";
 import { composerModel } from "./composerModel";
 
 /* the same size as the agent picker at the other end of the row */
@@ -53,6 +54,13 @@ function MountedModelChip({
       </a>
     );
   }
+  const logo = shown.provider && (
+    <ProviderLogo
+      kind={shown.provider.kind}
+      endpoint={shown.provider.endpoint}
+      className="size-3.5"
+    />
+  );
   return (
     <Popover
       open={popover.open}
@@ -62,12 +70,11 @@ function MountedModelChip({
       <PopoverTrigger
         render={<Button variant="ghost" size="sm" className={CHIP} />}
         data-testid="composer-model"
-        aria-label={`Model ${shown.model}${shown.effort ? `, effort ${shown.effort}` : ""}`}
+        aria-label={`Model ${shown.name}${shown.effort ? `, effort ${shown.effort}` : ""}`}
       >
-        <span>{shown.model}</span>
-        {shown.effort && (
-          <span className="text-muted-foreground">· {shown.effort}</span>
-        )}
+        {logo}
+        <span>{shown.name}</span>
+        {shown.effort && <span className="text-muted-foreground">{shown.effort}</span>}
       </PopoverTrigger>
       <PopoverContent
         ref={popover.popupRef}
@@ -79,7 +86,10 @@ function MountedModelChip({
       >
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
           <dt className="text-muted-foreground">Model</dt>
-          <dd className="min-w-0 truncate">{shown.model}</dd>
+          <dd className="flex min-w-0 items-center gap-1.5">
+            {logo}
+            <span className="truncate">{shown.name}</span>
+          </dd>
           <dt className="text-muted-foreground">Effort</dt>
           <dd>{shown.effort ?? "Provider default"}</dd>
         </dl>

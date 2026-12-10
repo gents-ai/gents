@@ -1,6 +1,6 @@
 import { cn } from "@gents/ui/lib/utils";
 import { COMPOSER_FIELD } from "./composerField";
-import { AttachmentTray, useAttachmentDraft } from "./attachments";
+import { AttachButton, AttachmentTray, useAttachmentDraft } from "./attachments";
 import { useMemo, useRef } from "react";
 import { ComposerReasonBox, composerReason } from "./ComposerReason";
 import { ChevronDown } from "lucide-react";
@@ -214,7 +214,6 @@ function NewSessionComposer() {
             commandsAt="word"
             chipKinds={chipKinds}
             triggers={goalMode.mode ? undefined : [slash.trigger, mention.trigger]}
-            onAttach={attachments.pick}
             hasAttachments={attachments.hasAttachments}
             submitDisabled={attachments.pending}
             onPaste={attachments.onPaste}
@@ -245,7 +244,17 @@ function NewSessionComposer() {
               goalMode.onKeyDown(event);
             }}
             submitLabel={goalMode.mode ? "Set goal" : "Send"}
-            leading={reason ? null : picker}
+            leading={
+              reason ? null : (
+                <>
+                  <AttachButton
+                    onAttach={attachments.pick}
+                    disabled={sendStatus.kind === "disabled"}
+                  />
+                  {picker}
+                </>
+              )
+            }
             sending={sending}
             placeholder={
               goalMode.mode

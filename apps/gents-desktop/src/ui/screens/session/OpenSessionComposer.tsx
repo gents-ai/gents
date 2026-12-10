@@ -7,7 +7,12 @@ import {
   useSelectedSessionFields,
   useSelectedSessionGoal,
 } from "../../hooks/useSelectedSession";
-import { AttachmentTray, SentAttachments, useAttachmentDraft } from "./attachments";
+import {
+  AttachButton,
+  AttachmentTray,
+  SentAttachments,
+  useAttachmentDraft,
+} from "./attachments";
 import {
   useCallback,
   useEffect,
@@ -426,9 +431,11 @@ export function OpenSessionComposer({
                 <ModelChip deployment={deployment} agentDid={agentDid} />
               )
             }
-            onAttach={activeAttachments.pick}
-            attachDisabled={
-              blocked || readOnly !== null || (editing && edit.saving) || false
+            leading={
+              <AttachButton
+                onAttach={activeAttachments.pick}
+                disabled={blocked || readOnly !== null || (!!editing && edit.saving)}
+              />
             }
             /* what the field counts as something to send besides its text:
                a queued message's kept skills are, as core takes a message of

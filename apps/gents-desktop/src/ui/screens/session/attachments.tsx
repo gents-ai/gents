@@ -1,9 +1,41 @@
-import { File, ImageIcon, LoaderCircle, X } from "lucide-react";
+import { File, ImageIcon, LoaderCircle, Plus, X } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@gents/ui/components/tooltip";
 import type { AttachmentView } from "@source-inc/gents-desktop-client";
 import type { DraftAttachment } from "../../../hooks/draftStore";
 import { useSentAttachmentPreviews } from "../../../hooks/useAttachments";
 export { useAttachmentDraft } from "../../../hooks/useAttachments";
+
+/** The composer's attach button, drawn by the app at the start of the action
+    row. A preview: the design package's Composer draws attach only before
+    send, and the proper fix is an "attach at start" option there, after
+    which this goes and the Composer's `onAttach` comes back. */
+export function AttachButton({
+  onAttach,
+  disabled,
+}: {
+  onAttach: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Attach files"
+            disabled={disabled}
+            onClick={onAttach}
+          />
+        }
+      >
+        <Plus />
+      </TooltipTrigger>
+      <TooltipContent>Attach files</TooltipContent>
+    </Tooltip>
+  );
+}
 
 function attachmentDetails(type: string, size: number) {
   const label = type === "text/plain" ? "Text" : type.split("/").pop()?.toUpperCase();
