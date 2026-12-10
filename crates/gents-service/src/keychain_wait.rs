@@ -84,25 +84,6 @@ pub fn clear(path: &Path) {
     }
 }
 
-/// Probe with signal 0. A pid that is not a positive `i32` is never probed,
-/// because `kill` would address a process group.
-#[cfg(unix)]
-pub fn process_exists(pid: u32) -> bool {
-    let Some(pid) = i32::try_from(pid).ok().filter(|pid| *pid > 0) else {
-        return false;
-    };
-    // SAFETY: signal 0 only probes for existence.
-    if unsafe { libc::kill(pid, 0) } == 0 {
-        return true;
-    }
-    std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
-
-#[cfg(not(unix))]
-pub fn process_exists(_pid: u32) -> bool {
-    true
-}
-
 pub fn retry_delay(failures: u32) -> Duration {
     let doublings = failures.saturating_sub(1).min(u32::BITS - 1);
     Duration::from_secs((RETRY_FIRST_SECS << doublings).min(RETRY_CAP_SECS))
@@ -259,6 +240,7 @@ fn record_attempt(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::native_service::process_exists;
     use gents_store::identity::{IdentityError, IdentityKeyUnavailable};
     use gents_store::local::store_key::StoreKeyError;
 
@@ -434,8 +416,8 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn waitable_classifies_refused_unanswered_and_other_errors() {
+    #[test]
+    fn waitable_classifies_refused_unanswered_and_other_errors() {
         let refused = refused_failure(-25320);
         assert_eq!(waitable(refused.as_ref()), Some(Waitable::Refused(-25320)));
 
@@ -455,7 +437,7 @@ mod tests {
         assert_eq!(waitable(unrelated.as_ref()), None);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn waiting_retries_until_readable_and_records_each_attempt() {
         let root = tempfile::tempdir().expect("tempdir");
         let path = path_in(root.path());
@@ -487,7 +469,7 @@ mod tests {
         assert!(!path.exists());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_unanswered_attempt_waits_the_long_delay_and_marks_the_record() {
         let root = tempfile::tempdir().expect("tempdir");
         let path = path_in(root.path());
@@ -514,7 +496,7 @@ mod tests {
         assert!(!path.exists());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn since_stays_fixed_while_updated_and_attempts_advance() {
         let root = tempfile::tempdir().expect("tempdir");
         let path = path_in(root.path());
@@ -573,7 +555,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_shutdown_during_a_pause_clears_the_record_and_stops() {
         let root = tempfile::tempdir().expect("tempdir");
         let path = path_in(root.path());
@@ -594,7 +576,7 @@ mod tests {
         assert!(!path.exists());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_error_that_is_not_waitable_is_returned_at_once_and_leaves_no_record() {
         let root = tempfile::tempdir().expect("tempdir");
         let path = path_in(root.path());

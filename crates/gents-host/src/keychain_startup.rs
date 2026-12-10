@@ -8,7 +8,7 @@ use gents_service::home_state::{default_data_dir, read_init_config, resolve_home
 use gents_service::keychain_wait::{self, Pause, WaitEnd};
 use gents_store::local::home::StoredInitConfig;
 use gents_store::local::store_key::{home_key_file, StoreKeyCustody, StoreKeyError};
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 use crate::args::ServeArgs;
 use crate::serve::wait_for_shutdown_signal;
@@ -62,7 +62,7 @@ pub(crate) async fn wait(args: &ServeArgs) -> anyhow::Result<WaitEnd> {
     // One listener for the whole wait, so a signal that arrives during a
     // blocking lookup is still seen by the pause that follows it.
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    tokio::spawn(async move {
+    let _shutdown = nuclei::spawn(async move {
         wait_for_shutdown_signal().await;
         let _ = shutdown_tx.send(true);
     });
@@ -75,20 +75,20 @@ pub(crate) async fn wait(args: &ServeArgs) -> anyhow::Result<WaitEnd> {
         async move {
             // Loading only reads: it never creates the key, writes the init
             // config or encrypts a plaintext store, so it needs no store lock.
-            tokio::task::spawn_blocking(move || {
+            nuclei::task::spawn_blocking(move || {
                 let key = encryption.load(&key_file, &data_dir)?;
                 drop(key);
                 Ok::<(), StoreKeyError>(())
             })
-            .await??;
+            .await?;
             Ok(())
         }
     };
     let pause = move |delay: Duration| {
         let mut shutdown_rx = shutdown_rx.clone();
         async move {
-            tokio::select! {
-                _ = tokio::time::sleep(delay) => Pause::Elapsed,
+            nuclei::select! {
+                _ = nuclei::time::sleep(delay) => Pause::Elapsed,
                 _ = shutdown_rx.changed() => Pause::Shutdown,
             }
         }

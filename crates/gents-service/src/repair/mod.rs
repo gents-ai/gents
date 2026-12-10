@@ -864,7 +864,7 @@ async fn wait_for_node(
             if let Some(blocker) = keychain_wait::current_blocker(
                 &keychain_wait::wait_file(&config.user_home),
                 now_unix,
-                keychain_wait::process_exists,
+                crate::native_service::process_exists,
             ) {
                 return Ok(RepairOutcome::Blocked(blocker));
             }

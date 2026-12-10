@@ -248,20 +248,36 @@ pub fn runtime_error_log(user_home: &Path) -> PathBuf {
     }
 }
 
+/// Probe with signal 0. A pid that is not a positive `i32` is never probed,
+/// because `kill` would address a process group.
+#[cfg(unix)]
+pub fn process_exists(pid: u32) -> bool {
+    let Some(pid) = i32::try_from(pid).ok().filter(|pid| *pid > 0) else {
+        return false;
+    };
+    // SAFETY: signal 0 only probes for existence.
+    if unsafe { libc::kill(pid, 0) } == 0 {
+        return true;
+    }
+    std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+#[cfg(not(unix))]
+pub fn process_exists(_pid: u32) -> bool {
+    true
+}
+
 /// Waits until `pid` no longer exists; true when it is gone within `timeout`.
 /// A pid that is not a positive `i32` is never waited on, since `kill` would
 /// address a process group.
 #[cfg(unix)]
 pub async fn wait_for_process_exit(pid: u32, timeout: Duration) -> bool {
-    let Some(pid) = i32::try_from(pid).ok().filter(|pid| *pid > 0) else {
+    if i32::try_from(pid).ok().filter(|pid| *pid > 0).is_none() {
         return false;
-    };
+    }
     let deadline = nuclei::time::Instant::now() + timeout;
     loop {
-        // SAFETY: signal 0 only probes for existence.
-        let gone = unsafe { libc::kill(pid, 0) } != 0
-            && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
-        if gone {
+        if !process_exists(pid) {
             return true;
         }
         if nuclei::time::Instant::now() >= deadline {

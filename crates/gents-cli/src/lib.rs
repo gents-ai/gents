@@ -658,7 +658,7 @@ pub(crate) fn current_keychain_wait(user_home: &Path) -> Option<String> {
         .map_or(0, |elapsed| elapsed.as_secs());
     let record = keychain_wait::read(&keychain_wait::wait_file(user_home))?;
     record
-        .is_current(now_unix, keychain_wait::process_exists)
+        .is_current(now_unix, gents_service::native_service::process_exists)
         .then(|| keychain_wait::message(&record))
 }
 

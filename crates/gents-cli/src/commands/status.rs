@@ -36,7 +36,8 @@ pub(crate) async fn status(args: StatusArgs) -> Result<()> {
                 cause.code == gents_store::client_error::BridgeErrorCode::EndpointUnreachable
             }) {
                 let error = error.context("check the runtime address or run `gents` to set up this home and start its runtime, then retry `gents status`");
-                match std::env::home_dir()
+                match gents_service::native_service::user_home()
+                    .ok()
                     .as_deref()
                     .and_then(current_keychain_wait)
                 {
