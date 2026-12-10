@@ -149,7 +149,7 @@ pub(super) async fn journal_policy_create(
     nonce: acp::PolicyNonce,
 ) -> anyhow::Result<(String, u64)> {
     use vera_delegation::{
-        abi::{ACP_ADDRESS, create_policy_calldata},
+        abi::{create_policy_calldata, ACP_ADDRESS},
         bearer::create_scoped_bearer_token,
     };
 

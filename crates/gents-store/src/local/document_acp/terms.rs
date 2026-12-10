@@ -13,7 +13,7 @@
 use serde::{Deserialize, Serialize};
 use vera_embedded::{DeviceApproval, TermApproval, TermCertificate, TermChange};
 
-use super::{ApprovalError, DocumentAcpError, Result, embedded_vera};
+use super::{embedded_vera, ApprovalError, DocumentAcpError, Result};
 use crate::config_client::ConfigAccess;
 
 /// A device of the account asked to approve a term change with its

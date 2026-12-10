@@ -8,18 +8,18 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 
-use nuclei::sync::{Mutex, watch};
+use nuclei::sync::{watch, Mutex};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use vera_embedded::{DeviceApproval, DeviceKey, TermCertificate, TermChange};
 
 use super::host_answer::HostAnswer;
 
-use super::device_state::{StateRecord, key_bytes, membership_changes, record_of};
+use super::device_state::{key_bytes, membership_changes, record_of, StateRecord};
 use super::devices::DeviceList;
 use super::{
-    DocumentAcpError, HomeDevice, Moved, RelayedAddress, Result, SharedDevice, VeraConnection,
-    embedded_vera, recorded_deployment, recorded_devices, switch,
+    embedded_vera, recorded_deployment, recorded_devices, switch, DocumentAcpError, HomeDevice,
+    Moved, RelayedAddress, Result, SharedDevice, VeraConnection,
 };
 use crate::local::store_key::StoreKey;
 

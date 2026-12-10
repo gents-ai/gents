@@ -3,7 +3,7 @@
 use std::io::Write as _;
 use std::path::Path;
 
-use gents_protocol::operations::p2p::{ACCOUNT_RECOVERY_PATH, AccountRecoveryReceipt};
+use gents_protocol::operations::p2p::{AccountRecoveryReceipt, ACCOUNT_RECOVERY_PATH};
 use serde::{Deserialize, Serialize};
 
 use super::super::{ConfigAccess, ConfigClientError, GraphqlEndpoint};

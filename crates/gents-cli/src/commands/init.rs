@@ -10,33 +10,33 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use gents_documents::apply_desired_state_plan;
 use gents_documents::{
+    default_inference_profile_id_for_agent, load_agent, load_node, BashMode, FileToolMode,
+    InferenceProfile,
+};
+use gents_documents::{
+    read_desired_state_record_in_txn, DesiredStateApplyDocument, DesiredStateApplyPlan,
+};
+use gents_documents::{
     Agent, AgentContext, AgentTargetDocument, AgentTools, BackendAuth, BashTools, BuiltInTools,
     DatastoreToolSurfaceDocument, DatastoreTools, FileTools, HostTools, InferenceBackend,
     InferenceExecution, InferenceSampling, SurfaceToolDecl, Tools,
 };
-use gents_documents::{
-    BashMode, FileToolMode, InferenceProfile, default_inference_profile_id_for_agent, load_agent,
-    load_node,
-};
-use gents_documents::{
-    DesiredStateApplyDocument, DesiredStateApplyPlan, read_desired_state_record_in_txn,
-};
 use gents_pack::pack::core_packs::StarterBundle;
 use gents_store::local::home::BOOTSTRAP_CONSUMED_FILE_NAME;
 use gents_store::{
-    collection::Collection, identity::KeyIdentity, identity::NodeIdentity,
-    identity::load_or_create_macos_keychain_identity,
-    identity::load_or_create_macos_secure_enclave_identity,
+    collection::Collection, identity::load_or_create_macos_keychain_identity,
+    identity::load_or_create_macos_secure_enclave_identity, identity::KeyIdentity,
+    identity::NodeIdentity,
 };
 use gents_tools::builtin::self_config::engineer_self_config;
 use gents_tools::native::CommandExecutionMode;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use crate::cli::*;
 use crate::config_writes::ConfigAccess;
 use crate::shared::*;
-use crate::{BackendResolutionMode, dangerously_overwrite_home, format_tool_package, print_json};
+use crate::{dangerously_overwrite_home, format_tool_package, print_json, BackendResolutionMode};
 use gents_host::http_client::normalize_optional_string;
 use gents_host::tool_ceiling::format_tool_ceiling;
 use gents_service::home_state::clear_init_pending;
@@ -840,7 +840,7 @@ async fn prepare_vera_connection(
     requested_acp: gents_store::local::document_acp::DocumentAcp,
 ) -> Result<PreparedVeraConnection> {
     use gents_store::local::document_acp::{
-        VeraClusterTrust, VeraDeploymentAnchor, normalize_rpc_urls,
+        normalize_rpc_urls, VeraClusterTrust, VeraDeploymentAnchor,
     };
 
     validate_vera_init_args_preflight(args, requested_acp)?;
@@ -2734,12 +2734,10 @@ mod tests {
             .expect_err("a linked data directory is refused");
         assert!(error.to_string().contains("symlink"), "{error}");
         assert!(external.join("MANIFEST").is_file());
-        assert!(
-            fs::symlink_metadata(home.join("data"))
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
+        assert!(fs::symlink_metadata(home.join("data"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
     }
 
     #[cfg(unix)]
@@ -3164,11 +3162,9 @@ mod tests {
         ));
         assert!(!serde_json::to_string(&bundle)?.contains("unused-init-test-key"));
         let desired = crate::desired_state::manifest_from_export_bundle(&bundle)?;
-        assert!(
-            crate::build_desired_state_live_bundle(&access, &desired)
-                .await?
-                .is_some()
-        );
+        assert!(crate::build_desired_state_live_bundle(&access, &desired)
+            .await?
+            .is_some());
         for field in ["auth", "catalogs", "probe_status", "last_probe"] {
             assert!(
                 access
@@ -3195,13 +3191,11 @@ mod tests {
                 let foreign_data = foreign_home.join("data");
                 Some(lock_init_store(&foreign_home, &foreign_data, false).await?)
             };
-            assert!(
-                nuclei::fs::read_dir(&data)
-                    .await?
-                    .next_entry()
-                    .await?
-                    .is_none()
-            );
+            assert!(nuclei::fs::read_dir(&data)
+                .await?
+                .next_entry()
+                .await?
+                .is_none());
             if !case.input.empty {
                 nuclei::fs::write(data.join("stray"), b"not fresh").await?;
             }
@@ -3612,7 +3606,7 @@ mod tests {
     #[nuclei::test]
     async fn provisioning_succeeds_after_a_home_was_archived() {
         use gents_store::local::home::{
-            RetireDisposition, RetireGroup, home_entries, retire_entries,
+            home_entries, retire_entries, RetireDisposition, RetireGroup,
         };
         let temp = tempfile::tempdir().unwrap();
         let temp = fs::canonicalize(temp.path()).unwrap();
@@ -3633,12 +3627,10 @@ mod tests {
             .await
             .expect("a retired home reserves a fresh bootstrap again");
         assert_eq!(again["status"], "initialized");
-        assert!(
-            backup
-                .join("home")
-                .join(BOOTSTRAP_CONSUMED_FILE_NAME)
-                .exists()
-        );
+        assert!(backup
+            .join("home")
+            .join(BOOTSTRAP_CONSUMED_FILE_NAME)
+            .exists());
     }
 
     #[nuclei::test]
@@ -3711,8 +3703,8 @@ mod tests {
 
     #[cfg(not(feature = "vera"))]
     #[nuclei::test]
-    async fn a_build_without_the_vera_node_refuses_an_embedded_vera_home_before_anything_is_written()
-     {
+    async fn a_build_without_the_vera_node_refuses_an_embedded_vera_home_before_anything_is_written(
+    ) {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");
         let mut args = init_args();

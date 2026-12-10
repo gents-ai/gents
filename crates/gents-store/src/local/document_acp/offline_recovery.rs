@@ -1,16 +1,16 @@
 use std::{path::Path, sync::Arc};
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{ensure, Context as _, Result};
 use gents_protocol::operations::p2p::AccountRecoveryReceipt;
 
 use super::{
-    AccountRecoveryProposal, Open, SharedDevice, VeraConnection, host_answer::HostAnswer as _,
-    role, switch, terms,
+    host_answer::HostAnswer as _, role, switch, terms, AccountRecoveryProposal, Open, SharedDevice,
+    VeraConnection,
 };
 use crate::client_journal::paths::DesktopPaths;
 use crate::config_client::{
+    account_recovery::{journal_recovery_proposal, verify_proposal, RecoveryExpectation},
     ClientSigningCapability,
-    account_recovery::{RecoveryExpectation, journal_recovery_proposal, verify_proposal},
 };
 use crate::identity::NodeIdentity;
 use crate::local::store_key::StoreKey;
@@ -160,7 +160,7 @@ mod tests {
     use crate::config_client::ConfigAccess;
     use crate::local::backend_protection::ProtectedBackendStore;
     use crate::local::document_acp::pairing::tests::{
-        POLICY, Paired, assert_no_legacy_validator_secrets, verify_encrypted_publication,
+        assert_no_legacy_validator_secrets, verify_encrypted_publication, Paired, POLICY,
     };
     use crate::local::document_acp::sealed_bulletin::BulletinSetup;
     use crate::test_support::found_on_node;

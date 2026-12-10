@@ -1,11 +1,11 @@
 use std::{io::Write, path::Path};
 
-use anyhow::{Context as _, Result, anyhow, ensure};
+use anyhow::{anyhow, ensure, Context as _, Result};
 use futures_util::io::AsyncReadExt as _;
 use gents_store::local::document_acp::{
     sealed_bulletin::{
-        BulletinSetup, MAX_POST_PAYLOAD_BYTES, MAX_RECIPIENTS, ReaderPossession,
-        SealedBulletinKeys, SealedPost,
+        BulletinSetup, ReaderPossession, SealedBulletinKeys, SealedPost, MAX_POST_PAYLOAD_BYTES,
+        MAX_RECIPIENTS,
     },
     stage_node_hybrid_worker,
 };
@@ -261,12 +261,10 @@ mod tests {
             );
         }
         std::fs::write(&file, vec![0; MAX_POST_PAYLOAD_BYTES + 1]).unwrap();
-        assert!(
-            read_input(&file)
-                .await
-                .unwrap_err()
-                .to_string()
-                .contains("exceeds the bulletin limit")
-        );
+        assert!(read_input(&file)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("exceeds the bulletin limit"));
     }
 }

@@ -10,7 +10,7 @@ use vera_embedded::{DeviceApproval, TermCertificate, TermChange};
 
 use super::admission::{self, takes_answer};
 use super::letter::{Answer, Ask, Letter, Sealed};
-use super::{Desk, MAX_LETTER, PROTOCOL, Verdict};
+use super::{Desk, Verdict, MAX_LETTER, PROTOCOL};
 
 /// Why an ask over the channel got no answer this device takes.
 #[derive(Debug, thiserror::Error)]
