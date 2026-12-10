@@ -4471,6 +4471,7 @@ fn commit_skill(agent: &str) -> Update {
         agent: agent.to_string(),
         skills: vec![Skill {
             id: "commit".to_string(),
+            name: "commit".to_string(),
             about: "Commit staged changes".to_string(),
         }],
     }
@@ -4543,6 +4544,125 @@ fn a_skill_runs_with_the_text_after_it() {
     type_slash(&mut app, "/commit");
     press(&mut app, "enter");
     assert_eq!(sent(&intents), [skill(Some("s1"), "")]);
+}
+
+/// Opens the list, with the tab agent offered `skills` as `(id, name)`.
+fn offer(app: &mut App, skills: &[(&str, &str)]) {
+    type_text(app, "/");
+    let skills = skills.iter().map(|(id, name)| Skill {
+        id: id.to_string(),
+        name: name.to_string(),
+        about: "Builds tables".to_string(),
+    });
+    app.apply(Update::Skills {
+        agent: app.tabs[app.active].agent_id.clone(),
+        skills: skills.collect(),
+    });
+}
+
+/// The skill rows listed, as the name shown and the id run.
+fn skill_rows(app: &App) -> Vec<(String, String)> {
+    let rows = app.slash_matches().into_iter();
+    rows.filter_map(|row| match row.run {
+        SlashRun::Skill(id) => Some((row.name, id)),
+        SlashRun::Effect(_) => None,
+    })
+    .collect()
+}
+
+fn row(shown: &str, id: &str) -> (String, String) {
+    (shown.to_string(), id.to_string())
+}
+
+fn skill_sent(app: &App, skill: &str, text: &str) -> Intent {
+    Intent::SendSkill {
+        tab: app.tabs[0].id,
+        session: None,
+        agent: app.tabs[0].agent_id.clone(),
+        skill: skill.to_string(),
+        text: text.to_string(),
+        images: Vec::new(),
+    }
+}
+
+#[test]
+fn a_skill_shows_and_takes_its_name_without_its_namespace() {
+    let skills = [("gents::data", "data"), ("gents::pages", "pages")];
+    let (mut app, intents) = connected();
+    offer(&mut app, &skills);
+    let rows = [row("data", "gents::data"), row("pages", "gents::pages")];
+    assert_eq!(skill_rows(&app), rows);
+
+    type_text(&mut app, "data fix it");
+    assert_eq!(skill_rows(&app), [row("data", "gents::data")]);
+    let s = screen(&app);
+    assert!(find(&s, " /data      Builds tables").is_some());
+    assert!(find(&s, "gents::").is_none());
+    press(&mut app, "enter");
+    assert_eq!(sent(&intents), [skill_sent(&app, "gents::data", "fix it")]);
+
+    let (mut app, intents) = connected();
+    offer(&mut app, &skills);
+    type_text(&mut app, "gents::data fix it");
+    press(&mut app, "enter");
+    assert_eq!(sent(&intents), [skill_sent(&app, "gents::data", "fix it")]);
+}
+
+#[test]
+fn skills_sharing_a_name_show_their_namespace_and_the_name_runs_neither() {
+    let skills = [
+        ("acme::Data", "Data"),
+        ("gents::data", "data"),
+        ("gents::pages", "pages"),
+    ];
+    let (mut app, intents) = connected();
+    offer(&mut app, &skills);
+    let rows = [
+        row("acme::Data", "acme::Data"),
+        row("gents::data", "gents::data"),
+        row("pages", "gents::pages"),
+    ];
+    assert_eq!(skill_rows(&app), rows);
+
+    type_text(&mut app, "data fix it");
+    assert_eq!(skill_rows(&app), []);
+    press(&mut app, "enter");
+    assert!(sent(&intents).is_empty());
+    assert_eq!(app.notice.as_deref(), Some("unknown command: /data fix it"));
+
+    let (mut app, intents) = connected();
+    offer(&mut app, &skills);
+    type_text(&mut app, "gents::data fix it");
+    press(&mut app, "enter");
+    assert_eq!(sent(&intents), [skill_sent(&app, "gents::data", "fix it")]);
+}
+
+#[test]
+fn a_skill_named_like_a_command_does_not_shadow_it() {
+    let skills = [("gents::goal", "goal"), ("acme::Help", "Help")];
+    let (mut app, intents) = connected();
+    offer(&mut app, &skills);
+    let rows = [
+        row("gents::goal", "gents::goal"),
+        row("acme::Help", "acme::Help"),
+    ];
+    assert_eq!(skill_rows(&app), rows);
+
+    type_text(&mut app, "goal ship it");
+    press(&mut app, "enter");
+    let goal = Intent::SetGoal {
+        tab: app.tabs[0].id,
+        session: None,
+        agent: app.tabs[0].agent_id.clone(),
+        objective: "ship it".to_string(),
+    };
+    assert_eq!(sent(&intents), [goal]);
+
+    let (mut app, intents) = connected();
+    offer(&mut app, &skills);
+    type_text(&mut app, "gents::goal ship it");
+    press(&mut app, "enter");
+    assert_eq!(sent(&intents), [skill_sent(&app, "gents::goal", "ship it")]);
 }
 
 #[test]

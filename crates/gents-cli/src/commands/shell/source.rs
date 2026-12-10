@@ -2637,6 +2637,7 @@ impl Source {
         skills.sort();
         let rows = skills.iter().map(|(name, id, about)| Skill {
             id: id.clone(),
+            name: id.clone(),
             about: if about.is_empty() { name } else { about }.clone(),
         });
         let rows = rows.collect();

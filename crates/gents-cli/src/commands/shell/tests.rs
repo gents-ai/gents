@@ -2656,9 +2656,10 @@ async fn a_refused_send_becomes_a_start_failure_in_the_owners_words() {
     assert_eq!(read.last(), Some(&unknown));
 }
 
-fn shown_skill(id: &str, about: &str) -> Skill {
+fn shown_skill(id: &str, name: &str, about: &str) -> Skill {
     Skill {
         id: id.to_string(),
+        name: name.to_string(),
         about: about.to_string(),
     }
 }
@@ -2667,16 +2668,17 @@ fn is_skills(update: &Update) -> bool {
     matches!(update, Update::Skills { .. })
 }
 
-/// `node_settings_of(did)` with agent `a` on context `main`, which lists `commit` and `review`,
-/// and agent `b` on no context. `old` is listed too, and turned off.
+/// `node_settings_of(did)` with agent `a` on context `main`, which lists `commit`, `review` and
+/// `gents::data`, and agent `b` on no context. `old` is listed too, and turned off.
 fn skill_settings(did: &str) -> Value {
     let mut config = node_settings_of(did);
     config["default_agent_selection"] = json!({ "node_did": did, "default_agent_did": "a" });
     config["contexts"] = json!([
-        { "node_did": did, "context_id": "main", "skill_ids": ["commit", "review", "old"] },
+        { "node_did": did, "context_id": "main", "skill_ids": ["commit", "review", "gents::data", "old"] },
     ]);
     let skills = config["skills"].as_array_mut().unwrap();
     skills.push(json!({ "node_did": did, "skill_id": "commit", "name": "commit", "description": "Writes commits" }));
+    skills.push(json!({ "node_did": did, "skill_id": "gents::data", "name": "tables", "description": "Builds tables" }));
     skills.push(json!({ "node_did": did, "skill_id": "old", "name": "old", "description": "Retired", "enabled": false }));
     let agent = |id: &str| json!({ "node_did": did, "agent_did": id, "display_name": id, "inference_profile_id": "profile" });
     let mut a = agent("a");
@@ -2720,8 +2722,9 @@ async fn skills_list_only_what_the_agents_context_allows_and_is_on() {
     let allowed = Update::Skills {
         agent: did("a"),
         skills: vec![
-            shown_skill("commit", "Writes commits"),
-            shown_skill("review", "review"),
+            shown_skill("commit", "commit", "Writes commits"),
+            shown_skill("review", "review", "review"),
+            shown_skill("gents::data", "data", "Builds tables"),
         ],
     };
     assert_eq!(told.last(), Some(&allowed));
@@ -2764,6 +2767,8 @@ async fn a_skill_turn_sends_the_listed_skill() {
     on.shell.until(is_turn).await;
     on.shell.intend(send("s2", "commit", ""));
     on.shell.until(is_turn).await;
+    on.shell.intend(send("s4", "gents::data", "build"));
+    on.shell.until(is_turn).await;
     on.shell.intend(send("s3", "nope", "fix it"));
     let missed = on
         .shell
@@ -2777,7 +2782,12 @@ async fn a_skill_turn_sends_the_listed_skill() {
     };
     assert_eq!(missed.last(), Some(&unknown));
     let access = on.work.access();
-    for (session, content) in [("s1", "fix it"), ("s2", "")] {
+    let sent = [
+        ("s1", "fix it", "commit"),
+        ("s2", "", "commit"),
+        ("s4", "build", "gents::data"),
+    ];
+    for (session, content, skill) in sent {
         let query = format!(
             r#"{{ AgentRequest(filter: {{ session_id: {{ _eq: "{session}" }} }}) {{ content input }} }}"#
         );
@@ -2786,7 +2796,7 @@ async fn a_skill_turn_sends_the_listed_skill() {
         assert_eq!(request["content"], json!(content), "{requests}");
         let input: gents_protocol::request_input::RequestInput =
             serde_json::from_value(request["input"].clone()).unwrap();
-        assert_eq!(input.selected_skill_ids, ["commit"]);
+        assert_eq!(input.selected_skill_ids, [skill]);
     }
     on.shell.close().await;
     on.node.shutdown().await.expect("node shutdown");
