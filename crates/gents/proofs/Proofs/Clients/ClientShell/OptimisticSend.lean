@@ -72,8 +72,10 @@ duplicates the turn and that a failed message without its payload is stuck.
 The terminal shell keeps each message as an `app::sent::Sent` and draws its
 own line (`ownLine`) until the session's row of the same identity takes its
 place (`land` is `Tab::put`, `reopen` is `Tab::reopen`); `working` decides
-whether its tab shows the agent working. TLA `ShellOptimisticLine` checks the
-shell's interleavings with its source and the runtime.
+whether its tab shows the agent working, `replyOf` what the source tells it
+when the runtime holds a send, and `followsTurn` which turns are its own. TLA
+`ShellOptimisticLine` checks the shell's interleavings with its source and
+the runtime.
 -/
 
 namespace ClientOptimisticSend
@@ -834,6 +836,64 @@ theorem working_needs_a_reason (statuses : List Status) (idle : ∀ s ∈ status
   intro s mem
   simpa using idle s mem
 
+/-- What the source tells the tab once the runtime holds a message the tab sent. -/
+inductive Reply where
+  /-- The message's turn is the one the tab follows from now on. -/
+  | turn
+  /-- The runtime holds the message behind the turn the tab follows; its turn is told when it
+  starts. -/
+  | accepted
+  deriving DecidableEq, Repr
+
+/-- The reply to a send the runtime holds as `id`, while the source follows the turn `followed`
+of the message's session; `queued` is whether the send was queued after an active request of the
+session (`RequestQueue.queued_after_request_id`, which the send records from the session's
+claimed or running request when it creates the message, so a resend's receipt carries it too).
+
+Decision (review, the terminal shell): the runtime runs one turn per session and holds a message
+sent while one runs behind it, so that message's reply is no turn. The tab keeps following, and
+Stop keeps stopping, the running turn (`InterruptControl.target` names the running request); a
+reply naming the queued message as the turn would point Stop at a request that has not started
+and, once the running turn's end is told for it, leave the running turn with no working tab. The
+send's own record decides, not the turn the source follows, which a source that has not read the
+session yet (a fresh one after a node switch) does not know. A resend's reply to the turn the
+source already follows stays that turn (TLA `ShellOptimisticLine`, `FollowsRunningTurn`, RED
+`TurnAtQueuedReply`).
+
+Known limit: a send made after a turn ended and before the runtime claims the next held message
+records no request it queued after, so its reply names it the turn (TLA config `HeldWindow`).
+Closing it needs the send to record the held request it queues behind, in the session's queue
+owner. -/
+def replyOf (followed : Option Nat) (queued : Bool) (id : Nat) : Reply :=
+  if followed = some id then .turn else if queued then .accepted else .turn
+
+theorem a_queued_reply_is_accepted (followed : Option Nat) (id : Nat)
+    (other : followed ≠ some id) : replyOf followed true id = .accepted := by
+  simp [replyOf, other]
+
+theorem an_unqueued_reply_is_the_turn (followed : Option Nat) (id : Nat) :
+    replyOf followed false id = .turn := by
+  unfold replyOf; split <;> rfl
+
+theorem the_followed_turn_stays_the_turn (queued : Bool) (id : Nat) :
+    replyOf (some id) queued id = .turn := by
+  simp [replyOf]
+
+/-- Whether a turn the source tells is the tab's own, which shows the tab working (`working`):
+it answers a send of the tab (`answered`), or it starts a message whose reply was `accepted`.
+
+Decision (review, the terminal shell): a message accepted behind a running turn is still the
+person's, so when its turn starts the tab shows it working, though its reply came long before;
+another client's turn answers no send and is not the tab's (TLA `ShellOptimisticLine`,
+`RunningTurnIsWorking`, RED `IdleQueuedTurn`). -/
+def followsTurn (answered accepted : Bool) : Bool := answered || accepted
+
+theorem an_accepted_message_is_followed_when_it_runs (answered : Bool) :
+    followsTurn answered true = true := by
+  simp [followsTurn]
+
+theorem another_clients_turn_is_not_followed : followsTurn false false = false := rfl
+
 /-- A line of a transcript the client draws: its own line for the message it sent as request
 `id`, or a line the session told under `item`, which is the session's row of the message sent
 as `request` when it shows one (another is a reply, a tool line or a turn's live text). `text`
@@ -1153,6 +1213,20 @@ def workingCasesJson : Json :=
       Json.mkObj [("turn", toJson turn), ("statuses", toJson (statuses.map statusToken)),
         ("working", toJson (working turn statuses))])
 
+def replyToken : Reply → String
+  | .turn => "turn"
+  | .accepted => "accepted"
+
+def replyCasesJson : Json :=
+  toJson ([none, some 1, some 2].flatMap fun followed => [false, true].map fun queued =>
+    Json.mkObj [("followed", toJson followed), ("queued", toJson queued), ("id", toJson (1 : Nat)),
+      ("reply", toJson (replyToken (replyOf followed queued 1)))])
+
+def followCasesJson : Json :=
+  toJson ([false, true].flatMap fun answered => [false, true].map fun accepted =>
+    Json.mkObj [("answered", toJson answered), ("accepted", toJson accepted),
+      ("follows", toJson (followsTurn answered accepted))])
+
 def lineJson : Line → Json
   | .own id text => Json.mkObj [("kind", toJson "own"), ("id", toJson id), ("text", toJson text)]
   | .told item request text => Json.mkObj [("kind", toJson "told"), ("item", toJson item),
@@ -1193,6 +1267,7 @@ def reopenCasesJson : Json :=
 def casesJson : String :=
   (Json.mkObj [("views", viewCasesJson), ("rows", rowCasesJson),
     ("traces", traceCasesJson), ("ownLines", ownLineCasesJson), ("workings", workingCasesJson),
-    ("lands", landCasesJson), ("reopens", reopenCasesJson)]).compress
+    ("lands", landCasesJson), ("reopens", reopenCasesJson), ("replies", replyCasesJson),
+    ("follows", followCasesJson)]).compress
 
 end ClientOptimisticSend

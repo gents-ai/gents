@@ -228,6 +228,8 @@ pub struct App {
     pub(crate) sent: Vec<sent::Sent>,
     /// The request of each send the source has not answered, once per send (Lean `State.wire`).
     unanswered: Vec<String>,
+    /// The request of each send answered `Accepted` whose turn has not started.
+    accepted: Vec<String>,
     next_tab: u64,
     quit: bool,
 }
@@ -362,6 +364,7 @@ impl App {
             clipboard: None,
             sent: Vec::new(),
             unanswered: Vec::new(),
+            accepted: Vec::new(),
             next_tab: 0,
             quit: false,
         };
@@ -497,12 +500,21 @@ impl App {
             } => self.delta(&session, item, &text, tone),
             Update::Turn { session, turn } => {
                 let answered = self.replied(&turn, true);
+                let own = sent::follows_turn(answered, self.started_accepted(&turn));
                 if let Some(tab) = self.showing(&session) {
-                    if answered {
+                    if own {
                         tab.own_turn = Some(turn.clone());
                     }
                     tab.turn = Some(turn);
-                    tab.following |= answered;
+                    tab.following |= own;
+                }
+            }
+            Update::Accepted { session, request } => {
+                if self.replied(&request, true) {
+                    self.accepted.push(request);
+                }
+                if let Some(id) = self.showing(&session).map(|tab| tab.id) {
+                    self.stop_working(id);
                 }
             }
             Update::TurnEnded { session, turn } => {

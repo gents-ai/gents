@@ -2713,9 +2713,18 @@ impl Source {
             Ok(submitted) => {
                 let chat = self.chats.entry(session.clone()).or_default();
                 chat.requester = chat.requester.take().or(submitted.requester_did);
-                chat.turn = Some(submitted.request_id.clone());
-                let turn = submitted.request_id;
-                self.tell(Update::Turn { session, turn });
+                let queue = submitted.input.and_then(|input| input.queue);
+                let queued = queue.is_some_and(|queue| queue.queued_after_request_id.is_some());
+                let reply = Update::reply(
+                    session,
+                    submitted.request_id.clone(),
+                    chat.turn.as_deref(),
+                    queued,
+                );
+                if matches!(reply, Update::Turn { .. }) {
+                    chat.turn = Some(submitted.request_id);
+                }
+                self.tell(reply);
                 // A resend makes no change when the runtime already holds its request, so only a
                 // reread tells whether its turn and request already ended.
                 if resent {

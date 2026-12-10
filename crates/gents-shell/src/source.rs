@@ -189,6 +189,22 @@ impl Intent {
     }
 }
 
+impl Update {
+    /// The reply to a send the runtime holds as `request` in `session`, while the source follows
+    /// the turn `followed` there, and `queued` says whether the send was queued after the
+    /// session's running request (Lean `ClientOptimisticSend.replyOf`).
+    pub fn reply(session: String, request: String, followed: Option<&str>, queued: bool) -> Update {
+        if queued && followed != Some(request.as_str()) {
+            Update::Accepted { session, request }
+        } else {
+            Update::Turn {
+                session,
+                turn: request,
+            }
+        }
+    }
+}
+
 /// The shown fields' keys and values, in order. Its `Debug` shows only the keys, as a `Secret`
 /// field's value is among them.
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -279,6 +295,12 @@ pub enum Update {
     Turn {
         session: String,
         turn: String,
+    },
+    /// The runtime holds `request`, a message this shell sent, behind the session's running
+    /// turn; its own turn is told when it starts.
+    Accepted {
+        session: String,
+        request: String,
     },
     /// A tab still showing `turn` as in progress clears it; a newer turn stays.
     TurnEnded {
