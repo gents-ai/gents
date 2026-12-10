@@ -35,6 +35,7 @@ import {
 import { useAgentChoice, useComposerSend } from "./useComposerSend";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { ChatDeliveryFeedback } from "./ChatDeliveryFeedback";
+import { ModelChip } from "./ModelChip";
 import { useDraftField } from "../../../hooks/draftStore";
 
 export function NewSession() {
@@ -202,6 +203,11 @@ function NewSessionComposer() {
                 : (text) => send(text, undefined, undefined, slash.prepare(text))
             }
             models={[]}
+            trailing={
+              reason ? null : (
+                <ModelChip deployment={deployment} agentDid={choice.agentDid} />
+              )
+            }
             fieldRef={textarea}
             commands={slash.names}
             composerRef={slash.field}

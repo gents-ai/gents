@@ -50,6 +50,7 @@ import { useFollowUp } from "@/preferences";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { WorkflowStrip } from "../WorkflowsSurface";
 import { ChatDeliveryFeedback } from "./ChatDeliveryFeedback";
+import { ModelChip } from "./ModelChip";
 import { ActiveNodeLabel } from "@/app/ActiveNodeLabel";
 import { chipSkills, withSkillLines } from "@/lib/skillLines";
 
@@ -420,6 +421,11 @@ export function OpenSessionComposer({
                   : (text) => send(text, undefined, followUp, slash.prepare(text))
             }
             models={[]}
+            trailing={
+              covered || (reason && !editing) ? null : (
+                <ModelChip deployment={deployment} agentDid={agentDid} />
+              )
+            }
             onAttach={activeAttachments.pick}
             attachDisabled={
               blocked || readOnly !== null || (editing && edit.saving) || false
