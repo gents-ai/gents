@@ -230,7 +230,8 @@ async fn write_private_file(path: std::path::PathBuf, bytes: Zeroizing<Vec<u8>>)
         Ok(())
     })
     .join()
-    .await?
+    .await
+    .map_err(|error| anyhow!("write private bulletin file: {error}"))?
 }
 
 #[cfg(test)]

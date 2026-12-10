@@ -214,7 +214,8 @@ impl HomeDesk {
         Ok(
             nuclei::task::spawn_blocking(move || keys.stage(&context, retained))
                 .join()
-                .await??,
+                .await
+                .map_err(|error| anyhow::anyhow!("stage validator transport key: {error}"))??,
         )
     }
 
@@ -244,7 +245,8 @@ impl HomeDesk {
             keys.install_verified(&node_dir, &context, &evidence, key_id)
         })
         .join()
-        .await??)
+        .await
+        .map_err(|error| anyhow::anyhow!("install validator transport binding: {error}"))??)
     }
 
     /// Where the device channel persists its active replay-protection nonce

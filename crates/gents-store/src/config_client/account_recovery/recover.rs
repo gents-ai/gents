@@ -115,7 +115,7 @@ pub(crate) async fn journal_recovery_proposal(
         .await
         .map_err(|error| AccountRecoveryError::Journal {
             path: paths.account_recovery_votes_path().display().to_string(),
-            source: std::io::Error::other(error),
+            source: std::io::Error::other(error.to_string()),
         })??;
     Ok(vote)
 }
