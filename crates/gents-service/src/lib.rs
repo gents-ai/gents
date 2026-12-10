@@ -6,8 +6,6 @@ pub mod args;
 pub mod enrollment_admin;
 pub mod home_state;
 pub mod host_environment;
-pub mod install_link;
-pub mod install_owner;
 pub mod keychain_wait;
 pub mod lifecycle;
 pub mod native_service;
