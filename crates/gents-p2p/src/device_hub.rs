@@ -105,7 +105,7 @@ pub async fn run_device_hub(
     let mut config = PincHubConfig::new(seed, bind);
     config.relay = true;
     config.members = PincAllowlistConfig::Explicit(members.into_iter().collect());
-    let (ticket, task) = spawn_pinc_hub(config, edge)
+    let (ticket, _, task) = spawn_pinc_hub(config, edge)
         .await
         .map_err(DeviceHubError::Start)?;
     Ok(DeviceHub {
