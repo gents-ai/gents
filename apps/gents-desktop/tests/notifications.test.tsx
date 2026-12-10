@@ -176,6 +176,8 @@ describe("the notification owner", () => {
   let visible = false;
   let shown: (Notice & { at: number })[] = [];
   let opened: unknown[] = [];
+  /* the view a click opened in, where the shell chose another */
+  let openedIn: (string | undefined)[] = [];
   let offered: { title: string; action: string; open: () => void }[] = [];
   let focusHandlers: (() => void)[] = [];
   let kinds: Record<NotifyKind, boolean>;
@@ -228,7 +230,10 @@ describe("the notification owner", () => {
     now,
     focused: () => focused,
     appInFront: async (pages) => focused || otherInFront || (pages && pageInFront),
-    open: (to) => void opened.push(to),
+    open: (to, window) => {
+      opened.push(to);
+      openedIn.push(window);
+    },
     offer: (o, open) => void offered.push({ title: o.title, action: o.action, open }),
     onFocus: (then) => {
       focusHandlers.push(then);
@@ -279,6 +284,7 @@ describe("the notification owner", () => {
     visible = false;
     shown = [];
     opened = [];
+    openedIn = [];
     offered = [];
     focusHandlers = [];
     enabled = true;
@@ -618,6 +624,29 @@ describe("the notification owner", () => {
     await pass(BURST_QUIET);
     shown[0]!.onClick?.();
     expect(opened).toEqual([{ name: "session", sessionId: "a", nodeDid: NODE }]);
+  });
+
+  it("opens a clicked notice, one session or a summary, in the view the shell brought forward", async () => {
+    const ids = ["a", "b", "c"];
+    const { set } = start(
+      ids.map((id) => session(id, "running")),
+      true,
+    );
+    set([session("a", "completed"), session("b", "running"), session("c", "running")]);
+    await pass(10_000);
+    set(ids.map((id) => session(id, "completed")));
+    await pass(PACE);
+    expect(shown.map((n) => n.title)).toEqual([
+      "Session finished",
+      "2 sessions finished",
+    ]);
+    /* main closed out of sight; the person works in another view */
+    for (const notice of shown) notice.onClick?.("gents-view-1");
+    expect(opened).toEqual([
+      { name: "session", sessionId: "a", nodeDid: NODE },
+      { name: "sessions" },
+    ]);
+    expect(openedIn).toEqual(["gents-view-1", "gents-view-1"]);
   });
 
   it("without click callbacks, offers it when the window comes back soon after, and opens only on Open", async () => {

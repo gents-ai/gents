@@ -30,8 +30,8 @@ export type NotifyDeps = PaceDeps & {
   speaks: () => boolean;
 };
 
-const defaults = (): NotifyDeps => ({
-  ...paceDefaults(),
+const defaults = (selection: SelectionStore): NotifyDeps => ({
+  ...paceDefaults(() => selection.getState().nodeDid),
   visible: () => document.visibilityState === "visible",
   enabled: () => flag("notifications"),
   kinds: notifyKinds,
@@ -106,7 +106,7 @@ export function noticesFor(events: readonly NotifyEvent[]): Told[] {
     it; only the one that speaks tells, at a pace of its own. */
 export function watchNotifications(
   stores: { fleet: FleetStore; selection: SelectionStore },
-  deps: NotifyDeps = defaults(),
+  deps: NotifyDeps = defaults(stores.selection),
 ) {
   const since = new Date(deps.now()).toISOString();
   const told = new Set<string>();

@@ -244,11 +244,12 @@ export type NotificationClick = { id: string; window?: string };
 /** Sent to a view to open one of the app's places there, from the window
     that heard a notification's click. */
 export const OPEN_PLACE_EVENT = "desktop://open-place";
-export type OpenPlace = { path: string };
+export type OpenPlace = { path: string; nodeDid: string | null };
 
-/** Opens `path` in the view labelled `label`. */
-export function openPlaceIn(label: string, path: string) {
-  return emitTo(label, OPEN_PLACE_EVENT, { path } satisfies OpenPlace);
+/** Opens `path` in the view labelled `label`, on node `nodeDid`: each view
+    has a node of its own, and a place that names none is read against it. */
+export function openPlaceIn(label: string, path: string, nodeDid: string | null) {
+  return emitTo(label, OPEN_PLACE_EVENT, { path, nodeDid } satisfies OpenPlace);
 }
 
 /** Posts a notification whose click this view hears about, on macOS:
