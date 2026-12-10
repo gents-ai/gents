@@ -163,6 +163,7 @@ def step : Phase → Event → Transition
   | .speaking, .done => ⟨.listening, []⟩
   | .speaking, .approval => ⟨.asking, [.ask]⟩
   | .speaking, .rest => ⟨.asking, [.offer]⟩
+  | .asking, .approval => ⟨.asking, [.ask]⟩
   | .asking, .speech => ⟨.answering, [.hush]⟩
   | .asking, .settled => ⟨.thinking, [.hush]⟩
   | .asking, .done => ⟨.thinking, []⟩

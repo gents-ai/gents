@@ -132,6 +132,7 @@ pub fn step(phase: Phase, event: Event) -> Transition {
         (P::Speaking, E::Done) => (P::Listening, &[]),
         (P::Speaking, E::Approval) => (P::Asking, &[Ask]),
         (P::Speaking, E::Rest) => (P::Asking, &[Offer]),
+        (P::Asking, E::Approval) => (P::Asking, &[Ask]),
         (P::Asking, E::Speech) => (P::Answering, &[Hush]),
         (P::Asking, E::Settled) => (P::Thinking, &[Hush]),
         (P::Asking, E::Done) => (P::Thinking, &[]),

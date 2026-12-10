@@ -212,7 +212,7 @@ fn local(node: &str) -> VoiceProfile {
             yes: words(&[
                 "yes", "yeah", "yep", "yup", "sure", "go ahead", "do it", "run it", "allow it", "allow",
                 "approve", "approved", "confirm", "confirmed", "that's right", "correct", "sounds good",
-                "fine", "more", "continue", "keep going", "go on", "read it", "finish it",
+                "fine", "the rest", "read the rest", "go on", "continue", "keep going",
             ]),
             no: words(&[
                 "no", "nope", "don't", "do not", "not", "wait", "stop", "cancel", "never", "hold on", "nah",
@@ -220,7 +220,7 @@ fn local(node: &str) -> VoiceProfile {
             ]),
             fillers: words(&[
                 "okay", "ok", "please", "and", "um", "uh", "oh", "go", "it", "now", "thanks", "thank you",
-                "that's", "the", "rest", "on", "read", "keep", "continue", "finish", "more",
+                "that's", "the", "rest", "on", "read", "keep", "finish", "more",
             ]),
             corrections: corrections
                 .iter()

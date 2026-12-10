@@ -203,11 +203,17 @@ mod tests {
     }
 
     #[test]
-    fn a_denied_question_is_no_longer_waiting() {
-        let home = tempfile::tempdir().unwrap();
-        write_question(home.path(), "def456");
-        queue::decide(home.path(), "def456", false).unwrap();
-        assert_eq!(queue::read(home.path()), None);
+    fn a_no_denies_and_a_yes_allows_once() {
+        for (id, allow, expected) in [("deny1", false, false), ("allow1", true, true)] {
+            let home = tempfile::tempdir().unwrap();
+            write_question(home.path(), id);
+            queue::decide(home.path(), id, allow).unwrap();
+            let decision = approval::queue_dir(home.path()).join(format!("{id}.decision"));
+            let value: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&decision).unwrap()).unwrap();
+            assert_eq!(value["allow"], expected, "{id}: {value}");
+            assert_eq!(queue::read(home.path()), None);
+        }
     }
 
     #[test]

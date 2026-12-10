@@ -600,7 +600,7 @@ where
                 }
             }
         }
-        if self.utterances.values().any(|utterance| utterance.reply) {
+        if self.asking.is_none() && self.utterances.values().any(|utterance| utterance.reply) {
             self.note = Some(note::cut_off(&heard));
         }
         self.utterances.clear();
@@ -810,6 +810,9 @@ where
             TurnEvent::Approval { id, question } => {
                 self.approval = Some((id, question));
                 self.asked = false;
+                if self.asking != Some(Ask::Approval) {
+                    self.asking = None;
+                }
                 self.apply(Event::Approval).await?;
             }
             TurnEvent::Settled { id } => {
@@ -851,6 +854,10 @@ where
         self.turn = None;
         self.turn_done = true;
         if self.deferred.is_empty() {
+            // Nothing was kept for it, so the offer has no answer to take.
+            if self.asking == Some(Ask::Rest) {
+                self.asking = None;
+            }
             self.check_done().await?;
         }
         Ok(())
