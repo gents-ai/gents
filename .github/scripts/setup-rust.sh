@@ -32,7 +32,15 @@ cd "$workspace_root"
 # Let rustup read channel, profile and components from rust-toolchain.toml;
 # do not introduce another toolchain version list or change the global default.
 unset RUSTUP_TOOLCHAIN
-rustup toolchain install --no-self-update
+if ! rustup toolchain install --no-self-update; then
+  channel="$(awk -F'"' '/^[[:space:]]*channel[[:space:]]*=/{print $2; exit}' "$workspace_root/rust-toolchain.toml")"
+  if [[ -z "$channel" ]]; then
+    exit 1
+  fi
+  echo "::warning::Reinstalling wedged rustup toolchain $channel after install conflict"
+  rustup toolchain uninstall "$channel" || true
+  rustup toolchain install --no-self-update
+fi
 # rustup's no-name install branch does not forward CLI target options.
 rustup target add wasm32-unknown-unknown "$@"
 active_toolchain="$(rustup show active-toolchain)"
