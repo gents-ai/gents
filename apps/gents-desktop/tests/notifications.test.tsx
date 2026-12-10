@@ -11,11 +11,10 @@ import {
   type NotifyPermission,
   type NotifyPlatform,
 } from "../src/ui/lib/notify/platform";
+import { createPacer, FOLLOW_WITHIN, PACE } from "../src/ui/lib/notify/pace";
 import {
   BURST_MOST,
   BURST_QUIET,
-  PACE,
-  FOLLOW_WITHIN,
   noticesFor,
   watchNotifications,
 } from "../src/ui/lib/notify/watch";
@@ -180,6 +179,9 @@ describe("the notification owner", () => {
   let focusHandlers: (() => void)[] = [];
   let kinds: Record<NotifyKind, boolean>;
   let enabled = true;
+  /* this window speaks for the fleet, and whether another one is in front */
+  let speaks = true;
+  let otherInFront = false;
   let supported = true;
   let permission: NotifyPermission = "granted";
   let requested = 0;
@@ -225,27 +227,33 @@ describe("the notification owner", () => {
       sessionId: null as string | null,
     }));
     const own: (() => void)[] = [];
+    const pacer = createPacer({
+      platform: platform(reportsClicks),
+      now,
+      focused: () => focused,
+      appInFront: async () => focused || otherInFront,
+      open: (to) => void opened.push(to),
+      offer: (o, open) => void offered.push({ title: o.title, action: o.action, open }),
+      onFocus: (then) => {
+        focusHandlers.push(then);
+        own.push(then);
+        return () => {};
+      },
+      offered: () => offeredOnce,
+      markOffered: () => void (offeredOnce = true),
+      askOffer: (missed, turnOn) => void asked.push({ missed, turnOn }),
+      failed: (message) => void failures.push(message),
+    });
     const stop = watchNotifications(
       { fleet: fleet as never, selection: selection as never },
       {
-        platform: platform(reportsClicks),
+        pacer,
         now,
         focused: () => focused,
         visible: () => visible,
         enabled: () => enabled,
         kinds: () => kinds,
-        open: (to) => void opened.push(to),
-        offer: (o, open) =>
-          void offered.push({ title: o.title, action: o.action, open }),
-        onFocus: (then) => {
-          focusHandlers.push(then);
-          own.push(then);
-          return () => {};
-        },
-        offered: () => offeredOnce,
-        markOffered: () => void (offeredOnce = true),
-        askOffer: (missed, turnOn) => void asked.push({ missed, turnOn }),
-        failed: (message) => void failures.push(message),
+        speaks: () => speaks,
       },
     );
     const set = (sessions: SessionSummary[], items: MailboxItemView[] = []) =>
@@ -271,6 +279,8 @@ describe("the notification owner", () => {
     offered = [];
     focusHandlers = [];
     enabled = true;
+    speaks = true;
+    otherInFront = false;
     supported = true;
     permission = "granted";
     requested = 0;
@@ -728,6 +738,38 @@ describe("the notification owner", () => {
     await pass(0);
     expect({ shown, asked, requested }).toEqual({ shown: [], asked: [], requested: 0 });
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("tells and offers nothing from a window that doesn't speak for the fleet", async () => {
+    speaks = false;
+    const { set } = start([session("a", "running")]);
+    set([session("a", "completed")]);
+    await pass(BURST_QUIET);
+    expect(shown).toEqual([]);
+    permission = "default";
+    set([session("a", "completed", "r2")]);
+    await pass(BURST_QUIET);
+    back();
+    await pass(0);
+    expect({ shown, asked }).toEqual({ shown: [], asked: [] });
+  });
+
+  it("tells nothing while another window of the app is in front", async () => {
+    otherInFront = true;
+    const { set } = start([session("a", "running"), session("b", "running")]);
+    set([session("a", "completed"), session("b", "running")]);
+    await pass(BURST_QUIET);
+    expect(shown).toEqual([]);
+    otherInFront = false;
+    set([session("a", "completed"), session("b", "completed")]);
+    await pass(BURST_QUIET);
+    expect(shown.map(named)).toEqual(["Session finished: Session b"]);
+    set([session("a", "completed", "r2"), session("b", "completed")]);
+    await pass(BURST_QUIET);
+    /* the summary falls due while the person is in another window */
+    otherInFront = true;
+    await pass(PACE);
+    expect(shown.map(named)).toEqual(["Session finished: Session b"]);
   });
 
   it("neither tells nor offers where the device has no system notifications", async () => {

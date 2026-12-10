@@ -5,6 +5,7 @@
     "security": {
       "capabilities": [
         "default",
+        "app-in-front",
         "desktop-runtime-admin",
         "native-windows",
         "open-links",

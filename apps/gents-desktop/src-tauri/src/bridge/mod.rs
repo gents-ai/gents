@@ -1,6 +1,8 @@
 #[cfg(target_os = "macos")]
 mod browser;
 #[cfg(desktop)]
+mod focus;
+#[cfg(desktop)]
 mod links;
 #[cfg(target_os = "macos")]
 mod notifications;
@@ -178,6 +180,7 @@ pub fn run() {
         notifications::desktop_notification_permission,
         notifications::desktop_request_notifications,
         notifications::desktop_post_notification,
+        focus::desktop_app_in_front,
         browser::browser_open,
         browser::browser_select,
         browser::browser_place,
@@ -195,6 +198,7 @@ pub fn run() {
         plugin_window::desktop_open_plugin_window,
         plugin_window::desktop_plugin_window_navigate,
         plugin_window::desktop_plugin_prompt_to_main,
+        focus::desktop_app_in_front,
         product_telemetry::product_telemetry_app_opened,
         product_telemetry::product_telemetry_status,
         product_telemetry::product_telemetry_set_enabled

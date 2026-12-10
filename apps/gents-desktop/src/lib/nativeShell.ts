@@ -52,6 +52,12 @@ export function bringPluginPromptForward() {
   return invoke<boolean>("desktop_plugin_prompt_to_main");
 }
 
+/** Whether some window of the app has focus (`desktop_app_in_front`); only
+    the main view and a plugin's own window may ask. */
+export function appInFront() {
+  return invoke<boolean>("desktop_app_in_front");
+}
+
 export function sendAppOpened() {
   if (inNativeShell() && windowLabel() === "main") {
     void invoke("product_telemetry_app_opened").catch(() => {});

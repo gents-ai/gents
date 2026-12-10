@@ -27,6 +27,7 @@
       "devCsp": "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://localhost:1420 http://localhost:1420; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-src 'self'; form-action 'none'",
       "capabilities": [
         "default",
+        "app-in-front",
         "desktop-runtime-admin",
         "native-windows",
         "notifications",
