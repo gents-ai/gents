@@ -181,7 +181,6 @@ describe("the notification owner", () => {
   let offered: { title: string; action: string; open: () => void }[] = [];
   let focusHandlers: (() => void)[] = [];
   let kinds: Record<NotifyKind, boolean>;
-  let enabled = true;
   /* this window speaks for the fleet, and whether another one is in front */
   let speaks = true;
   let otherInFront = false;
@@ -259,7 +258,6 @@ describe("the notification owner", () => {
       {
         ...pace,
         visible: () => visible,
-        enabled: () => enabled,
         kinds: () => kinds,
         speaks: () => speaks,
       },
@@ -287,7 +285,6 @@ describe("the notification owner", () => {
     openedIn = [];
     offered = [];
     focusHandlers = [];
-    enabled = true;
     speaks = true;
     otherInFront = false;
     pageInFront = false;
@@ -594,16 +591,12 @@ describe("the notification owner", () => {
     expect(shown).toEqual([]);
   });
 
-  it("follows each kind's switch, and the experimental feature", async () => {
+  it("follows each kind's switch", async () => {
     kinds.finished = false;
     const { set } = start([session("a", "running"), session("b", "running")]);
     set([session("a", "completed"), session("b", "failed")]);
     await pass(BURST_QUIET);
     expect(shown.map(named)).toEqual(["Session failed: Session b"]);
-    enabled = false;
-    set([session("a", "completed", "r2"), session("b", "failed", "r2")]);
-    await pass(BURST_QUIET);
-    expect(shown).toHaveLength(1);
   });
 
   it("tells a question and a mailbox item that arrived", async () => {
@@ -871,7 +864,7 @@ describe("the notification settings", () => {
   const supported = notifyPlatform.supported;
   beforeEach(() => {
     notifyPlatform.supported = true;
-    resetPreferences({ notifications: "on" });
+    resetPreferences();
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -958,17 +951,14 @@ describe("the notification settings", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it("have their own Settings section while the feature is on, and General otherwise", async () => {
+  it("have their own Settings section for everyone", async () => {
     const { SettingsScreen } =
       await import("../src/ui/screens/settings/SettingsScreen");
     const { renderIn, testApp } = await import("./app-fixture");
-    const view = renderIn(testApp(), <SettingsScreen section="notifications" />);
-    expect(screen.getByRole("switch", { name: "Finished" })).toBeInTheDocument();
-    view.unmount();
-    act(() => resetPreferences());
     renderIn(testApp(), <SettingsScreen section="notifications" />);
-    expect(screen.queryByRole("switch", { name: "Finished" })).toBeNull();
-    expect(screen.queryByRole("link", { name: /Notifications/ })).toBeNull();
-    expect(screen.getAllByText("General").length).toBeGreaterThan(0);
+    expect(screen.getByRole("switch", { name: "Finished" })).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("link", { name: /Notifications/ }).length,
+    ).toBeGreaterThan(0);
   });
 });

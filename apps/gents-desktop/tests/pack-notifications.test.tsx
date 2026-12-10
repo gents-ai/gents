@@ -362,7 +362,7 @@ describe("the owner of plugins' notifications", () => {
     expect(told).toEqual([]);
   });
 
-  it("refuses while the experimental features are off", async () => {
+  it("refuses while the experimental feature is off", async () => {
     enabled = false;
     await expect(
       notifier()(BOARD, { kind: "task-assigned", title: "x" }),
@@ -828,7 +828,7 @@ describe("the switches for plugins' notifications", () => {
   });
 
   it("list each declared kind, off until the person turns it on", async () => {
-    withFlags({ notifications: true, "pack-notifications": true });
+    withFlags({ "pack-notifications": true });
     const { NotificationsGroup } =
       await import("../src/ui/screens/settings/NotificationsGroup");
     render(<NotificationsGroup />);
@@ -849,7 +849,7 @@ describe("the switches for plugins' notifications", () => {
   });
 
   it("say beside them when the system blocks the app's notifications", async () => {
-    withFlags({ notifications: true, "pack-notifications": true });
+    withFlags({ "pack-notifications": true });
     const { NotificationsGroup } =
       await import("../src/ui/screens/settings/NotificationsGroup");
     const permission = vi
@@ -872,7 +872,6 @@ describe("the switches for plugins' notifications", () => {
   });
 
   it("stay hidden until notifications from packs are on", async () => {
-    withFlags({ notifications: true });
     const { NotificationsGroup } =
       await import("../src/ui/screens/settings/NotificationsGroup");
     render(<NotificationsGroup />);

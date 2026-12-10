@@ -27,7 +27,7 @@ export const NOTIFY_RATE_COUNT = 5;
 export const NOTIFY_RATE_WINDOW = 60_000;
 
 export type PluginNotifyDeps = PaceDeps & {
-  /** both experimental features, Notifications and Notifications from packs */
+  /** the experimental feature Notifications from packs */
   enabled: () => boolean;
   /** this window is the one that tells for the plugin: every window runs its
       own copy of each plugin, so exactly one speaks for it, its own window
@@ -48,7 +48,7 @@ export type PluginNotifyDeps = PaceDeps & {
 /** The app's own, with `node` the view's node. */
 export const pluginNotifyDefaults = (node: () => string | null): PluginNotifyDeps => ({
   ...paceDefaults(node),
-  enabled: () => flag("notifications") && flag("pack-notifications"),
+  enabled: () => flag("pack-notifications"),
   speaks: ({ id }) => !inNativeShell() || speaksHere(id, windowLabel(), windowOpen),
   switchedOn: pluginNotifyOn,
   blocked: () => systemBlocks(notifyPlatform).catch(() => false),
