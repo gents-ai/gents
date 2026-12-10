@@ -49,6 +49,7 @@ import Proofs.Conformance.ReceiptStubIds
 import Proofs.Conformance.AgentReadTarget
 import Proofs.Conformance.Identity.PackIdentity
 import Proofs.Conformance.SandboxDbBudget
+import Proofs.Conformance.PruneCursor
 
 namespace Conformance.Contracts
 

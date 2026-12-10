@@ -1,9 +1,11 @@
 import Proofs.Session.PromptAssembly.ClaudeOrigin
 import Proofs.Store.Identity.Household
 
-/-! The sections of the per-request `<context>` message. The message is built
-for every request and stripped from history before the next one, so a section
-changes nothing in the cached prefix. -/
+/-! The sections of the per-request `<context>` message and when stored `<context>`
+rows are retained in provider history. While the session cache is warm (not yet
+covered by the sticky pruning cursor), prior `<context>` rows stay verbatim in place
+so follow-up requests extend the cached prefix rather than mutating earlier rows;
+once the sticky pruning cursor advances past them, stale `<context>` rows are dropped. -/
 
 namespace PromptAssembly.RequestContext
 
@@ -13,14 +15,16 @@ inductive Section where
   | instructions
   | workflowReturn
   | delegatedAssignment
+  | skillReminders
   | currentTime
   deriving DecidableEq, Repr
 
 /-- `creation` is the cause named by the session's verified creation receipt,
 `client` when the session has none (a client opened it). `opening` is whether
 the current request is the verified opening request named by that receipt.
-`currentTime` is whether the current UTC system time is supplied for the
-request.
+`skillReminders` is whether the request selected skills whose reminders belong
+in Turn-0 `<context>`. `currentTime` is whether the current UTC system time is
+supplied for the request.
 
 Decision (maintainer, 2026-11-16, gents#4067 C2): a plugin job collects its
 child's final reply itself, so a child that is not told so spends calls
@@ -39,48 +43,66 @@ Decision (maintainer, 2026-12-07): `<context>` does not inject the profile's
 model name; surfacing model or adapter slugs on every turn biases model
 behavior without helping task completion.
 
-Decision (maintainer, 2026-12-08): the per-request `<context>` holds the
-second-accurate UTC system time rather than the static system prompt. It is
-built once when the request starts, preserved in place across park/resume by
-`keepsStoredContext`, and stripped from history before the next request, so
-supplying current time never invalidates the cached KV prefix. -/
-def sections (instructions : Bool) (creation : Cause) (opening : Bool) (currentTime : Bool) :
+Decision (maintainer, 2026-12-10): the per-request `<context>` holds the
+second-accurate UTC system time and per-request selected-skill reminders rather
+than mutating the static system prompt or prepending reminders at index 0 before
+history. It is built once at Turn 0, kept verbatim in place across warm follow-up
+requests and park/resume (so neither timestamps nor skill reminders invalidate
+the cached KV prefix), and dropped once covered by the sticky pruning cursor or
+compaction. -/
+def sections (instructions : Bool) (creation : Cause) (opening : Bool)
+    (skillReminders : Bool) (currentTime : Bool) :
     List Section :=
   (if instructions then [.instructions] else []) ++
     (if creation = .pluginJob then [.workflowReturn] else []) ++
     (if creation = .agentNew && opening then [.delegatedAssignment] else []) ++
+    (if skillReminders then [.skillReminders] else []) ++
     (if currentTime then [.currentTime] else [])
 
 theorem only_a_plugin_job_child_is_told_where_its_answer_returns
-    (instructions : Bool) (creation : Cause) (opening : Bool) (currentTime : Bool) :
-    Section.workflowReturn ∈ sections instructions creation opening currentTime ↔
+    (instructions : Bool) (creation : Cause) (opening : Bool)
+    (skillReminders : Bool) (currentTime : Bool) :
+    Section.workflowReturn ∈ sections instructions creation opening skillReminders currentTime ↔
       creation = .pluginJob := by
-  cases instructions <;> cases creation <;> cases opening <;> cases currentTime <;>
-    simp [sections]
+  cases instructions <;> cases creation <;> cases opening <;> cases skillReminders <;>
+    cases currentTime <;> simp [sections]
 
 theorem delegated_assignment_requires_verified_agent_new_opening
-    (instructions : Bool) (creation : Cause) (opening : Bool) (currentTime : Bool) :
-    Section.delegatedAssignment ∈ sections instructions creation opening currentTime ↔
+    (instructions : Bool) (creation : Cause) (opening : Bool)
+    (skillReminders : Bool) (currentTime : Bool) :
+    Section.delegatedAssignment ∈
+        sections instructions creation opening skillReminders currentTime ↔
       creation = .agentNew ∧ opening = true := by
-  cases instructions <;> cases creation <;> cases opening <;> cases currentTime <;>
-    simp [sections]
+  cases instructions <;> cases creation <;> cases opening <;> cases skillReminders <;>
+    cases currentTime <;> simp [sections]
+
+theorem skill_reminders_only_when_selected
+    (instructions : Bool) (creation : Cause) (opening : Bool)
+    (skillReminders : Bool) (currentTime : Bool) :
+    Section.skillReminders ∈
+        sections instructions creation opening skillReminders currentTime ↔
+      skillReminders = true := by
+  cases instructions <;> cases creation <;> cases opening <;> cases skillReminders <;>
+    cases currentTime <;> simp [sections]
 
 theorem current_time_only_when_supplied
-    (instructions : Bool) (creation : Cause) (opening : Bool) (currentTime : Bool) :
-    Section.currentTime ∈ sections instructions creation opening currentTime ↔
+    (instructions : Bool) (creation : Cause) (opening : Bool)
+    (skillReminders : Bool) (currentTime : Bool) :
+    Section.currentTime ∈ sections instructions creation opening skillReminders currentTime ↔
       currentTime = true := by
-  cases instructions <;> cases creation <;> cases opening <;> cases currentTime <;>
-    simp [sections]
+  cases instructions <;> cases creation <;> cases opening <;> cases skillReminders <;>
+    cases currentTime <;> simp [sections]
 
 theorem other_sessions_keep_their_instructions_only
     (instructions : Bool) (creation : Cause) (opening : Bool)
     (h : creation ≠ .pluginJob) (hd : ¬(creation = .agentNew ∧ opening = true)) :
-    sections instructions creation opening false =
+    sections instructions creation opening false false =
       if instructions then [.instructions] else [] := by
   cases creation <;> cases opening <;> simp_all [sections]
 
-theorem instructions_come_first (creation : Cause) (opening : Bool) (currentTime : Bool) :
-    (sections true creation opening currentTime).head? = some .instructions := by
+theorem instructions_come_first (creation : Cause) (opening : Bool)
+    (skillReminders : Bool) (currentTime : Bool) :
+    (sections true creation opening skillReminders currentTime).head? = some .instructions := by
   simp [sections]
 
 /-- What reads a request's stored history. -/
@@ -90,29 +112,36 @@ inductive HistoryReader where
   | summarizer
   deriving DecidableEq, Repr
 
-/-- Decision (gents#4067 B4 review + park/resume continuity): a stored `<context>`
-row belongs to the request that wrote it. Prior requests' `<context>` rows
-(`currentRequest = false`) are always dropped because dispatch sends the new
-request's context instead, and the summarizer never folds instructions into a
-session summary. A resumed execution of the *same* request (`currentRequest = true`)
-keeps its own Turn-0 `<context>` row in place for both dispatch and admission
-estimates so backend park/resume stays prefix-identical without appending a
-duplicate trailing `<context>`. -/
-def keepsStoredContext (reader : HistoryReader) (currentRequest : Bool) : Bool :=
+/-- Decision (2026-12-10, cache-TTL sticky pruning):
+- `.summarizer` never keeps stored `<context>` rows.
+- `.dispatch` and `.admissionEstimate` keep the current request's Turn-0 `<context>`
+  (`currentRequest = true`) AND any prior request's `<context>` not yet covered by
+  the session's sticky pruning cursor (`coveredByPruneCursor = false`).
+- Runtime `<context>` rows are identified by canonical publication key
+  (`SessionFork.runtimeContextKey`), never by user-authored text delimiters, and
+  `currentRequest` (which governs memory injection and resume fallback) stays
+  distinct from prior-context retention. -/
+def keepsStoredContext (reader : HistoryReader) (currentRequest coveredByPruneCursor : Bool) : Bool :=
   match reader with
-  | .dispatch | .admissionEstimate => currentRequest
+  | .dispatch | .admissionEstimate => currentRequest || !coveredByPruneCursor
   | .summarizer => false
 
-theorem estimate_reads_what_dispatch_sends (currentRequest : Bool) :
-    keepsStoredContext .admissionEstimate currentRequest =
-      keepsStoredContext .dispatch currentRequest := rfl
+theorem estimate_reads_what_dispatch_sends (currentRequest coveredByPruneCursor : Bool) :
+    keepsStoredContext .admissionEstimate currentRequest coveredByPruneCursor =
+      keepsStoredContext .dispatch currentRequest coveredByPruneCursor := rfl
 
-theorem prior_request_context_is_always_dropped (reader : HistoryReader) :
-    keepsStoredContext reader false = false := by
+theorem current_request_context_always_kept_for_dispatch (coveredByPruneCursor : Bool) :
+    keepsStoredContext .dispatch true coveredByPruneCursor = true := rfl
+
+theorem warm_unpruned_prior_context_is_kept :
+    keepsStoredContext .dispatch false false = true := rfl
+
+theorem pruned_prior_context_is_dropped (reader : HistoryReader) :
+    keepsStoredContext reader false true = false := by
   cases reader <;> rfl
 
-theorem summarizer_never_keeps_context (currentRequest : Bool) :
-    keepsStoredContext .summarizer currentRequest = false := rfl
+theorem summarizer_never_keeps_context (currentRequest coveredByPruneCursor : Bool) :
+    keepsStoredContext .summarizer currentRequest coveredByPruneCursor = false := rfl
 
 /-- Classification of the configured agent display name before rendering the
 system preamble identity line. -/

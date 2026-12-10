@@ -197,24 +197,58 @@ inductive CompactionStrategy where
   | stripThenSummarize
 deriving DecidableEq, Repr
 
-/-- Resolved compaction projection; authored strategy uses the generic default decoder. -/
+/-- Cross-request tool-history pruning mode.
+- `off`: strictly append-only until compaction (no sticky prune cursor advance).
+- `cacheTtl`: default; keep prefix append-only while provider cache is warm,
+  and advance the durable sticky prune cursor only when idle/cold. -/
+inductive PruningMode where
+  | off
+  | cacheTtl
+deriving DecidableEq, Repr
+
+/-- Explicit TTL overrides must be strictly positive seconds; omission (`none`)
+derives the default TTL from the provider cache family. Validation refuses `some 0`
+at document publication, so runtime resolution never sees a zero override. -/
+def validPruneCacheTtlSeconds (ttl : Option Nat) : Bool :=
+  ttl.all (0 < ·)
+
+theorem omitted_prune_ttl_is_valid : validPruneCacheTtlSeconds none = true := rfl
+
+theorem zero_prune_ttl_is_invalid : validPruneCacheTtlSeconds (some 0) = false := rfl
+
+theorem positive_prune_ttl_is_valid (n : Nat) (h : 0 < n) :
+    validPruneCacheTtlSeconds (some n) = true := by
+  simp [validPruneCacheTtlSeconds, h]
+
+/-- Resolved compaction projection; authored enums use the generic default decoder.
+`keep_recent_tokens` is shared across both compaction and sticky pruning as the single
+protected-tail token budget. -/
 structure CompactionConfig where
   strategy : CompactionStrategy
   threshold : Rat
+  pruneMode : PruningMode := .cacheTtl
+  pruneCacheTtlSeconds : Option Nat := none
 deriving DecidableEq, Repr
 
 def defaultCompaction : CompactionConfig :=
-  ⟨.stripThenSummarize, (3 / 4 : Rat)⟩
+  ⟨.stripThenSummarize, (3 / 4 : Rat), .cacheTtl, none⟩
 
-def resolveCompaction (strategy : AuthoredField CompactionStrategy) (threshold : Option Rat) :
+def resolveCompaction
+    (strategy : AuthoredField CompactionStrategy)
+    (threshold : Option Rat)
+    (pruneMode : AuthoredField PruningMode := .omitted)
+    (pruneCacheTtlSeconds : Option Nat := none) :
     CompactionConfig :=
-  ⟨resolveDefault defaultCompaction.strategy strategy, threshold.getD defaultCompaction.threshold⟩
+  ⟨resolveDefault defaultCompaction.strategy strategy,
+   threshold.getD defaultCompaction.threshold,
+   resolveDefault defaultCompaction.pruneMode pruneMode,
+   pruneCacheTtlSeconds⟩
 
 theorem explicit_compaction_omitted_defaults :
-    resolveCompaction .omitted none = defaultCompaction := rfl
+    resolveCompaction .omitted none .omitted none = defaultCompaction := rfl
 
 theorem explicit_compaction_null_defaults :
-    resolveCompaction .null none = defaultCompaction := rfl
+    resolveCompaction .null none .null none = defaultCompaction := rfl
 
 /-- Content projection after the loader resolves same-owner context references.
 The loader must preserve literal prompt text and the explicit skill/tool selections;
