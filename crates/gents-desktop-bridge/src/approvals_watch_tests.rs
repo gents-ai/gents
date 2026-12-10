@@ -281,7 +281,13 @@ async fn a_replaced_queue_root_reattaches_the_current_format_watch() {
     ));
     file_question(home.path(), "first");
     signalled(&mut receive).await;
-    std::fs::remove_dir_all(approval::queue_dir(home.path()).parent().unwrap()).unwrap();
+    let replaced = home.path().join("replaced-queue-root");
+    std::fs::rename(
+        approval::queue_dir(home.path()).parent().unwrap(),
+        &replaced,
+    )
+    .unwrap();
+    std::fs::remove_dir_all(&replaced).unwrap();
     signalled(&mut receive).await;
     assert!(approval::pending_requests(home.path()).unwrap().is_empty());
     file_question(home.path(), "second");

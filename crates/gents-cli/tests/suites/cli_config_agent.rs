@@ -47,12 +47,8 @@ async fn agent_create_clone_disable_round_trip_and_enriched_show() -> Result<()>
         spawn_server_with_ready_json_recovering(&home_dir, allocate_port()?, &[], &[])?;
     let graphql = graphql_url(port);
     serve
-        .capturing(wait_for_runtime_ready(
-            &graphql,
-            &node_did,
-            Duration::from_secs(30),
-        ))
-        .await?;
+        .capturing(async {
+            wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
 
     let created = run_cli_json(
         &home_dir,
@@ -421,7 +417,9 @@ async fn agent_create_clone_disable_round_trip_and_enriched_show() -> Result<()>
         Some("custom")
     );
 
-    Ok(())
+            Ok(())
+        })
+        .await
 }
 
 #[nuclei::test(threads = 2)]
