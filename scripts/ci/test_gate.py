@@ -467,11 +467,12 @@ class Shards(unittest.TestCase):
         # Disjoint partitions cover 100% of portable crates with zero overlap or omission.
         self.assertEqual(len(seen), len(set(seen)))
         self.assertEqual(set(seen), set(self.PORTABLE))
-        # Helper packages stay co-located with their owner when both are selected.
+        # Every owner slice builds its helper packages (via archive_packages).
         for owner, helpers in gate.TEST_HELPER_PACKAGES.items():
             owner_slice = next(entry for entry in slices if owner in entry["packages"].split())
+            built_pkgs = gate.archive_packages(owner_slice["packages"].split())
             for helper in helpers:
-                self.assertIn(helper, owner_slice["packages"].split())
+                self.assertIn(helper, built_pkgs)
         self.assertEqual(sum(1 for entry in slices if entry["go"]), 1)
         self.assertEqual(len(vera_entries), 1)
         self.assertEqual(vera_entries[0]["packages"], "")

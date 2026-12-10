@@ -328,7 +328,21 @@ fn resolve_base_dir(root: &Path, base: &Path) -> Result<PathBuf, ToolError> {
     }
 }
 
-fn adjacent_runner_binary() -> Option<PathBuf> {
+pub(super) fn cargo_profile_dir(executable: &Path) -> Option<&Path> {
+    let parent = executable.parent()?;
+    if parent.file_name().and_then(|name| name.to_str()) == Some("deps") {
+        return parent.parent();
+    }
+    if parent.file_name().and_then(|name| name.to_str()) == Some("out") {
+        let build_dir = parent.parent()?.parent()?.parent()?;
+        if build_dir.file_name().and_then(|name| name.to_str()) == Some("build") {
+            return build_dir.parent();
+        }
+    }
+    None
+}
+
+pub(super) fn adjacent_runner_binary() -> Option<PathBuf> {
     let exe_name = if cfg!(windows) {
         "gents-fs-runner.exe"
     } else {
@@ -339,6 +353,9 @@ fn adjacent_runner_binary() -> Option<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(parent) = current.parent() {
         dirs.push(parent.to_path_buf());
+        if let Some(profile_dir) = cargo_profile_dir(&current) {
+            dirs.push(profile_dir.to_path_buf());
+        }
         if let Some(grandparent) = parent.parent() {
             dirs.push(grandparent.to_path_buf());
         }

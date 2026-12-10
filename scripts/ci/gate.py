@@ -2131,7 +2131,10 @@ class LeanContract:
 # binary when GENTS_TEST_BINARIES_PREBUILT is set: the build must include that
 # package too, or a plan that tests only the first (a draft, a partition) finds
 # no helper (#3950).
-TEST_HELPER_PACKAGES = {"gents-tools": ("gents-fs-runner",)}
+TEST_HELPER_PACKAGES = {
+    "gents-tools": ("gents-fs-runner",),
+    "gents": ("gents-fs-runner",),
+}
 
 
 def archive_packages(packages):

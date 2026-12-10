@@ -20,13 +20,6 @@ inputs:
 runs:
   using: composite
   steps:
-    # The default macOS SDK can be newer than either linker on the runner
-    # understands; pin SDKROOT to the SDK of the linker's developer directory.
-    - name: Select a matching macOS SDK for the linker
-      if: runner.os == 'macOS'
-      shell: bash
-      run: .github/scripts/setup-macos-rust-toolchain.sh
-
     # The workflow's cache defaults are the Studios' /Users/admin paths; a
     # Linux runner keeps its caches in its own account's home.
     - name: Use the runner account's cache directories
@@ -57,9 +50,18 @@ runs:
         echo "TMPDIR=${RUNNER_TEMP}/tmp" >> "${GITHUB_ENV}"
 
     # The callback fixture and pack tests need WASI.
+    # Run before setup-macos-rust-toolchain.sh so rustup's lock serializes any
+    # toolchain install before Cargo is invoked for the SDK linker probe.
     - name: Install pinned Rust toolchain and WASM targets
       shell: bash
       run: .github/scripts/setup-rust.sh wasm32-wasip1
+
+    # The default macOS SDK can be newer than either linker on the runner
+    # understands; pin SDKROOT to the SDK of the linker's developer directory.
+    - name: Select a matching macOS SDK for the linker
+      if: runner.os == 'macOS'
+      shell: bash
+      run: .github/scripts/setup-macos-rust-toolchain.sh
 
     - name: Install elan
       if: inputs.lean == 'true'
