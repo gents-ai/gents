@@ -1,5 +1,78 @@
 //! Which of the app's windows the person is looking at.
+use std::sync::Mutex;
+
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
+
+/// The view of the app (the main view or another, never a plugin's own
+/// window) that had focus last, where a clicked notification opens.
+#[derive(Default)]
+pub(super) struct LastView(Mutex<Option<String>>);
+
+pub(super) fn setup<R>(app: &tauri::App<R>)
+where
+    R: Runtime,
+{
+    app.manage(LastView::default());
+}
+
+/// Remembers `label` once it has focus, when it is a view of the app.
+pub(super) fn focused<R>(app: &AppHandle<R>, label: &str)
+where
+    R: Runtime,
+{
+    if super::plugin_window::is_page_window(label) {
+        return;
+    }
+    if let Some(last) = app.try_state::<LastView>() {
+        *last
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(label.to_owned());
+    }
+}
+
+/// The view the person used last, if it is still there.
+pub(super) fn last_view<R>(app: &AppHandle<R>) -> Option<String>
+where
+    R: Runtime,
+{
+    app.try_state::<LastView>()?
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+/// Where a clicked notification opens. A plugin's own window opens its own
+/// notices. Anything else opens in the view the person used last while it
+/// is open (the main view not while it is closed out of sight), otherwise
+/// in another open view, and the main view comes back only when no other
+/// view is open. `open` holds every open window's label.
+pub(super) fn click_target<'a>(
+    posting: &'a str,
+    last: Option<&'a str>,
+    open: &[&'a str],
+    main_hidden: bool,
+) -> &'a str {
+    if super::plugin_window::is_page_window(posting) {
+        return posting;
+    }
+    let shown = |label: &&str| {
+        open.contains(label)
+            && !super::plugin_window::is_page_window(label)
+            && !(*label == "main" && main_hidden)
+    };
+    if let Some(last) = last.filter(shown) {
+        return last;
+    }
+    let mut others: Vec<&str> = open
+        .iter()
+        .copied()
+        .filter(|label| *label != "main" && shown(label))
+        .collect();
+    others.sort_unstable();
+    others.first().copied().unwrap_or("main")
+}
 
 /// The app's window that has focus; none while another app is in front or
 /// every window of this one is hidden.
@@ -46,6 +119,38 @@ mod tests {
         assert!(shows_in_front(Some(&page), true));
         assert!(!shows_in_front(None, false));
         assert!(!shows_in_front(None, true));
+    }
+
+    #[test]
+    fn a_click_opens_in_the_view_used_last_and_brings_main_back_only_alone() {
+        let page = super::super::plugin_window::LABEL_PREFIX.to_owned() + "626f617264";
+        let open = ["main", "gents-view-2", "gents-view-1", page.as_str()];
+        assert_eq!(
+            click_target("main", Some("gents-view-2"), &open, true),
+            "gents-view-2"
+        );
+        assert_eq!(click_target("main", Some("main"), &open, false), "main");
+        /* main closed out of sight, or the last view gone: another view */
+        assert_eq!(
+            click_target("main", Some("main"), &open, true),
+            "gents-view-1"
+        );
+        assert_eq!(
+            click_target("main", Some("gents-view-9"), &open, true),
+            "gents-view-1"
+        );
+        assert_eq!(click_target("main", None, &open, true), "gents-view-1");
+        /* a plugin's own window is never where the app's notices open */
+        assert_eq!(
+            click_target("main", Some(page.as_str()), &["main", page.as_str()], true),
+            "main"
+        );
+        assert_eq!(click_target("main", None, &["main"], true), "main");
+        /* it opens its own notices */
+        assert_eq!(
+            click_target(page.as_str(), Some("gents-view-2"), &open, false),
+            page.as_str()
+        );
     }
 
     #[test]

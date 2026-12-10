@@ -170,6 +170,7 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 run_on_startup::refresh(app.handle());
+                focus::setup(app);
                 links::setup(app)?;
                 plugin_window::setup(app);
                 tray::setup(app)?;
@@ -237,6 +238,9 @@ pub fn run() {
     ]);
     #[cfg(desktop)]
     let builder = builder.on_window_event(|window, event| {
+        if matches!(event, tauri::WindowEvent::Focused(true)) {
+            focus::focused(window.app_handle(), window.label());
+        }
         if matches!(event, tauri::WindowEvent::Focused(true))
             && window.label() == "main"
             && matches!(window.is_visible(), Ok(true))

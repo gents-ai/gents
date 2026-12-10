@@ -1,6 +1,7 @@
 /* The only app module that imports Tauri; the bridge's commands go through
    the client package. */
 import { invoke } from "@tauri-apps/api/core";
+import { emitTo } from "@tauri-apps/api/event";
 import { homeDir } from "@tauri-apps/api/path";
 import { getCurrentWindow, Window } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -240,8 +241,20 @@ export async function postNotification(options: { title: string; body?: string }
   await invoke("plugin:notification|notify", { options });
 }
 
-/** Tells a view its notification was clicked, with the id it posted it under. */
+/** Tells a view its notification was clicked, with the id it posted it under
+    and the view the click opens in, which the shell brought forward. */
 export const NOTIFICATION_CLICKED_EVENT = "desktop://notification-clicked";
+export type NotificationClick = { id: string; window?: string };
+
+/** Sent to a view to open one of the app's places there, from the window
+    that heard a notification's click. */
+export const OPEN_PLACE_EVENT = "desktop://open-place";
+export type OpenPlace = { path: string };
+
+/** Opens `path` in the view labelled `label`. */
+export function openPlaceIn(label: string, path: string) {
+  return emitTo(label, OPEN_PLACE_EVENT, { path } satisfies OpenPlace);
+}
 
 /** Posts a notification whose click this view hears about, on macOS:
     `reportsClick` says whether it will. */
