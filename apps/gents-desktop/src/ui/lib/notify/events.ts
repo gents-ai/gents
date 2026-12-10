@@ -1,10 +1,6 @@
-import {
-  parseMailboxQuestion,
-  type MailboxItemView,
-  type SessionSummary,
-} from "@source-inc/gents-desktop-client";
+import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
 import type { FleetState } from "../../../hooks/fleetStore";
-import { sessionKeyOf } from "../../../hooks/fleetStore";
+import { isSessionQuestion, sessionKeyOf } from "../../../hooks/fleetStore";
 import type { Route } from "../router";
 import { stateOf } from "../live";
 
@@ -88,7 +84,7 @@ function itemEvent(
   item: MailboxItemView,
   fleet: Pick<FleetState, "sessions">,
 ): NotifyEvent {
-  const question = item.kind === "ask" && parseMailboxQuestion(item) !== null;
+  const question = isSessionQuestion(item);
   const session =
     item.sessionId !== null
       ? { nodeDid: item.targetNodeDid ?? item.nodeDid, sessionId: item.sessionId }
