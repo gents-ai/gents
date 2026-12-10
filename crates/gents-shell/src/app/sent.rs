@@ -3,14 +3,11 @@ use std::time::{Duration, Instant};
 use super::transcript::{blank, own_item, ChatLine};
 use super::App;
 use crate::sample::Tone;
-use crate::source::{Ending, Image, Intent};
+use crate::source::{Ending, Image, Intent, Queued};
 
 /// The client deadline of one send (Lean `ClientOptimisticSend.timeout`), the desktop's
 /// `CHAT_SEND_DEADLINE_MS`.
 pub(crate) const SEND_DEADLINE: Duration = Duration::from_secs(30);
-
-/// How an own line says its message was not sent, and the keys that act on it.
-pub(super) const UNSENT: &str = "not sent   /retry   /discard";
 
 /// What starts the row an own line adds once its message was not sent, before the keys or how
 /// its request ended.
@@ -67,13 +64,32 @@ pub(crate) enum Drawn {
 }
 
 /// Lean `ClientOptimisticSend.ownLine`: what the shell's own line for a message shows, until
-/// the session's row for it is `published`, or once its request `ended` unclaimed.
-pub(crate) fn own_line(status: Status, published: bool, ended: Option<Ending>) -> Option<Drawn> {
+/// the session's row for it is `published`, or once its request `ended` unclaimed. A message the
+/// queue lists, or that failed, shows in the strip instead.
+pub(crate) fn own_line(
+    status: Status,
+    published: bool,
+    ended: Option<Ending>,
+    listed: bool,
+) -> Option<Drawn> {
     match (published, status, ended) {
-        (true, ..) | (_, Status::Discarded, _) | (_, _, Some(Ending::Replaced)) => None,
+        (true, ..) | (_, Status::Discarded, _) => None,
+        (_, _, Some(Ending::Replaced | Ending::Removed)) => None,
         (false, _, Some(ending)) => Some(Drawn::Ended(ending)),
+        (false, Status::Failed, None) => None,
+        (false, _, None) if listed => None,
         (false, status, None) => Some(Drawn::View(view(status).shown)),
     }
+}
+
+/// Lean `ClientOptimisticSend.inStrip`: the message is a strip row, its own line kept undrawn.
+pub(crate) fn in_strip(
+    status: Status,
+    published: bool,
+    ended: Option<Ending>,
+    listed: bool,
+) -> bool {
+    !published && ended.is_none() && (listed || status == Status::Failed)
 }
 
 /// Lean `ClientOptimisticSend.working`: a tab shows its agent working while it follows a turn
@@ -97,6 +113,8 @@ pub(crate) struct Sent {
     pub(crate) agent: String,
     pub(crate) text: String,
     pub(crate) images: Vec<Image>,
+    /// Sent into the running turn, as Retry sends it again.
+    pub(crate) steer: bool,
     pub(crate) status: Status,
     /// When a pending send with no reply fails.
     until: Instant,
@@ -110,6 +128,7 @@ impl Sent {
         agent: String,
         text: String,
         images: Vec<Image>,
+        steer: bool,
         now: Instant,
     ) -> Sent {
         Sent {
@@ -118,6 +137,7 @@ impl Sent {
             agent,
             text,
             images,
+            steer,
             status: Status::Pending,
             until: now + SEND_DEADLINE,
         }
@@ -177,7 +197,13 @@ fn own(request: &str, text: String) -> ChatLine {
 impl App {
     /// Lean `compose`: picks the message's identity and draws its own line last in tab `at`,
     /// before the message leaves.
-    pub(super) fn compose(&mut self, at: usize, text: String, images: Vec<Image>) -> Intent {
+    pub(super) fn compose(
+        &mut self,
+        at: usize,
+        text: String,
+        images: Vec<Image>,
+        steer: bool,
+    ) -> Intent {
         let request = uuid::Uuid::new_v4().to_string();
         let tab = &mut self.tabs[at];
         tab.lines.extend([own(&request, text.clone()), blank()]);
@@ -188,6 +214,7 @@ impl App {
             agent.clone(),
             text.clone(),
             images.clone(),
+            steer,
             Instant::now(),
         );
         self.sent.push(sent);
@@ -199,6 +226,7 @@ impl App {
             text,
             request,
             images,
+            steer,
         }
     }
 
@@ -247,7 +275,7 @@ impl App {
         let Some(at) = tab.item_line(&own_item(request)) else {
             return;
         };
-        match own_line(status, false, Some(ending)) {
+        match own_line(status, false, Some(ending), false) {
             Some(Drawn::Ended(ending)) => {
                 let shown = &mut tab.lines[at];
                 let text = sent.map_or_else(|| shown.text.clone(), |sent| sent.text);
@@ -268,13 +296,25 @@ impl App {
         self.sent.iter().rposition(unsent)
     }
 
-    /// Lean `retry`: the active tab's newest unsent message again, under its identity. A tab
-    /// still starting only waits again: its first send is still the source's to take.
+    /// Lean `retry`: the active tab's newest unsent message again, under its identity.
     pub(super) fn retry_send(&mut self) {
-        let Some(at) = self.unsent(|view| view.retry) else {
-            self.notice = Some(NOTHING_UNSENT.to_string());
-            return;
-        };
+        match self.unsent(|view| view.retry) {
+            Some(at) => self.retry_at(at),
+            None => self.notice = Some(NOTHING_UNSENT.to_string()),
+        }
+    }
+
+    /// Lean `retry` of the message sent as `request`, from its not-sent row.
+    pub(super) fn retry_request(&mut self, request: &str) {
+        let offered = |sent: &Sent| sent.request == request && view(sent.status).retry;
+        if let Some(at) = self.sent.iter().position(offered) {
+            self.retry_at(at);
+        }
+    }
+
+    /// Lean `retry` of the `at`th message. A tab still starting only waits again: its first send
+    /// is still the source's to take.
+    fn retry_at(&mut self, at: usize) {
         if self.says_lost() {
             return;
         }
@@ -298,6 +338,7 @@ impl App {
             text: sent.text.clone(),
             request: sent.request.clone(),
             images: sent.images.clone(),
+            steer: sent.steer,
         };
         self.settle();
         self.emit(intent);
@@ -311,6 +352,15 @@ impl App {
                 self.settle();
             }
             None => self.notice = Some(NOTHING_UNSENT.to_string()),
+        }
+    }
+
+    /// Lean `discard` of the message sent as `request`, from its not-sent row.
+    pub(super) fn discard_request(&mut self, request: &str) {
+        let offered = |sent: &Sent| sent.request == request && view(sent.status).discard;
+        if let Some(at) = self.sent.iter().position(offered) {
+            self.sent[at].discard();
+            self.settle();
         }
     }
 
@@ -335,9 +385,32 @@ impl App {
         answered
     }
 
-    /// Draws each sent message's own line as Lean `ownLine` says, and forgets the messages that
-    /// can no longer fail or whose own line is gone: Lean `observe`, since the session's row of
-    /// a message takes the place of its own line (`Tab::put`, `Tab::reopen`).
+    /// The queue the runtime holds in `session`: the failed sends it lists are confirmed (Lean
+    /// `observe`), since the runtime has them, and the selected row stays on its message.
+    pub(super) fn queued(&mut self, session: &str, entries: Vec<Queued>) {
+        let Some(tab) = self.showing(session) else {
+            return;
+        };
+        let key = tab.selected_row().map(|row| row.key());
+        let id = tab.id;
+        let listed: Vec<_> = entries
+            .iter()
+            .map(|entry| entry.request_id.clone())
+            .collect();
+        tab.queued = entries;
+        tab.reselect(key);
+        for sent in &mut self.sent {
+            if sent.tab == id && sent.status == Status::Failed && listed.contains(&sent.request) {
+                sent.status = Status::Confirmed;
+            }
+        }
+        self.settle();
+    }
+
+    /// Keeps each sent message's own line as Lean `ownLine` and `inStrip` say, and forgets the
+    /// messages that can no longer fail or whose own line is gone: Lean `observe`, since the
+    /// session's row of a message takes the place of its own line (`Tab::put`, `Tab::reopen`).
+    /// Each tab's failed messages the queue does not list are its not-sent rows.
     pub(super) fn settle(&mut self) {
         let tabs = &mut self.tabs;
         self.sent.retain(|sent| {
@@ -347,17 +420,24 @@ impl App {
             let Some(at) = tab.item_line(&own_item(&sent.request)) else {
                 return false;
             };
-            match own_line(sent.status, false, None) {
-                Some(Drawn::View(Shown::Failed)) => {
-                    tab.lines[at].text = format!("{}\n{UNSENT}", sent.text)
-                }
-                Some(_) => tab.lines[at].text = sent.text.clone(),
-                None => {
-                    tab.lines.drain(at..(at + 2).min(tab.lines.len()));
-                }
+            let listed = tab.lists(&sent.request);
+            let kept = own_line(sent.status, false, None, listed).is_some()
+                || in_strip(sent.status, false, None, listed);
+            if !kept {
+                tab.lines.drain(at..(at + 2).min(tab.lines.len()));
             }
             sent.payload()
         });
+        for tab in &mut self.tabs {
+            let key = tab.selected_row().map(|row| row.key());
+            let failed = self.sent.iter().filter(|sent| {
+                sent.tab == tab.id && sent.status == Status::Failed && !tab.lists(&sent.request)
+            });
+            tab.unsent = failed
+                .map(|sent| (sent.request.clone(), sent.text.clone()))
+                .collect();
+            tab.reselect(key);
+        }
     }
 }
 
@@ -446,7 +526,7 @@ mod conformance {
     fn observe(held: Sent) {
         let (mut app, _intents) = crate::testing::connected(crate::keys::KeySet::Vim, 80, 24);
         app.tabs[0].session = Some("s1".to_string());
-        app.compose(0, held.text, held.images);
+        app.compose(0, held.text, held.images, false);
         app.sent[0].status = held.status;
         let request = Some(app.sent[0].request.clone());
         let line = ChatLine {
@@ -483,6 +563,7 @@ mod conformance {
                         String::new(),
                         String::new(),
                         Vec::new(),
+                        false,
                         now,
                     );
                     sent = Some(compose);
@@ -550,7 +631,7 @@ mod conformance {
         }
 
         let own_lines = cases["ownLines"].as_array().unwrap();
-        assert_eq!(own_lines.len(), 40);
+        assert_eq!(own_lines.len(), 96);
         for case in own_lines {
             let status = status(case["status"].as_str().unwrap());
             let endings = [
@@ -558,17 +639,21 @@ mod conformance {
                 Ending::Failed,
                 Ending::Expired,
                 Ending::Replaced,
+                Ending::Removed,
             ];
             let ended = case["ended"].as_str().map(|token| {
                 let mut endings = endings.into_iter();
                 endings.find(|shown| shown.name() == token).unwrap()
             });
-            let drawn = own_line(status, case["published"] == true, ended);
+            let (published, listed) = (case["published"] == true, case["listed"] == true);
+            let drawn = own_line(status, published, ended, listed);
             let drawn = drawn.map(|drawn| match drawn {
                 Drawn::View(token) => serde_json::json!({ "view": shown(token) }),
                 Drawn::Ended(ended) => serde_json::json!({ "ended": ended.name() }),
             });
             assert_eq!(drawn.unwrap_or_default(), case["line"], "{case}");
+            let strip = in_strip(status, published, ended, listed);
+            assert_eq!(Some(strip), case["strip"].as_bool(), "{case}");
         }
 
         let workings = cases["workings"].as_array().unwrap();

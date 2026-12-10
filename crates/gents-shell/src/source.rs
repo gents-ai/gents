@@ -24,6 +24,8 @@ pub enum Ending {
     Failed,
     Expired,
     Replaced,
+    /// Its author took it out of the queue.
+    Removed,
 }
 
 impl Ending {
@@ -34,6 +36,7 @@ impl Ending {
             Ending::Failed => "failed",
             Ending::Expired => "expired",
             Ending::Replaced => "replaced",
+            Ending::Removed => "removed",
         }
     }
 }
@@ -59,6 +62,16 @@ pub enum Intent {
         /// often it is sent.
         request: String,
         images: Vec<Image>,
+        /// Into the running turn at its next step, not queued behind it.
+        steer: bool,
+    },
+    /// A change to the queued message `request_doc_id` of `session`, made against the queue the
+    /// source last told: a failure answers `QueueChangeFailed` for `tab`.
+    ChangeQueued {
+        tab: u64,
+        session: String,
+        request_doc_id: String,
+        change: QueueChange,
     },
     /// The slash list opened: answered with `Update::Skills` for `agent`.
     ReadSkills {
@@ -209,6 +222,14 @@ impl Intent {
                 let message = "The session could not be opened.".to_string();
                 return Some(Update::OpenFailed { session, message });
             }
+            Self::ChangeQueued { tab, change, .. } => {
+                let message = "Change not sent.".to_string();
+                return Some(Update::QueueChangeFailed {
+                    tab,
+                    change,
+                    message,
+                });
+            }
             _ => return None,
         };
         Some(Update::DraftReturned { tab, draft })
@@ -328,6 +349,18 @@ pub enum Update {
         session: String,
         request: String,
     },
+    /// The person's messages the runtime holds in `session`, in the order they run, replaced
+    /// whole.
+    Queue {
+        session: String,
+        entries: Vec<Queued>,
+    },
+    /// A change to a queued message failed, and why.
+    QueueChangeFailed {
+        tab: u64,
+        change: QueueChange,
+        message: String,
+    },
     /// A tab still showing `turn` as in progress clears it; a newer turn stays.
     TurnEnded {
         session: String,
@@ -424,6 +457,29 @@ pub enum Update {
     },
 }
 
+/// What a change to a queued message does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QueueChange {
+    /// Its text becomes this.
+    Rewrite(String),
+    Remove,
+    /// It joins the running turn at its next step.
+    SteerNow,
+}
+
+/// One of the person's messages the runtime holds, waiting for its turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Queued {
+    pub request_doc_id: String,
+    /// The identity the message was sent under, which its own line is kept by.
+    pub request_id: String,
+    pub text: String,
+    pub skills: Vec<String>,
+    pub attachments: usize,
+    /// Sent to join the running turn at its next step, when the runtime finds it compatible.
+    pub steering: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MenuRow {
     pub text: String,
@@ -465,6 +521,22 @@ pub enum MenuAct {
     },
     /// Handled by the shell.
     Open(FormRef),
+    /// Handled by the shell: the queued message goes into the box to edit.
+    EditQueued {
+        request_doc_id: String,
+    },
+    /// Handled by the shell: the source changes the queued message.
+    ChangeQueued {
+        request_doc_id: String,
+        change: QueueChange,
+    },
+    /// Handled by the shell: the message that was not sent goes again, or is discarded.
+    RetrySend {
+        request: String,
+    },
+    DiscardSend {
+        request: String,
+    },
     /// Handled by the shell: asks for `name` typed before it deletes.
     ConfirmDelete {
         doc: Doc,

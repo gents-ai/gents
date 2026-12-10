@@ -6,6 +6,7 @@ mod menus;
 mod nodes;
 mod packs;
 mod prefs;
+mod queue;
 mod sections;
 mod setup;
 mod sharing;

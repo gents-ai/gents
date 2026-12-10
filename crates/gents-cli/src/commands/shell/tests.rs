@@ -951,6 +951,8 @@ struct Shell {
 /// What `gents` opens the shell with, beside its work.
 #[derive(Default)]
 struct Launch<'a> {
+    /// The node the run is on, when not the fixture runtime's.
+    node: Option<&'a str>,
     agent: Option<&'a str>,
     prompt: Option<&'a str>,
     session: Option<&'a str>,
@@ -972,7 +974,7 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
         Err(_) => std::path::PathBuf::new(),
     });
     let fixture = gents_shell::source::NodeRef {
-        did: OWNER.to_string(),
+        did: launch.node.unwrap_or(OWNER).to_string(),
         name: "fixture".to_string(),
         local: true,
     };
@@ -1165,6 +1167,7 @@ fn send(tab: u64, session: Option<&str>, agent: &str, text: &str) -> Intent {
         text: text.to_string(),
         request: uuid::Uuid::new_v4().to_string(),
         images: Vec::new(),
+        steer: false,
     }
 }
 
@@ -2186,15 +2189,17 @@ async fn a_send_is_held_once_under_the_identity_it_carries() {
 fn a_sent_request_ends_unclaimed_as_the_lean_optimistic_send_owner_decides() {
     use gents_lean_vocab::families::client_optimistic_send_ended_unclaimed as ended;
     let cases = ended::cases::<String, String>();
-    assert_eq!(cases.len(), 22);
+    assert_eq!(cases.len(), 44);
     for case in cases {
         let state = RequestLifecycleState::parse(&case.input.state).unwrap();
+        let removed = gents_session::request::lifecycle::REMOVED_REASON;
         let row = AgentRequestRow {
             lifecycle_state: Some(state),
             claimed_at: case
                 .input
                 .claimed
                 .then(|| "2026-12-08T00:00:00Z".to_string()),
+            failure_reason: case.input.removed.then(|| removed.to_string()),
             ..Default::default()
         };
         case.check(source::ended_unclaimed(&row).map(|ending| ending.name().into()));
@@ -2595,6 +2600,226 @@ async fn a_send_behind_a_running_request_is_received_as_queued_after_it() {
     assert_eq!(after.as_deref(), Some("manual-task"));
 }
 
+/// The runtime booted as production boots it, its model reached at `backend`, and the shell's
+/// source on it once its agent is ready.
+struct Booted {
+    home: gents::test_support::running_runtime::AgentRuntimeHome,
+    runtime: gents::test_support::running_runtime::BootedRuntime,
+    shell: Shell,
+    agent: String,
+    _keys: tempfile::TempDir,
+}
+
+impl Booted {
+    async fn start(name: &str, backend: &str) -> Booted {
+        use gents::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
+        let status = gents_inference::backends::registry::HEALTHY_PROBE_STATUS;
+        let home = AgentRuntimeHome::start(name, None, backend, 1, status).await;
+        let runtime = BootedRuntime::boot(&home, Default::default()).await;
+        let keys = tempfile::tempdir().unwrap();
+        let graphql = home.home.graphql_endpoint();
+        let work = Work {
+            endpoint: gents_host::test_support::user_endpoint(graphql, &home.home.user),
+            home: keys.path().into(),
+        };
+        let launch = Launch {
+            node: Some(runtime.node_did()),
+            ..Default::default()
+        };
+        let shell = open_shell_with(Ok(work), launch);
+        let agent = home.binding.agent_did.clone();
+        let ready = |update: &Update| match update {
+            Update::Agents(agents) => agents
+                .iter()
+                .any(|shown| shown.id == agent && shown.ready == Readiness::Ready),
+            _ => false,
+        };
+        shell.until(ready).await;
+        Booted {
+            home,
+            runtime,
+            shell,
+            agent,
+            _keys: keys,
+        }
+    }
+
+    /// Sends `text` from tab 1 into `session`, a new one when none, and returns the session.
+    async fn send(&self, session: Option<&str>, text: &str) -> (String, String) {
+        let sent = send(1, session, &self.agent, text);
+        let request = request_of(&sent);
+        self.shell.intend(sent);
+        let Some(session) = session else {
+            let told = self
+                .shell
+                .until(|update| matches!(update, Update::Started { .. }));
+            let Some(Update::Started { session, .. }) = told.await.pop() else {
+                unreachable!("until ends on Started");
+            };
+            return (session, request);
+        };
+        (session.to_string(), request)
+    }
+
+    /// Reads updates through `session`'s next queue that `wanted` matches, and returns it.
+    async fn queue_when<F>(&self, session: &str, wanted: F) -> Vec<gents_shell::source::Queued>
+    where
+        F: Fn(&[gents_shell::source::Queued]) -> bool,
+    {
+        let told = self.shell.until(|update| {
+            matches!(update, Update::Queue { session: at, entries } if at == session && wanted(entries))
+        });
+        match told.await.pop() {
+            Some(Update::Queue { entries, .. }) => entries,
+            other => unreachable!("until ends on a queue: {other:?}"),
+        }
+    }
+
+    async fn close(self) {
+        self.shell.close().await;
+        self.runtime.shutdown().await.unwrap();
+        drop(self.home);
+    }
+}
+
+/// A message sent while a turn runs is told as queued in its session, steering nothing, until
+/// its own turn takes it.
+#[nuclei::test]
+async fn a_message_sent_during_a_turn_is_told_as_queued_until_it_runs() {
+    let backend =
+        gents_inference::test_support::scripted_backend::ScriptedBackend::builder("default")
+            .start()
+            .unwrap();
+    let first = backend.hold("hold the first turn");
+    let booted = Booted::start("shell-queue-told", backend.endpoint()).await;
+    let (session, _) = booted.send(None, "hold the first turn").await;
+    first.entered().await;
+
+    let (_, request) = booted.send(Some(&session), "and the docs").await;
+
+    let entries = booted
+        .queue_when(&session, |entries| !entries.is_empty())
+        .await;
+    let shown: Vec<_> = entries
+        .iter()
+        .map(|entry| {
+            (
+                entry.request_id.as_str(),
+                entry.text.as_str(),
+                entry.steering,
+            )
+        })
+        .collect();
+    assert_eq!(shown, [(request.as_str(), "and the docs", false)]);
+    first.release();
+    booted.queue_when(&session, <[_]>::is_empty).await;
+    booted.close().await;
+}
+
+/// A queued message is rewritten, steered and removed through the source; a change to a
+/// message the queue no longer holds is refused and told.
+#[nuclei::test]
+async fn a_queued_message_is_rewritten_steered_and_removed() {
+    use gents_shell::source::QueueChange;
+    let backend =
+        gents_inference::test_support::scripted_backend::ScriptedBackend::builder("default")
+            .start()
+            .unwrap();
+    let first = backend.hold("hold the first turn");
+    let booted = Booted::start("shell-queue-change", backend.endpoint()).await;
+    let (session, _) = booted.send(None, "hold the first turn").await;
+    first.entered().await;
+    booted.send(Some(&session), "and the docs").await;
+    booted.send(Some(&session), "and the lint").await;
+    let entries = booted
+        .queue_when(&session, |entries| entries.len() == 2)
+        .await;
+    let (docs, lint) = (
+        entries[0].request_doc_id.clone(),
+        entries[1].request_doc_id.clone(),
+    );
+    let change = |request_doc_id: &str, change| Intent::ChangeQueued {
+        tab: 1,
+        session: session.clone(),
+        request_doc_id: request_doc_id.to_string(),
+        change,
+    };
+
+    let rewrite = QueueChange::Rewrite("and the changelog".to_string());
+    booted.shell.intend(change(&lint, rewrite));
+    let rewritten = |entries: &[gents_shell::source::Queued]| {
+        entries
+            .iter()
+            .any(|entry| entry.text == "and the changelog")
+    };
+    let entries = booted.queue_when(&session, rewritten).await;
+    let changelog = entries[1].request_doc_id.clone();
+
+    booted.shell.intend(change(&docs, QueueChange::SteerNow));
+    let steering = |entries: &[gents_shell::source::Queued]| {
+        entries
+            .iter()
+            .any(|entry| entry.text == "and the docs" && entry.steering)
+    };
+    booted.queue_when(&session, steering).await;
+
+    booted.shell.intend(change(&changelog, QueueChange::Remove));
+    let removed = |entries: &[gents_shell::source::Queued]| {
+        !entries.is_empty()
+            && entries
+                .iter()
+                .all(|entry| entry.text != "and the changelog")
+    };
+    booted.queue_when(&session, removed).await;
+
+    booted.shell.intend(change(&changelog, QueueChange::Remove));
+    let refused = |update: &Update| {
+        matches!(
+            update,
+            Update::QueueChangeFailed {
+                tab: 1,
+                change: QueueChange::Remove,
+                ..
+            }
+        )
+    };
+    booted.shell.until(refused).await;
+    first.release();
+    booted.queue_when(&session, <[_]>::is_empty).await;
+    booted.close().await;
+}
+
+/// A message sent to steer waits, steering, for the running turn's next step.
+#[nuclei::test]
+async fn a_message_sent_to_steer_waits_steering_for_the_turn() {
+    let backend =
+        gents_inference::test_support::scripted_backend::ScriptedBackend::builder("default")
+            .start()
+            .unwrap();
+    let first = backend.hold("hold the first turn");
+    let booted = Booted::start("shell-queue-steer", backend.endpoint()).await;
+    let (session, _) = booted.send(None, "hold the first turn").await;
+    first.entered().await;
+    booted.shell.intend(Intent::Send {
+        tab: 1,
+        session: Some(session.clone()),
+        agent: booted.agent.clone(),
+        text: "and the docs".to_string(),
+        request: uuid::Uuid::new_v4().to_string(),
+        images: Vec::new(),
+        steer: true,
+    });
+    let steering = |entries: &[gents_shell::source::Queued]| {
+        entries
+            .iter()
+            .any(|entry| entry.text == "and the docs" && entry.steering)
+    };
+    booted.queue_when(&session, steering).await;
+    first.release();
+    booted.queue_when(&session, <[_]>::is_empty).await;
+    booted.close().await;
+}
+
 /// Stopping exactly the tab's turn leaves another client's newer turn running.
 #[nuclei::test]
 async fn interrupt_clears_a_turn_that_has_ended_without_stopping_another() {
@@ -2818,6 +3043,7 @@ async fn yolo_shell_sends_unrestricted_run_only_for_its_engineer_agent() {
         text: "run as engineer".into(),
         request: uuid::Uuid::new_v4().to_string(),
         images: Vec::new(),
+        steer: false,
     });
     shell.until(is_turn).await;
 
@@ -2828,6 +3054,7 @@ async fn yolo_shell_sends_unrestricted_run_only_for_its_engineer_agent() {
         text: "run as sibling".into(),
         request: uuid::Uuid::new_v4().to_string(),
         images: Vec::new(),
+        steer: false,
     });
     shell.until(is_turn).await;
 
@@ -2883,6 +3110,7 @@ async fn a_pasted_image_path_is_sent_as_the_requests_attachment() {
         text: "what is [Image #1]".into(),
         request: uuid::Uuid::new_v4().to_string(),
         images: vec![image],
+        steer: false,
     });
     shell
         .until(|update| matches!(update, Update::Turn { .. }))

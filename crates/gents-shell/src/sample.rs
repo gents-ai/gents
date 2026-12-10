@@ -698,6 +698,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
             vec![Update::Saved(Ok(format!("saved anthropic-2: {model}")))]
         }
         Intent::Act { .. } => vec![Update::Notice(NOT_WIRED.to_string())],
+        Intent::ChangeQueued { .. } => Vec::new(),
         Intent::OpenForm { form, opening } => vec![Update::Form {
             form: form.clone(),
             opening: *opening,

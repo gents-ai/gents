@@ -420,7 +420,10 @@ impl App {
     pub(super) fn follow_panel(&mut self, had: bool) {
         let shown = self.panel_shown();
         let tab = &self.tabs[self.active];
-        let idle = tab.input.is_empty() && tab.running_sel.is_none() && self.search.is_none();
+        let idle = tab.input.is_empty()
+            && tab.running_sel.is_none()
+            && tab.editing.is_none()
+            && self.search.is_none();
         if shown && !had && self.focus == Pane::Agent && idle {
             self.focus_pane(Pane::Panel);
         } else if !shown && self.focus == Pane::Panel {
@@ -716,7 +719,7 @@ mod tests {
     #[test]
     fn the_deadline_keeps_a_running_turn_thinking() {
         let mut app = running_hello();
-        app.compose(0, "more".to_string(), Vec::new());
+        app.compose(0, "more".to_string(), Vec::new(), false);
         app.tick(std::time::Instant::now() + crate::app::sent::SEND_DEADLINE);
         assert!(app.thinking(), "the first turn still runs");
     }
@@ -1049,6 +1052,7 @@ mod tests {
             text: text.to_string(),
             request: crate::testing::request_of(sends),
             images: Vec::new(),
+            steer: false,
         }
     }
 
