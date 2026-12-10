@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { recentDefault, restoreListViews } from "../src/ui/app/listViews";
 import { emptyFilter } from "../src/ui/lib/session-filter";
 import {
-  applyChosenTheme,
+  applyChosenAppearance,
   followOtherWindows,
   resetPreferences,
   restorePreferences,
@@ -15,6 +15,7 @@ import { onZoomKeys, stepZoom, zoomKey } from "../src/ui/lib/zoom";
 
 const defaults: Preferences = {
   theme: "light",
+  reduceMotion: "system",
   nav: "hover",
   navHidden: false,
   navCollapsed: "hover",
@@ -29,6 +30,7 @@ const defaults: Preferences = {
   hiddenNodes: [],
   hiddenAgents: [],
   notify: { finished: true, failed: true, question: true, mailbox: true },
+  notifyOffered: false,
   pluginNotify: [],
   starterPacksDismissed: [],
   thingsToTrySeen: [],
@@ -60,6 +62,7 @@ describe("preferences read back from storage", () => {
     expect(restorePreferences(null, defaults)).toEqual(defaults);
     expect(restorePreferences({ theme: "dark", nav: "collapsed" }, defaults)).toEqual({
       theme: "dark",
+      reduceMotion: "system",
       nav: "collapsed",
       navHidden: false,
       navCollapsed: "hover",
@@ -74,6 +77,7 @@ describe("preferences read back from storage", () => {
       hiddenNodes: [],
       hiddenAgents: [],
       notify: { finished: true, failed: true, question: true, mailbox: true },
+      notifyOffered: false,
       pluginNotify: [],
       starterPacksDismissed: [],
       thingsToTrySeen: [],
@@ -84,6 +88,12 @@ describe("preferences read back from storage", () => {
     expect(restorePreferences({ sentTurn: "top" }, defaults).sentTurn).toBe("follow");
     expect(restorePreferences({ followUp: "steer" }, defaults).followUp).toBe("steer");
     expect(restorePreferences({ followUp: "later" }, defaults).followUp).toBe("queue");
+    expect(restorePreferences({ notifyOffered: true }, defaults).notifyOffered).toBe(
+      true,
+    );
+    expect(restorePreferences({ notifyOffered: "yes" }, defaults).notifyOffered).toBe(
+      false,
+    );
   });
 
   it("keeps a hidden sidebar, and a width only within the sidebar's range", () => {
@@ -102,6 +112,16 @@ describe("preferences read back from storage", () => {
     expect(
       restorePreferences({ pinnedSessions: "a" }, defaults).pinnedSessions,
     ).toEqual([]);
+  });
+
+  it("keeps reduce motion only as one of its choices, following the system otherwise", () => {
+    expect(restorePreferences({ reduceMotion: "always" }, defaults).reduceMotion).toBe(
+      "always",
+    );
+    expect(restorePreferences({ reduceMotion: "never" }, defaults).reduceMotion).toBe(
+      "system",
+    );
+    expect(restorePreferences({}, defaults).reduceMotion).toBe("system");
   });
 
   it("keeps a zoom only when it is one of the steps", () => {
@@ -154,7 +174,7 @@ describe("zooming", () => {
 });
 
 describe("another window's preferences", () => {
-  it("are read back when that window saves them, and its theme is shown", async () => {
+  it("are read back when that window saves them, and its theme and motion are shown", async () => {
     const values = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => values.get(key) ?? null,
@@ -165,16 +185,17 @@ describe("another window's preferences", () => {
     localStorage.setItem(
       "gents-preferences",
       JSON.stringify({
-        state: { theme: "dark", nav: "hover", zoom: 1.25 },
+        state: { theme: "dark", reduceMotion: "always", nav: "hover", zoom: 1.25 },
         version: 1,
       }),
     );
     window.dispatchEvent(new StorageEvent("storage", { key: "gents-preferences" }));
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+    expect(document.documentElement.dataset.reduceMotion).toBe("");
     expect(zoomLevel()).toBe(1.25);
     stop();
     resetPreferences();
-    applyChosenTheme();
+    applyChosenAppearance();
     vi.unstubAllGlobals();
   });
 });

@@ -240,6 +240,11 @@ export function postClickableNotification(options: {
   return invoke("desktop_post_notification", options);
 }
 
+/** Marks the menu bar icon, or clears it. */
+export function setMenuBarAttention(lit: boolean) {
+  return invoke<void>("desktop_set_attention", { lit });
+}
+
 export async function homeFolder(): Promise<string | null> {
   if (!inNativeShell()) return null;
   return homeDir();

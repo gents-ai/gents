@@ -186,7 +186,7 @@ fn shown(local: &NodeRef, current: &str, saved: &[RuntimeConnection]) -> Vec<Men
     }
     rows.push(MenuRow {
         text: " + Add node".to_string(),
-        tone: Tone::Accent,
+        tone: Tone::Plain,
         enter: Some(MenuAct::Open(FormRef::AddNode)),
         d: None,
         more: Vec::new(),
@@ -198,7 +198,7 @@ fn shown(local: &NodeRef, current: &str, saved: &[RuntimeConnection]) -> Vec<Men
 fn row(node: &NodeRef, word: &str, current: &str, enter: Option<MenuAct>) -> MenuRow {
     let here = node.did == current;
     let (mark, tone) = match (&enter, here) {
-        (_, true) => ('●', Tone::Accent),
+        (_, true) => ('●', Tone::Plain),
         (Some(_), false) => ('○', Tone::Label),
         (None, false) => (' ', Tone::Plain),
     };
@@ -689,7 +689,7 @@ pub(super) mod tests {
             [
                 (
                     &*line('●', "studio", "On this device", &studio.did),
-                    Tone::Accent
+                    Tone::Plain
                 ),
                 (&*line(' ', "rack-7", "Remote", &rack.did), Tone::Plain),
                 (
@@ -708,7 +708,7 @@ pub(super) mod tests {
                     &*line('○', "gone", "Access revoked", "did:key:no3"),
                     Tone::Label
                 ),
-                (" + Add node", Tone::Accent),
+                (" + Add node", Tone::Plain),
             ]
         );
         let use_node = |node: &NodeRef| {
@@ -754,7 +754,7 @@ pub(super) mod tests {
                     &*line(' ', "studio", "On this device", &studio.did),
                     Tone::Plain
                 ),
-                (&*line('●', "rack-7", "Remote", &rack.did), Tone::Accent),
+                (&*line('●', "rack-7", "Remote", &rack.did), Tone::Plain),
             ]
         );
         assert_eq!(short("did:k"), "did:k");

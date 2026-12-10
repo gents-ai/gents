@@ -86,7 +86,6 @@ pub use recovery::{
     recover_expired_generation_with_access_for_test, RecoveryFacts, RecoveryResult,
     RecoverySelectionChoice, RecoverySelectionRejected,
 };
-mod task_title;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
 mod transition;
@@ -116,8 +115,6 @@ pub use queue::{
     UserMessageInputError,
 };
 pub use queue::{FOLDED_REASON, REMOVED_REASON, REPLACED_REASON};
-pub use task_title::task_goal_session_title;
-pub use task_title::task_session_title;
 
 /// The claim path and the watcher's pre-claim scans must both fail closed on
 /// `Malformed` — a request whose TTL cannot be interpreted must not be silently

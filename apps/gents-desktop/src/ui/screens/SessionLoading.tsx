@@ -1,6 +1,7 @@
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { href } from "@/lib/router";
+import { systemReducedMotion } from "@/motion";
 
 const FRAMES = [
   "⠁⠀⠀⠀",
@@ -31,16 +32,10 @@ const FRAMES = [
 const FRAME_MS = 60;
 const STILL_WAITING_MS = 8000;
 
-const still = () => {
-  try {
-    return matchMedia("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
-};
-
 export function SessionLoading() {
-  const [STILL] = useState(still);
+  /* a loading indicator keeps moving under the app's own setting, and
+     stops only as the kit's spinners do, when the system asks */
+  const [STILL] = useState(systemReducedMotion);
   const [frame, setFrame] = useState(() => (STILL ? FRAMES.indexOf("⣿⣿⣿⣿") : 0));
   const [waiting, setWaiting] = useState(false);
   useEffect(() => {

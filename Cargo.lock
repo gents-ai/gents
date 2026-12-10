@@ -5320,7 +5320,7 @@ checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
 
 [[package]]
 name = "fixture-domain-plugin"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "serde",
  "serde_json",
@@ -5744,7 +5744,7 @@ dependencies = [
 
 [[package]]
 name = "gents"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "acp",
  "anyhow",
@@ -5827,7 +5827,7 @@ dependencies = [
 
 [[package]]
 name = "gents-automation"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "acp",
  "anyhow",
@@ -5886,7 +5886,7 @@ dependencies = [
 
 [[package]]
 name = "gents-chatgpt-login"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "base64 0.22.1",
  "edge",
@@ -5908,7 +5908,7 @@ dependencies = [
 
 [[package]]
 name = "gents-claude"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "base64 0.22.1",
  "brotli-decompressor 5.0.0",
@@ -5942,7 +5942,7 @@ dependencies = [
 
 [[package]]
 name = "gents-claude-login"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "edge",
  "gents-claude",
@@ -5961,7 +5961,7 @@ dependencies = [
 
 [[package]]
 name = "gents-cli"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "acp",
  "afterburner",
@@ -6051,7 +6051,7 @@ dependencies = [
 
 [[package]]
 name = "gents-client-host"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6102,7 +6102,7 @@ dependencies = [
 
 [[package]]
 name = "gents-core-packs"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "serde",
  "serde_json",
@@ -6111,7 +6111,7 @@ dependencies = [
 
 [[package]]
 name = "gents-desktop"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "anyhow",
  "clap",
@@ -6127,7 +6127,7 @@ dependencies = [
 
 [[package]]
 name = "gents-desktop-bridge"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6194,7 +6194,7 @@ dependencies = [
 
 [[package]]
 name = "gents-desktop-core"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6222,7 +6222,7 @@ dependencies = [
 
 [[package]]
 name = "gents-desktop-tauri"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "anyhow",
  "axum",
@@ -6282,7 +6282,7 @@ dependencies = [
 
 [[package]]
 name = "gents-documents"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "acp",
  "anyhow",
@@ -6324,7 +6324,7 @@ dependencies = [
 
 [[package]]
 name = "gents-eval"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "acp",
  "anyhow",
@@ -6375,7 +6375,7 @@ dependencies = [
 
 [[package]]
 name = "gents-fixture-host"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "dirs 5.0.1",
  "fixture-domain-plugin",
@@ -6395,7 +6395,7 @@ dependencies = [
 
 [[package]]
 name = "gents-fs-runner"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "anyhow",
  "gents-fs-runner",
@@ -6412,7 +6412,7 @@ dependencies = [
 
 [[package]]
 name = "gents-host"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "acp",
  "anyhow",
@@ -6474,7 +6474,7 @@ dependencies = [
 
 [[package]]
 name = "gents-inference"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "acp",
  "anyhow",
@@ -6529,7 +6529,7 @@ dependencies = [
 
 [[package]]
 name = "gents-lean-contract"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "acp",
  "anyhow",
@@ -6553,7 +6553,7 @@ dependencies = [
 
 [[package]]
 name = "gents-lean-vocab"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "acp",
  "anyhow",
@@ -6576,7 +6576,7 @@ dependencies = [
 
 [[package]]
 name = "gents-login-ui"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "base64 0.22.1",
  "tiny_http",
@@ -6584,7 +6584,7 @@ dependencies = [
 
 [[package]]
 name = "gents-loop"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -6612,7 +6612,7 @@ dependencies = [
 
 [[package]]
 name = "gents-media-host"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6633,7 +6633,7 @@ dependencies = [
 
 [[package]]
 name = "gents-memory-embed"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "model2vec-rs",
  "nuclei",
@@ -6642,7 +6642,7 @@ dependencies = [
 
 [[package]]
 name = "gents-observe"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "anyhow",
  "axum",
@@ -6688,7 +6688,7 @@ dependencies = [
 
 [[package]]
 name = "gents-p2p"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "acp",
  "anyhow",
@@ -6731,7 +6731,7 @@ dependencies = [
 
 [[package]]
 name = "gents-pack"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "acp",
  "afterburner",
@@ -6789,7 +6789,7 @@ dependencies = [
 
 [[package]]
 name = "gents-protocol"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -6820,11 +6820,11 @@ dependencies = [
 
 [[package]]
 name = "gents-schemas"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 
 [[package]]
 name = "gents-service"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6871,7 +6871,7 @@ dependencies = [
 
 [[package]]
 name = "gents-session"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "acp",
  "anyhow",
@@ -6921,7 +6921,7 @@ dependencies = [
 
 [[package]]
 name = "gents-shell"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "gents-lean-contract",
  "pulldown-cmark",
@@ -6935,7 +6935,7 @@ dependencies = [
 
 [[package]]
 name = "gents-store"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "acp",
  "anyhow",
@@ -7013,7 +7013,7 @@ dependencies = [
 
 [[package]]
 name = "gents-toolcalls"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "acp",
  "afterburner-afb",
@@ -7066,7 +7066,7 @@ dependencies = [
 
 [[package]]
 name = "gents-tools"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "acp",
  "anyhow",
@@ -7130,7 +7130,7 @@ dependencies = [
 
 [[package]]
 name = "gents-workspace-hack"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
  "aead 0.6.1",
  "aes 0.9.4",

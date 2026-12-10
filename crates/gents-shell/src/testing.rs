@@ -5,12 +5,13 @@ use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
-use ratatui::Terminal;
+use ratatui::layout::Rect;
+use ratatui::{Frame, Terminal};
 
 use crate::app::layers::LayerKind;
 use crate::app::session_rows;
 use crate::app::transcript::ChatLine;
-use crate::app::App;
+use crate::app::{App, Pane};
 use crate::draw;
 use crate::keys::KeySet;
 use crate::layout::{layout, Right, Screen};
@@ -44,7 +45,11 @@ fn key(token: &str) -> KeyEvent {
         "end" => Some(KeyCode::End),
         "pgup" => Some(KeyCode::PageUp),
         "pgdn" => Some(KeyCode::PageDown),
-        _ => None,
+        _ => text
+            .strip_prefix('f')
+            .and_then(|n| n.parse().ok())
+            .filter(|n| (1..=12).contains(n))
+            .map(KeyCode::F),
     };
     if let Some(code) = named {
         return KeyEvent::new(code, modifiers);
@@ -116,6 +121,7 @@ pub fn entry(id: &str, kind: &str) -> MailboxEntry {
         },
         agent: "Engineer".to_string(),
         day: Day::Today,
+        when: "10:42".to_string(),
         opens: Some(ItemSession {
             root: "flaky recovery test".to_string(),
             agent: "Reviewer".to_string(),
@@ -151,13 +157,22 @@ pub fn request_of(sends: &[Intent]) -> String {
     request.expect("a message")
 }
 
-pub fn buffer(app: &App) -> Buffer {
+fn painted(app: &App, paint: fn(&App, &mut Frame)) -> Buffer {
     let (width, height) = app.size;
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test terminal");
     terminal
-        .draw(|frame| draw::draw(app, frame))
+        .draw(|frame| paint(app, frame))
         .expect("draw to the test terminal");
     terminal.backend().buffer().clone()
+}
+
+/// The screen with palette tokens still unresolved, so styles compare against `theme::` constants.
+pub fn buffer(app: &App) -> Buffer {
+    painted(app, draw::paint)
+}
+
+pub fn resolved(app: &App) -> Buffer {
+    painted(app, draw::draw)
 }
 
 pub fn rows(buffer: &Buffer) -> Vec<String> {
@@ -222,6 +237,25 @@ pub fn click_text(app: &mut App, text: &str) {
     }));
 }
 
+/// The conversation's rows as drawn with no pin.
+pub fn unpinned_rows(app: &App) -> Rect {
+    let pane = app.panes().expect("the panes").agent;
+    app.visible_rows(Pane::Agent, app.conversation_rect(pane))
+}
+
+/// A line of `tone` saying `text`, with no item, change or request.
+pub fn line(text: &str, tone: Tone) -> ChatLine {
+    ChatLine {
+        text: text.to_string(),
+        tone,
+        item: None,
+        change: None,
+        under: None,
+        tool: None,
+        request: None,
+    }
+}
+
 pub fn numbered(count: usize) -> Vec<ChatLine> {
     (0..count)
         .map(|n| ChatLine {
@@ -230,13 +264,14 @@ pub fn numbered(count: usize) -> Vec<ChatLine> {
             item: None,
             change: None,
             under: None,
+            tool: None,
             request: None,
         })
         .collect()
 }
 
 pub fn session_row(text: &str) -> usize {
-    session_rows(&sample::sessions())
+    session_rows(&sample::sessions(), None, &[])
         .iter()
         .position(|row| row.text.contains(text))
         .expect("a sample session")

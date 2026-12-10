@@ -652,7 +652,7 @@ mod tests {
         app.push_layer(LayerKind::Menu(MenuId::Accounts));
         let add = MenuRow {
             text: " + Add a provider".to_string(),
-            tone: Tone::Accent,
+            tone: Tone::Plain,
             enter: Some(MenuAct::OpenSetup),
             d: None,
             more: Vec::new(),
@@ -926,7 +926,7 @@ mod tests {
         let s = screen(&app);
         assert!(find(&s, "Add a provider").is_some(), "{s:#?}");
         assert!(find(&s, "Anthropic").is_some(), "{s:#?}");
-        assert_eq!(find(&s, NO_MODEL).map(|(row, _)| row), Some(35), "{s:#?}");
+        assert_eq!(find(&s, NO_MODEL).map(|(row, _)| row), Some(34), "{s:#?}");
         assert!(find(&s, "no agent ready").is_some(), "{s:#?}");
 
         press(&mut app, "down enter");
@@ -975,6 +975,10 @@ mod tests {
             name: "The Engineer".to_string(),
             text: " The Engineer default".to_string(),
             tone: Tone::Plain,
+            model: None,
+            account: None,
+            role: None,
+            ready: crate::source::Readiness::Ready,
         }]));
         app.apply(Update::Connection(Connection::Ready));
         app.layers.clear();
@@ -1099,7 +1103,7 @@ mod tests {
         let Some((row, column)) = find(&screen(app), text) else {
             return false;
         };
-        buffer(app)[(column, row)].bg == theme::SEL_BG
+        buffer(app)[(column, row)].bg == theme::FIELD
     }
 
     #[test]

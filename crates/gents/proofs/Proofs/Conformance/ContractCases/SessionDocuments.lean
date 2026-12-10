@@ -52,7 +52,9 @@ def admissionInput : AdmissionInput :=
     requestDoc := 9, receipt := some starterReceipt, authorized := true, commit := true }
 
 def unattendedRequested : Document :=
-  { admissionRequested with provenance := some { task := some 4, openingRequestDoc := some 9 } }
+  { admissionRequested with
+    title := requestTitle (some "task")
+    provenance := some { task := some 4, openingRequestDoc := some 9 } }
 
 def admissionExisting : AgentSession.AdmissionState :=
   { session := some session, sessionOwner := some 2, sessionDoc := some 8,

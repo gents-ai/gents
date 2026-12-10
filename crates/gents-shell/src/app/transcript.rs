@@ -9,7 +9,8 @@ use ratatui::style::Style;
 use ratatui::text::Span;
 
 use super::input::Lines;
-use super::markdown::{self, Marks};
+use super::markdown::{self, Look, Marks};
+use super::sent::NOT_SENT_ROW;
 use super::table::table_rows;
 use crate::sample::{changes, Running, Tone, CHAT};
 use crate::source::{Agent, Change, Context, Prompt};
@@ -24,6 +25,9 @@ pub struct ChatLine {
     pub change: Option<Change>,
     /// The item this line opens under: it shows only while the tab has that item open.
     pub under: Option<String>,
+    /// The tool call a tool row shows; its text is the verb and subject, drawn after a mark.
+    /// Boxed: most lines are not tool rows.
+    pub tool: Option<Box<Tool>>,
     /// The request whose message the line shows: it takes the place of this shell's own line
     /// for that request.
     pub request: Option<String>,
@@ -48,6 +52,110 @@ fn is_own(line: &ChatLine) -> bool {
         .is_some_and(|item| item.starts_with(OWN))
 }
 
+/// Whether the last line of your message says it was not sent, a failure and its reason: on an
+/// own line, or on the line its request's end left with no item (`App::ended`).
+pub(super) fn says_not_sent(line: &ChatLine) -> bool {
+    let last = line.text.rsplit_once('\n').map(|(_, last)| last);
+    let own = is_own(line) || line.item.is_none();
+    line.tone == Tone::You && own && last.is_some_and(|last| last.starts_with(NOT_SENT_ROW))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tool {
+    /// `run`, `edit`, `spawn`, or a service's tool as `gents search`.
+    pub verb: String,
+    /// The command, path or prompt line it acts on, as the row shows it.
+    pub subject: String,
+    pub state: ToolState,
+    /// When it started, while it runs.
+    pub since: Option<Instant>,
+    /// Why it failed, as `exit 101`.
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolState {
+    Running,
+    Done,
+    Failed,
+}
+
+impl Tool {
+    /// The tool's line, `{verb}  {subject}`, showing `item`.
+    pub fn line(self, item: Option<String>) -> ChatLine {
+        ChatLine {
+            text: format!("{}  {}", self.verb, self.subject)
+                .trim_end()
+                .to_string(),
+            tone: Tone::Label,
+            item,
+            change: None,
+            under: None,
+            tool: Some(Box::new(self)),
+            request: None,
+        }
+    }
+
+    /// Its row in `width` columns: its mark, verb and subject, the subject cut to fit, and at the
+    /// right its reason and `opener`, the open or closed mark of the lines under it. A running
+    /// tool's mark is `…` until the draw spins it.
+    fn row(&self, opener: Option<&str>, width: usize) -> (String, Marks) {
+        let (mark, marked, subject_tone) = match self.state {
+            ToolState::Running => ('…', Tone::Accent, Tone::Plain),
+            ToolState::Done => ('✓', Tone::Label, Tone::Label),
+            ToolState::Failed => ('✗', Tone::Del, Tone::Plain),
+        };
+        let cells = |text: &str| Span::raw(text).width();
+        let head = format!("{mark} {:<5} ", self.verb);
+        let right = self.right(opener);
+        let gap = if right.is_empty() { 0 } else { 2 };
+        let room = width.saturating_sub(cells(&head) + gap + cells(&right));
+        let subject = match self.verb.as_str() {
+            "read" | "edit" | "write" => shorten_path(&self.subject, room),
+            _ => clip(&self.subject, room),
+        };
+        let left = format!("{head}{subject}");
+        let pad = match right.is_empty() {
+            true => 0,
+            false => width.saturating_sub(cells(&left) + cells(&right)).max(gap),
+        };
+        let at = cells(&head);
+        let mut marks = vec![
+            (0..1, Look::toned(marked)),
+            (2..2 + cells(&self.verb), Look::toned(Tone::Secondary)),
+            (at..at + cells(&subject), Look::toned(subject_tone)),
+        ];
+        if let Some(reason) = &self.reason {
+            let at = cells(&left) + pad;
+            marks.push((at..at + cells(reason), Look::toned(Tone::Del)));
+        }
+        (format!("{left}{:pad$}{right}", ""), marks)
+    }
+
+    /// What its row ends in: its reason and `opener`.
+    fn right(&self, opener: Option<&str>) -> String {
+        let right = [self.reason.as_deref(), opener].into_iter().flatten();
+        right.collect::<Vec<_>>().join("  ")
+    }
+}
+
+/// A run of finished tool rows of one verb as its first one shows it: `✓ read  2 files`.
+fn folded(tool: &Tool, count: usize, width: usize) -> (String, Marks) {
+    let noun = match tool.verb.as_str() {
+        "read" | "edit" => "files",
+        "run" => "commands",
+        _ => "calls",
+    };
+    let shown = Tool {
+        subject: format!("{count} {noun}"),
+        ..tool.clone()
+    };
+    shown.row(None, width)
+}
+
+/// The mark of an open line that others open under; a closed one counts the lines it hides.
+const OPEN: &str = "▾\u{a0}hide";
+
 pub(super) fn blank() -> ChatLine {
     ChatLine {
         text: String::new(),
@@ -55,6 +163,7 @@ pub(super) fn blank() -> ChatLine {
         item: None,
         change: None,
         under: None,
+        tool: None,
         request: None,
     }
 }
@@ -73,6 +182,8 @@ pub struct Tab {
     pub scroll: usize,
     pub input: Lines,
     pub agent_picked: bool,
+    /// The tab opened new, not on an existing session: its conversation starts with the welcome.
+    pub welcome: bool,
     pub running: Vec<Running>,
     /// The selected running row, while those rows have the keys.
     pub running_sel: Option<usize>,
@@ -92,6 +203,8 @@ pub struct Tab {
     pub following: bool,
     /// When the tab sent the turn it follows.
     pub since: Option<Instant>,
+    /// When the tab asked to open its session, until the lines arrive.
+    pub opening: Option<Instant>,
     /// The items whose lines are open, showing the lines under them. Not saved across runs.
     pub open: RapidHashSet<String>,
     /// The mailbox item the box's text answers, by doc id and title, from when an answer started
@@ -106,7 +219,19 @@ pub struct Tab {
 #[derive(Default)]
 pub(super) struct Wrapped(RefCell<(u16, Vec<WrappedLine>)>);
 
-type WrappedLine = (ChatLine, Vec<(String, Marks, &'static str)>);
+/// A line, the open or closed mark it was wrapped with, and its rows.
+type WrappedLine = (ChatLine, Option<String>, Vec<Row>);
+
+/// A drawn row: its text, its tone, how it styles its text and what joins it to the row before
+/// in a copy.
+type Row = (String, Tone, Marks, &'static str);
+
+/// Rows, how each styles its text, and the tool each shows with the columns its row's end takes.
+pub(crate) type MarkedRows<'a> = (
+    Vec<(String, Tone)>,
+    Vec<Marks>,
+    Vec<Option<(&'a Tool, usize)>>,
+);
 
 /// A copy starts empty, and two tabs never differ by what they have cached.
 impl Clone for Wrapped {
@@ -141,6 +266,7 @@ impl Tab {
             scroll: 0,
             input: Lines::default(),
             agent_picked: false,
+            welcome: true,
             running: Vec::new(),
             running_sel: None,
             turn: None,
@@ -150,6 +276,7 @@ impl Tab {
             prompts: Vec::new(),
             following: false,
             since: None,
+            opening: None,
             open: RapidHashSet::new(),
             answering: None,
             context: None,
@@ -164,11 +291,23 @@ impl Tab {
         rows.map(|(row, tone, ..)| (row, tone)).collect()
     }
 
-    /// `wrapped_rows`, and how each styles its text, as display columns of the row.
-    pub(crate) fn marked_rows(&self, width: u16) -> (Vec<(String, Tone)>, Vec<Marks>) {
-        let rows = self.rows_of_lines(width).into_iter();
-        rows.map(|(row, tone, _, marks, _)| ((row, tone), marks))
-            .unzip()
+    /// `wrapped_rows`, how each styles its text, as display columns of the row, and the tool
+    /// each shows with the columns its reason and open or closed mark take at the row's end.
+    pub(crate) fn marked_rows(&self, width: u16) -> MarkedRows<'_> {
+        let openers = self.openers();
+        let tool = |at: usize| {
+            let line = &self.lines[at];
+            let tool = line.tool.as_deref()?;
+            let right = tool.right(self.opener_mark(line, &openers).as_deref());
+            Some((tool, Span::raw(right).width()))
+        };
+        let mut shown = MarkedRows::default();
+        for (row, tone, at, marks, _) in self.rows_of_lines(width) {
+            shown.0.push((row, tone));
+            shown.1.push(marks);
+            shown.2.push(at.and_then(tool));
+        }
+        shown
     }
 
     /// What joins each of `wrapped_rows` to the row before it in a copy: a newline where its line
@@ -178,9 +317,14 @@ impl Tab {
         rows.map(|(.., join)| join).collect()
     }
 
+    /// The line that shows `row` of `wrapped_rows`; a card's rows show none.
+    pub(super) fn line_at(&self, width: u16, row: usize) -> Option<&ChatLine> {
+        self.lines.get(self.rows_of_lines(width).get(row)?.2?)
+    }
+
     /// The item whose line shows `row` of `wrapped_rows`, when lines open under it.
     pub(super) fn opener_at(&self, width: u16, row: usize) -> Option<String> {
-        let line = &self.lines[self.rows_of_lines(width).get(row)?.2?];
+        let line = self.line_at(width, row)?;
         let item = line.item.as_ref()?;
         let opens = self
             .lines
@@ -206,17 +350,14 @@ impl Tab {
     /// copy read it.
     pub(crate) fn whole_rows(&self, width: u16) -> Vec<String> {
         let openers = self.openers();
-        let closed = |at: Option<usize>| {
+        let whole = |at: Option<usize>| {
             let line = &self.lines[at?];
-            let item = line.item.as_deref()?;
-            (openers.contains_key(item) && !self.open.contains(item)).then_some(line)
+            let mark = self.opener_mark(line, &openers)?;
+            (line.tool.is_none() && mark != OPEN).then(|| closed(&line.text, &mark, usize::MAX))
         };
         let rows = self.rows_of_lines(width).into_iter();
-        rows.map(|(row, _, at, ..)| match closed(at) {
-            Some(line) => self.marked(line, &openers, usize::MAX).into_owned().text,
-            None => row,
-        })
-        .collect()
+        rows.map(|(row, _, at, ..)| whole(at).unwrap_or(row))
+            .collect()
     }
 
     /// The items other lines open under, each with the text lines of those that open under it.
@@ -251,9 +392,9 @@ impl Tab {
     }
 
     /// `wrapped_rows`, each with the index of the line it shows, its marks and its join; a card's
-    /// rows have neither line nor marks. A line
-    /// under a closed item shows no rows, nor does the blank after it, and a line that others
-    /// open under ends in its open or closed mark; closed, it keeps to one row.
+    /// rows have neither line nor marks. A line under a closed item shows no rows, nor does the
+    /// blank after it; a line that others open under ends in its open or closed mark, and
+    /// closed keeps to one row; a run of finished tool rows folds into its first.
     fn rows_of_lines(&self, width: u16) -> Vec<(String, Tone, Option<usize>, Marks, &'static str)> {
         let mut cards = self.cards(usize::from(width)).into_iter().peekable();
         let mut wrapped = self.wrapped.0.borrow_mut();
@@ -264,6 +405,7 @@ impl Tab {
         }
         seen.truncate(self.lines.len());
         let openers = self.openers();
+        let folds = self.folds(&openers);
         let mut rows = Vec::new();
         let mut hid = false;
         for (at, line) in self.lines.iter().enumerate() {
@@ -277,24 +419,28 @@ impl Tab {
                 .under
                 .as_deref()
                 .is_some_and(|item| !self.open.contains(item));
-            let hidden = closed || (hid && *line == blank());
+            let hidden = closed || (hid && *line == blank()) || folds[at] == 0;
             hid = closed;
-            let shown = self.marked(line, &openers, usize::from(width));
-            if !matches!(seen.get(at), Some((was, _)) if *was == *shown) {
-                let fresh = (
-                    shown.clone().into_owned(),
-                    line_rows(&shown, usize::from(width)),
-                );
+            let mark = self.opener_mark(line, &openers);
+            if !matches!(seen.get(at), Some((was, marked, _)) if was == line && *marked == mark) {
+                let shown = line_rows(line, mark.as_deref(), usize::from(width));
+                let fresh = (line.clone(), mark, shown);
                 match seen.get_mut(at) {
                     Some(slot) => *slot = fresh,
                     None => seen.push(fresh),
                 }
             }
-            if !hidden {
-                let line_rows = seen[at].1.iter();
-                rows.extend(line_rows.map(|(row, marks, join)| {
-                    (row.clone(), line.tone, Some(at), marks.clone(), *join)
-                }));
+            if hidden {
+                continue;
+            }
+            match (&line.tool, folds[at]) {
+                (Some(tool), count @ 2..) => {
+                    let (row, marks) = folded(tool, count, usize::from(width));
+                    rows.push((row, line.tone, Some(at), marks, "\n"));
+                }
+                _ => rows.extend(seen[at].2.iter().map(|(row, tone, marks, join)| {
+                    (row.clone(), *tone, Some(at), marks.clone(), *join)
+                })),
             }
         }
         let cards = cards.flat_map(|(_, card)| card);
@@ -302,44 +448,53 @@ impl Tab {
         rows
     }
 
-    fn marked<'a>(
-        &self,
-        line: &'a ChatLine,
-        openers: &RapidHashMap<&str, usize>,
-        width: usize,
-    ) -> Cow<'a, ChatLine> {
-        let Some((item, &hidden)) = line
+    /// How many lines each line's row stands for: a run of finished tool rows of one verb, with
+    /// only blank lines between them and none opening others, shows as its first; the rest, and
+    /// the blanks between, show nothing.
+    fn folds(&self, openers: &RapidHashMap<&str, usize>) -> Vec<usize> {
+        let folding = |at: usize| {
+            let line = &self.lines[at];
+            let opens = line
+                .item
+                .as_deref()
+                .is_some_and(|item| openers.contains_key(item));
+            let done = line
+                .tool
+                .as_ref()
+                .filter(|tool| tool.state == ToolState::Done);
+            done.filter(|_| !opens).map(|tool| tool.verb.as_str())
+        };
+        let mut counts = vec![1; self.lines.len()];
+        let mut head: Option<(usize, &str)> = None;
+        let mut last = 0;
+        for (at, line) in self.lines.iter().enumerate() {
+            if *line == blank() {
+                continue;
+            }
+            match (head, folding(at)) {
+                (Some((first, was)), Some(verb)) if was == verb => {
+                    counts[first] += 1;
+                    counts[last + 1..=at].fill(0);
+                }
+                (_, verb) => head = verb.map(|verb| (at, verb)),
+            }
+            last = at;
+        }
+        counts
+    }
+
+    /// The open or closed mark of a line that others open under.
+    fn opener_mark(&self, line: &ChatLine, openers: &RapidHashMap<&str, usize>) -> Option<String> {
+        let (item, &hidden) = line
             .item
             .as_deref()
-            .and_then(|item| openers.get_key_value(item))
-        else {
-            return Cow::Borrowed(line);
-        };
-        let open = self.open.contains(*item);
+            .and_then(|item| openers.get_key_value(item))?;
         // No-break spaces keep the label on its mark's row: `wrap` breaks only at spaces, and a
         // copy strips only the mark's row, so a label wrapped past it would be copied.
-        let mark = match (open, hidden) {
-            (true, _) => "▾\u{a0}hide".to_string(),
+        Some(match (self.open.contains(*item), hidden) {
+            (true, _) => OPEN.to_string(),
             (false, 1) => "▸\u{a0}1\u{a0}line".to_string(),
             (false, n) => format!("▸\u{a0}{n}\u{a0}lines"),
-        };
-        let text = match open {
-            true => line.text.clone(),
-            false => {
-                let mut lines = line.text.lines();
-                let mut first = lines.next().unwrap_or_default().to_string();
-                if lines.next().is_some() {
-                    first.push('…');
-                }
-                clip(
-                    &first,
-                    width.saturating_sub(Span::raw(mark.as_str()).width() + 2),
-                )
-            }
-        };
-        Cow::Owned(ChatLine {
-            text: format!("{text}  {mark}"),
-            ..line.clone()
         })
     }
 
@@ -424,21 +579,54 @@ impl Tab {
     }
 }
 
-/// A line's rows, each with its marks and what joins it to the row before in a copy.
-pub(super) fn line_rows(line: &ChatLine, width: usize) -> Vec<(String, Marks, &'static str)> {
-    let rows = match line.tone {
-        Tone::Reply => return reply_rows(&line.text, width),
-        Tone::You => bubble(&line.text, width),
-        _ => joined_rows(&line.text, width),
+/// The rows `line` shows in `width` columns. A tool's line is one row, and a line that others open
+/// under ends in its open or closed `mark`: closed, it keeps to its first line, cut to fit. The
+/// row that says your message was not sent is del.
+pub(super) fn line_rows(line: &ChatLine, mark: Option<&str>, width: usize) -> Vec<Row> {
+    if let Some(tool) = &line.tool {
+        let (row, marks) = tool.row(mark, width);
+        return vec![(row, line.tone, marks, "\n")];
+    }
+    let text = match mark {
+        None => Cow::Borrowed(line.text.as_str()),
+        Some(OPEN) => Cow::Owned(format!("{}  {OPEN}", line.text)),
+        Some(mark) => Cow::Owned(closed(&line.text, mark, width)),
     };
-    rows.into_iter()
-        .map(|(row, join)| (row, Marks::new(), join))
-        .collect()
+    let rows = match line.tone {
+        Tone::Reply => return reply_rows(&text, width),
+        Tone::You => bubble(&text, width),
+        _ => joined_rows(&text, width),
+    };
+    let failed = says_not_sent(line).then(|| rows.iter().rposition(|(_, join)| *join == "\n"));
+    let failed = failed.flatten().unwrap_or(rows.len());
+    let rows = rows.into_iter().enumerate();
+    rows.map(|(at, (row, join))| {
+        let mut marks = Marks::new();
+        if at >= failed {
+            let indent = row.len() - row.trim_start().len();
+            let cells = indent..Span::raw(row.as_str()).width();
+            marks.push((cells, Look::toned(Tone::Del)));
+        }
+        (row, line.tone, marks, join)
+    })
+    .collect()
 }
 
-/// A reply's rows as its markdown shows it, each table drawn in place of its lines.
-fn reply_rows(text: &str, width: usize) -> Vec<(String, Marks, &'static str)> {
-    let (shown, marks, tables) = markdown::render(text);
+/// A closed line: its first line, `…` where more follow, cut to fit `room` with its `mark`.
+fn closed(text: &str, mark: &str, room: usize) -> String {
+    let mut lines = text.lines();
+    let mut first = lines.next().unwrap_or_default().to_string();
+    if lines.next().is_some() {
+        first.push('…');
+    }
+    let room = room.saturating_sub(Span::raw(mark).width() + 2);
+    format!("{}  {mark}", clip(&first, room))
+}
+
+/// A reply's rows as its markdown shows it, each table drawn in place of its lines, and each code
+/// block on its own rows with a row of padding above, its language at the right, and below.
+fn reply_rows(text: &str, width: usize) -> Vec<Row> {
+    let (shown, marks, tables, blocks) = markdown::render(text);
     let mut rows = Vec::new();
     let mut line_start = 0;
     for line in shown.split('\n') {
@@ -449,6 +637,9 @@ fn reply_rows(text: &str, width: usize) -> Vec<(String, Marks, &'static str)> {
         let inside = tables
             .iter()
             .any(|table| table.range.start < line_start && line_start < table.range.end);
+        let block = blocks
+            .iter()
+            .find(|block| block.range.start <= line_end && line_start < block.range.end);
         if let Some(table) = starts {
             let cells: Vec<Vec<(&str, usize)>> = table
                 .rows
@@ -456,9 +647,26 @@ fn reply_rows(text: &str, width: usize) -> Vec<(String, Marks, &'static str)> {
                 .map(|row| row.iter().map(|cell| trimmed(&shown, cell)).collect())
                 .collect();
             let drawn = table_rows(&cells, &marks, width).into_iter();
-            rows.extend(drawn.map(|(row, marks)| (row, marks, "\n")));
+            rows.extend(drawn.map(|(row, marks)| (row, Tone::Reply, marks, "\n")));
+        } else if let Some(block) = block {
+            if line_start <= block.range.start {
+                rows.push(match block.lang.as_str() {
+                    "" => (String::new(), Tone::Code, Marks::new(), ""),
+                    lang => {
+                        let at = width.saturating_sub(Span::raw(lang).width());
+                        let label = vec![(at..width, Look::toned(Tone::Label))];
+                        (format!("{:at$}{lang}", ""), Tone::Code, label, "\n")
+                    }
+                });
+            }
+            let code = marked_rows(line, line_start, &marks, width).into_iter();
+            rows.extend(code.map(|(row, marks, join)| (row, Tone::Code, marks, join)));
+            if line_end + 1 >= block.range.end {
+                rows.push((String::new(), Tone::Code, Marks::new(), ""));
+            }
         } else if !inside {
-            rows.extend(marked_rows(line, line_start, &marks, width));
+            let shown = marked_rows(line, line_start, &marks, width).into_iter();
+            rows.extend(shown.map(|(row, marks, join)| (row, Tone::Reply, marks, join)));
         }
         line_start = line_end + 1;
     }
@@ -539,6 +747,22 @@ pub fn clip(text: &str, room: usize) -> String {
     kept
 }
 
+/// `path` within `room` columns, cut in the middle: its first segment, `…`, and as many of its
+/// last segments as fit; else `…/` and its last segment; else cut at the end.
+pub fn shorten_path(path: &str, room: usize) -> String {
+    let segments: Vec<&str> = path.split('/').collect();
+    let (first, count) = (segments[0], segments.len());
+    let middle = (1..count.saturating_sub(1))
+        .rev()
+        .map(|kept| format!("{first}/…/{}", segments[count - kept..].join("/")));
+    let last = (count > 1).then(|| format!("…/{}", segments[count - 1]));
+    std::iter::once(path.to_string())
+        .chain(middle)
+        .chain(last)
+        .find(|shown| Span::raw(shown.as_str()).width() <= room)
+        .unwrap_or_else(|| clip(path, room))
+}
+
 /// Breaks at the last space that fits, dropping the spaces there, and inside a word only when the row holds no
 /// space past its indent. Breaks fall between grapheme clusters, the units `Buffer` draws.
 pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
@@ -570,38 +794,54 @@ pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
     rows
 }
 
-/// Padded on the left so one block of text sits against the right edge, leaving two cells of
-/// tint on each side. Padding in the text keeps search columns right.
+/// The columns your message's text wraps to in a conversation `width` columns wide.
+pub(super) fn bubble_room(width: usize) -> usize {
+    (width * 3 / 4).min(width.saturating_sub(4)).max(1)
+}
+
+/// Padded on the left so one block of text ends at the right edge, with a blank row above and
+/// below for its tint, which a copy leaves out. Padding in the text keeps search columns right.
 pub(super) fn bubble(text: &str, width: usize) -> Vec<(String, &'static str)> {
-    let room = (width * 3 / 4).min(width.saturating_sub(4)).max(1);
-    let rows = joined_rows(text, room);
+    let rows = joined_rows(text, bubble_room(width));
     let widest = rows
         .iter()
         .map(|(row, _)| Span::raw(row.as_str()).width())
         .max();
-    let left = width.saturating_sub(widest.unwrap_or(0) + 2);
-    rows.into_iter()
-        .map(|(row, join)| (format!("{:left$}{row}", ""), join))
+    let left = width.saturating_sub(widest.unwrap_or(0));
+    let padding = || (String::new(), "");
+    let rows = rows
+        .into_iter()
+        .map(|(row, join)| (format!("{:left$}{row}", ""), join));
+    std::iter::once(padding())
+        .chain(rows)
+        .chain([padding()])
         .collect()
 }
 
-/// The sample's changes come after its sixth line, the read.
+/// The sample's changes come after its read and before its run.
 pub fn sample_chat() -> Vec<ChatLine> {
-    let chat = |lines: &[(&str, Tone)]| -> Vec<ChatLine> {
-        lines
-            .iter()
-            .map(|&(text, tone)| ChatLine {
-                text: text.to_string(),
-                tone,
-                item: None,
-                change: None,
-                under: None,
-                request: None,
-            })
-            .collect()
+    let chat = CHAT.iter().map(|&(text, tone)| ChatLine {
+        text: text.to_string(),
+        tone,
+        item: None,
+        change: None,
+        under: None,
+        tool: None,
+        request: None,
+    });
+    let tool = |verb: &str, subject: &str, state| {
+        Tool {
+            verb: verb.to_string(),
+            subject: subject.to_string(),
+            state,
+            since: None,
+            reason: None,
+        }
+        .line(None)
     };
-    let (read, ran) = CHAT.split_at(6);
-    [chat(read), changes(), chat(ran)].concat()
+    let read = tool("read", "crates/gents-cli/src/cli/args.rs", ToolState::Done);
+    let ran = tool("run", "cargo test -p gents-cli", ToolState::Running);
+    [chat.collect(), vec![read], changes(), vec![ran, blank()]].concat()
 }
 
 /// `spent` in whole seconds as the transcript reads it: `8s`, `1m 23s`, `1h 2m`.
@@ -611,5 +851,40 @@ pub fn elapsed(spent: Duration) -> String {
         (0, 0, s) => format!("{s}s"),
         (0, m, s) => format!("{m}m {s}s"),
         (h, m, _) => format!("{h}h {m}m"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{shorten_path, Tool, ToolState};
+
+    #[test]
+    fn tool_rows_shorten_paths_in_the_middle_and_clip_commands() {
+        let tool = |verb: &str, subject: &str| Tool {
+            verb: verb.to_string(),
+            subject: subject.to_string(),
+            state: ToolState::Done,
+            since: None,
+            reason: None,
+        };
+        let path = "crates/gents-cli/src/cli/args.rs";
+        assert_eq!(
+            tool("read", path).row(None, 30).0,
+            "✓ read  crates/…/cli/args.rs"
+        );
+        let wide = "docs/設計/メモ/args.rs";
+        assert_eq!(tool("edit", wide).row(None, 24).0, "✓ edit  docs/…/args.rs");
+        let command = "cargo test -p gents-cli --lib";
+        assert_eq!(tool("run", command).row(None, 20).0, "✓ run   cargo test …");
+    }
+
+    #[test]
+    fn paths_shorten_in_the_middle() {
+        let path = "crates/gents-cli/src/cli/args.rs";
+        assert_eq!(shorten_path(path, 40), path);
+        assert_eq!(shorten_path(path, 22), "crates/…/cli/args.rs");
+        assert_eq!(shorten_path(path, 12), "…/args.rs");
+        assert_eq!(shorten_path("docs/設計/メモ/args.rs", 16), "docs/…/args.rs");
+        assert_eq!(shorten_path("args.rs", 4), "arg…");
     }
 }

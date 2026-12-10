@@ -1,67 +1,90 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Margin, Position, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Span;
-use ratatui::widgets::{Block, BorderType, Clear, Widget};
+use ratatui::widgets::{Clear, Widget};
 
-use super::{draw_footer, draw_no_matches, draw_row, draw_rows, logo, pane_box, theme};
+use std::time::Instant;
+
+use super::{
+    block, draw_footer, draw_no_matches, draw_row, draw_rows, panel, spinner, status, theme,
+    titled_block, Pick,
+};
 use crate::app::input::TAB;
 use crate::app::markdown::Marks;
 use crate::app::selection::Selection;
-use crate::app::transcript::{clip, Tab};
-use crate::app::{App, Mode, Pane};
-use crate::keys::KeySet;
-use crate::layout::running_area;
-use crate::sample::{note, Opens, RunState, Running, SidebarRow, Tone, SUBAGENT_MARK};
+use crate::app::transcript::{clip, Tab, Tool, ToolState};
+use crate::app::{App, Pane};
+use crate::keys::{in_key_set, KeyCtx};
+use crate::layout::{running_area, titled_area, HEADER_FULL_W, NARROW_W, PAD_X};
+use crate::sample::{note, RunState, SidebarRow, Tone};
 use crate::source::Context;
 
-const WORD: &str = "g e n t s";
-const HINT_SESSIONS_DOCKED: &str = "Pick a session on the left, or just start typing";
-const HINT: &str = "Just start typing";
-const HINT_NORMAL_SESSIONS_DOCKED: &str = "Pick a session on the left, or press i to start typing";
-const HINT_NORMAL: &str = "Press i to start typing";
 const TEXT_X: u16 = 4;
-const SLASH_H: u16 = 13;
+const SLASH_H: u16 = 15;
 const SLASH_FOOTER: &str = " tab complete · enter run · esc close";
-const RUNNING_STATUS_X: u16 = 32;
 const RUNNING_HINT_MIN_W: u16 = 64;
 
-pub fn draw(app: &App, area: Rect, sessions_docked: bool, buf: &mut Buffer) {
-    let focused = app.focus == Pane::Agent;
-    let (x, y, w) = (area.x, area.y, area.width);
-    pane_box(buf, area, "", focused);
-    tab_chips(app, Rect::new(x + 1, y + 1, w - 2, 1), buf);
-    let rule = "─".repeat((w - 2) as usize);
-    buf.set_string(x + 1, y + 2, rule, theme::edge(false));
+pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
+    header(app, Rect::new(area.x + 2, area.y, area.width - 4, 1), buf);
 
     let tab = &app.tabs[app.active];
-    let message = message_box_area(area, app.message_rows(area));
-    if tab.lines.is_empty() && tab.running.is_empty() && tab.prompts.is_empty() {
-        let typing = app.keymap.set() != KeySet::Vim || app.mode == Mode::Input;
-        startup(area, message.y, sessions_docked, typing, buf);
+    let message = message_box_area(area, app.message_rows(area), app.box_pad());
+    if let Some(since) = tab.opening {
+        opening(app, tab, since, app.conversation_rect(area), buf);
     } else {
-        let rows = app.visible_rows(Pane::Agent, app.conversation_rect(area));
-        let (shown, marks) = app.conversation(rows.width);
+        let (pin, rows) = app.pinned(app.visible_rows(Pane::Agent, app.conversation_rect(area)));
+        let (shown, marks, tools) = app.conversation(rows.width);
         chat(&shown, &marks, tab.scroll, rows, buf);
+        if let Some(row) = pin.and_then(|start| app.pin_row(start, rows.width)) {
+            let pin = Rect {
+                y: rows.y - 1,
+                height: 1,
+                ..rows
+            };
+            chat(&[(row, Tone::You)], &[], 0, pin, buf);
+        }
+        let first = first_line(shown.len(), rows.height, tab.scroll);
+        let stops = app.esc_stops() && app.size.0 >= NARROW_W;
+        let stop = stops.then(|| in_key_set(app.keymap.set(), "esc"));
+        running_tools(app, &tools, stop.as_deref(), first, rows, buf);
         if let Some(selection) = app.selection {
             selected(selection, shown.len(), tab.scroll, rows, buf);
         }
     }
     running_rows(app, tab, area, buf);
-    message_box(app, message, focused, buf);
+    let typing = app.focus == Pane::Panel && app.ctx() == KeyCtx::Input;
+    if let Some((shown, rect)) = app.panel_area(area) {
+        let focused = app.focus == Pane::Panel && app.ctx() != KeyCtx::SearchLine && !typing;
+        panel::draw(buf, rect, &shown, focused);
+    }
+    if !app.panel_takes_box() {
+        message_box(app, message, focused || typing, buf);
+    }
     if let Some(selected) = app.slash {
         slash_list(app, selected, area, buf);
     }
 }
 
-/// `rows` of text between its edges, above the pane's bottom edge.
-pub fn message_box_area(pane: Rect, rows: u16) -> Rect {
-    Rect::new(
-        pane.x + 2,
-        pane.y + pane.height - 3 - rows,
-        pane.width - 4,
-        rows + 2,
-    )
+fn opening(app: &App, tab: &Tab, since: Instant, rows: Rect, buf: &mut Buffer) {
+    let now = app.now.unwrap_or(since);
+    let subtle = Style::new().fg(theme::SUBTLE);
+    let room = usize::from(rows.width);
+    let fill = spinner::fill(since, now, app.motion);
+    let (x, _) = buf.set_stringn(rows.x, rows.y, fill, room, subtle);
+    let (x, _) = buf.set_stringn(x, rows.y, "  Opening ", room, subtle);
+    let name = Style::new().fg(theme::DEFAULT);
+    let left = usize::from(rows.right().saturating_sub(x));
+    buf.set_stringn(x, rows.y, &tab.name, left, name);
+    if now.saturating_duration_since(since) >= spinner::STILL_WAITING && rows.height > 1 {
+        buf.set_stringn(rows.x, rows.y + 1, "still waiting", room, subtle);
+    }
+}
+
+/// `rows` of text between padding rows `pad` tall, a blank row above the pane's foot.
+pub fn message_box_area(pane: Rect, rows: u16, pad: u16) -> Rect {
+    let height = rows + 2 * pad;
+    Rect::new(pane.x, pane.bottom() - 1 - height, pane.width, height)
 }
 
 fn text_room(message_box: Rect) -> u16 {
@@ -69,91 +92,80 @@ fn text_room(message_box: Rect) -> u16 {
 }
 
 pub fn cursor(app: &App, pane: Rect) -> Position {
-    let rows = app.message_rows(pane);
-    let area = message_box_area(pane, rows);
+    let (rows, pad) = (app.message_rows(pane), app.box_pad());
+    let area = message_box_area(pane, rows, pad);
     let input = &app.tabs[app.active].input;
+    let caption = u16::from(app.box_caption());
     let (_, column) = input.current().view(text_room(area));
-    let row = input.row() - input.shown_in(usize::from(rows)).start;
-    Position::new(area.x + TEXT_X + column, area.y + 1 + row as u16)
+    let row = input.row() - input.shown_in(usize::from(rows - caption)).start;
+    Position::new(
+        area.x + TEXT_X + column,
+        area.y + pad + caption + row as u16,
+    )
 }
 
-/// Each tab chip's label and width, and the first chip that keeps the active one in `room`.
-fn chips_in(app: &App, room: u16) -> (Vec<String>, Vec<usize>, usize) {
-    let chips: Vec<String> = app
-        .tabs
-        .iter()
-        .enumerate()
-        .map(|(index, tab)| format!(" {} {} · {} ", index + 1, tab.name, tab.agent))
-        .collect();
-    let widths: Vec<usize> = chips
-        .iter()
-        .map(|chip| Span::raw(chip.as_str()).width())
-        .collect();
-    let mut first = 0;
-    while first < app.active && chips_width(&widths[first..=app.active]) > room as usize {
-        first += 1;
-    }
-    (chips, widths, first)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChipHit {
-    Tab(usize),
-    New,
-}
-
-pub fn chip_at(app: &App, pane: Rect, x: u16) -> Option<ChipHit> {
-    let (_, widths, first) = chips_in(app, pane.width - 2);
-    let mut left = pane.x + 1;
-    for (index, width) in widths.iter().enumerate().skip(first) {
-        let right = left + *width as u16;
-        if (left..right).contains(&x) {
-            return Some(ChipHit::Tab(index));
-        }
-        left = right + 1;
-    }
-    (left..left + 3).contains(&x).then_some(ChipHit::New)
-}
-
-fn tab_chips(app: &App, area: Rect, buf: &mut Buffer) {
-    let (chips, _, first) = chips_in(app, area.width);
-    let mut x = area.x;
-    for (index, chip) in chips.iter().enumerate().skip(first) {
-        let style = if index == app.active {
-            theme::SELECTED
-        } else {
-            theme::TAB_OFF
-        };
-        let room = area.right().saturating_sub(x) as usize;
-        x = buf.set_stringn(x, area.y, chip, room, style).0 + 1;
-    }
-    let room = area.right().saturating_sub(x) as usize;
-    buf.set_stringn(x, area.y, " + ", room, theme::TAB_OFF);
-}
-
-fn chips_width(widths: &[usize]) -> usize {
-    widths.iter().sum::<usize>() + widths.len() - 1
-}
-
-/// A grown message box, whose top is `box_top`, can take the hint's row but none higher.
-fn startup(pane: Rect, box_top: u16, sessions_docked: bool, typing: bool, buf: &mut Buffer) {
-    let (x, y, w, h) = (pane.x, pane.y, pane.width, pane.height);
-    logo::draw(buf, Rect::new(x + 1, y + 3, w - 2, h - 13));
-    let hint = match (sessions_docked, typing) {
-        (true, true) => HINT_SESSIONS_DOCKED,
-        (false, true) => HINT,
-        (true, false) => HINT_NORMAL_SESSIONS_DOCKED,
-        (false, false) => HINT_NORMAL,
+/// The session's name and agent at the left; at the right, where the sessions list is hidden, the
+/// sessions that need you, then the model and the context. The model gives way to the rest, and
+/// narrower windows drop the agent and the context, then the model, and count the sessions that
+/// need you.
+fn header(app: &App, area: Rect, buf: &mut Buffer) {
+    let tab = &app.tabs[app.active];
+    let (full, narrow) = (app.size.0 >= HEADER_FULL_W, app.size.0 < NARROW_W);
+    let name = if tab.session.is_some() {
+        tab.name.as_str()
+    } else {
+        "New session"
     };
-    centered(buf, pane, y + h - 10, WORD, Tone::Accent);
-    if y + h - 8 < box_top {
-        centered(buf, pane, y + h - 8, hint, Tone::Label);
+    let listed = app.panes().is_some_and(|panes| panes.sessions.is_some());
+    let waiting = app.needing_you();
+    let note = waiting.first().filter(|_| !listed).map(|first| {
+        let who = match narrow {
+            true => waiting.len().to_string(),
+            false => first.clone(),
+        };
+        (format!("! {who} needs you"), Style::new().fg(theme::WARN))
+    });
+    let context = tab.context.filter(|context| full && context.window > 0);
+    let context = context.map(context_label);
+    let agent = app.agents.iter().find(|agent| agent.id == tab.agent_id);
+    let model = agent.and_then(|agent| agent.model.clone());
+    let span = |(text, _): &(String, Style)| Span::raw(text).width() + 2;
+    let others: usize = [&note, &context].into_iter().flatten().map(span).sum();
+    let taken = Span::raw(name).width() + others;
+    let fits = |model: &String| Span::raw(model).width() + taken < usize::from(area.width);
+    let model = model.filter(|model| !narrow && fits(model));
+    let model = model.map(|model| (model, Style::new().fg(theme::DEFAULT)));
+    let right: Vec<_> = [note, model, context].into_iter().flatten().collect();
+    let used = right.iter().map(span).sum::<usize>().saturating_sub(2);
+    let mut x = area.right().saturating_sub(used as u16);
+    let room = usize::from(x.saturating_sub(area.x + 1));
+    let heading = Style::new().fg(theme::HEADING).add_modifier(Modifier::BOLD);
+    let (end, _) = buf.set_stringn(area.x, area.y, name, room, heading);
+    if full {
+        let room = room.saturating_sub(usize::from(end - area.x));
+        let with = format!("  with {}", tab.agent);
+        buf.set_stringn(end, area.y, with, room, Style::new().fg(theme::SUBTLE));
+    }
+    for (text, style) in &right {
+        x = buf.set_stringn(x, area.y, text, usize::MAX, *style).0 + 2;
     }
 }
 
-fn centered(buf: &mut Buffer, pane: Rect, y: u16, text: &str, tone: Tone) {
-    let x = pane.x + pane.width.saturating_sub(Span::raw(text).width() as u16) / 2;
-    buf.set_string(x, y, text, theme::tone(tone));
+/// The context as tokens and a percent of the window, amber then red near compaction.
+fn context_label(context: Context) -> (String, Style) {
+    let Context {
+        used,
+        window,
+        threshold,
+    } = context;
+    let colour = match threshold {
+        0 => theme::SUBTLE,
+        _ if used * 100 >= threshold * 95 => theme::DEL,
+        _ if used * 100 >= threshold * 75 => theme::WARN,
+        _ => theme::SUBTLE,
+    };
+    let label = format!("{} · {}%", short(used), used * 100 / window);
+    (label, Style::new().fg(colour))
 }
 
 pub fn first_line(total: usize, height: u16, scroll: usize) -> usize {
@@ -161,7 +173,8 @@ pub fn first_line(total: usize, height: u16, scroll: usize) -> usize {
 }
 
 /// A conversation's rows, `scroll` rows up from its end, as the tab and the sidebar draw them,
-/// each row styled by its `marks`; rows past them draw plain.
+/// each row styled by its `marks`; rows past them draw plain. Your message and a reply's code
+/// blocks are tinted blocks: from their text's edge, or the conversation's, out to its padding.
 pub(crate) fn chat(
     rows: &[(String, Tone)],
     marks: &[Marks],
@@ -171,49 +184,80 @@ pub(crate) fn chat(
 ) {
     let edges = bubble_edges(rows);
     let first = first_line(rows.len(), area.height, scroll);
-    let on_screen = first..first + usize::from(area.height);
     let shown = rows[first..].iter().zip(&edges[first..]);
     for (at, (((text, tone), edge), y)) in (first..).zip(shown.zip(area.top()..area.bottom())) {
-        draw_row(buf, area, y, text, *tone, *tone == Tone::Reply);
+        let tint = match tone {
+            Tone::You => Some((area.x + *edge as u16, theme::FIELD)),
+            Tone::Code => Some((area.x, theme::CODE)),
+            _ => None,
+        };
+        if let Some((text_x, fill)) = tint {
+            let left = text_x.saturating_sub(PAD_X);
+            let block = Rect::new(left, y, area.right() + PAD_X - left, 1);
+            buf.set_style(block, Style::new().bg(fill));
+        }
+        draw_row(buf, area, y, text, *tone, Pick::No);
         for (cells, look) in marks.get(at).into_iter().flatten() {
             let width = cells.end.saturating_sub(cells.start);
             let cells = Rect::new(area.x + cells.start as u16, y, width as u16, 1);
             buf.set_style(cells.intersection(area), theme::look(*look));
         }
-        if *tone == Tone::You {
-            let left = edge.saturating_sub(2) as u16;
-            let block = Rect::new(area.x + left, y, area.width - left, 1);
-            buf.set_style(block, Style::new().bg(theme::YOU_BG));
+    }
+}
+
+/// Over `chat`'s rows from `first`: each running tool's spinner, and at its right, before what its
+/// row ends in, how long it has run and `stop`, the key that stops it, where it does. Whatever of
+/// the subject they cover ends in `…`.
+pub(crate) fn running_tools(
+    app: &App,
+    tools: &[Option<(&Tool, usize)>],
+    stop: Option<&str>,
+    first: usize,
+    area: Rect,
+    buf: &mut Buffer,
+) {
+    let shown = tools.iter().skip(first).zip(area.top()..area.bottom());
+    for (tool, y) in shown {
+        let Some((tool, kept)) = tool.filter(|(tool, _)| tool.state == ToolState::Running) else {
+            continue;
+        };
+        let spin = app.spin(tool.since).to_string();
+        buf.set_string(area.x, y, spin, Style::new().fg(theme::BRAND));
+        let spent = app.spent(tool.since);
+        let stops = stop.map(|key| format!("{key} stop"));
+        let right = [spent.as_deref(), stops.as_deref()].into_iter().flatten();
+        let right = right.collect::<Vec<_>>().join("  ");
+        if right.is_empty() {
+            continue;
         }
-        if let Some((message, half)) =
-            half_row(rows, at).filter(|(message, _)| on_screen.contains(message))
-        {
-            let left = edges[message].saturating_sub(2) as u16;
-            let cells = half.repeat(usize::from(area.width - left));
-            let style = Style::new().fg(theme::YOU_BG).bg(theme::BG);
-            buf.set_string(area.x + left, y, cells, style);
+        let kept = if kept > 0 { kept as u16 + 2 } else { 0 };
+        let end = area.right().saturating_sub(kept).max(area.x + 2);
+        let x = end.saturating_sub(Span::raw(&right).width() as u16);
+        let gap = x.saturating_sub(2).max(area.x + 2);
+        let covered = (gap..end).any(|x| buf[(x, y)].symbol() != " ");
+        let blank = " ".repeat(usize::from(end - gap));
+        buf.set_string(gap, y, blank, Style::new());
+        if covered {
+            buf.set_string(gap - 1, y, "…", Style::new().fg(theme::DEFAULT));
         }
-        if *tone == Tone::Reply && text.starts_with(SUBAGENT_MARK) {
-            let mark = Rect::new(area.x + 1, y, 1, 1);
-            buf.set_style(mark, theme::tone(Tone::Accent));
+        let mut x = x;
+        if let Some(spent) = &spent {
+            let subtle = Style::new().fg(theme::SUBTLE);
+            x = buf.set_stringn(x, y, spent, usize::MAX, subtle).0 + 2;
+        }
+        if let Some(key) = stop {
+            key_hint(buf, x, y, key, "stop");
         }
     }
 }
 
-/// The half row of tint blank row `at` holds: `▄` over one of your messages, `▀` under one, and
-/// none between two of them, since one cell cannot hold the lower half of one and the upper half
-/// of the other.
-fn half_row(rows: &[(String, Tone)], at: usize) -> Option<(usize, &'static str)> {
-    let (text, tone) = &rows[at];
-    if !text.trim().is_empty() || matches!(tone, Tone::You | Tone::Reply) {
-        return None;
-    }
-    let you = |at: usize| rows.get(at).is_some_and(|(_, tone)| *tone == Tone::You);
-    match (at > 0 && you(at - 1), you(at + 1)) {
-        (true, false) => Some((at - 1, "▀")),
-        (false, true) => Some((at + 1, "▄")),
-        _ => None,
-    }
+/// Draws `key action` from `x`, the key in default and the action subtle as the status row draws
+/// them, and gives the column after it.
+fn key_hint(buf: &mut Buffer, x: u16, y: u16, key: &str, action: &str) -> u16 {
+    let (x, _) = buf.set_stringn(x, y, key, usize::MAX, Style::new().fg(theme::DEFAULT));
+    let subtle = Style::new().fg(theme::SUBTLE);
+    buf.set_stringn(x, y, format!(" {action}"), usize::MAX, subtle)
+        .0
 }
 
 /// Reverses the cells `selection` covers of the `total` rows `chat` drew in `area`, so it shows
@@ -257,88 +301,98 @@ pub(crate) fn bubble_edges(rows: &[(String, Tone)]) -> Vec<usize> {
     edges
 }
 
-fn running_head(running: &Running) -> (String, Tone) {
-    let (mark, tone) = match (&running.opens, running.state) {
-        (Opens::Workflow(_), _) => ("▸", Tone::Plain),
-        (Opens::Agent(_), RunState::Working) => ("◆", Tone::Plain),
-        (Opens::Agent(_), RunState::Done) => ("◇", Tone::Label),
-        (Opens::Agent(_), RunState::Failed) => ("✗", Tone::Warn),
-    };
-    (format!(" {mark} {} · {}", running.name, running.job), tone)
+/// A running row's mark, its colour and its status's: a spinner while it works, `…` while it waits
+/// on you, `!` signed out, `✗` failed, `✓` done.
+fn run_state(app: &App, state: RunState) -> (char, Color, Color) {
+    match state {
+        RunState::Working => (app.spin(None), theme::FAINT, theme::SUBTLE),
+        RunState::Waiting => ('…', theme::WARN, theme::WARN),
+        RunState::SignedOut => ('!', theme::WARN, theme::WARN),
+        RunState::Failed => ('✗', theme::DEL, theme::DEL),
+        RunState::Done => ('✓', theme::SUBTLE, theme::SUBTLE),
+    }
 }
 
+/// Each row: its mark, name and task, and its status at the right, with the key that signs in a
+/// signed-out agent. The statuses end on one column, clear of the hint for the key that selects
+/// the rows. A narrow window drops the tasks.
 fn running_rows(app: &App, tab: &Tab, pane: Rect, buf: &mut Buffer) {
     if tab.running.is_empty() {
         return;
     }
     let area = running_area(app.above_message(pane), tab.running.len() as u16);
-    let heads: Vec<(String, Tone)> = tab.running.iter().map(running_head).collect();
     let width = |text: &str| Span::raw(text).width() as u16;
-    // One status column, clear of the longest title, unless the statuses need the room.
-    let head_w = heads.iter().map(|(head, _)| width(head)).max().unwrap_or(0);
-    let status_w = tab
-        .running
-        .iter()
-        .map(|running| width(&running.status))
-        .max()
-        .unwrap_or(0);
-    let status_x = (head_w + 2)
-        .max(RUNNING_STATUS_X)
-        .min(area.width.saturating_sub(status_w));
-    let rows = tab.running.iter().zip(heads).zip(area.top()..area.bottom());
-    for (index, ((running, (head, tone)), y)) in rows.enumerate() {
-        let selected = tab.running_sel == Some(index);
-        let head = clip(&head, usize::from(status_x.saturating_sub(1)));
-        draw_row(buf, area, y, &head, tone, selected);
-        if !selected && running.state == RunState::Working {
-            let cell = Rect::new(area.x + 1, y, 1, 1);
-            buf.set_style(cell, theme::tone(Tone::Accent));
-        }
-        let style = if selected {
-            theme::SELECTED
-        } else {
-            theme::tone(Tone::Label)
-        };
-        let room = usize::from(area.width.saturating_sub(status_x));
-        buf.set_stringn(area.x + status_x, y, &running.status, room, style);
-    }
     let hint = if app.can_fall_into_running() {
-        Some("j select ")
+        Some("j select")
     } else if app.can_enter_running() {
-        Some("↑ select ")
+        Some("↑ select")
     } else {
         None
     };
-    if let (Some(hint), None, true) = (hint, tab.running_sel, area.width >= RUNNING_HINT_MIN_W) {
-        let x = area.right() - Span::raw(hint).width() as u16;
+    let hint = hint.filter(|_| tab.running_sel.is_none() && area.width >= RUNNING_HINT_MIN_W);
+    let edge = area.right() - hint.map_or(0, |hint| width(hint) + 2);
+    let jump = status::jump(app.keymap.set(), app.mode);
+    let rows = tab.running.iter().zip(area.top()..area.bottom());
+    for (index, (running, y)) in rows.enumerate() {
+        let selected = tab.running_sel == Some(index);
+        let (mark, marked, said) = run_state(app, running.state);
+        let signs_in = running.state == RunState::SignedOut;
+        let sign_in = if signs_in { width(jump) + 10 } else { 0 };
+        let head = format!("{mark} {:<11}", running.name);
+        let named = area.x + width(&head) + 2;
+        let status_x = edge
+            .saturating_sub(width(&running.status) + sign_in)
+            .max(named);
+        let room = match app.size.0 < NARROW_W {
+            true => 0,
+            false => usize::from(status_x.saturating_sub(named + 1)),
+        };
+        let head = match room {
+            0 => head,
+            room => format!("{head} {}", clip(&running.job, room)),
+        };
+        let said = if selected {
+            draw_row(buf, area, y, &head, Tone::Plain, Pick::Tinted);
+            theme::SELECTED
+        } else {
+            let secondary = Style::new().fg(theme::SECONDARY);
+            buf.set_stringn(area.x, y, &head, usize::from(area.width), secondary);
+            let name = Rect::new(area.x + 2, y, width(&running.name), 1);
+            buf.set_style(name.intersection(area), Style::new().fg(theme::DEFAULT));
+            buf.set_style(Rect::new(area.x, y, 1, 1), Style::new().fg(marked));
+            Style::new().fg(said)
+        };
+        let status = clip(&running.status, usize::from(edge.saturating_sub(status_x)));
+        let (x, _) = buf.set_stringn(status_x, y, status, usize::MAX, said);
+        if signs_in && x + sign_in <= edge {
+            key_hint(buf, x + 2, y, jump, "sign in");
+        }
+    }
+    if let Some(hint) = hint {
+        let x = area.right() - width(hint);
         buf.set_string(x, area.bottom() - 1, hint, theme::tone(Tone::Label));
     }
 }
 
 fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     let tab = &app.tabs[app.active];
-    Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(theme::edge(focused))
-        .render(area, buf);
-    let context = tab
-        .context
-        .and_then(|context| context_label(context, area.width.saturating_sub(4)));
-    // The label's cells and the one before it, which the answering title leaves free.
-    let edge = context
-        .as_ref()
-        .map_or(0, |(text, _)| Span::raw(text).width() + 1);
-    if let Some((text, tone)) = &context {
-        let x = area.right().saturating_sub(1 + edge as u16);
-        buf.set_string(x, area.y, text, theme::tone(*tone));
+    block(buf, area, theme::FIELD, focused);
+    let inside = area.inner(Margin::new(PAD_X, app.box_pad()));
+    let caption = u16::from(app.box_caption());
+    if let Some(answering) = app
+        .answering(usize::from(inside.width))
+        .filter(|_| caption > 0)
+    {
+        let room = usize::from(inside.width);
+        buf.set_stringn(inside.x, inside.y, answering, room, theme::tone(Tone::Warn));
     }
-    let y = area.y + 1;
+    let y = inside.y + caption;
     let label = theme::tone(Tone::Label);
-    buf.set_string(area.x + 2, y, "> ", theme::tone(Tone::Accent));
+    buf.set_string(inside.x, y, "> ", label);
     let room = text_room(area);
     let text_x = area.x + TEXT_X;
     if !tab.input.is_empty() {
-        let shown = tab.input.shown_in(usize::from(area.height - 2));
+        let shown = tab.input.shown_in(usize::from(inside.height - caption));
         for (line, y) in tab.input.lines()[shown].iter().zip(y..) {
             let text = line.view(room).0.replace('\t', TAB);
             buf.set_stringn(text_x, y, &text, room as usize, theme::tone(Tone::Plain));
@@ -346,14 +400,9 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
                 for (at, _) in text.match_indices(badge) {
                     let x = text_x + Span::raw(&text[..at]).width() as u16;
                     let w = (Span::raw(badge).width() as u16).min(room.saturating_sub(x - text_x));
-                    buf.set_style(Rect::new(x, y, w, 1), theme::tone(Tone::Accent));
+                    buf.set_style(Rect::new(x, y, w, 1), theme::tone(Tone::Label));
                 }
             }
-        }
-        let room = usize::from(area.width.saturating_sub(3)).saturating_sub(edge);
-        if let Some(answering) = app.answering(room.saturating_sub(2)) {
-            let style = theme::tone(Tone::Warn);
-            buf.set_stringn(area.x + 2, area.y, format!(" {answering} "), room, style);
         }
         return;
     }
@@ -368,34 +417,10 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
         return;
     }
     if area.width > 40 {
-        buf.set_string(area.right() - 12, y, "enter send", label);
+        let x = inside.right() - "enter send".len() as u16;
+        buf.set_string(x, y, "enter", theme::tone(Tone::Plain));
+        buf.set_string(x + "enter ".len() as u16, y, "send", label);
     }
-}
-
-/// The longest of ` ~{used} / {window} · compacts at {threshold} `, ` ~{used} / {window} ` and
-/// ` ~{used} ` that fits in `room` cells, toned by how near `used` is to compaction; it names
-/// compaction only from amber on.
-fn context_label(context: Context, room: u16) -> Option<(String, Tone)> {
-    let Context {
-        used,
-        window,
-        threshold,
-    } = context;
-    let tone = if threshold == 0 || used * 100 < threshold * 75 {
-        Tone::Label
-    } else if used * 100 < threshold * 95 {
-        Tone::Warn
-    } else {
-        Tone::Del
-    };
-    let (used, window) = (short(used), short(window));
-    let compacts = (tone != Tone::Label)
-        .then(|| format!(" ~{used} / {window} · compacts at {} ", short(threshold)));
-    compacts
-        .into_iter()
-        .chain([format!(" ~{used} / {window} "), format!(" ~{used} ")])
-        .find(|text| Span::raw(text).width() <= usize::from(room))
-        .map(|text| (text, tone))
 }
 
 /// Writes a count with the desktop's `compactTokens` cut-offs, rounding decimal ties half up
@@ -413,15 +438,17 @@ fn short(tokens: usize) -> String {
     }
 }
 
-pub fn slash_area(pane: Rect, message_rows: u16) -> Rect {
-    let message = message_box_area(pane, message_rows);
-    let top = message.y.saturating_sub(SLASH_H).max(pane.y + 3);
+/// Above the message box, below the header and its blank row.
+pub fn slash_area(pane: Rect, message_rows: u16, pad: u16) -> Rect {
+    let message = message_box_area(pane, message_rows, pad);
+    let top = message.y.saturating_sub(SLASH_H).max(pane.y + 2);
     Rect::new(message.x, top, message.width, message.y.saturating_sub(top))
 }
 
-/// The list's rows inside `slash_area`, above its footer: none where there is no room.
+/// The list's rows inside `slash_area`, under its title and above its footer: none where there is
+/// no room.
 pub fn slash_rows(rect: Rect) -> Rect {
-    let area = rect.inner(Margin::new(1, 1));
+    let area = titled_area(rect);
     Rect {
         height: area.height.saturating_sub(2),
         ..area
@@ -441,10 +468,10 @@ pub fn slash_items(app: &App) -> Vec<SidebarRow> {
 }
 
 fn slash_list(app: &App, selected: usize, pane: Rect, buf: &mut Buffer) {
-    let rect = slash_area(pane, app.message_rows(pane));
+    let rect = slash_area(pane, app.message_rows(pane), app.box_pad());
     Clear.render(rect, buf);
-    buf.set_style(rect, Style::new().fg(theme::FG).bg(theme::BG));
-    pane_box(buf, rect, "Commands and skills", false);
+    buf.set_style(rect, Style::new().fg(theme::DEFAULT));
+    titled_block(buf, rect, "Commands and skills", false);
 
     let list = slash_rows(rect);
     draw_footer(app, list, list.bottom(), SLASH_FOOTER, buf);
@@ -453,29 +480,29 @@ fn slash_list(app: &App, selected: usize, pane: Rect, buf: &mut Buffer) {
         draw_no_matches(list, buf);
         return;
     }
-    draw_rows(buf, list, &rows, Some(selected));
+    draw_rows(buf, list, &rows, Some(selected), Pick::Chosen);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::app::markdown::Look;
-    use crate::app::transcript::{sample_chat, ChatLine, Tab};
-    use crate::keys::KeySet::{Emacs, Regular, Vim};
-    use crate::sample::Tone;
+    use crate::app::transcript::{sample_chat, ChatLine, Tab, Tool, ToolState};
+    use crate::app::Mode;
+    use crate::keys::KeySet::{self, Emacs, Regular, Vim};
+    use crate::layout::{layout, Screen};
+    use crate::sample::{Opens, Running, Tone};
     use crate::source::{Agent, Update};
     use crate::testing::{
-        buffer, click_text, find, press, screen, shows_words, type_text, with_right_pane,
-        with_sample_session,
+        asking, buffer, click_text, find, line, press, screen, shows_words, type_text,
+        unpinned_rows, with_right_pane, with_sample_session,
     };
     use ratatui::style::Modifier;
-
-    fn no_logo(app: &App) -> bool {
-        buffer(app).content().iter().all(|c| c.bg != theme::LOGO)
-    }
+    use std::time::Duration;
 
     fn tab_of(texts: &[&str]) -> Tab {
         let mut tab = Tab::new_session();
+        tab.welcome = false;
         tab.lines = texts
             .iter()
             .map(|text| ChatLine {
@@ -484,6 +511,7 @@ mod tests {
                 item: None,
                 change: None,
                 under: None,
+                tool: None,
                 request: None,
             })
             .collect();
@@ -506,6 +534,7 @@ mod tests {
             item: None,
             change: None,
             under: None,
+            tool: None,
             request: None,
         }];
         let s = screen(&app);
@@ -513,7 +542,7 @@ mod tests {
         assert_eq!(find(&s, "    second line").map(|at| at.0), Some(y + 2));
         let buf = buffer(&app);
         for row in y..y + 3 {
-            assert_eq!(buf[(x - 2, row)].bg, theme::YOU_BG, "row {row}");
+            assert_eq!(buf[(x - 2, row)].bg, theme::FIELD, "row {row}");
         }
     }
 
@@ -524,61 +553,7 @@ mod tests {
         app.handle(ratatui::crossterm::event::Event::Paste(six));
         let s = screen(&app);
         let (y, x) = find(&s, "[Pasted text #1 +6 lines]").expect("the badge");
-        assert_eq!(buffer(&app)[(x, y)].fg, theme::ACCENT);
-    }
-
-    #[test]
-    fn startup_pane() {
-        let s = screen(&with_right_pane(App::new(Vim, 132, 36)));
-        assert_eq!(find(&s, "1 new session · Engineer"), Some((1, 30)));
-        assert_eq!(find(&s, "g e n t s"), Some((25, 58)));
-        let hint = "Pick a session on the left, or just start typing";
-        assert_eq!(find(&s, hint), Some((27, 39)));
-        assert_eq!(find(&s, "Message Engineer"), Some((32, 34)));
-        assert_eq!(find(&s, "enter send"), Some((32, 84)));
-        assert!(find(
-            &screen(&with_right_pane(App::new(Vim, 70, 24))),
-            "Just start typing"
-        )
-        .is_some());
-    }
-
-    #[test]
-    fn the_startup_line_fits_the_mode() {
-        let mut app = with_right_pane(App::new(Vim, 132, 36));
-        press(&mut app, "esc");
-        let s = screen(&app);
-        let docked = "Pick a session on the left, or press i to start typing";
-        assert!(find(&s, docked).is_some());
-        assert_eq!(find(&s, "just start typing"), None);
-        press(&mut app, "i");
-        assert!(find(&screen(&app), "just start typing").is_some());
-
-        let mut app = with_right_pane(App::new(Vim, 70, 24));
-        press(&mut app, "esc");
-        let s = screen(&app);
-        assert!(find(&s, "Press i to start typing").is_some());
-        assert_eq!(find(&s, "Just start typing"), None);
-
-        let mut app = with_right_pane(App::new(Vim, 90, 24));
-        press(&mut app, "esc");
-        let s = screen(&app);
-        let (row, column) = find(&s, docked).expect("the line inside the narrowest pane");
-        assert!(column > 26 && column + 54 < 83, "{column}");
-        assert_eq!(row, 15);
-
-        let mut app = with_right_pane(App::new(Emacs, 132, 36));
-        press(&mut app, "esc");
-        assert!(find(&screen(&app), "just start typing").is_some());
-    }
-
-    #[test]
-    fn logo_sits_where_the_pictures_put_it() {
-        let buf = buffer(&with_right_pane(App::new(Vim, 132, 36)));
-        assert_eq!(buf[(60, 6)].bg, theme::LOGO);
-        assert_ne!(buf[(59, 6)].bg, theme::LOGO);
-        assert_eq!(buf[(42, 9)].bg, theme::LOGO);
-        assert_ne!(buf[(41, 9)].bg, theme::LOGO);
+        assert_eq!(buffer(&app)[(x, y)].fg, theme::SUBTLE);
     }
 
     fn chat_app() -> App {
@@ -594,90 +569,39 @@ mod tests {
         let (row, column) = find(&screen(&app), text).expect("the message");
         assert_eq!(column + text.len() as u16, 94);
         let buf = buffer(&app);
-        assert_eq!(buf[(column - 2, row)].bg, theme::YOU_BG);
-        assert_eq!(buf[(94, row)].bg, theme::YOU_BG);
-        assert_eq!(buf[(95, row)].bg, theme::YOU_BG);
-        assert_ne!(buf[(column - 3, row)].bg, theme::YOU_BG);
+        assert_eq!(buf[(column - 2, row)].bg, theme::FIELD);
+        assert_eq!(buf[(94, row)].bg, theme::FIELD);
+        assert_eq!(buf[(95, row)].bg, theme::FIELD);
+        assert_ne!(buf[(column - 3, row)].bg, theme::FIELD);
     }
 
     fn chat_of(lines: &[(&str, Tone)]) -> App {
-        let mut app = App::new(Vim, 45, 21);
-        app.tabs[0].lines = lines
-            .iter()
-            .map(|&(text, tone)| ChatLine {
-                text: text.to_string(),
-                tone,
-                item: None,
-                change: None,
-                under: None,
-                request: None,
-            })
-            .collect();
+        chat_sized(45, 21, lines)
+    }
+
+    fn chat_sized(width: u16, height: u16, lines: &[(&str, Tone)]) -> App {
+        let mut app = App::new(Vim, width, height);
+        app.tabs[0].lines = lines.iter().map(|&(text, tone)| line(text, tone)).collect();
         app
     }
 
     #[test]
     fn your_message_has_two_columns_of_tint_each_side() {
         let mut app = with_sample_session(App::new(Vim, 45, 21));
+        app.tabs[app.active].prompts.clear();
         app.tabs[app.active].scroll = 500;
         let (s, buf) = (screen(&app), buffer(&app));
         let widest = "Group the sign-in commands";
         for text in [widest, "under one parent."] {
             let (row, column) = find(&s, text).expect("a row of your message");
-            assert_eq!(buf[(column - 1, row)].bg, theme::YOU_BG, "{text}");
-            assert_eq!(buf[(column - 2, row)].bg, theme::YOU_BG, "{text}");
+            assert_eq!(buf[(column - 1, row)].bg, theme::FIELD, "{text}");
+            assert_eq!(buf[(column - 2, row)].bg, theme::FIELD, "{text}");
         }
         let (row, column) = find(&s, widest).expect("the widest row");
         let end = column + widest.len() as u16;
-        assert_eq!(end, 41, "two cells before the conversation's right edge");
-        assert_eq!(buf[(41, row)].bg, theme::YOU_BG);
-        assert_eq!(buf[(42, row)].bg, theme::YOU_BG);
-    }
-
-    #[test]
-    fn half_rows_sit_in_the_blank_lines_around_your_message() {
-        let app = chat_of(&[
-            (" Done.", Tone::Reply),
-            ("", Tone::Plain),
-            ("Group the sign-in commands under one parent.", Tone::You),
-            ("", Tone::Plain),
-            (" Moving them.", Tone::Reply),
-        ]);
-        let s = screen(&app);
-        let buf = buffer(&app);
-        let (top, column) = find(&s, "Group the sign-in").expect("your message");
-        let (last, _) = find(&s, "under one parent.").expect("its last row");
-        for (y, half) in [(top - 1, "▄"), (last + 1, "▀")] {
-            for x in 2..column - 2 {
-                let cell = &buf[(x, y)];
-                assert_eq!((cell.symbol(), cell.bg), (" ", theme::BG), "{x} {y}");
-            }
-            for x in column - 2..43 {
-                let cell = &buf[(x, y)];
-                assert_eq!(cell.symbol(), half, "{x} {y}");
-                assert_eq!((cell.fg, cell.bg), (theme::YOU_BG, theme::BG), "{x} {y}");
-            }
-        }
-    }
-
-    #[test]
-    fn no_half_row_at_a_scrolled_edge() {
-        let numbered: Vec<String> = (0..20).map(|n| format!("line {n}")).collect();
-        let mut lines: Vec<(&str, Tone)> =
-            numbered.iter().map(|n| (n.as_str(), Tone::Plain)).collect();
-        lines.extend([
-            ("", Tone::Plain),
-            ("Ship it.", Tone::You),
-            ("", Tone::Plain),
-        ]);
-        let mut app = chat_of(&lines);
-        app.tabs[0].scroll = 1;
-        assert!(screen(&app).iter().any(|row| row.contains('▄')));
-        app.tabs[0].scroll = 2;
-        let s = screen(&app);
-        assert_eq!(find(&s, "Ship it."), None);
-        assert!(find(&s, "line 19").is_some());
-        assert!(!s.iter().any(|row| row.contains('▄')), "{s:#?}");
+        assert_eq!(end, 41, "at the conversation's right edge");
+        assert_eq!(buf[(41, row)].bg, theme::FIELD);
+        assert_eq!(buf[(42, row)].bg, theme::FIELD);
     }
 
     #[test]
@@ -687,11 +611,14 @@ mod tests {
             ("", Tone::Plain),
             ("Second.", Tone::You),
         ]);
-        let s = screen(&app);
+        let (s, buf) = (screen(&app), buffer(&app));
         let (first, _) = find(&s, "First.").expect("your first message");
-        assert_eq!(find(&s, "Second.").map(|at| at.0), Some(first + 2));
-        let gap = &s[usize::from(first + 1)];
-        assert!(!gap.contains('▄') && !gap.contains('▀'), "{gap:?}");
+        assert_eq!(find(&s, "Second.").map(|at| at.0), Some(first + 4));
+        let gap = first + 2;
+        assert!(
+            (0..45).all(|x| buf[(x, gap)].bg != theme::FIELD),
+            "row {gap}"
+        );
     }
 
     #[test]
@@ -723,19 +650,15 @@ mod tests {
     }
 
     #[test]
-    fn a_reply_is_highlighted_across_the_row() {
-        let mut app = chat_app();
-        app.tabs[0].prompts = vec![crate::sample::approval("Engineer")];
-        let s = screen(&app);
+    fn a_reply_is_body_text_without_a_tint() {
+        let app = chat_app();
         let buf = buffer(&app);
-        let (reply, column) = find(&s, "Moving them").expect("the reply");
+        let (reply, column) = find(&screen(&app), "Moving them").expect("the reply");
         assert_eq!(column, 31);
-        assert_eq!(buf[(30, reply)].bg, theme::SEL_BG);
-        assert_eq!(buf[(95, reply)].bg, theme::SEL_BG);
-        let (tool, _) = find(&s, "✓ read").expect("a tool row");
-        assert_ne!(buf[(30, tool)].bg, theme::SEL_BG);
-        let (prompt, _) = find(&s, "! Allow").expect("the prompt");
-        assert_ne!(buf[(30, prompt)].bg, theme::SEL_BG);
+        assert_eq!(buf[(column, reply)].fg, theme::DEFAULT);
+        for x in 28..column + 11 {
+            assert_eq!(buf[(x, reply)].bg, theme::BG, "column {x}");
+        }
     }
 
     #[test]
@@ -758,98 +681,85 @@ mod tests {
             item: None,
             change: None,
             under: None,
+            tool: None,
             request: None,
         }];
         let rows = rows_at(&tab, 56);
-        assert!(rows.len() > 1);
+        assert!(rows.len() > 3);
         let left = |row: &String| row.len() - row.trim_start().len();
-        for row in &rows {
-            assert_eq!(left(row), left(&rows[0]), "{rows:?}");
-            assert!(Span::raw(row.as_str()).width() <= 55, "{row:?}");
+        let written = &rows[1..rows.len() - 1];
+        for row in written {
+            assert_eq!(left(row), left(&written[0]), "{rows:?}");
+            assert!(Span::raw(row.as_str()).width() <= 56, "{row:?}");
         }
-        assert!(left(&rows[0]) >= 1);
-    }
-
-    #[test]
-    fn no_logo_with_messages() {
-        let mut app = App::new(Vim, 132, 36);
-        app.tabs[0].lines = sample_chat();
-        let s = screen(&app);
-        assert_eq!(find(&s, "g e n t s"), None);
-        assert_eq!(find(&s, "Group the sign-in").map(|at| at.0), Some(4));
-        assert!(no_logo(&app));
-        assert_eq!(find(&s, "Message Engineer"), Some((32, 34)));
+        assert!(left(&written[0]) >= 1);
     }
 
     #[test]
     fn chat_uses_the_agent_of_the_tab() {
         let mut app = App::new(Vim, 132, 36);
         app.tabs[0].agent = "Reviewer".to_string();
+        app.tabs[0].welcome = false;
         app.tabs[0].lines = sample_chat();
         let s = screen(&app);
-        assert_eq!(find(&s, "Reviewer"), Some((1, 46)));
+        assert_eq!(find(&s, "Reviewer"), Some((1, 48)));
         assert_eq!(find(&s, "Engineer"), None);
     }
 
     #[test]
-    fn short_window_has_no_logo_and_no_overlap() {
-        let app = App::new(Vim, 60, 16);
+    fn the_header_replaces_the_tab_bar() {
+        let app = with_sample_session(App::new(Vim, 132, 36));
         let s = screen(&app);
-        assert!(no_logo(&app));
-        assert_eq!(find(&s, "g e n t s").map(|(row, _)| row), Some(5));
-        assert_eq!(find(&s, "Just start typing").map(|(row, _)| row), Some(7));
-        assert_eq!(find(&s, "Message Engineer").map(|(row, _)| row), Some(12));
-    }
-
-    #[test]
-    fn active_tab_chip_stays_visible() {
-        let mut app = App::new(Vim, 70, 24);
-        app.tabs = (0..12).map(|_| Tab::new_session()).collect();
-        app.active = 11;
-        assert!(find(&screen(&app), "12 new session").is_some());
-        app.active = 5;
-        assert!(find(&screen(&app), "6 new session").is_some());
-        app.active = 0;
-        assert_eq!(find(&screen(&app), "1 new session"), Some((1, 2)));
-    }
-
-    #[test]
-    fn chips_stay_inside_the_pane() {
-        let mut app = App::new(Vim, 70, 24);
-        app.tabs = (0..12).map(|_| Tab::new_session()).collect();
-        app.active = 11;
-        assert_eq!(buffer(&app)[(69, 1)].symbol(), "│");
-    }
-
-    #[test]
-    fn chips_use_their_colours_then_the_new_tab_chip() {
-        let mut app = App::new(Vim, 132, 36);
+        let name = app.tabs[app.active].name.clone();
+        let (row, column) = find(&s, &name).expect("the header");
+        let line = &s[usize::from(row)..=usize::from(row)];
+        assert!(shows_words(line, &format!("{name} with Engineer")));
         let buf = buffer(&app);
-        assert_eq!(buf[(30, 1)].bg, theme::SEL_BG);
-        assert_eq!(buf[(30, 1)].fg, theme::SEL_FG);
-        assert_eq!(buf[(57, 1)].symbol(), "+");
-        assert_eq!(buf[(57, 1)].bg, theme::TAB_BG);
+        assert_eq!(row, 1);
+        assert_eq!(buf[(column, row)].fg, theme::HEADING);
+        assert!(buf[(column, row)].modifier.contains(Modifier::BOLD));
+        let with = find(&s, "with Engineer").expect("the agent").1;
+        assert_eq!(buf[(with, row)].fg, theme::SUBTLE);
+        assert!(s[1..3].iter().all(|line| !line.contains('─')));
+    }
 
-        app.tabs.push(Tab::new_session());
-        let buf = buffer(&app);
-        assert_eq!(buf[(57, 1)].symbol(), "2");
-        assert_eq!(buf[(57, 1)].bg, theme::TAB_BG);
-        assert_eq!(buf[(57, 1)].fg, theme::TITLE);
+    #[test]
+    fn a_session_not_yet_named_reads_new_session() {
+        let app = App::new(Vim, 132, 36);
+        assert!(shows_words(
+            &screen(&app)[1..2],
+            "New session with Engineer"
+        ));
     }
 
     #[test]
     fn message_box_follows_pane_focus() {
         let mut app = with_right_pane(App::new(Vim, 132, 36));
         let buf = buffer(&app);
-        assert_eq!(buf[(30, 31)].symbol(), "╭");
-        assert_eq!(buf[(95, 33)].symbol(), "╯");
-        assert_eq!(buf[(30, 31)].fg, theme::FOCUS);
-        assert_eq!(buf[(28, 0)].fg, theme::FOCUS);
+        for y in 30..33 {
+            assert_eq!(buf[(28, y)].symbol(), "▎", "row {y}");
+            assert_eq!(buf[(28, y)].fg, theme::BRAND, "row {y}");
+            assert_eq!(buf[(95, y)].bg, theme::FIELD, "row {y}");
+        }
 
         app.focus = crate::app::Pane::Sessions;
         let buf = buffer(&app);
-        assert_eq!(buf[(30, 31)].fg, theme::EDGE);
-        assert_eq!(buf[(28, 0)].fg, theme::EDGE);
+        assert_eq!(buf[(28, 30)].symbol(), " ");
+        assert_eq!(buf[(28, 30)].bg, theme::FIELD);
+    }
+
+    #[test]
+    fn the_message_box_reads_as_its_placeholder_and_hint() {
+        let mut app = with_right_pane(App::new(Vim, 132, 36));
+        app.tabs[0].welcome = false;
+        let (s, buf) = (screen(&app), buffer(&app));
+        assert_eq!(find(&s, "> Message Engineer"), Some((31, 30)));
+        assert_eq!(buf[(32, 31)].fg, theme::SUBTLE);
+        assert_eq!(find(&s, "enter send"), Some((31, 84)));
+        assert_eq!(
+            (buf[(84, 31)].fg, buf[(90, 31)].fg),
+            (theme::DEFAULT, theme::SUBTLE)
+        );
     }
 
     /// Tells tab 0, bound to `s1`, that its session used `used` of a 200k window.
@@ -866,122 +776,61 @@ mod tests {
     }
 
     #[test]
-    fn the_context_shows_on_the_box_edge_once_told() {
+    fn the_header_shows_context_as_tokens_and_percent() {
         let mut app = with_right_pane(App::new(Vim, 132, 36));
-        assert_eq!(find(&screen(&app), " / 200k"), None);
-        told(&mut app, 84_000, 150_000);
+        assert_eq!(find(&screen(&app), " · 12%"), None);
+        told(&mut app, 24_000, 150_000);
         let s = screen(&app);
-        assert_eq!(find(&s, "~84k / 200k ─╮"), Some((31, 82)));
-        assert_eq!(buffer(&app)[(82, 31)].fg, theme::LABEL);
+        let (row, column) = find(&s, "24k · 12%").expect("the context");
+        assert_eq!(row, 1);
+        assert_eq!(buffer(&app)[(column, row)].fg, theme::SUBTLE);
         assert_eq!(find(&s, "compacts at"), None);
-        assert_eq!(find(&s, "enter send"), Some((32, 84)));
     }
 
     #[test]
     fn the_context_turns_amber_then_red_near_compaction() {
-        for (used, threshold, colour, suffix) in [
-            (112_499, 150_000, theme::LABEL, false),
-            (112_500, 150_000, theme::WARN, true),
-            (142_499, 150_000, theme::WARN, true),
-            (142_500, 150_000, theme::DEL, true),
-            (5_000, 0, theme::LABEL, false),
+        for (used, threshold, colour) in [
+            (112_499, 150_000, theme::SUBTLE),
+            (112_500, 150_000, theme::WARN),
+            (142_499, 150_000, theme::WARN),
+            (142_500, 150_000, theme::DEL),
+            (5_000, 0, theme::SUBTLE),
         ] {
             let mut app = with_right_pane(App::new(Vim, 132, 36));
             told(&mut app, used, threshold);
-            let s = screen(&app);
-            let label = format!("~{} / 200k", short(used));
-            let (y, x) = find(&s, &label).expect("the label");
+            let label = format!("{} · {}%", short(used), used / 2_000);
+            let (y, x) = find(&screen(&app), &label).expect("the label");
             assert_eq!(buffer(&app)[(x, y)].fg, colour, "{used} of {threshold}");
-            let shown = find(&s, "compacts at").is_some();
-            assert_eq!(shown, suffix, "{used} of {threshold}");
-        }
-        let mut app = with_right_pane(App::new(Vim, 132, 36));
-        told(&mut app, 118_402, 150_000);
-        let s = screen(&app);
-        let label = "~118k / 200k · compacts at 150k ─╮";
-        assert_eq!(find(&s, label), Some((31, 62)));
-    }
-
-    #[test]
-    fn the_longest_context_fits_the_narrowest_box() {
-        for mut app in [
-            App::new(Vim, 45, 21),
-            App::new(Vim, 60, 16),
-            with_right_pane(App::new(Vim, 90, 24)),
-        ] {
-            app.tabs[0].session = Some("s1".to_string());
-            app.tabs[0].context = Some(Context {
-                used: 99_900,
-                window: 98_304,
-                threshold: 73_728,
-            });
-            let label = "~99.9k / 98.3k · compacts at 73.7k ─╮";
-            assert!(find(&screen(&app), label).is_some(), "{:?}", app.size);
         }
     }
 
     #[test]
-    fn the_context_shortens_at_the_narrowest_width() {
-        let shown = |width| {
-            let mut app = App::new(Vim, width, 16);
-            app.tabs[0].session = Some("s1".to_string());
-            app.tabs[0].context = Some(Context {
-                used: 99_900,
-                window: 98_304,
-                threshold: 73_728,
-            });
-            screen(&app)
-        };
-        let whole = "╭─ ~99.9k / 98.3k · compacts at 73.7k ─╮";
-        assert!(find(&shown(44), whole).is_some());
-        for width in [43, 40] {
-            let s = shown(width);
-            let (y, _) = find(&s, "~99.9k / 98.3k ─╮").expect("the short label");
-            assert_eq!(find(&s, "compacts at"), None, "{width}");
-            let row = &s[usize::from(y)];
-            assert!(row.starts_with("│ ╭"), "{row:?}");
-        }
+    fn a_long_name_gives_way_to_the_context() {
+        let mut app = App::new(Vim, crate::layout::HEADER_FULL_W, 21);
+        app.tabs[0].session = Some("s1".to_string());
+        app.tabs[0].name = "a very long session name that overflows ".repeat(3);
+        app.tabs[0].context = Some(Context {
+            used: 99_900,
+            window: 98_304,
+            threshold: 73_728,
+        });
+        assert!(find(&screen(&app), "99.9k · 101%").is_some());
     }
 
     #[test]
     fn a_phone_conversation_shows_its_reply_approval_and_box() {
         let mut app = App::new(Regular, 45, 21);
         app.tabs[0].lines = sample_chat();
-        app.tabs[0].running = crate::sample::running();
         app.tabs[0].prompts = vec![crate::sample::approval("Engineer")];
         let s = screen(&app);
-        for text in ["! Allow Engineer", "3 files changed", "Message Engineer"] {
+        for text in [
+            "Allow Engineer",
+            "gents-cli`?",
+            "A shell/mod.rs",
+            "Message Engineer",
+        ] {
             assert!(find(&s, text).is_some(), "{text}: {s:#?}");
         }
-    }
-
-    #[test]
-    fn the_context_label_shortens_to_its_room() {
-        let red = Context {
-            used: 99_900,
-            window: 98_304,
-            threshold: 73_728,
-        };
-        let amber = Context {
-            used: 118_402,
-            window: 200_000,
-            threshold: 150_000,
-        };
-        let calm = Context {
-            used: 84_000,
-            window: 200_000,
-            threshold: 150_000,
-        };
-        let form = |text: &str, tone| Some((text.to_string(), tone));
-        assert_eq!(
-            context_label(red, 36),
-            form(" ~99.9k / 98.3k · compacts at 73.7k ", Tone::Del)
-        );
-        assert_eq!(context_label(red, 35), form(" ~99.9k / 98.3k ", Tone::Del));
-        assert_eq!(context_label(red, 15), form(" ~99.9k ", Tone::Del));
-        assert_eq!(context_label(red, 7), None);
-        assert_eq!(context_label(amber, 20), form(" ~118k / 200k ", Tone::Warn));
-        assert_eq!(context_label(calm, 100), form(" ~84k / 200k ", Tone::Label));
     }
 
     #[test]
@@ -1010,17 +859,17 @@ mod tests {
         let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
         app.tabs[0] = tab_of(&texts);
         let s = screen(&app);
-        assert_eq!(find(&s, "line 19"), Some((10, 2)));
-        assert_eq!(find(&s, "line 13"), Some((4, 2)));
-        assert_eq!(find(&s, "line 12"), None);
+        assert_eq!(find(&s, "line 19"), Some((10, 4)));
+        assert_eq!(find(&s, "line 12"), Some((3, 4)));
+        assert_eq!(find(&s, "line 11"), None);
 
         app.tabs[0].scroll = 2;
         let s = screen(&app);
-        assert_eq!(find(&s, "line 17"), Some((10, 2)));
+        assert_eq!(find(&s, "line 17"), Some((10, 4)));
         assert_eq!(find(&s, "line 18"), None);
 
         app.tabs[0].scroll = 500;
-        assert_eq!(find(&screen(&app), "line 0"), Some((4, 2)));
+        assert_eq!(find(&screen(&app), "line 0"), Some((3, 4)));
     }
 
     #[test]
@@ -1028,10 +877,11 @@ mod tests {
         let mut app = App::new(Vim, 70, 24);
         app.tabs[0] = tab_of(&[&"x".repeat(200)]);
         let buf = buffer(&app);
-        assert_eq!(buf[(69, 5)].symbol(), "│");
-        assert_eq!(buf[(68, 5)].symbol(), " ");
-        assert_eq!(buf[(67, 5)].symbol(), "x");
-        assert_eq!(buf[(2, 6)].symbol(), "x");
+        assert_eq!(buf[(65, 5)].symbol(), "x");
+        for x in 66..70 {
+            assert_eq!(buf[(x, 5)].symbol(), " ", "column {x}");
+        }
+        assert_eq!(buf[(4, 6)].symbol(), "x");
     }
 
     #[test]
@@ -1039,9 +889,10 @@ mod tests {
         let mut app = App::new(Vim, 70, 24);
         app.tabs[0] = tab_of(&[&"✔\u{fe0f}".repeat(60)]);
         let buf = buffer(&app);
-        for y in 4..19 {
-            assert_eq!(buf[(69, y)].symbol(), "│", "row {y}");
-            assert_eq!(buf[(68, y)].symbol(), " ", "row {y}");
+        for y in 3..18 {
+            for x in 66..70 {
+                assert_eq!(buf[(x, y)].symbol(), " ", "row {y} column {x}");
+            }
         }
         let drawn = buf.content().iter().filter(|c| c.symbol().starts_with('✔'));
         assert_eq!(drawn.count(), 60);
@@ -1057,6 +908,7 @@ mod tests {
                 item: None,
                 change: None,
                 under: None,
+                tool: None,
                 request: None,
             })
             .collect();
@@ -1064,16 +916,22 @@ mod tests {
     }
 
     fn bold() -> Look {
-        Look {
-            modifier: Modifier::BOLD,
-            code: false,
-        }
+        Look::styled(Modifier::BOLD)
     }
 
     fn code() -> Look {
         Look {
             modifier: Modifier::empty(),
             code: true,
+            tone: None,
+        }
+    }
+
+    fn head() -> Look {
+        Look {
+            modifier: Modifier::BOLD | Modifier::UNDERLINED,
+            code: false,
+            tone: Some(Tone::Heading),
         }
     }
 
@@ -1129,33 +987,38 @@ mod tests {
     #[test]
     fn a_reply_table_draws_as_columns() {
         let tab = tab_with(&[("| a | bb |\n|---|---|\n| c😀 | `d` |", Tone::Reply)]);
-        assert_eq!(rows_at(&tab, 80), ["a   │ bb", "────┼───", "c😀 │ d"]);
+        assert_eq!(rows_at(&tab, 80), ["a    bb", "c😀  d"]);
         let marks = tab.marked_rows(80).1;
         assert_eq!(
-            (&marks[0], &marks[2]),
-            (&vec![(0..1, bold()), (6..8, bold())], &vec![(6..7, code())])
+            marks,
+            [vec![(0..1, head()), (5..7, head())], vec![(5..6, code())]]
         );
         let around = tab_with(&[("intro\n\n| a |\n|---|\n| 1 |\n\nafter", Tone::Reply)]);
-        assert_eq!(
-            rows_at(&around, 80),
-            ["intro", "", "a", "─", "1", "", "after"]
-        );
+        assert_eq!(rows_at(&around, 80), ["intro", "", "a", "1", "", "after"]);
+    }
+
+    #[test]
+    fn a_table_head_draws_as_underlined_headings() {
+        let app = reply_app("| a | bb |\n|---|---|\n| c | d |");
+        let (row, column) = find(&screen(&app), "a  bb").expect("the head");
+        let cell = &buffer(&app)[(column, row)];
+        assert_eq!(cell.fg, theme::HEADING);
+        assert!(cell
+            .modifier
+            .contains(Modifier::BOLD | Modifier::UNDERLINED));
     }
 
     #[test]
     fn a_wide_table_wraps_its_cells_inside_their_columns() {
         let tab = tab_with(&[("| k | words |\n|---|---|\n| 1 | aaa bbb ccc |", Tone::Reply)]);
-        assert_eq!(
-            rows_at(&tab, 11),
-            ["k │ words", "──┼────────", "1 │ aaa bbb", "  │ ccc"]
-        );
+        assert_eq!(rows_at(&tab, 11), ["k  words", "1  aaa bbb", "   ccc"]);
         assert!(
             tab.row_joins(11).iter().all(|join| *join == "\n"),
             "a table copies as drawn"
         );
         assert!(
             !rows_at(&tab, 2).is_empty(),
-            "a pane narrower than the rules still lays out"
+            "a pane narrower than the gaps still lays out"
         );
     }
 
@@ -1164,7 +1027,7 @@ mod tests {
         let tab = tab_with(&[("**hi**", Tone::You), ("**x**", Tone::Plain)]);
         let rows = rows_at(&tab, 80);
         assert_eq!(
-            (rows[0].trim_start(), rows[1].as_str()),
+            (rows[1].trim_start(), rows[3].as_str()),
             ("**hi**", "**x**")
         );
         assert!(tab.marked_rows(80).1.iter().all(Vec::is_empty));
@@ -1185,8 +1048,8 @@ mod tests {
         let buf = buffer(&app);
         let bold = |x: u16| buf[(x, row)].modifier.contains(Modifier::BOLD);
         assert!(bold(column) && bold(column + 4) && !bold(column + 6));
-        assert_eq!(buf[(column + 10, row)].fg, theme::ACCENT);
-        assert_ne!(buf[(column + 6, row)].fg, theme::ACCENT);
+        assert_eq!(buf[(column + 10, row)].bg, theme::INLINE_CODE);
+        assert_ne!(buf[(column + 6, row)].bg, theme::INLINE_CODE);
     }
 
     #[test]
@@ -1220,6 +1083,7 @@ mod tests {
             item: None,
             change: None,
             under: None,
+            tool: None,
             request: None,
         };
         tab.lines = vec![
@@ -1239,9 +1103,9 @@ mod tests {
 
         tab.lines = vec![line("a\nlonger", Tone::You)];
         let rows = rows_at(&tab, 20);
-        assert_eq!(rows.len(), 2);
+        assert_eq!(rows.len(), 4, "a padding row above and below");
         let left = |row: &String| row.len() - row.trim_start().len();
-        assert_eq!(left(&rows[0]), left(&rows[1]), "{rows:?}");
+        assert_eq!(left(&rows[1]), left(&rows[2]), "{rows:?}");
     }
 
     #[test]
@@ -1260,6 +1124,10 @@ mod tests {
             name: name.to_string(),
             text: format!(" {name} agent"),
             tone: Tone::Plain,
+            model: None,
+            account: None,
+            role: None,
+            ready: crate::source::Readiness::Ready,
         };
         app.apply(Update::Agents(vec![
             agent("local:default", "default"),
@@ -1268,20 +1136,13 @@ mod tests {
         assert_eq!(app.tabs[0].agent_id, "local:default");
         press(&mut app, "ctrl-c");
         let s = screen(&app);
-        assert!(find(&s, "Message default").is_some());
-        assert!(find(&s, "1 new session · default").is_some());
+        assert!(find(&s, "What should we work on?").is_some());
+        assert!(find(&s, "New session  with default").is_some());
 
         app.push_layer(crate::app::layers::LayerKind::Picker);
         let s = screen(&app);
         assert!(find(&s, "default agent").is_some());
         assert!(find(&s, "reviewer agent").is_some());
-    }
-
-    #[test]
-    fn centering_counts_columns_not_bytes() {
-        let mut buf = Buffer::empty(Rect::new(0, 0, 10, 1));
-        centered(&mut buf, Rect::new(0, 0, 10, 1), 0, "日本", Tone::Plain);
-        assert_eq!(buf[(3, 0)].symbol(), "日");
     }
 
     #[test]
@@ -1300,6 +1161,344 @@ mod tests {
     }
 
     #[test]
+    fn the_slash_list_never_covers_the_header() {
+        for (w, h) in [(40, 16), (80, 19), (80, crate::layout::SHORT_H)] {
+            let mut app = App::new(Regular, w, h);
+            type_text(&mut app, "/");
+            assert!(screen(&app)[1].contains("New session"), "{w}x{h}");
+        }
+    }
+
+    fn tool(verb: &str, subject: &str, state: ToolState) -> ChatLine {
+        Tool {
+            verb: verb.to_string(),
+            subject: subject.to_string(),
+            state,
+            since: None,
+            reason: None,
+        }
+        .line(None)
+    }
+
+    /// A 132 x 36 screen whose session runs a turn, the sessions list docked and the right pane
+    /// closed, showing `lines`.
+    fn turn_of(set: KeySet, lines: Vec<ChatLine>) -> App {
+        let (mut app, _intents) = crate::testing::connected(set, 132, 36);
+        app.tabs[0].session = Some("s1".to_string());
+        app.apply(Update::Turn {
+            session: "s1".to_string(),
+            turn: "t1".to_string(),
+        });
+        app.tabs[0].welcome = false;
+        app.tabs[0].lines = lines;
+        app
+    }
+
+    /// The conversation's right edge and its pane's.
+    fn right_edges(app: &App) -> (u16, u16) {
+        let Screen::Shell(panes) = layout(app.size.0, app.size.1, app.wanted()) else {
+            panic!("the screen fits");
+        };
+        (panes.agent.right() - PAD_X, panes.agent.right())
+    }
+
+    fn spinning(cell: &ratatui::buffer::Cell) -> bool {
+        cell.symbol().chars().all(|c| spinner::SPIN.contains(&c))
+    }
+
+    #[test]
+    fn your_message_is_a_right_aligned_field_block() {
+        let mut app = App::new(Regular, 132, 36);
+        app.tabs[0].welcome = false;
+        app.tabs[0].lines = sample_chat();
+        let (s, buf) = (screen(&app), buffer(&app));
+        let text = "Group the sign-in commands under one parent.";
+        let (row, column) = find(&s, text).expect("your message");
+        let (text_edge, pane_edge) = right_edges(&app);
+        assert_eq!(column + text.len() as u16, text_edge);
+        for y in row - 1..=row + 1 {
+            for x in column - 2..pane_edge {
+                assert_eq!(buf[(x, y)].bg, theme::FIELD, "{x},{y}");
+            }
+            assert_ne!(buf[(column - 3, y)].bg, theme::FIELD, "row {y}");
+        }
+        assert_eq!(buf[(column, row)].fg, theme::DEFAULT);
+        assert!(s.iter().all(|row| !row.contains(['▄', '▀'])), "{s:#?}");
+    }
+
+    #[test]
+    fn a_running_tool_spins_and_shows_elapsed_after_3s() {
+        for (set, stop) in [(Regular, "esc stop"), (Emacs, "ctrl-g stop")] {
+            let t = Instant::now();
+            let running = Tool {
+                since: Some(t),
+                ..*tool("run", "cargo test", ToolState::Running).tool.unwrap()
+            };
+            let mut app = turn_of(set, vec![running.line(None)]);
+            app.tick(t + Duration::from_secs(2));
+            let s = screen(&app);
+            let (row, column) = find(&s, "run   cargo test").expect("the row");
+            let mark = &buffer(&app)[(column - 2, row)];
+            assert!(spinning(mark), "{:?}", mark.symbol());
+            assert_eq!(mark.fg, theme::BRAND);
+            assert!(!s[usize::from(row)].contains("2s"), "{set:?}");
+
+            app.tick(t + Duration::from_secs(12));
+            let shown = &screen(&app)[usize::from(row)];
+            assert!(
+                shown.contains("12s") && shown.contains(stop),
+                "{set:?}: {shown:?}"
+            );
+            let (text_edge, _) = right_edges(&app);
+            assert!(shown.trim_end().chars().count() == usize::from(text_edge));
+        }
+    }
+
+    #[test]
+    fn a_running_opener_keeps_its_mark_right_of_its_time() {
+        let t = Instant::now();
+        let running = Tool {
+            since: Some(t),
+            ..*tool("run", "cargo test", ToolState::Running).tool.unwrap()
+        };
+        let output = ChatLine {
+            under: Some("r1".to_string()),
+            ..line("ok", Tone::Label)
+        };
+        let mut app = turn_of(Regular, vec![running.line(Some("r1".to_string())), output]);
+        app.tick(t + Duration::from_secs(12));
+        let s = screen(&app);
+        let (row, _) = find(&s, "run   cargo test").expect("the row");
+        let shown = s[usize::from(row)].trim_end();
+        let opener = "12s  esc stop  ▸\u{a0}1\u{a0}line";
+        assert!(shown.ends_with(opener), "{shown:?}");
+        assert_eq!(shown.chars().count(), usize::from(right_edges(&app).0));
+        let between = &shown[shown.find("cargo test").unwrap()..shown.find("12s").unwrap()];
+        assert!(!between.contains('…'), "{shown:?}");
+    }
+
+    #[test]
+    fn narrow_agent_rows_keep_their_names_whole() {
+        let mut app = with_sample_session(App::new(Regular, 40, 16));
+        app.tabs[0].prompts.clear();
+        let s = screen(&app);
+        for running in &app.tabs[0].running {
+            let name = format!("{:<11} ", running.name);
+            assert!(find(&s, &name).is_some(), "{name:?}: {s:#?}");
+        }
+    }
+
+    #[test]
+    fn finished_reads_fold_into_one_row() {
+        let blank = || line("", Tone::Plain);
+        let read = |path| tool("read", path, ToolState::Done);
+        let app = turn_of(Regular, vec![read("a.rs"), blank(), read("b.rs"), blank()]);
+        let s = screen(&app);
+        let (row, column) = find(&s, "✓ read  2 files").expect("one row");
+        assert_eq!(find(&s, "a.rs"), None);
+        let buf = buffer(&app);
+        assert_eq!(buf[(column, row)].fg, theme::SUBTLE);
+        assert_eq!(buf[(column + 2, row)].fg, theme::SECONDARY);
+        assert_eq!(buf[(column + 8, row)].fg, theme::SUBTLE);
+    }
+
+    #[test]
+    fn a_failed_tool_shows_its_reason_in_red() {
+        let failed = Tool {
+            reason: Some("exit 101".to_string()),
+            ..*tool("run", "cargo test", ToolState::Failed).tool.unwrap()
+        };
+        let app = turn_of(Regular, vec![failed.line(None)]);
+        let (s, buf) = (screen(&app), buffer(&app));
+        let (row, column) = find(&s, "✗ run").expect("the row");
+        assert_eq!(buf[(column, row)].fg, theme::DEL);
+        let (reason_row, reason) = find(&s, "exit 101").expect("its reason");
+        assert_eq!((reason_row, buf[(reason, row)].fg), (row, theme::DEL));
+        assert_eq!(reason + 8, right_edges(&app).0, "right-aligned");
+    }
+
+    #[test]
+    fn thinking_is_brand_with_elapsed_and_the_newest_reasoning() {
+        let t = Instant::now();
+        let mut app = turn_of(
+            Regular,
+            vec![
+                line("Fix the parser.", Tone::You),
+                line("", Tone::Plain),
+                line("weighing it\nreading the parser", Tone::Label),
+                line("", Tone::Plain),
+            ],
+        );
+        app.tabs[0].following = true;
+        app.tabs[0].since = Some(t);
+        app.tick(t + Duration::from_secs(5));
+        let (s, buf) = (screen(&app), buffer(&app));
+        assert_eq!(find(&s, "working"), None);
+        let (row, column) = find(&s, "Thinking  5s").expect("the Thinking row");
+        assert!(spinning(&buf[(column - 2, row)]));
+        assert_eq!(buf[(column - 2, row)].fg, theme::BRAND);
+        assert_eq!(buf[(column, row)].fg, theme::BRAND);
+        assert_eq!(buf[(column + 10, row)].fg, theme::SUBTLE);
+        let under = &s[usize::from(row + 1)];
+        let at = column - 2 + 2;
+        assert_eq!(
+            find(std::slice::from_ref(under), "reading the parser"),
+            Some((0, at))
+        );
+        assert_eq!(buf[(at, row + 1)].fg, theme::SUBTLE);
+    }
+
+    #[test]
+    fn a_host_notice_is_not_the_thinking_reasoning() {
+        let item = |text: &str, id: &str| ChatLine {
+            item: Some(id.to_string()),
+            ..line(text, Tone::Label)
+        };
+        let mut app = turn_of(
+            Regular,
+            vec![
+                line("Fix the parser.", Tone::You),
+                item("reading the parser", "m1/reasoning"),
+                item("  ✗ failed cargo test", "m2"),
+                item("✓ compacted the conversation", "key"),
+            ],
+        );
+        app.tabs[0].following = true;
+        let s = screen(&app);
+        assert!(find(&s, "Thinking").is_some());
+        let under = &s[usize::from(find(&s, "Thinking").unwrap().0) + 1];
+        assert!(under.contains("reading the parser"), "{under}");
+    }
+
+    #[test]
+    fn agent_rows_show_each_state() {
+        let row = |name: &str, status: &str, state| Running {
+            name: name.to_string(),
+            job: format!("{name} task"),
+            status: status.to_string(),
+            state,
+            opens: Opens::Agent(format!("child:{name}")),
+        };
+        let sets = [
+            (Regular, Mode::Normal, "ctrl-p"),
+            (Vim, Mode::Normal, ":"),
+            (Vim, Mode::Input, "ctrl-p"),
+            (Emacs, Mode::Input, "alt-x"),
+        ];
+        for (set, mode, jump) in sets {
+            let mut app = turn_of(set, Vec::new());
+            app.mode = mode;
+            app.tabs[0].running = vec![
+                row("Reviewer", "reading crates", RunState::Working),
+                row("Scout", "waiting for you", RunState::Waiting),
+                row("Researcher", "signed out of Claude", RunState::SignedOut),
+                row("Fixer", "stopped: rate limited", RunState::Failed),
+                row("Triage", "done 6m", RunState::Done),
+            ];
+            let (s, buf) = (screen(&app), buffer(&app));
+            let sign_in = format!("{jump} sign in");
+            let mut ends = Vec::new();
+            for (name, status, mark, colour) in [
+                ("Reviewer", "reading crates", None, theme::SUBTLE),
+                ("Scout", "waiting for you", Some("…"), theme::WARN),
+                ("Researcher", "signed out of Claude", Some("!"), theme::WARN),
+                ("Fixer", "stopped: rate limited", Some("✗"), theme::DEL),
+                ("Triage", "done 6m", Some("✓"), theme::SUBTLE),
+            ] {
+                let head = format!("{name:<11} {name} task");
+                let (y, x) = find(&s, &head).unwrap_or_else(|| panic!("{head}: {s:#?}"));
+                let mark_cell = &buf[(x - 2, y)];
+                match mark {
+                    Some(mark) => assert_eq!(mark_cell.symbol(), mark, "{name}"),
+                    None => assert!(spinning(mark_cell), "{name}"),
+                }
+                let mark_colour = if mark.is_none() { theme::FAINT } else { colour };
+                assert_eq!(mark_cell.fg, mark_colour, "{name}");
+                assert_eq!(buf[(x, y)].fg, theme::DEFAULT, "{name}");
+                assert_eq!(buf[(x + 12, y)].fg, theme::SECONDARY, "{name}");
+                let line = &s[usize::from(y)];
+                let at = find(std::slice::from_ref(line), status).expect(status).1;
+                assert_eq!(buf[(at, y)].fg, colour, "{name}");
+                let end = match name {
+                    "Researcher" => {
+                        let hint = find(std::slice::from_ref(line), &sign_in)
+                            .expect("the sign-in key")
+                            .1;
+                        assert_eq!(buf[(hint, y)].fg, theme::DEFAULT, "{set:?}");
+                        hint + sign_in.chars().count() as u16
+                    }
+                    _ => at + status.chars().count() as u16,
+                };
+                ends.push(end);
+            }
+            assert!(
+                ends.windows(2).all(|two| two[0] == two[1]),
+                "{set:?} {ends:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn without_motion_spinners_are_ellipses() {
+        let mut app = turn_of(Regular, vec![tool("run", "cargo test", ToolState::Running)]);
+        app.tabs[0].running = crate::sample::running();
+        app.motion = false;
+        let (s, buf) = (screen(&app), buffer(&app));
+        let (row, column) = find(&s, "run   cargo test").expect("the tool row");
+        assert_eq!(buf[(column - 2, row)].symbol(), "…");
+        let (row, column) = find(&s, "Reviewer    auth grouping").expect("a working agent row");
+        assert_eq!(buf[(column - 2, row)].symbol(), "…");
+    }
+
+    #[test]
+    fn the_current_match_uses_the_marker() {
+        let mut app = App::new(Vim, 132, 36);
+        app.tabs[0].lines = vec![line("probe one, probe two", Tone::Plain)];
+        press(&mut app, "esc /");
+        type_text(&mut app, "probe");
+        let (s, buf) = (screen(&app), buffer(&app));
+        let (row, column) = find(&s, "probe one").expect("the row");
+        let marked = |x| {
+            let cell = &buf[(x, row)];
+            (cell.bg, cell.fg) == (theme::MARKER, theme::MARKER_INK)
+        };
+        let underlined = |x| buf[(x, row)].modifier.contains(Modifier::UNDERLINED);
+        let (current, other) = match marked(column) {
+            true => (column, column + 11),
+            false => (column + 11, column),
+        };
+        assert!(marked(current) && !underlined(current));
+        assert!(!marked(other) && underlined(other));
+        assert_ne!(buf[(other, row)].bg, theme::MARKER);
+        let (line, at) = find(&s, "search: probe").expect("the search line");
+        assert_eq!(buf[(at, line)].fg, theme::SUBTLE);
+        assert_eq!(buf[(at + 8, line)].fg, theme::DEFAULT);
+    }
+
+    #[test]
+    fn a_reply_shows_headings_bullets_and_code_blocks() {
+        let reply = "## Plan\n- one\n- two\n\n```rust\nlet x = 1;\n```\nDone.";
+        let app = turn_of(Regular, vec![line(reply, Tone::Reply)]);
+        let (s, buf) = (screen(&app), buffer(&app));
+        let (row, column) = find(&s, "Plan").expect("the heading");
+        assert_eq!(buf[(column, row)].fg, theme::HEADING);
+        assert!(buf[(column, row)].modifier.contains(Modifier::BOLD));
+        assert!(find(&s, "· one").is_some() && find(&s, "· two").is_some());
+        let (code, x) = find(&s, "let x = 1;").expect("the code");
+        let (text_edge, pane_edge) = right_edges(&app);
+        for y in code - 1..=code + 1 {
+            for at in x - 2..pane_edge {
+                assert_eq!(buf[(at, y)].bg, theme::CODE, "{at},{y}");
+            }
+        }
+        assert_eq!(buf[(x, code)].fg, theme::DEFAULT);
+        let (label, at) = find(&s, "rust").expect("the language");
+        assert_eq!((label, at + 4), (code - 1, text_edge));
+        assert_eq!(buf[(at, label)].fg, theme::SUBTLE);
+        assert_eq!(find(&s, "Done.").map(|at| at.0), Some(code + 2));
+    }
+
+    #[test]
     fn a_click_on_a_wrapped_slash_row_runs_it() {
         let mut app = App::new(Regular, 40, 16);
         type_text(&mut app, "/");
@@ -1310,5 +1509,97 @@ mod tests {
         app.slash = goal;
         click_text(&mut app, "met");
         assert_eq!(app.tabs[0].input.text(), "/goal ");
+    }
+
+    /// `message` as your line, a blank and `replies` numbered reply lines in a `width` by
+    /// `height` app, following.
+    fn pinning(width: u16, height: u16, message: &str, replies: usize) -> App {
+        let replies: Vec<String> = (0..replies).map(|n| format!("reply {n}")).collect();
+        let mut lines = vec![(message, Tone::You), ("", Tone::Plain)];
+        lines.extend(replies.iter().map(|reply| (reply.as_str(), Tone::Reply)));
+        chat_sized(width, height, &lines)
+    }
+
+    /// The text of the conversation's first row on screen.
+    fn first_row(app: &App) -> String {
+        let rows = unpinned_rows(app);
+        let row = &screen(app)[usize::from(rows.y)];
+        let cells = row.chars().skip(usize::from(rows.x));
+        cells.take(usize::from(rows.width)).collect()
+    }
+
+    #[test]
+    fn the_pin_shows_your_message_on_the_first_conversation_row() {
+        let app = pinning(40, 16, "Group the sign-in commands under one parent.", 20);
+        let rows = unpinned_rows(&app);
+        let (s, buf) = (screen(&app), buffer(&app));
+        let (y, x) = find(&s, "Group the sign-in").expect("the pin");
+        assert_eq!(y, rows.y, "{s:#?}");
+        assert_eq!(buf[(rows.right() - 1, y)].symbol(), "…");
+        for column in x - 2..rows.right() + PAD_X {
+            assert_eq!(buf[(column, y)].bg, theme::FIELD, "column {column}");
+        }
+        assert!(s[usize::from(y) + 1].contains("reply"), "{s:#?}");
+    }
+
+    #[test]
+    fn the_pin_shows_the_whole_message_when_it_fits() {
+        let app = pinning(132, 36, "Sort the new\nissues by area.", 40);
+        let shown = first_row(&app);
+        assert!(shown.contains("Sort the new issues by area."), "{shown}");
+        assert!(!shown.contains('…'), "{shown}");
+    }
+
+    #[test]
+    fn a_long_word_is_cut_inside_the_pin() {
+        let word = "crates/gents-shell/src/app/transcript.rs/and/more/of/it";
+        let app = pinning(40, 16, word, 20);
+        let (rows, shown, buf) = (unpinned_rows(&app), first_row(&app), buffer(&app));
+        assert!(shown.ends_with('…'), "{shown}");
+        let text = rows.x + shown.chars().take_while(|c| *c == ' ').count() as u16;
+        let tinted: Vec<u16> = (rows.x - PAD_X..rows.right() + PAD_X)
+            .filter(|&x| buf[(x, rows.y)].bg == theme::FIELD)
+            .collect();
+        assert_eq!(tinted.first(), Some(&(text - 2)), "{tinted:?}");
+        assert!(tinted.windows(2).all(|w| w[1] == w[0] + 1), "{tinted:?}");
+    }
+
+    #[test]
+    fn the_pin_leaves_out_the_not_sent_row() {
+        let app = pinning(45, 21, "Ship it.\nnot sent   /retry   /discard", 30);
+        let shown = first_row(&app);
+        assert!(shown.contains("Ship it."), "{shown}");
+        assert!(!shown.contains("not sent"), "{shown}");
+    }
+
+    #[test]
+    fn no_pin_while_your_message_starts_on_screen() {
+        let replies: Vec<String> = (0..23).map(|n| format!("reply {n}")).collect();
+        let mut lines: Vec<(&str, Tone)> = replies[..20]
+            .iter()
+            .map(|reply| (reply.as_str(), Tone::Reply))
+            .collect();
+        lines.extend([
+            ("", Tone::Plain),
+            ("Ship it.", Tone::You),
+            ("", Tone::Plain),
+        ]);
+        lines.extend(
+            replies[20..]
+                .iter()
+                .map(|reply| (reply.as_str(), Tone::Reply)),
+        );
+        let s = screen(&chat_of(&lines));
+        let shown: usize = s.iter().map(|row| row.matches("Ship it.").count()).sum();
+        assert_eq!(shown, 1, "{s:#?}");
+    }
+
+    #[test]
+    fn no_pin_when_a_panel_leaves_too_few_rows() {
+        let mut app = pinning(40, 16, "Group the sign-in commands under one parent.", 20);
+        app.tabs[0].prompts.push(asking("q1"));
+        let s = screen(&app);
+        assert!(find(&s, "q1 title").is_some(), "{s:#?}");
+        assert!(find(&s, "Group the sign-in").is_none(), "{s:#?}");
     }
 }

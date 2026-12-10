@@ -1,3 +1,5 @@
+import { reducedMotion } from "@/motion";
+
 export type Spring = {
   to: (target: number, velocity?: number, onRest?: () => void) => void;
   stop: () => void;
@@ -21,9 +23,6 @@ export function createSpring({
 }): Spring {
   let raf: number | null = null;
   const damping = 2 * Math.sqrt(stiffness) * dampingRatio;
-  const reduced = () =>
-    typeof matchMedia === "function" &&
-    matchMedia("(prefers-reduced-motion: reduce)").matches;
   const stop = () => {
     if (raf !== null) cancelAnimationFrame(raf);
     raf = null;
@@ -33,7 +32,7 @@ export function createSpring({
     stop,
     to(target, velocity = 0, onRest) {
       stop();
-      if (reduced()) {
+      if (reducedMotion()) {
         set(target);
         onRest?.();
         return;

@@ -5,24 +5,37 @@ use tui_test::{CellColor, Operation};
 use super::assert_restored;
 use super::pty::{cursor_at, cursor_hidden, text_on_background, Shell};
 
-const FOCUS: &str = "#7fc29b";
-// `MENU` alone would match the jump bar's `MENUS` header.
-const MENU: &str = " MENU ";
+const FIELD: &str = "#2d2d2d";
+/// A menu's status row.
+const MENU: &str = "back one layer";
+/// The jump bar's status row.
+const JUMP: &str = "type to filter";
+/// The sessions list's first row, shown only while the list is.
+const LIST: &str = "TODAY";
 
+/// The focus bar off the message box and on the list's selected row, which is tinted across.
 fn wait_sessions_focused(s: &Shell) {
-    s.wait_until("Sessions focused", text_on_background("Sessions", FOCUS));
-    assert_eq!(s.bg(0, 3), CellColor::Rgb(0x7f, 0xc2, 0x9b));
+    wait_sessions_focused_on(s, FIELD, CellColor::Rgb(0x2d, 0x2d, 0x2d));
+}
+
+fn wait_sessions_focused_on(s: &Shell, field: &str, tint: CellColor) {
+    s.wait_gone("▎ >");
+    s.wait_until("Sessions focused", text_on_background("▎", field));
+    let text = s.text();
+    let row = text.lines().position(|line| line.starts_with("  ▎"));
+    let row = u16::try_from(row.expect("the bar in the list")).unwrap();
+    assert_eq!(s.bg(row, 20), tint);
 }
 
 fn resize_through_too_small(s: &Shell) {
     s.resize(20, 70);
-    s.wait_gone("Sessions");
+    s.wait_gone(LIST);
     s.wait_for_all(&["sample data"]);
     s.resize(15, 40);
     s.wait_for_all(&["Window too small: need at least 40 by 16"]);
     s.wait_gone("sample data");
     s.resize(36, 132);
-    s.wait_for_all(&["Sessions", "sample data"]);
+    s.wait_for_all(&[LIST, "sample data"]);
 }
 
 /// Real SGR presses, past crossterm's parser and into the app.
@@ -33,17 +46,21 @@ fn clicks_reach_the_app() {
         s.send(&format!("\x1b[<0;{column};{row}M\x1b[<0;{column};{row}m"));
     };
     let s = Shell::start(&["--keys", "vim"], 36, 132);
-    s.wait_for_all(&["sample data", "Sessions"]);
-    click(&s, 6, 5);
-    s.wait_for_all(&["Reviewer · auth", "Triage · inbox", "NORMAL"]);
-    click(&s, 29, 40);
+    s.wait_for_all(&["sample data", LIST]);
+    click(&s, 4, 5);
     s.wait_for_all(&[
-        "Subagent: Triage",
+        "Reviewer    auth",
+        "Engineer    inbox",
+        "1 allow   esc back",
+    ]);
+    click(&s, 28, 40);
+    s.wait_for_all(&[
+        "Subagent: Engineer",
         "Done: 4 for the CLI",
-        "1 packs · Engineer",
+        "packs  with Engineer",
     ]);
     s.send("\x1b");
-    s.wait_gone("Subagent: Triage");
+    s.wait_gone("Subagent: Engineer");
     s.wait_for_all(&["NORMAL"]);
     s.send(":q\r");
     assert_restored(&s.finish());
@@ -54,7 +71,7 @@ fn clicks_reach_the_app() {
 #[test]
 fn a_bracketed_paste_is_one_message() {
     let s = Shell::start(&["--keys", "vim"], 36, 132);
-    s.wait_for_all(&["sample data", "INPUT", "Message Engineer"]);
+    s.wait_for_all(&["sample data", "INSERT", "What should we work on?"]);
     s.send("\x1b[200~first line\n\n    second line\x1b[201~");
     s.wait_for_all(&["> first line", "    second line"]);
     s.send("\x1b[200~p1\np2\np3\np4\np5\np6\x1b[201~");
@@ -71,7 +88,7 @@ fn a_bracketed_paste_is_one_message() {
 #[test]
 fn a_reply_selection_reaches_the_terminal_clipboard_and_can_be_pasted() {
     let s = Shell::start(&[], 36, 132);
-    s.wait_for_all(&["sample data", "Message Engineer"]);
+    s.wait_for_all(&["sample data", "What should we work on?"]);
     s.send("hello\r");
     let reply = "sample reply: nothing is wired to an agent yet.";
     s.wait_for_all(&[reply, "Message Engineer"]);
@@ -89,9 +106,9 @@ fn a_reply_selection_reaches_the_terminal_clipboard_and_can_be_pasted() {
     assert_restored(&e);
 }
 
-/// Each word on a row of the box of its own, under the box's left edge: a key that broke no
-/// line, or sent, leaves `> alphabravo` or `> bravo` instead.
-const BOX_LINES: [&str; 4] = ["> alpha ", "│   bravo ", "│   charlie ", "│   delta "];
+/// Each word on a row of the box of its own, beside the box's focus bar: a key that broke no
+/// line, or sent, leaves `> alphabravo` or `> bravo` instead, and no `▎   bravo` row.
+const BOX_LINES: [&str; 4] = ["> alpha", "▎   bravo", "▎   charlie", "▎   delta"];
 
 /// Regular is the default key set: `?` shows its help, word/line editing keys
 /// and line-break keys (shift-enter, alt-enter, ctrl-j) edit the box, enter
@@ -101,12 +118,16 @@ fn regular_mode_keys_edit_break_lines_and_quit_with_ctrl_q() {
     let s = Shell::start(&[], 36, 132);
     s.wait_for_all(&[
         "sample data",
-        "INPUT",
-        "ctrl-o sessions",
-        "Message Engineer",
+        "tab agent",
+        "ctrl-b sessions",
+        "What should we work on?",
     ]);
     s.send("?");
-    s.wait_for_all(&["HELP", "regular", "ctrl-pgdn / ctrl-pgup"]);
+    s.wait_for_all(&[
+        "up/down scroll   esc close",
+        "regular",
+        "ctrl-pgdn / ctrl-pgup",
+    ]);
     s.send("\x1b");
     s.wait_gone("ctrl-pgdn / ctrl-pgup");
 
@@ -126,12 +147,12 @@ fn regular_mode_keys_edit_break_lines_and_quit_with_ctrl_q() {
     s.wait_for_all(&["> ZXalphaY"]);
     // cmd-right, cmd-backspace
     s.send("\x1b[1;9C\x1b[127;9u");
-    s.wait_for_all(&["Message Engineer"]);
+    s.wait_for_all(&["What should we work on?"]);
 
     s.send("alpha\x1b[13;2ubravo\x1b\rcharlie\ndelta");
     s.wait_for_all(&BOX_LINES);
     s.send("\r");
-    let bubble = [" alpha ", " bravo ", " charlie ", " delta "];
+    let bubble = [" alpha", " bravo", " charlie", " delta"];
     s.wait_for_all(&[&["sample reply", "Message Engineer"][..], &bubble].concat());
     s.send("\x11");
     let e = s.finish();
@@ -142,11 +163,11 @@ fn regular_mode_keys_edit_break_lines_and_quit_with_ctrl_q() {
 #[test]
 fn vim_flow() {
     let s = Shell::start(&["--keys", "vim"], 36, 132);
-    s.wait_for_all(&["sample data", "INPUT", "Message Engineer", "Sessions"]);
+    s.wait_for_all(&["sample data", "INSERT", "What should we work on?", LIST]);
 
     s.send("hello");
     s.wait_for_all(&["hello"]);
-    s.wait_until("cursor after hello", cursor_at(32, 39));
+    s.wait_until("cursor after hello", cursor_at(31, 37));
     s.send("\r");
     s.wait_for_all(&["sample reply"]);
     s.send("\x1b");
@@ -156,25 +177,29 @@ fn vim_flow() {
     s.send("\x17h");
     wait_sessions_focused(&s);
     s.send("j\r");
-    s.wait_for_all(&["2 flaky · Reviewer", "Group the sign-in commands"]);
+    s.wait_for_all(&["flaky  with Reviewer", "Group the sign-in commands"]);
     s.send("gT");
-    s.wait_for_all(&["sample reply"]);
+    s.wait_for_all(&["cli ux  with Engineer"]);
     s.send("gt");
     s.wait_for_all(&["Group the sign-in commands"]);
 
     s.send(":tabnew\r");
-    s.wait_for_all(&["New tab: pick an agent", "Researcher"]);
+    s.wait_for_all(&["New session · pick an agent", "Researcher"]);
     s.send("\r");
-    s.wait_for_all(&["3 new session · Engineer", "INPUT", "g e n t s"]);
+    s.wait_for_all(&["New session  with Engineer", "INSERT", "YOUR AGENTS"]);
     s.send("\x1b");
     s.wait_for_all(&["NORMAL"]);
-    s.send("\x17q");
-    s.wait_gone("3 new session");
-    s.wait_for_all(&["Group the sign-in commands", "NORMAL"]);
+    s.send("\x17h");
+    wait_sessions_focused(&s);
+    s.send("\r");
+    s.wait_gone("New session  with Engineer");
+    s.wait_for_all(&["Group the sign-in commands", "1 allow   esc back"]);
+    s.send("\x1b");
+    s.wait_for_all(&["NORMAL"]);
 
     s.send(":rev");
-    s.wait_for_all(&["Jump to", ": rev", "TABS", "2 flaky · Reviewer", "JUMP"]);
-    s.wait_until("cursor after rev", cursor_at(6, 37));
+    s.wait_for_all(&["Jump to", ": rev", "SESSIONS", "flaky recovery test", JUMP]);
+    s.wait_until("cursor after rev", cursor_at(8, 37));
     s.send("\x1b");
     s.wait_gone("Jump to");
     s.wait_for_all(&["NORMAL"]);
@@ -182,24 +207,24 @@ fn vim_flow() {
     s.send(":acc\r");
     s.wait_for_all(&["signed in", "Jump to", MENU]);
     s.send(":");
-    s.wait_for_all(&["JUMP"]);
+    s.wait_for_all(&[JUMP]);
     s.send("\x1b");
     s.wait_for_all(&[MENU]);
     s.send("\x1b");
     s.wait_gone("signed in");
-    s.wait_for_all(&["JUMP"]);
+    s.wait_for_all(&[JUMP]);
     s.send("\x1b");
     s.wait_for_all(&["NORMAL"]);
 
     s.send("?");
-    s.wait_for_all(&["HELP", "Move between panes"]);
+    s.wait_for_all(&["j/k scroll   esc close", "Move between panes"]);
     s.send("\x1b");
     s.wait_for_all(&["NORMAL"]);
 
     s.send("i/");
-    s.wait_for_all(&["Commands", "/agent", "/quit"]);
+    s.wait_for_all(&["Commands", "/new", "/quit"]);
     s.send("cl");
-    s.wait_gone("/agent");
+    s.wait_gone("/new");
     s.wait_for_all(&["/clear"]);
     s.send("\t");
     s.wait_for_all(&["> /clear"]);
@@ -229,61 +254,63 @@ fn vim_flow() {
 #[test]
 fn emacs_flow() {
     let s = Shell::start(&["--keys", "emacs"], 36, 132);
-    s.wait_for_all(&["sample data", "EMACS", "Sessions"]);
+    s.wait_for_all(&["sample data", "ctrl-x o next pane", LIST]);
 
     s.send("hello");
     s.wait_for_all(&["> hello"]);
     s.send("\x01");
-    s.wait_until("cursor at the line's start", cursor_at(32, 34));
+    s.wait_until("cursor at the line's start", cursor_at(31, 32));
     s.send("\x05");
-    s.wait_until("cursor at the line's end", cursor_at(32, 39));
+    s.wait_until("cursor at the line's end", cursor_at(31, 37));
     s.send("\r");
     s.wait_for_all(&["sample reply"]);
     s.send("\x18o");
     wait_sessions_focused(&s);
     s.send("\x0e\r");
-    s.wait_for_all(&["2 flaky · Reviewer", "Group the sign-in commands"]);
+    s.wait_for_all(&["flaky  with Reviewer", "Group the sign-in commands"]);
     s.send("\x18p");
-    s.wait_for_all(&["sample reply"]);
+    s.wait_for_all(&["cli ux  with Engineer"]);
     s.send("\x18n");
     s.wait_for_all(&["Group the sign-in commands"]);
 
     s.send("\x18t");
-    s.wait_for_all(&["New tab: pick an agent"]);
+    s.wait_for_all(&["New session · pick an agent"]);
     s.send("\r");
-    s.wait_for_all(&["3 new session · Engineer", "g e n t s"]);
-    s.send("\x180");
-    s.wait_gone("3 new session");
+    s.wait_for_all(&["New session  with Engineer", "YOUR AGENTS"]);
+    s.send("\x18o");
+    wait_sessions_focused(&s);
+    s.send("\r");
+    s.wait_gone("New session  with Engineer");
 
     s.send("\x1bx");
     s.wait_for_all(&["Jump to"]);
     s.send("rev");
-    s.wait_for_all(&["Jump to", ": rev", "TABS", "JUMP"]);
+    s.wait_for_all(&["Jump to", ": rev", "SESSIONS", JUMP]);
     s.send("\x07");
     s.wait_gone("Jump to");
 
     s.send("\x18xacc\r");
     s.wait_for_all(&["signed in", "Jump to", MENU]);
     s.send("\x1bx");
-    s.wait_for_all(&["JUMP"]);
+    s.wait_for_all(&[JUMP]);
     s.send("\x07");
     s.wait_for_all(&[MENU]);
     s.send("\x07");
     s.wait_gone("signed in");
-    s.wait_for_all(&["JUMP"]);
+    s.wait_for_all(&[JUMP]);
     s.send("\x07");
-    s.wait_for_all(&["EMACS"]);
+    s.wait_gone(JUMP);
 
     // ctrl-s reaching the app proves raw mode turned flow control off.
     s.send("\x13");
-    s.wait_for_all(&["SEARCH"]);
+    s.wait_for_all(&["ctrl-s / ctrl-r next, previous"]);
     s.send("sign");
-    s.wait_for_all(&["SEARCH", "search: sign"]);
+    s.wait_for_all(&["ctrl-s / ctrl-r next, previous", "search: sign"]);
     s.send("\x07");
     s.wait_gone("search: sign");
 
     s.send("/");
-    s.wait_for_all(&["Commands", "/agent"]);
+    s.wait_for_all(&["Commands", "/new"]);
     s.send("cl\t\r");
     s.wait_gone("Group the sign-in commands");
 
@@ -300,19 +327,19 @@ fn emacs_flow() {
 #[test]
 fn vim_editing_chords_and_esc_sequences() {
     let s = Shell::start(&["--keys", "vim"], 36, 132);
-    s.wait_for_all(&["INPUT", "Message Engineer"]);
+    s.wait_for_all(&["INSERT", "What should we work on?"]);
     s.send("alpha\x1b\rbravo");
-    s.wait_for_all(&[BOX_LINES[0], BOX_LINES[1], "INPUT"]);
+    s.wait_for_all(&[BOX_LINES[0], BOX_LINES[1], "INSERT"]);
     s.send("\r");
     s.wait_for_all(&["Message Engineer"]);
 
     s.send("hello there");
     s.wait_for_all(&["> hello there"]);
     s.send("\x17q");
-    s.wait_for_all(&["> hello q", "1 new session"]);
+    s.wait_for_all(&["> hello q", LIST]);
 
     s.send("\x1b:");
-    s.wait_for_all(&["Jump to", "JUMP"]);
+    s.wait_for_all(&["Jump to", JUMP]);
     s.send("\x1b");
     s.wait_for_all(&["NORMAL"]);
 
@@ -332,136 +359,106 @@ fn too_small_at_start_still_quits() {
     assert_eq!(s.finish().code, 0);
 }
 
+/// The board's four sizes with a sessions list or not, and its short one.
+const REVIEW_SIZES: [(u16, u16); 5] = [(132, 36), (109, 30), (99, 28), (59, 24), (80, 19)];
+
+/// Settings > General: motion off, so no spinner keeps the screen changing, and the theme.
+/// Ends on the message box, in INSERT.
+fn configure(s: &Shell, theme: &str) {
+    s.send("\x1b");
+    s.wait_for_all(&["NORMAL"]);
+    s.send(":app set\r");
+    s.wait_for_all(&["Experimental features"]);
+    s.send("\r");
+    s.wait_for_all(&["Theme"]);
+    s.send("jj\r");
+    s.wait_for_all(&["Motion    off"]);
+    if theme == "light" {
+        s.send("k\r");
+        s.wait_for_all(&["● dark"]);
+        s.send("j\r");
+        s.wait_for_all(&["Theme     light"]);
+        let corner = s.bg(0, 0);
+        assert!(
+            [
+                CellColor::Rgb(0xff, 0xff, 0xff),
+                CellColor::Rgb(0xf5, 0xf5, 0xf5)
+            ]
+            .contains(&corner),
+            "not a light surface: {corner:?}"
+        );
+    }
+    for gone in ["Motion", "Experimental features", "Jump to"] {
+        s.send("\x1b");
+        s.wait_gone(gone);
+    }
+    s.send("i");
+    s.wait_for_all(&["INSERT"]);
+}
+
 #[test]
 #[ignore = "writes SVG screenshots to GENTS_SHELL_CAPTURE_DIR for a person to review"]
 fn capture_screens_for_review() {
     let dir = PathBuf::from(std::env::var_os("GENTS_SHELL_CAPTURE_DIR").expect("the directory"));
     std::fs::create_dir_all(&dir).unwrap();
-    let shot = |s: &Shell, name: &str| {
-        let path = dir.join(format!("{name}.svg"));
-        s.screenshot(&path);
-        let bytes = std::fs::metadata(&path).unwrap().len();
-        assert!(bytes > 0, "{} is empty", path.display());
-    };
 
-    for (name, rows, cols) in [
-        ("01-startup", 36, 132),
-        ("05-wide", 48, 168),
-        ("06-medium", 30, 104),
-        ("07-narrow", 24, 70),
-    ] {
-        let s = Shell::start(&["--keys", "vim"], rows, cols);
-        s.wait_for_all(&["sample data", "INPUT"]);
-        shot(&s, name);
+    for theme in ["dark", "light"] {
+        for (cols, rows) in REVIEW_SIZES {
+            let shot = |s: &Shell, screen: &str| {
+                let path = dir.join(format!("{screen}-{cols}x{rows}-{theme}.svg"));
+                s.screenshot(&path);
+                let bytes = std::fs::metadata(&path).unwrap().len();
+                assert!(bytes > 1000, "{} is only {bytes} bytes", path.display());
+            };
+            let normal = |s: &Shell| {
+                s.send("\x1b");
+                s.wait_for_all(&["NORMAL"]);
+            };
+            let s = Shell::start(&["--keys", "vim"], rows, cols);
+            s.wait_for_all(&["INSERT"]);
+            configure(&s, theme);
+            shot(&s, "start-returning");
+            normal(&s);
+
+            s.send(":rev");
+            s.wait_for_all(&[JUMP]);
+            shot(&s, "jump");
+            normal(&s);
+
+            s.send(":app set\r");
+            s.wait_for_all(&["Experimental features"]);
+            shot(&s, "menu-settings");
+            s.send("\x1b");
+            s.wait_gone("Experimental features");
+            normal(&s);
+
+            if cols >= 110 {
+                s.send("\x17h");
+                match theme {
+                    "dark" => wait_sessions_focused(&s),
+                    _ => wait_sessions_focused_on(&s, "#ebebeb", CellColor::Rgb(0xeb, 0xeb, 0xeb)),
+                }
+            } else {
+                s.send("\x17[");
+                s.wait_for_all(&[LIST, "esc close"]);
+            }
+            shot(&s, "sessions-list");
+            s.send("\r");
+            s.wait_for_all(&["1 allow"]);
+            shot(&s, "session-conversation-gate-panel");
+
+            normal(&s);
+            s.send(":diff\r");
+            s.wait_for_all(&["3 files"]);
+            shot(&s, "sidebar-changes");
+            normal(&s);
+            s.send(":workflows\r");
+            s.wait_for_all(&["2 running"]);
+            shot(&s, "sidebar-workflows");
+            normal(&s);
+            s.send(":background\r");
+            s.wait_for_all(&["3 background"]);
+            shot(&s, "sidebar-agents");
+        }
     }
-
-    let s = Shell::start(&["--keys", "vim"], 36, 138);
-    s.wait_for_all(&["INPUT"]);
-    s.send("\x1b");
-    s.wait_for_all(&["NORMAL"]);
-    s.send("]");
-    s.wait_for_all(&["no changes in this session"]);
-    shot(&s, "15-sidebar-changes");
-    s.send("\x17}");
-    s.wait_for_all(&["2 running"]);
-    shot(&s, "15-sidebar-workflows");
-    s.send("\x17}");
-    s.wait_for_all(&["3 background"]);
-    shot(&s, "15-sidebar-agents");
-
-    let s = Shell::start(&["--keys", "vim"], 36, 132);
-    s.wait_for_all(&["INPUT"]);
-    s.send("\x1b");
-    s.wait_for_all(&["NORMAL"]);
-    s.send("\x17h");
-    wait_sessions_focused(&s);
-    s.send("\r");
-    s.wait_for_all(&["1 cli ux · Engineer"]);
-    s.send("\x17h");
-    wait_sessions_focused(&s);
-    s.send("j\r");
-    s.wait_for_all(&["2 flaky · Reviewer"]);
-    s.send("\x17h");
-    wait_sessions_focused(&s);
-    s.send("j\r");
-    s.wait_for_all(&["3 packs · Engineer"]);
-    s.send("gt");
-    s.wait_until(
-        "the first tab in front",
-        text_on_background("1 cli ux · Engineer", "#283f2d"),
-    );
-    shot(&s, "02-working");
-
-    s.send("j");
-    s.wait_for_all(&["AGENTS"]);
-    shot(&s, "16-running-selected");
-    s.send("\r");
-    s.wait_for_all(&["Subagent: Reviewer", "Checking the new", "NORMAL"]);
-    shot(&s, "17-subagent");
-    // Leaving the tab drops the subagent: back on it, the pane shows the Diff view.
-    s.send("gtgT");
-    s.wait_for_all(&["session   working tree"]);
-    s.wait_gone("Subagent: Reviewer");
-    s.send("]");
-    s.wait_gone("session   working tree");
-
-    s.send("\x10\r");
-    s.wait_for_all(&["Node settings", "UX Plugins"]);
-    shot(&s, "18-node-settings");
-    s.send("\x1b");
-    s.wait_gone("UX Plugins");
-    s.send("\x1b");
-    s.wait_for_all(&["NORMAL"]);
-
-    s.send(":acc\r");
-    s.wait_for_all(&["signed in", MENU]);
-    shot(&s, "03-menus");
-    s.send("\x1b");
-    s.wait_gone("signed in");
-    s.send("\x1b");
-    s.wait_for_all(&["NORMAL"]);
-
-    s.send(":tabnew\r");
-    s.wait_for_all(&["New tab: pick an agent", "Researcher"]);
-    shot(&s, "04-agents");
-    s.send("\x1b");
-    s.wait_gone("New tab: pick an agent");
-    s.send("\x1b");
-    s.wait_for_all(&["NORMAL"]);
-
-    s.send("?");
-    s.wait_for_all(&["HELP", "Move between panes"]);
-    shot(&s, "10-keys");
-    s.send("\x1b");
-    s.wait_for_all(&["NORMAL"]);
-
-    s.send(":rev");
-    s.wait_for_all(&[": rev", "JUMP"]);
-    shot(&s, "13-jump");
-    s.send("\x1b");
-    s.wait_for_all(&["NORMAL"]);
-
-    s.send("i/");
-    s.wait_for_all(&["Commands", "/agent"]);
-    shot(&s, "14-slash");
-    s.send("\x7f");
-    s.wait_gone("Commands");
-    s.send("\x1b");
-    s.wait_for_all(&["NORMAL"]);
-
-    s.send("]");
-    s.wait_for_all(&["3 files"]);
-    s.send("\x17l\r");
-    s.wait_for_all(&["esc back to files"]);
-    shot(&s, "09-changes-one-file");
-    s.send("\x1b");
-    s.wait_gone("esc back to files");
-    shot(&s, "09-changes-files");
-
-    s.resize(24, 70);
-    s.wait_gone("Sessions");
-    s.wait_for_all(&["sample data"]);
-    s.send("\x17[");
-    s.wait_for_all(&["Sessions", MENU]);
-    shot(&s, "08-narrow-sessions-open");
 }

@@ -1,4 +1,4 @@
-use ratatui::layout::{Margin, Rect};
+use ratatui::layout::Rect;
 
 use super::input::LineInput;
 use super::{App, Pane};
@@ -61,8 +61,12 @@ fn select_at_or_after(rows: &[SidebarRow], row: usize, selected: &mut usize) {
 }
 
 impl App {
+    /// A panel sits in the conversation, which is searched from it.
     pub(super) fn open_search(&mut self) {
         self.slash = None;
+        if self.focus == Pane::Panel {
+            self.focus = Pane::Agent;
+        }
         let pane = self.focus;
         self.search = Some(Search {
             pane,
@@ -99,9 +103,11 @@ impl App {
         }
     }
 
+    /// Regular's search closes on its match; the others' put back where they were until kept.
     pub(super) fn back_from_search(&mut self) {
+        let regular = self.keymap.set() == KeySet::Regular;
         if let Some(search) = self.search.take() {
-            if !search.committed {
+            if !search.committed && !regular {
                 *self.position_mut(search.pane) = search.saved;
             }
         }
@@ -141,7 +147,7 @@ impl App {
             .map_or(0, |rows| usize::from(self.visible_rows(pane, rows).height));
         let max = lines.len().saturating_sub(height);
         match (pane, self.diff) {
-            (Pane::Agent, _) => {
+            (Pane::Agent | Pane::Panel, _) => {
                 self.tabs[self.active].scroll = (lines.len() - 1 - found.row).min(max);
             }
             (Pane::Sessions, _) => {
@@ -159,7 +165,7 @@ impl App {
 
     fn position_mut(&mut self, pane: Pane) -> &mut usize {
         match (pane, self.diff) {
-            (Pane::Agent, _) => &mut self.tabs[self.active].scroll,
+            (Pane::Agent | Pane::Panel, _) => &mut self.tabs[self.active].scroll,
             (Pane::Sessions, _) => &mut self.sessions_sel,
             (Pane::Sidebar, Some(_)) => &mut self.diff_scroll,
             (Pane::Sidebar, None) => &mut self.view_sel[self.view as usize],
@@ -179,7 +185,7 @@ impl App {
                 .into_iter()
                 .map(|row| row.text.into_owned())
                 .collect(),
-            (Pane::Agent, _) => self
+            (Pane::Agent | Pane::Panel, _) => self
                 .pane_rows(pane)
                 .map_or(Vec::new(), |rows| self.conversation_text(rows.width)),
         }
@@ -188,10 +194,10 @@ impl App {
     pub fn pane_rows(&self, pane: Pane) -> Option<Rect> {
         let panes = self.panes()?;
         match (pane, panes.right) {
-            (Pane::Agent, _) => Some(self.conversation_rect(panes.agent)),
+            (Pane::Agent | Pane::Panel, _) => Some(self.conversation_rect(panes.agent)),
             (Pane::Sessions, _) => {
                 let (sessions, _) = self.left_boxes(panes.sessions?);
-                Some(sessions.inner(Margin::new(1, 1)))
+                Some(sessions)
             }
             (Pane::Sidebar, Right::Sidebar(rect)) => Some(sidebar_rows_area(rect, self.view)),
             (Pane::Sidebar, _) => None,
@@ -267,30 +273,24 @@ mod tests {
         assert_eq!(app.mode, Mode::Normal);
         press(&mut app, "/");
         assert_eq!(app.ctx(), KeyCtx::SearchLine);
-        assert_eq!(app.chip(), "SEARCH");
         type_text(&mut app, "args");
         press(&mut app, "enter");
         let search = app.search.as_ref().expect("a search");
         assert!(search.committed);
         assert_eq!(search.query.text(), "args");
         assert_eq!(app.ctx(), KeyCtx::Normal);
-        assert_eq!(cell_bg(&app, "src/cli/args", 8), theme::MATCH);
-        assert_ne!(cell_bg(&app, "src/cli/args", 7), theme::MATCH);
-        assert_ne!(cell_bg(&app, "M cli/args.rs", 6), theme::MATCH);
+        assert_eq!(cell_bg(&app, "src/cli/args", 8), theme::MARKER);
+        assert_ne!(cell_bg(&app, "src/cli/args", 7), theme::MARKER);
+        assert_ne!(cell_bg(&app, "M cli/args.rs", 6), theme::MARKER);
 
-        for (key, current) in [("n", 1), ("n", 2), ("n", 0), ("N", 2), ("N", 1)] {
+        for (key, current) in [("n", 1), ("n", 0), ("N", 1), ("N", 0)] {
             press(&mut app, key);
             assert_eq!(app.search.as_ref().unwrap().current, current, "{key}");
         }
 
         press(&mut app, "esc");
         assert_eq!(app.search, None);
-        assert_ne!(cell_bg(&app, "src/cli/args", 8), theme::MATCH);
-        press(&mut app, "n");
-        assert!(
-            app.tabs[0].prompts.is_empty(),
-            "n dismisses the prompt again"
-        );
+        assert_ne!(cell_bg(&app, "src/cli/args", 8), theme::MARKER);
     }
 
     #[test]
@@ -304,16 +304,17 @@ mod tests {
             let (_, column) = find(&screen(app)[row..], "args").expect("a match");
             buffer(app)[(column, row as u16)].modifier
         };
-        let (first, second) = (modifier(&app, 9), modifier(&app, 10));
+        let (first, second) = (modifier(&app, 10), modifier(&app, 15));
         assert_ne!(first, second);
         press(&mut app, "n");
-        assert_eq!(modifier(&app, 9), second);
-        assert_eq!(modifier(&app, 10), first);
+        assert_eq!(modifier(&app, 10), second);
+        assert_eq!(modifier(&app, 15), first);
     }
 
     #[test]
     fn emacs_search_moves_while_open_and_enter_ends() {
         let mut app = App::new(Emacs, 132, 36);
+        app.tabs[0].welcome = false;
         app.tabs[0].lines = numbered(40);
         press(&mut app, "ctrl-s");
         assert_eq!(app.ctx(), KeyCtx::SearchLine);
@@ -412,8 +413,8 @@ mod tests {
         session_tab(&mut app);
         press(&mut app, "ctrl-w h /");
         type_text(&mut app, "flaky");
-        assert_eq!(cell_bg(&app, "○ flaky", 2), theme::MATCH);
-        assert_ne!(cell_bg(&app, "1 flaky", 2), theme::MATCH);
+        assert_eq!(cell_bg(&app, "• flaky", 2), theme::MARKER);
+        assert_ne!(buffer(&app)[(30, 1)].bg, theme::MARKER);
 
         let mut app = with_right_pane(App::new(Vim, 132, 36));
         press(&mut app, "esc ctrl-w h /");
@@ -427,7 +428,7 @@ mod tests {
         let mut app = with_right_pane(with_sample_session(App::new(Vim, 132, 36)));
         press(&mut app, "esc ctrl-w l ctrl-w l /");
         type_text(&mut app, "cli/");
-        assert_eq!(cell_bg(&app, "M cli/args.rs", 2), theme::MATCH);
+        assert_eq!(cell_bg(&app, "M cli/mod.rs", 2), theme::MARKER);
         assert_eq!(app.view_sel[View::Diff as usize], 3);
         press(&mut app, "enter n");
         assert_eq!(app.view_sel[View::Diff as usize], 4);
@@ -443,7 +444,7 @@ mod tests {
         let mut app = with_right_pane(with_sample_session(App::new(Vim, 132, 36)));
         press(&mut app, "esc ctrl-w l ctrl-w l j /");
         type_text(&mut app, "files");
-        assert_eq!(cell_bg(&app, "3 files", 2), theme::MATCH);
+        assert_eq!(cell_bg(&app, "3 files", 2), theme::MARKER);
         assert_eq!(app.view_sel[View::Diff as usize], 2);
     }
 
@@ -453,14 +454,14 @@ mod tests {
         press(&mut app, "esc ctrl-w l ctrl-w l j j enter /");
         type_text(&mut app, "back to");
         let s = screen(&app);
-        assert_eq!(find(&s, "esc back to files").map(|(row, _)| row), Some(12));
-        assert_eq!(find(&s, "search: back to").map(|(row, _)| row), Some(13));
-        assert_eq!(cell_bg(&app, "esc back to files", 4), theme::MATCH);
+        assert_eq!(find(&s, "esc back to files").map(|(row, _)| row), Some(13));
+        assert_eq!(find(&s, "search: back to").map(|(row, _)| row), Some(14));
+        assert_eq!(cell_bg(&app, "esc back to files", 4), theme::MARKER);
 
         let mut app = with_right_pane(with_sample_session(App::new(Emacs, 132, 36)));
         press(&mut app, "ctrl-x o enter ctrl-s");
         type_text(&mut app, "ctrl-g");
-        assert_eq!(cell_bg(&app, "ctrl-g back to files", 0), theme::MATCH);
+        assert_eq!(cell_bg(&app, "ctrl-g back to files", 0), theme::MARKER);
     }
 
     #[test]
@@ -583,6 +584,7 @@ mod tests {
             item: None,
             change: None,
             under: None,
+            tool: None,
             request: None,
         }];
         press(&mut app, "esc /");
@@ -592,7 +594,7 @@ mod tests {
         let frame = buffer(&app);
         for (offset, matched) in [(1, false), (2, true), (4, false)] {
             let bg = frame[(column + offset, row)].bg;
-            assert_eq!(bg == theme::MATCH, matched, "offset {offset}");
+            assert_eq!(bg == theme::MARKER, matched, "offset {offset}");
         }
     }
 
@@ -605,15 +607,17 @@ mod tests {
         press(&mut app, "enter n N");
         assert_eq!(
             find(&screen(&app), "search: zzz (no match)"),
-            Some((26, 30))
+            Some((18, 30))
         );
 
         let mut app = App::new(Vim, 60, 16);
         press(&mut app, "esc /");
         type_text(&mut app, &"日本語".repeat(40));
         let s = screen(&app);
-        assert!(find(&s, "search: ").is_some());
-        assert_eq!(buffer(&app)[(59, 10)].symbol(), "│");
+        assert_eq!(find(&s, "search: ").map(|(row, _)| row), Some(10));
+        for x in 56..60 {
+            assert_eq!(buffer(&app)[(x, 10)].symbol(), " ", "column {x}");
+        }
         press(&mut app, "enter n");
     }
 
@@ -637,10 +641,10 @@ mod tests {
         let s = screen(&app);
         assert_eq!(
             find(&s, "pack review notes").map(|(row, _)| row),
-            Some(9),
+            Some(10),
             "{s:#?}"
         );
-        assert_eq!(cell_bg(&app, "pack review notes", 5), theme::MATCH);
+        assert_eq!(cell_bg(&app, "pack review notes", 5), theme::MARKER);
         click_text(&mut app, "pack review notes");
         assert_eq!(
             app.tabs[app.active].session.as_deref(),
@@ -649,7 +653,7 @@ mod tests {
     }
 
     #[test]
-    fn a_match_on_a_wrapped_session_title_sits_on_its_line() {
+    fn a_match_on_a_cut_session_title_sits_on_its_row() {
         let mut app = App::new(Vim, 200, 40);
         app.sessions.push(Session {
             id: "long".to_string(),
@@ -660,38 +664,35 @@ mod tests {
             state: SessionState::Idle,
         });
         press(&mut app, "esc ctrl-w h /");
-        type_text(&mut app, "mobile");
+        type_text(&mut app, "why");
         let s = screen(&app);
-        let (first, _) = find(&s, "Investigate why the login redirect").expect("the first line");
-        let (rest, x) = find(&s, "fails on mobile Safari").expect("the continuation");
-        assert_eq!(rest, first + 1);
+        let (row, x) = find(&s, "why").expect("the title's row");
         let buf = buffer(&app);
-        for offset in 9..15 {
-            assert_eq!(buf[(x + offset, rest)].bg, theme::MATCH, "column {offset}");
+        for offset in 0..3 {
+            assert_eq!(buf[(x + offset, row)].bg, theme::MARKER, "column {offset}");
         }
-        assert_ne!(buf[(x + 8, rest)].bg, theme::MATCH);
-        assert_ne!(buf[(x + 15, rest)].bg, theme::MATCH);
-        for column in 1..41 {
-            assert_ne!(buf[(column, first)].bg, theme::MATCH, "first line {column}");
-        }
+        assert_ne!(buf[(x + 3, row)].bg, theme::MARKER);
+        assert_ne!(buf[(x - 1, row)].bg, theme::MARKER);
     }
 
     #[test]
     fn the_line_sits_where_each_pane_keeps_it() {
-        let mut app = with_right_pane(App::new(Vim, 132, 36));
-        press(&mut app, "esc /");
-        type_text(&mut app, "q");
-        assert_eq!(find(&screen(&app), "search: q"), Some((30, 30)));
-
-        let mut app = with_right_pane(App::new(Vim, 132, 36));
-        press(&mut app, "esc ctrl-w h /");
-        type_text(&mut app, "q");
-        assert_eq!(find(&screen(&app), "search: q"), Some((30, 1)));
-
-        let mut app = with_right_pane(App::new(Vim, 132, 36));
-        press(&mut app, "esc ctrl-w l ctrl-w l /");
-        type_text(&mut app, "q");
-        assert_eq!(find(&screen(&app), "search: q"), Some((33, 99)));
+        for (keys, at, bar) in [
+            ("esc /", (29, 30), 28),
+            ("esc ctrl-w h /", (34, 3), 2),
+            ("esc ctrl-w l ctrl-w l /", (34, 101), 100),
+        ] {
+            let mut app = with_right_pane(App::new(Vim, 132, 36));
+            press(&mut app, keys);
+            type_text(&mut app, "q");
+            assert_eq!(find(&screen(&app), "search: q"), Some(at), "{keys}");
+            let buf = buffer(&app);
+            let bars = buf.content().iter();
+            let bars = bars.filter(|cell| cell.symbol() == "▎" && cell.fg == theme::BRAND);
+            assert_eq!(bars.count(), 1, "{keys}");
+            assert_eq!(buf[(bar, at.0)].symbol(), "▎", "{keys}");
+            assert_eq!(buf[(bar, at.0)].bg, theme::FIELD, "{keys}");
+        }
     }
 
     #[test]
@@ -703,7 +704,7 @@ mod tests {
         let s = screen(&app);
         assert_eq!(find(&s, "message 39 ").map(|(row, _)| row), Some(9));
         assert_eq!(find(&s, "search: message 39").map(|(row, _)| row), Some(10));
-        assert_eq!(cell_bg(&app, "message 39 ", 0), theme::MATCH);
+        assert_eq!(cell_bg(&app, "message 39 ", 0), theme::MARKER);
 
         press(&mut app, "esc");
         assert_eq!(find(&screen(&app), "message 39 ").map(|(r, _)| r), Some(10));
@@ -713,43 +714,43 @@ mod tests {
     fn wide_text_highlights_the_right_cells() {
         let mut app = App::new(Vim, 132, 36);
         app.tabs[0].lines = vec![ChatLine {
-            text: "日本語 test".to_string(),
+            text: "日本語 unique".to_string(),
             tone: Tone::Plain,
             item: None,
             change: None,
             under: None,
+            tool: None,
             request: None,
         }];
         press(&mut app, "esc /");
-        type_text(&mut app, "TEST");
-        let (row, column) = find(&screen(&app), "test").expect("the text");
+        type_text(&mut app, "UNIQUE");
+        let (row, column) = find(&screen(&app), "unique").expect("the text");
         let buf = buffer(&app);
-        assert_ne!(buf[(column - 1, row)].bg, theme::MATCH);
-        for x in column..column + 4 {
-            assert_eq!(buf[(x, row)].bg, theme::MATCH);
+        assert_ne!(buf[(column - 1, row)].bg, theme::MARKER);
+        for x in column..column + 6 {
+            assert_eq!(buf[(x, row)].bg, theme::MARKER);
         }
-        assert_ne!(buf[(column + 4, row)].bg, theme::MATCH);
+        assert_ne!(buf[(column + 6, row)].bg, theme::MARKER);
     }
 
     #[test]
-    fn chip_and_hints_follow_the_search() {
-        let hint = |app: &App, text: &str| find(&screen(app), text).map(|(row, _)| row) == Some(35);
+    fn hints_follow_the_search() {
+        let hint = |app: &App, text: &str| find(&screen(app), text).map(|(row, _)| row) == Some(34);
         let mut app = App::new(Vim, 132, 36);
         press(&mut app, "esc /");
-        assert_eq!(app.chip(), "SEARCH");
-        assert!(hint(&app, "enter keep · esc cancel"));
+        assert!(hint(&app, "enter keep   esc close"));
         type_text(&mut app, "x");
         press(&mut app, "enter");
-        assert_eq!(app.chip(), "SEARCH");
-        assert!(hint(&app, "n next · N previous · esc clear"));
+        assert!(hint(&app, "n N next, previous   esc close"));
 
         let mut app = App::new(Emacs, 132, 36);
         press(&mut app, "ctrl-s");
-        assert_eq!(app.chip(), "SEARCH");
-        assert!(hint(
-            &app,
-            "ctrl-s next · ctrl-r previous · enter end · ctrl-g cancel"
-        ));
+        let emacs = "enter keep   ctrl-s / ctrl-r next, previous   ctrl-g close";
+        assert!(hint(&app, emacs));
+
+        let mut app = App::new(crate::keys::KeySet::Regular, 132, 36);
+        press(&mut app, "ctrl-f");
+        assert!(hint(&app, "enter next   shift-enter previous   esc close"));
     }
 
     #[test]
@@ -762,7 +763,7 @@ mod tests {
             .draw(|frame| crate::draw::draw(&app, frame))
             .unwrap();
         assert!(terminal.backend().cursor_visible());
-        terminal.backend_mut().assert_cursor_position((40, 30));
+        terminal.backend_mut().assert_cursor_position((40, 29));
 
         press(&mut app, "enter");
         terminal
@@ -793,8 +794,6 @@ mod tests {
         session_tab(&mut app);
         press(&mut app, "/ enter");
         assert_eq!(app.search, None);
-        press(&mut app, "n");
-        assert!(app.tabs[0].prompts.is_empty(), "n dismisses the prompt");
     }
 
     #[test]

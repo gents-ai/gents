@@ -14,7 +14,7 @@ use crate::herdr;
 use crate::host;
 use crate::keys::KeySet;
 use crate::resume::{Reporter, Resume};
-use crate::source::{Input, Intent};
+use crate::source::{Input, Intent, Prefs};
 
 /// The kitty keyboard protocol's least, as Codex asks for it: shift-enter, and cmd with the
 /// arrows or backspace, arrive as themselves, and a multiplexer such as herdr encodes them so
@@ -90,25 +90,38 @@ impl Drop for TerminalGuard {
 pub fn run(set: KeySet) -> io::Result<()> {
     let (width, height) = terminal::size()?;
     let (sender, receiver) = mpsc::channel();
-    run_app(App::new(set, width, height), sender, receiver, None).map(|_| ())
+    let mut app = App::new(set, width, height);
+    app.folder = folder();
+    run_app(app, sender, receiver, None).map(|_| ())
 }
 
 /// `sender` and `receiver` are one channel; the source keeps its own clone of `sender`.
 /// Returns the session the center pane showed at quit.
 pub fn run_connected(
-    set: KeySet,
+    prefs: Prefs,
     intents: Sender<Intent>,
     sender: Sender<Input>,
     receiver: Receiver<Input>,
     resume: Option<Resume>,
 ) -> io::Result<Option<String>> {
     let (width, height) = terminal::size()?;
-    run_app(
-        App::connected(set, width, height, intents),
-        sender,
-        receiver,
-        resume,
-    )
+    let mut app = App::connected(prefs.keys, width, height, intents);
+    app.theme = prefs.theme;
+    app.motion = prefs.motion;
+    app.folder = folder();
+    run_app(app, sender, receiver, resume)
+}
+
+fn folder() -> Option<String> {
+    let folder = std::env::current_dir().ok()?;
+    let home = std::env::home_dir();
+    let shown =
+        match home.and_then(|home| folder.strip_prefix(home).ok().map(|rest| rest.to_owned())) {
+            Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+            Some(rest) => format!("~/{}", rest.display()),
+            None => folder.display().to_string(),
+        };
+    Some(shown)
 }
 
 fn run_app(
@@ -216,7 +229,8 @@ where
     app.tick(Instant::now());
     render(&app)?;
     loop {
-        let tick = (app.ticking() || app.waiting()).then_some(TICK);
+        let tick = app.tick_every();
+        let tick = tick.or(app.waiting().then_some(Duration::from_secs(1)));
         let Ok(first) = next_input(receiver, tick) else {
             return Err(io::Error::other("the terminal stopped sending input"));
         };
@@ -244,9 +258,6 @@ where
         }
     }
 }
-
-/// How often a screen that changes with time alone is drawn: the working row counts seconds.
-const TICK: Duration = Duration::from_secs(1);
 
 /// The next input, waiting at most `tick` when one is set; none once it passes.
 fn next_input(

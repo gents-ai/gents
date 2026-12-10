@@ -5,6 +5,7 @@ import {
   type CSSProperties,
   type PointerEvent,
 } from "react";
+import { reducedMotion } from "@/motion";
 
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 const SETTLE = `transform 180ms ${EASE}`;
@@ -36,10 +37,6 @@ type Held = {
 };
 
 const ARRIVAL_WAIT_MS = 4000;
-
-const reducedMotion = () =>
-  typeof matchMedia === "function" &&
-  matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function useDragReorder<E extends HTMLElement = HTMLElement>({
   axis,

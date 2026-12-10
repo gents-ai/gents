@@ -167,7 +167,7 @@ where
 {
     let new = MenuRow {
         enter: Some(MenuAct::Open(FormRef::New(doc))),
-        ..row(format!(" + {create}"), Tone::Accent)
+        ..row(format!(" + {create}"), Tone::Plain)
     };
     let mut rows = vec![new];
     if documents.is_empty() {
@@ -204,7 +204,7 @@ fn empty_rows(menu: MenuId) -> impl Iterator<Item = MenuRow> {
 pub(super) fn folders(dirs: &[AllowedDir], home_dir: Option<&Path>) -> Vec<MenuRow> {
     let add = MenuRow {
         enter: Some(MenuAct::Open(FormRef::AddFolder)),
-        ..row(" + Add a folder".to_string(), Tone::Accent)
+        ..row(" + Add a folder".to_string(), Tone::Plain)
     };
     let mut rows = vec![add];
     if dirs.is_empty() {
@@ -569,7 +569,7 @@ mod tests {
         assert_eq!(
             shown_rows(&rows),
             [
-                (" + New skill", Tone::Accent),
+                (" + New skill", Tone::Plain),
                 (" ● Review   2 tools", Tone::Plain),
                 (" ○ draft   1 tool · disabled", Tone::Label),
                 (" ● Odd   0 tools", Tone::Plain),
@@ -604,7 +604,7 @@ mod tests {
 
         let new = |text: &str, doc| MenuRow {
             text: text.to_string(),
-            tone: Tone::Accent,
+            tone: Tone::Plain,
             enter: Some(MenuAct::Open(FormRef::New(doc))),
             d: None,
             more: Vec::new(),
@@ -622,7 +622,7 @@ mod tests {
         assert_eq!(
             shown_rows(&schedules(&[])),
             [
-                (" + New schedule", Tone::Accent),
+                (" + New schedule", Tone::Plain),
                 (" No schedules.", Tone::Label),
                 (" A trigger binds a task to a schedule.", Tone::Label),
             ]

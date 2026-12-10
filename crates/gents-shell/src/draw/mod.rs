@@ -4,33 +4,43 @@ pub mod form;
 pub mod layers;
 pub mod list;
 pub mod logo;
+pub mod panel;
+#[cfg(test)]
+mod rules;
 pub mod sessions;
 pub mod setup;
 pub mod sidebar;
+pub mod spinner;
 pub mod status;
 pub mod theme;
 
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Position, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::layout::{Margin, Position, Rect};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Span;
-use ratatui::widgets::{Block, Paragraph, Widget, Wrap};
+use ratatui::widgets::{Paragraph, Widget, Wrap};
 use ratatui::Frame;
 
 use crate::app::layers::LayerKind;
 use crate::app::search::{matches, Match, Search};
 use crate::app::{App, Pane};
 use crate::keys::{in_key_set, KeyCtx};
-use crate::layout::{layout, Right, Screen, MIN_H, MIN_W};
+use crate::layout::{inside, layout, titled_area, Right, Screen, MIN_H, MIN_W, PAD_X};
 use crate::sample::{SidebarRow, Tone};
 
+pub(crate) const FOCUS_BAR: &str = "▎";
 const SEARCH_PREFIX: &str = "search: ";
 const NO_MATCH: &str = " (no match)";
 
 pub fn draw(app: &App, frame: &mut Frame) {
+    paint(app, frame);
+    theme::resolve(frame.buffer_mut(), app.theme);
+}
+
+pub fn paint(app: &App, frame: &mut Frame) {
     let area = frame.area();
     let buf = frame.buffer_mut();
-    buf.set_style(area, Style::new().fg(theme::FG).bg(theme::BG));
+    buf.set_style(area, Style::new().fg(theme::DEFAULT).bg(theme::BG));
     let Screen::Shell(panes) = layout(area.width, area.height, app.wanted()) else {
         Paragraph::new(format!(
             "Window too small: need at least {MIN_W} by {MIN_H}"
@@ -39,22 +49,21 @@ pub fn draw(app: &App, frame: &mut Frame) {
         .render(area, buf);
         return;
     };
+    let searching = app.ctx() == KeyCtx::SearchLine;
+    let focused = |pane| app.focus == pane && !searching;
     if let Some(rect) = panes.sessions {
-        sessions::draw(app, rect, app.focus == Pane::Sessions, buf);
+        sessions::draw(app, rect, focused(Pane::Sessions), buf);
     }
-    agent::draw(app, panes.agent, panes.sessions.is_some(), buf);
+    agent::draw(app, panes.agent, focused(Pane::Agent), buf);
     match panes.right {
         Right::None => {}
         Right::Rail(rect) => sidebar::draw_rail(app, rect, buf),
-        Right::Sidebar(rect) => sidebar::draw(app, rect, app.focus == Pane::Sidebar, buf),
+        Right::Sidebar(rect) => sidebar::draw(app, rect, focused(Pane::Sidebar), buf),
     }
     if let Some(search) = &app.search {
-        draw_search(app, search, buf);
+        draw_search(app, search, searching, buf);
     }
-    if !app.layers.is_empty() {
-        buf.set_style(area, Style::new().fg(theme::DIM).bg(theme::BG));
-        layers::draw(app, panes.above_status(), buf);
-    }
+    layers::draw(app, panes.above_status(area.width), buf);
     status::draw(app, panes.status, buf);
     match (app.ctx(), &app.search) {
         (KeyCtx::Input, _) => {
@@ -90,20 +99,36 @@ fn search_miss(app: &App, search: &Search) -> &'static str {
     }
 }
 
-fn search_room(rows: Rect, miss: &str) -> u16 {
-    rows.width
+/// The search line under `rows`, barred where `pane` bars its focus: the conversation at its
+/// blocks' edge, a list in its rows' leading cell. Also the column its text starts on.
+fn search_line(pane: Pane, rows: Rect) -> (Rect, u16) {
+    let line = Rect {
+        y: rows.bottom() - 1,
+        height: 1,
+        ..rows
+    };
+    match pane {
+        Pane::Agent | Pane::Panel => (line.outer(Margin::new(PAD_X, 0)), rows.x),
+        Pane::Sessions | Pane::Sidebar => (line, rows.x + 1),
+    }
+}
+
+fn search_room(rows: Rect, x: u16, miss: &str) -> u16 {
+    rows.right()
+        .saturating_sub(x)
         .saturating_sub((SEARCH_PREFIX.len() + miss.len()) as u16)
 }
 
 fn search_cursor(app: &App, search: &Search, rows: Rect) -> Position {
-    let room = search_room(rows, search_miss(app, search));
+    let (line, x) = search_line(search.pane, rows);
+    let room = search_room(rows, x, search_miss(app, search));
     let (_, column) = search.query.view(room);
-    let x = rows.x + SEARCH_PREFIX.len() as u16 + column;
-    Position::new(x, rows.bottom() - 1)
+    Position::new(x + SEARCH_PREFIX.len() as u16 + column, line.y)
 }
 
-/// Over rows already drawn: the matches in view, then the line in the last row.
-fn draw_search(app: &App, search: &Search, buf: &mut Buffer) {
+/// Over rows already drawn: the matches in view, then the line in the last row, with the focus
+/// bar while it `has_keys`.
+fn draw_search(app: &App, search: &Search, has_keys: bool, buf: &mut Buffer) {
     let Some(rows) = app.pane_rows(search.pane) else {
         return;
     };
@@ -119,6 +144,10 @@ fn draw_search(app: &App, search: &Search, buf: &mut Buffer) {
         rows.map(|(row, _)| row).collect()
     });
     let visible = app.visible_rows(search.pane, rows);
+    let visible = match search.pane {
+        Pane::Agent => app.pinned(visible).1,
+        _ => visible,
+    };
     let (drawn, top, area) = search_view(app, search.pane, &lines, rows, visible);
     let starts = list::starts(&lines, &drawn);
     for (index, found) in found.iter().enumerate() {
@@ -129,11 +158,9 @@ fn draw_search(app: &App, search: &Search, buf: &mut Buffer) {
         if hidden {
             continue;
         }
-        let style = Style::new().fg(theme::BG).bg(theme::MATCH);
-        let style = if index == search.current {
-            style.add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
-        } else {
-            style
+        let style = match index == search.current {
+            true => Style::new().fg(theme::MARKER_INK).bg(theme::MARKER),
+            false => Style::new().add_modifier(Modifier::UNDERLINED),
         };
         for (at, y) in (top..drawn.len()).zip(area.top()..area.bottom()) {
             if let Some(cells) = line_cells(&drawn[at], starts[at], found, area.x, y) {
@@ -142,15 +169,19 @@ fn draw_search(app: &App, search: &Search, buf: &mut Buffer) {
         }
     }
 
+    let (line, x) = search_line(search.pane, rows);
+    block(buf, line, theme::FIELD, has_keys);
     let miss = search_miss(app, search);
-    let (query, _) = search.query.view(search_room(rows, miss));
-    buf.set_stringn(
-        rows.x,
-        rows.bottom() - 1,
-        format!("{SEARCH_PREFIX}{query}{miss}"),
-        usize::from(rows.width),
-        theme::tone(Tone::Accent),
-    );
+    let (query, _) = search.query.view(search_room(rows, x, miss));
+    let mut x = x;
+    for (text, tone) in [
+        (SEARCH_PREFIX, Tone::Label),
+        (query, Tone::Plain),
+        (miss, Tone::Label),
+    ] {
+        let room = usize::from(rows.right().saturating_sub(x));
+        x = buf.set_stringn(x, line.y, text, room, theme::tone(tone)).0;
+    }
 }
 
 /// The lines `pane` draws of its search `lines`, the first in view, and the area they fill: a
@@ -173,7 +204,7 @@ fn search_view(
         (drawn, top, visible)
     };
     match (pane, app.diff) {
-        (Pane::Agent, _) => {
+        (Pane::Agent | Pane::Panel, _) => {
             let scroll = app.tabs[app.active].scroll;
             unwrapped(agent::first_line(lines.len(), visible.height, scroll))
         }
@@ -181,7 +212,11 @@ fn search_view(
             let first = sidebar::first_diff_row(app.diff_scroll, lines.len(), visible.height);
             unwrapped(first)
         }
-        (Pane::Sessions, _) => wrapped(visible, Some(app.sessions_sel)),
+        (Pane::Sessions, _) => {
+            let drawn = list::clipped(lines, visible.width);
+            let top = list::top(&drawn, visible.height, Some(app.sessions_sel));
+            (drawn, top, visible)
+        }
         (Pane::Sidebar, None) => wrapped(rows, sidebar::selected(app, &app.view_rows(app.view))),
     }
 }
@@ -218,54 +253,96 @@ fn match_cells(line: &str, found: &Match, x: u16, y: u16) -> Rect {
     Rect::new(x.saturating_add(width(&before)), y, width(&text), 1)
 }
 
-fn pane_box(buf: &mut Buffer, area: Rect, title: &str, focused: bool) {
-    Block::bordered()
-        .border_style(theme::edge(focused))
-        .render(area, buf);
-    if !title.is_empty() {
-        let style = if focused {
-            Style::new().fg(theme::BG).bg(theme::FOCUS)
-        } else {
-            Style::new().fg(theme::TITLE)
-        };
-        let room = usize::from(area.width.saturating_sub(3));
-        buf.set_stringn(area.x + 2, area.y, format!(" {title} "), room, style);
+/// Fills `area`, with the focus bar down its first column when `focused`, and gives its inside.
+pub(crate) fn block(buf: &mut Buffer, area: Rect, fill: Color, focused: bool) -> Rect {
+    buf.set_style(area, Style::new().bg(fill));
+    if focused {
+        for y in area.top()..area.bottom() {
+            buf.set_string(area.x, y, FOCUS_BAR, Style::new().fg(theme::BRAND));
+        }
+    }
+    inside(area)
+}
+
+/// A `FIELD` block with `title` on its first row, giving the rows under the blank row after it.
+fn titled_block(buf: &mut Buffer, rect: Rect, title: &str, focused: bool) -> Rect {
+    let area = block(buf, rect, theme::FIELD, focused);
+    let heading = theme::tone(Tone::Heading);
+    buf.set_stringn(area.x, area.y, title, usize::from(area.width), heading);
+    titled_area(rect)
+}
+
+/// How a list shows its selected row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pick {
+    No,
+    /// `›` and the row's leading space, in brand bold: a choice in a menu, picker or bar.
+    Chosen,
+    /// A tinted row: the selection of a list without focus.
+    Tinted,
+    /// A tinted row behind the focus bar: the selection of the focused list.
+    Focused,
+}
+
+/// Rows lead with a space, so `Chosen` puts its `›` in the cell before the row, the block's
+/// padding, and the row keeps its columns.
+fn draw_row(buf: &mut Buffer, area: Rect, y: u16, text: &str, tone: Tone, pick: Pick) {
+    let width = usize::from(area.width);
+    let row = Rect {
+        y,
+        height: 1,
+        ..area
+    };
+    match pick {
+        Pick::No => {
+            buf.set_stringn(area.x, y, text, width, theme::tone(tone));
+        }
+        Pick::Chosen => {
+            let style = Style::new().fg(theme::BRAND).add_modifier(Modifier::BOLD);
+            buf.set_stringn(area.x, y, text, width, style);
+            buf.set_string(area.x.saturating_sub(1), y, "›", style);
+        }
+        Pick::Tinted | Pick::Focused => {
+            buf.set_style(row, theme::SELECTED);
+            buf.set_stringn(area.x, y, text, width, theme::SELECTED);
+            if pick == Pick::Focused {
+                buf.set_string(area.x, y, FOCUS_BAR, Style::new().fg(theme::BRAND));
+            }
+        }
     }
 }
 
-fn draw_row(buf: &mut Buffer, area: Rect, y: u16, text: &str, tone: Tone, selected: bool) {
-    let style = if selected {
-        let row = Rect {
-            y,
-            height: 1,
-            ..area
-        };
-        buf.set_style(row, theme::SELECTED);
-        theme::SELECTED
-    } else {
-        theme::tone(tone)
-    };
-    buf.set_stringn(area.x, y, text, area.width as usize, style);
-}
-
 /// Each row wrapped to the width, scrolled to keep the selected row in view.
-fn draw_rows(buf: &mut Buffer, area: Rect, rows: &[SidebarRow], selected: Option<usize>) {
+fn draw_rows(
+    buf: &mut Buffer,
+    area: Rect,
+    rows: &[SidebarRow],
+    selected: Option<usize>,
+    pick: Pick,
+) {
     let lines = list::lines(rows, area.width);
     let shown = list::shown(&lines, area.height, selected);
-    draw_lines(buf, area, rows, shown, selected);
+    draw_lines(buf, area, rows, shown, selected, pick);
 }
 
-/// `shown` from the top of `area`, every line of the selected row highlighted.
+/// `shown` from the top of `area`, the selected row picked: every line of it, or only its first
+/// when `Chosen`.
 fn draw_lines(
     buf: &mut Buffer,
     area: Rect,
     rows: &[SidebarRow],
     shown: &[list::Line],
     selected: Option<usize>,
+    pick: Pick,
 ) {
-    for (line, y) in shown.iter().zip(area.top()..area.bottom()) {
-        let tone = rows[line.row].tone;
-        draw_row(buf, area, y, &line.text, tone, selected == Some(line.row));
+    for (at, (line, y)) in shown.iter().zip(area.top()..area.bottom()).enumerate() {
+        let first = at == 0 || shown[at - 1].row != line.row;
+        let pick = match (selected == Some(line.row), pick) {
+            (true, Pick::Chosen) if !first => Pick::No,
+            (true, pick) => pick,
+            (false, _) => Pick::No,
+        };
+        draw_row(buf, area, y, &line.text, rows[line.row].tone, pick);
     }
 }
 
@@ -285,40 +362,102 @@ mod tests {
     use super::*;
     use crate::app::transcript::{sample_chat, Tab};
     use crate::app::Mode;
+    use crate::draw::theme::Theme;
     use crate::keys::KeySet::{Emacs, Regular, Vim};
     use crate::sample::{approval, note, MenuId, View};
     use crate::source::{Doc, FormRef};
     use crate::testing::{
-        buffer, find, press, rows, screen, type_text, with_right_pane, with_sample_session,
+        buffer, find, press, resolved, rows, screen, type_text, with_right_pane,
+        with_sample_session,
     };
     use ratatui::backend::TestBackend;
     use ratatui::buffer::Buffer;
     use ratatui::crossterm::event::Event;
     use ratatui::layout::Rect;
+    use ratatui::style::Color;
     use ratatui::Terminal;
+
+    #[test]
+    fn a_focused_block_has_a_bar_and_padding() {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 20, 5));
+        assert_eq!(
+            block(&mut buf, Rect::new(0, 0, 20, 5), theme::FIELD, true),
+            Rect::new(2, 1, 16, 3)
+        );
+        for y in 0..5 {
+            assert_eq!(buf[(0, y)].symbol(), "▎");
+            assert_eq!(buf[(0, y)].fg, theme::BRAND);
+            assert_eq!(buf[(5, y)].bg, theme::FIELD);
+        }
+    }
+
+    #[test]
+    fn an_unfocused_block_has_no_bar() {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 20, 5));
+        block(&mut buf, Rect::new(0, 0, 20, 5), theme::FIELD, false);
+        for y in 0..5 {
+            assert_eq!(buf[(0, y)].symbol(), " ");
+            assert_eq!(buf[(0, y)].bg, theme::FIELD);
+        }
+    }
+
+    #[test]
+    fn the_sessions_list_is_26_columns_and_blocks_start_on_28() {
+        let app = App::new(Regular, 132, 36);
+        let Screen::Shell(panes) = layout(132, 36, app.wanted()) else {
+            panic!("132x36 fits");
+        };
+        assert_eq!(panes.sessions.map(|r| (r.x, r.width)), Some((0, 26)));
+        assert_eq!(panes.agent.x, 28);
+        assert!(matches!(layout(109, 36, app.wanted()), Screen::Shell(p) if p.sessions.is_none()));
+    }
+
+    #[test]
+    fn menus_mark_the_selected_row_with_a_chevron() {
+        let mut app = App::new(Regular, 132, 36);
+        app.push_layer(LayerKind::Menu(MenuId::General));
+        let (row, column) = find(&screen(&app), "› Keys").expect("the selected row");
+        let cell = &buffer(&app)[(column + 2, row)];
+        assert_eq!(cell.fg, theme::BRAND);
+        assert!(cell.modifier.contains(Modifier::BOLD));
+    }
+
+    #[test]
+    fn overlays_dim_text_to_the_themes_faint() {
+        let mut app = with_sample_session(App::new(Regular, 132, 36));
+        app.theme = Theme::Light;
+        press(&mut app, "ctrl-p");
+        let name = app.tabs[app.active].name.clone();
+        let (row, column) = find(&screen(&app), &name).expect("the header");
+        let jump = app.top_layer_rect().expect("the jump bar");
+        assert!(!jump.contains(Position::new(column, row)));
+        assert_eq!(buffer(&app)[(column, row)].fg, theme::FAINT);
+        assert_eq!(resolved(&app)[(column, row)].fg, Color::from_u32(0xa3a3a3));
+        assert_eq!(buffer(&app)[(0, 0)].bg, theme::PANEL);
+    }
 
     #[test]
     fn panes_at_each_width() {
         let s = screen(&with_right_pane(App::new(Vim, 168, 48)));
-        assert_eq!(find(&s, "Sessions"), Some((0, 3)));
-        assert_eq!(find(&s, "Diff"), Some((0, 127)));
-        assert_eq!(find(&s, "sample data"), Some((47, 156)));
+        assert_eq!(find(&s, "TODAY"), Some((1, 3)));
+        assert_eq!(find(&s, "Diff"), Some((1, 126)));
+        assert_eq!(find(&s, "sample data"), Some((46, 110)));
         let s = screen(&with_right_pane(App::new(Vim, 132, 36)));
-        assert_eq!(find(&s, "Diff"), Some((0, 101)));
-        assert_eq!(find(&s, "session   working tree"), Some((1, 101)));
-        assert_eq!(find(&s, "no changes in this session"), Some((3, 100)));
-        assert_eq!(find(&s, "cli ux redesign"), Some((4, 4)));
-        assert_eq!(find(&s, "INPUT"), Some((35, 1)));
-        assert_eq!(find(&s, "sample data"), Some((35, 120)));
+        assert_eq!(find(&s, "Diff"), Some((1, 100)));
+        assert_eq!(find(&s, "session   working tree"), Some((3, 100)));
+        assert_eq!(find(&s, "no changes in this session"), Some((5, 101)));
+        assert_eq!(find(&s, "cli ux redesign"), Some((2, 5)));
+        assert_eq!(find(&s, "INSERT"), Some((34, 28)));
+        assert_eq!(find(&s, "sample data"), Some((34, 84)));
         let s = screen(&with_right_pane(with_sample_session(App::new(
             Vim, 104, 30,
         ))));
-        assert_eq!(find(&s, "+8"), Some((3, 99)));
+        assert_eq!(find(&s, "+8"), Some((3, 98)));
         assert_eq!(find(&s, "Workflows"), None);
         let s = screen(&with_right_pane(App::new(Vim, 70, 24)));
-        assert_eq!(find(&s, "Sessions"), None);
+        assert_eq!(find(&s, "TODAY"), None);
         assert_eq!(find(&s, "Diff"), None);
-        assert_eq!(find(&s, "sample data"), Some((23, 58)));
+        assert_eq!(find(&s, "sample data"), Some((22, 56)));
         let s = screen(&with_right_pane(App::new(Vim, 39, 24)));
         let text: Vec<&str> = s.iter().map(|row| row.trim_end()).collect();
         assert!(text
@@ -333,49 +472,14 @@ mod tests {
     fn every_layer_draws_at_phone_sizes() {
         use std::panic::{catch_unwind, AssertUnwindSafe};
         use LayerKind::*;
-        use MenuId::*;
-        let menus = [
-            Accounts,
-            Agents,
-            Tools,
-            Tasks,
-            Status,
-            NodeSettings,
-            AppSettings,
-            Workflows,
-            Skills,
-            Triggers,
-            Schedules,
-            EventSources,
-            RemoteTools,
-            AllowedFolders,
-            UxPlugins,
-            Packs,
-            Profiles,
-            Usage,
-            Nodes,
-            Sharing,
-            More,
-            Ask,
-            General,
-            KeySets,
-            Developer,
-            Experimental,
-        ];
         let kinds = [Jump, Picker, Keys, Sessions, Sidebar, Setup, Form];
-        // Exhaustive, so a new layer kind or menu stops compiling until it joins the lists above.
+        // Exhaustive, so a new layer kind stops compiling until it joins the list above.
         let _listed = |kind: LayerKind| match kind {
-            Jump | Picker | Keys | Sessions | Sidebar | Setup | Form => {}
-            Menu(
-                Accounts | Agents | Tools | Tasks | Status | NodeSettings | AppSettings | Workflows
-                | Skills | Triggers | Schedules | EventSources | RemoteTools | AllowedFolders
-                | UxPlugins | Packs | Profiles | Usage | Nodes | Sharing | More | Ask | General
-                | KeySets | Developer | Experimental,
-            ) => {}
+            Jump | Picker | Keys | Sessions | Sidebar | Setup | Form | Menu(_) => {}
         };
         let mut failed = Vec::new();
         for (w, h) in (MIN_W..60).flat_map(|w| [(w, MIN_H), (w, 21)]) {
-            for kind in kinds.into_iter().chain(menus.map(Menu)) {
+            for kind in kinds.into_iter().chain(rules::MENUS.map(Menu)) {
                 let drawn = catch_unwind(AssertUnwindSafe(|| {
                     let mut app = with_sample_session(App::new(Regular, w, h));
                     app.push_layer(kind);
@@ -394,14 +498,14 @@ mod tests {
         let mut app = App::new(Vim, 132, 36);
         let mut terminal = Terminal::new(TestBackend::new(132, 36)).unwrap();
         terminal.draw(|frame| draw(&app, frame)).unwrap();
-        assert!(find(&rows(terminal.backend().buffer()), "Sessions").is_some());
+        assert!(find(&rows(terminal.backend().buffer()), "TODAY").is_some());
 
         terminal.backend_mut().resize(70, 24);
         app.handle(Event::Resize(70, 24));
         terminal.draw(|frame| draw(&app, frame)).unwrap();
         let s = rows(terminal.backend().buffer());
-        assert_eq!(find(&s, "Sessions"), None);
-        assert_eq!(find(&s, "sample data"), Some((23, 58)));
+        assert_eq!(find(&s, "TODAY"), None);
+        assert_eq!(find(&s, "sample data"), Some((22, 56)));
     }
 
     #[test]
@@ -411,21 +515,24 @@ mod tests {
     }
 
     #[test]
-    fn rows_clip_at_the_pane_border() {
-        // The real panes are wider than their sample rows, so the sessions half draws narrower.
+    fn rows_clip_inside_the_padding() {
+        // The real panes are wider than their sample rows, so the sessions list draws narrower.
         let mut buf = Buffer::empty(Rect::new(0, 0, 14, 20));
         let app = App::new(Vim, 90, 30);
         sessions::draw(&app, Rect::new(0, 0, 12, 20), false, &mut buf);
-        for y in (1..15).chain(17..19) {
-            assert_eq!(buf[(11, y)].symbol(), "│", "sessions row {y}");
-            assert_eq!(buf[(12, y)].symbol(), " ", "sessions row {y}");
+        for y in 0..20 {
+            for x in 10..14 {
+                assert_eq!(buf[(x, y)].symbol(), " ", "sessions row {y} column {x}");
+            }
         }
         for view in [View::Diff, View::Workflows, View::Agents] {
-            let mut app = App::new(Vim, 120, 30);
+            let mut app = with_right_pane(with_sample_session(App::new(Vim, 120, 30)));
             app.view = view;
             let buf = buffer(&app);
-            for y in 1..28 {
-                assert_eq!(buf[(119, y)].symbol(), "│", "{view:?} row {y}");
+            for y in 0..30 {
+                for x in 118..120 {
+                    assert_eq!(buf[(x, y)].symbol(), " ", "{view:?} row {y} column {x}");
+                }
             }
         }
     }
@@ -434,22 +541,48 @@ mod tests {
     fn long_rows_stop_at_the_width() {
         let long = [note("0123456789", Tone::Plain)];
         let mut buf = Buffer::empty(Rect::new(0, 0, 10, 2));
-        draw_rows(&mut buf, Rect::new(1, 1, 4, 1), &long, Some(0));
+        draw_rows(
+            &mut buf,
+            Rect::new(1, 1, 4, 1),
+            &long,
+            Some(0),
+            Pick::Tinted,
+        );
         assert_eq!(rows(&buf)[1], " 0123     ");
-        assert_eq!(buf[(4, 1)].bg, theme::SEL_BG);
-        assert_ne!(buf[(5, 1)].bg, theme::SEL_BG);
+        assert_eq!(buf[(4, 1)].bg, theme::FIELD);
+        assert_ne!(buf[(5, 1)].bg, theme::FIELD);
     }
 
     #[test]
-    fn focused_title_is_highlighted() {
-        let mut app = App::new(Vim, 132, 36);
-        assert_eq!(app.focus, Pane::Agent);
-        assert_ne!(buffer(&app)[(3, 0)].bg, theme::FOCUS);
+    fn a_focused_list_bars_its_selected_row() {
+        let mut app = with_sample_session(App::new(Vim, 132, 36));
+        assert_eq!(app.focus, Pane::Panel);
+        let (y, _) = find(&screen(&app), "cli ux redesign").expect("the selected session");
+        assert_eq!(buffer(&app)[(2, y)].symbol(), " ");
         app.focus = Pane::Sessions;
         let buf = buffer(&app);
-        assert_eq!(buf[(3, 0)].bg, theme::FOCUS);
-        assert_eq!(buf[(3, 0)].fg, theme::BG);
-        assert_eq!(buf[(0, 1)].fg, theme::FOCUS);
+        assert_eq!(buf[(2, y)].symbol(), FOCUS_BAR);
+        assert_eq!(buf[(2, y)].fg, theme::BRAND);
+        assert_eq!(buf[(2, y)].bg, theme::FIELD);
+    }
+
+    /// The panel's selected row carries the bar, or the panel does when it shows no such row.
+    #[test]
+    fn a_focused_panel_shows_one_focus_bar() {
+        let mut app = with_right_pane(with_sample_session(App::new(Vim, 132, 36)));
+        app.focus = Pane::Sidebar;
+        let bars = |app: &App| {
+            let buf = buffer(app);
+            let cells = (0..36).flat_map(|y| (0..132).map(move |x| (x, y)));
+            let bar = |&(x, y): &(u16, u16)| {
+                buf[(x, y)].symbol() == FOCUS_BAR && buf[(x, y)].fg == theme::BRAND
+            };
+            cells.filter(bar).collect::<Vec<_>>()
+        };
+        let (y, _) = find(&screen(&app), "A shell/mod.rs").expect("the selected file");
+        assert_eq!(bars(&app), [(100, y)]);
+        app.show_file(1);
+        assert_eq!(bars(&app), (0..36).map(|y| (98, y)).collect::<Vec<_>>());
     }
 
     #[test]
@@ -468,7 +601,7 @@ mod tests {
         let mut app = with_right_pane(with_sample_session(App::new(Vim, 132, 36)));
         app.view = View::Agents;
         let (y, x) = find(&screen(&app), "3 background").expect("the count header");
-        assert_ne!(buffer(&app)[(x, y)].bg, theme::SEL_BG);
+        assert_ne!(buffer(&app)[(x, y)].bg, theme::FIELD);
     }
 
     #[test]
@@ -476,57 +609,54 @@ mod tests {
         let buf = buffer(&with_right_pane(with_sample_session(App::new(
             Vim, 132, 36,
         ))));
-        for x in 1..27 {
-            assert_eq!(buf[(x, 4)].bg, theme::SEL_BG, "sessions col {x}");
+        for x in 2..24 {
+            assert_eq!(buf[(x, 2)].bg, theme::FIELD, "sessions col {x}");
         }
-        assert_eq!(buf[(4, 4)].fg, theme::SEL_FG);
-        assert_eq!(buf[(1, 5)].bg, theme::BG);
-        for x in 99..131 {
-            assert_eq!(buf[(x, 5)].bg, theme::SEL_BG, "diff col {x}");
+        assert_eq!(buf[(5, 2)].fg, theme::HEADING);
+        assert_eq!(buf[(1, 2)].bg, theme::PANEL);
+        assert_eq!(buf[(2, 3)].bg, theme::PANEL);
+        for x in 100..130 {
+            assert_eq!(buf[(x, 7)].bg, theme::FIELD, "diff col {x}");
         }
+        assert_eq!(buf[(130, 7)].bg, theme::PANEL);
     }
 
     #[test]
-    fn active_view_has_its_own_chip_colour() {
+    fn the_shown_scope_is_a_heading_and_the_other_a_plain_word() {
         let buf = buffer(&with_right_pane(App::new(Vim, 132, 36)));
-        assert_eq!(buf[(101, 1)].bg, theme::SEL_BG);
-        assert_eq!(buf[(111, 1)].bg, theme::TAB_BG);
+        let (session, tree) = (&buf[(100, 3)], &buf[(110, 3)]);
+        assert_eq!((session.symbol(), tree.symbol()), ("s", "w"));
+        assert_eq!(session.fg, theme::HEADING);
+        assert!(session.modifier.contains(Modifier::BOLD));
+        assert_eq!(tree.fg, theme::SECONDARY);
+        assert_eq!((session.bg, tree.bg), (theme::PANEL, theme::PANEL));
     }
 
     #[test]
     fn status_row_follows_the_mode() {
         let mut app = App::new(Vim, 132, 36);
-        let hints = "esc normal mode · / commands · enter send";
-        assert_eq!(find(&screen(&app), hints), Some((35, 8)));
+        assert_eq!(find(&screen(&app), "INSERT   esc normal"), Some((34, 28)));
 
         app.mode = Mode::Normal;
-        let s = screen(&app);
-        assert_eq!(find(&s, "NORMAL"), Some((35, 1)));
-        assert!(find(&s, "h/l move · [ ] sidebars · : jump · ? keys").is_some());
-
-        let s = screen(&App::new(Emacs, 132, 36));
-        assert_eq!(find(&s, "EMACS"), Some((35, 1)));
-        let hints = "ctrl-x o next pane · ctrl-x x jump · ctrl-x ? keys";
-        assert!(find(&s, hints).is_some());
-        assert!(!s[35].contains("alt-x"));
+        assert_eq!(find(&screen(&app), "NORMAL   i type"), Some((34, 28)));
 
         app.notice = Some("not wired yet".to_string());
         let s = screen(&app);
-        assert!(find(&s, "not wired yet").is_some());
-        assert_eq!(find(&s, "ctrl-w h/j/k/l"), None);
+        assert_eq!(find(&s, "NORMAL   not wired yet"), Some((34, 28)));
+        assert_eq!(find(&s, "i type"), None);
     }
 
     #[test]
     fn hints_clip_before_sample_data() {
         let s = screen(&App::new(Emacs, 60, 16));
-        assert_eq!(find(&s, "sample data"), Some((15, 48)));
-        assert!(find(&s, "ctrl-x o next pane · ctrl-x x jump").is_some());
-        assert!(!s[15].contains("ctrl-x ?"));
-        assert_eq!(s[15].chars().nth(47), Some(' '));
+        assert_eq!(find(&s, "sample data"), Some((14, 46)));
+        assert!(find(&s, "ctrl-x o next pane   alt-x jump").is_some());
+        assert!(!s[14].contains("ctrl-x ?"));
+        assert_eq!(s[14].chars().nth(45), Some(' '));
 
         let s = screen(&App::new(Vim, 60, 16));
-        assert!(find(&s, "esc normal mode · / commands").is_some());
-        assert!(!s[15].contains("enter"));
+        assert!(find(&s, "esc normal   enter send").is_some());
+        assert!(!s[14].contains("ctrl-p"));
     }
 
     #[test]
@@ -535,8 +665,8 @@ mod tests {
             let mut app = App::new(Emacs, 132, 36);
             app.focus = focus;
             let s = screen(&app);
-            assert!(s[35].contains("ctrl-x o next pane"), "{focus:?}");
-            assert!(!s[35].contains("enter send"), "{focus:?}");
+            assert!(s[34].contains("ctrl-x o next pane"), "{focus:?}");
+            assert!(!s[34].contains("enter send"), "{focus:?}");
         }
     }
 
@@ -551,7 +681,7 @@ mod tests {
             press(&mut app, open);
             assert_eq!(find(&screen(&app), shown), None);
             press(&mut app, prefix);
-            assert_eq!(find(&screen(&app), shown).map(|(row, _)| row), Some(35));
+            assert_eq!(find(&screen(&app), shown).map(|(row, _)| row), Some(34));
             press(&mut app, "z");
             assert_eq!(find(&screen(&app), shown), None);
         }
@@ -561,8 +691,38 @@ mod tests {
         press(&mut app, "ctrl-w");
         assert_eq!(
             find(&screen(&app), "ctrl-w ...").map(|(row, _)| row),
-            Some(35)
+            Some(34)
         );
+    }
+
+    #[test]
+    fn search_never_lights_the_pin() {
+        use crate::testing::{line, unpinned_rows};
+        let mut app = App::new(Vim, 45, 21);
+        let mut lines = vec![line("alpha", Tone::You), line("", Tone::Plain)];
+        lines.extend((0..20).map(|n| match n {
+            8 | 11 => line(&format!("reply {n} needle"), Tone::Reply),
+            _ => line(&format!("reply {n}"), Tone::Reply),
+        }));
+        app.tabs[0].lines = lines;
+        press(&mut app, "esc /");
+        type_text(&mut app, "needle");
+        press(&mut app, "enter");
+        let area = unpinned_rows(&app);
+        let shown = app.conversation_rows(area.width);
+        let first = shown
+            .iter()
+            .position(|(row, _)| row.contains("reply 8 needle"));
+        let first = first.expect("the needle the pin covers");
+        app.tabs[0].scroll = shown.len() - usize::from(area.height) - first;
+        let buf = buffer(&app);
+        let lit = |x: u16, y: u16| {
+            let cell = &buf[(x, y)];
+            cell.bg == theme::MARKER || cell.modifier.contains(Modifier::UNDERLINED)
+        };
+        assert!((area.left()..area.right()).all(|x| !lit(x, area.y)));
+        let (y, x) = find(&rows(&buf), "11 needle").expect("the needle below");
+        assert!((x + 3..x + 9).all(|x| lit(x, y)));
     }
 
     #[test]
@@ -579,33 +739,37 @@ mod tests {
     fn the_whole_frame_is_painted() {
         for (width, height) in [(132, 36), (40, 24)] {
             let buf = buffer(&App::new(Vim, width, height));
+            let unpainted = buf
+                .content()
+                .iter()
+                .position(|cell| cell.bg == Color::Reset);
+            assert_eq!(unpainted, None, "{width}x{height}");
             assert_eq!(buf[(width - 1, height - 2)].bg, theme::BG);
-            assert_eq!(buf[(1, height - 3)].bg, theme::BG);
         }
     }
 
     #[test]
-    fn status_chip_and_right_side_use_their_colours() {
+    fn status_mode_and_right_side_use_their_colours() {
         let buf = buffer(&App::new(Vim, 132, 36));
-        assert_eq!(buf[(1, 35)].bg, theme::ACCENT);
-        assert_eq!(buf[(1, 35)].fg, theme::CHIP_FG);
-        assert_eq!(buf[(120, 35)].fg, theme::ACCENT);
+        assert_eq!(buf[(28, 34)].symbol(), "I");
+        assert_eq!(
+            (buf[(28, 34)].fg, buf[(28, 34)].bg),
+            (theme::DEFAULT, theme::BG)
+        );
+        assert_eq!(buf[(118, 34)].symbol(), "s");
+        assert_eq!(buf[(118, 34)].fg, theme::SUBTLE);
     }
 
     #[test]
     fn the_right_pane_shows_only_the_view_asked_for() {
         for (view, title, others) in [
-            (View::Diff, " Diff ", [" Workflows ", " Background agents "]),
+            (View::Diff, "Diff", [" Workflows ", " Background agents "]),
             (
                 View::Workflows,
-                " Workflows ",
+                "Workflows",
                 [" Diff ", " Background agents "],
             ),
-            (
-                View::Agents,
-                " Background agents ",
-                [" Diff ", " Workflows "],
-            ),
+            (View::Agents, "Background agents", [" Diff ", " Workflows "]),
         ] {
             let mut app = with_right_pane(App::new(Vim, 132, 30));
             app.set_view(view);
@@ -615,7 +779,7 @@ mod tests {
                 .iter()
                 .map(|row| row.chars().skip(98).collect())
                 .collect();
-            assert!(pane[0].starts_with(&format!("┌─{title}")), "{}", pane[0]);
+            assert!(pane[1].starts_with(&format!("  {title}")), "{}", pane[1]);
             for other in others {
                 assert!(
                     pane.iter().all(|row| !row.contains(other)),

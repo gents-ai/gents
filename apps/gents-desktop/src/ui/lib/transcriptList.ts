@@ -28,6 +28,7 @@ import {
   useVirtualizer,
 } from "@tanstack/react-virtual";
 import { REST_MS, STILL_FRAMES, viewRests } from "./viewRest";
+import { reducedMotion } from "@/motion";
 
 /* where a row is read from: the reader's eye sits this far below the top */
 const READING_LINE_PX = 72;
@@ -116,9 +117,6 @@ const insetOf = (el: Element) => {
 const composerOf = (el: Element) =>
   parseFloat(getComputedStyle(el).getPropertyValue("--composer-h")) || 0;
 const quoted = (value: string) => `"${value.replace(/["\\]/g, "\\$&")}"`;
-const reducedMotion = () =>
-  typeof matchMedia === "function" &&
-  matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
   const { scroller, subject, entries, keyOf, estimateOf } = options;

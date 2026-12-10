@@ -3,23 +3,38 @@ use std::ops::Range;
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag};
 use ratatui::style::Modifier;
 
-/// How a span of a reply draws.
+use crate::sample::Tone;
+
+/// Leads each item of a list without numbers, in place of its `-`, `*` or `+`.
+const BULLET: &str = "·";
+
+/// How a span of a row draws: its modifiers, inline code's tint, and a tone over the row's own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct Look {
     pub modifier: Modifier,
     pub code: bool,
+    pub tone: Option<Tone>,
 }
 
 impl Look {
     const CODE: Look = Look {
         modifier: Modifier::empty(),
         code: true,
+        tone: None,
     };
 
     pub(crate) fn styled(modifier: Modifier) -> Look {
         Look {
             modifier,
             code: false,
+            tone: None,
+        }
+    }
+
+    pub(crate) fn toned(tone: Tone) -> Look {
+        Look {
+            tone: Some(tone),
+            ..Look::default()
         }
     }
 
@@ -27,12 +42,20 @@ impl Look {
         Look {
             modifier: self.modifier | other.modifier,
             code: self.code || other.code,
+            tone: other.tone.or(self.tone),
         }
     }
 }
 
 /// Ranges of a text and how each draws.
 pub(crate) type Marks = Vec<(Range<usize>, Look)>;
+
+/// A code block in a reply's shown text: its byte range and the language its fence names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CodeBlock {
+    pub range: Range<usize>,
+    pub lang: String,
+}
 
 /// A table in a reply's shown text: its byte range, and each row's cells as byte ranges, the head
 /// first, each cell with the spaces around it.
@@ -42,13 +65,16 @@ pub(crate) struct Table {
     pub rows: Vec<Vec<Range<usize>>>,
 }
 
-/// A reply as the shell shows it: `source` without the markdown delimiters it recognizes, the
-/// byte ranges of that text they styled, and its tables. Control characters but newlines are cut
-/// as well, since a row never draws them; every other byte stays as typed.
-pub(crate) fn render(source: &str) -> (String, Marks, Vec<Table>) {
+/// A reply as the shell shows it: `source` without the markdown delimiters it recognizes, each
+/// bullet as `BULLET`, the byte ranges of that text they styled, its tables and its code blocks.
+/// Control characters but newlines are cut as well, since a row never draws them; every other
+/// byte stays as typed.
+pub(crate) fn render(source: &str) -> (String, Marks, Vec<Table>, Vec<CodeBlock>) {
     let mut cuts = Vec::new();
+    let mut bullets = Vec::new();
     let mut marks = Vec::new();
     let mut tables = Vec::new();
+    let mut blocks = Vec::new();
     let mut open: Vec<Look> = Vec::new();
     let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES;
     let events = Parser::new_ext(source, options).into_offset_iter();
@@ -59,6 +85,21 @@ pub(crate) fn render(source: &str) -> (String, Marks, Vec<Table>) {
         match event {
             Event::Start(tag) => {
                 table(&tag, &range, &mut tables);
+                match &tag {
+                    Tag::Item if matches!(source.as_bytes()[range.start], b'-' | b'*' | b'+') => {
+                        bullets.push(range.start);
+                    }
+                    Tag::CodeBlock(kind) => blocks.push(CodeBlock {
+                        range: range.clone(),
+                        lang: match kind {
+                            CodeBlockKind::Fenced(info) => info.split_whitespace().next(),
+                            CodeBlockKind::Indented => None,
+                        }
+                        .unwrap_or_default()
+                        .to_string(),
+                    }),
+                    _ => {}
+                }
                 open.push(opened(source, &tag, &range, &mut cuts));
             }
             Event::End(_) => {
@@ -88,12 +129,14 @@ pub(crate) fn render(source: &str) -> (String, Marks, Vec<Table>) {
         kept.end = kept.end.max(next.end);
         true
     });
-    let shift = |at: usize| {
+    let cut = |at: usize| {
         let before = cuts
             .iter()
             .map(|cut| cut.end.min(at).saturating_sub(cut.start));
         at - before.sum::<usize>()
     };
+    let grown = BULLET.len() - 1;
+    let shift = |at: usize| cut(at) + bullets.iter().filter(|&&bullet| bullet < at).count() * grown;
     let moved = |range: &Range<usize>| shift(range.start)..shift(range.end);
     let marks = marks
         .into_iter()
@@ -110,6 +153,13 @@ pub(crate) fn render(source: &str) -> (String, Marks, Vec<Table>) {
                 .collect(),
         })
         .collect();
+    let blocks = blocks
+        .into_iter()
+        .map(|block| CodeBlock {
+            range: moved(&block.range),
+            ..block
+        })
+        .collect();
     let mut text = String::with_capacity(source.len());
     let mut at = 0;
     for cut in &cuts {
@@ -117,7 +167,11 @@ pub(crate) fn render(source: &str) -> (String, Marks, Vec<Table>) {
         at = cut.end;
     }
     text.push_str(&source[at..]);
-    (text, marks, tables)
+    for &bullet in bullets.iter().rev() {
+        let at = cut(bullet);
+        text.replace_range(at..at + 1, BULLET);
+    }
+    (text, marks, tables, blocks)
 }
 
 /// Notes where a table, each of its rows and each of their cells start.
@@ -164,13 +218,12 @@ fn opened(source: &str, tag: &Tag, range: &Range<usize>, cuts: &mut Vec<Range<us
                 cuts.push(range.start..range.start + hashes + spaces);
                 closing_hashes(source, range.start + hashes, range, cuts);
             }
-            Look::styled(Modifier::BOLD)
+            Look::toned(Tone::Heading)
         }
         Tag::CodeBlock(CodeBlockKind::Fenced(_)) => {
             fences(source, range, cuts);
-            Look::CODE
+            Look::default()
         }
-        Tag::CodeBlock(CodeBlockKind::Indented) => Look::CODE,
         _ => Look::default(),
     }
 }
@@ -238,7 +291,7 @@ mod tests {
     use super::*;
 
     fn shown(source: &str) -> (String, Vec<(String, Look)>) {
-        let (text, marks, _) = render(source);
+        let (text, marks, ..) = render(source);
         let marked = marks
             .into_iter()
             .map(|(range, look)| (text[range].to_string(), look))
@@ -247,10 +300,7 @@ mod tests {
     }
 
     fn look(modifier: Modifier) -> Look {
-        Look {
-            modifier,
-            code: false,
-        }
+        Look::styled(modifier)
     }
 
     fn bold() -> Look {
@@ -258,10 +308,20 @@ mod tests {
     }
 
     fn code() -> Look {
-        Look {
-            modifier: Modifier::empty(),
-            code: true,
-        }
+        Look::CODE
+    }
+
+    fn heading() -> Look {
+        Look::toned(Tone::Heading)
+    }
+
+    /// The text of each code block of `source` as shown, and its language.
+    fn blocks(source: &str) -> Vec<(String, String)> {
+        let (text, .., blocks) = render(source);
+        let shown = blocks.into_iter();
+        shown
+            .map(|block| (text[block.range].to_string(), block.lang))
+            .collect()
     }
 
     fn marked(pairs: &[(&str, Look)]) -> Vec<(String, Look)> {
@@ -298,29 +358,38 @@ mod tests {
     }
 
     #[test]
-    fn a_heading_loses_its_hashes_and_shows_bold() {
+    fn a_heading_loses_its_hashes_and_shows_as_a_heading() {
         assert_eq!(
             shown("## Fix\nnext"),
-            ("Fix\nnext".to_string(), marked(&[("Fix", bold())]))
+            ("Fix\nnext".to_string(), marked(&[("Fix", heading())]))
         );
         assert_eq!(
             shown("## Summary ##\nnext"),
-            ("Summary\nnext".to_string(), marked(&[("Summary", bold())]))
+            (
+                "Summary\nnext".to_string(),
+                marked(&[("Summary", heading())])
+            )
         );
         assert_eq!(render("# C#").0, "C#", "a hash not after a space is text");
     }
 
     #[test]
     fn a_fenced_block_loses_its_fence_lines() {
+        let source = "Here:\n```rust\nlet x = 1;\n```\nDone.";
         assert_eq!(
-            shown("Here:\n```rust\nlet x = 1;\n```\nDone."),
-            (
-                "Here:\nlet x = 1;\nDone.".to_string(),
-                marked(&[("let x = 1;\n", code())])
-            )
+            shown(source),
+            ("Here:\nlet x = 1;\nDone.".to_string(), Vec::new())
+        );
+        assert_eq!(
+            blocks(source),
+            [("let x = 1;\n".to_string(), "rust".to_string())]
         );
         assert_eq!(render("x\n```\ncode\n```").0, "x\ncode");
-        assert_eq!(render("- item\n  ```\n  code\n  ```").0, "- item\n  code");
+        assert_eq!(
+            blocks("x\n```\ncode\n```"),
+            [("code".to_string(), String::new())]
+        );
+        assert_eq!(render("- item\n  ```\n  code\n  ```").0, "· item\n  code");
         assert_eq!(render("```\n```").0, "");
         assert_eq!(render("> ```\n> code\n> ```\nafter").0, "> code\nafter");
     }
@@ -328,15 +397,16 @@ mod tests {
     #[test]
     fn streaming_markdown_shows_as_typed_until_it_closes() {
         assert_eq!(shown("a **b"), ("a **b".to_string(), Vec::new()));
+        assert_eq!(render("open:\n```\nstill").0, "open:\nstill");
         assert_eq!(
-            shown("open:\n```\nstill"),
-            ("open:\nstill".to_string(), marked(&[("still", code())]))
+            blocks("open:\n```\nstill"),
+            [("still".to_string(), String::new())]
         );
     }
 
     #[test]
     fn a_table_reports_its_cells() {
-        let (text, marks, tables) = render("x\n\n| a | **b** |\n|---|---|\n| 1 |\n\ny");
+        let (text, marks, tables, _) = render("x\n\n| a | **b** |\n|---|---|\n| 1 |\n\ny");
         assert_eq!(text, "x\n\n| a | b |\n|---|---|\n| 1 |\n\ny");
         assert_eq!(
             &text[tables[0].range.clone()],
@@ -356,8 +426,20 @@ mod tests {
     }
 
     #[test]
+    fn bullets_show_as_dots_and_keep_the_styles_after_them() {
+        assert_eq!(
+            shown("- one\n* **two**\n+ three\n1. four"),
+            (
+                "· one\n· two\n· three\n1. four".to_string(),
+                marked(&[("two", bold())])
+            )
+        );
+        assert_eq!(render("> - quoted").0, "> · quoted");
+    }
+
+    #[test]
     fn everything_else_stays_as_typed() {
-        let source = "- one\n| a | b |\n> quote\n[x](y) snake_case_name a * b * c \\*";
+        let source = "| a | b |\n> quote\n[x](y) snake_case_name a * b * c \\*";
         assert_eq!(shown(source), (source.to_string(), Vec::new()));
     }
 }

@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "menu-bar-attention"
+description = "Allow the main view to mark the menu bar icon while something waits on the person."
+commands.allow = ["desktop_set_attention"]

@@ -1,35 +1,22 @@
 import { useMemo } from "react";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import {
-  parseMailboxQuestion,
-  type MailboxItemView,
-} from "@source-inc/gents-desktop-client";
+import type { MailboxItemView } from "@source-inc/gents-desktop-client";
 import { useApp } from "../app/AppContext";
 import { chatDraftsFor } from "../../hooks/chatDrafts";
+import { sessionQuestions } from "../../hooks/fleetStore";
 import { useFleet } from "./useFleet";
 
 const NONE: readonly MailboxItemView[] = [];
 
-/** The open questions the agent in a session asked this client, oldest
-    first. The one place the session reads its questions from, so a change
-    in who files them changes only this. */
+/** A session's open questions (`sessionQuestions`), oldest first. */
 export function useSessionQuestions(
   scope: { nodeDid: string; sessionId: string } | null,
 ): readonly MailboxItemView[] {
   return useFleet(
     useShallow((state) => {
       if (!scope) return NONE;
-      const asked = Object.values(state.mailboxOf)
-        .flat()
-        .filter(
-          (m) =>
-            m.kind === "ask" &&
-            m.status === "open" &&
-            m.sessionId === scope.sessionId &&
-            m.targetNodeDid === scope.nodeDid &&
-            parseMailboxQuestion(m) !== null,
-        );
+      const asked = sessionQuestions(state, scope);
       return asked.length
         ? asked.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
         : NONE;

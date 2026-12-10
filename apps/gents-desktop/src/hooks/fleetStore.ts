@@ -1,11 +1,12 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 
-import type {
-  DeploymentView,
-  DesktopClientSnapshot,
-  MailboxItemView,
-  SessionSummary,
-  UnkeptChangeView,
+import {
+  parseMailboxQuestion,
+  type DeploymentView,
+  type DesktopClientSnapshot,
+  type MailboxItemView,
+  type SessionSummary,
+  type UnkeptChangeView,
 } from "@source-inc/gents-desktop-client";
 
 export type NodeKey = string;
@@ -61,6 +62,34 @@ export function listedSession(
   if (!nodeDid || !sessionId) return null;
   return fleet.byNodeSessionId[nodeKeyOf({ nodeDid })]?.get(sessionId) ?? null;
 }
+
+type SessionScope = { nodeDid: string; sessionId: string };
+
+/** The open mailbox items the agent in a session filed for this client. */
+export const sessionItems = (
+  fleet: Pick<FleetState, "mailboxOf">,
+  scope: SessionScope,
+): MailboxItemView[] =>
+  Object.values(fleet.mailboxOf)
+    .flat()
+    .filter(
+      (m) =>
+        m.status === "open" &&
+        m.sessionId === scope.sessionId &&
+        m.targetNodeDid === scope.nodeDid,
+    );
+
+/** Whether an item is a question its session asked. The one place
+    questions are told apart, so a change in who files them changes only
+    this. */
+export const isSessionQuestion = (m: MailboxItemView) =>
+  m.kind === "ask" && parseMailboxQuestion(m) !== null;
+
+/** The open questions the agent in a session asked this client. */
+export const sessionQuestions = (
+  fleet: Pick<FleetState, "mailboxOf">,
+  scope: SessionScope,
+): MailboxItemView[] => sessionItems(fleet, scope).filter(isSessionQuestion);
 
 const EMPTY: FleetState = {
   nodeKeys: [],

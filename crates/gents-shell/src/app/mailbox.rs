@@ -2,14 +2,12 @@ use super::layers::LayerKind;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
 
-use super::picks::{note_row, pick_rows, pickable};
-use super::prompt::{asked_rows, item_key_row, prompt_rows, typed, wrapped};
+use super::prompt::typed;
 use super::transcript::clip;
 use super::work::item;
-use super::{scrolled, stepped, App, By, Pane};
-use crate::draw::sessions::mailbox_lines;
-use crate::layout::{left_boxes, sessions_can_dock, sidebar_can_dock, sidebar_rows_area};
-use crate::sample::{note, RowAction, SidebarRow, Tone, View};
+use super::{stepped, App, Pane};
+use crate::layout::{inside, left_boxes, sessions_can_dock};
+use crate::sample::{RowAction, SidebarRow, Tone};
 use crate::source::{Answer, MailboxEntry};
 
 /// Where `item` is in `entries`.
@@ -20,35 +18,24 @@ fn position(entries: &[MailboxEntry], item: Option<&String>) -> Option<usize> {
 }
 
 impl App {
-    /// The left pane's Sessions box and the Mailbox box under it, a row for each line its rows
-    /// wrap to inside its borders.
+    /// The rows of the sessions list and of the mailbox under it, a row for each item.
     pub fn left_boxes(&self, pane: Rect) -> (Rect, Rect) {
-        let lines = mailbox_lines(&self.mailbox_rows(), pane.width.saturating_sub(2));
-        left_boxes(pane, lines.len())
+        left_boxes(inside(pane), self.mailbox.len())
     }
 
-    /// The Mailbox box's rows: each item's mark and title, and its day.
+    /// The Mailbox box's rows: each item's mark and title. `!` is a gate or an item answered by
+    /// choosing or typing, `·` the rest.
     pub fn mailbox_rows(&self) -> Vec<SidebarRow> {
-        if self.mailbox.is_empty() {
-            return vec![note(" nothing waiting", Tone::Label)];
-        }
         let row = |(index, entry): (usize, &MailboxEntry)| {
-            let prompt = &entry.prompt;
-            let (mark, tone) = match prompt.kind.as_str() {
-                "ask" | "gate" => ('!', Tone::Warn),
-                _ => ('·', Tone::Plain),
-            };
-            let text = format!(" {mark} {}", prompt.title);
-            SidebarRow {
-                date: entry.day.label(),
-                ..item(text, tone, RowAction::ShowItem(index))
-            }
+            let mark = if entry.needs_you() { '!' } else { '·' };
+            let text = format!(" {mark} {}", entry.prompt.title);
+            item(text, Tone::Plain, RowAction::ShowItem(index))
         };
         self.mailbox.iter().enumerate().map(row).collect()
     }
 
     /// The selection and the shown item each stay on their item while it is listed, else move to
-    /// the item now at its place. An emptied mailbox puts back the view the first item replaced.
+    /// the item now at its place.
     pub(super) fn set_mailbox(&mut self, entries: Vec<MailboxEntry>) {
         let selected = self.mailbox_sel.and_then(|row| self.mailbox.get(row));
         let selected = selected.map(|entry| entry.prompt.item.clone());
@@ -65,109 +52,23 @@ impl App {
         }
         let at = last.map(|last| shown_at.unwrap_or(0).min(last));
         self.shown_item = at.map(|at| self.mailbox[at].prompt.item.clone());
-        self.item_scroll = 0;
-        self.clear_picks();
-        if self.shown_item.is_none() && self.view == View::Mailbox {
-            self.set_view(self.before_item);
-        }
     }
 
-    /// The right pane shows the `index`th item and takes the keys where it docks; elsewhere it
-    /// opens as a layer over any open.
+    /// The conversation shows the `index`th item as its panel, which takes the keys.
     pub(super) fn show_item(&mut self, index: usize) {
         let Some(entry) = self.mailbox.get(index) else {
             return;
         };
-        let shown = entry.prompt.item.clone();
-        let replaced = match self.view {
-            View::Subagent => self.before_subagent.1,
-            view => view,
-        };
-        if replaced != View::Mailbox {
-            self.before_item = replaced;
-        }
-        if self.shown_item.as_ref() != Some(&shown) {
-            self.clear_picks();
-        }
-        self.shown_item = Some(shown);
-        self.item_scroll = 0;
+        self.shown_item = Some(entry.prompt.item.clone());
         self.mailbox_sel = Some(index);
-        self.set_view(View::Mailbox);
-        self.open_sidebar();
-        if sidebar_can_dock(self.size.0) {
-            self.focus_pane(Pane::Sidebar);
-        }
+        self.layers.clear();
+        self.focus_pane(Pane::Panel);
     }
 
-    /// The shown item, while the right pane shows the Mailbox view.
+    /// The item the conversation shows, while it is listed.
     pub fn shown_entry(&self) -> Option<&MailboxEntry> {
-        let shown = self.view == View::Mailbox && self.right_pane_shown();
-        let at = position(&self.mailbox, self.shown_item.as_ref()).filter(|_| shown)?;
+        let at = position(&self.mailbox, self.shown_item.as_ref())?;
         self.mailbox.get(at)
-    }
-
-    /// `item_lines` wrapped to `width`.
-    pub fn item_rows(&self, entry: &MailboxEntry, width: u16) -> Vec<(String, Tone)> {
-        let shown = wrapped(self.item_lines(entry), width).into_iter();
-        shown.map(|(row, tone, _)| (row, tone)).collect()
-    }
-
-    /// Who asked and where, then the item as a prompt shows it, a question's options as the
-    /// list, with the view's keys. An agent or session the shell does not list shows as what
-    /// the item names.
-    pub(super) fn item_lines(&self, entry: &MailboxEntry) -> Vec<(String, Tone)> {
-        let day = entry.day.label();
-        let session = entry.opens.as_ref().map(|opens| {
-            let listed = self
-                .sessions
-                .iter()
-                .find(|session| session.id == opens.root);
-            let name = listed.map_or(&opens.root, |session| &session.name);
-            format!("{name} · {day}")
-        });
-        let asker = self.agent_name(&entry.agent);
-        let mut rows = vec![
-            (format!("{} · {asker}", entry.prompt.kind), Tone::Label),
-            (session.unwrap_or_else(|| day.to_string()), Tone::Label),
-        ];
-        let keys = item_key_row(
-            &entry.prompt,
-            self.keymap.set(),
-            self.sidebar_layer_open(),
-            entry.opens.is_some(),
-            self.mailbox.len() > 1,
-        );
-        if pickable(&entry.prompt) {
-            rows.extend(asked_rows(&entry.prompt));
-            let ticks = &self.item_ticks;
-            let bound = self.box_answers_shown();
-            rows.extend(pick_rows(&entry.prompt, self.item_cursor, ticks, bound));
-            rows.push((keys, Tone::Label));
-        } else {
-            rows.extend(prompt_rows(&entry.prompt, 0, keys));
-        }
-        rows
-    }
-
-    /// The shown item moves `by` within the right pane's rows; `By::End` goes to either end.
-    pub(super) fn scroll_item(&mut self, down: bool, by: By) {
-        let Some(pane) = self.sidebar_pane() else {
-            return;
-        };
-        let rows = self.visible_rows(Pane::Sidebar, sidebar_rows_area(pane, self.view));
-        let Some(entry) = self.shown_entry() else {
-            return;
-        };
-        let total = self.item_rows(entry, rows.width).len();
-        self.item_scroll = scrolled(self.item_scroll, down, by, total, rows.height);
-    }
-
-    /// The right pane's shown item, or else its subagent, as `scroll_subagent` scrolls one.
-    pub(super) fn scroll_sidebar(&mut self, up: bool, by: By) {
-        match self.view {
-            View::Mailbox => self.scroll_item(!up, by),
-            _ => self.scroll_subagent(up, by),
-        }
     }
 
     /// The next or previous item shows, stopping at either end.
@@ -177,21 +78,38 @@ impl App {
         }
     }
 
-    /// Whether the shown item's view has the keys.
-    pub(super) fn item_has_keys(&self) -> bool {
-        self.sidebar_has_keys() && self.shown_entry().is_some()
+    /// Whether the shown item's panel has the keys.
+    pub(crate) fn item_has_keys(&self) -> bool {
+        self.layers.is_empty() && self.focus == Pane::Panel && self.shown_entry().is_some()
     }
 
-    /// Whether the keys start an answer: the shown item's view has them, and it takes typed text.
+    /// Whether the shown item's panel has the keys and its item opens a session.
+    pub(crate) fn item_opens(&self) -> bool {
+        self.item_has_keys()
+            && self
+                .shown_entry()
+                .is_some_and(|entry| entry.opens.is_some())
+    }
+
+    /// Whether the keys start an answer: the shown item's panel has them, and it takes typed text.
     pub(super) fn item_takes_text(&self) -> bool {
         self.item_has_keys() && self.shown_entry().is_some_and(|entry| typed(&entry.prompt))
     }
 
-    /// The item the keys answer: the shown one while its view has them, else the one the box
+    /// The item the keys answer: the shown one while its panel has them, else the one the box
     /// answers while the box has them.
     pub(super) fn keyed_entry(&self) -> Option<&MailboxEntry> {
         let shown = self.shown_entry().filter(|_| self.item_has_keys());
         shown.or_else(|| self.bound_entry().filter(|_| self.box_has_keys()))
+    }
+
+    /// The Mailbox list's selected item, while the sessions list has the keys.
+    pub(crate) fn listed_entry(&self) -> Option<&MailboxEntry> {
+        let keys = match self.layers.last() {
+            Some(top) => top.kind == LayerKind::Sessions,
+            None => self.focus == Pane::Sessions,
+        };
+        self.mailbox.get(self.mailbox_sel.filter(|_| keys)?)
     }
 
     /// The item the active tab's box answers, while it is listed.
@@ -258,17 +176,16 @@ impl App {
             self.notice = Some(notice);
             return self.enter_input();
         }
-        let note = shown.and_then(note_row);
         self.tabs[self.active].answering =
             shown.map(|prompt| (prompt.item.clone(), prompt.title.clone()));
-        self.item_cursor = note.unwrap_or(self.item_cursor);
         self.enter_input();
     }
 
     /// The session an item was asked in, as the session list opens it, and the subagent that
-    /// asked it beside: the item the keys answer, else the shown one.
+    /// asked it beside: the item the keys answer, else the shown one, which stays shown.
     pub(super) fn open_item_session(&mut self) {
-        let Some(entry) = self.keyed_entry().or_else(|| self.shown_entry()) else {
+        let listed = self.listed_entry().or_else(|| self.keyed_entry());
+        let Some(entry) = listed.or_else(|| self.shown_entry()) else {
             self.notice = Some("nothing to open".to_string());
             return;
         };
@@ -277,6 +194,8 @@ impl App {
             return;
         };
         let asker = self.agent_name(&entry.agent);
+        let kept = (self.shown_item.as_ref() == Some(&entry.prompt.item))
+            .then(|| entry.prompt.item.clone());
         let listed = self
             .sessions
             .iter()
@@ -285,16 +204,20 @@ impl App {
             (Some(session.tab.clone()), session.agent.clone())
         });
         self.open_tab_on(opens.root, name, agent);
+        if kept.is_some() {
+            self.shown_item = kept;
+            self.follow_panel(false);
+        }
         if let Some(child) = opens.child {
             self.open_subagent(child, asker);
         }
     }
 
-    /// The left pane's Mailbox list takes the keys back, on the shown item's row.
-    pub(super) fn back_to_mailbox(&mut self) {
-        self.sessions_wanted = true;
-        self.focus_pane(Pane::Sessions);
-        self.mailbox_sel = position(&self.mailbox, self.shown_item.as_ref());
+    /// The shown item closes, and the Mailbox list takes the keys on its row.
+    pub(super) fn close_item(&mut self) {
+        let at = position(&self.mailbox, self.shown_item.take().as_ref());
+        self.focus_mailbox();
+        self.mailbox_sel = at.or(self.mailbox_sel);
     }
 
     /// The left pane's Mailbox list takes the keys: docked where it docks, else as a layer.
@@ -319,16 +242,17 @@ mod tests {
     use ratatui::crossterm::event::Event;
 
     use crate::app::layers::LayerKind;
-    use crate::app::prompt::item_key_row;
     use crate::app::transcript::Tab;
     use crate::app::{App, Mode, Pane};
-    use crate::commands::Effect;
+    use crate::draw::agent::cursor;
+    use crate::draw::panel::Panel;
+    use crate::draw::{theme, FOCUS_BAR};
     use crate::jump::Target;
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
     use crate::sample::{Opens, RunState, Running, Tone, View};
-    use crate::source::{Answer, Context, Day, Intent, ItemSession, MailboxEntry, Prompt, Update};
+    use crate::source::{Answer, Day, Intent, ItemSession, MailboxEntry, Prompt, Update};
     use crate::testing::{
-        click_text, drain, entry, find, kinds, press, request_of, right_pane, screen, sent,
+        buffer, click_text, drain, entry, find, kinds, press, request_of, screen, sent,
         session_row, type_text, with_mailbox,
     };
 
@@ -344,37 +268,37 @@ mod tests {
         let long = MailboxEntry {
             prompt: Prompt {
                 title: "a question long enough to run past the pane".to_string(),
-                ..entry("i1", "ask").prompt
+                ..entry("i1", "gate").prompt
             },
-            ..entry("i1", "ask")
+            ..entry("i1", "gate")
         };
         let yesterday = MailboxEntry {
             day: Day::Yesterday,
+            when: "yest".to_string(),
             ..entry("i2", "finished")
         };
         let (app, _) = with_mailbox(Vim, (132, 36), vec![long, yesterday]);
         let s = screen(&app);
-        assert_eq!(find(&s, "Mailbox (2)"), Some((29, 3)));
-        assert_eq!(find(&s, "! a question").map(|(row, _)| row), Some(30));
+        assert_eq!(find(&s, "MAILBOX 2"), Some((32, 3)));
+        assert_eq!(find(&s, "! a question").map(|(row, _)| row), Some(33));
         assert_eq!(
-            find(&s, "today"),
-            Some((30, 22)),
-            "the day stays whole at the right edge"
+            find(&s, "10:42"),
+            Some((33, 19)),
+            "the time stays whole at the right edge"
         );
-        assert!(!s[30].contains("past the pane"));
-        assert_eq!(find(&s, "· i2 title").map(|(row, _)| row), Some(33));
-        assert_eq!(find(&s, "yesterday"), Some((33, 18)));
+        assert!(!s[33].contains("past the pane") && s[33].contains('…'));
+        assert_eq!(find(&s, "· i2 title").map(|(row, _)| row), Some(34));
+        assert_eq!(find(&s, "yest"), Some((34, 20)));
 
         let s = screen(&with_mailbox(Vim, (132, 36), Vec::new()).0);
-        assert_eq!(find(&s, " Mailbox "), Some((32, 2)));
-        assert_eq!(find(&s, "nothing waiting").map(|(row, _)| row), Some(33));
+        assert_eq!(find(&s, "MAILBOX"), None);
     }
 
     #[test]
     fn the_session_keys_walk_on_into_the_mailbox_and_back() {
         for (set, focus, down, up) in [
             (Vim, "esc ctrl-w h", "j", "k"),
-            (Regular, "alt-o", "down", "up"),
+            (Regular, "f6", "down", "up"),
             (Emacs, "ctrl-x o", "ctrl-n", "ctrl-p"),
         ] {
             let entries = vec![entry("i1", "ask"), entry("i2", "ask")];
@@ -438,8 +362,8 @@ mod tests {
         press(&mut app, &"j ".repeat(19));
         assert_eq!(app.mailbox_sel, Some(19));
         let s = screen(&app);
-        assert_eq!(find(&s, "! i20 title").map(|(row, _)| row), Some(33));
-        assert_eq!(find(&s, "! i1 title"), None);
+        assert_eq!(find(&s, "· i20 title").map(|(row, _)| row), Some(34));
+        assert_eq!(find(&s, "· i1 title"), None);
     }
 
     #[test]
@@ -449,7 +373,6 @@ mod tests {
         app.sessions_sel = session_row("pack review notes");
         let s = screen(&app);
         assert_eq!(find(&s, "pack review notes").map(|(row, _)| row), Some(10));
-        assert_eq!(find(&s, "+ New session"), None);
         click_text(&mut app, "pack review notes");
         assert_eq!(
             app.tabs[app.active].session.as_deref(),
@@ -463,7 +386,7 @@ mod tests {
             "G goes to the pane's last row, the mailbox's"
         );
         press(&mut app, "g g");
-        assert_eq!((app.mailbox_sel, app.sessions_sel), (None, 0));
+        assert_eq!((app.mailbox_sel, app.sessions_sel), (None, 1));
         app.mailbox_sel = Some(0);
         press(&mut app, "/");
         type_text(&mut app, "weekly");
@@ -512,27 +435,29 @@ mod tests {
     }
 
     #[test]
-    fn the_view_shows_the_item_in_full() {
+    fn the_panel_shows_the_item_in_full() {
         let (app, _) = with_mailbox(Vim, (132, 36), vec![choice(), entry("i2", "ask")]);
         let row = |text: &str, tone| (text.to_string(), tone);
+        let choice_row = |text: &str| (text.to_string(), String::new());
         assert_eq!(
-            app.item_rows(&choice(), 120),
-            [
-                row("ask · Engineer", Tone::Label),
-                row("flaky recovery test · today", Tone::Label),
-                row("! q1 title", Tone::Warn),
-                row("  Which channel ships?", Tone::Label),
-                row("  stable ships today", Tone::Label),
-                row("", Tone::Plain),
-                row("▸ stable", Tone::Accent),
-                row("  beta", Tone::Plain),
-                row("  ✎ Something else", Tone::Plain),
-                row("", Tone::Plain),
-                row(
-                    "  j/k move · enter sends   i to type your own words or skip   o open session   ]/[ next/previous",
-                    Tone::Label
-                ),
-            ]
+            app.panel(&choice().prompt, Some(&choice())),
+            Panel {
+                title: "q1 title".to_string(),
+                meta: "Engineer · flaky recovery test".to_string(),
+                right: "asked 10:42".to_string(),
+                body: vec![
+                    row("Which channel ships?", Tone::Plain),
+                    row("stable ships today", Tone::Plain),
+                ],
+                choices: vec![
+                    choice_row("stable"),
+                    choice_row("beta"),
+                    choice_row("type your own answer"),
+                    choice_row("skip"),
+                ],
+                selected: 0,
+                scroll: 0,
+            }
         );
         let unknown = MailboxEntry {
             agent: "did:key:zR".to_string(),
@@ -540,11 +465,8 @@ mod tests {
             ..entry("i3", "finished")
         };
         assert_eq!(
-            app.item_rows(&unknown, 120)[..2],
-            [
-                row("finished · did:key:zR", Tone::Label),
-                row("today", Tone::Label)
-            ]
+            app.panel(&unknown.prompt, Some(&unknown)).meta,
+            "did:key:zR"
         );
         let unlisted = ItemSession {
             root: "gone".to_string(),
@@ -556,84 +478,42 @@ mod tests {
             ..entry("i4", "finished")
         };
         assert_eq!(
-            app.item_rows(&unlisted, 120)[1],
-            row("gone · today", Tone::Label),
+            app.panel(&unlisted.prompt, Some(&unlisted)).meta,
+            "Engineer · gone",
             "a session the shell does not list shows as the item names it"
         );
     }
 
     #[test]
-    fn the_key_row_says_which_keys_apply() {
-        let ack = entry("a1", "finished").prompt;
-        assert_eq!(
-            item_key_row(&ack, Vim, false, true, true),
-            "  y ok   n dismiss   o open session   ]/[ next/previous"
-        );
-        assert_eq!(
-            item_key_row(&ack, Vim, false, false, false),
-            "  y ok   n dismiss"
-        );
-        assert_eq!(
-            item_key_row(&ack, Regular, false, true, true),
-            "  enter ok   /dismiss   /open"
-        );
-        assert_eq!(
-            item_key_row(&ack, Emacs, false, false, true),
-            "  enter ok   /dismiss"
-        );
-        assert_eq!(
-            item_key_row(&ack, Vim, true, true, true),
-            "  enter ok   d dismiss   o open session"
-        );
-        let reply = Prompt {
-            answer: Answer::Reply,
-            ..ack
-        };
-        assert_eq!(
-            item_key_row(&reply, Regular, true, true, false),
-            "  too narrow to answer here   o open session"
-        );
-        assert_eq!(
-            item_key_row(&reply, Vim, false, true, false),
-            "  i to type a reply, enter sends   n dismiss   o open session"
-        );
-    }
-
-    #[test]
-    fn enter_on_a_row_shows_its_item_and_gives_the_pane_the_keys() {
+    fn enter_on_a_row_shows_its_item_as_the_panel() {
         let entries = vec![entry("i1", "ask"), entry("i2", "ask")];
         let (mut app, _) = with_mailbox(Vim, (132, 36), entries);
         jump_to_mailbox(&mut app);
+        let sidebar = app.tabs[0].sidebar;
         press(&mut app, "j enter");
         assert_eq!(
-            (app.view, app.focus, app.tabs[0].sidebar),
-            (View::Mailbox, Pane::Sidebar, true)
+            (app.focus, app.shown_item.as_deref(), app.tabs[0].sidebar),
+            (Pane::Panel, Some("i2"), sidebar)
         );
-        let pane = right_pane(&app);
-        assert!(
-            find(&pane, " Mailbox ").is_some() && find(&pane, "! i2 title").is_some(),
-            "{pane:#?}"
-        );
+        let s = screen(&app);
+        assert!(find(&s, "i2 title  Engineer").is_some(), "{s:#?}");
     }
 
     #[test]
-    fn esc_goes_back_to_the_list_and_the_pane_keeps_the_item() {
+    fn esc_closes_the_item_back_to_the_list() {
         let entries = vec![entry("i1", "ask"), entry("i2", "ask")];
         let (mut app, _) = with_mailbox(Vim, (132, 36), entries);
         jump_to_mailbox(&mut app);
         press(&mut app, "j enter esc");
         assert_eq!((app.focus, app.mailbox_sel), (Pane::Sessions, Some(1)));
-        press(&mut app, "k");
-        assert!(
-            find(&right_pane(&app), "! i2 title").is_some(),
-            "moving the selection keeps the shown item"
-        );
+        assert_eq!(app.shown_item, None);
+        assert!(find(&screen(&app), "i2 title  Engineer").is_none());
         press(&mut app, "esc");
-        assert_eq!((app.focus, app.view), (Pane::Sessions, View::Mailbox));
+        assert_eq!(app.focus, Pane::Agent);
     }
 
     #[test]
-    fn the_view_follows_the_list() {
+    fn the_panel_follows_the_list() {
         let entries = vec![entry("i1", "ask"), entry("i2", "ask"), entry("i3", "ask")];
         let (mut app, _) = with_mailbox(Vim, (132, 36), entries);
         jump_to_mailbox(&mut app);
@@ -649,12 +529,13 @@ mod tests {
         );
         app.apply(Update::Mailbox(vec![entry("i1", "ask")]));
         assert_eq!(app.shown_item.as_deref(), Some("i1"));
+        assert_eq!(app.focus, Pane::Panel);
         app.apply(Update::Mailbox(Vec::new()));
-        assert_eq!((app.view, app.shown_item.as_deref()), (View::Diff, None));
+        assert_eq!((app.shown_item.as_deref(), app.focus), (None, Pane::Agent));
     }
 
     #[test]
-    fn a_long_item_scrolls() {
+    fn a_tall_item_keeps_its_title_and_choices_in_sight() {
         let lines: Vec<String> = (0..60).map(|n| format!("line {n}")).collect();
         let asked = entry("i1", "ask");
         let long = MailboxEntry {
@@ -667,14 +548,24 @@ mod tests {
         let (mut app, _) = with_mailbox(Vim, (132, 36), vec![long]);
         jump_to_mailbox(&mut app);
         press(&mut app, "enter");
-        let shows = |app: &App, text| find(&right_pane(app), text).is_some();
-        assert!(shows(&app, "ask · Engineer") && !shows(&app, "line 59"));
-        press(&mut app, "j");
-        assert!(!shows(&app, "ask · Engineer"), "one row down");
-        press(&mut app, "G");
-        assert!(shows(&app, "line 59"));
-        press(&mut app, "g g");
-        assert!(shows(&app, "ask · Engineer"));
+        let s = screen(&app);
+        assert!(find(&s, "i1 title  Engineer").is_some() && find(&s, "› 1 ok").is_some());
+        assert!(find(&s, "line 0").is_some() && find(&s, "line 59").is_none());
+        let (cut, column) = find(&s, "more lines").expect("where the body is cut");
+        let (_, dots) = find(&s[usize::from(cut)..], "… ").expect("the marker");
+        assert_eq!(buffer(&app)[(dots, cut)].fg, theme::SUBTLE);
+        assert!(dots < column);
+        press(&mut app, &"pgdn ".repeat(10));
+        let s = screen(&app);
+        assert!(find(&s, "line 59").is_some(), "the body's end: {s:#?}");
+        assert!(find(&s, "i1 title  Engineer").is_some() && find(&s, "› 1 ok").is_some());
+        assert_eq!(find(&s, "more lines"), None);
+        press(&mut app, &"pgup ".repeat(10));
+        assert!(find(&screen(&app), "line 0").is_some());
+        let s = screen(&app);
+        let (choice, _) = find(&s, "› 1 ok").expect("the choice");
+        let (message, _) = find(&s, "> ").expect("the box");
+        assert!(choice < message, "the box stays under the panel");
     }
 
     #[test]
@@ -683,7 +574,7 @@ mod tests {
         let (mut app, _) = with_mailbox(Vim, (132, 36), many);
         jump_to_mailbox(&mut app);
         press(&mut app, &"j ".repeat(19));
-        click_text(&mut app, "! i12 title");
+        click_text(&mut app, "· i12 title");
         assert_eq!(
             (app.mailbox_sel, app.shown_item.as_deref()),
             (Some(11), Some("i12"))
@@ -691,43 +582,29 @@ mod tests {
     }
 
     #[test]
-    fn an_emptied_mailbox_puts_back_the_view_a_subagent_replaced() {
-        let (mut app, _intents) = with_mailbox(Vim, (132, 36), vec![entry("i1", "ask")]);
-        app.tabs[0].session = Some("s1".to_string());
-        let researcher = Running {
-            name: "researcher".to_string(),
-            job: "researcher job".to_string(),
-            status: "working".to_string(),
-            state: RunState::Working,
-            opens: Opens::Agent("c1".to_string()),
-        };
-        app.apply(Update::Running {
-            session: "s1".to_string(),
-            rows: vec![researcher],
+    fn the_item_closes_when_the_session_changes_but_for_its_own() {
+        let (mut app, _) = shown(Vim, vec![entry("i1", "ask")]);
+        let other = app.push_tab(Tab::new_session());
+        app.tabs[other].session = Some("s2".to_string());
+        app.apply(Update::Prompts {
+            session: "s2".to_string(),
+            prompts: vec![entry("g1", "gate").prompt],
         });
-        app.run_effect(Effect::ShowSidebar(View::Workflows));
-        press(&mut app, "up enter");
-        assert_eq!(app.view, View::Subagent);
-        press(&mut app, ":");
-        type_text(&mut app, "mailbox");
-        press(&mut app, "enter enter");
-        assert_eq!(app.view, View::Mailbox);
+        app.activate_tab(other);
+        assert_eq!(app.shown_item, None);
+        assert!(
+            find(&screen(&app), "g1 title").is_some(),
+            "its own approval"
+        );
 
-        app.apply(Update::Mailbox(Vec::new()));
-        assert_eq!(app.view, View::Workflows);
-        assert!(find(&right_pane(&app), " Workflows ").is_some());
-    }
+        let (mut app, _) = shown(Vim, vec![entry("i1", "ask")]);
+        app.open_session(session_row("pack registry"));
+        assert_eq!(app.shown_item, None, "a session opened from the list");
 
-    #[test]
-    fn another_tab_keeps_the_view() {
-        let (mut app, _) = with_mailbox(Vim, (132, 36), vec![entry("i1", "ask")]);
-        jump_to_mailbox(&mut app);
-        press(&mut app, "enter");
-        let mut other = Tab::new_session();
-        other.sidebar = true;
-        app.push_tab(other);
-        press(&mut app, "g t");
-        assert!(find(&right_pane(&app), "! i1 title").is_some());
+        let (mut app, _) = shown(Vim, vec![entry("i1", "ask")]);
+        press(&mut app, "o");
+        assert_eq!(app.shown_item.as_deref(), Some("i1"), "o opens its own");
+        assert_eq!(app.focus, Pane::Panel);
     }
 
     /// `with_mailbox` with the first entry shown and nothing sent yet.
@@ -770,23 +647,12 @@ mod tests {
                 item: "a1".to_string(),
             }]
         };
-        for (set, keys) in [
-            (Vim, "y"),
-            (Vim, "enter"),
-            (Vim, "n"),
-            (Vim, "d"),
-            (Regular, "enter"),
-            (Emacs, "enter"),
-        ] {
-            let (mut app, intended) = shown(set, vec![entry("a1", "finished")]);
-            press(&mut app, keys);
-            assert_eq!(sent(&intended), dismissed(), "{set:?} {keys}");
-        }
-        for set in [Regular, Emacs] {
-            let (mut app, intended) = shown(set, vec![entry("a1", "finished")]);
-            type_text(&mut app, "/dismiss");
-            press(&mut app, "enter");
-            assert_eq!(sent(&intended), dismissed(), "{set:?}");
+        for set in [Regular, Vim, Emacs] {
+            for keys in ["1", "enter"] {
+                let (mut app, intended) = shown(set, vec![entry("a1", "finished")]);
+                press(&mut app, keys);
+                assert_eq!(sent(&intended), dismissed(), "{set:?} {keys}");
+            }
         }
         let asked = entry("d1", "ask");
         let document = MailboxEntry {
@@ -799,23 +665,16 @@ mod tests {
             },
             ..asked
         };
-        for (set, keys) in [(Vim, "y"), (Regular, "enter")] {
+        for (set, keys) in [(Vim, "1"), (Regular, "enter")] {
             let (mut app, intended) = shown(set, vec![document.clone()]);
             press(&mut app, keys);
             assert_eq!(app.take_clipboard().as_deref(), Some("key:1"), "{set:?}");
             assert!(sent(&intended).is_empty());
         }
-        let (mut app, intended) = shown(Vim, vec![choice()]);
-        press(&mut app, "d");
-        assert_eq!(
-            app.notice.as_deref(),
-            Some("this question needs an answer; it cannot be dismissed")
-        );
-        assert!(sent(&intended).is_empty());
     }
 
     #[test]
-    fn o_and_open_open_the_items_session() {
+    fn o_opens_the_items_session() {
         let (mut app, intended) = shown(Vim, vec![entry("i1", "ask")]);
         press(&mut app, "o");
         assert_eq!(
@@ -825,8 +684,7 @@ mod tests {
         assert_eq!(sent(&intended), [open("flaky recovery test", "Reviewer")]);
 
         let (mut app, intended) = shown(Regular, vec![entry("i1", "ask")]);
-        type_text(&mut app, "/open");
-        press(&mut app, "enter");
+        press(&mut app, "o");
         assert_eq!(sent(&intended), [open("flaky recovery test", "Reviewer")]);
 
         let unlisted = ItemSession {
@@ -914,18 +772,18 @@ mod tests {
         press(&mut app, "esc");
         assert_eq!(
             (app.view, app.shown_item.as_deref()),
-            (View::Mailbox, Some("i2"))
+            (View::Diff, Some("i2"))
         );
 
         let (mut app, _intended) = shown(Vim, vec![child]);
         press(&mut app, "o");
         app.apply(Update::Mailbox(Vec::new()));
         press(&mut app, "esc");
-        assert_eq!(app.view, View::Diff, "never an empty Mailbox view");
+        assert_eq!((app.view, app.shown_item.as_deref()), (View::Diff, None));
     }
 
     #[test]
-    fn an_item_shown_over_its_own_subagent_falls_back_past_the_mailbox() {
+    fn an_item_opens_without_touching_the_right_pane() {
         let asked = entry("i1", "ask");
         let child = ItemSession {
             child: Some("c1".to_string()),
@@ -940,7 +798,10 @@ mod tests {
         assert_eq!(app.view, View::Subagent);
         app.show_item(1);
         app.apply(Update::Mailbox(Vec::new()));
-        assert_eq!(app.view, View::Diff, "never an empty Mailbox view");
+        assert_eq!(
+            (app.view, app.shown_item.as_deref()),
+            (View::Subagent, None)
+        );
     }
 
     #[test]
@@ -956,17 +817,17 @@ mod tests {
         press(&mut app, "[");
         assert_eq!(app.shown_item.as_deref(), Some("i2"));
         assert!(
-            app.tabs[0].sidebar && app.sessions_wanted,
+            !app.tabs[0].sidebar && app.sessions_wanted,
             "the brackets step instead of toggling the panes"
         );
         press(&mut app, "ctrl-w [");
         assert_eq!(app.shown_item.as_deref(), Some("i2"));
         assert!(!app.sessions_wanted, "ctrl-w [ still hides the sessions");
         press(&mut app, "ctrl-w ]");
-        assert!(!app.tabs[0].sidebar, "ctrl-w ] still hides the pane");
+        assert!(app.tabs[0].sidebar, "ctrl-w ] still shows the pane");
         let (mut app, _) = shown(Regular, vec![entry("i1", "ask"), entry("i2", "ask")]);
         press(&mut app, "ctrl-r");
-        assert!(!app.tabs[0].sidebar, "ctrl-r still hides the pane");
+        assert!(app.tabs[0].sidebar, "ctrl-r still shows the pane");
     }
 
     #[test]
@@ -976,13 +837,7 @@ mod tests {
             text: text.to_string(),
             picks: Vec::new(),
         };
-        for (set, start) in [
-            (Vim, "i"),
-            (Vim, "enter"),
-            (Vim, "y"),
-            (Regular, "enter"),
-            (Emacs, ""),
-        ] {
+        for (set, start) in [(Vim, "i"), (Vim, "enter"), (Regular, "enter"), (Emacs, "")] {
             let (mut app, intended) = shown(set, vec![asking("q1")]);
             press(&mut app, start);
             type_text(&mut app, "ship it");
@@ -994,58 +849,72 @@ mod tests {
             assert_eq!(sent(&intended), [reply("ship it")], "{set:?} {start}");
             assert_eq!(app.tabs[0].answering, None, "{set:?}: sending ends it");
         }
-        let (mut app, intended) = shown(Vim, vec![choice()]);
-        press(&mut app, "2");
-        assert!(find(&screen(&app), "answering \"q1 title\"").is_some());
-        press(&mut app, "enter");
-        assert_eq!(
-            sent(&intended),
-            [reply("2")],
-            "a typed character starts the answer"
-        );
     }
 
-    /// Answering a question whose title outruns the box, with an amber context told.
+    /// With no session to open and no other item to step to, `o`, `[` and `]` type.
     #[test]
-    fn an_answering_title_stops_short_of_the_context() {
-        for (size, shown_label) in [
-            (None, "~118k / 200k · compacts at 150k"),
-            (Some((40, 16)), "~118k / 200k ─╮"),
-        ] {
-            let long = MailboxEntry {
-                prompt: Prompt {
-                    title: "a question whose title runs on well past the box's edge".to_string(),
-                    ..asking("q1").prompt
-                },
-                ..asking("q1")
-            };
-            let (mut app, _) = shown(Vim, vec![long]);
-            press(&mut app, "i");
-            type_text(&mut app, "yes");
-            app.tabs[0].context = Some(Context {
-                used: 118_402,
-                window: 200_000,
-                threshold: 150_000,
-            });
-            if let Some((width, height)) = size {
-                app.handle(Event::Resize(width, height));
-            }
+    fn item_letters_the_status_row_does_not_name_type() {
+        let alone = MailboxEntry {
+            opens: None,
+            ..choice()
+        };
+        let (mut app, intended) = shown(Regular, vec![alone]);
+        type_text(&mut app, "open [it]");
+        assert_eq!(app.tabs[0].input.text(), "open [it]");
+        assert_eq!(bound(&app), Some("q1"));
+        assert!(sent(&intended).is_empty());
+        assert_eq!(app.notice, None);
+    }
+
+    #[test]
+    fn digits_type_into_an_answer_in_words() {
+        for set in [Regular, Emacs] {
+            let (mut app, intended) = shown(set, vec![asking("q1")]);
             let s = screen(&app);
-            let (y, label) = find(&s, shown_label).expect("the label");
-            let row: Vec<char> = s[usize::from(y)].chars().collect();
-            let start =
-                find(&s[usize::from(y)..=usize::from(y)], "answering \"").expect("the title");
-            assert!(start.1 < label);
-            let title: String = row[usize::from(start.1)..usize::from(label)]
-                .iter()
-                .collect();
-            assert!(title.contains('…'), "{title}");
-            let end = title.trim_end().chars().count() as u16 + start.1 - 1;
+            let (title, column) = find(&s, "q1 title  Engineer").expect("the panel");
+            let (message, x) = find(&s, "> ").expect("the box");
+            let buf = buffer(&app);
+            assert_ne!(buf[(column - 2, title)].symbol(), FOCUS_BAR, "{set:?}");
+            assert_eq!(buf[(x - 2, message)].symbol(), FOCUS_BAR, "{set:?}");
+            assert_eq!(find(&s, "› 1 type your answer"), None, "{set:?}");
+            let status = &s[s.len() - 2];
             assert!(
-                end + 2 < label,
-                "{title:?} ends a cell before the label's space"
+                status.contains("  type your answer   "),
+                "{set:?}: {status}"
             );
+            assert!(!status.contains("1 type"), "{set:?}: {status}");
+            type_text(&mut app, "25 minutes");
+            assert_eq!(app.tabs[0].input.text(), "25 minutes", "{set:?}");
+            assert!(sent(&intended).is_empty(), "{set:?}");
         }
+    }
+
+    #[test]
+    fn the_label_takes_the_boxs_first_row_and_the_text_the_next() {
+        let (mut app, _) = shown(Regular, vec![asking("q1")]);
+        type_text(&mut app, "ship it");
+        let s = screen(&app);
+        let (label, x) = find(&s, "answering \"q1 title\"").expect("the label");
+        assert_eq!(
+            find(&s, "> ship it"),
+            Some((label + 1, x)),
+            "the text under it"
+        );
+        let padding: String = s[usize::from(label - 1)]
+            .chars()
+            .skip(usize::from(x))
+            .collect();
+        assert!(
+            padding.trim().is_empty(),
+            "the box's padding row stays blank"
+        );
+        assert_eq!(buffer(&app)[(x, label - 1)].bg, theme::FIELD);
+        let pane = app.panes().expect("the shell").agent;
+        assert_eq!(
+            cursor(&app, pane).y,
+            label + 1,
+            "the cursor on the text's row"
+        );
     }
 
     #[test]
@@ -1162,59 +1031,13 @@ mod tests {
     }
 
     #[test]
-    fn a_layer_answers_with_the_keys_its_row_draws() {
-        for (set, down) in [(Regular, "down"), (Vim, "j"), (Emacs, "ctrl-n")] {
-            let (mut app, intended) =
-                with_mailbox(set, (104, 30), vec![entry("a1", "finished"), asking("q1")]);
-            app.focus_mailbox();
-            press(&mut app, "enter");
-            assert_eq!(
-                (kinds(&app), app.focus),
-                (vec![LayerKind::Sidebar], Pane::Sessions),
-                "{set:?}"
-            );
-            assert!(
-                find(&screen(&app), "enter ok   d dismiss").is_some(),
-                "{set:?}"
-            );
-            press(&mut app, "d");
-            assert_eq!(
-                sent(&intended),
-                [Intent::Dismiss {
-                    item: "a1".to_string()
-                }],
-                "{set:?}"
-            );
-            press(&mut app, "esc");
-            assert!(app.layers.is_empty(), "{set:?}");
-            assert_eq!(app.mailbox_sel, Some(0), "{set:?}");
-
-            press(&mut app, &format!("{down} enter"));
-            let s = screen(&app);
-            assert!(find(&s, "too narrow to answer here").is_some(), "{set:?}");
-            assert_eq!(find(&s, "type a reply"), None, "{set:?}");
-            press(&mut app, "enter d y 2");
-            assert!(
-                sent(&intended).is_empty() && app.tabs[0].input.is_empty(),
-                "{set:?}"
-            );
-            press(&mut app, "o");
-            assert!(app.layers.is_empty(), "{set:?}");
-            assert_eq!(
-                app.tabs[app.active].session.as_deref(),
-                Some("flaky recovery test"),
-                "{set:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn below_ninety_columns_the_view_opens_over_the_sessions_layer() {
+    fn below_ninety_columns_the_item_opens_in_the_conversation() {
         let (mut app, _) = with_mailbox(Vim, (70, 24), vec![entry("i1", "ask")]);
         app.focus_mailbox();
+        assert_eq!(kinds(&app), [LayerKind::Sessions]);
         press(&mut app, "enter");
-        assert_eq!(kinds(&app), [LayerKind::Sessions, LayerKind::Sidebar]);
-        assert!(find(&screen(&app), "esc close · j/k scroll").is_some());
+        assert_eq!((kinds(&app), app.focus), (vec![], Pane::Panel));
+        assert!(find(&screen(&app), "› 1 ok").is_some());
         press(&mut app, "esc");
         assert_eq!(kinds(&app), [LayerKind::Sessions]);
         assert_eq!(app.mailbox_sel, Some(0));
@@ -1241,7 +1064,7 @@ mod tests {
 
     #[test]
     fn the_keys_on_a_subagent_answer_its_prompt_while_the_box_is_bound() {
-        for (set, bind, answer) in [(Regular, "enter", "enter"), (Vim, "i", "y")] {
+        for (set, bind, answer) in [(Regular, "enter", "1"), (Vim, "i", "1")] {
             let (mut app, intended) = shown(set, vec![asking("q1")]);
             app.tabs[0].session = Some("s1".to_string());
             let researcher = Running {
@@ -1299,7 +1122,7 @@ mod tests {
         press(&mut app, "x");
         assert_eq!(
             (bound(&app), app.mode, app.focus),
-            (None, Mode::Normal, Pane::Sidebar),
+            (None, Mode::Normal, Pane::Panel),
             "a stray key"
         );
         assert!(app.tabs[0].input.is_empty());
@@ -1339,8 +1162,8 @@ mod tests {
     }
 
     #[test]
-    fn a_slash_command_from_the_item_view_addresses_the_item() {
-        for set in [Regular, Emacs] {
+    fn d_on_an_item_dismisses_neither_it_nor_the_gate() {
+        for set in [Regular, Vim, Emacs] {
             let (mut app, intended) = with_mailbox(set, (132, 36), vec![entry("a1", "finished")]);
             app.tabs[0].session = Some("s1".to_string());
             app.apply(Update::Prompts {
@@ -1350,26 +1173,16 @@ mod tests {
             app.focus_mailbox();
             press(&mut app, "enter");
             assert_eq!(app.shown_item.as_deref(), Some("a1"), "{set:?}");
-            type_text(&mut app, "/dismiss");
-            press(&mut app, "enter");
-            assert_eq!(
-                sent(&intended),
-                [Intent::Dismiss {
-                    item: "a1".to_string()
-                }],
-                "{set:?}: the notice, not the tab's gate"
-            );
+            press(&mut app, "d");
+            assert!(sent(&intended).is_empty(), "{set:?}");
+            assert_eq!(find(&screen(&app), "d dismiss"), None, "{set:?}");
         }
     }
 
     #[test]
-    fn vim_letters_stay_commands_on_the_item_and_digits_answer() {
+    fn vim_letters_stay_commands_on_the_item() {
         let (mut app, _intended) = shown(Vim, vec![asking("q1")]);
-        assert!(
-            find(&right_pane(&app), "i to type a reply").is_some(),
-            "{:#?}",
-            right_pane(&app)
-        );
+        assert!(find(&screen(&app), "› 1 type your answer").is_some());
         press(&mut app, "x");
         assert_eq!(
             (bound(&app), app.mode),
@@ -1377,8 +1190,25 @@ mod tests {
             "a letter bound to nothing"
         );
         assert!(app.tabs[0].input.is_empty());
-        press(&mut app, "2");
-        assert_eq!(bound(&app), Some("q1"));
-        assert_eq!(app.tabs[0].input.text(), "2");
+    }
+
+    #[test]
+    fn regular_and_emacs_type_every_letter_of_an_answer_in_words() {
+        for set in [Regular, Emacs] {
+            let (mut app, intended) = shown(set, vec![asking("q1")]);
+            type_text(&mut app, "do it");
+            assert_eq!(sent(&intended), Vec::<Intent>::new(), "{set:?}");
+            assert_eq!(
+                (bound(&app), app.tabs[0].input.text().as_str()),
+                (Some("q1"), "do it"),
+                "{set:?}"
+            );
+            let (mut app, _) = shown(set, vec![asking("q1")]);
+            app.tabs[0].welcome = false;
+            let s = screen(&app);
+            assert!(find(&s, "  1 type your answer").is_some(), "{set:?}");
+            assert_eq!(find(&s, "›"), None, "{set:?}: the box has the keys");
+            assert_eq!(find(&s, "o open session"), None, "{set:?}: o types");
+        }
     }
 }

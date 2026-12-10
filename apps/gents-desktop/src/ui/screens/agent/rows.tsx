@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { cn } from "@gents/ui/lib/utils";
 import { useHomeFolder } from "@/hooks/useHomeFolder";
 import { shortPath } from "@/lib/paths";
+import { reducedMotion } from "@/motion";
 import {
   FieldContent,
   FieldDescription,
@@ -197,7 +198,7 @@ export function Unfold({
       el.querySelector<HTMLElement>("input, textarea, select, button")?.focus({
         preventScroll: true,
       });
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const still = reducedMotion();
     /* once grown, so the whole group can come into view */
     const timer = setTimeout(
       () =>

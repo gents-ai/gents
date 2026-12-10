@@ -5,6 +5,11 @@ import { createStore } from "zustand/vanilla";
 import { FLAGS, type FlagId, type FlagSetting } from "./lib/flags";
 import { browserStorage, storedStrings } from "./lib/storage";
 import { applyTheme, systemTheme, type Theme, type ThemePreference } from "./theme";
+import {
+  applyReducedMotion,
+  REDUCED_MOTION_QUERY,
+  type ReduceMotionPreference,
+} from "./motion";
 import { ZOOM_STEPS } from "./lib/zoom";
 import type { NotifyKind } from "./lib/notify/events";
 
@@ -29,6 +34,7 @@ export type FollowUp = "steer" | "queue";
 
 export type Preferences = {
   theme: ThemePreference;
+  reduceMotion: ReduceMotionPreference;
   nav: NavMode;
   /** the rail and sidebar put away entirely on a wide window, whatever
       `nav` is; the phone's menu is unaffected */
@@ -56,6 +62,9 @@ export type Preferences = {
   hiddenAgents: string[];
   /** which kinds of thing the app's notifications tell this device about */
   notify: Record<NotifyKind, boolean>;
+  /** whether this device offered once to turn the system's notifications
+      on; it never offers again by itself, Settings still does */
+  notifyOffered: boolean;
   /** the plugins' notification kinds turned on on this device, each as
       `pluginNotifySwitch(key, kind)`; every other kind is off */
   pluginNotify: string[];
@@ -113,6 +122,7 @@ function restoreNotify(
 
 const initial = (): Preferences => ({
   theme: "system",
+  reduceMotion: "system",
   nav: "hover",
   navHidden: false,
   navCollapsed: "hover",
@@ -127,6 +137,7 @@ const initial = (): Preferences => ({
   hiddenNodes: [],
   hiddenAgents: [],
   notify: { ...NOTIFY_ALL },
+  notifyOffered: false,
   pluginNotify: [],
   starterPacksDismissed: [],
   thingsToTrySeen: [],
@@ -181,6 +192,10 @@ export function restorePreferences(
       saved.theme === "system" || saved.theme === "light" || saved.theme === "dark"
         ? saved.theme
         : defaults.theme,
+    reduceMotion:
+      saved.reduceMotion === "system" || saved.reduceMotion === "always"
+        ? saved.reduceMotion
+        : defaults.reduceMotion,
     nav:
       typeof saved.nav === "string" && NAV_MODES.includes(saved.nav)
         ? (saved.nav as NavMode)
@@ -221,6 +236,10 @@ export function restorePreferences(
       ? storedStrings(saved.hiddenAgents)
       : defaults.hiddenAgents,
     notify: restoreNotify(saved.notify, defaults.notify),
+    notifyOffered:
+      typeof saved.notifyOffered === "boolean"
+        ? saved.notifyOffered
+        : defaults.notifyOffered,
     pluginNotify: Array.isArray(saved.pluginNotify)
       ? storedStrings(saved.pluginNotify)
       : defaults.pluginNotify,
@@ -249,6 +268,10 @@ export const preferences = {
   setTheme(theme: ThemePreference) {
     store.setState({ theme });
     applyTheme(theme);
+  },
+  setReduceMotion(reduceMotion: ReduceMotionPreference) {
+    store.setState({ reduceMotion });
+    applyReducedMotion(reduceMotion);
   },
   /** a mode chosen; open on hover or icons only is also what the sidebar
       collapses back to from now on */
@@ -321,6 +344,9 @@ export const preferences = {
   setNotify(kind: NotifyKind, on: boolean) {
     store.setState({ notify: { ...store.getState().notify, [kind]: on } });
   },
+  markNotifyOffered() {
+    store.setState({ notifyOffered: true });
+  },
   dismissStarterPacks(nodeDid: string) {
     store.setState({
       starterPacksDismissed: toggled(
@@ -366,13 +392,17 @@ export function followZoom(apply: (zoom: number) => void) {
 export function followOtherWindows() {
   const reread = (event: StorageEvent) => {
     if (event.key !== "gents-preferences") return;
-    void Promise.resolve(store.persist.rehydrate()).then(applyChosenTheme);
+    void Promise.resolve(store.persist.rehydrate()).then(applyChosenAppearance);
   };
   window.addEventListener("storage", reread);
   return () => window.removeEventListener("storage", reread);
 }
 
-export const applyChosenTheme = () => applyTheme(store.getState().theme);
+export function applyChosenAppearance() {
+  const { theme, reduceMotion } = store.getState();
+  applyTheme(theme);
+  applyReducedMotion(reduceMotion);
+}
 
 export function usePreferences<T>(select: (preferences: Preferences) => T): T {
   return useStore(store, select);
@@ -381,11 +411,15 @@ export function usePreferences<T>(select: (preferences: Preferences) => T): T {
 /* the system's appearance, kept current so a page following it changes as
    the system does */
 const system = createStore<{ theme: Theme }>(() => ({ theme: systemTheme() }));
-if (typeof matchMedia === "function")
+if (typeof matchMedia === "function") {
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
     system.setState({ theme: systemTheme() });
     if (store.getState().theme === "system") applyTheme("system");
   });
+  matchMedia(REDUCED_MOTION_QUERY).addEventListener("change", () =>
+    applyReducedMotion(store.getState().reduceMotion),
+  );
+}
 
 /** The theme drawn: the chosen one, or the system's while following it. */
 export const useTheme = (): Theme => {
@@ -394,6 +428,7 @@ export const useTheme = (): Theme => {
   return chosen === "system" ? shown : chosen;
 };
 export const useThemePreference = () => usePreferences((p) => p.theme);
+export const useReduceMotionPreference = () => usePreferences((p) => p.reduceMotion);
 export const useNavMode = () => usePreferences((p) => p.nav);
 export const useNavHidden = () => usePreferences((p) => p.navHidden);
 export const useSidebarMode = (): SidebarMode =>
@@ -421,6 +456,7 @@ export const useHiddenAgents = () => usePreferences((p) => p.hiddenAgents);
 export const useNotifyKinds = () => usePreferences((p) => p.notify);
 /** the kinds this device is told about, for the notification owner */
 export const notifyKinds = () => store.getState().notify;
+export const notifyOffered = () => store.getState().notifyOffered;
 export const usePluginNotify = () => usePreferences((p) => p.pluginNotify);
 /** whether the person turned this plugin's kind on, on this device */
 export const pluginNotifyOn = (key: string, kind: string) =>

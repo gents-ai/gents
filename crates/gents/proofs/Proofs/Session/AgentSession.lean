@@ -25,14 +25,16 @@ structure Title where
   source : TitleSource
   deriving DecidableEq, Repr
 
-/-- The title a manual request carries: the trimmed conversation title, with
-source task, or none when the title is absent or blank. -/
+/-- The title a task-started request carries: the trimmed task label as a
+placeholder, so the generated-title owner renames the session after what the
+run is about, or none when the title is absent or blank. The label holds no
+clock or digest, so a retried fire signs the same title. -/
 def requestTitle (raw : Option String) : Option Title :=
   match raw with
   | none => none
   | some text =>
       if text.trim.isEmpty then none
-      else some { text := text.trim, source := .task }
+      else some { text := text.trim, source := .placeholder }
 
 /-- Enqueueing a manual request publishes its AgentSession, carrying the
 request's title, in the request's own transaction: the router waits on an
@@ -41,8 +43,8 @@ pending forever (`RuntimeState.materializedSessionVisible`). -/
 def enqueueMaterializesSession : Bool := true
 
 theorem writes_manual_request_with_its_titled_session :
-    (requestTitle (some "mini-host-health-20260430t180405z")).map (·.text) =
-      some "mini-host-health-20260430t180405z" ∧
+    (requestTitle (some "Mini Host Health")).map (·.text) =
+      some "Mini Host Health" ∧
     enqueueMaterializesSession = true := by
   native_decide
 

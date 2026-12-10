@@ -12,7 +12,11 @@ pub(crate) const SEND_DEADLINE: Duration = Duration::from_secs(30);
 /// How an own line says its message was not sent, and the keys that act on it.
 pub(super) const UNSENT: &str = "not sent   /retry   /discard";
 
-const NOTHING_UNSENT: &str = "no unsent message in this tab";
+/// What starts the row an own line adds once its message was not sent, before the keys or how
+/// its request ended.
+pub(super) const NOT_SENT_ROW: &str = "not sent   ";
+
+const NOTHING_UNSENT: &str = "no unsent message in this session";
 
 /// Lean `ClientOptimisticSend.Status`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,6 +160,7 @@ fn own(request: &str, text: String) -> ChatLine {
         item: Some(own_item(request)),
         change: None,
         under: None,
+        tool: None,
         request: None,
     }
 }
@@ -234,7 +239,7 @@ impl App {
             Some(Drawn::Ended(ending)) => {
                 let shown = &mut tab.lines[at];
                 let text = sent.map_or_else(|| shown.text.clone(), |sent| sent.text);
-                shown.text = format!("{text}\nnot sent   {}", ending.name());
+                shown.text = format!("{text}\n{NOT_SENT_ROW}{}", ending.name());
                 shown.item = None;
             }
             _ => {
@@ -397,6 +402,7 @@ mod conformance {
             item: Some(item),
             change: None,
             under: None,
+            tool: None,
             request,
         }
     }

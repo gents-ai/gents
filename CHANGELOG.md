@@ -6,6 +6,18 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+## 1.0.0-rc5 - 2026-12-10
+
+- The runtime migrates off Tokio onto `nuclei`, `edge`, and `workers` across the
+  core crates, CLI, shell, and hosts (#4706, #4734).
+- `gents-shell` ships the overhauled TUI with tabbed sessions, live streaming
+  work/mailbox views, menus, and saved preferences (#4721).
+- Desktop adds contextual notification permission prompts and pacing (#4722),
+  menu-bar attention badges while work waits on the user (#4725), and a
+  reduce-motion setting following the OS or always reduced (#4726).
+- Task-started sessions take the task label as their initial placeholder title
+  and let the session titler rename them once conversation content arrives
+  (#4740).
 - `gents-media-host` holds a voice conversation: the microphone and speaker
   open together, microphone audio streams out in 20 ms frames at the rate
   the client asks for, speech is queued in chunks and can be hushed at once,

@@ -22,6 +22,7 @@ import { DirectiveChip, HeaderActionButton } from "./react/shell-widgets";
 import { pluginIcon } from "./icons";
 import type { NavItem } from "@/app/navRegistry";
 import type { Route } from "@/lib/router";
+import { reducedMotion } from "@/motion";
 
 /* the row lights for the route it points at: by name, and by the field
    that tells two rows of one name apart; a node is not one of them */
@@ -53,6 +54,7 @@ import {
   FRAME_LOAD_TIMEOUT_MS,
   isCallbackHandle,
   isRpcVerb,
+  type Appearance,
   type FrameToHost,
   type HostToFrame,
   type LoadedPlugin,
@@ -141,30 +143,33 @@ export function setSandboxTransportFactory(factory: TransportFactory | null): vo
   transportFactory = factory ?? createIframeTransport;
 }
 
-/* ---- the theme and the shell snapshot, pushed to every live frame ---- */
+/* ---- the appearance and the shell snapshot, pushed to every live frame ---- */
 
 const liveHosts = new Set<SandboxHost>();
 
-const currentTheme = (): "light" | "dark" =>
-  typeof document !== "undefined" && document.documentElement.dataset.theme === "dark"
-    ? "dark"
-    : "light";
+const currentAppearance = (): Appearance =>
+  typeof document === "undefined"
+    ? { theme: "light", reduceMotion: false }
+    : {
+        theme: document.documentElement.dataset.theme === "dark" ? "dark" : "light",
+        reduceMotion: reducedMotion(),
+      };
 
-let themeObserver: MutationObserver | null = null;
-function watchTheme() {
+let appearanceObserver: MutationObserver | null = null;
+function watchAppearance() {
   if (
-    themeObserver ||
+    appearanceObserver ||
     typeof MutationObserver === "undefined" ||
     typeof document === "undefined"
   )
     return;
-  themeObserver = new MutationObserver(() => {
-    const theme = currentTheme();
-    for (const host of liveHosts) host.post({ t: "theme", theme });
+  appearanceObserver = new MutationObserver(() => {
+    const appearance = currentAppearance();
+    for (const host of liveHosts) host.post({ t: "appearance", appearance });
   });
-  themeObserver.observe(document.documentElement, {
+  appearanceObserver.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ["data-theme"],
+    attributeFilter: ["data-theme", "data-reduce-motion"],
   });
 }
 
@@ -321,7 +326,7 @@ export class SandboxHost {
     const host = uxHost();
     if (!host)
       return Promise.reject(new Error("the UX plugin host is not installed yet"));
-    watchTheme();
+    watchAppearance();
     watchShell();
     const transport = transportFactory(this.options.key);
     this.transport = transport;
@@ -375,7 +380,7 @@ export class SandboxHost {
         ),
         shell: snapshot(host),
         dataNodeDid: this.options.dataNodeDid,
-        theme: currentTheme(),
+        appearance: currentAppearance(),
       });
     });
   }

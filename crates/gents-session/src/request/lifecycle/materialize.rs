@@ -266,7 +266,7 @@ pub fn pending_agent_request_spec(
         selected_skill_ids: prompt_selection.selected_skill_ids,
         initial_title: conversation_title.map(|text| gents_protocol::session::SessionTitle {
             text,
-            source: gents_protocol::session::SessionTitleSource::Task,
+            source: gents_protocol::session::SessionTitleSource::Placeholder,
         }),
         ..Default::default()
     };

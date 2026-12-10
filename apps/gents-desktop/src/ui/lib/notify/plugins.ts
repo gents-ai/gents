@@ -9,7 +9,7 @@ import {
 } from "../../../lib/nativeShell";
 import { isPluginSubpath, linkRoute } from "../links";
 import type { Route } from "../router";
-import { SYSTEM_BLOCKED, systemBlocks, type Notice } from "./platform";
+import { systemBlocked, systemBlocks, type Notice } from "./platform";
 import { createTeller, defaultTellerDeps } from "./watch";
 
 export const NOTIFY_TITLE_MAX = 80;
@@ -84,7 +84,7 @@ export function turnOnOffer(
   const off = "These are off until you turn them on.";
   return {
     title: `${sender(caller)} wants to notify you about “${label}”`,
-    description: blocked ? `${off} ${SYSTEM_BLOCKED}` : off,
+    description: blocked ? `${off} ${systemBlocked()}` : off,
   };
 }
 

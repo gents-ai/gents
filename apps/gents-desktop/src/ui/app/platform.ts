@@ -14,7 +14,7 @@ import { useSelectedNode } from "../hooks/useClient";
 import type { Route } from "../lib/router";
 import { useApp } from "./AppContext";
 import {
-  applyChosenTheme,
+  applyChosenAppearance,
   followOtherWindows,
   followZoom,
   preferences,
@@ -25,7 +25,7 @@ import { onZoomKeys, stepZoom, type ZoomAction } from "../lib/zoom";
 export function usePlatformSetup() {
   const { openExternalUrl } = useApp().actions;
   useEffect(() => {
-    applyChosenTheme();
+    applyChosenAppearance();
     applyShellPlatform();
   }, []);
   useEffect(

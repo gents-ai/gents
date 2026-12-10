@@ -103,7 +103,7 @@ pub(super) async fn test(
         Err(problem) => Err(problem.message),
     };
     match tested {
-        Ok(test) => (format!("ok · {} tools", test.tools.len()), Tone::Accent),
+        Ok(test) => (format!("ok · {} tools", test.tools.len()), Tone::Plain),
         Err(error) => (format!("Test failed: {error}"), Tone::Warn),
     }
 }

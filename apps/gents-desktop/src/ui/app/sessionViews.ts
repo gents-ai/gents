@@ -3,7 +3,7 @@ import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
 
 import { browserStorage } from "@/lib/storage";
-import type { SessionKey } from "../../hooks/fleetStore";
+import { shareUnchanged, type SessionKey } from "../../hooks/fleetStore";
 
 /** Where the reader left a session: the row read, its distance below the
     top of the view, and its message number, for reading the page around it
@@ -89,14 +89,24 @@ export function restoreSessionViews(stored: unknown): SessionViews {
   };
 }
 
+const KEY = "gents-session-views";
+
 const store = createStore<SessionViews>()(
   persist(initial, {
-    name: "gents-session-views",
+    name: KEY,
     version: 1,
     storage: createJSONStorage(() => browserStorage),
-    merge: (stored) => restoreSessionViews(stored),
+    /* what another window left unchanged keeps its identity here, so a
+       place it saves never reads as a change to the marks */
+    merge: (stored, current) => shareUnchanged(current, restoreSessionViews(stored)),
   }),
 );
+
+/* every window keeps its own copy; a session seen in one is seen in all */
+if (typeof window !== "undefined")
+  window.addEventListener("storage", (event) => {
+    if (event.key === KEY) void store.persist.rehydrate();
+  });
 
 export const sessionViews = {
   placeOf(session: string | null): ReadingPlace | null {
@@ -164,6 +174,11 @@ export const seenMarks = {
   start(now: string) {
     if (!store.getState().since) store.setState({ since: now });
   },
+  /** calls `then` each time a mark, or since when, changes */
+  follow: (then: () => void) =>
+    store.subscribe((state, prev) => {
+      if (state.seen !== prev.seen || state.since !== prev.since) then();
+    }),
 };
 
 export const resetSessionViews = () => store.setState(initial(), true);

@@ -54,7 +54,7 @@ pub(super) fn rows(reads: &[AccountUsageRead], now: DateTime<Utc>) -> Vec<MenuRo
     let width = width.unwrap_or_default();
     let refresh = MenuRow {
         enter: Some(MenuAct::RefreshUsage),
-        ..row(" Refresh".to_string(), Tone::Accent)
+        ..row(" Refresh".to_string(), Tone::Plain)
     };
     let mut rows = vec![refresh];
     if reads.is_empty() {

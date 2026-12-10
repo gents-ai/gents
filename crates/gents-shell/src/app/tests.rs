@@ -5,10 +5,10 @@ use crate::draw;
 use crate::draw::theme;
 use crate::keys::KeySet::{Emacs, Regular, Vim};
 use crate::sample::{RunState, Running};
-use crate::source::Ending;
+use crate::source::{Ending, SessionState};
 use crate::testing::{
-    buffer, find, keys, kinds, numbered, press, request_of, right_pane, screen, sent, session_row,
-    type_text, with_right_pane, with_sample_session,
+    buffer, find, keys, kinds, numbered, press, request_of, resolved, right_pane, screen, sent,
+    session_row, shows_words, type_text, with_right_pane, with_sample_session,
 };
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -83,26 +83,28 @@ fn empty_tab_starts_in_input_and_esc_i_round_trips() {
     assert_eq!(app.ctx(), KeyCtx::Input);
 
     let mut app = App::new(Emacs, 132, 36);
-    assert_eq!(app.chip(), "EMACS");
     assert_eq!(app.ctx(), KeyCtx::Input);
     press(&mut app, "esc");
     assert_eq!(app.ctx(), KeyCtx::Input);
-    assert_eq!(app.chip(), "EMACS");
 }
 
 #[test]
 fn enter_sends_and_appends_a_sample_reply() {
     for set in [Vim, Emacs] {
         let mut app = with_right_pane(App::new(set, 132, 36));
+        app.tabs[0].welcome = false;
         type_text(&mut app, "hi");
         press(&mut app, "enter");
         let s = screen(&app);
         assert_eq!(find(&s, "hi "), Some((4, 92)));
-        assert_eq!(find(&s, "Engineer"), Some((1, 46)));
+        assert_eq!(find(&s, "Engineer"), Some((1, 48)));
         let reply = "sample reply: nothing is wired to an agent yet.";
-        assert_eq!(find(&s, reply), Some((6, 31)));
+        assert_eq!(find(&s, reply), Some((7, 31)));
         assert!(app.tabs[0].input.is_empty());
-        assert!(buffer(&app).content().iter().all(|c| c.bg != theme::LOGO));
+        assert!(buffer(&app)
+            .content()
+            .iter()
+            .all(|c| c.bg != theme::HEADING));
 
         let tones: Vec<Tone> = app.tabs[0].lines.iter().map(|l| l.tone).collect();
         use Tone::{Plain, Reply, You};
@@ -400,11 +402,11 @@ fn the_box_grows_to_six_rows_then_scrolls_and_the_conversation_gives_way() {
     assert_eq!(rows(&app), at(3));
     let mut terminal = Terminal::new(TestBackend::new(132, 36)).unwrap();
     terminal.draw(|frame| draw::draw(&app, frame)).unwrap();
-    terminal.backend_mut().assert_cursor_position((40, top + 5));
+    terminal.backend_mut().assert_cursor_position((38, top + 5));
     press(&mut app, "up up up up up up up");
     assert_eq!(rows(&app), at(1));
     terminal.draw(|frame| draw::draw(&app, frame)).unwrap();
-    terminal.backend_mut().assert_cursor_position((40, top));
+    terminal.backend_mut().assert_cursor_position((38, top));
 }
 
 #[test]
@@ -473,7 +475,7 @@ fn the_slash_list_keeps_a_row_over_a_grown_box_in_the_smallest_windows() {
     let app = goal_and_lines(132, 36, 5);
     assert_eq!(
         find(&screen(&app), "step 5").map(|(row, _)| row),
-        Some(32),
+        Some(31),
         "where there is room the box keeps its six rows"
     );
 }
@@ -488,22 +490,6 @@ fn many_running_rows_in_the_smallest_window_leave_the_box_drawn() {
     press(&mut app, "esc ctrl-f");
     let s = screen(&app);
     assert!(find(&s, "> hi").is_some(), "{s:#?}");
-}
-
-#[test]
-fn the_startup_hint_gives_way_to_a_grown_box() {
-    let mut app = App::new(Regular, 132, 36);
-    type_text(&mut app, "a");
-    for line in ["b", "c", "d", "e", "f"] {
-        press(&mut app, "shift-enter");
-        type_text(&mut app, line);
-    }
-    let s = screen(&app);
-    let (row, _) = find(&s, "> a").expect("the box's first line");
-    let after = s[usize::from(row)].split_once("> a").expect("the line").1;
-    assert!(after.trim_start().starts_with('│'), "{after:?}");
-    assert_eq!(find(&s, "start typing"), None, "{s:#?}");
-    assert!(find(&s, "g e n t s").is_some());
 }
 
 #[test]
@@ -587,6 +573,7 @@ fn a_sent_message_keeps_its_blank_lines_and_indent() {
         item: None,
         change: None,
         under: None,
+        tool: None,
         request: None,
     }];
     let rows: Vec<String> = tab
@@ -594,10 +581,16 @@ fn a_sent_message_keeps_its_blank_lines_and_indent() {
         .into_iter()
         .map(|(row, _)| row)
         .collect();
-    let edge = " ".repeat(31);
+    let edge = " ".repeat(33);
     assert_eq!(
         rows,
-        [format!("{edge}one"), edge.clone(), format!("{edge}    two")]
+        [
+            String::new(),
+            format!("{edge}one"),
+            edge.clone(),
+            format!("{edge}    two"),
+            String::new()
+        ]
     );
 }
 
@@ -622,19 +615,20 @@ fn pasted_newline_sends_that_line() {
 #[test]
 fn scroll_never_runs_past_the_content() {
     let mut app = App::new(Vim, 132, 36);
+    app.tabs[0].welcome = false;
     app.tabs[0].lines = numbered(40);
     press(&mut app, "esc");
     for _ in 0..100 {
         press(&mut app, "k");
     }
     let s = screen(&app);
-    assert_eq!(find(&s, "message 0 "), Some((4, 30)));
+    assert_eq!(find(&s, "message 0 "), Some((3, 30)));
     let top = app.tabs[0].scroll;
     assert_eq!(top, 40 - 27);
 
     press(&mut app, "j");
     assert_eq!(app.tabs[0].scroll, top - 1);
-    assert_eq!(find(&screen(&app), "message 1 "), Some((4, 30)));
+    assert_eq!(find(&screen(&app), "message 1 "), Some((3, 30)));
 
     press(&mut app, "i");
     type_text(&mut app, "hi");
@@ -646,10 +640,11 @@ fn scroll_never_runs_past_the_content() {
 fn gg_and_shift_g_or_alt_angles_go_to_the_top_and_bottom() {
     for (set, top, bottom) in [(Vim, "esc g g", "G"), (Emacs, "alt-<", "alt->")] {
         let mut app = App::new(set, 132, 36);
+        app.tabs[0].welcome = false;
         app.tabs[0].lines = numbered(40);
         press(&mut app, top);
         assert_eq!(app.tabs[0].scroll, 40 - 27, "{set:?}");
-        assert_eq!(find(&screen(&app), "message 0 "), Some((4, 30)), "{set:?}");
+        assert_eq!(find(&screen(&app), "message 0 "), Some((3, 30)), "{set:?}");
         press(&mut app, bottom);
         assert_eq!(app.tabs[0].scroll, 0, "{set:?}");
     }
@@ -668,6 +663,7 @@ fn gg_and_shift_g_or_alt_angles_go_to_the_top_and_bottom() {
 #[test]
 fn scroll_comes_back_at_once_after_the_window_grows() {
     let mut app = App::new(Vim, 70, 24);
+    app.tabs[0].welcome = false;
     app.tabs[0].lines = numbered(40);
     press(&mut app, "esc");
     for _ in 0..100 {
@@ -694,8 +690,8 @@ fn cursor_sits_at_the_text_end() {
     type_text(&mut app, "hello");
     let mut terminal = Terminal::new(TestBackend::new(132, 36)).unwrap();
     terminal.draw(|frame| draw::draw(&app, frame)).unwrap();
-    terminal.backend_mut().assert_cursor_position((39, 32));
-    assert_eq!(find(&screen(&app), "hello"), Some((32, 34)));
+    terminal.backend_mut().assert_cursor_position((37, 31));
+    assert_eq!(find(&screen(&app), "hello"), Some((31, 32)));
 }
 
 #[test]
@@ -718,11 +714,11 @@ fn long_and_wide_text_keeps_the_cursor_in_the_box() {
     let mut terminal = Terminal::new(TestBackend::new(70, 24)).unwrap();
     terminal.draw(|frame| draw::draw(&app, frame)).unwrap();
     let position = terminal.backend().cursor_position();
-    assert_eq!(position.y, 20);
+    assert_eq!(position.y, 19);
     assert!(position.x >= 6 && position.x < 66, "{position:?}");
     let buf = terminal.backend().buffer();
-    assert_eq!(buf[(2, 20)].symbol(), "│");
-    assert_eq!(buf[(67, 20)].symbol(), "│");
+    assert_eq!(buf[(2, 19)].symbol(), "▎");
+    assert_eq!((buf[(66, 19)].symbol(), buf[(67, 19)].symbol()), (" ", " "));
     press(&mut app, "bs");
     assert_eq!(app.tabs[0].input.text().chars().count(), 99);
 }
@@ -730,10 +726,10 @@ fn long_and_wide_text_keeps_the_cursor_in_the_box() {
 #[test]
 fn hints_give_way_to_text() {
     let mut app = App::new(Vim, 132, 36);
-    assert!(screen(&app)[32].contains("enter send"));
+    assert!(screen(&app)[31].contains("enter send"));
     type_text(&mut app, "hi");
     let s = screen(&app);
-    assert!(!s[32].contains("enter send"));
+    assert!(!s[31].contains("enter send"));
     assert_eq!(find(&s, "Message Engineer"), None);
 }
 
@@ -778,25 +774,27 @@ fn session_app() -> App {
 
 #[test]
 fn rows_sit_directly_above_the_message_box() {
-    let s = screen(&session_app());
-    assert_eq!(find(&s, "◆ Reviewer · auth grouping"), Some((27, 31)));
-    assert_eq!(find(&s, "◆ Researcher · registry login"), Some((28, 31)));
-    assert_eq!(find(&s, "◇ Triage · inbox"), Some((29, 31)));
-    assert_eq!(find(&s, "▸ change unit · cli ux"), Some((30, 31)));
-    assert_eq!(find(&s, "reading crates/gents-cli"), Some((27, 62)));
-    assert_eq!(find(&s, "╭").map(|at| at.0), Some(31));
+    let app = session_app();
+    let s = screen(&app);
+    assert_eq!(find(&s, "Reviewer    auth grouping"), Some((26, 32)));
+    assert_eq!(find(&s, "! Researcher  registry login"), Some((27, 30)));
+    assert_eq!(find(&s, "✓ Engineer    inbox"), Some((28, 30)));
+    assert_eq!(find(&s, "change unit cli ux"), Some((29, 32)));
+    assert_eq!(find(&s, "reading crates/gents-cli"), Some((26, 94)));
+    let buf = buffer(&app);
+    assert_ne!(buf[(28, 29)].bg, theme::FIELD);
+    assert_eq!(buf[(28, 30)].bg, theme::FIELD);
 }
 
 #[test]
 fn a_long_running_row_keeps_its_status_apart_from_its_title() {
     let mut app = session_app();
-    let row = &mut app.tabs[0].running[1];
+    let row = &mut app.tabs[0].running[2];
     row.name = "wf-read-only".to_string();
     row.job = "Disk scan: modules summary.".to_string();
     row.status = "finished".to_string();
-    row.state = RunState::Done;
     let s = screen(&app);
-    let title = "◇ wf-read-only · Disk scan: modules summary.";
+    let title = "✓ wf-read-only Disk scan: modules summary.";
     let (y, x) = find(&s, title).expect("the whole title");
     let after = &s[usize::from(y)]
         .chars()
@@ -804,27 +802,30 @@ fn a_long_running_row_keeps_its_status_apart_from_its_title() {
         .collect::<String>();
     let status = after[title.len()..].trim_start();
     assert!(status.starts_with("finished"), "{after:?}");
+    let end = |text: &str| find(&s, text).map(|at| at.1 + text.chars().count() as u16);
     assert_eq!(
-        find(&s, "reading crates/gents-cli").map(|at| at.1),
-        find(&s, "finished").map(|at| at.1),
-        "the statuses stay in one column"
+        end("reading crates/gents-cli"),
+        end("finished"),
+        "the statuses end on one column"
     );
 
     let mut app = session_app();
     app.handle(Event::Resize(60, 36));
-    app.tabs[0].running[1].job = "a title much longer than the row has room for".into();
+    app.tabs[0].running[0].job = "a title much longer than the row has room for".into();
     let s = screen(&app);
-    let (y, _) = find(&s, "Researcher · a title").expect("the row");
+    let (y, _) = find(&s, "Reviewer    a").expect("the row");
     let shown = &s[usize::from(y)];
     let cut = shown.find('…').expect("the title is cut");
-    let status = shown.find("running for 4m").expect("the status whole");
+    let status = shown
+        .find("reading crates/gents-cli")
+        .expect("the status whole");
     assert!(cut < status, "{shown:?}");
 }
 
 #[test]
 fn a_tab_with_nothing_running_has_no_rows() {
     let s = screen(&App::new(Vim, 132, 36));
-    assert_eq!(find(&s, "◆"), None);
+    assert_eq!(find(&s, "auth grouping"), None);
     assert_eq!(find(&s, "select"), None);
 }
 
@@ -833,7 +834,7 @@ fn the_conversation_gives_up_a_row_for_each() {
     let mut app = session_app();
     app.tabs[0].lines = numbered(100);
     app.tabs[0].prompts.clear();
-    assert_eq!(find(&screen(&app), "message 99").map(|at| at.0), Some(26));
+    assert_eq!(find(&screen(&app), "message 99").map(|at| at.0), Some(25));
 }
 
 #[test]
@@ -841,9 +842,8 @@ fn the_running_rows_are_entered_and_left_at_their_edges() {
     let mut app = session_app();
     press(&mut app, "i up");
     assert_eq!(app.tabs[0].running_sel, Some(3));
-    assert_eq!(app.chip(), "AGENTS");
     let s = screen(&app);
-    assert!(find(&s, "enter open · j/k move · esc back").is_some());
+    assert!(find(&s, "enter open   j/k move   esc back").is_some());
     press(&mut app, "down");
     assert_eq!(app.tabs[0].running_sel, None);
     assert_eq!(app.ctx(), KeyCtx::Input);
@@ -902,13 +902,13 @@ fn enter_on_a_subagent_shows_it_in_the_sidebar() {
         assert!(find(&pane, text).is_some(), "{text}: {pane:#?}");
     }
     let s = screen(&app);
-    for text in ["1 packs · Engineer", "Moving them", "Message Engineer"] {
+    for text in ["packs  with Engineer", "Moving them", "Message Engineer"] {
         assert!(find(&s, text).is_some(), "{text}");
     }
 
     let mut narrow = App::new(Vim, 70, 24);
     narrow.open_session(session_row("pack registry"));
-    press(&mut narrow, "j enter");
+    press(&mut narrow, "shift-f6 j enter");
     assert_eq!(kinds(&narrow), [LayerKind::Sidebar]);
     assert!(find(&screen(&narrow), "Subagent: Reviewer").is_some());
     press(&mut narrow, "esc");
@@ -1038,7 +1038,7 @@ fn a_subagent_streams_into_the_sidebar_beside_its_parent() {
     }
     assert_eq!(find(&pane, "still going"), None);
     let (row, column) = find(&screen(&app), "found it").expect("the reply");
-    assert_eq!(buffer(&app)[(column, row)].bg, theme::SEL_BG);
+    assert_eq!(buffer(&app)[(column, row)].fg, theme::DEFAULT);
 
     press(&mut app, "i");
     type_text(&mut app, "hi");
@@ -1146,15 +1146,6 @@ fn esc_closes_the_docked_subagent_view() {
     }
 }
 
-#[test]
-fn closing_the_parent_tab_drops_its_subagent() {
-    let (mut app, _intents) = with_subagents();
-    press(&mut app, "up up enter ctrl-w h ctrl-w q");
-    assert_eq!(app.tabs.len(), 1);
-    assert_eq!(app.tabs[0].session, None, "a new tab in its place");
-    assert_eq!((app.view, app.subagent.as_ref()), (View::Diff, None));
-}
-
 /// From the bottom, as the tab scrolls its conversation, docked or as a layer.
 #[test]
 fn the_sidebar_scrolls_its_subagent() {
@@ -1194,7 +1185,7 @@ fn the_sidebar_scrolls_its_subagent() {
     assert_eq!(scroll(&app), Some(1));
     press(&mut app, "pgup");
     assert!(scroll(&app) > Some(1));
-    assert!(find(&screen(&app), "esc close · j/k scroll").is_some());
+    assert!(find(&screen(&app), "esc close   j/k scroll").is_some());
 }
 
 /// A subagent shows only beside the tab it was opened from, while its parent is that tab's.
@@ -1207,7 +1198,7 @@ fn leaving_or_clearing_the_tab_drops_its_subagent() {
     assert_eq!((app.active, app.subagent.as_ref()), (1, None));
     assert_eq!(app.view, View::Diff);
 
-    press(&mut app, "g T j enter");
+    press(&mut app, "g T shift-f6 j enter");
     assert_eq!(app.view, View::Subagent);
     press(&mut app, "i");
     type_text(&mut app, "/clear");
@@ -1244,12 +1235,12 @@ fn running_rows_follow_their_update() {
     let s = screen(&app);
     let drawn = buffer(&app);
     for (text, color) in [
-        ("◆ researcher · researcher job", theme::ACCENT),
-        ("◇ triage · triage job", theme::LABEL),
-        ("✗ scout · scout job", theme::WARN),
+        ("researcher  researcher job", theme::FAINT),
+        ("triage      triage job", theme::SUBTLE),
+        ("scout       scout job", theme::DEL),
     ] {
         let (row, column) = find(&s, text).expect(text);
-        assert_eq!(drawn[(column, row)].fg, color, "{text}");
+        assert_eq!(drawn[(column - 2, row)].fg, color, "{text}");
     }
 
     press(&mut app, "up");
@@ -1283,7 +1274,7 @@ fn enter_on_a_workflow_row_opens_workflows_on_that_row() {
 
     let mut narrow = App::new(Vim, 70, 24);
     narrow.open_session(session_row("pack registry"));
-    press(&mut narrow, "j j j j enter");
+    press(&mut narrow, "shift-f6 j j j j enter");
     assert_eq!(
         narrow.layers.last().map(|top| top.kind),
         Some(LayerKind::Sidebar)
@@ -1320,7 +1311,7 @@ fn the_card_lists_each_file_with_counts() {
 fn file_rows_read_as_links() {
     let app = session_app();
     let (row, column) = find(&screen(&app), "M cli/args.rs").expect("the card");
-    assert_eq!(buffer(&app)[(column, row)].fg, theme::ACCENT);
+    assert_eq!(buffer(&app)[(column, row)].fg, theme::DEFAULT);
 }
 
 #[test]
@@ -1392,8 +1383,9 @@ fn rows_draw_at_every_breakpoint() {
     ] {
         let mut app = App::new(Vim, width, height);
         app.open_session(session_row("pack registry"));
+        app.tabs[app.active].prompts.clear();
         let s = screen(&app);
-        assert!(find(&s, "▸ change unit").is_some(), "{width}x{height}");
+        assert!(find(&s, "change unit cli ux").is_some(), "{width}x{height}");
         assert!(find(&s, "reading crates").is_some(), "{width}x{height}");
     }
 }
@@ -1467,7 +1459,6 @@ fn ctrl_p_opens_the_bar_from_normal_and_input() {
         let mut app = App::new(Vim, 132, 36);
         press(&mut app, keys);
         assert_eq!(app.layers.last().map(|top| top.kind), Some(LayerKind::Jump));
-        assert_eq!(app.chip(), "JUMP");
     }
 }
 
@@ -1530,7 +1521,7 @@ fn the_right_pane_starts_closed_at_every_width() {
 fn the_agent_pane_takes_the_room_of_a_closed_right_pane() {
     let app = App::new(Vim, 132, 36);
     let panes = app.panes().expect("panes");
-    assert_eq!((panes.agent.x, panes.agent.width), (28, 104));
+    assert_eq!((panes.agent.x, panes.agent.width), (28, 102));
 }
 
 #[test]
@@ -1542,10 +1533,9 @@ fn each_tab_remembers_its_right_pane() {
     enter_on_session(&mut app, "flaky");
     assert_eq!(app.active, 1);
     assert!(!right_is_shown(&app), "a new tab starts closed");
-    press(&mut app, "g T");
-    assert_eq!(app.active, 0);
+    app.activate_tab(0);
     assert!(right_is_shown(&app), "the first tab kept it open");
-    press(&mut app, "g t");
+    app.activate_tab(1);
     assert!(!right_is_shown(&app), "the second tab kept it closed");
 }
 
@@ -1554,13 +1544,14 @@ fn switching_tabs_closes_a_diff_and_moves_focus_from_the_pane() {
     let mut app = App::new(Vim, 132, 36);
     enter_on_session(&mut app, "pack registry");
     enter_on_session(&mut app, "flaky");
-    press(&mut app, "g T ] l");
+    app.activate_tab(0);
+    press(&mut app, "] l");
     assert_eq!(app.focus, Pane::Sidebar);
     press(&mut app, "enter");
     assert!(app.diff.is_some());
-    press(&mut app, "g t");
+    app.activate_tab(1);
     assert_eq!(app.diff, None);
-    assert_eq!(app.focus, Pane::Agent);
+    assert_eq!(app.focus, Pane::Panel, "the tab's gate, over an empty box");
 }
 
 #[test]
@@ -1573,12 +1564,12 @@ fn slash_diff_opens_the_diff_view_on_the_session() {
     assert_eq!(app.view, View::Diff);
     assert_eq!(app.scope, Scope::Session);
     let s = screen(&app);
-    assert_eq!(find(&s, " Diff "), Some((0, 100)));
-    let scopes: String = s[1].chars().skip(100).collect();
-    assert!(scopes.starts_with(" session   working tree "), "{scopes}");
+    assert_eq!(find(&s, "Diff"), Some((1, 100)));
+    let scopes: String = s[3].chars().skip(100).collect();
+    assert!(scopes.starts_with("session   working tree "), "{scopes}");
     let buf = buffer(&app);
-    assert_eq!(buf[(101, 1)].bg, theme::SEL_BG);
-    assert_eq!(buf[(111, 1)].bg, theme::TAB_BG);
+    assert_eq!(buf[(100, 3)].fg, theme::HEADING);
+    assert_eq!(buf[(110, 3)].fg, theme::SECONDARY);
 
     let mut app = App::new(Vim, 132, 36);
     type_text(&mut app, "/changes");
@@ -1631,7 +1622,7 @@ fn the_bar_finds_the_diff_view_by_changes() {
 fn emacs_up_in_a_list_moves_the_list_not_the_rows() {
     let mut app = App::new(Emacs, 132, 36);
     enter_on_session(&mut app, "pack registry");
-    press(&mut app, "ctrl-x o");
+    press(&mut app, "ctrl-x o ctrl-x o");
     assert_eq!(app.focus, Pane::Sessions);
     let before = app.sessions_sel;
     press(&mut app, "up");
@@ -1640,7 +1631,7 @@ fn emacs_up_in_a_list_moves_the_list_not_the_rows() {
 
     let mut app = App::new(Emacs, 132, 36);
     enter_on_session(&mut app, "pack registry");
-    press(&mut app, "ctrl-x ] ctrl-x o");
+    press(&mut app, "ctrl-x ] ctrl-x o ctrl-x o");
     assert_eq!(app.focus, Pane::Sidebar);
     let before = app.view_sel[View::Diff as usize];
     press(&mut app, "ctrl-n ctrl-p");
@@ -1668,8 +1659,8 @@ fn clear_on_a_session_tab_shows_a_fresh_tab() {
         app.open_session(session_row("pack registry"));
         app.run_effect(Effect::ClearTab);
         let s = screen(&app);
-        assert!(find(&s, "start typing").is_some(), "{width}");
-        assert_eq!(find(&s, "◆ Reviewer · auth"), None, "{width}");
+        assert!(shows_words(&s, "YOUR AGENTS"), "{width}");
+        assert_eq!(find(&s, "Reviewer    auth"), None, "{width}");
     }
 }
 
@@ -1771,12 +1762,12 @@ fn page_keys_scroll_the_conversation_past_the_rows() {
         app.tabs[0].lines = numbered(100);
         app.tabs[0].prompts.clear();
         press(&mut app, "pgup");
-        assert_eq!(app.tabs[0].scroll, 23, "{set:?}");
+        assert_eq!(app.tabs[0].scroll, 22, "{set:?}");
         assert_eq!(app.tabs[0].running_sel, None);
         press(&mut app, "pgup pgup pgup pgup pgup");
         assert_eq!(app.tabs[0].scroll, 77, "stops at the top");
         press(&mut app, "pgdn");
-        assert_eq!(app.tabs[0].scroll, 54);
+        assert_eq!(app.tabs[0].scroll, 55);
     }
 }
 
@@ -1799,10 +1790,15 @@ fn i_on_a_row_starts_typing_in_vim() {
     assert_eq!(app.ctx(), KeyCtx::Input);
 }
 
+/// Opens the session on the row that says `text`. A sample session opens on its gate, which
+/// the message box then leaves waiting.
 fn enter_on_session(app: &mut App, text: &str) {
     app.focus = Pane::Sessions;
     app.sessions_sel = session_row(text);
     press(app, "enter");
+    if app.focus == Pane::Panel {
+        press(app, "shift-f6");
+    }
 }
 
 #[test]
@@ -1890,14 +1886,14 @@ fn the_next_pane_key_cycles_the_same_stops_at_every_width() {
     let popup = |kind| (Pane::Agent, vec![kind]);
     let (sidebar, sessions) = (LayerKind::Sidebar, LayerKind::Sessions);
     let sets = [
-        (Regular, "", "alt-o"),
+        (Regular, "", "f6"),
         (Vim, "esc", "ctrl-w w"),
         (Emacs, "", "ctrl-x o"),
     ];
     for (set, start, next) in sets {
         let cycles = [
             ((132, 36), [docked(Pane::Sidebar), docked(Pane::Sessions)]),
-            ((104, 30), [popup(sidebar), docked(Pane::Sessions)]),
+            ((110, 30), [popup(sidebar), docked(Pane::Sessions)]),
             ((45, 21), [popup(sidebar), popup(sessions)]),
         ];
         for ((width, height), [first, second]) in cycles {
@@ -1954,7 +1950,7 @@ fn rows_skip_non_selectable_and_clamp() {
     for _ in 0..20 {
         press(&mut app, "k");
     }
-    assert_eq!(app.sessions_sel, session_row("+ New session"));
+    assert_eq!(app.sessions_sel, session_row("cli ux redesign"));
 
     press(&mut app, "ctrl-w l ctrl-w l");
     let files = app.view_sel[View::Diff as usize];
@@ -1974,7 +1970,7 @@ fn opening_a_session_reuses_an_empty_tab_and_never_duplicates() {
     assert_eq!(app.focus, Pane::Agent);
     assert_eq!(app.mode, Mode::Normal);
     assert!(find(&screen(&app), "Group the sign-in").is_some());
-    assert!(find(&screen(&app), "! Allow Reviewer").is_some());
+    assert!(find(&screen(&app), "Allow Reviewer").is_some());
 
     enter_on_session(&mut app, "cli ux");
     assert_eq!(app.tabs.len(), 2);
@@ -1995,68 +1991,47 @@ fn a_tab_with_messages_is_not_reused() {
 }
 
 #[test]
-fn tabs_cycle_and_apply_the_mode_rule() {
-    let mut app = App::new(Vim, 132, 36);
-    enter_on_session(&mut app, "flaky");
-    app.tabs.push(Tab::new_session());
-    press(&mut app, "g t");
-    assert_eq!(app.active, 1);
-    assert_eq!(app.mode, Mode::Input);
-    press(&mut app, "esc g t");
-    assert_eq!(app.active, 0);
-    assert_eq!(app.mode, Mode::Normal);
-    press(&mut app, "g T");
-    assert_eq!(app.active, 1);
-    assert_eq!(app.mode, Mode::Input);
-    press(&mut app, "esc g T");
-    assert_eq!(app.active, 0);
-    assert_eq!(app.mode, Mode::Normal);
-
-    let mut app = App::new(Emacs, 132, 36);
-    app.tabs.push(Tab::new_session());
-    press(&mut app, "ctrl-x n");
-    assert_eq!(app.active, 1);
-    press(&mut app, "ctrl-x n");
-    assert_eq!(app.active, 0);
-    press(&mut app, "ctrl-x p");
-    assert_eq!(app.active, 1);
+fn tab_keys_step_through_sessions_in_sidebar_order() {
+    for (set, next, prev) in [
+        (Regular, "ctrl-pgdn", "ctrl-pgup"),
+        (Vim, "g t", "g T"),
+        (Emacs, "ctrl-x n", "ctrl-x p"),
+    ] {
+        let mut app = App::new(set, 132, 36);
+        let rows: Vec<usize> = app
+            .session_rows()
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| matches!(row.action, RowAction::OpenSession(_)))
+            .map(|(at, _)| at)
+            .collect();
+        let id = |row: usize| match app.session_rows()[row].action {
+            RowAction::OpenSession(index) => Some(app.sessions[index].id.clone()),
+            _ => None,
+        };
+        let (first, second, last) = (id(rows[0]), id(rows[1]), id(*rows.last().unwrap()));
+        app.open_session(rows[0]);
+        assert_eq!(app.tabs[app.active].session, first, "{set:?}");
+        press(&mut app, next);
+        assert_eq!(app.tabs[app.active].session, second, "{set:?}");
+        press(&mut app, prev);
+        assert_eq!(app.tabs[app.active].session, first, "{set:?}");
+        press(&mut app, prev);
+        assert_eq!(app.tabs[app.active].session, last, "{set:?}");
+        press(&mut app, next);
+        assert_eq!(app.tabs[app.active].session, first, "{set:?}");
+    }
 }
 
 #[test]
-fn switching_tabs_from_a_sidebar_moves_focus_to_the_agent_pane() {
+fn stepping_sessions_from_a_sidebar_moves_focus_to_the_agent_pane() {
     let mut app = App::new(Vim, 132, 36);
-    app.tabs.push(Tab::new_session());
     press(&mut app, "esc ctrl-w h g t");
-    assert_eq!(app.focus, Pane::Agent);
-    assert_eq!(app.mode, Mode::Input);
+    assert_eq!(app.focus, Pane::Panel, "the session opens on its gate");
 }
 
 #[test]
 fn closing() {
-    let mut app = App::new(Vim, 132, 36);
-    enter_on_session(&mut app, "flaky");
-    enter_on_session(&mut app, "cli ux");
-    enter_on_session(&mut app, "pack registry");
-    app.activate_tab(1);
-    press(&mut app, "ctrl-w q");
-    assert_eq!(app.tabs.len(), 2);
-    assert_eq!(app.active, 0);
-    assert_eq!(app.tabs[0].name, "flaky");
-    assert_eq!(app.tabs[1].name, "packs");
-    assert_eq!(app.mode, Mode::Normal);
-
-    press(&mut app, "ctrl-w q");
-    assert_eq!(app.tabs.len(), 1);
-    assert_eq!(app.active, 0);
-    assert_eq!(app.tabs[0].name, "packs");
-
-    press(&mut app, "ctrl-w q");
-    assert_eq!(app.tabs.len(), 1);
-    assert_eq!(app.tabs[0].name, "new session");
-    assert_eq!(app.tabs[0].agent, "Engineer");
-    assert!(app.tabs[0].lines.is_empty());
-    assert_eq!(app.mode, Mode::Input);
-
     let mut app = App::new(Vim, 132, 36);
     press(&mut app, "esc ctrl-w h ctrl-w q");
     assert!(!app.wanted().sessions);
@@ -2087,10 +2062,10 @@ fn docked_toggles_flip_wanted() {
     let mut app = with_right_pane(App::new(Emacs, 132, 36));
     press(&mut app, "ctrl-x [");
     assert!(!app.wanted().sessions);
-    assert_eq!(find(&screen(&app), "Sessions"), None);
+    assert_eq!(find(&screen(&app), "TODAY"), None);
     press(&mut app, "ctrl-x [");
     assert!(app.wanted().sessions);
-    assert!(find(&screen(&app), "Sessions").is_some());
+    assert!(find(&screen(&app), "TODAY").is_some());
 }
 
 #[test]
@@ -2204,19 +2179,18 @@ fn slash_opens_only_as_the_first_character() {
     type_text(&mut app, "/");
     assert_eq!(app.slash, Some(0));
     let s = screen(&app);
-    assert_eq!(find(&s, " Commands "), Some((18, 32)));
+    assert_eq!(find(&s, " Commands "), Some((16, 29)));
     assert_eq!(
-        find(&s, " /agent     open an agent in a new tab"),
-        Some((19, 31))
+        find(&s, " /new       pick an agent for a new session"),
+        Some((18, 30))
     );
     assert!(find(&s, "/quit").is_some());
-    assert_eq!(find(&s, "╭"), Some((31, 30)));
+    assert_eq!(find(&s, "▎"), Some((30, 28)));
     let buf = buffer(&app);
-    assert_eq!(buf[(31, 19)].bg, theme::SEL_BG);
-    assert_eq!(buf[(94, 19)].bg, theme::SEL_BG);
-    assert_ne!(buf[(31, 20)].bg, theme::SEL_BG);
-    assert_eq!(buf[(32, 19)].fg, theme::SEL_FG);
-    assert_ne!(buf[(32, 20)].fg, theme::DIM);
+    assert_eq!(buf[(29, 18)].symbol(), "›");
+    assert_eq!(buf[(31, 18)].fg, theme::BRAND);
+    assert_ne!(buf[(31, 19)].fg, theme::BRAND);
+    assert_ne!(buf[(31, 19)].fg, theme::FAINT);
 
     let mut app = App::new(Vim, 132, 36);
     type_text(&mut app, "a/");
@@ -2232,7 +2206,7 @@ fn filters_completes_and_runs() {
     type_text(&mut app, "/cl");
     let s = screen(&app);
     assert!(find(&s, "/clear").is_some());
-    assert_eq!(find(&s, "/agent"), None);
+    assert_eq!(find(&s, "/new"), None);
     press(&mut app, "tab");
     assert_eq!(app.tabs[0].input.text(), "/clear");
     assert_eq!(app.slash, Some(0));
@@ -2251,14 +2225,14 @@ fn next_and_prev_choose_what_runs() {
     press(&mut app, "ctrl-p");
     assert_eq!(app.slash, Some(1));
     press(&mut app, "tab");
-    assert_eq!(app.tabs[0].input.text(), "/new");
+    assert_eq!(app.tabs[0].input.text(), "/goal");
 
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     type_text(&mut app, "/");
     for _ in 0..20 {
         press(&mut app, "ctrl-n");
     }
-    assert_eq!(app.slash, Some(13));
+    assert_eq!(app.slash, Some(10));
     type_text(&mut app, "c");
     assert_eq!(app.slash, Some(0));
     press(&mut app, "enter");
@@ -2347,7 +2321,6 @@ fn each_command_does_what_the_table_says() {
     };
     let top = |app: &App| app.layers.last().map(|layer| layer.kind);
 
-    assert_eq!(top(&run(132, 36, "/agent")), Some(LayerKind::Picker));
     assert_eq!(top(&run(132, 36, "/new")), Some(LayerKind::Picker));
     assert!(run(132, 36, "/clear").tabs[0].lines.is_empty());
 
@@ -2382,26 +2355,26 @@ fn every_command_reachable_at_60_by_16() {
     let mut app = App::new(Vim, 60, 16);
     type_text(&mut app, "/");
     let s = screen(&app);
-    assert_eq!(find(&s, " Commands "), Some((3, 4)));
+    assert_eq!(find(&s, " Commands "), Some((4, 3)));
     assert_eq!(find(&s, "/quit"), None);
-    for _ in 0..7 {
+    for _ in 0..6 {
         press(&mut app, "ctrl-n");
     }
     let s = screen(&app);
     let (row, column) = find(&s, "/quit").expect("the last command");
-    assert_eq!(buffer(&app)[(column, row)].bg, theme::SEL_BG);
+    assert_eq!(buffer(&app)[(column, row)].fg, theme::BRAND);
     assert_eq!(
         find(&s, "tab complete · enter run · esc close").map(|(r, _)| r),
-        Some(8)
+        Some(9)
     );
-    assert_eq!(buffer(&app)[(0, 3)].symbol(), "│");
+    assert_eq!(buffer(&app)[(1, 3)].bg, theme::BG);
 }
 
 #[test]
 fn switch_key_set_is_not_a_slash_command() {
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     type_text(&mut app, "/");
-    assert_eq!(app.slash_matches().len(), 14);
+    assert_eq!(app.slash_matches().len(), 11);
     type_text(&mut app, "switch");
     assert!(app.slash_matches().is_empty());
     assert!(find(&screen(&app), "no matches").is_some());
@@ -2412,18 +2385,17 @@ fn the_list_has_its_own_hints_and_footer_in_each_set() {
     let mut app = App::new(Vim, 132, 36);
     type_text(&mut app, "/");
     let s = screen(&app);
-    let hint = "/ at the start of a message opens commands · esc closes the list";
-    assert_eq!(find(&s, hint).map(|(row, _)| row), Some(35));
-    assert_eq!(find(&s, "INPUT"), Some((35, 1)));
+    let hint = "INSERT   tab complete   enter run   esc close";
+    assert_eq!(find(&s, hint), Some((34, 28)));
     assert!(find(&s, "tab complete · enter run · esc close").is_some());
 
     let mut app = App::new(Emacs, 132, 36);
     type_text(&mut app, "/");
     let s = screen(&app);
-    let hint = "tab complete · enter run · ctrl-g close";
-    assert_eq!(find(&s[35..], hint).map(|(row, _)| row), Some(0));
-    assert_eq!(find(&s, hint).map(|(row, _)| row), Some(28));
-    assert_eq!(find(&s, "EMACS"), Some((35, 1)));
+    let hint = "tab complete   enter run   ctrl-g close";
+    assert_eq!(find(&s, hint), Some((34, 28)));
+    let footer = "tab complete · enter run · ctrl-g close";
+    assert_eq!(find(&s, footer).map(|(row, _)| row), Some(27));
 }
 
 #[test]
@@ -2479,20 +2451,6 @@ fn esc_and_a_named_key_in_one_read_act_as_two_keys() {
 }
 
 #[test]
-fn a_lone_tab_does_not_switch_to_itself() {
-    let mut app = App::new(Vim, 132, 36);
-    press(&mut app, "esc g t");
-    assert_eq!(app.mode, Mode::Normal);
-    press(&mut app, "g T");
-    assert_eq!(app.mode, Mode::Normal);
-
-    let mut app = App::new(Emacs, 132, 36);
-    app.focus = Pane::Sidebar;
-    press(&mut app, "ctrl-x n");
-    assert_eq!(app.focus, Pane::Sidebar);
-}
-
-#[test]
 fn only_inserting_text_moves_focus_to_the_box() {
     let mut app = App::new(Emacs, 132, 36);
     type_text(&mut app, "hi");
@@ -2515,7 +2473,7 @@ fn a_second_ctrl_c_quits_from_any_layer() {
         &|app| app.push_layer(LayerKind::Menu(crate::sample::MenuId::Accounts)),
         &|app| press(app, "esc /"),
         &|app| {
-            type_text(app, "/agent");
+            type_text(app, "/new");
             press(app, "enter");
         },
     ];
@@ -2541,7 +2499,7 @@ fn sending_on_a_session_tab_leaves_a_blank_after_the_transcript() {
     let sent = lines.len() - 4;
     assert_eq!(lines[sent].text, "hi");
     assert_eq!(lines[sent - 1].text, "");
-    assert_eq!(lines[sent - 2].text, "  … run   cargo check -p gents-cli");
+    assert_eq!(lines[sent - 2].text, "run  cargo test -p gents-cli");
 }
 
 #[test]
@@ -2576,56 +2534,54 @@ fn texts(rows: &[SidebarRow]) -> Vec<&str> {
 }
 
 #[test]
-fn session_rows_group_by_day_with_state_marks() {
-    let rows = session_rows(&[
+fn session_rows_group_by_day_with_marks() {
+    let sessions = [
         listed("one", Day::Today, SessionState::Active),
         listed("two", Day::Today, SessionState::Error),
         listed("three", Day::Yesterday, SessionState::Idle),
-    ]);
+        listed("four", Day::Older, SessionState::Idle),
+    ];
+    let rows = session_rows(&sessions, Some("one"), &["three"]);
     assert_eq!(
         texts(&rows),
         [
-            " + New session",
-            "",
             " TODAY",
-            " ● one",
-            " ! two",
+            " • one",
+            " ◦ two",
             "",
             " YESTERDAY",
-            " ○ three"
+            " ! three",
+            "",
+            " OLDER",
+            " ◦ four"
         ]
     );
-    assert!(rows.iter().all(|row| row.text != " OLDER"));
-    let tones: Vec<Tone> = rows[3..].iter().map(|row| row.tone).collect();
-    use Tone::{Label, Plain, Warn};
-    assert_eq!(tones, [Plain, Warn, Plain, Label, Plain]);
-    assert_eq!(rows[4].action, RowAction::OpenSession(1));
+    let tones: Vec<Tone> = rows.iter().map(|row| row.tone).collect();
+    use Tone::{Label, Plain, Secondary};
     assert_eq!(
-        (rows[7].name.as_ref(), rows[7].date),
+        tones,
+        [Label, Plain, Plain, Plain, Label, Plain, Plain, Label, Secondary]
+    );
+    assert_eq!(rows[2].action, RowAction::OpenSession(1));
+    assert_eq!(
+        (rows[5].name.as_ref(), rows[5].date),
         ("three", "yesterday")
     );
 }
 
 #[test]
 fn an_older_session_gets_its_own_group() {
-    let rows = session_rows(&[
-        listed("new", Day::Today, SessionState::Idle),
-        listed("old", Day::Older, SessionState::Idle),
-    ]);
-    assert_eq!(
-        texts(&rows),
-        [
-            " + New session",
-            "",
-            " TODAY",
-            " ○ new",
-            "",
-            " OLDER",
-            " ○ old"
-        ]
+    let rows = session_rows(
+        &[
+            listed("new", Day::Today, SessionState::Idle),
+            listed("old", Day::Older, SessionState::Idle),
+        ],
+        None,
+        &[],
     );
-    assert_eq!(rows[6].action, RowAction::OpenSession(1));
-    assert_eq!(rows[6].date, "older");
+    assert_eq!(texts(&rows), [" TODAY", " ◦ new", "", " OLDER", " ◦ old"]);
+    assert_eq!(rows[4].action, RowAction::OpenSession(1));
+    assert_eq!(rows[4].date, "older");
 }
 
 fn connected() -> (App, std::sync::mpsc::Receiver<Intent>) {
@@ -2641,6 +2597,7 @@ fn said(text: &str, tone: Tone, item: &str) -> ChatLine {
         item: Some(item.to_string()),
         change: None,
         under: None,
+        tool: None,
         request: None,
     }
 }
@@ -2791,6 +2748,25 @@ fn refused_hi() -> (App, std::sync::mpsc::Receiver<Intent>, String) {
 fn a_refused_send_leaves_your_line_marked_not_sent() {
     let (app, _intents, request) = refused_hi();
     assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
+}
+
+/// A failure and its reason are in del: the row that says your message was not sent, not your
+/// message above it.
+#[test]
+fn the_not_sent_row_is_in_del_and_your_text_is_not() {
+    let (refused, _intents, _request) = refused_hi();
+    let (mut ended, _intents, request) = sent_hi();
+    ended.apply(ended_unclaimed(&request, Ending::Interrupted));
+    for (app, status) in [(refused, UNSENT), (ended, "not sent   interrupted")] {
+        let buf = buffer(&app);
+        let (y, x) = find(&screen(&app), status).expect("the not-sent row");
+        let ink = |x: u16, y: u16| buf[(x, y)].fg;
+        let written = status.char_indices().filter(|(_, ch)| *ch != ' ');
+        for (at, _) in written {
+            assert_eq!(ink(x + at as u16, y), theme::DEL, "{status} at {at}");
+        }
+        assert_eq!([ink(x, y - 1), ink(x + 1, y - 1)], [theme::DEFAULT; 2]);
+    }
 }
 
 #[test]
@@ -3213,6 +3189,16 @@ fn a_switch_keeps_each_nodes_tabs_and_drafts() {
 }
 
 #[test]
+fn switching_node_keeps_theme_and_motion() {
+    let (mut app, _intents) = connected();
+    app.apply(Update::Node(node("studio", true)));
+    app.theme = theme::Theme::Light;
+    app.motion = false;
+    app.apply(Update::Node(node("rack-7", false)));
+    assert_eq!((app.theme, app.motion), (theme::Theme::Light, false));
+}
+
+#[test]
 fn an_unsent_line_retries_under_its_identity_after_a_switch_away_and_back() {
     let (studio, rack) = (node("studio", true), node("rack-7", false));
     let (mut app, intents, request) = refused_hi();
@@ -3404,18 +3390,6 @@ fn s_in_normal_mode_stops_the_running_turn_and_keeps_the_draft() {
 }
 
 #[test]
-fn close_from_the_jump_bar_closes_the_tab() {
-    let (mut app, _intents) = connected();
-    app.push_tab(Tab::new_session());
-    assert_eq!(app.tabs.len(), 2);
-    press(&mut app, "esc");
-    press(&mut app, ":");
-    type_text(&mut app, "close");
-    press(&mut app, "enter");
-    assert_eq!(app.tabs.len(), 1);
-}
-
-#[test]
 fn wrapped_rows_follow_a_changed_line_and_width() {
     let mut tab = Tab::new_session();
     tab.lines = vec![ChatLine {
@@ -3424,6 +3398,7 @@ fn wrapped_rows_follow_a_changed_line_and_width() {
         item: None,
         change: None,
         under: None,
+        tool: None,
         request: None,
     }];
     let rows = |tab: &Tab, width| -> Vec<String> {
@@ -3466,11 +3441,11 @@ fn a_relist_keeps_the_selected_session() {
     let (mut app, _intents) = connected();
     let today = |name| listed(name, Day::Today, SessionState::Idle);
     app.apply(Update::Sessions(vec![today("one"), today("two")]));
-    app.sessions_sel = 3;
-    assert_eq!(app.session_rows()[app.sessions_sel].text, " ○ one");
+    app.sessions_sel = 1;
+    assert_eq!(app.session_rows()[app.sessions_sel].text, " ◦ one");
 
     app.apply(Update::Sessions(vec![today("two"), today("one")]));
-    assert_eq!(app.session_rows()[app.sessions_sel].text, " ○ one");
+    assert_eq!(app.session_rows()[app.sessions_sel].text, " ◦ one");
 }
 
 #[test]
@@ -3483,10 +3458,10 @@ fn a_refreshed_list_keeps_the_selection_in_range() {
     let mut renamed = listed("weekly triage", Day::Today, SessionState::Idle);
     renamed.tab = "triage, renamed".to_string();
     app.apply(Update::Sessions(vec![renamed]));
-    assert_eq!(app.sessions_sel, 3);
+    assert_eq!(app.sessions_sel, 1);
     assert_eq!(
         app.session_rows()[app.sessions_sel].text,
-        " ○ weekly triage"
+        " • weekly triage"
     );
     assert_eq!(app.tabs[0].name, "triage, renamed");
 
@@ -3494,10 +3469,10 @@ fn a_refreshed_list_keeps_the_selection_in_range() {
         session: "weekly triage".to_string(),
         state: SessionState::Error,
     });
-    let row = &app.session_rows()[3];
+    let row = &app.session_rows()[1];
     assert_eq!(
         (row.text.as_ref(), row.tone),
-        (" ! weekly triage", Tone::Warn)
+        (" • weekly triage", Tone::Plain)
     );
 }
 
@@ -3508,6 +3483,10 @@ fn with_runtime_agents() -> (App, std::sync::mpsc::Receiver<Intent>) {
         name: name.to_string(),
         text: format!(" {name}"),
         tone: Tone::Plain,
+        model: None,
+        account: None,
+        role: None,
+        ready: crate::source::Readiness::Ready,
     };
     app.apply(Update::Agents(vec![
         agent("local:default", "default"),
@@ -3537,30 +3516,10 @@ fn a_starter_tab_already_sent_from_keeps_its_agent_and_sends_no_prompt() {
 }
 
 #[test]
-fn closing_the_last_tab_takes_the_default_agent() {
-    let (mut app, _receiver) = crate::testing::connected(Vim, 132, 36);
-    press(&mut app, "esc ctrl-w q");
-    let waiting = agent_of(&app.tabs[0]);
-    assert_eq!(
-        waiting,
-        ("Engineer", "Engineer"),
-        "before the agents arrive"
-    );
-
-    let (mut app, _intents) = with_runtime_agents();
-    let closed = app.tabs[0].id;
-    press(&mut app, "esc ctrl-w q");
-    assert_eq!(app.tabs.len(), 1);
-    assert_ne!(app.tabs[0].id, closed);
-    assert_eq!(agent_of(&app.tabs[0]), ("default", "local:default"));
-}
-
-#[test]
 fn a_new_session_tab_takes_the_default_agent() {
     let (mut app, _intents) = with_runtime_agents();
-    app.focus = Pane::Sessions;
-    app.sessions_sel = 0;
-    press(&mut app, "enter enter");
+    app.push_layer(LayerKind::Picker);
+    press(&mut app, "enter");
     assert_eq!(app.tabs.len(), 2);
     assert_eq!(agent_of(&app.tabs[1]), ("default", "local:default"));
 
@@ -3735,26 +3694,30 @@ fn a_lost_source_keeps_the_draft_and_says_why() {
 
 #[test]
 fn the_sample_prompt_takes_its_keys() {
-    for (key, notice) in [("y", Some("acknowledged")), ("n", None)] {
+    for (key, notice, gone) in [
+        ("1", Some("acknowledged"), true),
+        ("enter", Some("acknowledged"), true),
+        ("esc", None, false),
+    ] {
         let mut app = with_right_pane(App::new(Vim, 132, 36));
         enter_on_session(&mut app, "flaky");
-        assert!(find(&screen(&app), "! Allow Reviewer").is_some());
+        press(&mut app, "f6");
+        assert_eq!(app.focus, Pane::Panel);
+        assert!(find(&screen(&app), "Allow Reviewer").is_some());
         press(&mut app, key);
         assert_eq!(app.notice.as_deref(), notice, "{key}");
-        assert_eq!(find(&screen(&app), "! Allow Reviewer"), None, "{key}");
+        let shown = find(&screen(&app), "Allow Reviewer").is_some();
+        assert_eq!(shown, !gone, "{key}");
     }
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     enter_on_session(&mut app, "flaky");
-    press(&mut app, "a");
+    press(&mut app, "f6 a y n");
     assert_eq!(app.notice, None);
-    assert!(
-        find(&screen(&app), "! Allow Reviewer").is_some(),
-        "no always"
-    );
+    assert!(find(&screen(&app), "Allow Reviewer").is_some(), "no always");
 
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     press(&mut app, "esc");
-    for key in ["y", "n", "a"] {
+    for key in ["1", "y", "n", "a"] {
         press(&mut app, key);
         assert_eq!(app.notice, None, "{key}");
     }
@@ -3818,7 +3781,7 @@ fn skills_for_another_agent_are_not_listed() {
     type_text(&mut app, "/");
     app.apply(commit_skill("other"));
     let rows = app.slash_matches();
-    assert_eq!(rows.len(), 14);
+    assert_eq!(rows.len(), 11);
     assert!(rows.iter().all(|row| row.name != "commit"));
 }
 
@@ -4002,4 +3965,886 @@ fn a_refused_goal_or_skill_keeps_its_text() {
         assert_eq!(app.tabs[0].input.text(), text);
         assert!(intents.try_recv().is_err(), "a lost source reads no skills");
     }
+}
+
+#[test]
+fn the_shell_paints_the_board_background() {
+    let mut app = App::new(Vim, 132, 36);
+    assert_eq!(
+        resolved(&app)[(131, 0)].bg,
+        ratatui::style::Color::from_u32(0x1e1e1e)
+    );
+    app.theme = theme::Theme::Light;
+    assert_eq!(
+        resolved(&app)[(131, 0)].bg,
+        ratatui::style::Color::from_u32(0xffffff)
+    );
+}
+
+/// A connected app on session `s1`, whose turn `t1` runs.
+fn running_turn(set: KeySet) -> (App, std::sync::mpsc::Receiver<Intent>) {
+    let (mut app, intended) = crate::testing::connected(set, 132, 36);
+    app.tabs[0].session = Some("s1".to_string());
+    app.apply(Update::Turn {
+        session: "s1".to_string(),
+        turn: "t1".to_string(),
+    });
+    (app, intended)
+}
+
+fn interrupted(app: &App) -> Intent {
+    Intent::Interrupt {
+        session: "s1".to_string(),
+        agent: app.tabs[0].agent_id.clone(),
+        turn: "t1".to_string(),
+    }
+}
+
+#[test]
+fn esc_stops_a_running_turn_once_nothing_is_open() {
+    for (set, stop) in [(Regular, "esc"), (Vim, "esc"), (Emacs, "ctrl-g")] {
+        let (mut app, intended) = running_turn(set);
+        app.mode = Mode::Normal;
+        app.push_layer(LayerKind::Jump);
+        crate::testing::drain(&intended);
+        press(&mut app, stop);
+        assert!(app.layers.is_empty(), "{set:?}");
+        assert!(sent(&intended).is_empty(), "{set:?}: the bar closes first");
+        press(&mut app, stop);
+        assert_eq!(sent(&intended), [interrupted(&app)], "{set:?}");
+    }
+}
+
+#[test]
+fn vim_esc_in_insert_goes_to_normal_before_stopping() {
+    let (mut app, intended) = running_turn(Vim);
+    assert_eq!(app.mode, Mode::Input);
+    press(&mut app, "esc");
+    assert_eq!(app.mode, Mode::Normal);
+    assert!(sent(&intended).is_empty());
+    press(&mut app, "esc");
+    assert_eq!(sent(&intended), [interrupted(&app)]);
+}
+
+/// A connected app on session `s1` showing `prompt`.
+fn prompted(app: &mut App, prompt: crate::source::Prompt) {
+    app.apply(Update::Prompts {
+        session: "s1".to_string(),
+        prompts: vec![prompt],
+    });
+}
+
+fn gate() -> crate::source::Prompt {
+    crate::testing::entry("g1", "gate").prompt
+}
+
+#[test]
+fn a_panel_that_arrives_while_typing_waits_for_f6() {
+    let (mut app, intended) = crate::testing::connected(Regular, 132, 36);
+    app.tabs[0].session = Some("s1".to_string());
+    type_text(&mut app, "hel");
+    prompted(&mut app, gate());
+    press(&mut app, "1");
+    assert_eq!(app.tabs[0].input.text(), "hel1");
+    assert!(sent(&intended).is_empty());
+    press(&mut app, "f6");
+    assert_eq!(app.ctx(), KeyCtx::Panel);
+    press(&mut app, "1");
+    let dismissed = Intent::Dismiss {
+        item: "g1".to_string(),
+    };
+    assert_eq!(sent(&intended), [dismissed]);
+    assert_eq!(app.tabs[0].input.text(), "hel1");
+}
+
+#[test]
+fn a_panel_that_arrives_on_an_empty_box_takes_the_keys() {
+    for set in [Regular, Vim, Emacs] {
+        let (mut app, _intended) = crate::testing::connected(set, 132, 36);
+        app.tabs[0].session = Some("s1".to_string());
+        prompted(&mut app, gate());
+        assert_eq!(
+            (app.focus, app.ctx()),
+            (Pane::Panel, KeyCtx::Panel),
+            "{set:?}"
+        );
+        app.apply(Update::Prompts {
+            session: "s1".to_string(),
+            prompts: Vec::new(),
+        });
+        assert_eq!(app.focus, Pane::Agent, "{set:?}: the panel went away");
+    }
+}
+
+#[test]
+fn esc_only_leaves_a_panel_and_d_dismisses_where_it_may() {
+    let ask = || crate::testing::entry("g1", "ask").prompt;
+    for (set, back) in [(Regular, "esc"), (Vim, "esc"), (Emacs, "ctrl-g")] {
+        let (mut app, intended) = crate::testing::connected(set, 132, 36);
+        app.tabs[0].session = Some("s1".to_string());
+        prompted(&mut app, ask());
+        let row = status_row(&app);
+        assert!(
+            row.contains("d dismiss") && row.contains(&format!("{back} back")),
+            "{set:?}: {row}"
+        );
+        press(&mut app, back);
+        assert!(sent(&intended).is_empty(), "{set:?}: esc sends nothing");
+        assert_eq!(app.focus, Pane::Agent, "{set:?}");
+
+        press(&mut app, "f6");
+        assert_eq!(app.focus, Pane::Panel, "{set:?}");
+        press(&mut app, "d");
+        let dismissed = Intent::Dismiss {
+            item: "g1".to_string(),
+        };
+        assert_eq!(sent(&intended), [dismissed], "{set:?}");
+
+        let must = crate::source::Prompt {
+            dismissable: false,
+            ..ask()
+        };
+        prompted(&mut app, must);
+        app.focus_pane(Pane::Panel);
+        assert!(!status_row(&app).contains("d dismiss"), "{set:?}");
+        press(&mut app, "d");
+        assert!(sent(&intended).is_empty(), "{set:?}");
+
+        prompted(&mut app, gate());
+        app.focus = Pane::Panel;
+        let row = status_row(&app);
+        assert!(
+            !row.contains("d dismiss") && row.contains(&format!("{back} back")),
+            "{set:?}: {row}"
+        );
+        press(&mut app, "d");
+        assert!(sent(&intended).is_empty(), "{set:?}: a gate has no d");
+        press(&mut app, back);
+        assert!(sent(&intended).is_empty(), "{set:?}");
+        assert_eq!(app.focus, Pane::Agent, "{set:?}");
+    }
+}
+
+#[test]
+fn d_types_in_the_message_box_under_a_prompt() {
+    for set in [Regular, Vim, Emacs] {
+        let (mut app, intended) = crate::testing::connected(set, 132, 36);
+        app.tabs[0].session = Some("s1".to_string());
+        type_text(&mut app, "x");
+        prompted(&mut app, crate::testing::entry("g1", "ask").prompt);
+        assert_eq!(app.focus, Pane::Agent, "{set:?}");
+        app.mode = Mode::Input;
+        press(&mut app, "d");
+        assert_eq!(app.tabs[0].input.text(), "xd", "{set:?}");
+        assert!(sent(&intended).is_empty(), "{set:?}");
+    }
+}
+
+#[test]
+fn a_digit_picks_that_option() {
+    let options = crate::source::Answer::Choose {
+        options: vec!["stable".to_string(), "beta".to_string()],
+        multi_select: false,
+        free_text: false,
+        skip: false,
+    };
+    let question = crate::source::Prompt {
+        answer: options,
+        ..gate()
+    };
+    let picked = |picks| Intent::Reply {
+        item: "g1".to_string(),
+        text: String::new(),
+        picks,
+    };
+    for set in [Regular, Vim, Emacs] {
+        let (mut app, intended) = crate::testing::connected(set, 132, 36);
+        app.tabs[0].session = Some("s1".to_string());
+        prompted(&mut app, question.clone());
+        press(&mut app, "3 2");
+        assert_eq!(sent(&intended), [picked(vec![1])], "{set:?}");
+
+        let entry = crate::source::MailboxEntry {
+            prompt: question.clone(),
+            ..crate::testing::entry("g1", "ask")
+        };
+        let (mut app, intended) = crate::testing::with_mailbox(set, (132, 36), vec![entry]);
+        app.show_item(0);
+        crate::testing::drain(&intended);
+        press(&mut app, "1");
+        assert_eq!(sent(&intended), [picked(vec![0])], "{set:?}: the item");
+    }
+}
+
+#[test]
+fn regular_search_steps_with_enter_and_shift_enter() {
+    let mut app = App::new(Regular, 132, 36);
+    app.tabs[0].lines = numbered(40);
+    let before = app.tabs[0].scroll;
+    press(&mut app, "ctrl-f");
+    type_text(&mut app, "message 3");
+    let current = |app: &App| app.search.as_ref().map(|search| search.current);
+    assert_eq!(current(&app), Some(0));
+    press(&mut app, "enter");
+    assert_eq!(current(&app), Some(1));
+    press(&mut app, "shift-enter");
+    assert_eq!(current(&app), Some(0));
+    let on_match = app.tabs[0].scroll;
+    assert_ne!(on_match, before, "the match is scrolled to");
+    press(&mut app, "esc");
+    assert_eq!(app.search, None);
+    assert_eq!(app.tabs[0].scroll, on_match, "esc closes on the match");
+}
+
+#[test]
+fn f1_opens_the_jump_bar_in_every_set() {
+    for set in [Regular, Vim, Emacs] {
+        let mut app = App::new(set, 132, 36);
+        press(&mut app, "f1");
+        assert_eq!(kinds(&app), [LayerKind::Jump], "{set:?}");
+    }
+}
+
+#[test]
+fn f6_and_shift_f6_walk_the_panes_both_ways() {
+    let (mut app, _intended) = crate::testing::connected(Regular, 132, 36);
+    app.sessions = crate::sample::sessions();
+    app.tabs[0].session = Some("s1".to_string());
+    app.tabs[0].sidebar = true;
+    type_text(&mut app, "draft");
+    prompted(&mut app, gate());
+    let mut walked = Vec::new();
+    for _ in 0..4 {
+        press(&mut app, "f6");
+        walked.push(app.focus);
+    }
+    use Pane::{Agent, Panel, Sessions, Sidebar};
+    assert_eq!(walked, [Panel, Sidebar, Sessions, Agent]);
+    walked.clear();
+    for _ in 0..4 {
+        press(&mut app, "shift-f6");
+        walked.push(app.focus);
+    }
+    assert_eq!(walked, [Sessions, Sidebar, Panel, Agent]);
+}
+
+/// The status row's text, from its first column.
+fn status_row(app: &App) -> String {
+    let panes = app.panes().expect("a shell");
+    let row = &screen(app)[usize::from(panes.status.y)];
+    row.chars().skip(usize::from(panes.status.x)).collect()
+}
+
+#[test]
+fn the_status_row_spells_keys_per_set() {
+    let mut app = App::new(Regular, 132, 36);
+    app.tabs[0].welcome = false;
+    assert!(
+        status_row(&app).starts_with("ctrl-p jump   ctrl-o sessions   F6 next pane   ? keys"),
+        "{}",
+        status_row(&app)
+    );
+    let mut app = App::new(Vim, 132, 36);
+    app.tabs[0].welcome = false;
+    press(&mut app, "esc");
+    let normal = "NORMAL   i type   j k scroll   / search   ? keys";
+    assert!(status_row(&app).starts_with(normal), "{}", status_row(&app));
+    let (row, column) = find(&screen(&app), normal).expect("the row");
+    let mode = buffer(&app)[(column, row)].clone();
+    assert_eq!(mode.fg, theme::DEFAULT);
+    assert!(mode.modifier.contains(ratatui::style::Modifier::BOLD));
+    let (row, column) = find(&screen(&app), "i type").expect("a hint");
+    let buf = buffer(&app);
+    assert_eq!(buf[(column, row)].fg, theme::DEFAULT, "the key");
+    assert_eq!(buf[(column + 2, row)].fg, theme::SUBTLE, "the action");
+    press(&mut app, "i");
+    assert!(status_row(&app).starts_with("INSERT   esc normal   enter send   ctrl-p jump"));
+    let mut app = App::new(Emacs, 132, 36);
+    app.tabs[0].welcome = false;
+    let emacs = "ctrl-x o next pane   alt-x jump   ctrl-x ? keys";
+    assert!(status_row(&app).starts_with(emacs), "{}", status_row(&app));
+}
+
+#[test]
+fn the_status_row_adds_stop_while_a_turn_runs() {
+    for (set, row) in [
+        (Regular, "esc stop   ctrl-p jump"),
+        (Vim, "NORMAL   s stop   i type"),
+        (Emacs, "ctrl-g stop   ctrl-x o next pane"),
+    ] {
+        let (mut app, _intended) = running_turn(set);
+        app.mode = Mode::Normal;
+        assert!(status_row(&app).starts_with(row), "{}", status_row(&app));
+    }
+}
+
+#[test]
+fn the_status_row_names_a_panels_keys() {
+    let (mut app, _intended) = crate::testing::connected(Emacs, 132, 36);
+    app.tabs[0].session = Some("s1".to_string());
+    prompted(&mut app, gate());
+    assert!(status_row(&app).starts_with("1 allow   ctrl-g back"));
+    let ask = crate::testing::entry("a1", "ask").prompt;
+    prompted(&mut app, ask);
+    assert!(status_row(&app).starts_with("1 ok   d dismiss   ctrl-g back"));
+    let choose = |multi_select| crate::source::Prompt {
+        answer: crate::source::Answer::Choose {
+            options: vec!["a".to_string(), "b".to_string()],
+            multi_select,
+            free_text: false,
+            skip: false,
+        },
+        dismissable: false,
+        ..crate::testing::entry("q1", "ask").prompt
+    };
+    prompted(&mut app, choose(false));
+    assert!(status_row(&app).starts_with("1-2 choose   ctrl-g back"));
+    prompted(&mut app, choose(true));
+    let several = "1-2 pick   enter send   ctrl-g back";
+    assert!(
+        status_row(&app).starts_with(several),
+        "{}",
+        status_row(&app)
+    );
+    let worded = crate::source::Prompt {
+        answer: crate::source::Answer::Choose {
+            options: vec!["a".to_string(), "b".to_string()],
+            multi_select: false,
+            free_text: true,
+            skip: false,
+        },
+        ..choose(false)
+    };
+    prompted(&mut app, worded);
+    let worded_keys = "1-3 choose   ctrl-g back";
+    assert!(
+        status_row(&app).starts_with(worded_keys),
+        "{}",
+        status_row(&app)
+    );
+
+    let entries = vec![
+        crate::testing::entry("i1", "ask"),
+        crate::testing::entry("i2", "ask"),
+    ];
+    let (mut app, _intended) = crate::testing::with_mailbox(Regular, (132, 36), entries);
+    app.show_item(0);
+    let item = "1 ok   o open session   ] [ next, previous   esc close";
+    assert!(status_row(&app).starts_with(item), "{}", status_row(&app));
+
+    let asking = |id| crate::source::MailboxEntry {
+        prompt: crate::testing::asking(id),
+        ..crate::testing::entry(id, "ask")
+    };
+    let entries = vec![asking("i1"), asking("i2")];
+    let (mut app, _intended) = crate::testing::with_mailbox(Regular, (132, 36), entries);
+    app.show_item(0);
+    let words = "type your answer   ] [ next, previous   esc close";
+    assert!(status_row(&app).starts_with(words), "{}", status_row(&app));
+}
+
+#[test]
+fn a_focused_panel_carries_the_bar() {
+    let app = with_sample_session(App::new(Regular, 132, 36));
+    assert_eq!(app.focus, Pane::Panel);
+    let s = screen(&app);
+    let (row, column) = find(&s, "Allow Engineer to run").expect("the gate");
+    let buf = buffer(&app);
+    assert_eq!(buf[(column - 2, row)].symbol(), draw::FOCUS_BAR);
+    let (row, _) = find(&s, "> ").expect("the message box");
+    assert_ne!(buf[(column - 2, row)].symbol(), draw::FOCUS_BAR);
+}
+
+#[test]
+fn mailbox_item_brackets_work_in_every_set() {
+    let asking = |id| crate::source::MailboxEntry {
+        prompt: crate::testing::asking(id),
+        ..crate::testing::entry(id, "ask")
+    };
+    let acks = || {
+        vec![
+            crate::testing::entry("i1", "ask"),
+            crate::testing::entry("i2", "ask"),
+        ]
+    };
+    for set in [Regular, Vim, Emacs] {
+        for entries in [acks(), vec![asking("i1"), asking("i2")]] {
+            let (mut app, _intended) = crate::testing::with_mailbox(set, (132, 36), entries);
+            app.show_item(0);
+            press(&mut app, "]");
+            assert_eq!(app.shown_item.as_deref(), Some("i2"), "{set:?}");
+            press(&mut app, "[");
+            assert_eq!(app.shown_item.as_deref(), Some("i1"), "{set:?}");
+            assert!(app.tabs[0].input.is_empty(), "{set:?}");
+        }
+    }
+}
+
+/// "esc stop" shows exactly where esc stops a turn: a docked subagent view closes first.
+#[test]
+fn esc_stop_shows_only_where_esc_stops_the_turn() {
+    let stop = |session: &str, turn: &str| Intent::Interrupt {
+        session: session.to_string(),
+        agent: "local:default".to_string(),
+        turn: turn.to_string(),
+    };
+    for (set, esc) in [(Regular, "esc"), (Emacs, "ctrl-g")] {
+        let (mut app, intents) = with_subagents();
+        app.keymap = Keymap::new(set);
+        press(&mut app, "up up enter");
+        for (session, turn) in [("s1", "t0"), ("c1", "t1")] {
+            app.apply(Update::Turn {
+                session: session.to_string(),
+                turn: turn.to_string(),
+            });
+        }
+        sent(&intents);
+        let hint = format!("{esc} stop");
+        let hinted = status_row(&app).contains(&hint);
+        press(&mut app, esc);
+        let stopped = sent(&intents).contains(&stop("c1", "t1"));
+        assert_eq!(hinted, stopped, "{set:?}: the subagent view");
+        assert!(
+            status_row(&app).contains(&hint),
+            "{set:?}: {}",
+            status_row(&app)
+        );
+        press(&mut app, esc);
+        assert_eq!(
+            sent(&intents),
+            [stop("s1", "t0")],
+            "{set:?}: the tab's turn"
+        );
+    }
+}
+
+#[test]
+fn the_mailbox_list_opens_a_session_and_esc_leaves_it() {
+    let open = || Intent::Open {
+        session: "flaky recovery test".to_string(),
+        agent: "Reviewer".to_string(),
+    };
+    for (set, list, esc, row) in [
+        (
+            Regular,
+            "ctrl-y",
+            "esc",
+            "up/down move   enter answer   o open session   esc back",
+        ),
+        (
+            Vim,
+            "g m",
+            "esc",
+            "NORMAL   j/k move   enter answer   o open session   esc back",
+        ),
+        (
+            Emacs,
+            "ctrl-x m",
+            "ctrl-g",
+            "ctrl-n/ctrl-p move   enter answer   o open session   ctrl-g back",
+        ),
+    ] {
+        let entries = vec![
+            crate::testing::entry("i1", "ask"),
+            crate::testing::entry("i2", "ask"),
+        ];
+        let (mut app, intended) = crate::testing::with_mailbox(set, (132, 36), entries);
+        app.tabs[0].session = Some("s1".to_string());
+        app.apply(Update::Turn {
+            session: "s1".to_string(),
+            turn: "t1".to_string(),
+        });
+        app.mode = Mode::Normal;
+        press(&mut app, list);
+        assert!(
+            status_row(&app).starts_with(row),
+            "{set:?}: {}",
+            status_row(&app)
+        );
+        press(&mut app, esc);
+        assert_eq!(sent(&intended), [], "{set:?}: esc stops nothing");
+        assert_eq!(app.focus, Pane::Agent, "{set:?}");
+        press(&mut app, list);
+        press(&mut app, "o");
+        assert_eq!(sent(&intended), [open()], "{set:?}");
+
+        let entries = vec![crate::testing::entry("i1", "ask")];
+        let (mut app, intended) = crate::testing::with_mailbox(set, (45, 21), entries);
+        app.mode = Mode::Normal;
+        press(&mut app, list);
+        assert_eq!(kinds(&app), [LayerKind::Sessions], "{set:?}");
+        press(&mut app, "o");
+        assert_eq!(sent(&intended), [open()], "{set:?}: the list as a layer");
+    }
+}
+
+/// Switching to a tab whose prompt shows is the panel appearing: an empty box gives it the keys.
+#[test]
+fn switching_to_a_tab_that_asks_focuses_its_panel_over_an_empty_box() {
+    let other = session_row("pack review notes");
+    let mut app = with_sample_session(App::new(Regular, 132, 36));
+    app.open_session(other);
+    app.open_session(crate::sample::START_SESSION);
+    assert_eq!(app.focus, Pane::Panel);
+    type_text(&mut app, "hel");
+    app.open_session(other);
+    app.open_session(crate::sample::START_SESSION);
+    assert_eq!(app.focus, Pane::Agent, "a draft keeps the keys");
+}
+
+#[test]
+fn the_default_agent_is_the_first_ready_one() {
+    let (mut app, _intents) = crate::testing::connected(Vim, 132, 36);
+    let agents = crate::sample::agents();
+    let researcher = agents.iter().find(|agent| agent.name == "Researcher");
+    let reviewer = agents.iter().find(|agent| agent.name == "Reviewer");
+    let listed: Vec<Agent> = [researcher, reviewer]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect();
+    assert_eq!(listed[0].ready, crate::source::Readiness::SignedOut);
+
+    app.apply(Update::Agents(listed));
+    let index = app.push_tab(Tab::new_session());
+
+    assert_eq!(app.tabs[0].agent, "Reviewer", "the starter tab");
+    assert_eq!(app.tabs[index].agent, "Reviewer", "a new tab");
+}
+
+#[test]
+fn the_header_shows_the_agents_model() {
+    let app = with_sample_session(App::new(Vim, 132, 36));
+    let s = screen(&app);
+    let (y, x) = find(&s, "sonnet 5.5").expect("the model");
+    assert!(
+        s[usize::from(y)].contains("cli ux"),
+        "{}",
+        s[usize::from(y)]
+    );
+    assert_eq!(buffer(&app)[(x, y)].fg, theme::DEFAULT);
+}
+
+#[test]
+fn picking_a_signed_out_agent_opens_accounts() {
+    let mut app = App::new(Vim, 132, 36);
+    app.push_layer(LayerKind::Picker);
+    type_text(&mut app, "researcher");
+    press(&mut app, "enter");
+    assert_eq!(kinds(&app), [LayerKind::Menu(MenuId::Accounts)]);
+    assert_eq!(app.tabs.len(), 1, "no session opens");
+}
+
+#[test]
+fn picking_an_unavailable_agent_says_why_and_opens_nothing() {
+    let mut app = App::new(Vim, 132, 36);
+    let why = "inference backend is not configured".to_string();
+    app.agents[1].ready = crate::source::Readiness::Unavailable(why);
+    app.push_layer(LayerKind::Picker);
+    type_text(&mut app, "reviewer");
+    press(&mut app, "enter");
+    assert!(app.layers.is_empty());
+    assert_eq!(app.tabs.len(), 1, "no session opens");
+    assert_eq!(
+        app.notice.as_deref(),
+        Some("Reviewer cannot run: inference backend is not configured")
+    );
+}
+
+#[test]
+fn a_signed_out_agent_given_at_start_falls_back_to_the_default() {
+    let (mut app, intents) = crate::testing::connected(Vim, 132, 36);
+    app.apply(Update::Agents(crate::sample::agents()));
+
+    app.apply(Update::Begin {
+        agent: Some("Researcher".to_string()),
+        prompt: Some("hello".to_string()),
+    });
+
+    assert_eq!(agent_of(&app.tabs[0]), ("Engineer", "Engineer"));
+    assert_eq!(
+        app.notice.as_deref(),
+        Some("Researcher is signed out; using Engineer")
+    );
+    let sent = sent(&intents);
+    assert!(
+        matches!(&sent[..], [Intent::Send { agent, .. }] if agent == "Engineer"),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn nothing_ticks_while_idle() {
+    assert_eq!(App::new(Vim, 132, 36).tick_every(), None);
+}
+
+fn running_tool() -> App {
+    use super::transcript::{Tool, ToolState};
+    let mut app = App::new(Vim, 132, 36);
+    app.tabs[0].lines = vec![Tool {
+        verb: "run".to_string(),
+        subject: "ls".to_string(),
+        state: ToolState::Running,
+        since: None,
+        reason: None,
+    }
+    .line(None)];
+    app
+}
+
+#[test]
+fn a_running_tool_ticks_every_100ms() {
+    use std::time::Duration;
+    assert_eq!(
+        running_tool().tick_every(),
+        Some(Duration::from_millis(100))
+    );
+}
+
+#[test]
+fn without_motion_it_ticks_each_second() {
+    use std::time::Duration;
+    let mut app = running_tool();
+    app.motion = false;
+    assert_eq!(app.tick_every(), Some(Duration::from_secs(1)));
+}
+
+#[test]
+fn opening_a_session_shows_the_fill_then_still_waiting() {
+    use std::time::Duration;
+    let (mut app, _intents) = crate::testing::connected(Vim, 132, 36);
+    app.sessions = crate::sample::sessions();
+    enter_on_session(&mut app, "flaky");
+    assert_eq!(app.tick_every(), Some(Duration::from_millis(60)));
+    let since = app.tabs[0].opening.expect("the open started the fill");
+    app.tick(since);
+    let shown = screen(&app);
+    assert!(find(&shown, "Opening flaky").is_some(), "{shown:#?}");
+    assert_eq!(find(&shown, "still waiting"), None);
+    app.tick(since + Duration::from_secs(8));
+    assert!(find(&screen(&app), "still waiting").is_some());
+
+    app.apply(Update::Opened {
+        session: "flaky recovery test".to_string(),
+        lines: sample_chat(),
+    });
+    assert_eq!(app.tabs[0].opening, None);
+    assert_eq!(find(&screen(&app), "Opening flaky"), None);
+}
+
+#[test]
+fn a_failed_open_clears_the_loader_and_says_why() {
+    let (mut app, _intents) = crate::testing::connected(Vim, 132, 36);
+    app.sessions = crate::sample::sessions();
+    enter_on_session(&mut app, "flaky");
+    assert!(app.tabs[0].opening.is_some());
+
+    app.apply(Update::OpenFailed {
+        session: "flaky recovery test".to_string(),
+        message: "the transcript is unreadable".to_string(),
+    });
+
+    assert_eq!(app.tabs[0].opening, None);
+    assert_eq!(app.notice.as_deref(), Some("the transcript is unreadable"));
+    assert_eq!(app.tick_every(), None);
+}
+
+#[test]
+fn a_tab_stashed_while_opening_comes_back_without_the_loader() {
+    let (studio, rack) = (node("studio", true), node("rack-7", false));
+    let (mut app, _intents) = connected();
+    app.apply(Update::Node(studio.clone()));
+    app.tabs[0].session = Some("s1".to_string());
+    app.tabs[0].opening = Some(Instant::now());
+    app.apply(Update::Node(rack));
+    app.apply(Update::Node(studio));
+    assert_eq!(app.tabs[0].opening, None);
+}
+
+#[test]
+fn an_open_nobody_can_serve_fails_its_session() {
+    let open = Intent::Open {
+        session: "s1".to_string(),
+        agent: "Engineer".to_string(),
+    };
+    assert!(matches!(
+        open.unsent_submission(),
+        Some(Update::OpenFailed { session, .. }) if session == "s1"
+    ));
+}
+
+fn first_run() -> App {
+    let mut app = App::new(Regular, 132, 36);
+    app.sessions.clear();
+    app.mailbox.clear();
+    app
+}
+
+#[test]
+fn first_run_welcome_lists_agents_and_things_to_try() {
+    let s = screen(&first_run());
+    assert!(shows_words(&s, "YOUR AGENTS"));
+    assert!(shows_words(
+        &s,
+        "› Engineer sonnet 5.5 via ChatGPT writes and changes code"
+    ));
+    assert!(shows_words(
+        &s,
+        "Researcher signed out of Claude reads docs and the web ctrl-p sign in"
+    ));
+    assert!(shows_words(&s, "TRY"));
+    assert!(shows_words(&s, "have Reviewer check it"));
+    assert_eq!(find(&s, "▀▀▀").map(|(_, column)| column), Some(4));
+}
+
+#[test]
+fn returning_welcome_has_the_hint_instead_of_try() {
+    let s = screen(&App::new(Regular, 132, 36));
+    assert!(shows_words(&s, "YOUR AGENTS"));
+    assert_eq!(find(&s, "TRY"), None);
+    assert!(shows_words(&s, "tab switches it."));
+    assert_eq!(find(&s, "▀▀▀").map(|(_, column)| column), Some(30));
+}
+
+#[test]
+fn the_welcome_marks_the_first_ready_agent() {
+    let mut app = first_run();
+    app.agents.swap(0, 2);
+    app.tabs[0].set_agent(&app.agents[1]);
+    let s = screen(&app);
+    assert!(shows_words(&s, "› Engineer"));
+    assert_eq!(find(&s, "› Researcher"), None);
+}
+
+#[test]
+fn tab_on_an_empty_box_switches_to_the_next_ready_agent() {
+    let mut app = first_run();
+    press(&mut app, "tab");
+    let s = screen(&app);
+    assert!(shows_words(&s, "with Reviewer"));
+    assert!(shows_words(&s, "› Reviewer"));
+    press(&mut app, "tab");
+    assert_eq!(app.tabs[0].agent, "Engineer");
+}
+
+#[test]
+fn tab_in_a_typed_box_does_not_switch_agents() {
+    let mut app = first_run();
+    type_text(&mut app, "hi");
+    press(&mut app, "tab");
+    assert_eq!(app.tabs[0].agent, "Engineer");
+}
+
+#[test]
+fn the_welcome_scrolls_away_with_the_conversation() {
+    let mut app = first_run();
+    type_text(&mut app, "hi");
+    app.tabs[0].lines = numbered(40);
+    let s = screen(&app);
+    assert_eq!(find(&s, "YOUR AGENTS"), None);
+}
+
+#[test]
+fn the_welcome_stays_above_the_first_message() {
+    let mut app = first_run();
+    app.tabs[0].lines = numbered(1);
+    let s = screen(&app);
+    let (welcome, _) = find(&s, "YOUR AGENTS").expect("the welcome");
+    let (said, _) = find(&s, &app.tabs[0].lines[0].text).expect("the message");
+    assert!(welcome < said, "{s:#?}");
+}
+
+#[test]
+fn an_existing_session_has_no_welcome() {
+    let s = screen(&with_sample_session(App::new(Regular, 132, 36)));
+    assert_eq!(find(&s, "YOUR AGENTS"), None);
+}
+
+#[test]
+fn first_run_has_no_sessions_list() {
+    use crate::layout::{layout, Screen};
+    let app = first_run();
+    let Screen::Shell(panes) = layout(132, 36, app.wanted()) else {
+        panic!("fits");
+    };
+    assert!(panes.sessions.is_none());
+}
+
+#[test]
+fn the_welcome_status_row_adds_tab_to_every_set() {
+    let regular = "enter send   tab agent   ctrl-p jump   ctrl-b sessions   ? keys";
+    assert!(status_row(&App::new(Regular, 132, 36)).starts_with(regular));
+    assert!(status_row(&first_run()).starts_with("enter send   tab agent   ctrl-p jump   ? keys"));
+    let insert = "INSERT   esc normal   enter send   tab agent   ctrl-p jump";
+    assert!(status_row(&App::new(Vim, 132, 36)).starts_with(insert));
+    let emacs = "tab agent   ctrl-x o next pane   alt-x jump";
+    assert!(status_row(&App::new(Emacs, 132, 36)).starts_with(emacs));
+}
+
+#[test]
+fn a_continued_session_has_no_welcome() {
+    let (mut app, _intents) = crate::testing::connected(Regular, 132, 36);
+    app.apply(Update::Continue {
+        session: "s1".to_string(),
+        agent: None,
+    });
+    let s = screen(&app);
+    assert_eq!(find(&s, "YOUR AGENTS"), None, "{s:#?}");
+    assert_eq!(app.placeholder(usize::MAX), "Message Engineer");
+}
+
+#[test]
+fn the_tab_hint_goes_once_the_box_has_text() {
+    for set in [Regular, Vim, Emacs] {
+        let mut app = App::new(set, 132, 36);
+        assert!(status_row(&app).contains("tab agent"), "{set:?}");
+        type_text(&mut app, "a");
+        assert!(!status_row(&app).contains("tab agent"), "{set:?}");
+    }
+}
+
+fn waiting_session(entry: MailboxEntry) -> App {
+    let mut app = with_sample_session(App::new(Regular, 109, 36));
+    app.mailbox.push(MailboxEntry {
+        opens: Some(crate::source::ItemSession {
+            root: "pack registry login".to_string(),
+            agent: "Engineer".to_string(),
+            child: None,
+        }),
+        ..entry
+    });
+    app
+}
+
+#[test]
+fn a_finished_item_leaves_its_session_unmarked_and_a_question_marks_it() {
+    let app = waiting_session(crate::testing::entry("f", "finished"));
+    assert!(app.needing_you().is_empty());
+    assert!(!app
+        .session_rows()
+        .iter()
+        .any(|row| row.text.starts_with(" !")));
+    assert!(!screen(&app)[1].contains("needs you"));
+
+    let mut asks = crate::testing::entry("q", "ask");
+    asks.prompt.answer = crate::source::Answer::Reply;
+    let app = waiting_session(asks);
+    assert_eq!(app.needing_you(), ["pack registry login"]);
+    assert!(app
+        .session_rows()
+        .iter()
+        .any(|row| row.text == " ! pack registry login"));
+}
+
+#[test]
+fn the_mailbox_list_as_a_layer_shows_the_docked_lists_hints() {
+    let entries = vec![crate::testing::entry("i1", "ask")];
+    let (mut app, _intended) = crate::testing::with_mailbox(Regular, (80, 24), entries);
+    press(&mut app, "ctrl-y");
+    assert_eq!(kinds(&app), [LayerKind::Sessions]);
+    let row = status_row(&app);
+    assert!(
+        row.starts_with("up/down move   enter answer   o open session   esc back"),
+        "{row}"
+    );
 }

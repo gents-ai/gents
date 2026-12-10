@@ -1,4 +1,4 @@
-use gents_shell::sample::Tone::{Accent, Label, Plain, Warn};
+use gents_shell::sample::Tone::{Label, Plain, Warn};
 use serde_json::json;
 
 use super::*;
@@ -40,7 +40,7 @@ fn model_call_rows_bind_and_unset() {
                 None
             ),
             shown(" Not set", Plain, bind(None)),
-            shown(" ● gpt-fast", Accent, bind(Some("fast"))),
+            shown(" ● gpt-fast", Plain, bind(Some("fast"))),
             shown("   Deep", Plain, bind(Some("deep"))),
         ]
     );

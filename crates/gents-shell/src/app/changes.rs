@@ -281,7 +281,7 @@ impl Tab {
         let mut rows = vec![(file_row(" ", &merged(&turns), 0), Tone::Label)];
         for file in turns {
             rows.push(BLANK);
-            rows.push((format!(" {}", self.prompt(file.turn)), Tone::Accent));
+            rows.push((format!(" {}", self.prompt(file.turn)), Tone::Label));
             rows.extend(change_lines(&file.changes));
         }
         Some(rows)
@@ -432,6 +432,7 @@ mod tests {
     use crate::app::transcript::{ChatLine, Tab};
     use crate::app::{App, Pane};
     use crate::commands::Effect;
+    use crate::draw::theme;
     use crate::keys::KeySet::Vim;
     use crate::sample::{RowAction, Scope, Tone, View};
     use crate::source::{Change, ChangeKind, Connection, Intent, Update};
@@ -448,6 +449,7 @@ mod tests {
             item: None,
             change: None,
             under: None,
+            tool: None,
             request: None,
         }
     }
@@ -513,7 +515,7 @@ mod tests {
         ] {
             assert!(find(&s, file).is_some(), "{file}");
         }
-        let ran = find(&s, "… run   cargo check -p gents-cli").expect("the turn's last row");
+        let ran = find(&s, "run   cargo test -p gents-cli").expect("the turn's last row");
         assert!(header.0 > ran.0, "{s:#?}");
     }
 
@@ -647,6 +649,27 @@ mod tests {
     }
 
     #[test]
+    fn added_and_removed_diff_lines_are_tinted_across_the_row() {
+        let (mut app, _intents) = opened(vec![edit("t1", "a.rs", ChangeKind::Update, EDIT)]);
+        app.diff = Some(0);
+        app.tabs[app.active].sidebar = true;
+        app.view = View::Diff;
+        let shown = screen(&app);
+        let buf = crate::testing::buffer(&app);
+        let tinted = |text: &str| {
+            let (y, x) = find(&shown, text).expect(text);
+            (buf[(x, y)].bg, buf[(x + 20, y)].bg)
+        };
+        assert_eq!(
+            tinted("+b"),
+            (theme::ADD_BG, theme::ADD_BG),
+            "across the row"
+        );
+        assert_eq!(tinted("-a"), (theme::DEL_BG, theme::DEL_BG));
+        assert_ne!(tinted("@@ -1").0, theme::ADD_BG);
+    }
+
+    #[test]
     fn tabs_in_a_diff_become_spaces() {
         let tabbed = "@@ -1 +1 @@\n-\told\n+\tnew\n";
         let (app, _intents) = opened(vec![edit("t1", "a.rs", ChangeKind::Update, tabbed)]);
@@ -719,8 +742,8 @@ mod tests {
                 " esc back to files",
             ]
         );
-        assert_eq!(rows[2].1, Tone::Accent);
-        assert_eq!(rows[7].1, Tone::Accent);
+        assert_eq!(rows[2].1, Tone::Label);
+        assert_eq!(rows[7].1, Tone::Label);
     }
 
     #[test]
@@ -742,7 +765,7 @@ mod tests {
     #[test]
     fn a_turn_with_no_prompt_before_it_is_named_by_its_id() {
         let (app, _intents) = opened(vec![edit("t9", "a.rs", ChangeKind::Update, EDIT)]);
-        assert_eq!(app.diff_rows(0)[2], row(" turn t9", Tone::Accent));
+        assert_eq!(app.diff_rows(0)[2], row(" turn t9", Tone::Label));
     }
 
     #[test]
@@ -752,7 +775,7 @@ mod tests {
         let s = screen(&app);
         let rail: Vec<String> = (1..5)
             .map(|y| {
-                let row: String = s[y].chars().skip(98).take(5).collect();
+                let row: String = s[y].chars().skip(97).take(5).collect();
                 row.trim_end().to_string()
             })
             .collect();
@@ -768,7 +791,7 @@ mod tests {
         let s = screen(&app);
         let rail: Vec<String> = (1..5)
             .map(|y| {
-                let row: String = s[y].chars().skip(98).take(5).collect();
+                let row: String = s[y].chars().skip(97).take(5).collect();
                 row.trim_end().to_string()
             })
             .collect();
@@ -855,8 +878,7 @@ mod tests {
         app.view_sel[View::Diff as usize] = 2;
         assert_eq!(selected_action(&app), RowAction::OpenDiff(2));
 
-        press(&mut app, "g t");
-        assert_eq!(app.active, second);
+        app.activate_tab(second);
         assert_ne!(view(&app), first);
         assert!(matches!(selected_action(&app), RowAction::OpenDiff(_)));
 
