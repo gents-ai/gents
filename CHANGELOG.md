@@ -6,6 +6,14 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+- The runtime service no longer crash-loops when the macOS Keychain refuses or
+  doesn't answer for its keys at start-up (the store key, the identity or the
+  home's signing keys). It waits and retries instead of exiting and being
+  restarted by launchd, and carries on once the keys read.
+  `gents runtime service status` and `gents status` say it is waiting, and
+  repair names the wait. The launchd job doesn't pass `--no-keychain-prompts`
+  yet; that comes in a later release (#4748).
+
 ## 1.0.0-rc5 - 2026-12-10
 
 - The runtime migrates off Tokio onto `nuclei`, `edge`, and `workers` across the
