@@ -106,8 +106,11 @@ Parent(c) == c - Roots
 Hop(q) == IF q \in RootIds THEN 0 ELSE 1
 Level(q) == IF Hop(q) < Levels - 1 THEN Hop(q) ELSE Levels - 1
 
-Phases == {"idle", "queued", "ready", "calling", "tools", "plugin", "waiting",
-           "returning", "working", "done"}
+\* `returning` and `working` are the phases #4649 adds; without `ReleaseOnWait`
+\* a request holds its worker across its waits and the phases it can be in are
+\* exactly the ones before #4649.
+Phases == {"idle", "queued", "ready", "calling", "tools", "plugin", "waiting", "done"}
+           \cup (IF ReleaseOnWait THEN {"returning", "working"} ELSE {})
 TitlePhases == {"idle", "queued", "started", "calling", "done"}
 WakePhases == {"idle", "queued", "claiming", "running", "done"}
 
@@ -134,7 +137,8 @@ Returning(l) == Cardinality({q \in Requests : phase[q] = "returning" /\ Level(q)
 ChildWork(c) == phase[c] = (IF ReleaseOnWait THEN "working" ELSE "tools")
 RootWork(r) == phase[r] = (IF ReleaseOnWait THEN "working" ELSE "waiting")
 TurnOpen(r) ==
-  phase[r] \in {"ready", "calling", "waiting", "returning", "working"}
+  phase[r] \in {"ready", "calling", "waiting"}
+    \/ (ReleaseOnWait /\ phase[r] \in {"returning", "working"})
 
 PluginHeld == Cardinality({c \in ChildIds : plugin[c]})
 TitlesCalling == Cardinality({r \in RootIds : title[r] = "calling"})
@@ -284,7 +288,7 @@ Next ==
 Fairness ==
   /\ \A q \in Requests :
        SF_vars(Admit(q)) /\ SF_vars(Call(q)) /\ WF_vars(StreamEnds(q))
-         /\ SF_vars(Resume(q)) /\ SF_vars(Return(q))
+         /\ (ReleaseOnWait => (SF_vars(Resume(q)) /\ SF_vars(Return(q))))
   /\ \A c \in ChildIds :
        SF_vars(PluginStart(c)) /\ WF_vars(PluginEnds(c)) /\ WF_vars(ChildEnds(c))
   /\ \A r \in RootIds :
@@ -297,6 +301,11 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 
 \* The server never runs more of the backend's calls than it admits.
 ServerWithinLimit == ServerInFlight <= BackendLimit
+
+\* The phases #4649 adds are the only new behaviour, so with `ReleaseOnWait`
+\* off no request is ever in one of them: the behaviour a config pins is then
+\* exactly the behaviour it pinned before #4649.
+OldPhasesOnly == ~ReleaseOnWait => \A q \in Requests : phase[q] \notin {"returning", "working"}
 
 WorkersWithinLevels == \A l \in 0..(Levels - 1) : Live(l) <= LevelWorkers
 
