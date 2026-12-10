@@ -1080,7 +1080,7 @@ mod tests {
             });
             press(&mut app, bind);
             assert_eq!(bound(&app), Some("q1"), "{set:?}");
-            press(&mut app, "up enter");
+            press(&mut app, "ctrl-up enter");
             assert_eq!(app.view, View::Subagent, "{set:?}");
             app.apply(Update::Prompts {
                 session: "c1".to_string(),

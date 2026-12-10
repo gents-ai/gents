@@ -1353,6 +1353,7 @@ const REGULAR_KEYS: &[(&str, &str)] = &[
         "ctrl-f, enter / shift-enter for matches",
     ),
     ("Move between panes", "F6 / shift-F6"),
+    ("The running rows", "ctrl-↑ · alt-↑"),
     ("Switch session", "ctrl-o"),
     ("Mailbox", "ctrl-y"),
     ("New session", "ctrl-t"),
@@ -1372,6 +1373,7 @@ const VIM_KEYS: &[(&str, &str)] = &[
         "Move between panes",
         "h / l, ctrl-w h/j/k/l · ctrl-w w · F6 / shift-F6",
     ),
+    ("The running rows", "ctrl-↑ · alt-↑"),
     ("Switch session", "g s"),
     ("Mailbox", "g m"),
     ("Next or previous session", "gt / gT"),
@@ -1399,6 +1401,7 @@ const VIM_KEYS: &[(&str, &str)] = &[
 
 const EMACS_KEYS: &[(&str, &str)] = &[
     ("Move between panes", "ctrl-x o · F6 / shift-F6"),
+    ("The running rows", "ctrl-↑ · alt-↑"),
     ("Switch session", "ctrl-x b"),
     ("Mailbox", "ctrl-x m"),
     ("Next or previous session", "ctrl-x n / ctrl-x p"),

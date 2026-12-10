@@ -1,6 +1,7 @@
 pub mod changes;
 pub mod fields;
 pub mod form;
+mod history;
 pub mod input;
 pub mod layers;
 mod mailbox;
@@ -943,6 +944,23 @@ impl App {
         }
     }
 
+    /// From the message box to the last running row, then up the rows; past the top row is the
+    /// shown panel, else the box again. A layer keeps the keys.
+    fn move_up(&mut self) {
+        if !self.layers.is_empty() {
+            return;
+        }
+        let tab = &self.tabs[self.active];
+        let to = match tab.running_sel {
+            Some(row) if row > 0 => Some(row - 1),
+            Some(_) if self.panel_shown() => return self.focus_pane(Pane::Panel),
+            Some(_) => None,
+            None if self.ctx() == KeyCtx::Input => tab.running.len().checked_sub(1),
+            None => None,
+        };
+        self.tabs[self.active].running_sel = to;
+    }
+
     pub(crate) fn activate_running(&mut self) {
         let tab = &self.tabs[self.active];
         let Some(row) = tab
@@ -1100,16 +1118,18 @@ impl App {
         // (crossterm-0.29.0/src/event/sys/unix/parse.rs:34-42). In a line, `esc b`, `esc f` and
         // `esc backspace` are also what terminals send for option-left, option-right and
         // option-backspace, so they edit it, as alt-left and alt-right do; alt-enter is a line break.
+        // Alt-up arrives as its own sequence (`ESC[1;3A`), never as esc then up.
         let ctx = self.ctx();
-        let edits = key.modifiers == KeyModifiers::ALT
+        let whole = key.modifiers == KeyModifiers::ALT
             && match key.code {
                 KeyCode::Char('b' | 'f') | KeyCode::Left | KeyCode::Right | KeyCode::Backspace => {
                     in_line(ctx)
                 }
                 KeyCode::Enter => ctx == KeyCtx::Input,
+                KeyCode::Up => true,
                 _ => false,
             };
-        if self.keymap.set() == KeySet::Vim && key.modifiers.contains(KeyModifiers::ALT) && !edits {
+        if self.keymap.set() == KeySet::Vim && key.modifiers.contains(KeyModifiers::ALT) && !whole {
             self.press(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
             self.press(KeyEvent::new(key.code, key.modifiers - KeyModifiers::ALT));
         } else {
@@ -1240,12 +1260,9 @@ impl App {
             Action::Prev if self.can_step_line(false) => {
                 self.tabs[self.active].input.step(false);
             }
+            Action::Prev | Action::Next if self.walks() => self.walk(action == Action::Prev),
             Action::Next if self.can_fall_into_running() => {
                 self.tabs[self.active].running_sel = Some(0);
-            }
-            Action::Prev if self.can_enter_running() => {
-                let tab = &mut self.tabs[self.active];
-                tab.running_sel = Some(tab.running.len() - 1);
             }
             Action::Submit if self.slash.is_some() => self.run_slash(),
             Action::Next if self.slash.is_some() => self.step_slash(true),
@@ -1545,7 +1562,12 @@ impl App {
 
     fn submit(&mut self) {
         match self.focus {
-            Pane::Agent if self.ctx() == KeyCtx::Input => self.send(),
+            Pane::Agent if self.ctx() == KeyCtx::Input => {
+                self.send();
+                if self.tabs[self.active].input.is_empty() {
+                    self.end_walk();
+                }
+            }
             Pane::Agent | Pane::Panel => {}
             Pane::Sessions => self.activate_session_row(),
             Pane::Sidebar => self.activate_view_row(),
@@ -1580,6 +1602,8 @@ impl App {
             if self.focus == Pane::Agent {
                 self.tabs[self.active].answering = None;
             }
+        } else if self.focus == Pane::Agent && self.tabs[self.active].walk.is_some() {
+            self.end_walk();
         } else if self.focus == Pane::Agent {
             self.tabs[self.active].answering = None;
         }
@@ -1589,7 +1613,7 @@ impl App {
     pub(crate) fn esc_stops(&self) -> bool {
         let tab = &self.tabs[self.active];
         let sidebar = self.diff.is_some() || self.subagent.is_some();
-        let agent = self.note_held() || tab.answering.is_some();
+        let agent = self.note_held() || tab.answering.is_some() || tab.walk.is_some();
         let open = !self.layers.is_empty()
             || self.slash.is_some()
             || tab.running_sel.is_some()
@@ -1799,7 +1823,7 @@ impl App {
             (Pane::Agent, Dir::Down) if !self.tabs[self.active].running.is_empty() => {
                 self.tabs[self.active].running_sel = Some(0);
             }
-            (Pane::Agent, Dir::Up) => self.tabs[self.active].running_sel = None,
+            (Pane::Agent, Dir::Up) => self.move_up(),
             (Pane::Agent | Pane::Panel, Dir::Left) if panes.sessions.is_some() => {
                 self.focus_pane(Pane::Sessions);
             }
