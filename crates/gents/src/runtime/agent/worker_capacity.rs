@@ -343,13 +343,25 @@ impl WorkerCapacity {
 }
 
 impl WorkerLease {
+    /// Lean `WorkerCapacity.releasesWhileWaiting`: only a call that waits on a
+    /// program outside the request's process gives the worker back; every other
+    /// tool does its work here and keeps it.
+    fn releases_while_waiting(tool_name: &str) -> bool {
+        use gents_protocol::tool_names::{BASH_TOOL_NAME, PROCESS_TOOL_NAME};
+        tool_name == BASH_TOOL_NAME || tool_name == PROCESS_TOOL_NAME
+    }
+
     /// Runs `work` without a worker: the request gives its worker back while
-    /// it only waits and takes one back before its next work. Re-entering
-    /// nests under one release, so nested waits keep holding nothing.
-    pub(crate) async fn released_while<F>(self: &Arc<Self>, work: F) -> F::Output
+    /// it sits through a tool call on another process and takes one back before
+    /// its next work. Re-entering nests under one release, so nested waits keep
+    /// holding nothing.
+    async fn released_while<F>(self: &Arc<Self>, tool_name: &str, work: F) -> F::Output
     where
         F: Future,
     {
+        if !Self::releases_while_waiting(tool_name) {
+            return work.await;
+        }
         let release = {
             let mut waits = self.waits.lock().unwrap_or_else(|error| error.into_inner());
             *waits += 1;
@@ -375,11 +387,12 @@ impl WorkerLease {
 impl gents_loop::session_hook::RequestWorker for WorkerLease {
     fn released_while<'a>(
         self: Arc<Self>,
+        tool_name: &'a str,
         work: gents_loop::session_hook::WorkerlessForeground<'a>,
     ) -> gents_loop::session_hook::WorkerlessForeground<'a> {
         // Qualified: `self.released_while(...)` would pick this trait method
         // again and recurse forever.
-        Box::pin(async move { WorkerLease::released_while(&self, work).await })
+        Box::pin(async move { WorkerLease::released_while(&self, tool_name, work).await })
     }
 }
 
@@ -503,9 +516,7 @@ mod tests {
         }
         for raw in &pre.resuming {
             let key = ticket(raw);
-            let lease = leases
-                .get(&key)
-                .expect("a resumer was staged as a wait");
+            let lease = leases.get(&key).expect("a resumer was staged as a wait");
             capacity.wake_ticket(&key, lease.marker.clone());
             assert!(capacity.is_holding(&key), "staged resumer");
         }
@@ -577,8 +588,16 @@ mod tests {
                     Some(observe(&capacity))
                 }
                 "wait" => {
-                    capacity.wait_ticket(&key);
-                    Some(observe(&capacity))
+                    let lease = leases
+                        .get(&key)
+                        .expect("a fixture waits the worker it holds");
+                    let observed = lease
+                        .released_while(
+                            &case.input.operation.tool_name,
+                            Box::pin(async { observe(&capacity) }),
+                        )
+                        .await;
+                    Some(observed)
                 }
                 "wake" => {
                     assert!(
@@ -586,7 +605,9 @@ mod tests {
                         "{}: a wake follows its wait",
                         case.input.name
                     );
-                    let lease = leases.get(&key).expect("a woken ticket still holds its lease");
+                    let lease = leases
+                        .get(&key)
+                        .expect("a woken ticket still holds its lease");
                     capacity.wake_ticket(&key, lease.marker.clone());
                     Some(observe(&capacity))
                 }
@@ -619,16 +640,19 @@ mod tests {
         );
 
         let observed = lease
-            .released_while(async {
-                let waited = (
-                    capacity.is_waiting(&ticket),
-                    capacity.holds_a_worker(&ticket),
-                );
-                let next = admit(&capacity, &next).await;
-                let admitted = next.is_some();
-                drop(next);
-                (waited, admitted)
-            })
+            .released_while(
+                gents_protocol::tool_names::BASH_TOOL_NAME,
+                Box::pin(async {
+                    let waited = (
+                        capacity.is_waiting(&ticket),
+                        capacity.holds_a_worker(&ticket),
+                    );
+                    let next = admit(&capacity, &next).await;
+                    let admitted = next.is_some();
+                    drop(next);
+                    (waited, admitted)
+                }),
+            )
             .await;
         assert_eq!(
             observed,
@@ -659,15 +683,21 @@ mod tests {
         let lease = holding(&capacity, &ticket).await;
 
         let observed = lease
-            .released_while(async {
-                let next = admit(&capacity, &next).await;
-                let outer = next.is_some();
-                drop(next);
-                let inner = lease
-                    .released_while(async { capacity.holds_a_worker(&ticket) })
-                    .await;
-                (outer, inner)
-            })
+            .released_while(
+                gents_protocol::tool_names::BASH_TOOL_NAME,
+                Box::pin(async {
+                    let next = admit(&capacity, &next).await;
+                    let outer = next.is_some();
+                    drop(next);
+                    let inner = lease
+                        .released_while(
+                            gents_protocol::tool_names::BASH_TOOL_NAME,
+                            Box::pin(async { capacity.holds_a_worker(&ticket) }),
+                        )
+                        .await;
+                    (outer, inner)
+                }),
+            )
             .await;
         assert_eq!(
             observed,
@@ -678,6 +708,38 @@ mod tests {
             capacity.holds_a_worker(&ticket),
             "the outermost wait ended, so the request holds a worker again"
         );
+    }
+
+    /// A tool call whose work runs inside the request's own process keeps the
+    /// request's worker for it, so the level admits no one else meanwhile (Lean
+    /// `WorkerCapacity.in_process_calls_keep_the_worker`).
+    #[tokio::test]
+    async fn in_process_calls_keep_the_worker() {
+        let capacity = WorkerCapacity::new(1);
+        let ticket = WorkerTicket::new("doc", "generation");
+        let next = WorkerTicket::new("next", "generation");
+        let lease = holding(&capacity, &ticket).await;
+
+        for tool_name in [
+            gents_protocol::tool_names::EDIT_FILE_TOOL_NAME,
+            gents_protocol::tool_names::DB_TOOL_NAME,
+            gents_protocol::tool_names::META_TOOL_NAMES[2],
+        ] {
+            let observed = lease
+                .released_while(
+                    tool_name,
+                    Box::pin(async {
+                        let admitted = admit(&capacity, &next).await.is_some();
+                        (capacity.holds_a_worker(&ticket), admitted)
+                    }),
+                )
+                .await;
+            assert_eq!(
+                observed,
+                (true, false),
+                "{tool_name} works in the request's process, so the request keeps its worker"
+            );
+        }
     }
 
     /// A daemon handles one request at a time, so a level whose daemons are all

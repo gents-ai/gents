@@ -1,7 +1,7 @@
 ---- MODULE AgentWorkers ----
 \* lean: none
 \* crates: gents, gents-automation, gents-inference, gents-pack, gents-toolcalls
-\* models: CanonicalOutput.Execution.WorkerLevels.level, CanonicalOutput.Execution.WorkerLevels.admit, CanonicalOutput.Execution.WorkerLevels.lane, CanonicalOutput.Execution.WorkerCapacity.wait, Triggers.Durable.observedClaimAllowed
+\* models: CanonicalOutput.Execution.WorkerLevels.level, CanonicalOutput.Execution.WorkerLevels.admit, CanonicalOutput.Execution.WorkerLevels.lane, CanonicalOutput.Execution.WorkerCapacity.wait, CanonicalOutput.Execution.WorkerCapacity.releasesWhileWaiting, Triggers.Durable.observedClaimAllowed
 \* Turns of one Agent that each start a delegate of the same Agent and wait
 \* for its result, against the Agent's request workers and its backend's
 \* admission pool (#4191).
@@ -9,14 +9,19 @@
 \* A request takes a worker when the runtime dequeues it from the Agent's
 \* executor queue for its level (`AgentDispatcher`, `run_slot_workers`). With
 \* `ReleaseOnWait` it holds that worker only while it does active work and
-\* gives it back while it waits on a tool call or on a child agent, so a
-\* request that waits returns to "returning" and takes a worker again, ahead
-\* of the requests still "queued" for its level (Lean
-\* `WorkerCapacity.acquire` refuses while a resumer is queued). Without it the
-\* request holds its worker from admission until it ends, its waits included
-\* (`AgentDaemon::run`, the rule the configs written before #4649 pin). A
-\* request's level is its causal hop, capped at the
-\* last level (Lean `WorkerLevels.level`); each level has `LevelWorkers`
+\* gives it back only while its tool call sits through a foreground external
+\* process, so a request that waits returns to "returning" and takes a worker
+\* again, ahead of the requests still "queued" for its level (Lean
+\* `WorkerCapacity.acquire` refuses while a resumer is queued). A turn waits
+\* for its delegate's result the same way, by sitting through a `process wait`
+\* or a `bash sleep`; every other tool call — a WASM plugin, the embedder, a
+\* file edit, a database write — runs inside the request's own process, so
+\* the request keeps its worker for it (Lean
+\* `WorkerCapacity.releasesWhileWaiting`). Without `ReleaseOnWait` the request
+\* holds its worker from admission until it ends, its tool calls included
+\* (`AgentDaemon::run`, which the configs written before this rule pin). A
+\* request's level is its causal hop, capped at the last level (Lean
+\* `WorkerLevels.level`); each level has `LevelWorkers`
 \* workers and admits a request only while one is free (Lean
 \* `WorkerLevels.admit`). Every model call also takes a permit from the
 \* backend's admission pool (`BackendAdmissionController::acquire`), shared
@@ -118,11 +123,12 @@ Phases == {"idle", "queued", "ready", "calling", "tools", "plugin", "waiting", "
 TitlePhases == {"idle", "queued", "started", "calling", "done"}
 WakePhases == {"idle", "queued", "claiming", "running", "done"}
 
-\* A request that waits on a tool call (a foreground or a background tool, a
-\* person's approval or answer) waits in "tools"; one that waits for its
-\* delegate's result waits in "waiting". A wait that ended queues the request
-\* in "returning" for a worker of its level, and the worker it takes runs its
-\* remaining work in "working".
+\* A request that sits through a foreground external process waits in
+\* "tools"; one that waits for its delegate's result waits in "waiting". Any
+\* other tool call does its work in the request's own process, so the request
+\* keeps its worker for it, as it does for a plugin call. A wait that ended
+\* queues the request in "returning" for a worker of its level, and the worker
+\* it takes runs its remaining work in "working".
 WaitPhase(q) == phase[q] \in {"tools", "waiting"}
 
 HoldsWorker(q) ==
@@ -242,8 +248,9 @@ RootEnds(r) ==
   /\ permit' = [permit EXCEPT ![r] = FALSE]
   /\ UNCHANGED <<plugin, title, wake>>
 
-\* A wait ended: a tool call returned, or the delegate the request waited on
-\* ended. The request gives up its place in the wait and queues for a worker.
+\* A wait ended: the external process the request sat through returned, or
+\* the delegate it waited on ended. The request gives up its place in the wait
+\* and queues for a worker.
 Resume(q) ==
   /\ ReleaseOnWait
   /\ WaitPhase(q)

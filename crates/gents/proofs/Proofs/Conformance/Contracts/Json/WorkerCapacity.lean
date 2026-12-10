@@ -9,7 +9,7 @@ open Lean
 inductive Operation where
   | acquire (ticket : Ticket)
   | release (ticket : Ticket)
-  | wait (ticket : Ticket)
+  | wait (ticket : Ticket) (toolName : String)
   | wake (ticket : Ticket)
 
 structure Case where
@@ -21,13 +21,14 @@ def Case.evaluate (c : Case) : Option State :=
   match c.operation with
   | .acquire ticket => CanonicalOutput.Execution.WorkerCapacity.acquire c.pre ticket
   | .release ticket => some (CanonicalOutput.Execution.WorkerCapacity.release c.pre ticket)
-  | .wait ticket => some (CanonicalOutput.Execution.WorkerCapacity.wait c.pre ticket)
+  | .wait ticket toolName =>
+      some (CanonicalOutput.Execution.WorkerCapacity.wait c.pre ticket toolName)
   | .wake ticket => some (CanonicalOutput.Execution.WorkerCapacity.wake c.pre ticket)
 
 def casesOption : Option (List Case) := do
   let empty := initial 1
   let held ← acquire empty (10, 7)
-  let waiting := wait held (10, 7)
+  let waiting := wait held (10, 7) "bash"
   let second ← acquire waiting (11, 8)
   let woken := wake second (10, 7)
   pure
@@ -36,11 +37,14 @@ def casesOption : Option (List Case) := do
     , ⟨"duplicate_ticket_refused", held, .acquire (10, 7)⟩
     , ⟨"release_frees_worker", held, .release (10, 7)⟩
     , ⟨"zero_capacity_refuses", initial 0, .acquire (10, 7)⟩
-    , ⟨"waiting_request_lends_its_worker", held, .wait (10, 7)⟩
+    , ⟨"waiting_request_lends_its_worker", held, .wait (10, 7) "bash"⟩
     , ⟨"waiting_request_is_admitted", waiting, .acquire (11, 8)⟩
     , ⟨"woken_request_is_queued", second, .wake (10, 7)⟩
     , ⟨"resumer_goes_first", woken, .acquire (12, 9)⟩
-    , ⟨"waiting_holds_no_worker", held, .wait (10, 7)⟩ ]
+    , ⟨"waiting_holds_no_worker", held, .wait (10, 7) "bash"⟩
+    , ⟨"process_wait_lends_its_worker", held, .wait (10, 7) "process"⟩
+    , ⟨"edit_keeps_the_worker", held, .wait (10, 7) "edit"⟩
+    , ⟨"wasm_plugin_keeps_the_worker", held, .wait (10, 7) "plugin_job_tool"⟩ ]
 
 private def fixtureTickets : List Ticket := [(10, 7), (11, 8), (12, 9)]
 
@@ -66,6 +70,7 @@ structure StateWire where
 structure OperationWire where
   kind : OperationKind
   ticket : TicketWire
+  toolName : String
   deriving ToJson
 
 structure TransitionInput where
@@ -91,16 +96,16 @@ def StateWire.toModel (state : StateWire) : State :=
     resuming := state.resuming.map TicketWire.toModel }
 
 def OperationWire.ofModel : Operation → OperationWire
-  | .acquire ticket => ⟨.acquire, TicketWire.ofModel ticket⟩
-  | .release ticket => ⟨.release, TicketWire.ofModel ticket⟩
-  | .wait ticket => ⟨.wait, TicketWire.ofModel ticket⟩
-  | .wake ticket => ⟨.wake, TicketWire.ofModel ticket⟩
+  | .acquire ticket => ⟨.acquire, TicketWire.ofModel ticket, ""⟩
+  | .release ticket => ⟨.release, TicketWire.ofModel ticket, ""⟩
+  | .wait ticket toolName => ⟨.wait, TicketWire.ofModel ticket, toolName⟩
+  | .wake ticket => ⟨.wake, TicketWire.ofModel ticket, ""⟩
 
 def OperationWire.toModel (operation : OperationWire) : Operation :=
   match operation.kind with
   | .acquire => .acquire operation.ticket.toModel
   | .release => .release operation.ticket.toModel
-  | .wait => .wait operation.ticket.toModel
+  | .wait => .wait operation.ticket.toModel operation.toolName
   | .wake => .wake operation.ticket.toModel
 
 @[conformance_family]
@@ -122,7 +127,7 @@ theorem serialized_fixture_tickets_cover_all_states :
       represented c.pre && c.evaluate.all represented) = true := by native_decide
 
 theorem cases_have_expected_success_and_refusal :
-    ((casesOption.getD []).filter (fun c => c.evaluate.isSome)).length = 6 ∧
+    ((casesOption.getD []).filter (fun c => c.evaluate.isSome)).length = 9 ∧
       ((casesOption.getD []).filter (fun c => c.evaluate.isNone)).length = 4 := by
   native_decide
 

@@ -16,16 +16,17 @@ pub type WorkerlessForeground<'a> =
     std::pin::Pin<Box<dyn std::future::Future<Output = ForegroundResult> + Send + 'a>>;
 
 /// The worker permit of the request the hook serves. A request holds a worker
-/// only while it does active work: it gives the worker back for a wait and
-/// takes one back, first wait ended first, before its next work. The runtime
-/// owns the permit; the loop and the tool layer only hand futures through
-/// this, so the release has one owner and no scattered drops.
+/// only while it does active work, and gives it back only for a wait the runtime
+/// names one (Lean `WorkerCapacity.releasesWhileWaiting`). The runtime owns the
+/// permit; the loop and the tool layer only hand futures through this.
 pub trait RequestWorker: Send + Sync {
-    /// Runs `work` without holding this request's worker. Takes the handle by
-    /// value so the returned future owns it and stays `'static`-agnostic to
-    /// the caller's borrow.
+    /// Runs `work` with the worker given back while `tool_name`'s call waits, if
+    /// that call's own work happens in another process. Takes the handle by
+    /// value so the returned future owns it and stays `'static`-agnostic to the
+    /// caller's borrow.
     fn released_while<'a>(
         self: std::sync::Arc<Self>,
+        tool_name: &'a str,
         work: WorkerlessForeground<'a>,
     ) -> WorkerlessForeground<'a>;
 }

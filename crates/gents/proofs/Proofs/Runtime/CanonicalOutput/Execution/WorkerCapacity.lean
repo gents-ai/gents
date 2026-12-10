@@ -8,8 +8,10 @@ their caller, and capacity operations cannot mutate the request/lease/tool
 owners' worlds.
 
 A request leases its worker by its execution ticket. The lease holds a worker
-while the request works and none while it only waits; the ticket stays bound
-across the wait, so the request resumes as itself. The request's end gives the
+while the request works and none while it only sits through a foreground
+external process; the ticket stays bound across that wait, so the request
+resumes as itself. Every other tool call does its work in the request's own
+process, so the request keeps its worker for it. The request's end gives the
 worker back, so a handle to the lease that another owner keeps past that end
 holds nothing.
 -/
@@ -97,17 +99,28 @@ def release (s : State) (ticket : Ticket) : State :=
     waiting := s.waiting.erase ticket
     resuming := s.resuming.filter (· ≠ ticket) }
 
-/-- Decision: a request that awaits a tool call (a foreground or background
-tool, a person's approval or answer, a child agent) does no work of its own,
-so it gives its worker back for the wait and keeps its ticket. A request's
-waits share one lease: it holds no worker while any of them runs. -/
-def wait (s : State) (ticket : Ticket) : State :=
+/-- Decision: only a tool call the request sits through while a process outside
+it runs gives its worker back: `bash` and `process` wait on a program, not on
+the request's own work. A WASM plugin, the embedder, a file edit and a
+database write all run inside the request's process, so the request keeps its
+worker for them and only its own end gives it back. -/
+def releasesWhileWaiting (toolName : String) : Bool :=
+  toolName == "bash" || toolName == "process"
+
+/-- The request gives its worker back for the wait and keeps its ticket. -/
+private def lend (s : State) (ticket : Ticket) : State :=
   if ticket ∈ s.active then
     settle { s with
       active := s.active.erase ticket
       waiting := insert ticket s.waiting
       resuming := s.resuming.filter (· ≠ ticket) }
   else s
+
+/-- Decision: a request that sits through a tool call on an external process
+does no work of its own, so it gives its worker back for the wait. A request's
+waits share one lease: it holds no worker while any of them runs. -/
+def wait (s : State) (ticket : Ticket) (toolName : String) : State :=
+  if releasesWhileWaiting toolName then lend s ticket else s
 
 /-- The wait ended: the request queues for a worker behind the requests whose
 wait ended before it. -/
@@ -165,23 +178,40 @@ theorem release_pays_debt (s : State) (ticket : Ticket) (h : s.active.card ≤ s
   rw [release_activeLimit]
   exact Nat.sub_eq_zero_of_le hsafe
 
-theorem wait_safe {s : State} (hs : Safe s) (ticket : Ticket) : Safe (wait s ticket) := by
-  unfold wait
+theorem lend_safe {s : State} (hs : Safe s) (ticket : Ticket) : Safe (lend s ticket) := by
+  unfold lend
   split
   · exact settle_safe (le_trans Finset.card_erase_le hs)
   · exact hs
 
-theorem wait_activeLimit (s : State) (ticket : Ticket) :
-    (wait s ticket).activeLimit = s.activeLimit := by
-  unfold wait
+theorem lend_activeLimit (s : State) (ticket : Ticket) :
+    (lend s ticket).activeLimit = s.activeLimit := by
+  unfold lend
   split
   · exact settle_activeLimit _
   · rfl
 
-/-- A request that waits on a tool call holds no worker. -/
-theorem waiting_holds_no_worker (s : State) {ticket : Ticket} (h : ticket ∈ s.active) :
-    ticket ∉ (wait s ticket).active := by
+theorem wait_safe {s : State} (hs : Safe s) (ticket : Ticket) (toolName : String) :
+    Safe (wait s ticket toolName) := by
   unfold wait
+  split
+  · exact lend_safe hs ticket
+  · exact hs
+
+theorem wait_activeLimit (s : State) (ticket : Ticket) (toolName : String) :
+    (wait s ticket toolName).activeLimit = s.activeLimit := by
+  unfold wait
+  split
+  · exact lend_activeLimit _ _
+  · rfl
+
+/-- A request that waits on an external process holds no worker. -/
+theorem waiting_holds_no_worker (s : State) {ticket : Ticket} (toolName : String)
+    (hrelease : releasesWhileWaiting toolName = true) (h : ticket ∈ s.active) :
+    ticket ∉ (wait s ticket toolName).active := by
+  unfold wait
+  rw [if_pos hrelease]
+  unfold lend
   rw [if_pos h, settle_active_eq]
   refine Finset.not_mem_union.mpr ⟨Finset.not_mem_erase ticket _, ?_⟩
   intro hmem
@@ -190,6 +220,14 @@ theorem waiting_holds_no_worker (s : State) {ticket : Ticket} (h : ticket ∈ s.
         (s.activeLimit - (s.active.erase ticket).card)) :=
     List.mem_toFinset.mp hmem
   exact absurd (List.mem_of_mem_take hlist) (by simp)
+
+/-- A tool call that does its work in the request's own process leaves the
+request's worker where it was: only the request's end gives it back. -/
+theorem in_process_calls_keep_the_worker (s : State) (ticket : Ticket) (toolName : String)
+    (hkeep : releasesWhileWaiting toolName = false) :
+    wait s ticket toolName = s := by
+  unfold wait
+  rw [if_neg (by simp [hkeep])]
 
 theorem wake_safe {s : State} (hs : Safe s) (ticket : Ticket) : Safe (wake s ticket) := by
   unfold wake
@@ -254,8 +292,8 @@ inductive SchedulerTrace : (World × State) → (World × State) → Prop where
       SchedulerTrace (world, before) (world, after)
   | release (world : World) (before : State) (ticket : Ticket) :
       SchedulerTrace (world, before) (world, WorkerCapacity.release before ticket)
-  | wait (world : World) (before : State) (ticket : Ticket) :
-      SchedulerTrace (world, before) (world, WorkerCapacity.wait before ticket)
+  | wait (world : World) (before : State) (ticket : Ticket) (toolName : String) :
+      SchedulerTrace (world, before) (world, WorkerCapacity.wait before ticket toolName)
   | wake (world : World) (before : State) (ticket : Ticket) :
       SchedulerTrace (world, before) (world, WorkerCapacity.wake before ticket)
   | trans {first second third : World × State} :
@@ -267,7 +305,7 @@ theorem SchedulerTrace.safe {before after : World × State}
   | application _ _ => exact hs
   | acquire ticket h => exact acquire_safe hs h
   | release world before ticket => exact release_safe hs ticket
-  | wait world before ticket => exact wait_safe hs ticket
+  | wait world before ticket toolName => exact wait_safe hs ticket toolName
   | wake world before ticket => exact wake_safe hs ticket
   | trans _ _ ih₁ ih₂ => exact ih₂ (ih₁ hs)
 
@@ -291,11 +329,11 @@ def capacityOneRun : Option (Bool × Bool) := do
 theorem capacity_one_second_request_waits_for_release :
     capacityOneRun = some (true, true) := by native_decide
 
-/-- With one worker, a request waiting on a tool lets another run, and takes
-the worker back before a third request starts. -/
+/-- With one worker, a request waiting on an external process lets another run,
+and takes the worker back before a third request starts. -/
 def capacityOneWaitRun : Option (Bool × Bool × Bool) := do
   let first ← acquire (initial 1) (10, 7)
-  let second ← acquire (wait first (10, 7)) (11, 8)
+  let second ← acquire (wait first (10, 7) "bash") (11, 8)
   let woken := wake second (10, 7)
   let third := (acquire woken (12, 9)).isNone
   let resumed := release woken (11, 8)
@@ -303,5 +341,15 @@ def capacityOneWaitRun : Option (Bool × Bool × Bool) := do
 
 theorem capacity_one_waiting_request_lends_its_worker :
     capacityOneWaitRun = some (true, true, true) := by native_decide
+
+/-- With one worker, a request making a tool call inside its own process keeps
+its worker, so the level admits no second request while it runs. -/
+def capacityOneInProcessRun : Option (Bool × Bool) := do
+  let first ← acquire (initial 1) (10, 7)
+  let kept := wait first (10, 7) "edit"
+  pure ((acquire kept (11, 8)).isNone, decide ((10, 7) ∈ kept.active))
+
+theorem capacity_one_in_process_call_keeps_the_worker :
+    capacityOneInProcessRun = some (true, true) := by native_decide
 
 end CanonicalOutput.Execution.WorkerCapacity

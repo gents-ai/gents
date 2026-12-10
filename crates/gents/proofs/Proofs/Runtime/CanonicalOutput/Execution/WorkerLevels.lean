@@ -4,11 +4,12 @@ import Proofs.ToolCalls.Background.Budget
 
 /-!
 An Agent's request workers: one `WorkerCapacity` pool per causal level. A
-worker is held while a request works and given back while it waits on a tool
-call (`WorkerCapacity.wait`), while a model call also takes its backend's
-admission permit for as long as its stream runs. The workers are sized per
-Agent here and never from a backend's `max_concurrent`, so the backend's limit
-bounds what its server runs at once however many requests are live.
+worker is held while a request works and given back while it sits through a
+tool call on an external process (`WorkerCapacity.wait`), while a model call
+also takes its backend's admission permit for as long as its stream runs. The
+workers are sized per Agent here and never from a backend's `max_concurrent`,
+so the backend's limit bounds what its server runs at once however many
+requests are live.
 -/
 namespace CanonicalOutput.Execution.WorkerLevels
 
@@ -86,10 +87,11 @@ def release (pools : Pools) (hop : Nat) (ticket : Ticket) : Pools :=
   | some pool => pools.set (level hop) (WorkerCapacity.release pool ticket)
   | none => pools
 
-/-- The request of `ticket` at `hop` waits on a tool call. -/
-def wait (pools : Pools) (hop : Nat) (ticket : Ticket) : Pools :=
+/-- The request of `ticket` at `hop` sits through a tool call on `toolName`;
+only one on an external process gives its worker back (`WorkerCapacity.wait`). -/
+def wait (pools : Pools) (hop : Nat) (ticket : Ticket) (toolName : String) : Pools :=
   match pools[level hop]? with
-  | some pool => pools.set (level hop) (WorkerCapacity.wait pool ticket)
+  | some pool => pools.set (level hop) (WorkerCapacity.wait pool ticket toolName)
   | none => pools
 
 /-- The request of `ticket` at `hop` has work again. -/
@@ -102,7 +104,8 @@ def wake (pools : Pools) (hop : Nat) (ticket : Ticket) : Pools :=
 def resize (pools : Pools) (levelWorkers : Nat) : Pools :=
   pools.map (WorkerCapacity.resize · levelWorkers)
 
-/-- Requests holding a worker; a request waiting on a tool call is not one. -/
+/-- Requests holding a worker; a request waiting on an external process is not
+one. -/
 def live (pools : Pools) : Nat := (pools.map fun pool => pool.active.card).sum
 
 def Safe (levelWorkers : Nat) (pools : Pools) : Prop :=
@@ -183,14 +186,14 @@ theorem release_safe {levelWorkers : Nat} {p : Pools} (hs : Safe levelWorkers p)
     rw [WorkerCapacity.release_activeLimit]; exact hpool.2
 
 theorem wait_safe {levelWorkers : Nat} {p : Pools} (hs : Safe levelWorkers p) (hop : Nat)
-    (ticket : Ticket) : Safe levelWorkers (wait p hop ticket) := by
+    (ticket : Ticket) (toolName : String) : Safe levelWorkers (wait p hop ticket toolName) := by
   unfold wait
   cases hget : p[level hop]? with
   | none => exact hs
   | some pool =>
     have hpool := hs.2 pool (List.mem_of_getElem? hget)
     refine safe_set levelWorkers p (level hop) _ hs
-      ⟨WorkerCapacity.wait_safe hpool.1 ticket, ?_⟩
+      ⟨WorkerCapacity.wait_safe hpool.1 ticket toolName, ?_⟩
     rw [WorkerCapacity.wait_activeLimit]; exact hpool.2
 
 theorem wake_safe {levelWorkers : Nat} {p : Pools} (hs : Safe levelWorkers p) (hop : Nat)
