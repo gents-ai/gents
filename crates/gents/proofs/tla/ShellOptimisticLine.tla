@@ -1,7 +1,7 @@
 ---- MODULE ShellOptimisticLine ----
 \* lean: none
 \* crates: gents-shell, gents-cli
-\* models: ClientOptimisticSend.onReply, ClientOptimisticSend.onObserve, ClientOptimisticSend.ownLine, ClientOptimisticSend.working, ClientOptimisticSend.replyOf, ClientOptimisticSend.followsTurn, ClientOptimisticSend.land, ClientOptimisticSend.reopen, ClientOptimisticSend.endOwn
+\* models: ClientOptimisticSend.onReply, ClientOptimisticSend.onObserve, ClientOptimisticSend.ownLine, ClientOptimisticSend.inStrip, ClientOptimisticSend.working, ClientOptimisticSend.replyOf, ClientOptimisticSend.followsTurn, ClientOptimisticSend.land, ClientOptimisticSend.reopen, ClientOptimisticSend.endOwn
 (***************************************************************************)
 (* The terminal shell's own line for a message it sends, from the key to  *)
 (* the session's row that takes its place.                                *)
@@ -27,7 +27,10 @@
 (*    it sees is confirmed (`observe`). `Ended` marks the line of a        *)
 (*    request ended unclaimed (Lean `ownLine`) and makes it no own line    *)
 (*    (`endOwn`): no reply or Retry changes it, later lines land after it, *)
-(*    a reopen drops it.                                                   *)
+(*    a reopen drops it. A message the last told queue lists, or a failed  *)
+(*    one, is a strip row and its own line draws nothing (Lean `inStrip`,  *)
+(*    `ownLine`); Retry and Discard are offered on that row. A queue that  *)
+(*    lists a failed message confirms it (`observe`).                      *)
 (*  - Source (`gents-cli`): takes one intent at a time, starting a new     *)
 (*    session told as `Started` for an intent with none. The runtime's     *)
 (*    create is idempotent on the identity: it commits and replies, or     *)
@@ -46,7 +49,9 @@
 (*    claiming it, which publishes nothing under its own request (a folded *)
 (*    request's text is the head's row).                                   *)
 (*    The source reads the requests it sent again with each reread and    *)
-(*    tells `Ended` for one ended unclaimed.                               *)
+(*    tells `Ended` for one ended unclaimed, and tells the requests it     *)
+(*    holds behind the running turn as the session's queue when they      *)
+(*    changed since it last told them.                                     *)
 (*  - The person reads the session again, which tells `Opened` with the   *)
 (*    rows published so far, or switches to another node and back         *)
 (*    (`App::switch_to`): the old node's source stops once its updates are *)
@@ -72,7 +77,9 @@
 (*  `ForgetOnSwitch` (the new source never reads the tab's sent requests), *)
 (*  `TurnAtQueuedReply` (a held message's reply is its turn),              *)
 (*  `KeepOnAccepted` (an `Accepted` reply leaves an idle tab working),     *)
-(*  `IdleQueuedTurn` (an accepted message's turn is not the tab's own).    *)
+(*  `IdleQueuedTurn` (an accepted message's turn is not the tab's own),    *)
+(*  `DropWhenListed` (a listed message's own line is removed, not hidden), *)
+(*  `FailedOffStrip` (the strip shows no failed message).                  *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
@@ -95,7 +102,9 @@ CONSTANTS
   WatchOnSwitch, \* the tab tells the new source the requests of its own lines
   TurnAtQueuedReply, \* the reply to a message held behind a running turn is its turn
   KeepOnAccepted, \* an `Accepted` reply leaves the tab working whatever remains
-  FollowAccepted \* the turn of a message whose reply was `Accepted` shows the tab working
+  FollowAccepted, \* the turn of a message whose reply was `Accepted` shows the tab working
+  DropWhenListed, \* a queue that lists a message removes its own line instead of hiding it
+  FailedOffStrip \* the strip shows no failed message
 
 VARIABLES
   status,     \* per message: "none" | "pending" | "confirmed" | "failed" | "discarded"
@@ -119,11 +128,12 @@ VARIABLES
   told,       \* the identity whose turn the source told last and not ended, or NoTurn
   behind,     \* identities the runtime holds behind the running turn, in the order it runs them
   queued,     \* identities the send queued after an active request (its receipt says so)
-  accepted    \* identities whose reply the app took as `Accepted` (`App::accepted`)
+  accepted,   \* identities whose reply the app took as `Accepted` (`App::accepted`)
+  listing     \* identities the queue the app was last told lists (`Tab::queued`)
 
 vars == <<status, attempt, retries, lines, wire, turns, published, updates, reopened, switched,
           bound, starting, sessions, following, turn, ended, unended, records, told, behind,
-          queued, accepted>>
+          queued, accepted, listing>>
 
 tab == <<bound, starting, sessions, following, turn>>
 
@@ -182,6 +192,17 @@ Reopen(rows, ls) ==
 
 Without(ls, m) == SelectSeq(ls, LAMBDA l : ~(l.kind = "own" /\ l.id[1] = m))
 
+\* The queue the app was last told lists a request of message `m`.
+Listed(m) == \E id \in listing : id[1] = m
+
+\* Lean `inStrip`: a message no row or ended line stands for, listed or failed, is a strip row.
+InStrip(m) ==
+  /\ \A i \in 1..Len(lines) : lines[i].id[1] = m => lines[i].kind = "own"
+  /\ Listed(m) \/ (status[m] = "failed" /\ ~FailedOffStrip)
+
+\* Lean `ownLine` of an own line: drawn unless its message is in the strip (listed or failed).
+OwnDrawn(m) == ~Listed(m) /\ status[m] \notin {"failed", "discarded"}
+
 \* Lean `onReply`.
 Replied(s, ok) ==
   IF s = "ended" THEN s
@@ -235,8 +256,10 @@ Init ==
   /\ behind = <<>>
   /\ queued = {}
   /\ accepted = {}
+  /\ listing = {}
 
 Enter(m) ==
+  /\ UNCHANGED listing
   /\ status[m] = "none"
   /\ ~starting
   /\ status' = [status EXCEPT ![m] = "pending"]
@@ -251,6 +274,7 @@ Enter(m) ==
   /\ UNCHANGED <<told, behind, queued, accepted>>
 
 Deadline(m) ==
+  /\ UNCHANGED listing
   /\ status[m] = "pending"
   /\ m \in records
   /\ status' = [status EXCEPT ![m] = "failed"]
@@ -260,8 +284,9 @@ Deadline(m) ==
   /\ UNCHANGED <<ended, unended>>
   /\ UNCHANGED <<records, told, behind, queued, accepted>>
 
-\* Offered on the failed message's own line (Lean `ownLine`).
+\* Offered on the failed message's strip row (Lean `inStrip`).
 Retry(m) ==
+  /\ UNCHANGED listing
   /\ status[m] = "failed" /\ retries[m] < MaxRetries
   /\ m \in records
   /\ \E i \in 1..Len(lines) : lines[i] = Own(Id(m))
@@ -281,6 +306,7 @@ Retry(m) ==
   /\ UNCHANGED <<records, told, behind, queued, accepted>>
 
 Discard(m) ==
+  /\ UNCHANGED listing
   /\ status[m] = "failed"
   /\ m \in records
   /\ \E i \in 1..Len(lines) : lines[i] = Own(Id(m))
@@ -292,6 +318,7 @@ Discard(m) ==
   /\ UNCHANGED <<records, told, behind, queued, accepted>>
 
 Commit ==
+  /\ UNCHANGED listing
   /\ wire # <<>>
   /\ LET id == Head(wire).id
          reply == ReplyOf(id)
@@ -307,6 +334,7 @@ Commit ==
   /\ UNCHANGED <<records, accepted>>
 
 LoseReply ==
+  /\ UNCHANGED listing
   /\ wire # <<>>
   /\ Hold(Head(wire).id)
   /\ updates' = updates \o Started(Head(wire)) \o <<[kind |-> "failed", id |-> Head(wire).id]>>
@@ -319,6 +347,7 @@ LoseReply ==
   /\ UNCHANGED <<records, told, accepted>>
 
 Drop ==
+  /\ UNCHANGED listing
   /\ wire # <<>>
   /\ updates' = updates \o Started(Head(wire)) \o <<[kind |-> "failed", id |-> Head(wire).id]>>
   /\ sessions' = Sessions(Head(wire))
@@ -330,7 +359,8 @@ Drop ==
   /\ UNCHANGED <<records, told, behind, queued, accepted>>
 
 Publish ==
-  \E id \in turns \ (Range(published) \cup ended \cup Range(behind)) :
+  /\ UNCHANGED listing
+  /\ \E id \in turns \ (Range(published) \cup ended \cup Range(behind)) :
     /\ published' = Append(published, id)
     /\ updates' = Append(updates, [kind |-> "row", id |-> id])
     /\ UNCHANGED <<status, attempt, retries, lines, wire, turns, reopened, switched>>
@@ -339,6 +369,7 @@ Publish ==
     /\ UNCHANGED <<records, told, behind, queued, accepted>>
 
 ReadAgain ==
+  /\ UNCHANGED listing
   /\ reopened < Reopens
   /\ updates' = Append(updates, [kind |-> "opened", rows |-> published])
   /\ reopened' = reopened + 1
@@ -407,6 +438,7 @@ Apply ==
                      [] u.kind = "turn" -> accepted \ {u.id}
                      [] OTHER -> accepted
   /\ updates' = Tail(updates)
+  /\ UNCHANGED listing
   /\ UNCHANGED <<attempt, retries, wire, turns, published, reopened, switched, sessions>>
   /\ UNCHANGED <<ended, unended>>
   /\ UNCHANGED <<records, told, behind, queued>>
@@ -427,13 +459,15 @@ Switch ==
   /\ unended' = IF WatchOnSwitch /\ bound # 0
                   THEN {lines[i].id : i \in {j \in 1..Len(lines) : lines[j].kind = "own"}}
                   ELSE {}
+  /\ listing' = {}
   /\ UNCHANGED <<status, attempt, retries, lines, turns, published, reopened, bound, sessions,
                  ended, behind, queued, accepted>>
 
 \* The runtime ends a request it holds before claiming it, which publishes nothing under its own
 \* request (a folded request's text is the head's own row, which the model leaves out).
 End ==
-  \E id \in turns \ (Range(published) \cup ended) :
+  /\ UNCHANGED listing
+  /\ \E id \in turns \ (Range(published) \cup ended) :
     /\ ended' = ended \cup {id}
     /\ behind' = SelectSeq(behind, LAMBDA held : held # id)
     /\ UNCHANGED <<status, attempt, retries, lines, wire, turns, published, updates, reopened,
@@ -443,7 +477,8 @@ End ==
 
 \* A reread of the requests the source sent finds one ended unclaimed (`Update::Ended`).
 TellEnded ==
-  \E id \in unended \cap ended :
+  /\ UNCHANGED listing
+  /\ \E id \in unended \cap ended :
     /\ unended' = unended \ {id}
     /\ updates' = Append(updates, [kind |-> "ended", id |-> id])
     /\ UNCHANGED <<status, attempt, retries, lines, wire, turns, published, reopened, switched,
@@ -455,6 +490,7 @@ TellEnded ==
 \* An earlier turn's end changes nothing: the app already follows the later one. Telling it
 \* only once the app applied every earlier update orders the app's updates as any other time.
 EndTurn ==
+  /\ UNCHANGED listing
   /\ updates = <<>>
   /\ told \in Range(published) \cup ended
   /\ told' = NoTurn
@@ -466,6 +502,7 @@ EndTurn ==
 
 \* Once no turn runs, the runtime starts the first message it holds.
 Start ==
+  /\ UNCHANGED listing
   /\ Running = {}
   /\ behind # <<>>
   /\ behind' = Tail(behind)
@@ -477,6 +514,7 @@ Start ==
 \* follows none and tells it (`tell_turns`). The model tells no turn of a message whose reply was
 \* lost and not retried: the app does not follow it, a gap this spec leaves out.
 TellQueuedTurn ==
+  /\ UNCHANGED listing
   /\ updates = <<>>
   /\ told = NoTurn
   /\ \E id \in Running \cap accepted :
@@ -486,10 +524,27 @@ TellQueuedTurn ==
                  ended, unended, records, behind, queued, accepted>>
   /\ UNCHANGED tab
 
+\* A reread of the session reads the requests the runtime holds behind its running turn and tells
+\* them as the queue when they changed (`Update::Queue`); the app takes it as the queue it lists,
+\* and a listed failed message is confirmed (`observe`). Told, as `EndTurn` is, once the app
+\* applied every earlier update.
+TellQueue ==
+  /\ updates = <<>>
+  /\ Range(behind) # listing
+  /\ listing' = Range(behind)
+  /\ status' = [m \in Msgs |->
+                  IF \E id \in Range(behind) : id[1] = m THEN Observed(status[m]) ELSE status[m]]
+  /\ lines' = IF DropWhenListed
+                THEN SelectSeq(lines, LAMBDA l : ~(l.kind = "own" /\ l.id \in Range(behind)))
+                ELSE lines
+  /\ UNCHANGED <<attempt, retries, wire, turns, published, updates, reopened, switched,
+                 ended, unended, records, told, behind, queued, accepted>>
+  /\ UNCHANGED tab
+
 Next ==
   \/ \E m \in Msgs : Enter(m) \/ Deadline(m) \/ Retry(m) \/ Discard(m)
   \/ Commit \/ LoseReply \/ Drop \/ Publish \/ ReadAgain \/ Switch \/ Apply
-  \/ End \/ TellEnded \/ EndTurn \/ Start \/ TellQueuedTurn
+  \/ End \/ TellEnded \/ EndTurn \/ Start \/ TellQueuedTurn \/ TellQueue
 
 Spec == Init /\ [][Next]_vars
 
@@ -507,9 +562,12 @@ LinesOf(m) == {i \in 1..Len(lines) : lines[i].id[1] = m}
 \* Never two lines for one message: no duplicate, whatever the texts.
 OneLinePerMessage == \A m \in Msgs : Cardinality(LinesOf(m)) <= 1
 
-\* A message that is pending, confirmed or failed always has its line.
+\* A message that is pending, confirmed or failed always shows: a row or ended line, its own line
+\* drawn, or its strip row.
 NoVanishedLine ==
-  \A m \in Msgs : status[m] \in {"pending", "confirmed", "failed"} => LinesOf(m) # {}
+  \A m \in Msgs : status[m] \in {"pending", "confirmed", "failed"} =>
+    \/ \E i \in LinesOf(m) : lines[i].kind # "own" \/ OwnDrawn(m)
+    \/ InStrip(m)
 
 \* The runtime holds at most one request per message.
 AtMostOneTurn == \A m \in Msgs : Cardinality({id \in turns : id[1] = m}) <= 1
