@@ -11,8 +11,8 @@ import type { VoiceSayings } from "./VoiceSayings.js";
  *
  * Layering (`VoiceScript::resolve`):
  * - `say` strings override per key;
- * - a phrase list (`yes`, `no`, `fillers`, `rest`) is replaced whole by the
- *   last dictionary that sets it, never merged;
+ * - a phrase list (`yes`, `no`, `fillers`, `rest`, `phantoms`, `trailing`) is
+ *   replaced whole by the last dictionary that sets it, never merged;
  * - `corrections` and `rewrites` append in order, and later rewrites run
  *   after earlier ones.
  *
@@ -28,4 +28,18 @@ export type VoiceDictionary = { dictionary_id: string, node_did: string, display
  * The words that ask to hear the rest of a long reply. They are separate
  * from `yes`: a yes answers a tool approval, and a rest word must not.
  */
-rest?: Array<string> | null, corrections?: Array<VoiceCorrection> | null, rewrites?: Array<VoiceRewrite> | null, numbers: VoiceListening, created_at?: string | null, tags?: Array<string> | null, };
+rest?: Array<string> | null,
+/**
+ * What transcription makes of a cough, a click or silence in this language
+ * ("Thank you." from pure silence, every time). Said alone, a phantom never
+ * stops a reply or the agent's work, and a turn that voiced it for less
+ * than the listening numbers' `phantom_voiced_millis` is dropped.
+ */
+phantoms?: Array<string> | null,
+/**
+ * The words a transcript may end on when it trails off, however it is
+ * punctuated, because transcription closes nearly every pause with a
+ * period. They are this language's, so `"a"` or `"or"` never ends a turn in
+ * another one.
+ */
+trailing?: Array<string> | null, corrections?: Array<VoiceCorrection> | null, rewrites?: Array<VoiceRewrite> | null, numbers: VoiceListening, created_at?: string | null, tags?: Array<string> | null, };

@@ -4,4 +4,12 @@
  * A case-insensitive pattern rewritten in transcribed speech, such as a
  * misheard name.
  */
-export type VoiceCorrection = { pattern: string, replacement: string, };
+export type VoiceCorrection = {
+/**
+ * The transcript text to find, as a case-insensitive regex.
+ */
+pattern: string,
+/**
+ * What the transcript reads after the correction.
+ */
+replacement: string, };

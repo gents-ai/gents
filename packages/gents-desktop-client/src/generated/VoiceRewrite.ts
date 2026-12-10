@@ -5,4 +5,16 @@
  * a regex, `replacement` its `$`-templated text, and `unless` patterns skip
  * the rewrite for a match that also matches one of them.
  */
-export type VoiceRewrite = { pattern: string, replacement: string, unless?: Array<string> | null, };
+export type VoiceRewrite = {
+/**
+ * What the sentence is matched on, as a regex.
+ */
+pattern: string,
+/**
+ * What the match reads, with `$1`-style groups from the pattern.
+ */
+replacement: string,
+/**
+ * Patterns that skip this rewrite for a match they also match.
+ */
+unless?: Array<string> | null, };

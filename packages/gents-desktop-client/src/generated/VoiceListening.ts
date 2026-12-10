@@ -44,4 +44,8 @@ max_turn_millis?: number | null,
 /**
  * How often the open turn is transcribed again to show it as they speak.
  */
-live_every_millis?: number | null, };
+live_every_millis?: number | null,
+/**
+ * A phantom transcript in a turn voiced for less than this is dropped.
+ */
+phantom_voiced_millis?: number | null, };
