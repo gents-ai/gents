@@ -6698,6 +6698,7 @@ dependencies = [
  "defra-core",
  "defra-node",
  "defra-p2p-adapter",
+ "ed25519-dalek 3.0.0",
  "edge",
  "events",
  "futures",
