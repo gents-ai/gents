@@ -234,13 +234,7 @@ fn show_posting_window(app: &AppHandle, label: &str, id: &str) {
         .get("main")
         .is_some_and(|main| super::main_closed_out_of_sight(app, main));
     let target = super::focus::click_target(label, last.as_deref(), &open, main_hidden);
-    if target == "main" {
-        super::show_main_window(app);
-    } else if let Some(window) = windows.get(target) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    super::show_view(app, target);
     let clicked = Clicked { id, window: target };
     if let Err(error) = app.emit_to(label, CLICKED, clicked) {
         tracing::warn!(%error, "could not tell a view its notification was clicked");

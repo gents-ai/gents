@@ -551,6 +551,23 @@ where
     }
 }
 
+/// Brings the view labelled `label` forward: the main view as every way back
+/// to it does, any other view unminimised.
+#[cfg(target_os = "macos")]
+fn show_view<R>(app: &tauri::AppHandle<R>, label: &str)
+where
+    R: tauri::Runtime,
+{
+    if label == "main" {
+        show_main_window(app);
+    } else if let Some(window) = app.get_webview_window(label) {
+        let _ = app.show();
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 /// Brings the main view forward for the view itself, as the shell's own ways
 /// back to it do: the window alone cannot unhide an app the system hid whole
 /// (a quiet login launch, Hide Gents). A phone app's one view has nowhere
