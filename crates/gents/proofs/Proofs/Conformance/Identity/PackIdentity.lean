@@ -68,11 +68,15 @@ def validationCases : List ValidationInput :=
   , ⟨"uppercase-coordinate", "Gents/notes", nonceA⟩
   , ⟨"hyphen-coordinate", "gents/my-notes", nonceA⟩
   , ⟨"leading-digit-name", "gents/1notes", nonceA⟩
+  , ⟨"leading-underscore-name", "gents/_notes", nonceA⟩
+  , ⟨"trailing-whitespace-coordinate", "gents/notes ", nonceA⟩
   , ⟨"empty-nonce", "gents/notes", ""⟩
   , ⟨"short-nonce", "gents/notes", String.mk (List.replicate 63 '0')⟩
   , ⟨"long-nonce", "gents/notes", String.mk (List.replicate 65 '0')⟩
   , ⟨"uppercase-hex-nonce", "gents/notes", String.mk (List.replicate 64 'A')⟩
-  , ⟨"non-hex-nonce", "gents/notes", String.mk (List.replicate 64 'g')⟩ ]
+  , ⟨"non-hex-nonce", "gents/notes", String.mk (List.replicate 64 'g')⟩
+  , ⟨"mixed-valid-invalid-hex-nonce", "gents/notes", String.mk (List.replicate 63 'a' ++ ['z'])⟩
+  , ⟨"non-ascii-64-char-nonce", "gents/notes", String.mk (List.replicate 64 'é')⟩ ]
 
 @[conformance_family]
 def inputValidation : Family ValidationInput ValidationOutput where
@@ -106,7 +110,9 @@ def bindingPlanCases : List BindingPlanInput :=
   , ⟨"recorded-coordinate-mismatch-refused", "gents/notes",
       some ⟨"gents/other", nonceA, packDidA⟩, some bindingB⟩
   , ⟨"invalid-nonce-refused", "gents/notes", none, some ⟨"gents/notes", "short", packDidA⟩⟩
-  , ⟨"empty-pack-did-refused", "gents/notes", none, some ⟨"gents/notes", nonceA, ""⟩⟩ ]
+  , ⟨"empty-pack-did-refused", "gents/notes", none, some ⟨"gents/notes", nonceA, ""⟩⟩
+  , ⟨"non-did-key-pack-did-refused", "gents/notes", none,
+      some ⟨"gents/notes", nonceA, "not-a-did"⟩⟩ ]
 
 @[conformance_family]
 def bindingPlan : Family BindingPlanInput BindingPlanOutput where

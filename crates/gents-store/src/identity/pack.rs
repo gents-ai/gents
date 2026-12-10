@@ -1,13 +1,10 @@
 use std::sync::Arc;
 
-use identity::{Identity as _, RawIdentity};
+use identity::{FullIdentity as _, Identity as _, RawIdentity};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use super::{
-    AgentDerivationRoot, IdentityError, KeyIdentity, ManagedAgentSigner, NodeIdentity,
-    ServiceAccount,
-};
+use super::{AgentDerivationRoot, IdentityError, ManagedAgentSigner, NodeIdentity, ServiceAccount};
 
 pub const PACK_IDENTITY_HKDF_SALT: &[u8] = b"gents/pack-identity/v1";
 
@@ -50,8 +47,6 @@ impl From<IdentityError> for PackIdentityError {
 }
 
 /// Public pack identity binding persisted with an installed pack record.
-/// Upgrades keep the recorded binding so DefraDB collection ownership remains
-/// intact; uninstalling forgets the nonce so a reinstall derives a new DID.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -61,19 +56,22 @@ pub struct PackIdentityBinding {
     pub pack_did: String,
 }
 
-/// Signing authority derived and validated for an installed pack binding.
+/// Validated pack signing capability; keeps the derived Ed25519 key out of the
+/// process-global signing registry so a public pack DID cannot mint bearers or
+/// bypass DAC denial.
 #[derive(Clone)]
 pub struct ManagedPackSigner {
     did: identity::Did,
+    did_str: String,
     node_did: String,
     coordinate: String,
     signer: defra_node::EmbeddedSigner,
-    identity: Arc<KeyIdentity>,
+    raw: Arc<RawIdentity>,
 }
 
 impl ManagedPackSigner {
     pub fn did(&self) -> &str {
-        self.signer.did()
+        &self.did_str
     }
 
     pub fn node_did(&self) -> &str {
@@ -84,15 +82,13 @@ impl ManagedPackSigner {
         &self.coordinate
     }
 
-    /// Binds `request` unconditionally to this pack's DID, attaches its block
-    /// signer, and denies DAC bypass so DefraDB collection-scoped authorization
-    /// always decides access and callers cannot override the identity.
+    /// Replaces any incoming request context with a fresh host-owned context
+    /// bound to this pack's DID, forces block signing, and denies DAC bypass.
     pub fn attach(&self, request: query::QueryRequest) -> query::QueryRequest {
-        let context = request
-            .context
-            .clone()
-            .with_identity(Some(self.did.to_string()))
-            .with_dac_bypass_denied();
+        let context = defra_core::RequestContext::default()
+            .with_identity(Some(self.did_str.clone()))
+            .with_dac_bypass_denied()
+            .with_signing_override(Some(true));
         let bound = request
             .with_identity(Some(self.did.clone()))
             .with_context(context);
@@ -113,28 +109,24 @@ impl std::fmt::Debug for ManagedPackSigner {
 #[async_trait::async_trait]
 impl NodeIdentity for ManagedPackSigner {
     fn did(&self) -> &str {
-        self.identity.did()
+        &self.did_str
     }
 
     async fn sign(&self, payload: &[u8]) -> super::Result<Vec<u8>> {
-        self.identity.sign(payload).await
+        self.raw
+            .sign(payload)
+            .map_err(|source| IdentityError::SignPayload {
+                did: self.did_str.clone(),
+                source,
+            })
     }
 
     async fn verify(&self, did: &str, payload: &[u8], signature: &[u8]) -> super::Result<bool> {
-        self.identity.verify(did, payload, signature).await
+        super::verify_did_signature(did, payload, signature)
     }
 
     fn service_account(&self) -> Option<&ServiceAccount> {
-        self.identity.service_account()
-    }
-
-    fn client_signing_capability(
-        &self,
-    ) -> std::result::Result<
-        crate::config_client::ClientSigningCapability,
-        crate::config_client::ConfigClientError,
-    > {
-        self.identity.client_signing_capability()
+        None
     }
 }
 
@@ -158,15 +150,17 @@ pub fn is_valid_pack_coordinate(coordinate: &str) -> bool {
     !name.contains('/') && is_valid_pack_segment(namespace) && is_valid_pack_segment(name)
 }
 
+pub fn is_valid_pack_did(did: &str) -> bool {
+    did.starts_with("did:key:z") && did.len() > 9
+}
+
 fn is_valid_binding_for(expected_coordinate: &str, binding: &PackIdentityBinding) -> bool {
     is_valid_pack_coordinate(expected_coordinate)
         && binding.coordinate == expected_coordinate
         && is_valid_install_nonce(&binding.install_nonce)
-        && !binding.pack_did.is_empty()
+        && is_valid_pack_did(&binding.pack_did)
 }
 
-/// Decides the pack identity binding to persist during an install or upgrade
-/// (Lean `Identity.PackIdentity.planBinding`).
 pub fn plan_pack_identity_binding(
     coordinate: &str,
     recorded: Option<&PackIdentityBinding>,
@@ -198,8 +192,33 @@ pub fn plan_pack_identity_binding(
     })
 }
 
-/// Allocates a fresh random install nonce and derives the pack's `did:key`
-/// from the runtime root key.
+/// Cryptographically verifies a persisted upgrade binding against `node`, or
+/// allocates a fresh nonce for a new install / post-uninstall reinstall so a
+/// caller cannot forge a DID or replay an uninstalled nonce.
+pub fn plan_verified_pack_identity_binding(
+    node: &dyn NodeIdentity,
+    coordinate: &str,
+    recorded: Option<&PackIdentityBinding>,
+) -> PackResult<PackIdentityBinding> {
+    if let Some(prior) = recorded {
+        let planned = plan_pack_identity_binding(coordinate, Some(prior), None)?;
+        let derived_did = derive_pack_did(node, &planned.coordinate, &planned.install_nonce)?;
+        if derived_did != planned.pack_did {
+            return Err(PackIdentityError::IdentityMismatch {
+                coordinate: planned.coordinate,
+                pack_did: planned.pack_did,
+                derived_did,
+            });
+        }
+        Ok(planned)
+    } else {
+        let fresh = provision_pack_identity(node, coordinate)?;
+        plan_pack_identity_binding(coordinate, None, Some(&fresh))
+    }
+}
+
+/// Allocates a fresh random install nonce and derives the pack's public
+/// `did:key` without registering private key material globally.
 pub fn provision_pack_identity(
     node: &dyn NodeIdentity,
     pack_coordinate: &str,
@@ -211,51 +230,47 @@ pub fn provision_pack_identity(
     }
     let nonce = rand::random::<[u8; 32]>();
     let install_nonce = super::lowercase_hex(&nonce);
-    let identity = derive_pack_identity(node, pack_coordinate, &install_nonce)?;
+    let pack_did = derive_pack_did(node, pack_coordinate, &install_nonce)?;
     Ok(PackIdentityBinding {
         coordinate: pack_coordinate.to_owned(),
         install_nonce,
-        pack_did: identity.did().to_owned(),
+        pack_did,
     })
 }
 
-/// HKDF's versioned salt (`gents/pack-identity/v1`) and length-framed
-/// `(node_did, pack_coordinate, install_nonce)` bind the derived signing seed
-/// to this runtime, pack coordinate, and installation without depending on
-/// pack version or archive digest.
-pub fn derive_pack_identity(
+/// Derives only the public `did:key` for `(node, pack_coordinate,
+/// install_nonce)` without exposing or registering key material.
+pub fn derive_pack_did(
     node: &dyn NodeIdentity,
     pack_coordinate: &str,
     install_nonce: &str,
-) -> PackResult<Arc<dyn NodeIdentity>> {
-    Ok(Arc::new(derive_pack_key(
-        node,
-        pack_coordinate,
-        install_nonce,
-    )?))
+) -> PackResult<String> {
+    let raw = derive_raw_pack_identity(node, pack_coordinate, install_nonce)?;
+    Ok(raw.did().map_err(IdentityError::from)?.to_string())
 }
 
-/// Re-derives the pack's signing key from the runtime root and verifies it
-/// matches `binding.pack_did`, returning a validated signer for host-bound
-/// DefraDB operations.
+/// Re-derives the pack's signing key from the runtime root, verifies it matches
+/// `binding.pack_did` before constructing the signer, and keeps the private key
+/// confined to `ManagedPackSigner` without global registry registration.
 pub fn resolve_pack_identity(
     node: &dyn NodeIdentity,
     binding: &PackIdentityBinding,
 ) -> PackResult<ManagedPackSigner> {
-    let identity = derive_pack_key(node, &binding.coordinate, &binding.install_nonce)?;
-    if identity.did() != binding.pack_did {
+    let raw = derive_raw_pack_identity(node, &binding.coordinate, &binding.install_nonce)?;
+    let derived_did = raw.did().map_err(IdentityError::from)?.to_string();
+    if derived_did != binding.pack_did {
         return Err(PackIdentityError::IdentityMismatch {
             coordinate: binding.coordinate.clone(),
             pack_did: binding.pack_did.clone(),
-            derived_did: identity.did().to_owned(),
+            derived_did,
         });
     }
-    let raw = &identity.identity;
     let public = raw.public_key_bytes();
+    let private = Zeroizing::new(raw.private_key_bytes());
     let config = defra_core::signing::SigningConfig {
         key_type: defra_core::signing::SigningKeyType::Ed25519,
         private_key_bytes: defra_core::signing::SigningConfig::private_key_bytes_from_vec(
-            raw.private_key_bytes(),
+            private.to_vec(),
         ),
         public_key_hex: super::lowercase_hex(&public),
         public_key_bytes: public,
@@ -264,28 +279,29 @@ pub fn resolve_pack_identity(
     };
     let signer = defra_node::EmbeddedSigner::from_config(config)
         .map_err(|error| PackIdentityError::BlockSigner(Box::new(error)))?;
-    if signer.did() != identity.did() {
+    if signer.did() != derived_did {
         return Err(PackIdentityError::IdentityMismatch {
             coordinate: binding.coordinate.clone(),
             pack_did: binding.pack_did.clone(),
             derived_did: signer.did().to_owned(),
         });
     }
-    let did = identity::Did::new(signer.did()).map_err(IdentityError::from)?;
+    let did = identity::Did::new(&derived_did).map_err(IdentityError::from)?;
     Ok(ManagedPackSigner {
         did,
+        did_str: derived_did,
         node_did: node.did().to_owned(),
         coordinate: binding.coordinate.clone(),
         signer,
-        identity: Arc::new(identity),
+        raw: Arc::new(raw),
     })
 }
 
-fn derive_pack_key(
+fn derive_raw_pack_identity(
     node: &dyn NodeIdentity,
     pack_coordinate: &str,
     install_nonce: &str,
-) -> PackResult<KeyIdentity> {
+) -> PackResult<RawIdentity> {
     if !is_valid_pack_coordinate(pack_coordinate) {
         return Err(PackIdentityError::InvalidCoordinate {
             coordinate: pack_coordinate.to_owned(),
@@ -299,15 +315,15 @@ fn derive_pack_key(
             .ok_or_else(|| PackIdentityError::DerivationUnavailable {
                 node_did: node.did().to_owned(),
             })?;
-    derive_from_root(&held, node.did(), pack_coordinate, install_nonce)
+    derive_raw_from_root(&held, node.did(), pack_coordinate, install_nonce)
 }
 
-fn derive_from_root(
+fn derive_raw_from_root(
     held: &AgentDerivationRoot,
     node_did: &str,
     pack_coordinate: &str,
     install_nonce: &str,
-) -> PackResult<KeyIdentity> {
+) -> PackResult<RawIdentity> {
     let root = &held.identity;
     let derived_did = root.did().map_err(IdentityError::from)?.to_string();
     if derived_did != node_did {
@@ -331,26 +347,31 @@ fn derive_from_root(
         .map_err(|_| PackIdentityError::DerivationLength)?;
     let keypair =
         Zeroizing::new(crypto::ed25519_key_from_seed(seed.as_ref()).map_err(IdentityError::from)?);
-    let identity = RawIdentity::from_bytes(crypto::KeyType::Ed25519, keypair.as_slice())
-        .map_err(IdentityError::from)?;
-    KeyIdentity::from_raw_identity(identity, None).map_err(Into::into)
+    RawIdentity::from_bytes(crypto::KeyType::Ed25519, keypair.as_slice())
+        .map_err(|error| IdentityError::from(error).into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::identity::KeyIdentity;
 
     #[nuclei::test]
-    async fn provisioned_pack_identity_rederives_deterministically_and_isolates_reinstall() {
+    async fn provisioned_pack_identity_rederives_deterministically_and_stays_unregistered() {
         let directory = tempfile::tempdir().unwrap();
         let key = directory.path().join("node.key");
         let root = KeyIdentity::load_or_create(&key, None).unwrap();
 
         let first_binding = provision_pack_identity(&root, "gents/notes").unwrap();
+        assert!(!super::super::can_mint_defradb_bearer(
+            &first_binding.pack_did
+        ));
+
         let reinstall_binding = provision_pack_identity(&root, "gents/notes").unwrap();
         let other_pack_binding = provision_pack_identity(&root, "gents/calendar").unwrap();
 
         let first = resolve_pack_identity(&root, &first_binding).unwrap();
+        assert!(!super::super::can_mint_defradb_bearer(first.did()));
         let reinstall = resolve_pack_identity(&root, &reinstall_binding).unwrap();
         let other_pack = resolve_pack_identity(&root, &other_pack_binding).unwrap();
 
@@ -362,7 +383,7 @@ mod tests {
         let other_root =
             KeyIdentity::load_or_create(directory.path().join("other.key"), None).unwrap();
         let other_node_pack =
-            derive_pack_identity(&other_root, "gents/notes", &first_binding.install_nonce).unwrap();
+            derive_pack_did(&other_root, "gents/notes", &first_binding.install_nonce).unwrap();
 
         assert_eq!(first.did(), reopened.did());
         assert_eq!(first.node_did(), root.did());
@@ -371,7 +392,7 @@ mod tests {
         assert_ne!(first.did(), reinstall.did());
         assert_ne!(first.did(), other_pack.did());
         assert_ne!(first.did(), agent_same_nonce.did());
-        assert_ne!(first.did(), other_node_pack.did());
+        assert_ne!(first.did(), other_node_pack);
 
         let signature = first.sign(b"pack-owned-collection").await.unwrap();
         assert!(reopened
@@ -389,10 +410,15 @@ mod tests {
         ));
         assert!(first.agent_derivation_root().is_none());
         assert!(first.managed_agent_signer().is_none());
+        assert!(matches!(
+            first.client_signing_capability(),
+            Err(crate::config_client::ConfigClientError::ClientAgentSignerRequired)
+        ));
 
         let forged_context = defra_core::RequestContext::default()
             .with_identity(Some(root.did().to_owned()))
-            .with_dac_bypass(true);
+            .with_dac_bypass(true)
+            .with_signing_override(Some(false));
         let forged_did = identity::Did::new(root.did()).unwrap();
         let attached = first.attach(
             query::QueryRequest::new("query { Notes { _docID } }")
@@ -405,6 +431,65 @@ mod tests {
         );
         assert_eq!(attached.context.identity(), Some(first.did()));
         assert!(!attached.context.dac_bypass());
+        assert!(attached.context.dac_bypass_denied());
+        assert_eq!(attached.context.signing_override(), Some(true));
+        assert!(attached.context.signing().is_some());
+    }
+
+    #[test]
+    fn verified_binding_planner_keeps_verified_upgrade_and_refuses_foreign_did() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = KeyIdentity::load_or_create(directory.path().join("node.key"), None).unwrap();
+        let other = KeyIdentity::load_or_create(directory.path().join("other.key"), None).unwrap();
+
+        let fresh = plan_verified_pack_identity_binding(&root, "gents/notes", None).unwrap();
+        let upgraded =
+            plan_verified_pack_identity_binding(&root, "gents/notes", Some(&fresh)).unwrap();
+        assert_eq!(upgraded, fresh);
+
+        let reinstalled = plan_verified_pack_identity_binding(&root, "gents/notes", None).unwrap();
+        assert_ne!(reinstalled.install_nonce, fresh.install_nonce);
+        assert_ne!(reinstalled.pack_did, fresh.pack_did);
+
+        let forged = PackIdentityBinding {
+            coordinate: "gents/notes".to_owned(),
+            install_nonce: fresh.install_nonce.clone(),
+            pack_did: other.did().to_owned(),
+        };
+        assert!(matches!(
+            plan_verified_pack_identity_binding(&root, "gents/notes", Some(&forged)),
+            Err(PackIdentityError::IdentityMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn known_answer_vector_pins_hkdf_salt_and_framing() {
+        let root_keypair = crypto::ed25519_key_from_seed(&[0x42_u8; 32]).unwrap();
+        let root_raw = RawIdentity::from_bytes(crypto::KeyType::Ed25519, &root_keypair).unwrap();
+        let root_did = root_raw.did().unwrap().to_string();
+        let root = KeyIdentity::from_raw_identity(root_raw, None).unwrap();
+        let coordinate = "gents/notes";
+        let nonce = "a".repeat(64);
+
+        let derived = derive_pack_did(&root, coordinate, &nonce).unwrap();
+
+        let mut expected_info = Vec::new();
+        for part in [root_did.as_str(), coordinate, nonce.as_str()] {
+            expected_info.extend_from_slice(&(part.len() as u64).to_be_bytes());
+            expected_info.extend_from_slice(part.as_bytes());
+        }
+        let hkdf = hkdf::Hkdf::<sha2::Sha256>::new(Some(b"gents/pack-identity/v1"), &root_keypair);
+        let mut expected_seed = [0_u8; 32];
+        hkdf.expand(&expected_info, &mut expected_seed).unwrap();
+        let expected_keypair = crypto::ed25519_key_from_seed(&expected_seed).unwrap();
+        let expected_did = RawIdentity::from_bytes(crypto::KeyType::Ed25519, &expected_keypair)
+            .unwrap()
+            .did()
+            .unwrap()
+            .to_string();
+
+        assert_eq!(derived, expected_did);
+        assert_ne!(derived, root_did);
     }
 
     #[test]
@@ -441,12 +526,12 @@ mod tests {
                     )
                     .unwrap()
                 });
-                derive_pack_identity(root, &input.pack_coordinate, &input.install_nonce).unwrap()
+                derive_pack_did(root, &input.pack_coordinate, &input.install_nonce).unwrap()
             };
             let left = derive(&case.input.left);
             let right = derive(&case.input.right);
             case.check(derivation::DerivationOutput {
-                same_did: left.did() == right.did(),
+                same_did: left == right,
             });
         }
     }
@@ -458,7 +543,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let root = KeyIdentity::load_or_create(directory.path().join("node.key"), None).unwrap();
         validation::replay(|input| validation::ValidationOutput {
-            valid: derive_pack_identity(&root, &input.coordinate, &input.install_nonce).is_ok(),
+            valid: derive_pack_did(&root, &input.coordinate, &input.install_nonce).is_ok(),
         });
     }
 

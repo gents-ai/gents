@@ -9,6 +9,9 @@ install_nonce)`.
 
 - Domain separation from agent identities (`gents/agent-identity/v2`) and the
   runtime node key ensures a pack DID never collides with an agent or node DID.
+- Derived pack private keys stay encapsulated inside the validated host signer
+  and are never registered in the process-global signing registry, so a public
+  pack DID string alone cannot mint bearer tokens or bypass DAC denial.
 - Upgrades preserve the persisted `(install_nonce, pack_did)` binding so the
   host deterministically re-derives the same signing identity and DefraDB
   collection ownership remains intact across versions.
@@ -25,7 +28,8 @@ abbrev InstallNonce := String
 and length-framed `(node_did, pack_coordinate, install_nonce)` is modeled as an
 injective derivation from `(NodeKey, PackCoordinate, InstallNonce)` to `DID`.
 Native conformance verifies derivation stability, input validation, and domain
-separation against the production HKDF implementation. -/
+separation against the production HKDF implementation, and a fixed known-answer
+vector pins the exact salt and length-prefix wire framing. -/
 structure PackKeyDerivation where
   derive : NodeKey → PackCoordinate → InstallNonce → DID
   injective : Function.Injective
@@ -79,6 +83,11 @@ def validPackCoordinate (coordinate : String) : Bool :=
 def validDerivationInputs (coordinate nonce : String) : Bool :=
   validPackCoordinate coordinate && validInstallNonce nonce
 
+/-- Structural `did:key` check for a persisted pack DID; cryptographic match
+against the derived key is checked at verification and resolution time. -/
+def validPackDid (did : String) : Bool :=
+  "did:key:z".isPrefixOf did && did.length > 9
+
 /-- Public installation binding persisted alongside a pack installation record.
 The host re-derives the pack's signing key from `(node_root, coordinate,
 installNonce)` and verifies the result matches `packDid`. -/
@@ -92,7 +101,7 @@ def validBinding (expectedCoordinate : PackCoordinate) (binding : PackBinding) :
   validPackCoordinate expectedCoordinate &&
     binding.coordinate == expectedCoordinate &&
     validInstallNonce binding.installNonce &&
-    !binding.packDid.isEmpty
+    validPackDid binding.packDid
 
 /-- Decides the pack identity binding to record during an install or upgrade:
 - When a prior installation binding exists (`recorded = some prior`), the
@@ -100,8 +109,8 @@ def validBinding (expectedCoordinate : PackCoordinate) (binding : PackBinding) :
 - When no prior binding exists (`recorded = none` — fresh install or reinstall
   after uninstall forgot the nonce), valid freshly provisioned material is
   required.
-- Any invalid coordinate, malformed nonce, empty DID, or coordinate mismatch is
-  refused (`none`). -/
+- Any invalid coordinate, malformed nonce, non-`did:key` DID, or coordinate
+  mismatch is refused (`none`). -/
 def planBinding (coordinate : PackCoordinate)
     (recorded provisioned : Option PackBinding) : Option PackBinding :=
   if !validPackCoordinate coordinate then none
@@ -181,6 +190,9 @@ theorem validInstallNonce_implies_length_64 (nonce : String)
   exact h.1
 
 theorem validPackCoordinate_rejects_empty : validPackCoordinate "" = false := by
+  native_decide
+
+theorem validPackDid_rejects_non_did_key : validPackDid "not-a-did" = false := by
   native_decide
 
 end Identity.PackIdentity

@@ -7,18 +7,20 @@ DefraDB does not enforce:
 
 - Host-bound pack identity: a request or subscription never runs without a
   host-bound pack DID (the sandbox never selects or passes an identity).
-- Request deadline (`resolveDeadline`, `admitResponse`): every request runs
-  with a positive deadline clamped to the host maximum; timed-out work never
-  delivers.
-- Result size cap (`admitResponse`): responses and subscription payloads whose
-  serialized byte length exceeds `maxResultBytes` are refused.
+- Request deadline (`resolveDeadline`, `admitResponse`): every one-shot request
+  runs with a positive deadline clamped to the host maximum; timed-out work
+  never delivers. External obligation: the host caller must cancel in-flight
+  execution at `effectiveDeadlineMs` and bound streaming serialization memory.
+- Result size cap (`admitResponse`, `admitSubscriptionFrame`): one-shot
+  responses and individual subscription frames whose serialized byte length
+  exceeds `maxResultBytes` are refused.
 - Concurrent subscription count per page (`admitOperation`): a page at or above
   `maxSubscriptionsPerPage` cannot open another subscription until an existing
   one closes.
 - Mutation rate limit (`countMutationsInWindow`, `admitOperation`): mutations
-  are counted over a sliding window of `mutationWindowMs`; once a page reaches
-  `maxMutationsPerWindow` within the window, further mutations are refused
-  while read queries remain unaffected. -/
+  are counted over a sliding window of `mutationWindowMs`; a zero window fails
+  closed, and once a page reaches `maxMutationsPerWindow` within the window,
+  further mutations are refused while read queries remain unaffected. -/
 
 namespace Pack.SandboxDbBudget
 
@@ -79,16 +81,18 @@ def resolveDeadline (defaultMs maxMs : Nat) (requestedMs : Option Nat) : Option 
       if requested == 0 then none else some (Nat.min requested maxMs)
 
 /-- Whether a prior mutation recorded at `timestampMs` still falls inside the
-active rate-limit window of length `windowMs` at current time `nowMs`. -/
+active rate-limit window of length `windowMs` at current time `nowMs`.
+Uses truncating subtraction (`nowMs - timestampMs < windowMs`), matching Rust
+`now_ms.saturating_sub(timestamp_ms) < window_ms` identically at `u64::MAX`. -/
 def inMutationWindow (windowMs nowMs timestampMs : Nat) : Bool :=
-  windowMs > 0 && nowMs < timestampMs + windowMs
+  windowMs > 0 && nowMs - timestampMs < windowMs
 
 /-- Number of recorded mutations still active in the sliding window at `nowMs`. -/
 def countMutationsInWindow (timestampsMs : List Nat) (windowMs nowMs : Nat) : Nat :=
   (timestampsMs.filter (inMutationWindow windowMs nowMs)).length
 
 /-- Admits a sandbox GraphQL or subscription operation against host-enforced
-per-page limits. -/
+per-page limits. A zero mutation window fails closed for mutations. -/
 def admitOperation
     (limits : Limits)
     (operation : OperationKind)
@@ -98,11 +102,12 @@ def admitOperation
     (nowMs : Nat) : AdmissionDecision :=
   let subscriptionSlotAvailable := activeSubscriptions < limits.maxSubscriptionsPerPage
   let mutationCount := countMutationsInWindow recentMutationsMs limits.mutationWindowMs nowMs
-  let mutationRateAvailable := mutationCount < limits.maxMutationsPerWindow
+  let mutationRateAvailable :=
+    limits.mutationWindowMs > 0 && mutationCount < limits.maxMutationsPerWindow
   admitOperationGate operation packBound subscriptionSlotAvailable mutationRateAvailable
 
-/-- Decides whether a completed response or subscription frame may be delivered
-to the sandbox. Deadline expiry takes precedence over payload size. -/
+/-- Decides whether a completed one-shot response may be delivered to the
+sandbox. Deadline expiry takes precedence over payload size. -/
 def admitResponse
     (effectiveDeadlineMs maxResultBytes elapsedMs resultBytes : Nat) : ResponseDecision :=
   if effectiveDeadlineMs == 0 || elapsedMs > effectiveDeadlineMs then
@@ -111,6 +116,12 @@ def admitResponse
     .refuseResultTooLarge
   else
     .deliver
+
+/-- Decides whether a single frame on an active subscription may be delivered.
+Subscriptions are long-lived, so frames are bounded by payload byte size rather
+than a one-shot request deadline. -/
+def admitSubscriptionFrame (maxResultBytes frameBytes : Nat) : ResponseDecision :=
+  if frameBytes > maxResultBytes then .refuseResultTooLarge else .deliver
 
 theorem unbound_pack_never_admitted
     (op : OperationKind) (subAvail mutAvail : Bool) :
@@ -134,6 +145,12 @@ theorem mutation_blocked_at_rate_limit
       limits.maxMutationsPerWindow)) :
     admitOperation limits .mutation true active recent nowMs = .refuseMutationRateLimit := by
   simp [admitOperation, admitOperationGate, atCap]
+
+theorem zero_mutation_window_refuses_mutations
+    (limits : Limits) (active : Nat) (recent : List Nat) (nowMs : Nat)
+    (hZero : limits.mutationWindowMs = 0) :
+    admitOperation limits .mutation true active recent nowMs = .refuseMutationRateLimit := by
+  simp [admitOperation, admitOperationGate, hZero]
 
 theorem resolveDeadline_rejects_zero (defaultMs maxMs : Nat) :
     resolveDeadline defaultMs maxMs (some 0) = none := by
@@ -203,9 +220,19 @@ theorem oversized_result_never_delivers
   · decide
   · simp [h]
 
+theorem subscription_frame_delivers_iff_within_cap (maxResultBytes frameBytes : Nat) :
+    admitSubscriptionFrame maxResultBytes frameBytes = .deliver ↔ frameBytes ≤ maxResultBytes := by
+  unfold admitSubscriptionFrame
+  split <;> rename_i h
+  · constructor
+    · intro hc; cases hc
+    · intro hle; exact absurd hle (Nat.not_le.mpr h)
+  · exact ⟨fun _ => Nat.le_of_not_lt h, fun _ => rfl⟩
+
 theorem expired_mutation_not_in_window (windowMs nowMs ts : Nat)
     (expired : ts + windowMs ≤ nowMs) :
     inMutationWindow windowMs nowMs ts = false := by
-  simp [inMutationWindow, Nat.not_lt.mpr expired]
+  have hAge : windowMs ≤ nowMs - ts := Nat.le_sub_of_add_le' expired
+  simp [inMutationWindow, Nat.not_lt.mpr hAge]
 
 end Pack.SandboxDbBudget
