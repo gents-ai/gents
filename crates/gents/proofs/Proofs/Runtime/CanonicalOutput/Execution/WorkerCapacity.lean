@@ -76,11 +76,6 @@ theorem settle_safe {s : State} (hs : Safe s) : Safe (settle s) := by
     (s.resuming.take (min s.resuming.length (s.activeLimit - s.active.card))).toFinset
   omega
 
-theorem settle_keeps_active (s : State) (ticket : Ticket) (h : ticket ∈ s.active) :
-    ticket ∈ (settle s).active := by
-  simp only [settle]
-  exact Finset.mem_union_left _ h
-
 /-- Decision: a request takes a worker only when one is free and no request
 whose wait ended is queued for one, so a request returning from a wait never
 waits behind a request that has not started. -/
@@ -157,20 +152,6 @@ def endWait (s : State) (w : Wait) (ticket : Ticket) : State × Wait :=
   | ⟨1⟩ => (wake s ticket, ⟨0⟩)
   | ⟨n + 2⟩ => (s, ⟨n + 1⟩)
 
-/-- Decision: an Agent's worker count changes in place. Growing hands the new
-workers to queued resumers first; shrinking below the busy workers preempts
-nothing: the difference is owed and paid as requests give workers back, and
-nothing is admitted while any is owed. -/
-def resize (s : State) (activeLimit : Nat) : State :=
-  settle { s with activeLimit }
-
-/-- Workers held beyond the limit after a shrink. -/
-def owed (s : State) : Nat :=
-  s.active.card - s.activeLimit
-
-theorem safe_iff_nothing_owed (s : State) : Safe s ↔ owed s = 0 := by
-  unfold Safe owed; omega
-
 theorem acquire_safe {s t : State} {ticket : Ticket}
     (_hs : Safe s) (h : acquire s ticket = some t) : Safe t := by
   unfold acquire at h
@@ -195,14 +176,6 @@ theorem release_safe {s : State} (hs : Safe s) (ticket : Ticket) :
 theorem release_activeLimit (s : State) (ticket : Ticket) :
     (release s ticket).activeLimit = s.activeLimit :=
   settle_activeLimit _
-
-theorem release_pays_debt (s : State) (ticket : Ticket) (h : s.active.card ≤ s.activeLimit) :
-    owed (release s ticket) = 0 := by
-  have hsafe : Safe (release s ticket) := release_safe h ticket
-  unfold Safe at hsafe
-  unfold owed
-  rw [release_activeLimit]
-  exact Nat.sub_eq_zero_of_le hsafe
 
 theorem lend_safe {s : State} (hs : Safe s) (ticket : Ticket) : Safe (lend s ticket) := by
   unfold lend
@@ -301,40 +274,6 @@ theorem wake_activeLimit (s : State) (ticket : Ticket) :
   unfold wake
   split
   · exact settle_activeLimit _
-  · rfl
-
-theorem resize_never_preempts (s : State) (activeLimit : Nat) (ticket : Ticket)
-    (h : ticket ∈ s.active) : ticket ∈ (resize s activeLimit).active :=
-  settle_keeps_active _ ticket h
-
-theorem resize_activeLimit (s : State) (activeLimit : Nat) :
-    (resize s activeLimit).activeLimit = activeLimit := by
-  unfold resize
-  rw [settle_activeLimit]
-
-theorem owed_le_card (s : State) : owed s ≤ s.active.card := Nat.sub_le _ _
-
-theorem resize_safe {s : State} (activeLimit : Nat) (h : s.active.card ≤ activeLimit) :
-    Safe (resize s activeLimit) := by
-  unfold resize
-  have := settle_safe (s := { s with activeLimit }) h
-  simpa using this
-
-theorem resize_owes_the_difference (s : State) (activeLimit : Nat)
-    (h : s.active.card ≤ activeLimit) : owed (resize s activeLimit) = 0 := by
-  have hsafe := resize_safe activeLimit h
-  unfold Safe at hsafe
-  unfold owed
-  rw [resize_activeLimit]
-  exact Nat.sub_eq_zero_of_le hsafe
-
-/-- While a shrink is owed nothing is admitted. -/
-theorem owing_admits_nothing (s : State) (ticket : Ticket) (h : 0 < owed s) :
-    acquire s ticket = none := by
-  unfold owed at h
-  simp only [acquire]
-  split
-  · next guards => omega
   · rfl
 
 theorem full_capacity_refuses (s : State) (ticket : Ticket)

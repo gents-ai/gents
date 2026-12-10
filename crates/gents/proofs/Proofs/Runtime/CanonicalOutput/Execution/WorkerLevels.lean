@@ -1,6 +1,5 @@
 import Proofs.Runtime.CanonicalOutput.Execution.WorkerCapacity
 import Proofs.Automation.Triggers.Queue
-import Proofs.ToolCalls.Background.Budget
 
 /-!
 An Agent's request workers: one `WorkerCapacity` pool per causal level. A
@@ -49,11 +48,6 @@ theorem resolveLevelWorkers_le_max (requested : Option Nat) :
   unfold resolveLevelWorkers requestWorkersValid defaultLevelWorkers maxLevelWorkers
   split <;> (try split) <;> simp_all
 
-/-- The default starts a whole turn's fan-out of background tools at once on
-the next level. -/
-theorem default_starts_a_whole_fanout :
-    Background.maxBackgroundedPerParent ≤ defaultLevelWorkers := by decide
-
 def level (hop : Nat) : Nat := min hop (levels - 1)
 
 /-- The most requests one Agent runs at once. -/
@@ -99,10 +93,6 @@ def wake (pools : Pools) (hop : Nat) (ticket : Ticket) : Pools :=
   match pools[level hop]? with
   | some pool => pools.set (level hop) (WorkerCapacity.wake pool ticket)
   | none => pools
-
-/-- Every level takes the Agent's new worker count. -/
-def resize (pools : Pools) (levelWorkers : Nat) : Pools :=
-  pools.map (WorkerCapacity.resize · levelWorkers)
 
 /-- Requests holding a worker; a request waiting on an external process is not
 one. -/
@@ -206,13 +196,6 @@ theorem wake_safe {levelWorkers : Nat} {p : Pools} (hs : Safe levelWorkers p) (h
     refine safe_set levelWorkers p (level hop) _ hs
       ⟨WorkerCapacity.wake_safe hpool.1 ticket, ?_⟩
     rw [WorkerCapacity.wake_activeLimit]; exact hpool.2
-
-/-- A resize preempts no running request on any level. -/
-theorem resize_never_preempts (p : Pools) (levelWorkers : Nat) (index : Nat) (pool : State)
-    (ticket : Ticket) (hget : p[index]? = some pool) (h : ticket ∈ pool.active) :
-    ∃ resized, (resize p levelWorkers)[index]? = some resized ∧ ticket ∈ resized.active := by
-  refine ⟨WorkerCapacity.resize pool levelWorkers, ?_, WorkerCapacity.resize_never_preempts _ _ _ h⟩
-  simp [resize, hget]
 
 private theorem sum_bounded (levelWorkers : Nat) (pools : Pools)
     (h : ∀ pool ∈ pools, pool.active.card ≤ levelWorkers) :

@@ -69,7 +69,7 @@ pub(crate) struct WorkerLease {
 /// The worker permit one request execution owns from dequeue until it returns.
 pub(crate) enum RequestGuard {
     Unbound(UnboundActiveGuard),
-    Active { _lease: Arc<WorkerLease> },
+    Active { lease: Arc<WorkerLease> },
 }
 
 impl RequestGuard {
@@ -87,7 +87,7 @@ impl RequestGuard {
         };
         match guard.bind(ticket) {
             Ok(lease) => {
-                *slot = Some(Self::Active { _lease: lease });
+                *slot = Some(Self::Active { lease });
                 Ok(())
             }
             Err((guard, error)) => {
@@ -101,7 +101,7 @@ impl RequestGuard {
     pub(crate) fn lease(&self) -> Option<&Arc<WorkerLease>> {
         match self {
             Self::Unbound(_) => None,
-            Self::Active { _lease } => Some(_lease),
+            Self::Active { lease } => Some(lease),
         }
     }
 }
@@ -274,7 +274,7 @@ impl WorkerCapacity {
     /// Lean `WorkerCapacity.release`: the request ends and gives back whatever
     /// its lease holds. A lease that no longer owns the ticket leaves the
     /// worker of the guard that does.
-    fn release_ticket(&self, ticket: &WorkerTicket, marker: &Arc<()>, lease: bool) {
+    fn release_ticket(&self, ticket: &WorkerTicket, marker: &Arc<()>) {
         let mut inner = self.inner();
         let owns = inner
             .active
@@ -285,9 +285,7 @@ impl WorkerCapacity {
             inner.active.remove(ticket);
             touched = true;
         }
-        // A waiting ticket still belongs to a live request: only its own lease
-        // dying without waking takes it out of the waiting set.
-        if lease && inner.waiting.remove(ticket) {
+        if inner.waiting.remove(ticket) {
             touched = true;
         }
         let queued = inner.resuming.len();
@@ -464,8 +462,7 @@ impl gents_loop::session_hook::RequestWorker for WorkerLease {
 
 impl Drop for WorkerLease {
     fn drop(&mut self) {
-        self.capacity
-            .release_ticket(&self.ticket, &self.marker, true);
+        self.capacity.release_ticket(&self.ticket, &self.marker);
     }
 }
 

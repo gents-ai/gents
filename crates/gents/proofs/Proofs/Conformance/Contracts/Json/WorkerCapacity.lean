@@ -46,7 +46,6 @@ def casesOption : Option (List Case) := do
     , ⟨"waiting_request_is_admitted", waiting, .acquire (11, 8)⟩
     , ⟨"woken_request_is_queued", second, .wake (10, 7)⟩
     , ⟨"resumer_goes_first", woken, .acquire (12, 9)⟩
-    , ⟨"waiting_holds_no_worker", held, .wait (10, 7) "bash"⟩
     , ⟨"process_wait_lends_its_worker", held, .wait (10, 7) "process"⟩
     , ⟨"edit_keeps_the_worker", held, .wait (10, 7) "edit"⟩
     , ⟨"wasm_plugin_keeps_the_worker", held, .wait (10, 7) "plugin_job_tool"⟩
@@ -147,7 +146,7 @@ theorem serialized_fixture_tickets_cover_all_states :
       represented c.pre && c.evaluate.all represented) = true := by native_decide
 
 theorem cases_have_expected_success_and_refusal :
-    ((casesOption.getD []).filter (fun c => c.evaluate.isSome)).length = 15 ∧
+    ((casesOption.getD []).filter (fun c => c.evaluate.isSome)).length = 14 ∧
       ((casesOption.getD []).filter (fun c => c.evaluate.isNone)).length = 4 := by
   native_decide
 
