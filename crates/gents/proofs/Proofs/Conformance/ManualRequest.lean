@@ -19,7 +19,7 @@ structure EnqueueOutput where
 @[conformance_family]
 def enqueue : Family EnqueueInput EnqueueOutput where
   inputs := [
-    { conversationTitle := some "mini-host-health-20260430t180405z" },
+    { conversationTitle := some "Mini Host Health" },
     { conversationTitle := some "   " },
     { conversationTitle := none }]
   model := fun i =>

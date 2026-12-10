@@ -974,6 +974,7 @@ async fn trigger_engine_enqueues_agent_request_for_due_schedule_e2e() {
             lifecycle_state
             execution_origin
             session_id
+            requester_did
             content
             input
         }
@@ -1040,22 +1041,23 @@ async fn trigger_engine_enqueues_agent_request_for_due_schedule_e2e() {
         .get("input")
         .and_then(|value| value.as_object().cloned())
         .expect("task request should carry typed RequestInput");
-    let title = input
-        .get("initial_title")
-        .and_then(|v| v.get("text"))
-        .and_then(|v| v.as_str())
-        .expect("task request should carry an initial_title");
     assert_eq!(
-        input
-            .get("initial_title")
-            .and_then(|v| v.get("source"))
-            .and_then(|v| v.as_str()),
-        Some("task"),
-        "task-fired request title must carry the task source: {input:?}"
+        input.get("initial_title"),
+        Some(&serde_json::json!({"text": "Mini Host Health", "source": "placeholder"})),
+        "a task-fired session starts with its label as a placeholder: {input:?}"
     );
-    assert!(
-        title.starts_with("mini-host-health-20"),
-        "task request title should use task name plus timestamp: {input:?}"
+    let session_id = row["session_id"].as_str().expect("request session_id");
+    assert_eq!(
+        gents_session::session::session_needs_generated_title(
+            &agent_access,
+            &owner_did,
+            row["requester_did"].as_str(),
+            session_id
+        )
+        .await
+        .expect("read task session title"),
+        gents_session::session::GeneratedTitleNeed::Needed,
+        "the titler must rename a task-fired session"
     );
 }
 

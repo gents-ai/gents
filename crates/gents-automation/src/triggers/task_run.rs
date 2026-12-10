@@ -246,18 +246,11 @@ pub async fn enqueue_task_run(
         rendered_goal_objective.is_some(),
     ) {
         TaskTitleKind::Unchanged => None,
-        TaskTitleKind::Run => Some(gents_session::request::lifecycle::task_session_title(
-            &task_label,
-        )),
-        TaskTitleKind::Goal => Some(gents_session::request::lifecycle::task_goal_session_title(
-            &task_label,
-            &fire_key,
-        )),
-    }
-    .map(|text| gents_protocol::session::SessionTitle {
-        text,
-        source: gents_protocol::session::SessionTitleSource::Task,
-    });
+        TaskTitleKind::Run | TaskTitleKind::Goal => Some(gents_protocol::session::SessionTitle {
+            text: task_label,
+            source: gents_protocol::session::SessionTitleSource::Placeholder,
+        }),
+    };
     let target = TaskRunTarget {
         node_did,
         session_id: &session_id,
