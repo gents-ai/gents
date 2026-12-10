@@ -823,6 +823,15 @@ async fn unsupported_surface_mutations_point_to_scoped_tools_help() {
     let tools_help = tools_help.as_str().unwrap();
     assert!(tools_help.contains("enable_defra_query"), "{tools_help}");
     assert!(tools_help.contains("write_collections"), "{tools_help}");
+    assert!(
+        tools_help.contains("raw `db mutate` writes only"),
+        "{tools_help}"
+    );
+    assert!(tools_help.contains("raw `db query` only"), "{tools_help}");
+    assert!(
+        tools_help.contains("needs neither raw grant"),
+        "{tools_help}"
+    );
 }
 
 #[nuclei::test]
