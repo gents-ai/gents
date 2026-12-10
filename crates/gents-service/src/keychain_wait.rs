@@ -6,7 +6,6 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gents_protocol::operations::install_repair::Blocker;
 use gents_store::identity::identity_key_unavailable;
 use gents_store::local::store_key::{store_key_unavailable, StoreKeyUnavailable};
 use serde::{Deserialize, Serialize};
@@ -89,11 +88,9 @@ pub fn retry_delay(failures: u32) -> Duration {
     Duration::from_secs((RETRY_FIRST_SECS << doublings).min(RETRY_CAP_SECS))
 }
 
-pub fn current_blocker(path: &Path, now_unix: u64, alive: impl Fn(u32) -> bool) -> Option<Blocker> {
+pub fn current_message(path: &Path, now_unix: u64, alive: impl Fn(u32) -> bool) -> Option<String> {
     let record = read(path)?;
-    record
-        .is_current(now_unix, alive)
-        .then_some(Blocker::KeychainUnavailable)
+    record.is_current(now_unix, alive).then(|| message(&record))
 }
 
 pub fn message(record: &KeychainWait) -> String {
@@ -336,23 +333,23 @@ mod tests {
     }
 
     #[test]
-    fn a_current_record_blocks_as_keychain_unavailable_and_none_otherwise() {
+    fn a_current_record_gives_its_message_and_none_otherwise() {
         let root = tempfile::tempdir().expect("tempdir");
         let path = path_in(root.path());
         let updated = 1_700_000_000;
 
-        assert_eq!(current_blocker(&path, updated, |_| true), None);
+        assert_eq!(current_message(&path, updated, |_| true), None);
 
         write(&path, &record(updated)).expect("write");
         assert_eq!(
-            current_blocker(&path, updated, |_| true),
-            Some(Blocker::KeychainUnavailable)
+            current_message(&path, updated, |_| true),
+            Some(message(&record(updated)))
         );
         assert_eq!(
-            current_blocker(&path, updated + FRESH_SECS + 1, |_| true),
+            current_message(&path, updated + FRESH_SECS + 1, |_| true),
             None
         );
-        assert_eq!(current_blocker(&path, updated, |_| false), None);
+        assert_eq!(current_message(&path, updated, |_| false), None);
     }
 
     #[test]

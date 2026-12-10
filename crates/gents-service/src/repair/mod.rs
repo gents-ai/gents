@@ -861,12 +861,15 @@ async fn wait_for_node(
             let now_unix = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |elapsed| elapsed.as_secs());
-            if let Some(blocker) = keychain_wait::current_blocker(
+            if let Some(message) = keychain_wait::current_message(
                 &keychain_wait::wait_file(&config.user_home),
                 now_unix,
                 crate::native_service::process_exists,
             ) {
-                return Ok(RepairOutcome::Blocked(blocker));
+                return Ok(RepairOutcome::Blocked(Blocker::NoAnswer {
+                    seconds: ENDPOINT_WAIT.as_secs(),
+                    last_error: Some(message),
+                }));
             }
             return Ok(RepairOutcome::Blocked(Blocker::NoAnswer {
                 seconds: ENDPOINT_WAIT.as_secs(),
