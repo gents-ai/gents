@@ -17,8 +17,8 @@ third-party = [
     { name = "tokio" },
     { name = "tokio-util" },
     { name = "hyper-util" },
-    { name = "edge", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7032e6100e44463b47c5286e3f776d3e5e221011" },
-    { name = "defra-node", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7032e6100e44463b47c5286e3f776d3e5e221011" },
+    { name = "edge", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "97b49a81ad1f84aaa67e518c7600b4cb829736cc" },
+    { name = "defra-node", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "97b49a81ad1f84aaa67e518c7600b4cb829736cc" },
     { name = "afterburner", git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" },
     { name = "afterburner-wasi", git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" },
 ]
@@ -29,8 +29,8 @@ third-party = [
 # The revision is the DefraDB pin in Cargo.toml.
 [traversal-excludes]
 third-party = [
-    { name = "vera-embedded", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7032e6100e44463b47c5286e3f776d3e5e221011" },
-    { name = "vera", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7032e6100e44463b47c5286e3f776d3e5e221011" },
-    { name = "vera-node", git = "https://github.com/sourcenetwork/vera.rs", rev = "05d33c8f5746359111bf7a2a31d9b1cf6288e901" },
-    { name = "vera-modules", version = "0.2.0" },
+    { name = "vera-embedded", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "97b49a81ad1f84aaa67e518c7600b4cb829736cc" },
+    { name = "vera", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "97b49a81ad1f84aaa67e518c7600b4cb829736cc" },
+    { name = "vera-node", git = "https://github.com/sourcenetwork/vera.rs", rev = "5c7d1100616bee561feef6482f3f89922522a959" },
+    { name = "vera-modules", version = "0.2.1" },
 ]
