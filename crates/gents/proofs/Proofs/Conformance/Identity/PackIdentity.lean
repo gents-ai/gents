@@ -7,6 +7,7 @@ open Lean Identity.PackIdentity
 
 deriving instance ToJson for Identity.PackIdentity.DerivationInput
 deriving instance ToJson for Identity.PackIdentity.PackBinding
+deriving instance ToJson for Identity.PackIdentity.VerifiedBindingOutcome
 
 def nonceA : String := String.mk (List.replicate 64 'a')
 def nonceB : String := String.mk (List.replicate 64 'b')
@@ -47,6 +48,59 @@ def derivationCases : List DerivationCase :=
 def derivation : Family DerivationCase DerivationOutput where
   inputs := derivationCases
   model := fun i => { sameDid := sameDerivedDid i.left i.right }
+
+inductive PrincipalKind where
+  | nodeRoot
+  | agent
+  | pack
+  deriving ToJson
+
+structure DomainPrincipal where
+  nodeKey : String
+  kind : PrincipalKind
+  packCoordinate : Option String
+  nonce : Option String
+  deriving ToJson
+
+def DomainPrincipal.toDomainInput (p : DomainPrincipal) : DomainInput :=
+  let domain :=
+    match p.kind with
+    | .nodeRoot => .nodeRoot
+    | .agent => .agentV2 (p.nonce.getD "")
+    | .pack => .packV1 (p.packCoordinate.getD "") (p.nonce.getD "")
+  { nodeKey := p.nodeKey, domain }
+
+structure DomainSeparationCase where
+  name : String
+  left : DomainPrincipal
+  right : DomainPrincipal
+  deriving ToJson
+
+def domainSeparationCases : List DomainSeparationCase :=
+  [ { name := "pack-differs-from-agent-with-same-root-and-nonce"
+      left := ⟨"runtime-a", .pack, some "gents/notes", some nonceA⟩
+      right := ⟨"runtime-a", .agent, none, some nonceA⟩ }
+  , { name := "pack-differs-from-node-root"
+      left := ⟨"runtime-a", .pack, some "gents/notes", some nonceA⟩
+      right := ⟨"runtime-a", .nodeRoot, none, none⟩ }
+  , { name := "agent-differs-from-node-root"
+      left := ⟨"runtime-a", .agent, none, some nonceA⟩
+      right := ⟨"runtime-a", .nodeRoot, none, none⟩ }
+  , { name := "same-pack-inputs-match"
+      left := ⟨"runtime-a", .pack, some "gents/notes", some nonceA⟩
+      right := ⟨"runtime-a", .pack, some "gents/notes", some nonceA⟩ }
+  , { name := "same-agent-inputs-match"
+      left := ⟨"runtime-a", .agent, none, some nonceA⟩
+      right := ⟨"runtime-a", .agent, none, some nonceA⟩ }
+  , { name := "pack-different-coordinate-differs"
+      left := ⟨"runtime-a", .pack, some "gents/notes", some nonceA⟩
+      right := ⟨"runtime-a", .pack, some "gents/calendar", some nonceA⟩ } ]
+
+@[conformance_family]
+def domainSeparation : Family DomainSeparationCase DerivationOutput where
+  inputs := domainSeparationCases
+  model := fun i =>
+    { sameDid := sameDomainDid i.left.toDomainInput i.right.toDomainInput }
 
 structure ValidationInput where
   name : String
@@ -120,5 +174,55 @@ def bindingPlan : Family BindingPlanInput BindingPlanOutput where
   model := fun i =>
     let selected := planBinding i.coordinate i.recorded i.provisioned
     { accepted := selected.isSome, selected }
+
+inductive RecordedBindingKind where
+  | absent
+  | matchingDerived
+  | foreignNodeDerived
+  | otherPackDerived
+  | wrongCoordinate
+  | invalidNonce
+  | invalidDid
+  deriving ToJson
+
+structure VerifiedBindingInput where
+  name : String
+  coordinate : String
+  hasExportableRoot : Bool
+  recordedKind : RecordedBindingKind
+  deriving ToJson
+
+structure VerifiedBindingOutput where
+  outcome : VerifiedBindingOutcome
+  deriving ToJson
+
+def verifiedBindingCases : List VerifiedBindingInput :=
+  [ ⟨"fresh-install-provisions", "gents/notes", true, .absent⟩
+  , ⟨"fresh-install-nonexportable-refused", "gents/notes", false, .absent⟩
+  , ⟨"upgrade-matching-binding-kept", "gents/notes", true, .matchingDerived⟩
+  , ⟨"upgrade-matching-binding-nonexportable-refused", "gents/notes", false, .matchingDerived⟩
+  , ⟨"upgrade-foreign-node-did-refused", "gents/notes", true, .foreignNodeDerived⟩
+  , ⟨"upgrade-other-pack-did-refused", "gents/notes", true, .otherPackDerived⟩
+  , ⟨"upgrade-wrong-coordinate-refused", "gents/notes", true, .wrongCoordinate⟩
+  , ⟨"upgrade-invalid-nonce-refused", "gents/notes", true, .invalidNonce⟩
+  , ⟨"upgrade-invalid-did-refused", "gents/notes", true, .invalidDid⟩
+  , ⟨"invalid-coordinate-refused-before-root-check", "bad-coord", false, .absent⟩ ]
+
+def VerifiedBindingInput.model (i : VerifiedBindingInput) : VerifiedBindingOutput :=
+  let (recorded, derivedMatches) : Option PackBinding × Bool :=
+    match i.recordedKind with
+    | .absent => (none, false)
+    | .matchingDerived => (some ⟨i.coordinate, nonceA, packDidA⟩, true)
+    | .foreignNodeDerived => (some ⟨i.coordinate, nonceA, packDidB⟩, false)
+    | .otherPackDerived => (some ⟨i.coordinate, nonceA, packDidB⟩, false)
+    | .wrongCoordinate => (some ⟨"gents/other", nonceA, packDidA⟩, false)
+    | .invalidNonce => (some ⟨i.coordinate, "short", packDidA⟩, false)
+    | .invalidDid => (some ⟨i.coordinate, nonceA, "not-a-did"⟩, false)
+  { outcome := planVerifiedBinding i.coordinate recorded i.hasExportableRoot derivedMatches }
+
+@[conformance_family]
+def verifiedBindingPlan : Family VerifiedBindingInput VerifiedBindingOutput where
+  inputs := verifiedBindingCases
+  model := VerifiedBindingInput.model
 
 end Conformance.PackIdentity

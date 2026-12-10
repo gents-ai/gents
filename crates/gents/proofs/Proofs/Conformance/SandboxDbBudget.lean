@@ -144,4 +144,102 @@ def subscriptionFrame : Family SubscriptionFrameInput ResponseOutput where
   model := fun i =>
     { decision := admitSubscriptionFrame i.maxResultBytes i.frameBytes }
 
+inductive TrackerStepKind where
+  | admitQuery
+  | admitMutation
+  | admitSubscription
+  | releaseSubscription
+  | sweepExpired
+  deriving ToJson
+
+structure TrackerStepInput where
+  kind : TrackerStepKind
+  pageId : String
+  packBound : Bool
+  nowMs : Nat
+  deriving ToJson
+
+def TrackerStepInput.toAction (s : TrackerStepInput) : TrackerAction :=
+  match s.kind with
+  | .admitQuery => .admitQuery s.pageId s.packBound s.nowMs
+  | .admitMutation => .admitMutation s.pageId s.packBound s.nowMs
+  | .admitSubscription => .admitSubscription s.pageId s.packBound s.nowMs
+  | .releaseSubscription => .releaseSubscription s.pageId
+  | .sweepExpired => .sweepExpired s.nowMs
+
+structure TrackerStepObservation where
+  decision : AdmissionDecision
+  pageActiveSubscriptions : Nat
+  trackedPages : Nat
+  deriving ToJson
+
+structure TrackerTraceInput where
+  name : String
+  limits : Limits
+  steps : List TrackerStepInput
+  deriving ToJson
+
+structure TrackerTraceOutput where
+  observations : List TrackerStepObservation
+  deriving ToJson
+
+def runTrackerTrace (limits : Limits) (steps : List TrackerStepInput) :
+    List TrackerStepObservation :=
+  let rec go (state : TrackerState) : List TrackerStepInput → List TrackerStepObservation
+    | [] => []
+    | step :: rest =>
+      let (nextState, decision) := stepTracker limits state step.toAction
+      let obs : TrackerStepObservation :=
+        { decision
+          pageActiveSubscriptions := (lookupPage nextState step.pageId).activeSubscriptions
+          trackedPages := nextState.length }
+      obs :: go nextState rest
+  go [] steps
+
+def tightLimits : Limits :=
+  { defaultDeadlineMs := 5000
+    maxDeadlineMs := 10000
+    maxResultBytes := 512
+    maxSubscriptionsPerPage := 2
+    maxMutationsPerWindow := 2
+    mutationWindowMs := 1000 }
+
+def trackerTraceCases : List TrackerTraceInput :=
+  [ { name := "subscription-cap-release-and-page-reclamation"
+      limits := tightLimits
+      steps :=
+        [ ⟨.admitSubscription, "page/notes", false, 1000⟩
+        , ⟨.admitSubscription, "page/notes", true, 1000⟩
+        , ⟨.admitSubscription, "page/notes", true, 1000⟩
+        , ⟨.admitSubscription, "page/notes", true, 1000⟩
+        , ⟨.admitSubscription, "page/calendar", true, 1000⟩
+        , ⟨.releaseSubscription, "page/notes", true, 1000⟩
+        , ⟨.admitSubscription, "page/notes", true, 1000⟩
+        , ⟨.releaseSubscription, "page/notes", true, 1000⟩
+        , ⟨.releaseSubscription, "page/notes", true, 1000⟩
+        , ⟨.releaseSubscription, "page/calendar", true, 1000⟩ ] }
+  , { name := "mutation-window-expiry-queries-and-ephemeral-page-sweep"
+      limits := tightLimits
+      steps :=
+        [ ⟨.admitMutation, "page/notes", false, 1000⟩
+        , ⟨.admitMutation, "page/notes", true, 1000⟩
+        , ⟨.admitMutation, "page/notes", true, 1200⟩
+        , ⟨.admitMutation, "page/notes", true, 1999⟩
+        , ⟨.admitQuery, "page/notes", true, 1999⟩
+        , ⟨.admitMutation, "page/notes", true, 2000⟩
+        , ⟨.admitMutation, "page/ephemeral", true, 2000⟩
+        , ⟨.admitQuery, "page/other", true, 3500⟩ ] }
+  , { name := "permit-outlives-expired-mutation-until-drop"
+      limits := tightLimits
+      steps :=
+        [ ⟨.admitSubscription, "page/notes", true, 1000⟩
+        , ⟨.admitMutation, "page/notes", true, 1000⟩
+        , ⟨.sweepExpired, "page/notes", true, 2500⟩
+        , ⟨.releaseSubscription, "page/notes", true, 2500⟩ ] } ]
+
+@[conformance_family]
+def trackerTrace : Family TrackerTraceInput TrackerTraceOutput where
+  inputs := trackerTraceCases
+  model := fun i => { observations := runTrackerTrace i.limits i.steps }
+
 end Conformance.SandboxDbBudget

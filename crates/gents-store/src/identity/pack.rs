@@ -581,4 +581,164 @@ mod tests {
             }
         });
     }
+
+    #[test]
+    fn pack_identity_domain_separation_matches_lean_cases() {
+        use gents_lean_vocab::families::pack_identity_domain_separation as domain;
+        use rapidhash::{HashMapExt, RapidHashMap};
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum PrincipalKind {
+            NodeRoot,
+            Agent,
+            Pack,
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut roots = RapidHashMap::new();
+        for case in domain::cases::<PrincipalKind>() {
+            let mut resolve_did = |principal: &domain::DomainPrincipal<PrincipalKind>| -> String {
+                let next = roots.len();
+                let root = roots.entry(principal.node_key.clone()).or_insert_with(|| {
+                    KeyIdentity::load_or_create(
+                        directory.path().join(format!("domain-node-{next}.key")),
+                        None,
+                    )
+                    .unwrap()
+                });
+                match principal.kind {
+                    PrincipalKind::NodeRoot => root.did().to_owned(),
+                    PrincipalKind::Agent => super::super::derive_agent_identity(
+                        root,
+                        principal.nonce.as_deref().unwrap(),
+                    )
+                    .unwrap()
+                    .did()
+                    .to_owned(),
+                    PrincipalKind::Pack => derive_pack_did(
+                        root,
+                        principal.pack_coordinate.as_deref().unwrap(),
+                        principal.nonce.as_deref().unwrap(),
+                    )
+                    .unwrap(),
+                }
+            };
+            let left = resolve_did(&case.input.left);
+            let right = resolve_did(&case.input.right);
+            case.check(domain::DerivationOutput {
+                same_did: left == right,
+            });
+        }
+    }
+
+    #[test]
+    fn pack_identity_verified_binding_plan_matches_lean_cases() {
+        use gents_lean_vocab::families::pack_identity_verified_binding_plan as verified;
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum RecordedBindingKind {
+            Absent,
+            MatchingDerived,
+            ForeignNodeDerived,
+            OtherPackDerived,
+            WrongCoordinate,
+            InvalidNonce,
+            InvalidDid,
+        }
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum VerifiedBindingOutcome {
+            KeptRecorded,
+            ProvisionedFresh,
+            RefusedInvalidCoordinate,
+            RefusedInvalidBinding,
+            RefusedDerivationUnavailable,
+            RefusedIdentityMismatch,
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let local_root =
+            KeyIdentity::load_or_create(directory.path().join("local.key"), None).unwrap();
+        let foreign_root =
+            KeyIdentity::load_or_create(directory.path().join("foreign.key"), None).unwrap();
+        let nonexportable =
+            super::super::RegisteredIdentity::from_registered_did(local_root.did(), None).unwrap();
+
+        verified::replay::<RecordedBindingKind, VerifiedBindingOutcome>(|input| {
+            let recorded = match input.recorded_kind {
+                RecordedBindingKind::Absent => None,
+                RecordedBindingKind::MatchingDerived => {
+                    Some(provision_pack_identity(&local_root, &input.coordinate).unwrap())
+                }
+                RecordedBindingKind::ForeignNodeDerived => {
+                    Some(provision_pack_identity(&foreign_root, &input.coordinate).unwrap())
+                }
+                RecordedBindingKind::OtherPackDerived => {
+                    let other = provision_pack_identity(&local_root, "gents/other").unwrap();
+                    Some(PackIdentityBinding {
+                        coordinate: input.coordinate.clone(),
+                        install_nonce: other.install_nonce,
+                        pack_did: other.pack_did,
+                    })
+                }
+                RecordedBindingKind::WrongCoordinate => {
+                    Some(provision_pack_identity(&local_root, "gents/other").unwrap())
+                }
+                RecordedBindingKind::InvalidNonce => Some(PackIdentityBinding {
+                    coordinate: input.coordinate.clone(),
+                    install_nonce: "short".to_owned(),
+                    pack_did: local_root.did().to_owned(),
+                }),
+                RecordedBindingKind::InvalidDid => {
+                    let valid = provision_pack_identity(&local_root, &input.coordinate).unwrap();
+                    Some(PackIdentityBinding {
+                        coordinate: input.coordinate.clone(),
+                        install_nonce: valid.install_nonce,
+                        pack_did: "not-a-did".to_owned(),
+                    })
+                }
+            };
+            let node: &dyn NodeIdentity = if input.has_exportable_root {
+                &local_root
+            } else {
+                &nonexportable
+            };
+            let outcome = match plan_verified_pack_identity_binding(
+                node,
+                &input.coordinate,
+                recorded.as_ref(),
+            ) {
+                Ok(binding) => match recorded.as_ref() {
+                    Some(prior) => {
+                        assert_eq!(&binding, prior);
+                        VerifiedBindingOutcome::KeptRecorded
+                    }
+                    None => {
+                        let derived =
+                            derive_pack_did(node, &binding.coordinate, &binding.install_nonce)
+                                .unwrap();
+                        assert_eq!(binding.pack_did, derived);
+                        VerifiedBindingOutcome::ProvisionedFresh
+                    }
+                },
+                Err(PackIdentityError::InvalidCoordinate { .. }) => {
+                    VerifiedBindingOutcome::RefusedInvalidCoordinate
+                }
+                Err(PackIdentityError::InvalidBinding { .. }) => {
+                    VerifiedBindingOutcome::RefusedInvalidBinding
+                }
+                Err(PackIdentityError::DerivationUnavailable { .. }) => {
+                    VerifiedBindingOutcome::RefusedDerivationUnavailable
+                }
+                Err(PackIdentityError::IdentityMismatch { .. }) => {
+                    VerifiedBindingOutcome::RefusedIdentityMismatch
+                }
+                Err(other) => panic!("unexpected verified binding error: {other}"),
+            };
+            verified::VerifiedBindingOutput { outcome }
+        });
+    }
 }

@@ -7,14 +7,21 @@ from the runtime node's secret root key via HKDF-SHA256 with versioned salt
 `gents/pack-identity/v1` and length-framed inputs `(node_did, pack_coordinate,
 install_nonce)`.
 
-- Domain separation from agent identities (`gents/agent-identity/v2`) and the
-  runtime node key ensures a pack DID never collides with an agent or node DID.
+- External premise: cryptographic HKDF-SHA256 collision resistance and Ed25519
+  public-key derivation across distinct domain tags (`nodeRoot`,
+  `gents/agent-identity/v2`, and `gents/pack-identity/v1`) are modeled as
+  injectivity of `DomainSeparatedDerivation.derive` over
+  `NodeKey × DerivationDomain`, connecting `PackKeyDerivation` to
+  `Identity.KeyDerivation`. Native conformance (`pack_identity_domain_separation`)
+  and the fixed HKDF known-answer vector pin the production implementation to
+  this domain boundary; Lean itself does not prove SHA-256 collision resistance.
 - Derived pack private keys stay encapsulated inside the validated host signer
   and are never registered in the process-global signing registry, so a public
   pack DID string alone cannot mint bearer tokens or bypass DAC denial.
-- Upgrades preserve the persisted `(install_nonce, pack_did)` binding so the
-  host deterministically re-derives the same signing identity and DefraDB
-  collection ownership remains intact across versions.
+- Upgrades verify and preserve the persisted `(install_nonce, pack_did)` binding
+  via `planVerifiedBinding` / `planVerifiedWithDerivation` so the host
+  deterministically re-derives the same signing identity and refuses any
+  recorded binding whose `pack_did` disagrees with the re-derived DID.
 - Uninstalling forgets the recorded nonce; a subsequent reinstall must allocate
   a fresh random 32-byte `install_nonce`, deriving a new pack DID that inherits
   none of the uninstalled pack's collection grants or ownership. -/
@@ -23,6 +30,22 @@ namespace Identity.PackIdentity
 
 abbrev PackCoordinate := String
 abbrev InstallNonce := String
+
+/-- Explicit domain tag separating every identity family derived from a runtime
+root key: the root node identity itself, runtime-managed agents
+(`gents/agent-identity/v2`), and installed packs (`gents/pack-identity/v1`). -/
+inductive DerivationDomain where
+  | nodeRoot
+  | agentV2 (creationNonce : CreationId)
+  | packV1 (coordinate : PackCoordinate) (installNonce : InstallNonce)
+  deriving DecidableEq, Repr
+
+/-- Versioned HKDF salt tag for each derived family (`none` for the raw node
+root key). -/
+def DerivationDomain.saltTag : DerivationDomain → Option String
+  | .nodeRoot => none
+  | .agentV2 _ => some "gents/agent-identity/v2"
+  | .packV1 _ _ => some "gents/pack-identity/v1"
 
 /-- External premise: HKDF-SHA256 with versioned salt `gents/pack-identity/v1`
 and length-framed `(node_did, pack_coordinate, install_nonce)` is modeled as an
@@ -35,6 +58,48 @@ structure PackKeyDerivation where
   injective : Function.Injective
     (fun input : NodeKey × PackCoordinate × InstallNonce =>
       derive input.1 input.2.1 input.2.2)
+
+/-- External premise: under HKDF-SHA256 collision resistance across distinct
+versioned salts and length-framed inputs, deriving from a runtime root key over
+`NodeKey × DerivationDomain` is injective. Both `Identity.KeyDerivation` and
+`PackKeyDerivation` are projections of this single domain-separated model. -/
+structure DomainSeparatedDerivation where
+  derive : NodeKey → DerivationDomain → DID
+  injective : Function.Injective
+    (fun input : NodeKey × DerivationDomain => derive input.1 input.2)
+
+def DomainSeparatedDerivation.toAgentDerivation
+    (d : DomainSeparatedDerivation) : Identity.KeyDerivation where
+  derive key creation := d.derive key (.agentV2 creation)
+  injective := by
+    intro left right h
+    have heq := @d.injective (left.1, .agentV2 left.2) (right.1, .agentV2 right.2) h
+    have h1 : left.1 = right.1 := congrArg (fun p : NodeKey × DerivationDomain => p.1) heq
+    have h2 : left.2 = right.2 := by
+      have hd := congrArg (fun p : NodeKey × DerivationDomain => p.2) heq
+      injection hd
+    exact Prod.ext h1 h2
+
+def DomainSeparatedDerivation.toPackDerivation
+    (d : DomainSeparatedDerivation) : PackKeyDerivation where
+  derive key coordinate nonce := d.derive key (.packV1 coordinate nonce)
+  injective := by
+    intro left right h
+    have heq := @d.injective (left.1, .packV1 left.2.1 left.2.2)
+      (right.1, .packV1 right.2.1 right.2.2) h
+    have h1 : left.1 = right.1 := congrArg (fun p : NodeKey × DerivationDomain => p.1) heq
+    have hd := congrArg (fun p : NodeKey × DerivationDomain => p.2) heq
+    injection hd with h2 h3
+    exact Prod.ext h1 (Prod.ext h2 h3)
+
+/-- Inputs compared for cross-family domain separation. -/
+structure DomainInput where
+  nodeKey : NodeKey
+  domain : DerivationDomain
+  deriving DecidableEq, Repr
+
+def sameDomainDid (left right : DomainInput) : Bool :=
+  (left.nodeKey, left.domain) == (right.nodeKey, right.domain)
 
 /-- Inputs compared for pack DID equality. Pack `version` is explicitly excluded
 from the derivation key so upgrading an installed pack retains its DID. -/
@@ -84,7 +149,7 @@ def validDerivationInputs (coordinate nonce : String) : Bool :=
   validPackCoordinate coordinate && validInstallNonce nonce
 
 /-- Structural `did:key` check for a persisted pack DID; cryptographic match
-against the derived key is checked at verification and resolution time. -/
+against the derived key is checked by `planVerifiedBinding` / resolution. -/
 def validPackDid (did : String) : Bool :=
   "did:key:z".isPrefixOf did && did.length > 9
 
@@ -103,7 +168,8 @@ def validBinding (expectedCoordinate : PackCoordinate) (binding : PackBinding) :
     validInstallNonce binding.installNonce &&
     validPackDid binding.packDid
 
-/-- Decides the pack identity binding to record during an install or upgrade:
+/-- Decides the structural pack identity binding to record during an install or
+upgrade:
 - When a prior installation binding exists (`recorded = some prior`), the
   upgrade retains `prior` even if replacement material is supplied.
 - When no prior binding exists (`recorded = none` — fresh install or reinstall
@@ -121,6 +187,89 @@ def planBinding (coordinate : PackCoordinate)
       match provisioned with
       | some fresh => if validBinding coordinate fresh then some fresh else none
       | none => none
+
+/-- Outcome of verified pack identity binding planning
+(`plan_verified_pack_identity_binding`). -/
+inductive VerifiedBindingOutcome where
+  | keptRecorded
+  | provisionedFresh
+  | refusedInvalidCoordinate
+  | refusedInvalidBinding
+  | refusedDerivationUnavailable
+  | refusedIdentityMismatch
+  deriving DecidableEq, Repr
+
+/-- Pure verified-binding decision for an install or upgrade:
+1. Refuse invalid coordinates first.
+2. When `recorded = some prior`, require structural validity (`validBinding`),
+   then an exportable runtime derivation root, then equality between
+   `prior.packDid` and the DID re-derived from `(node, coordinate, prior.installNonce)`.
+   A mismatch is refused (`refusedIdentityMismatch`) rather than rotated.
+3. When `recorded = none`, require an exportable root to allocate a fresh
+   binding (`provisionedFresh`). -/
+def planVerifiedBinding
+    (coordinate : PackCoordinate)
+    (recorded : Option PackBinding)
+    (hasExportableRoot : Bool)
+    (derivedMatchesRecorded : Bool) : VerifiedBindingOutcome :=
+  if !validPackCoordinate coordinate then .refusedInvalidCoordinate
+  else
+    match recorded with
+    | some prior =>
+      if !validBinding coordinate prior then .refusedInvalidBinding
+      else if !hasExportableRoot then .refusedDerivationUnavailable
+      else if derivedMatchesRecorded then .keptRecorded
+      else .refusedIdentityMismatch
+    | none =>
+      if hasExportableRoot then .provisionedFresh
+      else .refusedDerivationUnavailable
+
+/-- Verified-binding decision parameterized directly by a `PackKeyDerivation`
+and an optional exportable runtime key (`none` models a non-exportable root). -/
+def planVerifiedWithDerivation
+    (derivation : PackKeyDerivation)
+    (nodeKey : Option NodeKey)
+    (coordinate : PackCoordinate)
+    (recorded : Option PackBinding) : VerifiedBindingOutcome :=
+  let derivedMatches :=
+    match nodeKey, recorded with
+    | some key, some prior =>
+      derivation.derive key prior.coordinate prior.installNonce == prior.packDid
+    | _, _ => false
+  planVerifiedBinding coordinate recorded nodeKey.isSome derivedMatches
+
+theorem pack_and_agent_salt_tags_distinct
+    (coord : PackCoordinate) (packNonce : InstallNonce) (agentNonce : CreationId) :
+    (DerivationDomain.packV1 coord packNonce).saltTag ≠
+      (DerivationDomain.agentV2 agentNonce).saltTag := by
+  simp [DerivationDomain.saltTag]
+
+theorem pack_did_never_equals_agent_did (d : DomainSeparatedDerivation)
+    (key : NodeKey) (coord : PackCoordinate)
+    (packNonce : InstallNonce) (agentNonce : CreationId) :
+    d.toPackDerivation.derive key coord packNonce ≠
+      d.toAgentDerivation.derive key agentNonce := by
+  intro same
+  have inputs := @d.injective (key, .packV1 coord packNonce) (key, .agentV2 agentNonce) same
+  have hd := congrArg Prod.snd inputs
+  cases hd
+
+theorem pack_did_never_equals_node_did (d : DomainSeparatedDerivation)
+    (key : NodeKey) (coord : PackCoordinate) (nonce : InstallNonce) :
+    d.toPackDerivation.derive key coord nonce ≠ d.derive key .nodeRoot := by
+  intro same
+  have inputs := @d.injective (key, .packV1 coord nonce) (key, .nodeRoot) same
+  have hd := congrArg Prod.snd inputs
+  cases hd
+
+theorem sameDomainDid_matches_derivation (d : DomainSeparatedDerivation)
+    (left right : DomainInput) :
+    sameDomainDid left right = true ↔
+      d.derive left.nodeKey left.domain = d.derive right.nodeKey right.domain := by
+  simp only [sameDomainDid, beq_iff_eq]
+  exact ⟨fun h => congrArg (fun input : NodeKey × DerivationDomain =>
+      d.derive input.1 input.2) h,
+    fun h => @d.injective (left.nodeKey, left.domain) (right.nodeKey, right.domain) h⟩
 
 theorem sameDerivedDid_matches_derivation (derivation : PackKeyDerivation)
     (left right : DerivationInput) :
@@ -183,6 +332,54 @@ theorem fresh_install_requires_provisioned_binding (coordinate : PackCoordinate)
     planBinding coordinate none none = none := by
   unfold planBinding
   split <;> rfl
+
+theorem verified_upgrade_keeps_matching_binding
+    (derivation : PackKeyDerivation) (key : NodeKey)
+    (coordinate : PackCoordinate) (prior : PackBinding)
+    (coordValid : validPackCoordinate coordinate = true)
+    (priorValid : validBinding coordinate prior = true)
+    (matchesDerived : derivation.derive key prior.coordinate prior.installNonce = prior.packDid) :
+    planVerifiedWithDerivation derivation (some key) coordinate (some prior) = .keptRecorded := by
+  simp [planVerifiedWithDerivation, planVerifiedBinding, coordValid, priorValid, matchesDerived]
+
+theorem mismatched_recorded_did_always_refused
+    (derivation : PackKeyDerivation) (key : NodeKey)
+    (coordinate : PackCoordinate) (prior : PackBinding)
+    (coordValid : validPackCoordinate coordinate = true)
+    (priorValid : validBinding coordinate prior = true)
+    (mismatched : derivation.derive key prior.coordinate prior.installNonce ≠ prior.packDid) :
+    planVerifiedWithDerivation derivation (some key) coordinate (some prior) =
+      .refusedIdentityMismatch := by
+  have hBeq : (derivation.derive key prior.coordinate prior.installNonce == prior.packDid) = false :=
+    beq_false_of_ne mismatched
+  simp [planVerifiedWithDerivation, planVerifiedBinding, coordValid, priorValid, hBeq]
+
+theorem foreign_node_key_refuses_recorded_binding
+    (derivation : PackKeyDerivation) (localKey foreignKey : NodeKey)
+    (coordinate : PackCoordinate) (prior : PackBinding)
+    (coordValid : validPackCoordinate coordinate = true)
+    (priorValid : validBinding coordinate prior = true)
+    (distinctKeys : localKey ≠ foreignKey)
+    (fromForeign : derivation.derive foreignKey prior.coordinate prior.installNonce = prior.packDid) :
+    planVerifiedWithDerivation derivation (some localKey) coordinate (some prior) =
+      .refusedIdentityMismatch := by
+  apply mismatched_recorded_did_always_refused derivation localKey coordinate prior coordValid priorValid
+  rw [← fromForeign]
+  exact different_node_key_different_did derivation localKey foreignKey prior.coordinate
+    prior.installNonce distinctKeys
+
+theorem missing_root_never_provisions_or_keeps
+    (derivation : PackKeyDerivation) (coordinate : PackCoordinate)
+    (recorded : Option PackBinding) :
+    planVerifiedWithDerivation derivation none coordinate recorded ≠ .keptRecorded ∧
+      planVerifiedWithDerivation derivation none coordinate recorded ≠ .provisionedFresh := by
+  unfold planVerifiedWithDerivation planVerifiedBinding
+  cases hCoord : validPackCoordinate coordinate
+  · simp
+  · cases recorded with
+    | none => simp
+    | some prior =>
+      cases hValid : validBinding coordinate prior <;> simp [hValid]
 
 theorem validInstallNonce_implies_length_64 (nonce : String)
     (h : validInstallNonce nonce = true) : nonce.length = 64 := by

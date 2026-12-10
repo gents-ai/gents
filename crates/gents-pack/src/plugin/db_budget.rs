@@ -646,6 +646,109 @@ mod tests {
     }
 
     #[test]
+    fn sandbox_db_budget_tracker_trace_matches_lean_cases() {
+        use gents_lean_vocab::families::sandbox_db_budget_tracker_trace as family;
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum TrackerStepKind {
+            AdmitQuery,
+            AdmitMutation,
+            AdmitSubscription,
+            ReleaseSubscription,
+            SweepExpired,
+        }
+
+        let map_err = |error: SandboxDbBudgetError| match error {
+            SandboxDbBudgetError::UnboundPackIdentity => {
+                AdmissionDecision::RefuseUnboundPackIdentity
+            }
+            SandboxDbBudgetError::SubscriptionLimitReached { .. } => {
+                AdmissionDecision::RefuseSubscriptionLimit
+            }
+            SandboxDbBudgetError::MutationRateLimited { .. } => {
+                AdmissionDecision::RefuseMutationRateLimit
+            }
+            other => panic!("unexpected tracker budget error: {other}"),
+        };
+
+        family::replay::<AdmissionDecision, TrackerStepKind>(|input| {
+            let limits = SandboxDbLimits {
+                default_deadline_ms: input.limits.default_deadline_ms,
+                max_deadline_ms: input.limits.max_deadline_ms,
+                max_result_bytes: usize::try_from(input.limits.max_result_bytes).unwrap(),
+                max_subscriptions_per_page: usize::try_from(
+                    input.limits.max_subscriptions_per_page,
+                )
+                .unwrap(),
+                max_mutations_per_window: usize::try_from(input.limits.max_mutations_per_window)
+                    .unwrap(),
+                mutation_window_ms: input.limits.mutation_window_ms,
+            };
+            let tracker = PageDbBudgetTracker::new(limits);
+            let mut permits: RapidHashMap<String, Vec<SubscriptionPermit>> = RapidHashMap::new();
+            let mut observations = Vec::with_capacity(input.steps.len());
+
+            for step in &input.steps {
+                let decision = match step.kind {
+                    TrackerStepKind::AdmitQuery => match tracker.try_admit_graphql_at(
+                        &step.page_id,
+                        OperationKind::Query,
+                        step.pack_bound,
+                        None,
+                        step.now_ms,
+                    ) {
+                        Ok(_) => AdmissionDecision::Admit,
+                        Err(error) => map_err(error),
+                    },
+                    TrackerStepKind::AdmitMutation => match tracker.try_admit_graphql_at(
+                        &step.page_id,
+                        OperationKind::Mutation,
+                        step.pack_bound,
+                        None,
+                        step.now_ms,
+                    ) {
+                        Ok(_) => AdmissionDecision::Admit,
+                        Err(error) => map_err(error),
+                    },
+                    TrackerStepKind::AdmitSubscription => {
+                        match tracker.try_admit_subscription_at(
+                            &step.page_id,
+                            step.pack_bound,
+                            step.now_ms,
+                        ) {
+                            Ok(permit) => {
+                                permits
+                                    .entry(step.page_id.clone())
+                                    .or_default()
+                                    .push(permit);
+                                AdmissionDecision::Admit
+                            }
+                            Err(error) => map_err(error),
+                        }
+                    }
+                    TrackerStepKind::ReleaseSubscription => {
+                        if let Some(held) = permits.get_mut(&step.page_id) {
+                            let _ = held.pop();
+                        }
+                        AdmissionDecision::Admit
+                    }
+                    TrackerStepKind::SweepExpired => {
+                        tracker.sweep_expired_at(step.now_ms);
+                        AdmissionDecision::Admit
+                    }
+                };
+                observations.push(family::TrackerStepObservation {
+                    decision,
+                    page_active_subscriptions: tracker.active_subscriptions(&step.page_id) as u64,
+                    tracked_pages: tracker.tracked_pages() as u64,
+                });
+            }
+            family::TrackerTraceOutput { observations }
+        });
+    }
+
+    #[test]
     fn tracker_enforces_per_page_limits_precedence_and_reclaims_expired_pages() {
         let tracker = PageDbBudgetTracker::new(SandboxDbLimits {
             default_deadline_ms: 5_000,
