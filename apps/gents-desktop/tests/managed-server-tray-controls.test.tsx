@@ -4,6 +4,7 @@ import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
 import { testApp } from "./app-fixture";
 import { useManagedServerTrayControls } from "../src/hooks/useManagedServerTrayControls";
 import { MANAGED_SERVER_TRAY_STOP_EVENT } from "../src/lib/managedServerTray";
+import { showAndFocusWindow } from "../src/lib/nativeShell";
 
 const toastMocks = vi.hoisted(() => ({ error: vi.fn() }));
 vi.mock("sonner", () => ({ toast: toastMocks }));
@@ -15,6 +16,9 @@ const view = vi.hoisted(() => ({
   setFocus: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => view }));
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 const status = {
   state: "running",
@@ -55,6 +59,7 @@ describe("managed server tray control ownership", () => {
     view.listen.mockReset().mockResolvedValue(vi.fn());
     view.show.mockReset().mockResolvedValue(undefined);
     view.setFocus.mockReset().mockResolvedValue(undefined);
+    invoke.mockReset().mockResolvedValue(undefined);
     toastMocks.error.mockReset();
   });
 
@@ -81,13 +86,14 @@ describe("managed server tray control ownership", () => {
     expect(api.stopManagedServer).toHaveBeenCalledExactlyOnceWith(false);
     expect(view.show).not.toHaveBeenCalled();
     expect(view.setFocus).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
     expect(toastMocks.error).not.toHaveBeenCalled();
   });
 
-  it("reveals the owner and preserves the command error when focus fails", async () => {
+  it("reveals the owner and preserves the command error when bringing it forward fails", async () => {
     const api = apiFixture();
     vi.mocked(api.stopManagedServer!).mockRejectedValue(new Error("service busy"));
-    view.setFocus.mockRejectedValueOnce(new Error("focus denied"));
+    invoke.mockRejectedValueOnce(new Error("focus denied"));
     const app = testApp({ api });
     renderHook(() => useManagedServerTrayControls(app));
     const stop = view.listen.mock.calls.find(
@@ -97,8 +103,9 @@ describe("managed server tray control ownership", () => {
     await act(async () => {
       stop?.[1]({ payload: null });
     });
-    await vi.waitFor(() => expect(view.show).toHaveBeenCalledOnce());
-    expect(view.setFocus).toHaveBeenCalledOnce();
+    await vi.waitFor(() =>
+      expect(invoke).toHaveBeenCalledExactlyOnceWith("desktop_show_main"),
+    );
     expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith(
       "Node menu command failed: service busy",
     );
@@ -114,11 +121,25 @@ describe("managed server tray control ownership", () => {
     await act(async () => {
       failed?.[1]({ payload: "service busy" });
     });
-    expect(view.show).toHaveBeenCalledOnce();
-    expect(view.setFocus).toHaveBeenCalledOnce();
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("desktop_show_main");
     expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith(
       "Could not quit: service busy. The desktop remains open.",
     );
+  });
+
+  it("brings the main view forward through the shell, which can unhide a hidden app", async () => {
+    await showAndFocusWindow();
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("desktop_show_main");
+    expect(view.show).not.toHaveBeenCalled();
+    expect(view.setFocus).not.toHaveBeenCalled();
+  });
+
+  it("lets any other view show and focus itself", async () => {
+    view.label = "gents-view-1";
+    await showAndFocusWindow();
+    expect(view.show).toHaveBeenCalledOnce();
+    expect(view.setFocus).toHaveBeenCalledOnce();
+    expect(invoke).not.toHaveBeenCalled();
   });
 
   it("cleans up subscriptions that resolve after unmount", async () => {
