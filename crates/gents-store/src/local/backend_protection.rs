@@ -1019,6 +1019,7 @@ impl ProtectedBackendStore<'_> {
     /// names. A shared home whose node refuses that part for the term it
     /// holds has its record settled and starts once more in the part it
     /// then names (`DeviceRole.settle`).
+    /// The serving node owns the persistent compiled-query cache.
     #[cfg_attr(
         not(feature = "vera"),
         expect(
@@ -1043,6 +1044,7 @@ impl ProtectedBackendStore<'_> {
             )
             .map_err(|error| BackendProtectionError::Schema(error.into()))?
             .with_storage_durability(self.durability)
+            .with_compiled_queries(false)
             .with_node_identity_did(did.to_owned())
             .with_node_acp_enabled();
             let builder = match gents_protocol::graphql::process_edge() {

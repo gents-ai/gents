@@ -1630,7 +1630,7 @@ enum Open<'a> {
     Serve,
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "vera"))]
 pub(crate) async fn configure_fresh(
     builder: defra_node::NodeBuilder,
     data: &Path,

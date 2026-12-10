@@ -1247,7 +1247,11 @@ async fn relationship_selections_follow_grants_and_acp() {
     let across = run_query(&granted, json!({"argv":["find"],"collection":"RecordNote","options":{"fields":["text"],"filter":{"record":{"label":{"_eq":"Mine"}}}}})).await.unwrap();
     assert_eq!(across["returned_count"], 22);
     let unselected = run_query(&granted, json!({"argv":["find"],"collection":"RecordNote","options":{"fields":["text"],"filter":{"record":{"label":{"_eq":"Theirs"}}}}})).await.unwrap();
-    assert_eq!(unselected["results"], json!([{"text":"about-theirs"}]));
+    assert_eq!(
+        unselected["results"],
+        json!([]),
+        "a filter on an unreadable relation cannot reveal whether it matches"
+    );
     for (fields, expected, next) in [
         (
             json!(["record"]),

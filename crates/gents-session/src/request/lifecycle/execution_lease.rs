@@ -1183,14 +1183,10 @@ async fn write_terminal_request(
             }),
         )
         .await?;
-    if !result
+    Ok(result
         .get("data")
         .and_then(|value| value.get("update_AgentRequest"))
-        .is_some_and(response_has_documents)
-    {
-        return Ok(false);
-    }
-    Ok(true)
+        .is_some_and(response_has_documents))
 }
 
 async fn write_terminal_dependents(

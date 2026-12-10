@@ -840,14 +840,26 @@ def partition_crates(packages, count):
         return [list(packages)]
     order = {package: index for index, package in enumerate(packages)}
     present = set(packages)
+    groups = []
+    for owner, helpers in TEST_HELPER_PACKAGES.items():
+        selected_helpers = present.intersection(helpers)
+        if owner not in present or not selected_helpers:
+            continue
+        group = {owner, *selected_helpers}
+        separate = []
+        for previous in groups:
+            if group.intersection(previous):
+                group.update(previous)
+            else:
+                separate.append(previous)
+        groups = [*separate, group]
     co_located = {}
     bundled = set()
-    for owner, helpers in TEST_HELPER_PACKAGES.items():
-        if owner in present:
-            kept = [helper for helper in helpers if helper in present and helper not in bundled]
-            if kept:
-                co_located[owner] = kept
-                bundled.update(kept)
+    for group in groups:
+        anchor = min(group.difference(NO_TESTS), key=order.__getitem__)
+        peers = group - {anchor}
+        co_located[anchor] = sorted(peers, key=order.__getitem__)
+        bundled.update(peers)
     units = []
     no_tests = []
     for package in packages:
@@ -2111,7 +2123,10 @@ class LeanContract:
 # binary when GENTS_TEST_BINARIES_PREBUILT is set: the build must include that
 # package too, or a plan that tests only the first (a draft, a partition) finds
 # no helper (#3950).
-TEST_HELPER_PACKAGES = {"gents-tools": ("gents-fs-runner",)}
+TEST_HELPER_PACKAGES = {
+    "gents": ("gents-fs-runner",),
+    "gents-tools": ("gents-fs-runner",),
+}
 
 
 def archive_packages(packages):

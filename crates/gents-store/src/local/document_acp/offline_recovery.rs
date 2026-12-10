@@ -152,8 +152,6 @@ async fn finish(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use acp::{DocumentACP as _, Subject};
 
     use super::*;
@@ -205,8 +203,6 @@ mod tests {
             .await?;
         role::begin(&home.data, role::PendingSwitch::Active)?;
 
-        // The old head must age past the normal ACP startup window.
-        nuclei::time::sleep(Duration::from_secs(35)).await;
         let journal = tempfile::tempdir()?;
         let paths = DesktopPaths::from_root(journal.path());
         let receipt = ProtectedBackendStore::open(&home.data, &home.key, &home.lock)
@@ -240,26 +236,21 @@ mod tests {
                 .is_active()
                 .await
         );
-        nuclei::time::timeout(Duration::from_secs(30), async {
-            loop {
-                let Some(hosted) = paired.active.embedded_vera() else {
-                    anyhow::bail!("former holder's Vera stopped");
-                };
-                if let Some(status) = hosted.transport_status().await? {
-                    if status.hybrid_signer
-                        && status.peers.iter().any(|peer| {
-                            Some(peer.peer.as_str()) == expected.holder.as_deref()
-                                && peer.connected == Some(vera_embedded::TransportSuite::Hybrid)
-                        })
-                    {
-                        return Ok::<_, anyhow::Error>(());
-                    }
-                }
-                nuclei::time::sleep(Duration::from_millis(100)).await;
-            }
-        })
-        .await
-        .context("the former holder did not reconnect over hybrid transport")??;
+        found_on_node(
+            &paired.active,
+            "the former holder reconnects over hybrid transport",
+            async || {
+                let hosted = paired.active.embedded_vera()?;
+                let status = hosted.transport_status().await.ok()??;
+                (status.hybrid_signer
+                    && status.peers.iter().any(|peer| {
+                        Some(peer.peer.as_str()) == expected.holder.as_deref()
+                            && peer.connected == Some(vera_embedded::TransportSuite::Hybrid)
+                    }))
+                .then_some(())
+            },
+        )
+        .await;
         for (node, role) in [
             (&paired.backup, "successor"),
             (&paired.active, "former holder"),

@@ -83,7 +83,7 @@ fn local_operator_round_trips_a_hybrid_signed_bulletin_across_processes() -> Res
         "--output",
         envelope,
     ])?;
-    assert!(fs::read(envelope)?.starts_with(b"VSB1"));
+    assert!(fs::read(envelope)?.starts_with(b"VSB2"));
     let published: serde_json::Value =
         serde_json::from_str(&call(&["publish", envelope, "--details"])?)?;
     let id = published["id"].as_str().context("certified post id")?;

@@ -879,5 +879,5 @@ async fn external_configure_never_creates_embedded_node_dir_and_reopens_with_fai
 }
 
 #[cfg(feature = "vera")]
-#[path = "live_finality.rs"]
+#[path = "live_finality_tests.rs"]
 mod live_finality;
