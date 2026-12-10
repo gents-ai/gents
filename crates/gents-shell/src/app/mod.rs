@@ -14,6 +14,7 @@ pub mod search;
 pub(crate) mod selection;
 pub(crate) mod sent;
 pub mod setup;
+pub(crate) mod strip;
 mod table;
 pub mod transcript;
 mod welcome;
@@ -37,7 +38,7 @@ use crate::layout::{
     sidebar_rows_area, Panes, Right, Screen, Wanted, PAD_Y, SHORT_H,
 };
 use crate::sample::{
-    answer, note, MenuId, Opens, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
+    answer, note, MenuId, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
 };
 use crate::source::{
     Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, NodeRef,
@@ -912,7 +913,7 @@ impl App {
             && self.focus == Pane::Agent
             && self.slash.is_none()
             && tab.input.is_empty()
-            && !tab.running.is_empty()
+            && tab.strip_len() > 0
     }
 
     /// In vim normal mode the rows sit below the conversation: `j` at its end comes down into
@@ -922,7 +923,7 @@ impl App {
         self.ctx() == KeyCtx::Normal
             && self.focus == Pane::Agent
             && tab.scroll == 0
-            && !tab.running.is_empty()
+            && tab.strip_len() > 0
     }
 
     /// Past the last row is the message box, reached only by someone who came from it. Above the
@@ -931,7 +932,7 @@ impl App {
         let vim = self.keymap.set() == KeySet::Vim;
         let typing = !vim || self.mode == Mode::Input;
         let tab = &mut self.tabs[self.active];
-        let (Some(row), max) = (tab.running_sel, tab.running.len().saturating_sub(1)) else {
+        let (Some(row), max) = (tab.running_sel, tab.strip_len().saturating_sub(1)) else {
             return;
         };
         if forward && row == max && typing {
@@ -955,28 +956,10 @@ impl App {
             Some(row) if row > 0 => Some(row - 1),
             Some(_) if self.panel_shown() => return self.focus_pane(Pane::Panel),
             Some(_) => None,
-            None if self.ctx() == KeyCtx::Input => tab.running.len().checked_sub(1),
+            None if self.ctx() == KeyCtx::Input => tab.strip_len().checked_sub(1),
             None => None,
         };
         self.tabs[self.active].running_sel = to;
-    }
-
-    pub(crate) fn activate_running(&mut self) {
-        let tab = &self.tabs[self.active];
-        let Some(row) = tab
-            .running_sel
-            .and_then(|row| tab.running.get(row))
-            .cloned()
-        else {
-            return;
-        };
-        match row.opens {
-            Opens::Agent(session) => self.open_subagent(session, row.name),
-            Opens::Workflow(address) => {
-                self.show_beside(View::Workflows);
-                self.select_job(&address);
-            }
-        }
     }
 
     /// The right pane shows subagent `session` as `name`. A subagent opens on its parent tab's
@@ -1028,7 +1011,7 @@ impl App {
 
     /// Above the running rows, and the shown panel with a blank row each side of it.
     pub fn conversation_rect(&self, pane: Rect) -> Rect {
-        let rows = self.tabs[self.active].running.len() as u16;
+        let rows = self.tabs[self.active].strip_len() as u16;
         let above = self.panel_area(pane).filter(|_| !self.panel_takes_box());
         let panel = above.map_or(0, |(_, area)| area.height + 2);
         let pane = self.above_message(pane);
@@ -1051,7 +1034,7 @@ impl App {
             return Some((panel, Rect::new(pane.x, top, pane.width, bottom - top)));
         }
         let above = self.above_message(pane);
-        let rows = self.tabs[self.active].running.len() as u16;
+        let rows = self.tabs[self.active].strip_len() as u16;
         let lowest = running_area(above, 0).y.saturating_sub(1);
         let bottom = running_area(above, rows).y.saturating_sub(1);
         let bottom = bottom.max(highest.saturating_add(height).min(lowest));
@@ -1065,7 +1048,7 @@ impl App {
         let tab = &self.tabs[self.active];
         let room = conversation_area(pane)
             .height
-            .saturating_sub(tab.running.len() as u16);
+            .saturating_sub(tab.strip_len() as u16);
         let caption = u16::from(self.box_caption());
         let lines = tab.input.shown().len() as u16 + caption;
         let mut rows = lines.min(room.max(1 + caption));
@@ -1820,7 +1803,7 @@ impl App {
             return;
         };
         match (self.focus, dir) {
-            (Pane::Agent, Dir::Down) if !self.tabs[self.active].running.is_empty() => {
+            (Pane::Agent, Dir::Down) if self.tabs[self.active].strip_len() > 0 => {
                 self.tabs[self.active].running_sel = Some(0);
             }
             (Pane::Agent, Dir::Up) => self.move_up(),

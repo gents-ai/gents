@@ -177,6 +177,11 @@ impl App {
             MenuAct::Node(NodeAct::Use { node, confirmed }) => self.use_node(node, confirmed),
             act @ MenuAct::Node(_) => self.emit(Intent::Act { menu, act }),
             MenuAct::Cancel => {}
+            MenuAct::OpenSubagent { session, name } if !self.says_lost() => {
+                self.settle_subagent(&session);
+                self.open_subagent(session, name);
+            }
+            MenuAct::DismissSubagent { session } => self.settle_subagent(&session),
             act if !self.says_lost() => self.emit(Intent::Act { menu, act }),
             _ => {}
         }

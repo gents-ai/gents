@@ -356,7 +356,7 @@ mod tests {
             as_of: String::new(),
         });
 
-        press(&mut app, "shift-f6 j j j j enter");
+        press(&mut app, "shift-f6 j j j enter");
 
         assert_eq!(app.view, View::Workflows);
         assert_eq!(selected_text(&app), " ● change unit: cli ux");

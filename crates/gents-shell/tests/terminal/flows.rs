@@ -48,19 +48,15 @@ fn clicks_reach_the_app() {
     let s = Shell::start(&["--keys", "vim"], 36, 132);
     s.wait_for_all(&["sample data", LIST]);
     click(&s, 4, 5);
+    s.wait_for_all(&["Reviewer    auth", "✓ 1 finished", "1 allow   esc back"]);
+    click(&s, 26, 40);
     s.wait_for_all(&[
-        "Reviewer    auth",
-        "Engineer    inbox",
-        "1 allow   esc back",
-    ]);
-    click(&s, 28, 40);
-    s.wait_for_all(&[
-        "Subagent: Engineer",
-        "Done: 4 for the CLI",
+        "Subagent: Reviewer",
+        "Checking the new",
         "packs  with Engineer",
     ]);
     s.send("\x1b");
-    s.wait_gone("Subagent: Engineer");
+    s.wait_gone("Subagent: Reviewer");
     s.wait_for_all(&["NORMAL"]);
     s.send(":q\r");
     assert_restored(&s.finish());

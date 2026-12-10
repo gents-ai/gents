@@ -218,6 +218,8 @@ pub(super) async fn act(
         }
         MenuAct::Insert { .. }
         | MenuAct::OpenSetup
+        | MenuAct::OpenSubagent { .. }
+        | MenuAct::DismissSubagent { .. }
         | MenuAct::Open(_)
         | MenuAct::ConfirmDelete { .. }
         | MenuAct::ChooseProfile { .. } => {
