@@ -6,12 +6,11 @@ use ratatui::text::Span;
 use super::theme;
 use crate::app::layers::LayerKind;
 use crate::app::prompt::{choices, several};
-use crate::app::strip::StripRow;
 use crate::app::{App, Mode, Pane};
 use crate::jump::Group;
 use crate::keys::{in_key_set, KeyCtx, KeySet};
 use crate::layout::NARROW_W;
-use crate::sample::{Opens, RunState, Running, Tone, View};
+use crate::sample::{Tone, View};
 use crate::source::Connection;
 
 fn right(connection: &Connection, branch: Option<&str>, width: u16) -> String {
@@ -155,15 +154,8 @@ fn hints(app: &App) -> Vec<Hint> {
         };
     }
     if app.in_running() {
-        let enter = match app.tabs[app.active].selected_row() {
-            Some(StripRow::Finished(_)) => "list",
-            Some(StripRow::Running(Running {
-                opens: Opens::Agent(_),
-                state: RunState::Failed,
-                ..
-            })) => "open, dismiss",
-            _ => "open",
-        };
+        let selected = app.tabs[app.active].selected_row();
+        let enter = selected.map_or("open", |row| row.enter_hint());
         return vec![("enter", enter), (moves(set), "move"), ("esc", "back")];
     }
     if app.slash.is_some() {

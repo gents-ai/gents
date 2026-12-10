@@ -1,10 +1,13 @@
 //! The running strip as drawn: the rows the source tells, with finished workers folded into one.
 
-use super::transcript::Tab;
+use super::layers::LayerKind;
+use super::transcript::{clip, Tab};
 use super::App;
-use crate::sample::{Opens, RunState, Running, Tone, View};
+use crate::layout::{inside, layer_rect};
+use crate::sample::{MenuId, Opens, RunState, Running, Tone, View};
 use crate::source::{MenuAct, MenuRow};
 use rapidhash::RapidHashSet;
+use ratatui::text::Span;
 
 /// A row of the strip as drawn, top to bottom.
 pub(crate) enum StripRow<'a> {
@@ -37,6 +40,15 @@ impl StripRow<'_> {
                 rows.iter().any(|row| row.opens == *opens)
             }
             (StripRow::Running(_), StripKey::Finished) => false,
+        }
+    }
+
+    /// What Enter on this row does, as the status row says it.
+    pub(crate) fn enter_hint(&self) -> &'static str {
+        match self {
+            StripRow::Finished(_) => "list",
+            StripRow::Running(row) if asks(row) => "open, dismiss",
+            StripRow::Running(_) => "open",
         }
     }
 }
@@ -92,16 +104,18 @@ impl App {
     /// Enter or a tap on the selected strip row: a live row opens, an unsettled failure asks open
     /// or dismiss, and the Finished row lists the folded workers.
     pub(crate) fn activate_running(&mut self) {
+        let room = self.finished_room();
         let row = match self.tabs[self.active].selected_row() {
             Some(StripRow::Running(row)) => row.clone(),
             Some(StripRow::Finished(folded)) => {
-                let rows = folded.into_iter().filter_map(folded_row).collect();
-                return self.ask("Finished".to_string(), rows);
+                let rows = folded.into_iter().filter_map(|row| folded_row(row, room));
+                return self.ask("Finished".to_string(), rows.collect());
             }
             None => return,
         };
-        match (row.opens, row.state) {
-            (Opens::Agent(session), RunState::Failed) => {
+        let asks = asks(&row);
+        match (row.opens, asks) {
+            (Opens::Agent(session), true) => {
                 let title = match row.job.is_empty() {
                     true => row.name.clone(),
                     false => format!("{} · {}", row.name, row.job),
@@ -117,12 +131,24 @@ impl App {
                 ];
                 self.ask(title, rows);
             }
-            (Opens::Agent(session), _) => self.open_subagent(session, row.name),
+            (Opens::Agent(session), false) => self.open_subagent(session, row.name),
             (Opens::Workflow(address), _) => {
                 self.show_beside(View::Workflows);
                 self.select_job(&address);
             }
         }
+    }
+
+    /// The room a Finished menu row has before `ask` wraps it: the question layer's inside at its
+    /// usual width.
+    fn finished_room(&self) -> usize {
+        let Some(panes) = self.panes() else {
+            return usize::MAX;
+        };
+        let area = panes.above_status(self.size.0);
+        let depth = self.layers.len() as u16;
+        let layer = layer_rect(LayerKind::Menu(MenuId::Ask), area, depth, true, 0);
+        usize::from(inside(layer).width)
     }
 
     /// Adds `session` to the active tab's `settled` and reselects, so a selected row that folds
@@ -146,8 +172,14 @@ fn menu_row(text: &str, tone: Tone, enter: MenuAct) -> MenuRow {
     }
 }
 
-/// A folded worker in the Finished menu: its mark, name, task and status. Enter opens it.
-fn folded_row(row: &Running) -> Option<MenuRow> {
+/// A failed subagent's row asks open or dismiss instead of opening.
+fn asks(row: &Running) -> bool {
+    matches!((&row.opens, row.state), (Opens::Agent(_), RunState::Failed))
+}
+
+/// A folded worker in the Finished menu, on one line of `room`: its mark, name, task and status,
+/// the task cut to fit. Enter opens it.
+fn folded_row(row: &Running, room: usize) -> Option<MenuRow> {
     let Opens::Agent(session) = &row.opens else {
         return None;
     };
@@ -155,7 +187,13 @@ fn folded_row(row: &Running) -> Option<MenuRow> {
         RunState::Failed => ('✗', Tone::Del),
         _ => ('✓', Tone::Label),
     };
-    let text = format!(" {mark} {}  {}  {}", row.name, row.job, row.status);
+    let (head, tail) = (format!(" {mark} {}", row.name), format!("  {}", row.status));
+    let cells = |text: &str| Span::raw(text).width();
+    let job = match room.saturating_sub(cells(&head) + cells(&tail) + 2) {
+        0 => String::new(),
+        left => format!("  {}", clip(&row.job, left)),
+    };
+    let text = clip(&format!("{head}{job}{tail}"), room);
     let open = MenuAct::OpenSubagent {
         session: session.clone(),
         name: row.name.clone(),

@@ -1393,10 +1393,17 @@ fn enter_on_a_failed_worker_offers_open_and_dismiss() {
     assert!(find(&s, "✓ 1 finished").is_some());
 }
 
+/// The dismissed row is above a live one, so a selection kept by position would land on the live
+/// row instead of the Finished row.
 #[test]
 fn dismiss_folds_the_failed_worker() {
-    let (mut app, intents) = a_failure();
-    press(&mut app, "ctrl-up enter down enter");
+    let (mut app, intents) = with_subagents();
+    let rows = vec![
+        subagent("scout", RunState::Failed, "c3"),
+        subagent("researcher", RunState::Working, "c1"),
+    ];
+    app.apply(running("s1", rows));
+    press(&mut app, "ctrl-up up enter down enter");
     assert_eq!(sessions_opened(&intents), Vec::<String>::new());
     let s = screen(&app);
     assert_eq!(find(&s, "scout       scout job"), None);
@@ -1433,6 +1440,37 @@ fn enter_on_the_finished_row_lists_folded_workers_and_opens_one() {
     assert_eq!(sessions_opened(&intents), ["c3"]);
 }
 
+/// A long task never wraps a folded worker onto a second stop of the Finished menu.
+#[test]
+fn the_finished_menu_keeps_each_worker_on_one_line() {
+    let job = "Read the gate output and summarise the failing checks";
+    for (w, h) in [(132, 36), (80, 24), (40, 16)] {
+        let (mut app, _intents) = with_subagents();
+        app.handle(Event::Resize(w, h));
+        let long = |name: &str, state, session: &str, status: &str| Running {
+            job: job.to_string(),
+            status: status.to_string(),
+            ..subagent(name, state, session)
+        };
+        app.tabs[0].settled.insert("c3".to_string());
+        app.apply(running(
+            "s1",
+            vec![
+                long("researcher", RunState::Done, "c2", "done 6m 12s"),
+                long("scout", RunState::Failed, "c3", "stopped: timed out"),
+            ],
+        ));
+        press(&mut app, "ctrl-up enter");
+        let rows = asked_rows(&app);
+        assert_eq!(rows.len(), 2, "{w}x{h}: {rows:?}");
+        assert!(rows[0].0.starts_with(" ✓ researcher"), "{w}x{h}: {rows:?}");
+        assert!(
+            rows[1].0.ends_with("stopped: timed out"),
+            "{w}x{h}: {rows:?}"
+        );
+    }
+}
+
 #[test]
 fn a_tap_on_a_strip_row_opens_its_menu() {
     let (mut app, _intents) = with_subagents();
@@ -1457,15 +1495,19 @@ fn a_tap_on_a_strip_row_opens_its_menu() {
 #[test]
 fn the_row_menus_work_in_every_set() {
     let sets = [
-        (Regular, "down", "up", "esc"),
-        (Vim, "j", "k", "esc"),
-        (Emacs, "ctrl-n", "ctrl-p", "ctrl-g"),
+        (Regular, "ctrl-up enter", "down", "up", "esc"),
+        (Vim, "esc j j enter", "j", "k", "esc"),
+        (Emacs, "ctrl-up enter", "ctrl-n", "ctrl-p", "ctrl-g"),
     ];
-    for (set, down, up, close) in sets {
+    for (set, open, down, up, close) in sets {
         let (mut app, intents) = a_failure();
         app.keymap = Keymap::new(set);
         app.apply(turn("t0"));
-        press(&mut app, "ctrl-up enter");
+        press(&mut app, open);
+        assert!(
+            set != Vim || app.mode == Mode::Normal,
+            "Vim's esc stops a turn only in Normal"
+        );
         assert_eq!(asked_selected(&app), " open", "{set:?}");
         press(&mut app, down);
         assert_eq!(asked_selected(&app), " dismiss", "{set:?}");
@@ -1488,9 +1530,11 @@ fn a_dismiss_acts_on_its_worker_after_the_rows_change() {
     press(&mut app, "ctrl-up enter down");
     let rows = vec![
         subagent("fresh", RunState::Working, "c5"),
+        subagent("researcher", RunState::Working, "c1"),
         subagent("scout", RunState::Failed, "c3"),
     ];
     app.apply(running("s1", rows));
+    assert_eq!(app.tabs[0].running_sel, Some(2), "scout moved down a row");
     press(&mut app, "enter");
     assert!(app.tabs[0].settled.contains("c3"));
     assert!(find(&screen(&app), "fresh       fresh job").is_some());
