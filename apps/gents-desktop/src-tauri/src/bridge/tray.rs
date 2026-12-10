@@ -343,6 +343,19 @@ where
     }
 }
 
+/// Whether the icon is sure to be there to open the app: on macOS while the
+/// person keeps it.
+#[cfg(target_os = "macos")]
+pub(super) fn icon_reachable(app: &tauri::App) -> bool {
+    app.state::<super::menu_bar::MenuBarSetting>().shown()
+}
+
+/// Windows always shows the icon; not every Linux desktop does.
+#[cfg(not(target_os = "macos"))]
+pub(super) fn icon_reachable(_app: &tauri::App) -> bool {
+    cfg!(windows)
+}
+
 /// Shows or hides the menu bar icon. A hidden icon keeps its menu and mark
 /// up to date, so it comes back as it would have been.
 #[cfg(target_os = "macos")]

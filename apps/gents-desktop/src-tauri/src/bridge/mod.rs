@@ -11,6 +11,8 @@ mod notifications;
 #[cfg(desktop)]
 mod plugin_window;
 mod product_telemetry;
+#[cfg(desktop)]
+mod run_on_startup;
 #[cfg(target_os = "macos")]
 mod swipe;
 #[cfg(desktop)]
@@ -107,6 +109,13 @@ pub fn run() {
     let builder = builder
         .plugin(single_instance())
         .plugin(tauri_plugin_deep_link::init());
+    #[cfg(desktop)]
+    let builder = match run_on_startup::plugin(&context) {
+        Some(plugin) => builder.plugin(plugin),
+        None => builder,
+    };
+    #[cfg(desktop)]
+    let launched_at_login = run_on_startup::launched_at_login(std::env::args_os().skip(1));
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(browser_store_lock(webview_store_id));
     let bridge_config = platform_bridge_config();
@@ -133,14 +142,24 @@ pub fn run() {
             ));
             #[cfg(target_os = "macos")]
             notifications::setup(app);
+            #[cfg(desktop)]
+            let main_opens =
+                window_close::opens_window_at_login(launched_at_login, tray::icon_reachable(app));
+            #[cfg(not(desktop))]
+            let main_opens = true;
             for config in &initial_windows {
-                gents_desktop_bridge::navigation::restrict_window(
+                let builder = gents_desktop_bridge::navigation::restrict_window(
                     tauri::WebviewWindowBuilder::from_config(app.handle(), config)?,
-                )
-                .build()?;
+                );
+                if main_opens || config.label != "main" {
+                    builder.build()?;
+                } else {
+                    builder.visible(false).build()?;
+                }
             }
             #[cfg(desktop)]
             {
+                run_on_startup::refresh(app.handle());
                 links::setup(app)?;
                 plugin_window::setup(app);
                 tray::setup(app)?;
@@ -179,7 +198,9 @@ pub fn run() {
         browser::browser_close,
         product_telemetry::product_telemetry_app_opened,
         product_telemetry::product_telemetry_status,
-        product_telemetry::product_telemetry_set_enabled
+        product_telemetry::product_telemetry_set_enabled,
+        run_on_startup::desktop_run_on_startup,
+        run_on_startup::desktop_set_run_on_startup
     ]);
     #[cfg(all(desktop, not(target_os = "macos")))]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -187,6 +208,8 @@ pub fn run() {
         plugin_window::desktop_open_plugin_window,
         plugin_window::desktop_plugin_window_navigate,
         plugin_window::desktop_plugin_prompt_to_main,
+        run_on_startup::desktop_run_on_startup,
+        run_on_startup::desktop_set_run_on_startup,
         product_telemetry::product_telemetry_app_opened,
         product_telemetry::product_telemetry_status,
         product_telemetry::product_telemetry_set_enabled
@@ -334,7 +357,12 @@ fn single_instance<R>() -> tauri::plugin::TauriPlugin<R>
 where
     R: tauri::Runtime,
 {
-    tauri_plugin_single_instance::init(|app, _args, _cwd| show_main_window(app))
+    tauri_plugin_single_instance::init(|app, args, _cwd| {
+        // The login entry starting an app already open asks for no window.
+        if !run_on_startup::launched_at_login(args) {
+            show_main_window(app);
+        }
+    })
 }
 
 /// The value after `flag` on the launch command line.

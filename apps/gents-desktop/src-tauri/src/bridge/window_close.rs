@@ -43,9 +43,24 @@ pub(super) fn reopen_shows_main(any_visible: bool, main_closed: bool) -> bool {
     !any_visible || main_closed
 }
 
+/// Whether the main view opens on launch. A launch the login entry made opens
+/// none while the menu bar icon is sure to be there to open it.
+pub(super) fn opens_window_at_login(launched_at_login: bool, icon_reachable: bool) -> bool {
+    !launched_at_login || !icon_reachable
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_login_launch_opens_no_window_while_the_icon_can_open_it() {
+        assert!(!opens_window_at_login(true, true));
+        assert!(opens_window_at_login(true, false));
+        /* a launch the person made always opens the window */
+        assert!(opens_window_at_login(false, true));
+        assert!(opens_window_at_login(false, false));
+    }
 
     #[test]
     fn the_dock_icon_brings_a_closed_main_view_back_beside_other_windows() {
