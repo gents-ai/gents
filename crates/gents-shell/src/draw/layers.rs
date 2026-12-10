@@ -1,17 +1,18 @@
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Margin, Position, Rect};
+use ratatui::layout::{Position, Rect};
 use ratatui::style::Style;
 use ratatui::widgets::{Clear, Paragraph, Widget, Wrap};
 
 use super::{
-    draw_footer, draw_no_matches, draw_rows, form, list, pane_box, sessions, setup, sidebar, theme,
+    draw_footer, draw_no_matches, draw_rows, form, list, sessions, setup, sidebar, theme,
+    titled_block, Pick,
 };
 use crate::app::input::LineInput;
 use crate::app::layers::{Layer, LayerKind};
 use crate::app::App;
 use crate::jump;
 use crate::keys::KeySet;
-use crate::layout::{keys_rows_area, layer_rect};
+use crate::layout::{keys_rows_area, layer_rect, titled_area};
 use crate::sample::{key_rows, note, MenuId, SidebarRow, Tone, PICKER_FOOTER};
 
 const KEYS_FOOTNOTE: &str = "Sample bindings to react to. Switch sets from the jump bar.";
@@ -20,10 +21,10 @@ const KEYS_FOOTNOTE_WORD: &str = "Sample bindings to react to. Switch sets from 
 const PROMPT_W: u16 = 3;
 const JUMP_FOOTER: &str = " enter jump · ctrl-n/ctrl-p move · esc back";
 
-/// The rows of a menu, the picker or the jump bar: above the footer, and under the picker's and
-/// the jump bar's prompt.
+/// The rows of a menu, the picker or the jump bar: under the title, above the footer, and under
+/// the picker's and the jump bar's prompt.
 pub fn list_area(kind: LayerKind, rect: Rect) -> Rect {
-    let area = inner(rect);
+    let area = titled_area(rect);
     let (top, bottom) = match kind {
         LayerKind::Picker => (2, 3),
         LayerKind::Jump => (2, 2),
@@ -31,18 +32,22 @@ pub fn list_area(kind: LayerKind, rect: Rect) -> Rect {
     };
     Rect {
         y: area.y + top,
-        height: area.height - top - bottom,
+        height: area.height.saturating_sub(top + bottom),
         ..area
     }
 }
 
+/// Everything under the top layer, lower layers too, dims to faint text.
 pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
     for (depth, layer) in app.layers.iter().enumerate() {
         let focused = depth + 1 == app.layers.len();
+        if focused {
+            buf.set_style(buf.area, Style::new().fg(theme::FAINT));
+        }
         let widest = app.layer_widest(layer);
         let rect = layer_rect(layer.kind, area, depth as u16, focused, widest);
         Clear.render(rect, buf);
-        buf.set_style(rect, Style::new().fg(theme::FG).bg(theme::BG));
+        buf.set_style(rect, Style::new().fg(theme::DEFAULT).bg(theme::BG));
         match layer.kind {
             LayerKind::Jump => draw_jump(app, layer, rect, focused, buf),
             LayerKind::Picker => draw_picker(app, layer, rect, focused, buf),
@@ -56,21 +61,16 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
     }
 }
 
-fn inner(rect: Rect) -> Rect {
-    rect.inner(Margin::new(1, 1))
-}
-
 fn draw_menu(app: &App, layer: &Layer, id: MenuId, rect: Rect, focused: bool, buf: &mut Buffer) {
-    pane_box(buf, rect, app.menu_title(id), focused);
+    let area = titled_block(buf, rect, app.menu_title(id), focused);
     let (rows, footer) = app.menu_rows(id);
-    let area = inner(rect);
     let list = list_area(layer.kind, rect);
-    draw_rows(buf, list, &rows, Some(layer.selected));
+    draw_rows(buf, list, &rows, Some(layer.selected), Pick::Chosen);
     draw_footer(app, area, area.bottom() - 3, footer, buf);
 }
 
-fn draw_prompt(area: Rect, prompt: &str, filter: &LineInput, tone: Tone, buf: &mut Buffer) {
-    buf.set_string(area.x, area.y, prompt, theme::tone(Tone::Accent));
+fn draw_prompt(area: Rect, prompt: &str, filter: &LineInput, buf: &mut Buffer) {
+    buf.set_string(area.x, area.y, prompt, theme::tone(Tone::Label));
     let room = area.width - PROMPT_W;
     let (query, _) = filter.view(room);
     buf.set_stringn(
@@ -78,20 +78,19 @@ fn draw_prompt(area: Rect, prompt: &str, filter: &LineInput, tone: Tone, buf: &m
         area.y,
         query,
         usize::from(room),
-        theme::tone(tone),
+        theme::tone(Tone::Plain),
     );
 }
 
 pub fn cursor(filter: &LineInput, rect: Rect) -> Position {
-    let area = inner(rect);
+    let area = titled_area(rect);
     let (_, column) = filter.view(area.width - PROMPT_W);
     Position::new(area.x + PROMPT_W + column, area.y)
 }
 
 fn draw_picker(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Buffer) {
-    pane_box(buf, rect, "New tab: pick an agent", focused);
-    let area = inner(rect);
-    draw_prompt(area, " > ", &layer.filter, Tone::Plain, buf);
+    let area = titled_block(buf, rect, "New session · pick an agent", focused);
+    draw_prompt(area, " > ", &layer.filter, buf);
 
     let list = list_area(layer.kind, rect);
     let rows: Vec<SidebarRow> = app
@@ -105,7 +104,7 @@ fn draw_picker(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Bu
     if rows.is_empty() {
         draw_no_matches(list, buf);
     } else {
-        draw_rows(buf, list, &rows, Some(layer.selected));
+        draw_rows(buf, list, &rows, Some(layer.selected), Pick::Chosen);
     }
     draw_footer(app, area, area.bottom() - 3, PICKER_FOOTER, buf);
 }
@@ -115,9 +114,8 @@ fn draw_jump(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Buff
         Some(jump::Group::Sessions) => "Switch session",
         _ => "Jump to",
     };
-    pane_box(buf, rect, title, focused);
-    let area = inner(rect);
-    draw_prompt(area, " : ", &layer.filter, Tone::Accent, buf);
+    let area = titled_block(buf, rect, title, focused);
+    draw_prompt(area, " : ", &layer.filter, buf);
     if focused {
         draw_footer(app, area, area.bottom() - 2, JUMP_FOOTER, buf);
     }
@@ -136,7 +134,7 @@ fn draw_jump(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Buff
             ..note("", tone)
         })
         .collect();
-    draw_rows(buf, list, &rows, selected);
+    draw_rows(buf, list, &rows, selected, Pick::Chosen);
 }
 
 /// The jump bar's rows for `query`: each group's header, then its items, which carry their
@@ -170,13 +168,13 @@ pub(crate) fn key_texts(set: KeySet) -> Vec<String> {
 
 /// Only the key set in use, so its people read their keys and no one else's.
 fn draw_keys(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Buffer) {
-    pane_box(buf, rect, "Keys", focused);
+    titled_block(buf, rect, "Keys", focused);
     let rows = keys_rows_area(rect);
     let set = app.keymap.set();
     let width = usize::from(rows.width);
 
     let header = key_row("", set.name());
-    buf.set_stringn(rows.x, rows.y - 2, header, width, theme::tone(Tone::Label));
+    buf.set_stringn(rows.x, rows.y - 1, header, width, theme::tone(Tone::Label));
 
     let lines = list::lines(&key_texts(set), rows.width);
     let first = layer
@@ -211,6 +209,10 @@ mod tests {
             name: "Long".to_string(),
             text,
             tone: Tone::Plain,
+            model: None,
+            account: None,
+            role: None,
+            ready: crate::source::Readiness::Ready,
         }
     }
 
@@ -248,6 +250,7 @@ mod tests {
             Sharing,
             General,
             KeySets,
+            Themes,
             Developer,
             Experimental,
         ];
@@ -317,6 +320,7 @@ mod tests {
         }
         app.push_layer(LayerKind::Keys);
         assert_eq!(app.layers.len(), 42);
-        assert!(screen(&app).last().unwrap().contains("sample data"));
+        let s = screen(&app);
+        assert!(s[s.len() - 2].contains("sample data"));
     }
 }

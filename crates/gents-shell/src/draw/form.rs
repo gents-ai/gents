@@ -1,12 +1,13 @@
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Margin, Position, Rect};
+use ratatui::layout::{Position, Rect};
 use ratatui::widgets::{Paragraph, Widget, Wrap};
 
 use super::fields::{self, draw_field, label_width, Status};
-use super::{draw_footer, draw_row, list, pane_box, theme};
+use super::{draw_footer, draw_row, list, theme, titled_block, Pick};
 use crate::app::fields::Kind;
 use crate::app::form::FormState;
 use crate::app::App;
+use crate::layout::titled_area;
 use crate::sample::Tone;
 use crate::source::FormRef;
 
@@ -122,8 +123,7 @@ pub fn draw(app: &App, rect: Rect, focused: bool, buf: &mut Buffer) {
     let Some(form) = &app.form else {
         return;
     };
-    pane_box(buf, rect, &form.title, focused);
-    let area = rect.inner(Margin::new(1, 1));
+    let area = titled_block(buf, rect, &form.title, focused);
     let status = Status::new(form.status.as_ref(), area);
     let body = body(form, area, &status);
     if let Some(note) = note(form) {
@@ -158,8 +158,9 @@ pub fn draw(app: &App, rect: Rect, focused: bool, buf: &mut Buffer) {
             Line::Gap => {}
             Line::Action(index, at) => {
                 let label = &action_lines(form, index, body.rect.width)[at].text;
-                let on = form.focus == form.fields.len() + index;
-                draw_row(buf, body.rect, y, label, Tone::Accent, on);
+                let on = form.focus == form.fields.len() + index && at == 0;
+                let pick = if on { Pick::Chosen } else { Pick::No };
+                draw_row(buf, body.rect, y, label, Tone::Plain, pick);
             }
         }
     }
@@ -175,7 +176,7 @@ pub fn draw(app: &App, rect: Rect, focused: bool, buf: &mut Buffer) {
 /// On the focused field, while it is in view.
 pub fn cursor(form: &FormState, rect: Rect) -> Option<Position> {
     let field = form.focused()?;
-    let area = rect.inner(Margin::new(1, 1));
+    let area = titled_area(rect);
     let body = body(form, area, &Status::new(form.status.as_ref(), area));
     let row = match &field.kind {
         Kind::Lines(lines) => lines.row() - lines.shown().start,

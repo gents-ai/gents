@@ -2,7 +2,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
 
-use crate::app::transcript::wrap;
+use crate::app::transcript::{clip, wrap};
 
 /// The columns a continuation line needs under its field before it falls back to the row's text.
 const ROOM: usize = 12;
@@ -42,6 +42,18 @@ where
         }
     }
     lines
+}
+
+/// Each row as one line `width` cells wide, cut with a trailing `…` where it is too wide.
+pub(crate) fn clipped<S>(rows: &[S], width: u16) -> Vec<Line>
+where
+    S: AsRef<str>,
+{
+    let cut = |(row, text): (usize, &S)| Line {
+        row,
+        text: clip(&drawn(text.as_ref()), usize::from(width)),
+    };
+    rows.iter().enumerate().map(cut).collect()
 }
 
 /// `row` as the buffer draws it. The buffer drops control characters, each its own grapheme, so

@@ -15,12 +15,13 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
 use gents_shell::app::transcript::ChatLine;
 use gents_shell::app::App;
+use gents_shell::draw::theme::Theme;
 use gents_shell::keys::KeySet;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone, View};
 use gents_shell::source::{
     Answer as PromptAnswer, Change, ChangeKind, Connection, Day, Doc, EditedChoice, Ending,
     FormError, FormRef, FormValues, Input, Intent, ItemSession, Job, JobEnd, MailboxEntry, MenuAct,
-    MenuRow, PackAct, Prompt, Session, Skill, Update,
+    MenuRow, PackAct, Prefs, Prompt, Readiness, Session, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::graphql::escape_graphql_string;
@@ -85,6 +86,7 @@ pub(super) fn line(text: &str, tone: Tone, item: &str) -> ChatLine {
         item: Some(item.to_string()),
         change: None,
         under: None,
+        tool: None,
         request: None,
     }
 }
@@ -96,6 +98,7 @@ fn blank() -> ChatLine {
         item: None,
         change: None,
         under: None,
+        tool: None,
         request: None,
     }
 }
@@ -1064,7 +1067,10 @@ impl Shell {
         let Update::Agents(agents) = update else {
             panic!("{update:?}");
         };
-        let shown: Vec<_> = agents.iter().map(|agent| agent.id.as_str()).collect();
+        let ready = agents
+            .iter()
+            .filter(|agent| agent.ready == Readiness::Ready);
+        let shown: Vec<_> = ready.map(|agent| agent.id.as_str()).collect();
         assert_eq!(shown, ids);
         assert_eq!(self.next().await, Update::Connection(Connection::Ready));
         let update = self.next().await;
@@ -1257,13 +1263,29 @@ async fn an_unknown_agent_is_named_and_the_first_tab_keeps_the_default() {
     );
 }
 
-/// Only the agents the runtime says are ready are offered, the node's default first.
+/// Every enabled agent is offered, ready or not, the node's default first.
 #[nuclei::test]
-async fn only_the_ready_agents_are_listed_the_default_first() {
+async fn every_enabled_agent_is_listed_the_default_first() {
     let node = ChatNode::with_agents(&["c", "b", "a"], &["b", "a"]).await;
     let shell = open_shell(node.work());
 
-    shell.opened_as(&[&did("a"), &did("b")]).await;
+    let update = shell.next().await;
+    let Update::Agents(agents) = update else {
+        panic!("{update:?}");
+    };
+    let listed: Vec<_> = agents
+        .into_iter()
+        .map(|agent| (agent.id, agent.ready))
+        .collect();
+    let unready = Readiness::Unavailable("unavailable".to_string());
+    assert_eq!(
+        listed,
+        [
+            (did("a"), Readiness::Ready),
+            (did("b"), Readiness::Ready),
+            (did("c"), unready)
+        ]
+    );
 }
 
 fn no_agent(why: &str) -> Update {
@@ -1404,7 +1426,7 @@ async fn a_shell_with_no_ready_agent_opens_on_setup_and_wakes_after_an_action() 
     assert_eq!(app.connection, Connection::Ready);
     assert_eq!(app.picker_matches("").len(), 1);
     assert_eq!(app.tabs[0].agent_id, did("a"));
-    assert_eq!(app.placeholder(usize::MAX), "Message a");
+    assert_eq!(app.placeholder(usize::MAX), "What should we work on?");
 
     shell.intend(send(0, None, &did("a"), "hello"));
     let started = shell
@@ -2033,8 +2055,8 @@ async fn opening_a_session_lists_its_subagents_as_running_rows() {
     let opened = shell.next().await;
     assert!(is_opened(&opened, "s1"), "{opened:?}");
     let expected = vec![
-        row("c1", "finished", RunState::Done),
-        row("c3", "error", RunState::Failed),
+        row("c1", "done", RunState::Done),
+        row("c3", "stopped", RunState::Failed),
     ];
     assert_eq!(shell.next().await, rows("s1", expected));
 }
@@ -2057,7 +2079,7 @@ async fn a_working_subagents_end_refreshes_the_rows() {
     node.update(&latest, r#"lifecycle_state: "completed""#)
         .await;
 
-    let finished = rows("s1", vec![row("c1", "finished", RunState::Done)]);
+    let finished = rows("s1", vec![row("c1", "done", RunState::Done)]);
     let read = shell.until(is_s1_rows).await;
     assert_eq!(read.last(), Some(&finished));
 }
@@ -2075,7 +2097,7 @@ async fn a_spawn_on_the_open_session_relists_its_subagents() {
 
     node.child(&request, "c1", "researcher").await;
 
-    let spawned = rows("s1", vec![row("c1", "finished", RunState::Done)]);
+    let spawned = rows("s1", vec![row("c1", "done", RunState::Done)]);
     let read = shell.until(is_s1_rows).await;
     assert_eq!(read.last(), Some(&spawned));
 }
@@ -3640,7 +3662,7 @@ async fn a_sessions_jobs_follow_its_subagents_in_its_running_rows() {
 
     let opened = shell.next().await;
     assert!(matches!(opened, Update::Opened { .. }), "{opened:?}");
-    let subagent = row("c1", "finished", RunState::Done);
+    let subagent = row("c1", "done", RunState::Done);
     assert_eq!(shell.next().await, rows("s1", vec![subagent.clone()]));
     let read = reread(&shell, 1).await;
     let expected = vec![subagent, job_running("s1", "call-1")];
@@ -3865,6 +3887,7 @@ fn listed(prompt: Prompt, opens: Option<ItemSession>) -> MailboxEntry {
         prompt,
         agent: "a".to_string(),
         day: Day::Older,
+        when: "Nov 5".to_string(),
         opens,
     }
 }
@@ -4053,12 +4076,9 @@ async fn a_subagent_waiting_on_a_question_says_so_in_its_parents_row() {
 
     open(&shell, "s1");
 
-    let waits = |update: &Update| matches!(update, Update::Running { rows, .. } if rows.iter().any(|row| row.status == "waiting on you"));
+    let waits = |update: &Update| matches!(update, Update::Running { rows, .. } if rows.iter().any(|row| row.state == RunState::Waiting));
     let read = shell.until(waits).await;
-    let waiting = Running {
-        status: "waiting on you".to_string(),
-        ..row("c1", "finished", RunState::Done)
-    };
+    let waiting = row("c1", "waiting for you", RunState::Waiting);
     assert_eq!(read.last(), Some(&rows("s1", vec![waiting])));
 }
 
@@ -5225,7 +5245,7 @@ async fn a_schedule_runs_now_through_its_trigger() {
     .await;
 
     let (text, tone) = started;
-    assert_eq!(tone, Tone::Accent, "{text}");
+    assert_eq!(tone, Tone::Plain, "{text}");
     let request = text.strip_prefix("Schedule started · ").expect(&text);
     let query = format!(
         r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "{}" }} }}) {{ caused_by_trigger_kind retry_key }} }}"#,
@@ -5640,7 +5660,7 @@ async fn folder_rows_toggle_and_remove() {
     };
     let add = MenuRow {
         text: " + Add a folder".to_string(),
-        tone: Tone::Accent,
+        tone: Tone::Plain,
         enter: Some(MenuAct::Open(FormRef::AddFolder)),
         d: None,
         more: Vec::new(),
@@ -5853,7 +5873,7 @@ async fn choosing_a_profile_moves_only_that_agent() {
         shown_rows(&engineer),
         [
             ("   Other · other-model", Tone::Plain),
-            (" ● profile · model", Tone::Accent)
+            (" ● profile · model", Tone::Plain)
         ]
     );
     let choose = profile_rows(&work, &did("scout"))
@@ -5869,7 +5889,7 @@ async fn choosing_a_profile_moves_only_that_agent() {
     assert_eq!(
         shown_rows(&scout),
         [
-            (" ● Other · other-model", Tone::Accent),
+            (" ● Other · other-model", Tone::Plain),
             ("   profile · model", Tone::Plain)
         ]
     );
@@ -5879,15 +5899,33 @@ async fn choosing_a_profile_moves_only_that_agent() {
 
 #[test]
 fn the_key_set_survives_a_restart() {
-    use super::prefs::{read_keys, save_keys};
+    use super::prefs::{read_prefs, save_prefs};
     let home = tempfile::tempdir().unwrap();
-    assert_eq!(read_keys(home.path()), KeySet::Regular);
-    for set in [KeySet::Vim, KeySet::Emacs, KeySet::Regular] {
-        save_keys(home.path(), set).unwrap();
-        assert_eq!(read_keys(home.path()), set);
+    let defaults = Prefs {
+        keys: KeySet::Regular,
+        theme: Theme::Dark,
+        motion: true,
+    };
+    assert_eq!(read_prefs(home.path()), defaults);
+    for keys in [KeySet::Vim, KeySet::Emacs, KeySet::Regular] {
+        let prefs = Prefs {
+            keys,
+            theme: Theme::Light,
+            motion: false,
+        };
+        save_prefs(home.path(), prefs).unwrap();
+        assert_eq!(read_prefs(home.path()), prefs);
     }
     std::fs::write(home.path().join("shell.json"), "garbage").unwrap();
-    assert_eq!(read_keys(home.path()), KeySet::Regular);
+    assert_eq!(read_prefs(home.path()), defaults);
+    std::fs::write(home.path().join("shell.json"), r#"{"keys":"vim"}"#).unwrap();
+    let keys_only = Prefs {
+        keys: KeySet::Vim,
+        ..defaults
+    };
+    assert_eq!(read_prefs(home.path()), keys_only);
+    std::fs::write(home.path().join("shell.json"), r#"{"theme":"sepia"}"#).unwrap();
+    assert_eq!(read_prefs(home.path()), defaults);
 }
 
 #[nuclei::test]
@@ -5901,7 +5939,11 @@ async fn a_failed_key_save_says_so() {
     let shell = open_shell_with(Ok(node.work()), launch);
     shell.opened().await;
 
-    shell.intend(Intent::SaveKeys(KeySet::Emacs));
+    shell.intend(Intent::SavePrefs(Prefs {
+        keys: KeySet::Emacs,
+        theme: Theme::Dark,
+        motion: true,
+    }));
 
     let told = shell
         .until(|update| matches!(update, Update::Notice(n) if n.starts_with("could not save")))
@@ -5910,7 +5952,7 @@ async fn a_failed_key_save_says_so() {
         panic!("{told:?}");
     };
     assert!(
-        notice.starts_with("could not save the key set: "),
+        notice.starts_with("could not save the shell preferences: "),
         "{notice}"
     );
 }
@@ -6396,4 +6438,41 @@ fn pack_rows_install_update_and_remove() {
     };
     assert_eq!(named(" acme/web").enter, Some(MenuAct::Pack(web)));
     assert_eq!(named(" acme/git · Installed").enter, None);
+}
+
+#[nuclei::test]
+async fn a_failed_transcript_read_on_open_names_the_session() {
+    let failing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let fails = failing.clone();
+    let fake = FakeGraphql::start(ChatNode::new().await, move |_| {
+        let failed = fails.load(std::sync::atomic::Ordering::SeqCst);
+        failed.then(|| json!({ "data": null, "errors": [{ "message": "the store is closed" }] }))
+    })
+    .await;
+    let shell = open_shell(fake.work());
+    shell.ready().await;
+    failing.store(true, std::sync::atomic::Ordering::SeqCst);
+
+    open(&shell, "s1");
+
+    let update = shell.next().await;
+    assert!(
+        matches!(&update, Update::OpenFailed { session, .. } if session == "s1"),
+        "{update:?}"
+    );
+}
+
+#[nuclei::test]
+async fn an_open_while_the_node_has_no_work_fails_its_session() {
+    let shell = open_shell_with(Err("no runtime recorded".to_string()), Launch::default());
+
+    open(&shell, "s1");
+
+    let told = shell
+        .until(|update| matches!(update, Update::OpenFailed { .. }))
+        .await;
+    assert!(
+        matches!(told.last(), Some(Update::OpenFailed { session, .. }) if session == "s1"),
+        "{told:?}"
+    );
 }

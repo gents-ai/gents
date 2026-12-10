@@ -1,18 +1,22 @@
 use std::borrow::Cow;
 
-use crate::app::transcript::{sample_chat, ChatLine};
+use crate::app::transcript::{sample_chat, ChatLine, Tool, ToolState};
 use crate::app::NOT_WIRED;
+use crate::draw::theme::Theme;
 use crate::keys::KeySet;
 use crate::source::{
     Agent, Answer, BackgroundCall, Change, ChangeKind, Day, Discovered, Doc, FieldKind, Form,
     FormAct, FormAction, FormField, FormRef, Intent, Job, MenuAct, MenuRow, NodeAct, NodeRef,
-    Prompt, SavedAccount, Session, SessionState, SettingKey, SetupAuth, SetupMethod, SetupModel,
-    SetupProvider, SetupSetting, SharingAct, Update,
+    Prompt, Readiness, SavedAccount, Session, SessionState, SettingKey, SetupAuth, SetupMethod,
+    SetupModel, SetupProvider, SetupSetting, SharingAct, Update,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
     Plain,
+    /// Bold and brightest: titles and headings.
+    Heading,
+    Secondary,
     Accent,
     Label,
     Warn,
@@ -20,8 +24,10 @@ pub enum Tone {
     Del,
     /// The asker's message: right-aligned on a tinted block.
     You,
-    /// An agent's prose: a highlighted row, like a selected one.
+    /// An agent's prose.
     Reply,
+    /// A row of a reply's code block: on a tinted block across the conversation.
+    Code,
     /// A changed file in the conversation, which opens that file's diff.
     File(usize),
 }
@@ -30,7 +36,6 @@ pub enum Tone {
 pub enum RowAction {
     OpenMenu(MenuId),
     None,
-    NewSession,
     /// A position in `App.sessions`.
     OpenSession(usize),
     /// A position in `App.mailbox`.
@@ -42,6 +47,8 @@ pub enum RowAction {
     MenuRow(usize),
     NodeForm,
     UseKeys(KeySet),
+    UseTheme(Theme),
+    ToggleMotion,
     NotWired,
 }
 
@@ -74,8 +81,6 @@ pub enum View {
     Agents,
     /// The conversation of a subagent opened from the tab's running rows.
     Subagent,
-    /// The mailbox item the left pane's list opened.
-    Mailbox,
 }
 
 /// What the Diff view lists: this tab's session, or the folder its tools work in.
@@ -117,6 +122,8 @@ pub enum MenuId {
     General,
     /// The key sets to choose from.
     KeySets,
+    /// The themes to choose from.
+    Themes,
     Developer,
     Experimental,
 }
@@ -148,6 +155,7 @@ impl MenuId {
             MenuId::Ask => "Question",
             MenuId::General => "General",
             MenuId::KeySets => "Key set",
+            MenuId::Themes => "Theme",
             MenuId::Developer => "Developer",
             MenuId::Experimental => "Experimental features",
         }
@@ -204,7 +212,7 @@ pub fn sessions() -> Vec<Session> {
     ]
 }
 
-pub const START_SESSION: usize = 3;
+pub const START_SESSION: usize = 1;
 
 /// The session whose row is `START_SESSION`. Each work view lists only the shown session's work,
 /// so all of the sample's is here.
@@ -270,25 +278,27 @@ pub const CHAT: &[(&str, Tone)] = &[
     ),
     (" and folding the probes in beside them.", Tone::Reply),
     ("", Tone::Plain),
-    ("  ✓ read  crates/gents-cli/src/cli/args.rs", Tone::Label),
-    ("  … run   cargo check -p gents-cli", Tone::Warn),
-    ("", Tone::Plain),
 ];
 
 /// The sample turn's edits, as a source shows them.
 pub fn changes() -> Vec<ChatLine> {
-    let edit = |n: usize, path: &str, kind, diff: &str| ChatLine {
-        text: format!("  ✓ edit  {path}"),
-        tone: Tone::Label,
-        item: Some(format!("sample:edit/{n}")),
-        change: Some(Change::new(
-            "sample:turn".to_string(),
-            path.to_string(),
-            kind,
-            diff.to_string(),
-        )),
-        under: None,
-        request: None,
+    let edit = |n: usize, path: &str, kind, diff: &str| {
+        let tool = Tool {
+            verb: "edit".to_string(),
+            subject: path.to_string(),
+            state: ToolState::Done,
+            since: None,
+            reason: None,
+        };
+        ChatLine {
+            change: Some(Change::new(
+                "sample:turn".to_string(),
+                path.to_string(),
+                kind,
+                diff.to_string(),
+            )),
+            ..tool.line(Some(format!("sample:edit/{n}")))
+        }
     };
     vec![
         edit(
@@ -312,13 +322,12 @@ pub fn changes() -> Vec<ChatLine> {
     ]
 }
 
-/// Leads the sample subagents' replies, as the glyph of their running rows; a conversation
-/// accents it.
-pub const SUBAGENT_MARK: &str = " ◆";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunState {
     Working,
+    /// On a question or approval the user has not answered.
+    Waiting,
+    SignedOut,
     Done,
     Failed,
 }
@@ -340,65 +349,53 @@ pub struct Running {
     pub opens: Opens,
 }
 
-type Chat = &'static [(&'static str, Tone)];
+/// Your message to a subagent and its reply.
+type Chat = [&'static str; 2];
 
-/// Name, job, status, state and conversation. Each is the session `child:<name>`.
-const SUBAGENTS: [(&str, &str, &str, RunState, Chat); 3] = [
+/// Each tool's verb, subject and state.
+type Tools = &'static [(&'static str, &'static str, ToolState)];
+
+/// Name, job, status, state, conversation and tool calls. Each is the session `child:<name>`.
+const SUBAGENTS: [(&str, &str, &str, RunState, Chat, Tools); 3] = [
     (
         "Reviewer",
         "auth grouping",
         "reading crates/gents-cli",
         RunState::Working,
+        [
+            "Review the `gents auth` grouping and report only real problems.",
+            "Checking the new subcommands against the old login flags.",
+        ],
         &[
+            ("read", "crates/gents-cli/src/cli/args.rs", ToolState::Done),
             (
-                "Review the `gents auth` grouping and report only real problems.",
-                Tone::You,
+                "read",
+                "crates/gents-cli/src/cli/mod.rs",
+                ToolState::Running,
             ),
-            ("", Tone::Plain),
-            (
-                " ◆ Checking the new subcommands against the old login flags.",
-                Tone::Reply,
-            ),
-            ("", Tone::Plain),
-            ("  ✓ read  crates/gents-cli/src/cli/args.rs", Tone::Label),
-            ("  … read  crates/gents-cli/src/cli/mod.rs", Tone::Warn),
-            ("", Tone::Plain),
         ],
     ),
     (
         "Researcher",
         "registry login",
-        "running for 4m",
-        RunState::Working,
-        &[
-            (
-                "Find out how the pack registry expects clients to sign in.",
-                Tone::You,
-            ),
-            ("", Tone::Plain),
-            (
-                " ◆ Reading the registry client and its token handling.",
-                Tone::Reply,
-            ),
-            ("", Tone::Plain),
-            ("  … search  registry token refresh", Tone::Warn),
-            ("", Tone::Plain),
+        "signed out of Claude",
+        RunState::SignedOut,
+        [
+            "Find out how the pack registry expects clients to sign in.",
+            "Reading the registry client and its token handling.",
         ],
+        &[("search", "registry token refresh", ToolState::Done)],
     ),
     (
-        "Triage",
+        "Engineer",
         "inbox",
-        "finished 2m ago",
+        "done 2m 4s",
         RunState::Done,
-        &[
-            ("Sort the new issues by area.", Tone::You),
-            ("", Tone::Plain),
-            (
-                " ◆ Done: 4 for the CLI, 2 for packs, 1 for desktop.",
-                Tone::Reply,
-            ),
-            ("", Tone::Plain),
+        [
+            "Sort the new issues by area.",
+            "Done: 4 for the CLI, 2 for packs, 1 for desktop.",
         ],
+        &[],
     ),
 ];
 
@@ -419,7 +416,7 @@ pub fn running() -> Vec<Running> {
     );
     SUBAGENTS
         .iter()
-        .map(|&(name, job, status, state, _)| {
+        .map(|&(name, job, status, state, ..)| {
             row(
                 name,
                 job,
@@ -432,12 +429,26 @@ pub fn running() -> Vec<Running> {
         .collect()
 }
 
-fn agent(name: &str, text: &str, tone: Tone) -> Agent {
+fn agent(
+    name: &str,
+    text: &str,
+    model: Option<&str>,
+    account: &str,
+    role: &str,
+    ready: Readiness,
+) -> Agent {
     Agent {
         id: name.to_string(),
         name: name.to_string(),
         text: text.to_string(),
-        tone,
+        tone: match ready {
+            Readiness::Ready => Tone::Plain,
+            _ => Tone::Warn,
+        },
+        model: model.map(str::to_string),
+        account: Some(account.to_string()),
+        role: Some(role.to_string()),
+        ready,
     }
 }
 
@@ -446,22 +457,26 @@ pub fn agents() -> Vec<Agent> {
         agent(
             "Engineer",
             " Engineer     default       ChatGPT subscription",
-            Tone::Plain,
+            Some("sonnet 5.5"),
+            "ChatGPT",
+            "writes and changes code",
+            Readiness::Ready,
         ),
         agent(
             "Reviewer",
             " Reviewer                   Claude subscription",
-            Tone::Plain,
+            Some("opus 5.5"),
+            "Claude",
+            "reviews what Engineer changes",
+            Readiness::Ready,
         ),
         agent(
             "Researcher",
-            " Researcher                 Grok subscription",
-            Tone::Plain,
-        ),
-        agent(
-            "Triage",
-            " Triage       signed out    Grok subscription",
-            Tone::Warn,
+            " Researcher   signed out    Claude subscription",
+            None,
+            "Claude",
+            "reads docs and the web",
+            Readiness::SignedOut,
         ),
     ]
 }
@@ -480,17 +495,38 @@ pub(crate) fn approval(agent: &str) -> Prompt {
     }
 }
 
-fn chat_lines(chat: Chat) -> Vec<ChatLine> {
-    chat.iter()
-        .map(|&(text, tone)| ChatLine {
-            text: text.to_string(),
-            tone,
-            item: None,
-            change: None,
-            under: None,
-            request: None,
-        })
-        .collect()
+/// Your message, a blank, the reply, a blank, then the tool rows and a blank after them.
+fn chat_lines([asked, replied]: Chat, tools: Tools) -> Vec<ChatLine> {
+    let line = |text: &str, tone| ChatLine {
+        text: text.to_string(),
+        tone,
+        item: None,
+        change: None,
+        under: None,
+        tool: None,
+        request: None,
+    };
+    let blank = || line("", Tone::Plain);
+    let mut lines = vec![
+        line(asked, Tone::You),
+        blank(),
+        line(replied, Tone::Reply),
+        blank(),
+    ];
+    if !tools.is_empty() {
+        lines.extend(tools.iter().map(|&(verb, subject, state)| {
+            Tool {
+                verb: verb.to_string(),
+                subject: subject.to_string(),
+                state,
+                since: None,
+                reason: None,
+            }
+            .line(None)
+        }));
+        lines.push(blank());
+    }
+    lines
 }
 
 /// What a source would answer, at once. Its lines carry no transcript item, so each appends.
@@ -501,7 +537,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                 .iter()
                 .find(|(name, ..)| session.strip_prefix("child:") == Some(name));
             let (lines, rows, prompts) = match child {
-                Some(&(.., chat)) => (chat_lines(chat), Vec::new(), Vec::new()),
+                Some(&(.., chat, tools)) => (chat_lines(chat, tools), Vec::new(), Vec::new()),
                 None => {
                     let approval = Prompt {
                         item: format!("sample:approval:{session}"),
@@ -564,6 +600,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                     item: None,
                     change: None,
                     under: None,
+                    tool: None,
                     request,
                 };
                 updates.push(Update::Item {
@@ -599,6 +636,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                         item: None,
                         change: None,
                         under: None,
+                        tool: None,
                         request: None,
                     },
                 },
@@ -610,9 +648,9 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
             rows: Ok(menu_rows(*id)),
         }],
         Intent::ReadProfiles { agent } => {
-            let profile = |text: &str, tone, profile: &str, label: &str| MenuRow {
+            let profile = |text: &str, profile: &str, label: &str| MenuRow {
                 text: text.to_string(),
-                tone,
+                tone: Tone::Plain,
                 enter: Some(MenuAct::SetAgentProfile {
                     agent: agent.clone(),
                     name: agent.clone(),
@@ -623,13 +661,8 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                 more: Vec::new(),
             };
             let rows = vec![
-                profile(
-                    " ● Claude Sonnet 4.5",
-                    Tone::Accent,
-                    "sonnet",
-                    "Claude Sonnet 4.5",
-                ),
-                profile("   Claude Opus 4.1", Tone::Plain, "opus", "Claude Opus 4.1"),
+                profile(" ● Claude Sonnet 4.5", "sonnet", "Claude Sonnet 4.5"),
+                profile("   Claude Opus 4.1", "opus", "Claude Opus 4.1"),
             ];
             vec![Update::Menu {
                 menu: MenuId::Profiles,
@@ -686,7 +719,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
         | Intent::Interrupt { .. }
         | Intent::Refresh
         | Intent::CancelSignIn
-        | Intent::SaveKeys(_) => Vec::new(),
+        | Intent::SavePrefs(_) => Vec::new(),
     }
 }
 
@@ -951,7 +984,7 @@ fn section_rows(doc: Doc, new: &str, id: &str, title: &str) -> Vec<MenuRow> {
     vec![
         MenuRow {
             text: new.to_string(),
-            tone: Tone::Accent,
+            tone: Tone::Plain,
             enter: Some(MenuAct::Open(FormRef::New(doc))),
             d: None,
             more: Vec::new(),
@@ -988,7 +1021,7 @@ fn menu_rows(id: MenuId) -> Vec<MenuRow> {
             };
             let add = Some(MenuAct::Open(FormRef::AddFolder));
             vec![
-                row(" + Add a folder", Tone::Accent, add),
+                row(" + Add a folder", Tone::Plain, add),
                 MenuRow {
                     d: Some(read),
                     more: vec![("Remove".to_string(), MenuAct::RemoveFolder(path))],
@@ -1090,7 +1123,7 @@ fn sample_nodes() -> Vec<MenuRow> {
     vec![
         MenuRow {
             text: " ● studio           On this device                   Studio0001".to_string(),
-            tone: Tone::Accent,
+            tone: Tone::Plain,
             enter: use_node(&studio),
             d: None,
             more: Vec::new(),
@@ -1111,7 +1144,7 @@ fn sample_nodes() -> Vec<MenuRow> {
         },
         MenuRow {
             text: " + Add node".to_string(),
-            tone: Tone::Accent,
+            tone: Tone::Plain,
             enter: Some(MenuAct::Open(FormRef::AddNode)),
             d: None,
             more: Vec::new(),
@@ -1157,7 +1190,7 @@ fn sample_sharing() -> Vec<MenuRow> {
     ]
 }
 
-pub const PICKER_FOOTER: &str = " enter open in a new tab · esc back";
+pub const PICKER_FOOTER: &str = " enter open · esc back";
 
 pub const MENUS: [MenuId; 5] = [
     MenuId::Accounts,
@@ -1173,7 +1206,7 @@ pub const TOOLS_PACK: (&str, &str) = ("Tools > code review pack", "3 tools");
 const ADD_PROVIDER: &str = " + Add a provider";
 
 const ACCOUNTS: &[SidebarRow] = &[
-    item(ADD_PROVIDER, Tone::Accent),
+    item(ADD_PROVIDER, Tone::Plain),
     item(" ● Claude    subscription    signed in", Tone::Plain),
     item(" ● Codex     subscription    signed in", Tone::Plain),
     item(" ○ Grok      not signed in", Tone::Label),
@@ -1215,7 +1248,7 @@ const AGENTS_MENU: &[SidebarRow] = &[
     item(" Reviewer", Tone::Plain),
     item(" Researcher", Tone::Plain),
     BLANK,
-    item(" + New agent", Tone::Accent),
+    item(" + New agent", Tone::Plain),
 ];
 
 const TOOLS: &[SidebarRow] = &[
@@ -1261,7 +1294,7 @@ pub fn menu(id: MenuId) -> (&'static [SidebarRow], &'static str) {
         MenuId::More => (&[], " enter choose · esc back"),
         MenuId::Ask => (&[], " enter choose · esc cancel"),
         MenuId::General => (&[], " enter change · esc back"),
-        MenuId::KeySets => (&[], " enter use · esc back"),
+        MenuId::KeySets | MenuId::Themes => (&[], " enter use · esc back"),
     }
 }
 
@@ -1305,23 +1338,25 @@ pub fn key_rows(set: KeySet) -> &'static [(&'static str, &'static str)] {
 }
 
 const REGULAR_KEYS: &[(&str, &str)] = &[
-    ("Send, or stop the turn", "enter · ctrl-c"),
+    ("Send, or stop the turn", "enter · esc · ctrl-c"),
     ("New line", "shift-enter · alt-enter · ctrl-j"),
     (
         "Text editing",
         "opt/ctrl-arrows word · cmd-arrows line · opt-bs word",
     ),
     ("Back one layer", "esc"),
-    ("Quick-jump bar", "ctrl-p"),
+    ("Quick-jump bar", "ctrl-p · F1"),
     ("Slash commands", "/"),
     ("Keys overlay", "? on an empty box · /help"),
-    ("Search the focused pane", "ctrl-f, up/down for matches"),
-    ("Move between panes", "alt-o"),
+    (
+        "Search the focused pane",
+        "ctrl-f, enter / shift-enter for matches",
+    ),
+    ("Move between panes", "F6 / shift-F6"),
     ("Switch session", "ctrl-o"),
     ("Mailbox", "ctrl-y"),
-    ("Open a tab", "ctrl-t"),
-    ("Next or previous tab", "ctrl-pgdn / ctrl-pgup"),
-    ("Close the tab", "ctrl-p, then Close tab"),
+    ("New session", "ctrl-t"),
+    ("Next or previous session", "ctrl-pgdn / ctrl-pgup"),
     ("Switch node", "ctrl-p, then Nodes"),
     ("Toggle the sessions sidebar", "ctrl-b"),
     ("Toggle the right sidebar", "ctrl-r"),
@@ -1333,23 +1368,26 @@ const REGULAR_KEYS: &[(&str, &str)] = &[
 
 const VIM_KEYS: &[(&str, &str)] = &[
     ("Normal and input modes", "i / esc"),
-    ("Move between panes", "h / l, ctrl-w h/j/k/l · ctrl-w w"),
+    (
+        "Move between panes",
+        "h / l, ctrl-w h/j/k/l · ctrl-w w · F6 / shift-F6",
+    ),
     ("Switch session", "g s"),
     ("Mailbox", "g m"),
-    ("Next or previous tab", "gt / gT"),
-    ("Open a tab", ":tabnew"),
-    ("Close the pane or tab", "ctrl-w q · :close"),
+    ("Next or previous session", "gt / gT"),
+    ("New session", ":tabnew"),
+    ("Close the pane", "ctrl-w q"),
     ("Switch node", ": then Nodes"),
     ("Toggle the sessions sidebar", "[ or ctrl-w ["),
     ("Toggle the right sidebar", "] or ctrl-w ]"),
-    ("Quick-jump bar", ": / ctrl-p"),
+    ("Quick-jump bar", ": / ctrl-p · F1"),
     ("Slash commands", "/ while writing"),
     ("Search the focused pane", "/ in normal mode"),
     ("Back one layer", "esc"),
     ("Keys overlay", "?"),
     ("Scroll the focused pane", "j/k · pgup/pgdn · gg / G"),
     ("Open or close the last run", "ctrl-l, or click a run line"),
-    ("Send, or stop the turn", "enter · s"),
+    ("Send, or stop the turn", "enter · s · esc"),
     ("New line", "shift-enter · alt-enter · ctrl-j"),
     (
         "Text editing",
@@ -1360,16 +1398,16 @@ const VIM_KEYS: &[(&str, &str)] = &[
 ];
 
 const EMACS_KEYS: &[(&str, &str)] = &[
-    ("Move between panes", "ctrl-x o"),
+    ("Move between panes", "ctrl-x o · F6 / shift-F6"),
     ("Switch session", "ctrl-x b"),
     ("Mailbox", "ctrl-x m"),
-    ("Next or previous tab", "ctrl-x n / ctrl-x p"),
-    ("Open a tab", "ctrl-x t"),
-    ("Close the pane or tab", "ctrl-x 0"),
+    ("Next or previous session", "ctrl-x n / ctrl-x p"),
+    ("New session", "ctrl-x t"),
+    ("Close the pane", "ctrl-x 0"),
     ("Switch node", "alt-x, then Nodes"),
     ("Toggle the sessions sidebar", "ctrl-x ["),
     ("Toggle the right sidebar", "ctrl-x ]"),
-    ("Quick-jump bar", "alt-x / ctrl-x x"),
+    ("Quick-jump bar", "alt-x / ctrl-x x · F1"),
     ("Slash commands", "/"),
     ("Search the focused pane", "ctrl-s"),
     ("Back one layer", "ctrl-g"),
@@ -1379,7 +1417,7 @@ const EMACS_KEYS: &[(&str, &str)] = &[
         "ctrl-n/p · pgup/pgdn · alt-< / alt->",
     ),
     ("Open or close the last run", "ctrl-l, or click a run line"),
-    ("Send, or stop the turn", "enter · ctrl-c"),
+    ("Send, or stop the turn", "enter · ctrl-g · ctrl-c"),
     ("New line", "shift-enter · alt-enter · ctrl-j"),
     (
         "Text editing",

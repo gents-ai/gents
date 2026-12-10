@@ -1,12 +1,13 @@
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Margin, Position, Rect};
+use ratatui::layout::{Position, Rect};
 use ratatui::widgets::{Paragraph, Widget, Wrap};
 
 use super::fields::{self, draw_fields, label_width, Status};
-use super::{draw_footer, draw_rows, pane_box, theme};
+use super::{draw_footer, draw_rows, theme, titled_block, Pick};
 use crate::app::fields::Field;
 use crate::app::setup::{Setup, Step};
 use crate::app::App;
+use crate::layout::titled_area;
 use crate::sample::{note, SidebarRow, Tone};
 use crate::source::SetupAuth;
 
@@ -18,8 +19,7 @@ pub fn draw(app: &App, rect: Rect, focused: bool, buf: &mut Buffer) {
     let Some(setup) = &app.setup else {
         return;
     };
-    pane_box(buf, rect, &title(setup), focused);
-    let area = rect.inner(Margin::new(1, 1));
+    let area = titled_block(buf, rect, &title(setup), focused);
     let status = Status::new(setup.status.as_ref(), area);
     let list = Rect {
         height: area.height.saturating_sub(2 + status.rows),
@@ -55,7 +55,7 @@ pub fn draw(app: &App, rect: Rect, focused: bool, buf: &mut Buffer) {
                     ..list
                 };
                 Paragraph::new(format!(" {url}"))
-                    .style(theme::tone(Tone::Accent))
+                    .style(theme::tone(Tone::Plain))
                     .wrap(Wrap { trim: false })
                     .render(below, buf);
             }
@@ -149,7 +149,7 @@ pub(crate) fn list_rows(setup: &Setup, every_model: bool) -> (Vec<SidebarRow>, u
 
 fn draw_list(buf: &mut Buffer, list: Rect, setup: &Setup) {
     let (rows, selected) = list_rows(setup, false);
-    draw_rows(buf, list, &rows, Some(selected));
+    draw_rows(buf, list, &rows, Some(selected), Pick::Chosen);
 }
 
 /// The fields a step shows, the focused one, and their label width.
@@ -175,7 +175,7 @@ pub fn cursor(setup: &Setup, rect: Rect) -> Option<Position> {
     }
     let (fields, focus, width) = form(setup)?;
     let field = fields.get(focus)?;
-    let area = rect.inner(Margin::new(1, 1));
+    let area = titled_area(rect);
     let y = area.y + focus as u16;
     Some(fields::cursor(field, width, Rect { y, ..area }))
 }

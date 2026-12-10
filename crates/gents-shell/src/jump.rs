@@ -8,7 +8,6 @@ use crate::source::{MenuAct, NodeAct, NodeRef};
 pub enum Group {
     Settings,
     Nodes,
-    Tabs,
     Sessions,
     Agents,
     Workflows,
@@ -21,7 +20,6 @@ impl Group {
         match self {
             Group::Settings => "SETTINGS",
             Group::Nodes => "NODES",
-            Group::Tabs => "TABS",
             Group::Sessions => "SESSIONS",
             Group::Agents => "AGENTS",
             Group::Workflows => "WORKFLOWS",
@@ -33,7 +31,6 @@ impl Group {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
-    Tab(usize),
     Session(usize),
     /// A position in `App.agents`.
     Agent(usize),
@@ -142,12 +139,6 @@ pub fn items(app: &App, only: Option<Group>, query: &str) -> Vec<JumpItem> {
             matched,
         );
     }
-    for (index, tab) in app.tabs.iter().enumerate() {
-        let name = format!("{} · {}", tab.name, tab.agent);
-        let matched = rank(query, &name, &[]);
-        let label = format!("{} {name}", index + 1);
-        add(Group::Tabs, label, "", Target::Tab(index), matched);
-    }
     for (index, row) in app.session_rows().iter().enumerate() {
         if !row.name.is_empty() {
             let label = format!("○ {}", row.name);
@@ -165,7 +156,7 @@ pub fn items(app: &App, only: Option<Group>, query: &str) -> Vec<JumpItem> {
         add(
             Group::Agents,
             agent.name.clone(),
-            "open in a new tab",
+            "open in a new session",
             Target::Agent(index),
             rank(query, &agent.name, &[]),
         );
@@ -261,7 +252,7 @@ mod tests {
     fn new_opens_the_picker_and_agent_the_agents_menu() {
         let mut app = App::new(Vim, 132, 36);
         press(&mut app, "esc :");
-        type_text(&mut app, "new");
+        type_text(&mut app, "tabnew");
         press(&mut app, "enter");
         assert_eq!(kinds(&app), [LayerKind::Jump, LayerKind::Picker]);
         assert_eq!(app.tabs.len(), 1);
@@ -277,6 +268,26 @@ mod tests {
     }
 
     #[test]
+    fn no_tab_wording_is_left() {
+        let mut app = with_tabs(Vim, 132, 36);
+        press(&mut app, ":");
+        let words = |app: &App| {
+            let text = screen(app).join("\n");
+            ["TABS", "new tab", "filter tabs"].map(|word| text.contains(word))
+        };
+        assert_eq!(words(&app), [false; 3]);
+        app.layers.clear();
+        app.push_layer(LayerKind::Picker);
+        let text = screen(&app).join("\n");
+        assert!(!text.contains("each tab"), "{text}");
+        assert!(items(&app, None, "").iter().all(|item| item
+            .label
+            .chars()
+            .next()
+            .is_some_and(|c| !c.is_ascii_digit())));
+    }
+
+    #[test]
     fn rev_groups_like_the_picture() {
         let app = with_tabs(Vim, 132, 36);
         let found = items(&app, None, "rev");
@@ -287,15 +298,13 @@ mod tests {
         assert_eq!(
             rows,
             [
-                (Group::Tabs, "2 flaky · Reviewer", ""),
                 (Group::Sessions, "○ flaky recovery test", "today"),
                 (Group::Sessions, "○ pack review notes", "yesterday"),
-                (Group::Agents, "Reviewer", "open in a new tab"),
+                (Group::Agents, "Reviewer", "open in a new session"),
                 (Group::Menus, "Tools > code review pack", "3 tools"),
             ]
         );
-        assert_eq!(found[0].target, Target::Tab(1));
-        assert_eq!(found[4].target, Target::Menu(MenuId::Tools));
+        assert_eq!(found[3].target, Target::Menu(MenuId::Tools));
     }
 
     #[test]
@@ -321,7 +330,6 @@ mod tests {
             groups,
             [
                 Group::Settings,
-                Group::Tabs,
                 Group::Sessions,
                 Group::Agents,
                 Group::Menus,
@@ -330,9 +338,8 @@ mod tests {
         );
         assert!(found.iter().all(|item| item.rank == Rank::Match));
         let count = |group| found.iter().filter(|item| item.group == group).count();
-        assert_eq!(count(Group::Tabs), 3);
         assert_eq!(count(Group::Sessions), 7);
-        assert_eq!(count(Group::Agents), 4);
+        assert_eq!(count(Group::Agents), 3);
         assert_eq!(count(Group::Menus), 7);
         assert_eq!(
             count(Group::Commands),
@@ -343,7 +350,7 @@ mod tests {
     #[test]
     fn the_bar_leaves_conversation_commands_to_slash() {
         let app = with_tabs(Vim, 132, 36);
-        for query in ["/agent", "/goal", "/clear", "/jobs", "/dismiss"] {
+        for query in ["/goal", "/clear", "/jobs"] {
             assert!(
                 items(&app, None, query)
                     .iter()
@@ -351,7 +358,7 @@ mod tests {
                 "{query}"
             );
         }
-        assert_eq!(items(&app, None, "new tab")[0].label, "New tab");
+        assert_eq!(items(&app, None, "new session")[0].label, "New session");
         assert_eq!(items(&app, None, "/help")[0].label, "/help");
     }
 
@@ -364,7 +371,6 @@ mod tests {
         let found = items(&with_tabs(Vim, 132, 36), None, "reviewer");
         assert_eq!(found[0].label, "Reviewer");
         assert_eq!(found[0].group, Group::Agents);
-        assert_eq!(found[1].group, Group::Tabs);
 
         let found = items(&with_tabs(Vim, 132, 36), None, "tools");
         assert_eq!(found[0].label, "Tools");
@@ -409,31 +415,27 @@ mod tests {
         for shown in [
             " Jump to ",
             " : rev",
-            " TABS",
             " SESSIONS",
             " ○ pack review notes",
             "yesterday",
             " AGENTS",
-            "open in a new tab",
+            "open in a new session",
             " WORKFLOWS",
             " review_changes   Review",
             " MENUS",
             "3 tools",
             " enter jump · ctrl-n/ctrl-p move · esc back",
-            "JUMP",
-            "type to filter tabs, sessions, agents, menus and commands",
+            "type to filter sessions, agents, menus and commands",
         ] {
             assert!(find(&s, shown).is_some(), "{shown}");
         }
         assert_eq!(find(&s, "COMMANDS"), None);
         let buf = &buffer(&app);
-        let lit = |row: u16| (0..132).filter(move |&x| buf[(x, row)].bg == theme::SEL_BG);
-        let (tabs, _) = find(&s, " TABS").expect("the tabs group");
-        let selected = "2 flaky · Reviewer";
-        assert!(s[usize::from(tabs + 1)].contains(selected));
-        assert!(lit(tabs + 1).count() > selected.len(), "the whole row");
+        let lit = |row: u16| (0..132).filter(move |&x| buf[(x, row)].bg == theme::FIELD);
         let (sessions, _) = find(&s, " SESSIONS").expect("the sessions group");
-        assert_eq!(lit(sessions + 1).count(), 0);
+        let selected = "○ flaky recovery test";
+        assert!(s[usize::from(sessions + 1)].contains(selected));
+        assert!(lit(sessions + 1).count() > selected.len(), "the whole row");
 
         let mut app = App::new(Emacs, 132, 36);
         press(&mut app, "alt-x");
@@ -453,7 +455,7 @@ mod tests {
             assert!(find(&s, shown).is_some(), "{shown}");
         }
         assert_eq!(find(&s, "enter jump"), None);
-        assert!(s[35].contains("MENU"));
+        assert!(s[34].contains("esc back one layer"));
     }
 
     #[test]
@@ -472,7 +474,7 @@ mod tests {
         let mut app = App::new(Vim, 132, 36);
         press(&mut app, "esc :");
         type_text(&mut app, "tabnew");
-        assert_eq!(items(&app, None, "tabnew")[0].label, "New tab");
+        assert_eq!(items(&app, None, "tabnew")[0].label, "New session");
         press(&mut app, "enter");
         assert_eq!(kinds(&app), [LayerKind::Jump, LayerKind::Picker]);
         press(&mut app, "esc");
@@ -504,12 +506,12 @@ mod tests {
         let mut app = with_tabs(Vim, 132, 36);
         app.push_layer(ACCOUNTS);
         press(&mut app, ":");
-        type_text(&mut app, "researcher");
+        type_text(&mut app, "reviewer");
         press(&mut app, "enter");
         assert!(app.layers.is_empty());
         assert_eq!(app.active, 3);
         assert_eq!(app.tabs[3].name, "new session");
-        assert_eq!(app.tabs[3].agent, "Researcher");
+        assert_eq!(app.tabs[3].agent, "Reviewer");
         assert_eq!(app.mode, Mode::Input);
     }
 
@@ -540,7 +542,6 @@ mod tests {
         let mut app = App::new(Vim, 132, 36);
         press(&mut app, "esc : a c c enter :");
         assert_eq!(kinds(&app), stack);
-        assert_eq!(app.chip(), "JUMP");
         assert!(app.layers[2].filter.is_empty());
 
         let mut app = App::new(Emacs, 132, 36);
@@ -612,7 +613,6 @@ mod tests {
         let others = [
             Group::Settings,
             Group::Nodes,
-            Group::Tabs,
             Group::Agents,
             Group::Workflows,
             Group::Menus,
@@ -628,9 +628,8 @@ mod tests {
                 assert!(find(&s, "○ cli ux redesign").is_some(), "{set:?} {width}");
                 assert!(find(&s, " Switch session ").is_some(), "{set:?} {width}");
                 assert_eq!(find(&s, "Jump to"), None, "{set:?} {width}");
-                let status = &s[usize::from(height - 1)];
-                assert!(status.starts_with(" SESSIONS "), "{set:?} {width}");
                 if width == 132 {
+                    let status = &s[usize::from(height - 2)];
                     assert!(status.contains("type to filter sessions"), "{set:?}");
                 }
                 for other in others {
@@ -669,7 +668,7 @@ mod tests {
         let s = screen(&app);
         let (row, column) = find(&s, "Sidebar: Background agents").expect("the last item");
         assert!(row < 13, "above the footer");
-        assert_eq!(buffer(&app)[(column, row)].bg, theme::SEL_BG);
+        assert_eq!(buffer(&app)[(column, row)].bg, theme::FIELD);
         assert!(find(&s, "enter jump").is_some());
 
         press(&mut app, "ctrl-n enter");
@@ -696,7 +695,6 @@ mod tests {
         type_text(&mut app, "switch key");
         press(&mut app, "enter down down enter");
         assert_eq!(app.keymap.set(), Emacs);
-        assert_eq!(app.chip(), "EMACS");
         assert!(app.layers.is_empty());
         press(&mut app, "alt-x");
         assert_eq!(kinds(&app), [LayerKind::Jump]);
@@ -708,17 +706,13 @@ mod tests {
         press(&mut app, "enter down enter");
         assert_eq!(app.keymap.set(), Vim);
         assert_eq!(app.mode, Mode::Normal);
-        assert_eq!(app.chip(), "NORMAL");
 
         let mut app = App::new(Regular, 132, 36);
-        press(&mut app, "esc");
-        assert_eq!(app.mode, Mode::Normal);
         press(&mut app, "ctrl-p");
         type_text(&mut app, "switch key");
         press(&mut app, "enter down enter");
         assert_eq!(app.keymap.set(), Vim);
         assert_eq!(app.mode, Mode::Input);
-        assert_eq!(app.chip(), "INPUT");
     }
 
     #[test]

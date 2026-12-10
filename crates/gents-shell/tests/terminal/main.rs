@@ -64,7 +64,7 @@ fn assert_cooked(e: &Exit) {
 #[test]
 fn ctrl_c_twice_quits_and_restores_the_terminal() {
     let s = Shell::start(&[], 36, 132);
-    s.wait_for_all(&["sample data", "INPUT"]);
+    s.wait_for_all(&["sample data", "tab agent"]);
     s.send("\x03");
     s.wait_for_all(&["ctrl-c again to quit"]);
     s.send("\x03");
@@ -82,7 +82,7 @@ fn raw_mode_is_off_after_quit() {
         36,
         132,
     );
-    s.wait_for_all(&["EMACS"]);
+    s.wait_for_all(&["ctrl-x o next pane"]);
     s.send("\x18\x03");
     let e = s.finish();
     assert!(e.text.contains("rc=0"), "{}", e.text);

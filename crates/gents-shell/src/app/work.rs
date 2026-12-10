@@ -53,7 +53,7 @@ pub fn job_rows(
     let mut rows = vec![header(counts, as_of), note("", Tone::Plain)];
     for (index, job) in shown {
         let (mark, tone) = match (job.ended, job.waiting) {
-            (Some(JobEnd::Done), _) => ('✓', Tone::Accent),
+            (Some(JobEnd::Done), _) => ('✓', Tone::Label),
             (Some(JobEnd::Failed), _) => ('✗', Tone::Del),
             (None, true) => ('!', Tone::Warn),
             (None, false) => ('●', Tone::Plain),
@@ -94,7 +94,7 @@ pub fn background_rows(
     let mut rows = vec![header(counts, as_of), note("", Tone::Plain)];
     for call in calls {
         let (mark, tone) = match call.done {
-            true => ('✓', Tone::Accent),
+            true => ('✓', Tone::Label),
             false => ('●', Tone::Plain),
         };
         let name = format!(" {mark} {}", call.name);
@@ -130,7 +130,7 @@ impl App {
                 self.job_open.as_deref(),
             ),
             View::Agents => background_rows(&self.background, session, &self.background_as_of),
-            View::Subagent | View::Mailbox => Vec::new(),
+            View::Subagent => Vec::new(),
         }
     }
 
@@ -356,7 +356,7 @@ mod tests {
             as_of: String::new(),
         });
 
-        press(&mut app, "j j j j enter");
+        press(&mut app, "shift-f6 j j j j enter");
 
         assert_eq!(app.view, View::Workflows);
         assert_eq!(selected_text(&app), " ● change unit: cli ux");
@@ -480,7 +480,8 @@ mod tests {
         );
         assert_eq!(selected_text(&app), " ● c job: fix login");
 
-        press(&mut app, "esc g t");
+        press(&mut app, "esc");
+        app.activate_tab(1);
 
         assert_eq!(app.active, 1);
         let rows = app.view_rows(View::Workflows);
@@ -516,7 +517,7 @@ mod tests {
         let shown = [
             row(" 0 running   0 waiting   2 finished", Tone::Label, false),
             row("", Tone::Plain, false),
-            row(" ✓ a job: fix login", Tone::Accent, true),
+            row(" ✓ a job: fix login", Tone::Label, true),
             row("     finished", Tone::Label, false),
             row(" ✗ b job: fix login", Tone::Del, true),
             row("     failed", Tone::Label, false),
@@ -593,11 +594,12 @@ mod tests {
             row("", Tone::Plain),
             row(" ● bash", Tone::Plain),
             row("     pending", Tone::Label),
-            row(" ✓ lint", Tone::Accent),
+            row(" ✓ lint", Tone::Label),
             row("     pending", Tone::Label),
         ];
         assert_eq!(shown(&app), s1);
-        press(&mut app, "esc g t");
+        press(&mut app, "esc");
+        app.activate_tab(1);
         let s2 = [
             row(" 1 background", Tone::Label),
             row("", Tone::Plain),

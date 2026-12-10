@@ -1,17 +1,16 @@
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-use ratatui::layout::{Margin, Position, Rect};
+use ratatui::layout::{Position, Rect};
 use ratatui::text::Span;
 
 use super::layers::LayerKind;
 use super::selection::Selection;
 use super::{App, Pane};
-use crate::draw::agent::{
-    chip_at, first_line, message_box_area, slash_area, slash_items, slash_rows, ChipHit,
-};
+use crate::draw::agent::{first_line, message_box_area, slash_area, slash_items, slash_rows};
 use crate::draw::layers::{jump_rows, list_area};
 use crate::draw::list::{self, row_at};
+use crate::draw::panel;
 use crate::draw::sessions::mailbox_lines;
-use crate::draw::sidebar::{self, first_diff_row, scope_at};
+use crate::draw::sidebar::{self, first_diff_row, scope_at, scope_y};
 use crate::draw::status::node_at;
 use crate::keys::Action;
 use crate::layout::{running_area, sidebar_rows_area, Right};
@@ -126,22 +125,23 @@ impl App {
 
     /// Follows `sessions::draw`: each box's rows scroll with its selection.
     fn click_sessions(&mut self, rect: Rect, at: Position) {
-        let (sessions, mailbox) = self.left_boxes(rect);
-        let rows = mailbox.inner(Margin::new(1, 1));
+        let (sessions, rows) = self.left_boxes(rect);
         if rows.contains(at) {
-            let lines = mailbox_lines(&self.mailbox_rows(), rows.width);
+            let lines = mailbox_lines(self, rows.width);
             let shown = list::shown(&lines, rows.height, self.mailbox_sel);
             if let Some(line) = shown.get(usize::from(at.y - rows.y)) {
                 self.show_item(line.row);
             }
             return;
         }
-        let rows = self.visible_rows(Pane::Sessions, sessions.inner(Margin::new(1, 1)));
+        let rows = self.visible_rows(Pane::Sessions, sessions);
         if !rows.contains(at) {
             return;
         }
         let session_rows = self.session_rows();
-        let row = row_at(&session_rows, rows, Some(self.sessions_sel), at.y);
+        let lines = list::clipped(&session_rows, rows.width);
+        let shown = list::shown(&lines, rows.height, Some(self.sessions_sel));
+        let row = shown.get(usize::from(at.y - rows.y)).map(|line| line.row);
         if let Some(row) = row.filter(|&row| session_rows[row].selectable()) {
             self.mailbox_sel = None;
             self.sessions_sel = row;
@@ -150,7 +150,7 @@ impl App {
     }
 
     fn click_sidebar(&mut self, rect: Rect, at: Position) {
-        if self.view == View::Diff && at.y == rect.y + 1 {
+        if self.view == View::Diff && at.y == scope_y(rect) {
             if let Some(scope) = scope_at(rect, at.x) {
                 self.set_scope(scope);
             }
@@ -159,9 +159,6 @@ impl App {
         let rows = sidebar_rows_area(rect, self.view);
         if !rows.contains(at) {
             return;
-        }
-        if self.view == View::Mailbox {
-            return self.click_pick(self.visible_rows(Pane::Sidebar, rows), at);
         }
         if let Some(file) = self.diff {
             let row = usize::from(at.y - rows.y);
@@ -181,14 +178,17 @@ impl App {
     }
 
     fn click_agent(&mut self, pane: Rect, at: Position) {
-        if at.y == pane.y + 1 {
-            self.click_chip(pane, at);
-            return;
-        }
-        let message_rows = self.message_rows(pane);
-        let slash = slash_area(pane, message_rows);
+        let (message_rows, pad) = (self.message_rows(pane), self.box_pad());
+        let slash = slash_area(pane, message_rows, pad);
         if self.slash.is_some() && slash.contains(at) {
             self.click_slash(slash_rows(slash), at);
+            return;
+        }
+        if let Some((panel, area)) = self.panel_area(pane).filter(|(_, area)| area.contains(at)) {
+            self.focus_pane(Pane::Panel);
+            if let Some(choice) = panel::choice_at(area, &panel, at.y) {
+                self.choose(choice + 1);
+            }
             return;
         }
         let rows = self.tabs[self.active].running.len() as u16;
@@ -208,7 +208,7 @@ impl App {
             self.tabs[self.active].toggle(item);
             return;
         }
-        if message_box_area(pane, message_rows).contains(at) {
+        if message_box_area(pane, message_rows, pad).contains(at) {
             self.act(Action::EnterInput);
         } else if self.conversation_area(pane).contains(at) {
             let point = self.conversation_point(pane, at);
@@ -239,7 +239,12 @@ impl App {
         let mut rows = self.conversation_rows(width);
         let whole = self.conversation_text(width);
         let (anchor, mut end) = selection.ordered();
-        for at in self.tabs[self.active].mark_rows(width) {
+        let lead = self.welcome_rows().len();
+        for at in self.tabs[self.active]
+            .mark_rows(width)
+            .into_iter()
+            .map(|at| at + lead)
+        {
             let shown = without_mark(&rows[at].0).to_string();
             let all = without_mark(&whole[at]);
             // A closed run's `…` stands for the rest of its first line: a selection over it copies that.
@@ -285,15 +290,6 @@ impl App {
         }
     }
 
-    fn click_chip(&mut self, pane: Rect, at: Position) {
-        match chip_at(self, pane, at.x) {
-            Some(ChipHit::Tab(index)) if index != self.active => self.activate_tab(index),
-            Some(ChipHit::Tab(_)) => self.focus_pane(Pane::Agent),
-            Some(ChipHit::New) => self.push_layer(LayerKind::Picker),
-            None => {}
-        }
-    }
-
     fn file_at(&self, pane: Rect, at: Position) -> Option<usize> {
         let area = self.visible_rows(Pane::Agent, self.conversation_rect(pane));
         if !area.contains(at) {
@@ -316,7 +312,7 @@ impl App {
         let tab = &self.tabs[self.active];
         let total = self.conversation_rows(area.width).len();
         let row = first_line(total, area.height, tab.scroll) + usize::from(at.y - area.y);
-        tab.opener_at(area.width, row)
+        tab.opener_at(area.width, row.checked_sub(self.welcome_rows().len())?)
     }
 
     fn wheel(&mut self, at: Position, down: bool) {
@@ -371,9 +367,11 @@ mod tests {
         mouse(app, MouseEventKind::Down(MouseButton::Left), column, row);
     }
 
+    /// The sample session, its gate left for the message box.
     fn session_app(width: u16, height: u16) -> App {
         let mut app = App::new(Vim, width, height);
         app.open_session(session_row("pack registry"));
+        press(&mut app, "shift-f6");
         app
     }
 
@@ -387,19 +385,16 @@ mod tests {
         let session = || session_app(132, 36);
         let files = || with_right_pane(with_sample_session(App::new(Vim, 132, 36)));
         type Target = (fn() -> App, &'static str, &'static str, fn(&App) -> bool);
-        let targets: [Target; 10] = [
+        let targets: [Target; 9] = [
             (fresh, "", "pack registry", |app| {
-                (app.tabs[0].name.as_str(), app.focus) == ("packs", Pane::Agent)
-            }),
-            (fresh, "", "+ New session", |app| {
-                top(app) == Some(LayerKind::Picker)
+                (app.tabs[0].name.as_str(), app.focus) == ("packs", Pane::Panel)
             }),
             (fresh, "ctrl-p", "App settings", |app| {
                 top(app) == Some(LayerKind::Menu(MenuId::AppSettings))
             }),
-            (session, "", "Triage · inbox", |app| {
+            (session, "", "Reviewer    auth", |app| {
                 let shown = app.subagent.as_ref().map(|shown| shown.agent.as_str());
-                (shown, app.tabs[0].agent.as_str()) == (Some("Triage"), "Engineer")
+                (shown, app.tabs[0].agent.as_str()) == (Some("Reviewer"), "Engineer")
                     && (app.view, app.focus, app.ctx())
                         == (View::Subagent, Pane::Sidebar, KeyCtx::Normal)
             }),
@@ -431,36 +426,12 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_a_tab_chip_switches_to_it() {
-        let mut app = session_app(132, 36);
-        click_text(&mut app, "flaky recovery");
-        assert_eq!((app.tabs.len(), app.active), (2, 1));
-        click_text(&mut app, "1 packs");
-        assert_eq!(app.active, 0);
-    }
-
-    #[test]
-    fn a_click_on_plus_opens_the_picker() {
-        let mut app = App::new(Vim, 132, 36);
-        let (row, column) = find(&screen(&app), " + ").expect("the new tab chip");
-        click(&mut app, column + 1, row);
-        assert_eq!(top(&app), Some(LayerKind::Picker));
-    }
-
-    #[test]
-    fn a_click_on_the_active_chip_of_a_plain_tab_keeps_it() {
-        let mut app = session_app(132, 36);
-        click_text(&mut app, "1 packs");
-        assert_eq!(app.tabs[0].name, "packs");
-    }
-
-    #[test]
     fn a_file_click_follows_a_scrolled_conversation() {
         let mut app = session_app(132, 36);
         let lines = app.tabs[0].lines.clone();
         app.tabs[0].lines = numbered(40);
         app.tabs[0].lines.extend(lines);
-        app.tabs[0].scroll = 3;
+        app.tabs[0].scroll = 1;
         click_text(&mut app, "A shell/mod.rs");
         assert_eq!(app.diff, Some(2));
     }
@@ -470,10 +441,10 @@ mod tests {
         let mut app = with_right_pane(with_sample_session(App::new(Vim, 132, 36)));
         app.show_file(1);
         assert_eq!(app.diff, Some(1));
-        click_text(&mut app, " working tree ");
+        click_text(&mut app, "working tree");
         assert_eq!(app.scope, Scope::Tree);
         assert_eq!(app.diff, None);
-        click(&mut app, 101, 1);
+        click(&mut app, 101, 3);
         assert_eq!(app.scope, Scope::Session);
         assert_eq!(app.view_sel[View::Diff as usize], 2, "the first file row");
     }
@@ -483,13 +454,17 @@ mod tests {
         let mut app = with_right_pane(with_sample_session(App::new(Vim, 132, 36)));
         let s = screen(&app);
         let right = |y: usize| s[y].chars().skip(98).collect::<String>();
-        assert!(right(5).starts_with("│ A shell/mod.rs  +3"), "{}", right(5));
-        click(&mut app, 110, 5);
+        assert!(
+            right(7).starts_with("   A shell/mod.rs  +3"),
+            "{}",
+            right(7)
+        );
+        click(&mut app, 110, 7);
         assert_eq!(app.view_sel[View::Diff as usize], 2);
         assert_eq!(app.diff, Some(2));
         let s = screen(&app);
-        let shown: String = s[3].chars().skip(98).collect();
-        assert!(shown.starts_with("│ A shell/mod.rs  +3"), "{shown}");
+        let shown: String = s[5].chars().skip(100).collect();
+        assert!(shown.starts_with(" A shell/mod.rs  +3"), "{shown}");
     }
 
     #[test]
@@ -505,17 +480,20 @@ mod tests {
         let mut app = with_right_pane(with_sample_session(App::new(Vim, 104, 30)));
         click(&mut app, 100, 5);
         assert_eq!(top(&app), Some(LayerKind::Sidebar));
-        click_text(&mut app, "M cli/mod.rs");
+        let s = screen(&app);
+        let row = s.iter().rposition(|row| row.contains("M cli/mod.rs"));
+        let row = row.expect("the layer's row, under the conversation's");
+        let (_, column) = find(&s[row..], "M cli/mod.rs").expect("the file");
+        click(&mut app, column, row as u16);
         assert_eq!(app.diff, Some(1));
     }
 
     #[test]
     fn a_click_on_a_picker_row_opens_that_agent() {
         let mut app = App::new(Vim, 132, 36);
-        let (row, column) = find(&screen(&app), " + ").expect("the new tab chip");
-        click(&mut app, column + 1, row);
-        click_text(&mut app, "Researcher ");
-        assert_eq!(app.tabs[app.active].agent, "Researcher");
+        app.push_layer(LayerKind::Picker);
+        click_text(&mut app, "Reviewer ");
+        assert_eq!(app.tabs[app.active].agent, "Reviewer");
         assert!(app.layers.is_empty());
     }
 
@@ -691,7 +669,7 @@ mod tests {
     #[test]
     fn other_buttons_do_nothing() {
         let mut app = session_app(132, 36);
-        let (row, column) = find(&screen(&app), "Triage · inbox").expect("a row");
+        let (row, column) = find(&screen(&app), "Reviewer    auth").expect("a row");
         for kind in [
             MouseEventKind::Down(MouseButton::Right),
             MouseEventKind::Up(MouseButton::Left),
@@ -741,6 +719,7 @@ mod tests {
             item: None,
             change: None,
             under: None,
+            tool: None,
             request: None,
         }];
         let shown = screen(&app);
@@ -856,6 +835,7 @@ mod tests {
             item: Some(item.to_string()),
             change: None,
             under: under.map(str::to_string),
+            tool: None,
             request: None,
         };
         let tab = &mut app.tabs[0];
@@ -963,7 +943,7 @@ mod tests {
         assert_eq!(matches(&lines, "needle").len(), 1);
         assert_ne!(
             buffer(&app)[(clip, start.0)].bg,
-            theme::MATCH,
+            theme::MARKER,
             "the clip hides the match, so its `…` is not lit"
         );
     }
@@ -982,6 +962,7 @@ mod tests {
                 item: Some(item.to_string()),
                 change: None,
                 under: under.map(str::to_string),
+                tool: None,
                 request: None,
             };
             app.tabs[0].put(line("  ✓ run   ls", "c2", None));
@@ -1033,8 +1014,8 @@ mod tests {
     fn emacs_takes_the_same_clicks() {
         let mut app = App::new(Emacs, 132, 36);
         click_text(&mut app, "pack registry");
-        click_text(&mut app, "Triage · inbox");
-        assert!(find(&screen(&app), "Subagent: Triage").is_some());
+        click_text(&mut app, "Reviewer    auth");
+        assert!(find(&screen(&app), "Subagent: Reviewer").is_some());
         assert_eq!(app.tabs[0].agent, "Engineer");
     }
 }

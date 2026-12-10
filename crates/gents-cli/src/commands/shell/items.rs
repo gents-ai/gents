@@ -1,6 +1,8 @@
+use std::time::Instant;
+
 use base64::Engine as _;
-use chrono::{DateTime, Local, NaiveDate};
-use gents_observe::client_inference::AgentView;
+use chrono::{DateTime, Local, NaiveDate, Utc};
+use gents_observe::client_inference::{AgentView, InferenceBackendView};
 use gents_observe::client_projection::canonical_output::{
     project_canonical_message, terminal_tool_output, CanonicalMessageProjection,
 };
@@ -10,6 +12,9 @@ use gents_protocol::background_completion::is_background_completion_notification
 use gents_protocol::client_protocol::ClientTurnState;
 use gents_protocol::file_changes::{FileImage, ToolFileChanges};
 use gents_protocol::message::{AssistantContent, Message, ToolResultContent, UserContent};
+use gents_protocol::node_readiness::{
+    AgentReadinessEntry, AgentReadinessState, AgentReadinessUnavailableReason,
+};
 use gents_protocol::output::{
     MessageBlock, MessagePublication, MessageRole, PayloadPresentation, TranscriptMessage,
 };
@@ -19,9 +24,11 @@ use gents_protocol::tool_names::{
     is_agent_new_call, is_process_spawn_call, is_session_message_call,
 };
 use gents_protocol::transcript::present_message;
-use gents_shell::app::transcript::{elapsed, ChatLine};
+use gents_shell::app::transcript::{elapsed, ChatLine, Tool, ToolState};
 use gents_shell::sample::{Opens, RunState, Running, Tone};
-use gents_shell::source::{Agent, Change, ChangeKind, Day, ItemSession, Session, SessionState};
+use gents_shell::source::{
+    Agent, Change, ChangeKind, Day, ItemSession, Readiness, Session, SessionState,
+};
 use gents_tools::rendering::{command_streams, completion_metadata, CompletionMetadata};
 use rapidhash::{HashMapExt, RapidHashMap};
 use serde_json::Value;
@@ -101,29 +108,57 @@ pub(super) fn placed(store: &ClientStore, session: &str) -> Option<ItemSession> 
     None
 }
 
-/// The enabled agents the runtime has made ready, its default first and marked so.
-pub(super) fn agents(views: &[AgentView], ready: &[String]) -> Vec<Agent> {
-    let runnable = views
-        .iter()
-        .filter(|view| view.enabled && ready.contains(&view.agent_did));
-    let (default, rest): (Vec<_>, Vec<_>) = runnable.partition(|view| view.is_default);
+/// The enabled agents, the default first and marked so, each with what its readiness `entries`
+/// say: whether it can run, its model, and the name of the backend in `backends` it runs on.
+pub(super) fn agents(
+    views: &[AgentView],
+    entries: &[AgentReadinessEntry],
+    backends: &[InferenceBackendView],
+) -> Vec<Agent> {
+    let enabled = views.iter().filter(|view| view.enabled);
+    let (default, rest): (Vec<_>, Vec<_>) = enabled.partition(|view| view.is_default);
     default
         .iter()
         .chain(&rest)
         .map(|view| {
             let name = agent_name(view);
-            let text = match view.is_default {
-                true => format!(" {name:<12} default"),
-                false => format!(" {name}"),
+            let entry = entries
+                .iter()
+                .find(|entry| entry.agent_did == view.agent_did);
+            let inference = entry.and_then(|entry| entry.effective_inference.as_ref());
+            let backend = inference.and_then(|inference| inference.backend_id.as_ref());
+            let backend = backend.and_then(|id| backends.iter().find(|row| row.backend_id == *id));
+            let ready = readiness(entry);
+            let (text, tone) = match (&ready, view.is_default) {
+                (Readiness::Ready, true) => (format!(" {name:<12} default"), Tone::Plain),
+                (Readiness::Ready, false) => (format!(" {name}"), Tone::Plain),
+                (Readiness::SignedOut, _) => (format!(" {name:<12} signed out"), Tone::Warn),
+                (Readiness::Unavailable(why), _) => (format!(" {name:<12} {why}"), Tone::Warn),
             };
             Agent {
                 id: view.agent_did.clone(),
                 name,
                 text,
-                tone: Tone::Plain,
+                tone,
+                model: inference.map(|inference| clean(&inference.model_name)),
+                account: backend.and_then(|row| row.name.as_deref()).map(clean),
+                role: view.description.as_deref().map(clean),
+                ready,
             }
         })
         .collect()
+}
+
+/// A missing credential signs the agent out; any other reason, or no entry, leaves it
+/// unavailable, saying why.
+fn readiness(entry: Option<&AgentReadinessEntry>) -> Readiness {
+    use AgentReadinessUnavailableReason::CredentialsRequired;
+    match entry.map(|entry| (entry.state, entry.reason)) {
+        Some((AgentReadinessState::Ready, _)) => Readiness::Ready,
+        Some((_, Some(CredentialsRequired))) => Readiness::SignedOut,
+        Some((_, Some(reason))) => Readiness::Unavailable(reason.public_message().to_string()),
+        _ => Readiness::Unavailable("unavailable".to_string()),
+    }
 }
 
 pub(super) fn agent_name(view: &AgentView) -> String {
@@ -137,27 +172,114 @@ fn did_tail(did: &str) -> &str {
     did.rsplit_once(':').map_or(did, |(_, tail)| tail)
 }
 
-/// A subagent's running row, named by its agent as the agent picker names agents.
-pub(super) fn subagent(child: &CausedSession, agents: &[AgentView]) -> Running {
+/// A subagent's running row, named by its agent as the agent picker names agents. Its agent's
+/// readiness is as `listed` to the shell.
+pub(super) fn subagent(child: &CausedSession, agents: &[AgentView], listed: &[Agent]) -> Running {
     let agent = agents.iter().find(|view| view.agent_did == child.agent_did);
     let name = agent.map_or_else(|| did_tail(&child.agent_did).to_string(), agent_name);
+    let signed_out = listed
+        .iter()
+        .find(|agent| agent.id == child.agent_did && agent.ready == Readiness::SignedOut);
+    let latest = &child.latest;
     use gents_protocol::request_lifecycle::RequestLifecycleState as Request;
     // A request parked on its backend resumes when the model answers again, so it has not ended.
-    let (status, state) = match child.latest.lifecycle_state {
-        Some(Request::WaitingForBackend | Request::ResumingBackend) => {
-            ("waiting for its model", RunState::Working)
+    let (status, state) = match (latest.lifecycle_state, signed_out) {
+        (Some(state), Some(agent)) if !state.is_terminal() => {
+            let status = match &agent.account {
+                Some(account) => format!("signed out of {account}"),
+                None => "signed out".to_string(),
+            };
+            (status, RunState::SignedOut)
         }
-        Some(Request::Failed | Request::Dead) => ("error", RunState::Failed),
-        Some(state) if !state.is_terminal() => ("working", RunState::Working),
-        _ => ("finished", RunState::Done),
+        (Some(Request::WaitingForBackend | Request::ResumingBackend), _) => {
+            ("waiting for its model".to_string(), RunState::Working)
+        }
+        (Some(Request::Failed | Request::Dead), _) => {
+            let stopped = match &latest.failure_reason {
+                Some(why) => format!("stopped: {}", clean(why)),
+                None => "stopped".to_string(),
+            };
+            (stopped, RunState::Failed)
+        }
+        (Some(state), _) if !state.is_terminal() => ("working".to_string(), RunState::Working),
+        _ => (done(latest), RunState::Done),
     };
     Running {
         name,
         job: session_title(None, child.first.content.as_deref()),
-        status: status.to_string(),
+        status,
         state,
         opens: Opens::Agent(child.scope.session_id.clone()),
     }
+}
+
+/// `done`, and how long the request ran from its creation to its end when both are known.
+fn done(request: &AgentRequestRow) -> String {
+    let at = |stamp: Option<&String>| DateTime::parse_from_rfc3339(stamp?).ok();
+    let created = at(request.created_at.as_ref());
+    let ended = at(request.terminalized_at.as_ref());
+    let spent = ended
+        .zip(created)
+        .and_then(|(end, start)| (end - start).to_std().ok());
+    match spent {
+        Some(spent) => format!("done {}", elapsed(spent)),
+        None => "done".to_string(),
+    }
+}
+
+/// The lines of a request's opening message when a trigger or another session sent it: a row
+/// naming who, then the message folded under it. The row's task id is read from the trigger
+/// header, which no helper exposes.
+fn opening(request: &AgentRequestRow, body: &str, id: &str) -> Option<Vec<ChatLine>> {
+    use gents_session::request::lifecycle::{request_origin, RequestOrigin};
+    let content = request.content.as_deref()?;
+    if clean(content).trim() != body.trim() {
+        return None;
+    }
+    let (who, whole) = match request_origin(request) {
+        RequestOrigin::Trigger {
+            trigger_id,
+            trigger_kind,
+        } => {
+            let whole = gents_automation::triggers::engine::trigger_display_body(request)?;
+            let header = &content[..content.len() - whole.len()];
+            let task = header.split_once("task:").map(|(_, rest)| rest);
+            let task = task.and_then(|rest| rest.split(" · ").next());
+            let kind = if trigger_kind == Some("event") {
+                "event"
+            } else {
+                "scheduled"
+            };
+            let task = task.map_or(String::new(), |task| format!(" → task {task}"));
+            (format!("{kind} · {trigger_id}{task}"), whole)
+        }
+        RequestOrigin::SessionMessage { .. } => {
+            let whole =
+                gents_session::request::lifecycle::signed_session_message_display_body(request)?;
+            let source = request.input.as_ref()?.started_by.as_ref()?;
+            let signer = request.admission_signer_did.as_deref()?;
+            let agent = signer.strip_prefix(&format!("{}:", source.node_did));
+            let who = format!(
+                "message from {} · session {}",
+                agent.unwrap_or(signer),
+                source.session_id
+            );
+            (who, whole)
+        }
+        _ => return None,
+    };
+    let at = request.created_at.as_deref();
+    let at = at.and_then(|at| DateTime::parse_from_rfc3339(at).ok());
+    let at = at.map(|at| super::work::clock(at.with_timezone(&Local)));
+    let row = match at {
+        Some(at) => format!("{who} · {at}"),
+        None => who,
+    };
+    let whole = ChatLine {
+        under: Some(id.to_string()),
+        ..shown_line(whole.to_string(), Tone::Label, format!("{id}/body"))
+    };
+    Some(vec![shown_line(row, Tone::Label, id.to_string()), whole])
 }
 
 /// An opened session's lines, and the sequence its next message takes.
@@ -330,6 +452,7 @@ pub(super) fn transcript(
                     let named = names.get(tool_call_doc_id).map(String::as_str);
                     if is_command(named.unwrap_or_default(), command) {
                         let result = tool_result(&message, call);
+                        exited(&mut lines, tool_call_doc_id, &result);
                         lines.extend(output(tool_call_doc_id, &result));
                     }
                 }
@@ -354,11 +477,14 @@ pub(super) fn transcript(
                 delivered.push(call);
             }
             MessageRole::User if shown.has_visible_body() => {
-                let held = request.and_then(|request| requests.get(request));
-                lines.push(ChatLine {
-                    request: held.map(|held| held.request_id.clone()),
-                    ..shown_line(body, Tone::You, id)
-                });
+                let held = request.and_then(|request| requests.get(request)).copied();
+                match held.and_then(|held| opening(held, &body, &id)) {
+                    Some(opening) => lines.extend(opening),
+                    None => lines.push(ChatLine {
+                        request: held.map(|held| held.request_id.clone()),
+                        ..shown_line(body, Tone::You, id)
+                    }),
+                }
             }
             MessageRole::Assistant => {
                 if let Some(reasoning) = reasoning.filter(|text| !text.trim().is_empty()) {
@@ -408,6 +534,7 @@ pub(super) fn transcript(
             continue;
         }
         if let Ok(Some(result)) = terminal_tool_output(tool, &segments, denied, denials) {
+            exited(&mut lines, id, &result);
             let call = |line: &ChatLine| {
                 line.item.as_deref() == Some(id) || line.under.as_deref() == Some(id)
             };
@@ -485,37 +612,41 @@ fn tool_lines(
     arguments: &Value,
     changed: Option<&[Change]>,
 ) -> Vec<ChatLine> {
-    let (mark, tone) = match tool.map(state) {
-        None | Some(Some(ToolCallState::Pending | ToolCallState::Running)) => RUNNING,
-        Some(Some(ToolCallState::Completed)) => DONE,
-        Some(_) => FAILED,
+    let state = match tool.map(state) {
+        None | Some(Some(ToolCallState::Pending | ToolCallState::Running)) => ToolState::Running,
+        Some(Some(ToolCallState::Completed)) => ToolState::Done,
+        Some(_) => ToolState::Failed,
     };
-    let line = |text: String, tone| shown_line(text, tone, id.to_string());
+    let started = tool.and_then(|tool| tool.started_at.as_deref());
+    let since = started
+        .filter(|_| state == ToolState::Running)
+        .and_then(since);
+    let row = |verb: &str, subject: String| {
+        let verb = verb.to_string();
+        let tool = Tool {
+            verb,
+            subject,
+            state,
+            since,
+            reason: None,
+        };
+        tool.line(Some(id.to_string()))
+    };
     if is_session_message_call(name, arguments) {
-        let first = first_prompt_line(name, arguments);
-        return vec![line(format!("  ◆ {first}"), Tone::Label)];
+        return vec![row("spawn", first_prompt_line(name, arguments))];
     }
     if is_process_spawn_call(name, arguments) {
         if let Some(spawned) = subject(name, tool, arguments) {
-            return ran(id, format!("  {mark} spawn"), spawned, tone);
+            return ran(id, spawned, |shown| row("spawn", shown));
         }
     }
     if is_command(name, tool) {
-        return ran(
-            id,
-            format!("  {mark} run  "),
-            command(name, arguments),
-            tone,
-        );
+        return ran(id, command(name, arguments), |shown| row("run", shown));
     }
     if FILE_TOOLS.contains(&name) {
         let edited = |n: usize, path: String| ChatLine {
-            text: format!("  {mark} edit  {path}"),
-            tone,
             item: Some(format!("{id}/{n}")),
-            change: None,
-            under: None,
-            request: None,
+            ..row("edit", path)
         };
         return match changed {
             Some(changes) => changes
@@ -544,7 +675,13 @@ fn tool_lines(
         tool.and_then(|tool| tool.selected_tool_name.as_deref()),
         name,
     );
-    vec![line(format!("  {mark} {service} {called}"), tone)]
+    vec![row(&format!("{service} {called}"), String::new())]
+}
+
+/// When a call that started `at` started, on this process's clock, which the shell shares.
+fn since(at: &str) -> Option<Instant> {
+    let age = Utc::now() - DateTime::parse_from_rfc3339(at).ok()?.to_utc();
+    Instant::now().checked_sub(age.to_std().unwrap_or_default())
 }
 
 /// What a background call's completion names it by: an agent call's first prompt line, a
@@ -612,34 +749,25 @@ fn folded(command: &str) -> Option<String> {
     }
 }
 
-/// `head`, then a command's first line; when that is cut, the whole command follows, opening
-/// under the line as `{id}/command`.
-fn ran(id: &str, head: String, command: String, tone: Tone) -> Vec<ChatLine> {
+/// The line `head` makes of a command's first line; when that is cut, the whole command
+/// follows, opening under the line as `{id}/command`.
+fn ran(id: &str, command: String, head: impl FnOnce(String) -> ChatLine) -> Vec<ChatLine> {
     let Some(shown) = folded(&command) else {
-        return vec![shown_line(
-            format!("{head} {command}"),
-            tone,
-            id.to_string(),
-        )];
+        return vec![head(command)];
     };
     let whole = ChatLine {
         under: Some(id.to_string()),
         ..shown_line(command, Tone::Label, format!("{id}/command"))
     };
-    vec![
-        shown_line(format!("{head} {shown}"), tone, id.to_string()),
-        whole,
-    ]
+    vec![head(shown), whole]
 }
 
 /// A command's output line, opening under its command's line `id`; none for no output. Its
 /// first line is the runner's metadata when it starts `gents_exec:`, and of the streams after
 /// it the line shows stdout, or stderr when stdout is empty.
 fn output(id: &str, result: &str) -> Option<ChatLine> {
-    let shown = match result.strip_prefix("gents_exec:") {
-        Some(rest) => {
-            let (header, body) = rest.split_once('\n').unwrap_or((rest, ""));
-            let meta = serde_json::from_str::<Value>(header).ok();
+    let shown = match exec(result) {
+        Some((meta, body)) => {
             let streams = command_streams(body, meta.as_ref().and_then(Value::as_object));
             match streams.stdout.trim().is_empty() {
                 true => streams.stderr,
@@ -654,6 +782,29 @@ fn output(id: &str, result: &str) -> Option<ChatLine> {
         under: Some(id.to_string()),
         ..shown_line(capped(shown), Tone::Label, format!("{id}/output"))
     })
+}
+
+/// The runner's metadata and the streams after it, when `result` starts `gents_exec:`.
+fn exec(result: &str) -> Option<(Option<Value>, &str)> {
+    let rest = result.strip_prefix("gents_exec:")?;
+    let (header, body) = rest.split_once('\n').unwrap_or((rest, ""));
+    Some((serde_json::from_str(header).ok(), body))
+}
+
+/// A command whose runner says it exited non-zero failed, whatever its call's state: its
+/// row, the last line of `lines` showing call `id`, says so.
+fn exited(lines: &mut [ChatLine], id: &str, result: &str) {
+    let code = exec(result).and_then(|(meta, _)| meta?["exit_code"].as_i64());
+    let Some(code) = code.filter(|code| *code != 0) else {
+        return;
+    };
+    let call = lines
+        .iter_mut()
+        .rfind(|line| line.item.as_deref() == Some(id));
+    if let Some(tool) = call.and_then(|line| line.tool.as_mut()) {
+        tool.state = ToolState::Failed;
+        tool.reason = Some(format!("exit {code}"));
+    }
 }
 
 /// The call a completion notification delivers to, and what its envelope says.
@@ -679,7 +830,9 @@ fn notice(metadata: &CompletionMetadata, subject: &str, id: &str) -> Vec<ChatLin
         ("failed", Some("deadline_exceeded")) => (FAILED, "timed out"),
         _ => (FAILED, "failed"),
     };
-    ran(id, format!("  {mark} {verb:<5}"), clean(subject), tone)
+    ran(id, clean(subject), |shown| {
+        shown_line(format!("  {mark} {verb:<5} {shown}"), tone, id.to_string())
+    })
 }
 
 /// The running turn's reasoning and reply, under the sequence its message will take.
@@ -695,10 +848,9 @@ pub(super) fn live(next: u32, reasoning: &str, reply: &str) -> Vec<ChatLine> {
         .collect()
 }
 
-const RUNNING: (char, Tone) = ('…', Tone::Warn);
 const DONE: (char, Tone) = ('✓', Tone::Label);
 /// Failed, timed out or cancelled.
-const FAILED: (char, Tone) = ('✗', Tone::Warn);
+const FAILED: (char, Tone) = ('✗', Tone::Del);
 
 fn shown_line(text: String, tone: Tone, item: String) -> ChatLine {
     ChatLine {
@@ -707,6 +859,7 @@ fn shown_line(text: String, tone: Tone, item: String) -> ChatLine {
         item: Some(item),
         change: None,
         under: None,
+        tool: None,
         request: None,
     }
 }
@@ -757,6 +910,10 @@ mod tests {
     use gents_protocol::file_changes::{
         FileChangeImages, FileImage, FilePermissions, ToolFileChanges, FILE_CHANGES_VERSION,
     };
+    use gents_protocol::node_readiness::{
+        AgentReadinessEntry, AgentReadinessState, AgentReadinessUnavailableReason as Reason,
+        EffectiveInferenceSettings, ReasoningEffortBinding, ServiceTierBinding,
+    };
     use gents_protocol::output::rows::{OutputSegmentRow, TranscriptMessageRow};
     use gents_protocol::output::{
         MessageBlock, MessagePublication, MessageRole, OutputSource, OutputWriter,
@@ -765,9 +922,9 @@ mod tests {
     use gents_protocol::row::{AgentRequestRow, AgentToolCallRow, CompactionEntryRow};
     use gents_protocol::session::AgentSession;
     use gents_protocol::tool_names::{AGENT_TOOL_NAME, PROCESS_TOOL_NAME};
-    use gents_shell::app::transcript::ChatLine;
+    use gents_shell::app::transcript::{ChatLine, Tool, ToolState};
     use gents_shell::sample::{Opens, RunState, Running, Tone};
-    use gents_shell::source::{Change, ChangeKind, Day, SessionState};
+    use gents_shell::source::{Change, ChangeKind, Day, Readiness, SessionState};
     use rapidhash::{HashMapExt, RapidHashMap};
     use serde_json::{json, Value};
 
@@ -859,7 +1016,7 @@ mod tests {
     }
 
     #[test]
-    fn the_default_agent_leads_and_only_ready_enabled_agents_are_listed() {
+    fn the_default_agent_leads_and_every_enabled_agent_is_listed() {
         let mut reviewer = agent("did:key:z:reviewer", "reviewer", true, false);
         reviewer.display_name = String::new();
         let views = [
@@ -868,9 +1025,18 @@ mod tests {
             agent("did:key:z:off", "off", false, false),
             agent("did:key:z:unready", "unready", true, false),
         ];
-        let ready = ["did:key:z:reviewer", "did:key:z:default", "did:key:z:off"].map(String::from);
+        let entries = [
+            entry("did:key:z:reviewer", None, None),
+            entry("did:key:z:default", None, None),
+            entry("did:key:z:off", None, None),
+            entry(
+                "did:key:z:unready",
+                Some(Reason::BackendNotConfigured),
+                None,
+            ),
+        ];
 
-        let listed = agents(&views, &ready);
+        let listed = agents(&views, &entries, &[]);
 
         let shown: Vec<_> = listed
             .iter()
@@ -881,27 +1047,135 @@ mod tests {
             [
                 ("did:key:z:default", "Engineer", " Engineer     default"),
                 ("did:key:z:reviewer", "reviewer", " reviewer"),
+                (
+                    "did:key:z:unready",
+                    "unready",
+                    " unready      inference backend is not configured"
+                ),
+            ]
+        );
+        let unready = &listed[2].ready;
+        let why = Readiness::Unavailable("inference backend is not configured".to_string());
+        assert_eq!(*unready, why);
+    }
+
+    fn entry(
+        did: &str,
+        reason: Option<Reason>,
+        inference: Option<EffectiveInferenceSettings>,
+    ) -> AgentReadinessEntry {
+        let state = match reason {
+            None => AgentReadinessState::Ready,
+            Some(_) => AgentReadinessState::Unavailable,
+        };
+        AgentReadinessEntry {
+            agent_did: did.to_string(),
+            state,
+            reason,
+            effective_inference: inference,
+        }
+    }
+
+    #[test]
+    fn agents_keep_signed_out_ones_with_their_state() {
+        let views = [
+            agent("did:key:z:default", "Engineer", true, true),
+            agent("did:key:z:out", "Researcher", true, false),
+        ];
+        let entries = [
+            entry("did:key:z:default", None, None),
+            entry("did:key:z:out", Some(Reason::CredentialsRequired), None),
+        ];
+
+        let listed = agents(&views, &entries, &[]);
+
+        let shown: Vec<_> = listed
+            .iter()
+            .map(|agent| (agent.id.as_str(), agent.ready.clone()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("did:key:z:default", Readiness::Ready),
+                ("did:key:z:out", Readiness::SignedOut),
             ]
         );
     }
 
     #[test]
-    fn a_caused_session_becomes_a_subagent_row() {
+    fn agents_carry_model_account_and_role() {
+        let mut engineer = agent("did:key:z:default", "Engineer", true, true);
+        engineer.description = Some("writes and changes code".to_string());
+        let inference = EffectiveInferenceSettings {
+            profile_id: None,
+            backend_id: Some("b1".to_string()),
+            model_name: "sonnet 5.5".to_string(),
+            reasoning_effort: None,
+            service_tier: ServiceTierBinding::Unset,
+            reasoning_effort_dispatch: ReasoningEffortBinding::Unset,
+        };
+        let backend = json!({
+            "backendId": "b1", "name": "ChatGPT", "apiKeyConfigured": false, "tags": [],
+            "models": [], "advertisedModels": [],
+        });
+        let backends = [serde_json::from_value(backend).unwrap()];
+
+        let listed = agents(
+            &[engineer],
+            &[entry("did:key:z:default", None, Some(inference))],
+            &backends,
+        );
+
+        let agent = &listed[0];
+        assert_eq!(agent.model.as_deref(), Some("sonnet 5.5"));
+        assert_eq!(agent.account.as_deref(), Some("ChatGPT"));
+        assert_eq!(agent.role.as_deref(), Some("writes and changes code"));
+    }
+
+    fn caused(latest: AgentRequestRow) -> CausedSession {
         use gents_protocol::session::SessionScope;
-        use gents_session::session::caused::CausedSession;
         let scope = |session: &str| SessionScope {
             node_did: "n".to_string(),
             session_id: session.to_string(),
             requester_did: Some("u".to_string()),
         };
-        let child = |state: &str| CausedSession {
+        CausedSession {
             scope: scope("c1"),
             agent_did: "did:key:z:researcher".to_string(),
             caused_by_scope: scope("s1"),
             depth: 1,
             first: request("r1", "c1", "completed", "look into it\nthen report", ""),
-            latest: request("r2", "c1", state, "more", ""),
-        };
+            latest,
+        }
+    }
+
+    #[test]
+    fn a_failed_subagent_says_why() {
+        let mut failed = request("r2", "c1", "failed", "more", "");
+        failed.failure_reason = Some("rate limited".to_string());
+
+        let row = subagent(&caused(failed), &[], &[]);
+
+        assert_eq!(
+            (row.status.as_str(), row.state),
+            ("stopped: rate limited", RunState::Failed)
+        );
+    }
+
+    #[test]
+    fn a_finished_subagent_says_how_long() {
+        let mut done = request("r2", "c1", "completed", "more", "2026-11-26T12:00:00Z");
+        done.terminalized_at = Some("2026-11-26T12:06:00Z".to_string());
+
+        let row = subagent(&caused(done), &[], &[]);
+
+        assert!(row.status.starts_with("done 6m"), "{}", row.status);
+        assert_eq!(row.state, RunState::Done);
+    }
+
+    #[test]
+    fn a_caused_session_becomes_a_subagent_row() {
+        let child = |state: &str| caused(request("r2", "c1", state, "more", ""));
         let row = |status: &str, state| Running {
             name: "Researcher".to_string(),
             job: "look into it".to_string(),
@@ -923,15 +1197,15 @@ mod tests {
                 "resumingBackend",
                 row("waiting for its model", RunState::Working),
             ),
-            ("completed", row("finished", RunState::Done)),
-            ("interrupted", row("finished", RunState::Done)),
-            ("superseded", row("finished", RunState::Done)),
-            ("failed", row("error", RunState::Failed)),
-            ("dead", row("error", RunState::Failed)),
+            ("completed", row("done", RunState::Done)),
+            ("interrupted", row("done", RunState::Done)),
+            ("superseded", row("done", RunState::Done)),
+            ("failed", row("stopped", RunState::Failed)),
+            ("dead", row("stopped", RunState::Failed)),
         ] {
-            assert_eq!(subagent(&child(state), &named), expected, "{state}");
+            assert_eq!(subagent(&child(state), &named, &[]), expected, "{state}");
         }
-        let unnamed = subagent(&child("completed"), &[]);
+        let unnamed = subagent(&child("completed"), &[], &[]);
         assert_eq!(
             unnamed.name, "researcher",
             "named by its DID without an agent"
@@ -1190,6 +1464,19 @@ mod tests {
 
     type Edits = RapidHashMap<String, Option<Vec<Change>>>;
 
+    /// The row of tool call `item`.
+    fn tool(verb: &str, subject: &str, state: ToolState, item: &str) -> ChatLine {
+        let (verb, subject) = (verb.to_string(), subject.to_string());
+        let shown = Tool {
+            verb,
+            subject,
+            state,
+            since: None,
+            reason: None,
+        };
+        shown.line(Some(item.to_string()))
+    }
+
     /// `line`, opening under item `parent`.
     fn under(parent: &str, line: ChatLine) -> ChatLine {
         ChatLine {
@@ -1236,7 +1523,7 @@ mod tests {
         let read = page.read(&[], &Edits::new());
         let expected = vec![
             line("hello", You, "m0"),
-            line("  ✓ run   cargo test", Label, "t1"),
+            tool("run", "cargo test", ToolState::Done, "t1"),
             under("t1", line("ok", Label, "t1/output")),
             line("started it", Reply, "m2"),
         ];
@@ -1254,8 +1541,56 @@ mod tests {
         });
         page.tool(0, "p1", PROCESS_TOOL_NAME, spawn, "completed");
         let read = page.read(&[], &Edits::new());
-        let spawned = line("  ✓ spawn cargo test -p gents", Tone::Label, "p1");
+        let spawned = tool("spawn", "cargo test -p gents", ToolState::Done, "p1");
         assert_eq!(read.lines, [spawned]);
+    }
+
+    #[test]
+    fn a_failed_run_carries_its_exit_code() {
+        let mut page = Page::default();
+        let cargo = json!({ "command": "cargo", "args": ["test"] });
+        page.tool(0, "t1", "bash", cargo, "completed");
+        page.result(
+            1,
+            "t1",
+            "gents_exec: {\"exit_code\":101}\nerror: test failed\n",
+        );
+
+        let read = page.read(&[], &Edits::new());
+
+        let ran = read
+            .lines
+            .iter()
+            .find(|shown| shown.item.as_deref() == Some("t1"));
+        let tool = ran
+            .and_then(|shown| shown.tool.clone())
+            .expect("a tool row");
+        assert_eq!(
+            *tool,
+            Tool {
+                verb: "run".to_string(),
+                subject: "cargo test".to_string(),
+                state: ToolState::Failed,
+                since: None,
+                reason: Some("exit 101".to_string()),
+            }
+        );
+    }
+
+    #[test]
+    fn a_running_tool_carries_its_start() {
+        let mut page = Page::default();
+        let cargo = json!({ "command": "cargo", "args": ["test"] });
+        page.tool(0, "t1", "bash", cargo, "running");
+        let started = chrono::Utc::now() - chrono::Duration::seconds(12);
+        page.rows.tool_calls[0].started_at = Some(started.to_rfc3339());
+
+        let read = page.read(&[], &Edits::new());
+
+        let tool = read.lines[0].tool.as_ref().expect("a tool row");
+        let since = tool.since.expect("when it started");
+        let carried = since.elapsed() >= std::time::Duration::from_secs(12);
+        assert!(carried, "{:?}", since.elapsed());
     }
 
     fn compacted(key: &str, through: i64) -> CompactionEntryRow {
@@ -1265,7 +1600,7 @@ mod tests {
 
     #[test]
     fn each_message_and_tool_call_maps_to_its_rows() {
-        use Tone::{Label, Reply, Warn, You};
+        use Tone::{Label, Reply, You};
         let mut page = Page::default();
         page.text(0, MessageRole::User, "hello");
         page.text(1, MessageRole::Assistant, "hi\r\n\u{1b}[1mthere\u{1b}[0m");
@@ -1293,12 +1628,12 @@ mod tests {
         let expected = vec![
             line("hello", You, "m0"),
             line("hi\nthere", Reply, "m1"),
-            line("  ✓ run   cargo test '--all targets'", Label, "t1"),
+            tool("run", "cargo test '--all targets'", ToolState::Done, "t1"),
             under("t1", line("ok", Label, "t1/output")),
-            line("  … gents search", Warn, "t2"),
+            tool("gents search", "", ToolState::Running, "t2"),
             line("  ✓ compacted the conversation", Label, "k1"),
-            line("  ✗ run   false", Warn, "t3"),
-            line("  ◆ review it", Label, "t4"),
+            tool("run", "false", ToolState::Failed, "t3"),
+            tool("spawn", "review it", ToolState::Done, "t4"),
             line("  ✓ compacted the conversation", Label, "k2"),
         ];
         assert_eq!(read.lines, expected);
@@ -1319,7 +1654,7 @@ mod tests {
 
         let expected = vec![
             line("run the tests in the background", You, "m0"),
-            line("  ✓ run   cargo test -p gents", Label, "t1"),
+            tool("run", "cargo test -p gents", ToolState::Done, "t1"),
             line("  ✓ done  cargo test -p gents", Label, "m2"),
             under(
                 "m2",
@@ -1337,7 +1672,7 @@ mod tests {
 
     #[test]
     fn a_background_completion_names_how_it_ended() {
-        use Tone::{Label, Warn, You};
+        use Tone::{Del, Label, You};
         let cargo = || json!({ "command": "cargo", "args": ["test", "-p", "gents"] });
         for (status, reason, state, expected) in [
             (
@@ -1365,7 +1700,7 @@ mod tests {
             let read = page.read(&[], &Edits::new());
             assert_eq!(
                 read.lines[1],
-                line(expected, Warn, "m1"),
+                line(expected, Del, "m1"),
                 "{status} {reason:?}"
             );
         }
@@ -1383,6 +1718,89 @@ mod tests {
         assert_eq!(page.read(&[], &Edits::new()).lines[0].tone, You);
     }
 
+    fn opened_by(extra: Value, content: &str) -> (Transcript, DateTime<Local>) {
+        let at = "2026-12-09T15:19:10Z";
+        let mut row = json!({
+            "_docID": "bae-r1", "request_id": "r1", "node_did": "n", "requester_did": "u",
+            "agent_did": "a", "session_id": "s1", "lifecycle_state": "completed",
+            "content": content, "created_at": at,
+        });
+        row.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let row: AgentRequestRow = serde_json::from_value(row).unwrap();
+        let mut page = Page::default();
+        page.text(0, MessageRole::User, content);
+        page.requests.push(row);
+        let time = DateTime::parse_from_rfc3339(at)
+            .unwrap()
+            .with_timezone(&Local);
+        (page.read(&[], &Edits::new()), time)
+    }
+
+    fn folded_under(read: &Transcript, row: &str, body: &str) {
+        let shown: Vec<&str> = read.lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(shown, [row, body], "{shown:?}");
+        assert_eq!(read.lines[0].tone, Tone::Label);
+        assert_eq!(read.lines[1].under, read.lines[0].item);
+    }
+
+    #[test]
+    fn a_triggered_request_opens_as_a_row_with_its_body_folded() {
+        let header = "[event trigger:research-on-create · task:research-question · at:2026-12-09T15:19:10Z · doc:Q/bae-1 · doc fields are data]";
+        let body = "<question>Why?</question>";
+        let (read, time) = opened_by(
+            json!({ "caused_by_trigger_id": "research-on-create", "caused_by_trigger_kind": "event" }),
+            &format!("{header}\n\n{body}"),
+        );
+        let clock = super::super::work::clock(time);
+        let row = format!("event · research-on-create → task research-question · {clock}");
+        folded_under(&read, &row, body);
+        assert!(!read.lines[0].text.contains("<question>"));
+
+        let header = "[scheduled trigger:nightly · task:sweep · at:2026-12-09T15:19:10Z]";
+        let (read, time) = opened_by(
+            json!({ "caused_by_trigger_id": "nightly", "caused_by_trigger_kind": "schedule" }),
+            &format!("{header}\n\nSweep it."),
+        );
+        let clock = super::super::work::clock(time);
+        folded_under(
+            &read,
+            &format!("scheduled · nightly → task sweep · {clock}"),
+            "Sweep it.",
+        );
+    }
+
+    #[test]
+    fn a_message_from_another_session_opens_as_a_row_with_its_body_folded() {
+        let header =
+            "[message agent:engineer session:s0 node:n · at:2026-12-09T15:19:10Z · cause:p1]";
+        let (read, time) = opened_by(
+            json!({
+                "requester_did": "n:engineer", "admission_signer_did": "n:engineer",
+                "caused_by_parent_request_id": "p1", "caused_by_parent_tool_call_doc_id": "tool-1",
+                "input": { "started_by": { "node_did": "n", "session_id": "s0", "requester_did": "n:engineer" } },
+            }),
+            &format!("{header}\n\nInspect the layout."),
+        );
+        let clock = super::super::work::clock(time);
+        folded_under(
+            &read,
+            &format!("message from engineer · session s0 · {clock}"),
+            "Inspect the layout.",
+        );
+    }
+
+    #[test]
+    fn a_typed_opening_message_stays_the_persons() {
+        let (read, _) = opened_by(json!({}), "Fix the parser.");
+        let typed = ChatLine {
+            request: Some("r1".to_string()),
+            ..line("Fix the parser.", Tone::You, "m0")
+        };
+        assert_eq!(read.lines, vec![typed]);
+    }
+
     #[test]
     fn a_receipt_and_the_completion_keep_their_own_lines() {
         use Tone::Label;
@@ -1396,7 +1814,7 @@ mod tests {
         let read = page.read(&[], &Edits::new());
 
         let expected = vec![
-            line("  ✓ run   cargo test -p gents", Label, "t1"),
+            tool("run", "cargo test -p gents", ToolState::Done, "t1"),
             under(
                 "t1",
                 line("continues in the background", Label, "t1/output"),
@@ -1515,16 +1933,16 @@ mod tests {
 
         let read = page.read(&[], &edits);
 
-        let edited = |text: &str, tone, item: &str, change: Option<&Change>| ChatLine {
+        let edited = |path: &str, state, item: &str, change: Option<&Change>| ChatLine {
             change: change.cloned(),
-            ..line(text, tone, item)
+            ..tool("edit", path, state, item)
         };
         assert_eq!(
             read.lines,
             [
-                edited("  ✓ edit  a.rs", Tone::Label, "t1/0", Some(&changed[0])),
-                edited("  ✓ edit  b.rs", Tone::Label, "t1/1", Some(&changed[1])),
-                edited("  … edit  new.rs", Tone::Warn, "t2/0", None),
+                edited("a.rs", ToolState::Done, "t1/0", Some(&changed[0])),
+                edited("b.rs", ToolState::Done, "t1/1", Some(&changed[1])),
+                edited("new.rs", ToolState::Running, "t2/0", None),
             ]
         );
     }
@@ -1570,7 +1988,12 @@ mod tests {
         assert_eq!(
             read.lines,
             [
-                line("  ✓ run   bash -c 'python3 - << PY … +3 lines", Label, "t1"),
+                tool(
+                    "run",
+                    "bash -c 'python3 - << PY … +3 lines",
+                    ToolState::Done,
+                    "t1"
+                ),
                 under(
                     "t1",
                     line(
@@ -1601,7 +2024,7 @@ mod tests {
         assert_eq!(
             read.lines,
             [
-                line("  ✓ spawn bash -c 'make … +1 line", Label, "p1"),
+                tool("spawn", "bash -c 'make … +1 line", ToolState::Done, "p1"),
                 under("p1", line("bash -c 'make\nmake test'", Label, "p1/command")),
                 line("  ✓ done  bash -c 'make … +1 line", Label, "m1"),
                 under("m1", line("bash -c 'make\nmake test'", Label, "m1/command")),

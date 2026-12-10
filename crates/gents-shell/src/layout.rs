@@ -7,7 +7,15 @@ pub const MIN_W: u16 = 40;
 pub const KEYS_FULL_W: u16 = 84;
 pub const MIN_H: u16 = 16;
 pub const RAIL_W: u16 = 7;
-const SESSIONS_MIN_W: u16 = 26;
+pub const EDGE: u16 = 2;
+pub const SIDEBAR_W: u16 = 26;
+pub const GUTTER: u16 = 2;
+pub const PAD_X: u16 = 2;
+pub const PAD_Y: u16 = 1;
+pub const SIDEBAR_DOCK_W: u16 = 110;
+pub const HEADER_FULL_W: u16 = 100;
+pub const NARROW_W: u16 = 60;
+pub const SHORT_H: u16 = 20;
 const DOCK_W: u16 = 90;
 const WIDE_W: u16 = 120;
 
@@ -33,9 +41,9 @@ pub struct Panes {
 }
 
 impl Panes {
-    /// Everything above the status row, where layers float.
-    pub fn above_status(&self) -> Rect {
-        Rect::new(0, 0, self.status.width, self.status.y)
+    /// Where layers float: above the status row, inside the screen's blank edges.
+    pub fn above_status(&self, width: u16) -> Rect {
+        Rect::new(EDGE, 1, width - 2 * EDGE, self.status.y - 1)
     }
 }
 
@@ -58,87 +66,106 @@ pub enum LayerKind {
 }
 
 pub fn sessions_can_dock(width: u16) -> bool {
-    width >= DOCK_W
+    width >= SIDEBAR_DOCK_W
 }
 
 pub fn sidebar_can_dock(width: u16) -> bool {
     width >= WIDE_W
 }
 
-fn sessions_width(width: u16) -> u16 {
-    let share = (21 * u32::from(width)).div_ceil(100) as u16;
-    share.max(SESSIONS_MIN_W)
-}
-
 fn sidebar_width(width: u16) -> u16 {
     ((26 * u32::from(width) + 50) / 100) as u16
 }
 
+/// Full-height side lists; between them the conversation column, a status row near its foot and
+/// blank rows above and below.
 pub fn layout(width: u16, height: u16, wanted: Wanted) -> Screen {
     if width < MIN_W || height < MIN_H {
         return Screen::TooSmall;
     }
-    let rows = height - 1;
-    let pane = |x, w| Rect::new(x, 0, w, rows);
-    let sessions_w = if wanted.sessions && sessions_can_dock(width) {
-        sessions_width(width)
-    } else {
-        0
-    };
-    let (right, right_w) = if !wanted.sidebar || width < DOCK_W {
-        (Right::None, 0)
+    let pane = |x, w| Rect::new(x, 0, w, height);
+    let sessions = (wanted.sessions && sessions_can_dock(width)).then(|| pane(0, SIDEBAR_W));
+    let right = if !wanted.sidebar || width < DOCK_W {
+        Right::None
     } else if sidebar_can_dock(width) {
         let w = sidebar_width(width);
-        (Right::Sidebar(pane(width - w, w)), w)
+        Right::Sidebar(pane(width - w, w))
     } else {
-        (Right::Rail(pane(width - RAIL_W, RAIL_W)), RAIL_W)
+        Right::Rail(pane(width - RAIL_W, RAIL_W))
     };
+    let left = sessions.map_or(EDGE, |rect| rect.right() + GUTTER);
+    let right_x = match right {
+        Right::None => width - EDGE,
+        Right::Rail(rect) | Right::Sidebar(rect) => rect.x - GUTTER,
+    };
+    let column = |y, h| Rect::new(left, y, right_x - left, h);
     Screen::Shell(Panes {
-        sessions: (sessions_w > 0).then(|| pane(0, sessions_w)),
-        agent: pane(sessions_w, width - sessions_w - right_w),
+        sessions,
+        agent: column(1, height - 3),
         right,
-        status: Rect::new(0, rows, width, 1),
+        status: column(height - 2, 1),
     })
 }
 
-/// The left pane's Sessions box above its Mailbox box, which takes a row per line and its
-/// borders, at most two fifths of the pane.
+/// A block's inside, within its padding.
+pub fn inside(rect: Rect) -> Rect {
+    rect.inner(Margin::new(PAD_X, PAD_Y))
+}
+
+/// A titled block's inside, below its title and the blank row after it.
+pub fn titled_area(rect: Rect) -> Rect {
+    let area = inside(rect);
+    let top = 2.min(area.height);
+    Rect {
+        y: area.y + top,
+        height: area.height - top,
+        ..area
+    }
+}
+
+/// The sessions list's rows above its mailbox's, which take a row per item under a blank row and
+/// the mailbox's label, at most two fifths of the list, and nothing with no items.
 pub fn left_boxes(pane: Rect, lines: usize) -> (Rect, Rect) {
     let most = (usize::from(pane.height) * 2 / 5).max(3);
-    let height = (lines.max(1) + 2).min(most).min(usize::from(pane.height)) as u16;
+    let height = match lines {
+        0 => 0,
+        lines => (lines + 2).min(most).min(usize::from(pane.height)) as u16,
+    };
     let sessions = Rect {
         height: pane.height - height,
         ..pane
     };
+    let top = 2.min(height);
     let mailbox = Rect {
-        y: sessions.bottom(),
-        height,
+        y: sessions.bottom() + top,
+        height: height - top,
         ..pane
     };
     (sessions, mailbox)
 }
 
-/// No rows tall when the rows under it take the pane.
+/// Its text two columns in, under the header and a blank row. No rows tall when the rows under it
+/// take the pane.
 pub fn conversation_area(pane: Rect) -> Rect {
     Rect::new(
         pane.x + 2,
-        pane.y + 4,
+        pane.y + 2,
         pane.width - 4,
-        pane.height.saturating_sub(8),
+        pane.height.saturating_sub(6),
     )
 }
 
-/// Above the message box, and below the tab chips' rule however many rows there are.
+/// Above the message box, and below the header however many rows there are.
 pub fn running_area(pane: Rect, rows: u16) -> Rect {
     let bottom = pane.y + pane.height - 4;
-    let top = bottom.saturating_sub(rows).max(pane.y + 3);
+    let top = bottom.saturating_sub(rows).max(pane.y + 2);
     Rect::new(pane.x + 2, top, pane.width - 4, bottom - top)
 }
 
-/// The pane's inside, below the Diff view's scope line and its rule.
+/// The panel's inside, below its title and the Diff view's scope line, each with a blank row after.
 pub fn sidebar_rows_area(pane: Rect, view: View) -> Rect {
-    let inner = pane.inner(Margin::new(1, 1));
-    let top = 2 * u16::from(view == View::Diff);
+    let inner = titled_area(pane);
+    let top = (2 * u16::from(view == View::Diff)).min(inner.height);
     Rect {
         y: inner.y + top,
         height: inner.height - top,
@@ -146,18 +173,23 @@ pub fn sidebar_rows_area(pane: Rect, view: View) -> Rect {
     }
 }
 
+/// Under the title, its blank row and the key set's name.
 pub fn keys_rows_area(rect: Rect) -> Rect {
-    let area = rect.inner(Margin::new(1, 1));
-    Rect::new(area.x + 2, area.y + 3, area.width - 2, area.height - 5)
+    let area = inside(rect);
+    Rect {
+        y: area.y + 3,
+        height: area.height - 5,
+        ..area
+    }
 }
 
 fn size_of(kind: LayerKind, on_top: bool) -> (u16, u16) {
     match kind {
-        LayerKind::Jump if on_top => (72, 19),
-        LayerKind::Jump => (40, 15),
-        LayerKind::Picker => (66, 16),
-        LayerKind::Menu(MenuId::NodeSettings) => (50, 24),
-        LayerKind::Menu(MenuId::Nodes | MenuId::Sharing) => (76, 20),
+        LayerKind::Jump if on_top => (72, 21),
+        LayerKind::Jump => (40, 17),
+        LayerKind::Picker => (66, 18),
+        LayerKind::Menu(MenuId::NodeSettings) => (50, 26),
+        LayerKind::Menu(MenuId::Nodes | MenuId::Sharing) => (76, 22),
         // As wide as a form, so the desktop's empty copy and footers fit.
         LayerKind::Menu(
             MenuId::Skills
@@ -172,10 +204,11 @@ fn size_of(kind: LayerKind, on_top: bool) -> (u16, u16) {
             | MenuId::More
             | MenuId::Ask
             | MenuId::General
+            | MenuId::Themes
             | MenuId::Developer
             | MenuId::Experimental,
-        ) => (76, 20),
-        LayerKind::Menu(_) => (50, 13),
+        ) => (76, 22),
+        LayerKind::Menu(_) => (50, 15),
         LayerKind::Keys => (KEYS_FULL_W, keys_height()),
         LayerKind::Sessions => (36, 15),
         LayerKind::Sidebar => (40, 20),
@@ -196,18 +229,18 @@ fn keys_height() -> u16 {
 }
 
 /// Each step of depth moves by (4, 2), and a window too small for that keeps the layer inside it.
-/// A layer is wide enough for its `widest` row inside its borders.
+/// A layer is wide enough for its `widest` row inside its padding.
 pub fn layer_rect(kind: LayerKind, area: Rect, depth: u16, on_top: bool, widest: u16) -> Rect {
     let (want_w, want_h) = size_of(kind, on_top);
-    let want_w = want_w.max(widest.saturating_add(2));
+    let want_w = want_w.max(widest.saturating_add(2 * PAD_X));
     // Four rows short of the terminal, which is one more than `area`.
     let want_h = match kind {
-        LayerKind::Form => want_h.min(area.height.saturating_sub(3)),
+        LayerKind::Form => want_h.min(area.height.saturating_sub(1)),
         _ => want_h,
     };
     let (w, h) = (want_w.min(area.width), want_h.min(area.height));
-    let center_x = (area.width - w) / 2;
-    let center_y = ((area.height - h) / 2).min(5);
+    let center_x = area.x + (area.width - w) / 2;
+    let center_y = ((area.bottom() - h) / 2).min(5);
     let (x, y) = match kind {
         LayerKind::Sessions => (3, 2),
         LayerKind::Picker | LayerKind::Setup | LayerKind::Form => {
@@ -249,67 +282,71 @@ mod tests {
         Sidebar(u16),
     }
 
-    /// Panes fill `height - 1` rows side by side, left to right, and status is the last row.
+    /// Side lists take every row at the screen's edges; the conversation column, `(x, width)`,
+    /// takes the rows from 1 above the status row and a blank row, and the last row is blank.
     fn check(
         width: u16,
         height: u16,
         wanted: Wanted,
-        sessions: Option<u16>,
-        agent: u16,
+        sessions: bool,
+        column: (u16, u16),
         side: Side,
     ) {
         let Screen::Shell(panes) = layout(width, height, wanted) else {
             panic!("{width}x{height} should fit");
         };
-        let rows = height - 1;
-        let agent_x = sessions.unwrap_or(0);
-        let right_x = agent_x + agent;
         let right = match side {
             Side::Nothing => Right::None,
-            Side::Rail(w) => Right::Rail(Rect::new(right_x, 0, w, rows)),
-            Side::Sidebar(w) => Right::Sidebar(Rect::new(right_x, 0, w, rows)),
+            Side::Rail(w) => Right::Rail(Rect::new(width - w, 0, w, height)),
+            Side::Sidebar(w) => Right::Sidebar(Rect::new(width - w, 0, w, height)),
         };
-        assert_eq!(panes.sessions, sessions.map(|w| Rect::new(0, 0, w, rows)));
-        assert_eq!(panes.agent, Rect::new(agent_x, 0, agent, rows));
+        let (x, w) = column;
+        assert_eq!(
+            panes.sessions,
+            sessions.then(|| Rect::new(0, 0, 26, height))
+        );
+        assert_eq!(panes.agent, Rect::new(x, 1, w, height - 3));
         assert_eq!(panes.right, right);
-        assert_eq!(panes.status, Rect::new(0, rows, width, 1));
+        assert_eq!(panes.status, Rect::new(x, height - 2, w, 1));
     }
 
     #[test]
     fn docks_at_the_boundaries() {
-        check(120, 30, ON, Some(26), 63, Side::Sidebar(31));
-        check(119, 30, ON, Some(26), 86, Side::Rail(7));
-        check(90, 30, ON, Some(26), 57, Side::Rail(7));
-        check(89, 30, ON, None, 89, Side::Nothing);
+        check(120, 30, ON, true, (28, 59), Side::Sidebar(31));
+        check(119, 30, ON, true, (28, 82), Side::Rail(7));
+        check(110, 30, ON, true, (28, 73), Side::Rail(7));
+        check(109, 30, ON, false, (2, 98), Side::Rail(7));
+        check(90, 30, ON, false, (2, 79), Side::Rail(7));
+        check(89, 30, ON, false, (2, 85), Side::Nothing);
         assert!(matches!(layout(40, 16, ON), Screen::Shell(_)));
         assert!(matches!(layout(39, 16, ON), Screen::TooSmall));
         assert!(matches!(layout(40, 15, ON), Screen::TooSmall));
-        assert!(!sessions_can_dock(89) && sessions_can_dock(90));
+        assert!(!sessions_can_dock(109) && sessions_can_dock(110));
         assert!(!sidebar_can_dock(119) && sidebar_can_dock(120));
     }
 
     #[test]
     fn follows_what_is_wanted() {
-        check(132, 36, NO_SIDEBAR, Some(28), 104, Side::Nothing);
-        check(132, 36, NO_SESSIONS, None, 98, Side::Sidebar(34));
-        check(104, 30, NO_SIDEBAR, Some(26), 78, Side::Nothing);
-        check(104, 30, NO_SESSIONS, None, 97, Side::Rail(7));
+        check(132, 36, NO_SIDEBAR, true, (28, 102), Side::Nothing);
+        check(132, 36, NO_SESSIONS, false, (2, 94), Side::Sidebar(34));
+        check(112, 30, NO_SIDEBAR, true, (28, 82), Side::Nothing);
+        check(104, 30, NO_SESSIONS, false, (2, 93), Side::Rail(7));
     }
 
     #[test]
-    fn the_mailbox_box_takes_a_row_per_item_up_to_two_fifths() {
+    fn the_mailbox_takes_a_row_per_item_up_to_two_fifths() {
         let pane = Rect::new(0, 0, 28, 35);
         assert_eq!(
             left_boxes(pane, 0),
-            (Rect::new(0, 0, 28, 32), Rect::new(0, 32, 28, 3))
+            (Rect::new(0, 0, 28, 35), Rect::new(0, 35, 28, 0))
         );
         assert_eq!(
             left_boxes(pane, 2),
-            (Rect::new(0, 0, 28, 31), Rect::new(0, 31, 28, 4))
+            (Rect::new(0, 0, 28, 31), Rect::new(0, 33, 28, 2))
         );
         assert_eq!(
             left_boxes(pane, 50),
-            (Rect::new(0, 0, 28, 21), Rect::new(0, 21, 28, 14))
+            (Rect::new(0, 0, 28, 21), Rect::new(0, 23, 28, 12))
         );
     }
 
@@ -355,8 +392,8 @@ mod tests {
             layer_rect(accounts, area, 1, true, 0),
         );
         assert_eq!((under.x, under.y), (top.x + 4, top.y + 2));
-        let short = Rect::new(0, 0, 132, 23);
-        assert_eq!(layer_rect(LayerKind::Form, short, 0, true, 0).height, 20);
+        let short = Rect::new(EDGE, 1, 128, 22);
+        assert_eq!(layer_rect(LayerKind::Form, short, 0, true, 0).height, 21);
         let small = Rect::new(0, 0, 60, 15);
         assert_eq!(layer_rect(LayerKind::Keys, small, 0, true, 0), small);
     }
@@ -371,10 +408,10 @@ mod tests {
             MenuId::More,
         ] {
             let rect = layer_rect(LayerKind::Menu(id), area, 0, true, 0);
-            assert_eq!(rect, Rect::new(39, 8, 76, 20), "{id:?}");
+            assert_eq!(rect, Rect::new(39, 8, 76, 22), "{id:?}");
         }
         let tasks = layer_rect(LayerKind::Menu(MenuId::Tasks), area, 0, true, 0);
-        assert_eq!((tasks.width, tasks.height), (50, 13));
+        assert_eq!((tasks.width, tasks.height), (50, 15));
     }
 
     #[test]

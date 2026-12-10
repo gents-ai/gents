@@ -94,6 +94,7 @@ pub(super) async fn read_menu(
         | MenuId::Ask
         | MenuId::General
         | MenuId::KeySets
+        | MenuId::Themes
         | MenuId::Developer
         | MenuId::Experimental => Ok(Vec::new()),
         // Asked for by agent, which `read_profiles` knows.
@@ -399,7 +400,7 @@ fn accounts(rows: &[AccountRow]) -> Vec<MenuRow> {
     };
     let add = MenuRow {
         enter: Some(MenuAct::OpenSetup),
-        ..row(" + Add a provider".to_string(), Tone::Accent)
+        ..row(" + Add a provider".to_string(), Tone::Plain)
     };
     std::iter::once(add).chain(rows.iter().map(shown)).collect()
 }
@@ -424,7 +425,7 @@ fn agents(agents: &[AgentView], profiles: &[InferenceProfile]) -> Vec<MenuRow> {
         if agent.is_default {
             return MenuRow {
                 more,
-                ..row(format!(" ● {name}   default   {model}"), Tone::Accent)
+                ..row(format!(" ● {name}   default   {model}"), Tone::Plain)
             };
         }
         let (text, tone) = match agent.enabled {
@@ -471,10 +472,12 @@ fn profiles(state: &InferenceSetupState, agent: &str) -> Vec<MenuRow> {
         .map_or(agent, |view| view.display_name.as_str());
     let shown = |profile: &InferenceProfile| {
         let label = profile_label(profile);
-        let (text, tone) = match current == Some(profile.profile_id.as_str()) {
-            true => (format!(" ● {label}"), Tone::Accent),
-            false => (format!("   {label}"), Tone::Plain),
+        let mark = if current == Some(profile.profile_id.as_str()) {
+            '●'
+        } else {
+            ' '
         };
+        let text = format!(" {mark} {label}");
         MenuRow {
             enter: Some(MenuAct::SetAgentProfile {
                 agent: agent.to_string(),
@@ -482,7 +485,7 @@ fn profiles(state: &InferenceSetupState, agent: &str) -> Vec<MenuRow> {
                 profile: profile.profile_id.clone(),
                 label,
             }),
-            ..row(text, tone)
+            ..row(text, Tone::Plain)
         }
     };
     state.inference_profiles.iter().map(shown).collect()
@@ -611,6 +614,16 @@ mod tests {
         }
     }
 
+    /// Brand marks interaction only: a row draws in its tone until it is selected.
+    #[test]
+    fn no_row_draws_brand_until_selected() {
+        use gents_shell::draw::theme;
+        let default = agent("engineer", "Engineer", true, true);
+        let rows = [accounts(&[]), agents(&[default], &[])].concat();
+        let brand = |row: &&MenuRow| theme::tone(row.tone).fg == Some(theme::BRAND);
+        assert_eq!(rows.iter().find(brand), None);
+    }
+
     fn account(label: &str, status: &str, plan: Option<&str>) -> AccountRow {
         AccountRow {
             provider: "claude".to_string(),
@@ -640,7 +653,7 @@ mod tests {
         assert_eq!(
             rows,
             [
-                row(" + Add a provider", Tone::Accent, add, None),
+                row(" + Add a provider", Tone::Plain, add, None),
                 row(" ● work       enabled   max", Tone::Plain, None, None),
                 row(" ○ personal   disabled", Tone::Label, None, None),
             ]
@@ -674,7 +687,7 @@ mod tests {
         assert_eq!(
             rows,
             [
-                row(" ● Engineer   default   No model", Tone::Accent, None, None),
+                row(" ● Engineer   default   No model", Tone::Plain, None, None),
                 row(
                     "   Reviewer   No model",
                     Tone::Plain,

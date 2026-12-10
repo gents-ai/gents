@@ -4,8 +4,17 @@ use std::io;
 use ratatui::crossterm::event::Event;
 
 use crate::app::transcript::ChatLine;
+use crate::draw::theme::Theme;
 use crate::keys::KeySet;
 use crate::sample::{MenuId, Running, Tone};
+
+/// The shell's own choices, kept across starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Prefs {
+    pub keys: KeySet,
+    pub theme: Theme,
+    pub motion: bool,
+}
 
 /// How the runtime ended a request before claiming it (Lean
 /// `ClientOptimisticSend.Ending`).
@@ -98,8 +107,8 @@ pub enum Intent {
     ReadProfiles {
         agent: String,
     },
-    /// The key set the user switched to, for the next start.
-    SaveKeys(KeySet),
+    /// The choices the user changed, for the next start.
+    SavePrefs(Prefs),
     Act {
         menu: MenuId,
         act: MenuAct,
@@ -169,6 +178,10 @@ impl Intent {
             Self::SetGoal { tab, objective, .. } => (tab, format!("/goal {objective}")),
             Self::Reply { text, .. } => {
                 return Some(Update::Notice(format!("Reply was not sent: {text}")));
+            }
+            Self::Open { session, .. } => {
+                let message = "The session could not be opened.".to_string();
+                return Some(Update::OpenFailed { session, message });
             }
             _ => return None,
         };
@@ -246,6 +259,11 @@ pub enum Update {
         message: String,
         /// The message that was not sent, under the identity the app picked.
         request: Option<String>,
+    },
+    /// The source could not open `session`.
+    OpenFailed {
+        session: String,
+        message: String,
     },
     Item {
         session: String,
@@ -712,7 +730,8 @@ pub struct BackgroundCall {
     pub done: bool,
 }
 
-/// A mailbox item as it is answered: under the conversation that asked it, or in the Mailbox view.
+/// A mailbox item as it is answered: on the panel of the conversation that asked it, or of the
+/// Mailbox list's opened item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prompt {
     pub item: String,
@@ -731,7 +750,17 @@ pub struct MailboxEntry {
     pub prompt: Prompt,
     pub agent: String,
     pub day: Day,
+    /// When it was asked, local time: `10:42` today, `yest` yesterday, else `Dec 3`.
+    pub when: String,
     pub opens: Option<ItemSession>,
+}
+
+impl MailboxEntry {
+    /// A gate, or an item answered by choosing or typing.
+    pub fn needs_you(&self) -> bool {
+        let asks = matches!(self.prompt.answer, Answer::Reply | Answer::Choose { .. });
+        self.prompt.kind == "gate" || asks
+    }
 }
 
 /// Where an item's session opens: the root session's tab, on that session's agent, and for a
@@ -823,6 +852,20 @@ pub struct Agent {
     /// The agent's row in the picker.
     pub text: String,
     pub tone: Tone,
+    pub model: Option<String>,
+    /// The display name of the backend it runs on, as `ChatGPT`.
+    pub account: Option<String>,
+    pub role: Option<String>,
+    pub ready: Readiness,
+}
+
+/// Whether an agent can run, as its runtime published.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Readiness {
+    Ready,
+    SignedOut,
+    /// Why not, as a short lower-case phrase.
+    Unavailable(String),
 }
 
 /// A skill the tab's agent may run, as `/` lists it.

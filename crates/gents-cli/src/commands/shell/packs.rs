@@ -629,13 +629,10 @@ pub(super) fn slot_choices(plugin: &str, slots: Result<&Value, &str>) -> Update 
     rows.extend(usable(&slots["profiles"]).map(|profile| {
         let id = profile["profile_id"].as_str().unwrap_or_default();
         let name = profile_name(profile);
-        let (text, tone) = match bound == Some(id) {
-            true => (format!(" ● {name}"), Tone::Accent),
-            false => (format!("   {name}"), Tone::Plain),
-        };
+        let mark = if bound == Some(id) { '●' } else { ' ' };
         MenuRow {
             enter: Some(MenuAct::Pack(bind(Some(id)))),
-            ..row(text, tone)
+            ..row(format!(" {mark} {name}"), Tone::Plain)
         }
     }));
     let title = plugin.to_string();

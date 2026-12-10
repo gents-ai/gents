@@ -3,11 +3,20 @@ use ratatui::text::Span;
 
 use super::markdown::{Look, Marks};
 use super::transcript::marked_rows;
+use crate::sample::Tone;
+
+const GAP: &str = "  ";
+
+const HEAD: Look = Look {
+    modifier: Modifier::BOLD.union(Modifier::UNDERLINED),
+    code: false,
+    tone: Some(Tone::Heading),
+};
 
 /// A table's rows in `width` columns: `cells` row by row, the head first, each a cell's text and
 /// that text's byte offset in the text `marks` are ranges of. Columns are as wide as their widest
-/// cell while the table fits, else the widest give up columns first and their cells wrap; a rule
-/// follows the head, which shows bold.
+/// cell while the table fits, else the widest give up columns first and their cells wrap; a gap
+/// parts them, and the head's text shows as underlined headings.
 pub(super) fn table_rows(
     cells: &[Vec<(&str, usize)>],
     marks: &Marks,
@@ -29,7 +38,7 @@ pub(super) fn table_rows(
             let mut marked = Marks::new();
             for (column, pieces) in wrapped.iter().enumerate() {
                 if column > 0 {
-                    shown.push_str(" │ ");
+                    shown.push_str(GAP);
                 }
                 let x = Span::raw(shown.as_str()).width();
                 let (piece, piece_marks) =
@@ -38,7 +47,7 @@ pub(super) fn table_rows(
                     });
                 let cells = Span::raw(piece).width();
                 if at == 0 && cells > 0 {
-                    marked.push((x..x + cells, Look::styled(Modifier::BOLD)));
+                    marked.push((x..x + cells, HEAD));
                 }
                 let shifted = piece_marks
                     .iter()
@@ -50,10 +59,6 @@ pub(super) fn table_rows(
                 }
             }
             rows.push((shown, marked));
-        }
-        if at == 0 {
-            let rule: Vec<String> = widths.iter().map(|&wide| "─".repeat(wide)).collect();
-            rows.push((rule.join("─┼─"), Marks::new()));
         }
     }
     rows
@@ -69,7 +74,9 @@ fn widths(cells: &[Vec<(&str, usize)>], count: usize, width: usize) -> Vec<usize
             wide.unwrap_or(0).max(1)
         })
         .collect();
-    let room = width.saturating_sub(3 * count.saturating_sub(1)).max(count);
+    let room = width
+        .saturating_sub(GAP.len() * count.saturating_sub(1))
+        .max(count);
     let used = |cap: usize| natural.iter().map(|&wide| wide.min(cap)).sum::<usize>();
     let widest = natural.iter().copied().max().unwrap_or(1);
     if used(widest) <= room {

@@ -154,7 +154,7 @@ pub(super) async fn act(
     match (form, act) {
         (FormRef::Edit(Doc::Schedule, schedule), FormAct::RunSchedule) => {
             match run_schedule(access, node_did, schedule).await {
-                Ok(request) => (format!("Schedule started · {request}"), Tone::Accent),
+                Ok(request) => (format!("Schedule started · {request}"), Tone::Plain),
                 Err(error) => (format!("Couldn’t run the schedule: {error:#}"), Tone::Warn),
             }
         }
