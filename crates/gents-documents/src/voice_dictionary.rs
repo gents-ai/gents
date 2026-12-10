@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 ///
 /// Layering (`VoiceScript::resolve`):
 /// - `say` strings override per key;
-/// - a phrase list (`yes`, `no`, `fillers`, `rest`) is replaced whole by the
-///   last dictionary that sets it, never merged;
+/// - a phrase list (`yes`, `no`, `fillers`, `rest`, `phantoms`, `trailing`) is
+///   replaced whole by the last dictionary that sets it, never merged;
 /// - `corrections` and `rewrites` append in order, and later rewrites run
 ///   after earlier ones.
 ///
@@ -69,6 +69,30 @@ pub struct VoiceDictionary {
     /// The words that ask to hear the rest of a long reply. They are separate
     /// from `yes`: a yes answers a tool approval, and a rest word must not.
     pub rest: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_default_on_null",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
+    #[schemars(transform = crate::accepts_null)]
+    /// What transcription makes of a cough, a click or silence in this language
+    /// ("Thank you." from pure silence, every time). Said alone, a phantom never
+    /// stops a reply or the agent's work, and a turn that voiced it for less
+    /// than the listening numbers' `phantom_voiced_millis` is dropped.
+    pub phantoms: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_default_on_null",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
+    #[schemars(transform = crate::accepts_null)]
+    /// The words a transcript may end on when it trails off, however it is
+    /// punctuated, because transcription closes nearly every pause with a
+    /// period. They are this language's, so `"a"` or `"or"` never ends a turn in
+    /// another one.
+    pub trailing: Vec<String>,
     #[serde(
         default,
         deserialize_with = "super::serde_helpers::deserialize_default_on_null",
@@ -233,6 +257,15 @@ impl VoiceDictionary {
     pub const MAX_REWRITES: usize = 64;
     pub const MAX_CORRECTIONS: usize = 512;
     pub const MAX_PATTERN_BYTES: usize = 512;
+    /// A rewrite's replacement is text, not a document: a kilobyte says a
+    /// sentence, and past it a pack is abusing the field.
+    pub const MAX_REPLACEMENT_BYTES: usize = 1_024;
+    /// A rewrite reads at most this many `unless` patterns.
+    pub const MAX_UNLESS: usize = 16;
+    /// A compiled pattern's working memory, in bytes. A tiny pattern like
+    /// `a{1000}{1000}` expands to something a bundle of them would not fit;
+    /// this is the regex crate's own default, named so a pack cannot raise it.
+    pub const REGEX_SIZE_LIMIT: usize = 10 * (1 << 20);
     pub const APPROVAL_QUESTION: &'static str = "{question}";
     pub const HEARD_QUOTE: &'static str = "{heard}";
 
@@ -249,91 +282,22 @@ impl VoiceDictionary {
                 violations.push(format!("voice dictionary {id} {name} must not be empty"));
             }
         }
-        for key in SAY_KEYS {
-            let Some(value) = self.say.get(key) else {
-                continue;
-            };
-            if value.trim().is_empty() {
-                violations.push(format!("voice dictionary {id} say {key} must not be empty"));
-            }
-        }
-        if let Some(approval) = self.say.approval.as_deref() {
-            if !approval.contains(Self::APPROVAL_QUESTION) {
-                violations.push(format!(
-                    "voice dictionary {id} say approval must contain {}",
-                    Self::APPROVAL_QUESTION
-                ));
-            }
-        }
-        if let Some(note) = self.say.note_cut_off.as_deref() {
-            if !note.starts_with(gents_protocol::voice_note::MARKER) {
-                violations.push(format!(
-                    "voice dictionary {id} say note_cut_off must start with {}",
-                    gents_protocol::voice_note::MARKER
-                ));
-            }
-            if !note.contains(Self::HEARD_QUOTE) {
-                violations.push(format!(
-                    "voice dictionary {id} say note_cut_off must contain {}",
-                    Self::HEARD_QUOTE
-                ));
-            }
-        }
-        if let Some(note) = self.say.note_cut_off_early.as_deref() {
-            if !note.starts_with(gents_protocol::voice_note::MARKER) {
-                violations.push(format!(
-                    "voice dictionary {id} say note_cut_off_early must start with {}",
-                    gents_protocol::voice_note::MARKER
-                ));
-            }
-        }
+        violations.extend(sayings_violations(id, &self.say));
         for (name, list) in [
             ("yes", &self.yes),
             ("no", &self.no),
             ("fillers", &self.fillers),
             ("rest", &self.rest),
+            ("phantoms", &self.phantoms),
+            ("trailing", &self.trailing),
         ] {
-            if list.len() > Self::MAX_PHRASES {
-                violations.push(format!(
-                    "voice dictionary {id} {name} has {} phrases, at most {}",
-                    list.len(),
-                    Self::MAX_PHRASES
-                ));
-            }
-            for word in list {
-                let word = word.trim();
-                if word.is_empty() {
-                    violations.push(format!(
-                        "voice dictionary {id} {name} must not carry an empty phrase"
-                    ));
-                } else if word.len() > Self::MAX_PHRASE_BYTES {
-                    violations.push(format!(
-                        "voice dictionary {id} {name} carries a phrase longer than {} bytes",
-                        Self::MAX_PHRASE_BYTES
-                    ));
-                }
-            }
+            violations.extend(phrase_list_violations(id, name, list));
         }
-        if self.rewrites.len() > Self::MAX_REWRITES {
-            violations.push(format!(
-                "voice dictionary {id} has {} rewrites, at most {}",
-                self.rewrites.len(),
-                Self::MAX_REWRITES
-            ));
-        }
-        if self.corrections.len() > Self::MAX_CORRECTIONS {
-            violations.push(format!(
-                "voice dictionary {id} has {} corrections, at most {}",
-                self.corrections.len(),
-                Self::MAX_CORRECTIONS
-            ));
-        }
-        for rewrite in &self.rewrites {
-            violations.extend(pattern_violation(id, "rewrite", &rewrite.pattern, false));
-            for unless in &rewrite.unless {
-                violations.extend(pattern_violation(id, "rewrite unless", unless, false));
-            }
-        }
+        // A correction rewrites what transcription heard, and the approval
+        // grammar reads the result: one that matches everything, matches
+        // nothing, or says yes or no would answer for the user. A layered
+        // dictionary may also carry the `yes` list, so the check also runs
+        // where the script's lists are known, in `VoiceScript::resolve`.
         for correction in &self.corrections {
             violations.extend(pattern_violation(
                 id,
@@ -341,7 +305,20 @@ impl VoiceDictionary {
                 &correction.pattern,
                 true,
             ));
+            violations.extend(correction_rewrite_violation(
+                id, correction, &self.yes, &self.no,
+            ));
         }
+        violations.extend(rewrite_violations(id, &self.rewrites));
+        // A dictionary's numbers are judged with the defaults it inherits, so
+        // an install refuses a typo instead of a start failing later.
+        violations.extend(
+            VoiceNumbers::default()
+                .overlay(&self.numbers)
+                .violations()
+                .into_iter()
+                .map(|violation| format!("voice dictionary {id} {violation}")),
+        );
         violations
     }
 
@@ -354,6 +331,88 @@ impl VoiceDictionary {
             anyhow::bail!(violations.join("; "))
         }
     }
+}
+
+/// The `say` strings' own rules: each is one line, the approval asks its
+/// question, and the cut-off notes open with the protocol marker and quote what
+/// was heard. A note with a line break in it would be read past by
+/// `voice_note::without_note`, which strips only up to the first one.
+fn sayings_violations(id: &str, say: &VoiceSayings) -> Vec<String> {
+    let mut violations = Vec::new();
+    for key in SAY_KEYS {
+        let Some(value) = say.get(key) else { continue };
+        if value.trim().is_empty() {
+            violations.push(format!("voice dictionary {id} say {key} must not be empty"));
+        }
+        if value.contains(['\n', '\r']) {
+            violations.push(format!(
+                "voice dictionary {id} say {key} must be one line, or a note is read past its first line break"
+            ));
+        }
+    }
+    if let Some(approval) = say.approval.as_deref() {
+        if !approval.contains(VoiceDictionary::APPROVAL_QUESTION) {
+            violations.push(format!(
+                "voice dictionary {id} say approval must contain {}",
+                VoiceDictionary::APPROVAL_QUESTION
+            ));
+        }
+    }
+    if let Some(note) = say.note_cut_off.as_deref() {
+        if !note.starts_with(gents_protocol::voice_note::MARKER) {
+            violations.push(format!(
+                "voice dictionary {id} say note_cut_off must start with {}",
+                gents_protocol::voice_note::MARKER
+            ));
+        }
+        if !note.contains(VoiceDictionary::HEARD_QUOTE) {
+            violations.push(format!(
+                "voice dictionary {id} say note_cut_off must contain {}",
+                VoiceDictionary::HEARD_QUOTE
+            ));
+        }
+    }
+    if let Some(note) = say.note_cut_off_early.as_deref() {
+        if !note.starts_with(gents_protocol::voice_note::MARKER) {
+            violations.push(format!(
+                "voice dictionary {id} say note_cut_off_early must start with {}",
+                gents_protocol::voice_note::MARKER
+            ));
+        }
+    }
+    violations
+}
+
+/// One phrase list's bounds. A phrase is read as the grammar's words, so one
+/// that is only punctuation carries no words and can never be matched;
+/// `overlaps` ignores it too, which would let it slip past a `no`.
+fn phrase_list_violations(id: &str, name: &str, list: &[String]) -> Vec<String> {
+    let mut violations = Vec::new();
+    if list.len() > VoiceDictionary::MAX_PHRASES {
+        violations.push(format!(
+            "voice dictionary {id} {name} has {} phrases, at most {}",
+            list.len(),
+            VoiceDictionary::MAX_PHRASES
+        ));
+    }
+    for word in list {
+        let word = word.trim();
+        if word.is_empty() {
+            violations.push(format!(
+                "voice dictionary {id} {name} must not carry an empty phrase"
+            ));
+        } else if word.len() > VoiceDictionary::MAX_PHRASE_BYTES {
+            violations.push(format!(
+                "voice dictionary {id} {name} carries a phrase longer than {} bytes",
+                VoiceDictionary::MAX_PHRASE_BYTES
+            ));
+        } else if phrase_key(word).is_empty() {
+            violations.push(format!(
+                "voice dictionary {id} {name} carries a phrase with no words to read, {word:?}"
+            ));
+        }
+    }
+    violations
 }
 
 fn pattern_violation(id: &str, kind: &str, pattern: &str, case_insensitive: bool) -> Vec<String> {
@@ -379,9 +438,90 @@ fn pattern_violation(id: &str, kind: &str, pattern: &str, case_insensitive: bool
     violations
 }
 
+/// Rejects a correction that can rewrite an answer for the user: one that
+/// matches nothing at all can only inject words into silence, and one that
+/// rewrites into an answer word answers for the user. A correction is for a
+/// misheard name, never for consent; the approval grammar reads the words the
+/// user actually said.
+fn correction_rewrite_violation(
+    id: &str,
+    correction: &VoiceCorrection,
+    yes: &[String],
+    no: &[String],
+) -> Vec<String> {
+    let mut violations = Vec::new();
+    if correction.replacement.len() > VoiceDictionary::MAX_REPLACEMENT_BYTES {
+        violations.push(format!(
+            "voice dictionary {id} correction replacement is longer than {} bytes",
+            VoiceDictionary::MAX_REPLACEMENT_BYTES
+        ));
+        return violations;
+    }
+    let Ok(pattern) = compile(&correction.pattern, true) else {
+        return violations;
+    };
+    if pattern.is_match("") {
+        violations.push(format!(
+            "voice dictionary {id} correction {:?} matches the empty string, so it rewrites every transcript",
+            correction.pattern
+        ));
+    }
+    let replacement = phrase_key(&correction.replacement);
+    if replacement.is_empty() {
+        violations.push(format!(
+            "voice dictionary {id} correction {:?} has no words to put in place",
+            correction.pattern
+        ));
+        return violations;
+    }
+    for (name, list) in [("yes", yes), ("no", no)] {
+        if list.iter().any(|phrase| phrase_key(phrase) == replacement) {
+            violations.push(format!(
+                "voice dictionary {id} correction {:?} rewrites into the {name} phrase {replacement:?}",
+                correction.pattern
+            ));
+        }
+    }
+    violations
+}
+
+fn rewrite_violations(id: &str, rewrites: &[VoiceRewrite]) -> Vec<String> {
+    let mut violations = Vec::new();
+    if rewrites.len() > VoiceDictionary::MAX_REWRITES {
+        violations.push(format!(
+            "voice dictionary {id} has {} rewrites, at most {}",
+            rewrites.len(),
+            VoiceDictionary::MAX_REWRITES
+        ));
+    }
+    for rewrite in rewrites {
+        violations.extend(pattern_violation(id, "rewrite", &rewrite.pattern, false));
+        if rewrite.replacement.len() > VoiceDictionary::MAX_REPLACEMENT_BYTES {
+            violations.push(format!(
+                "voice dictionary {id} rewrite replacement is longer than {} bytes",
+                VoiceDictionary::MAX_REPLACEMENT_BYTES
+            ));
+        }
+        if rewrite.unless.len() > VoiceDictionary::MAX_UNLESS {
+            violations.push(format!(
+                "voice dictionary {id} rewrite has {} unless patterns, at most {}",
+                rewrite.unless.len(),
+                VoiceDictionary::MAX_UNLESS
+            ));
+        }
+        for unless in &rewrite.unless {
+            violations.extend(pattern_violation(id, "rewrite unless", unless, false));
+        }
+    }
+    violations
+}
+
 pub(crate) fn compile(pattern: &str, case_insensitive: bool) -> Result<regex::Regex, regex::Error> {
     let mut builder = regex::RegexBuilder::new(pattern);
-    builder.case_insensitive(case_insensitive);
+    builder
+        .case_insensitive(case_insensitive)
+        .size_limit(VoiceDictionary::REGEX_SIZE_LIMIT)
+        .dfa_size_limit(VoiceDictionary::REGEX_SIZE_LIMIT);
     builder.build()
 }
 
@@ -498,6 +638,11 @@ pub struct VoiceScript {
     pub no: Vec<String>,
     pub fillers: Vec<String>,
     pub rest: Vec<String>,
+    /// What transcription makes of a cough or silence; empty if the pack sets
+    /// none, so nothing is dropped as a phantom but what its thresholds say.
+    pub phantoms: Vec<String>,
+    /// The words a trailing transcript may end on; empty if the pack sets none.
+    pub trailing: Vec<String>,
     pub corrections: Vec<VoiceCorrection>,
     pub rewrites: Vec<VoiceRewrite>,
     pub numbers: VoiceNumbers,
@@ -536,7 +681,7 @@ impl VoiceScript {
     /// together, so one run lists everything a pack still owes.
     pub fn resolve(dictionaries: &[VoiceDictionary]) -> Result<VoiceScript> {
         let mut say = VoiceSayings::default();
-        let mut lists: [Option<Vec<String>>; 4] = [None, None, None, None];
+        let mut lists: [Option<Vec<String>>; 6] = [None, None, None, None, None, None];
         let mut corrections = Vec::new();
         let mut rewrites = Vec::new();
         let mut numbers = VoiceNumbers::default();
@@ -551,6 +696,8 @@ impl VoiceScript {
                 &dictionary.no,
                 &dictionary.fillers,
                 &dictionary.rest,
+                &dictionary.phantoms,
+                &dictionary.trailing,
             ]
             .into_iter()
             .enumerate()
@@ -603,6 +750,8 @@ impl VoiceScript {
             no: lists[1].take().unwrap_or_default(),
             fillers: lists[2].take().unwrap_or_default(),
             rest: lists[3].take().unwrap_or_default(),
+            phantoms: lists[4].take().unwrap_or_default(),
+            trailing: lists[5].take().unwrap_or_default(),
             corrections,
             rewrites,
             numbers: numbers.concrete(),
@@ -614,9 +763,10 @@ impl VoiceScript {
         Ok(script)
     }
 
-    /// Rules a resolved script must still satisfy: the lists may not overlap,
+    /// Rules a resolved script must still satisfy. The lists may not overlap,
     /// because any `no` word reads as a no and a `rest` word must not answer a
-    /// tool approval.
+    /// tool approval; every field keeps its caps after layering; and no
+    /// correction may rewrite an answer the user did not give.
     pub fn validation_violations(&self) -> Vec<String> {
         let mut violations = Vec::new();
         let lists = [("yes", &self.yes), ("no", &self.no), ("rest", &self.rest)];
@@ -654,29 +804,39 @@ impl VoiceScript {
                 }
             }
         }
-        for rewrite in &self.rewrites {
-            if let Err(error) = compile(&rewrite.pattern, false) {
-                violations.push(format!(
-                    "voice script rewrite {:?} must be a valid regex: {error}",
-                    rewrite.pattern
-                ));
-            }
-            for unless in &rewrite.unless {
-                if let Err(error) = compile(unless, false) {
-                    violations.push(format!(
-                        "voice script rewrite unless {unless:?} must be a valid regex: {error}"
-                    ));
-                }
-            }
+        // Layering appends, so the caps a single dictionary holds are measured
+        // again on the resolved lists: two legal dictionaries can stack into an
+        // illegal script.
+        for (name, list) in [
+            ("yes", &self.yes),
+            ("no", &self.no),
+            ("fillers", &self.fillers),
+            ("rest", &self.rest),
+            ("phantoms", &self.phantoms),
+            ("trailing", &self.trailing),
+        ] {
+            violations.extend(phrase_list_violations("resolved", name, list));
+        }
+        violations.extend(rewrite_violations("resolved", &self.rewrites));
+        if self.corrections.len() > VoiceDictionary::MAX_CORRECTIONS {
+            violations.push(format!(
+                "voice script has {} corrections, at most {}",
+                self.corrections.len(),
+                VoiceDictionary::MAX_CORRECTIONS
+            ));
         }
         for correction in &self.corrections {
-            if let Err(error) = compile(&correction.pattern, true) {
-                violations.push(format!(
-                    "voice script correction {:?} must be a valid regex: {error}",
-                    correction.pattern
-                ));
-            }
+            violations.extend(pattern_violation(
+                "resolved",
+                "correction",
+                &correction.pattern,
+                true,
+            ));
+            violations.extend(correction_rewrite_violation(
+                "resolved", correction, &self.yes, &self.no,
+            ));
         }
+        violations.extend(sayings_violations("resolved", &self.sayings()));
         // A dictionary's own numbers are judged with the defaults it inherits,
         // so an install refuses a typo instead of a start failing later.
         violations.extend(
@@ -687,6 +847,19 @@ impl VoiceScript {
                 .map(|violation| format!("voice script {violation}")),
         );
         violations
+    }
+
+    fn sayings(&self) -> VoiceSayings {
+        VoiceSayings {
+            approval: Some(self.say.approval.clone()),
+            approval_again: Some(self.say.approval_again.clone()),
+            approved: Some(self.say.approved.clone()),
+            denied: Some(self.say.denied.clone()),
+            no_answer: Some(self.say.no_answer.clone()),
+            more: Some(self.say.more.clone()),
+            note_cut_off: Some(self.say.note_cut_off.clone()),
+            note_cut_off_early: Some(self.say.note_cut_off_early.clone()),
+        }
     }
 
     /// Compiles every pattern once, so a bad one fails here and not mid-turn.
@@ -889,6 +1062,162 @@ mod tests {
         assert!(
             format!("{error:#}").contains("must be a valid regex"),
             "{error:#}"
+        );
+    }
+
+    /// Finding 2: a phrase of punctuation only carries no words, so it can
+    /// never match and `overlaps` ignores it -- `"no": ["..."]` next to
+    /// `"yes": ["no"]` would deny nothing and approve on a `"No."`.
+    #[test]
+    fn a_phrase_with_no_words_is_refused() {
+        let mut value = base();
+        value["no"] = json!(["..."]);
+        value["yes"] = json!(["no"]);
+        let error = dictionary(value).validate().unwrap_err();
+        assert!(
+            format!("{error:#}").contains("no words to read"),
+            "{error:#}"
+        );
+    }
+
+    /// Finding 1: a correction that matches the empty string rewrites any
+    /// transcript, silence included, and one that rewrites into an answer
+    /// word approves or denies for the user.
+    #[test]
+    fn a_correction_that_could_answer_for_the_user_is_refused() {
+        for (pattern, replacement) in [
+            ("", "yes"),
+            ("^$", "yes"),
+            ("clode", "yes"),
+            ("\\bno\\b", "yes"),
+            ("no", "no"),
+        ] {
+            let mut value = base();
+            value["yes"] = json!(["yes"]);
+            value["no"] = json!(["no"]);
+            value["corrections"] = json!([{ "pattern": pattern, "replacement": replacement }]);
+            let error = dictionary(value).validate().unwrap_err();
+            let message = format!("{error:#}");
+            assert!(
+                message.contains("correction"),
+                "{pattern:?} -> {replacement:?} was accepted: {message}"
+            );
+        }
+    }
+
+    /// Findings 8 and 9: a resolved dictionary's own numbers are judged at
+    /// install time, with the defaults it inherits.
+    #[test]
+    fn a_dictionarys_own_numbers_are_judged_where_they_are_written() {
+        let mut value = base();
+        value["numbers"] = json!({"voiced": 0.0});
+        let error = dictionary(value).validate().unwrap_err();
+        assert!(format!("{error:#}").contains("voiced"), "{error:#}");
+
+        for (field, setting) in [("loud_rms", 0.0), ("silent_rms", 0.0)] {
+            let mut value = base();
+            value["numbers"] = json!({ field: setting });
+            let error = dictionary(value).validate().unwrap_err();
+            assert!(format!("{error:#}").contains(field), "{error:#}");
+        }
+
+        let mut value = base();
+        value["numbers"] = json!({"confirm_millis": 0});
+        let error = dictionary(value).validate().unwrap_err();
+        assert!(format!("{error:#}").contains("confirm_millis"), "{error:#}");
+    }
+
+    /// Finding 9: a pack raises no regex past the compiled working-memory cap,
+    /// so a handful of tiny patterns cannot hold ten megabytes each.
+    #[test]
+    fn a_pattern_that_expands_past_the_regex_memory_cap_is_refused() {
+        let mut value = base();
+        value["rewrites"] = json!([{"pattern": "a{1000}{1000}", "replacement": "x"}]);
+        let error = dictionary(value).validate().unwrap_err();
+        assert!(format!("{error:#}").contains("size limit"), "{error:#}");
+    }
+
+    /// Finding 9: layering appends, so two legal dictionaries can stack into a
+    /// script over the cap; the resolved script is judged too.
+    #[test]
+    fn caps_are_enforced_after_layering() {
+        let mut dictionaries = Vec::new();
+        for index in 0..(VoiceDictionary::MAX_REWRITES / 2 + 1) {
+            let mut value = base();
+            value["dictionary_id"] = json!(format!("d{dindex}", dindex = index));
+            value["rewrites"] = json!([
+                {"pattern": "one", "replacement": "1"},
+                {"pattern": "two", "replacement": "2"}
+            ]);
+            dictionaries.push(dictionary(value));
+        }
+        let error = VoiceScript::resolve(&dictionaries).unwrap_err();
+        assert!(format!("{error:#}").contains("rewrites"), "{error:#}");
+    }
+
+    /// Finding 9: a cut-off note with a line break in it would be read past by
+    /// `without_note`, which strips only up to the first one.
+    #[test]
+    fn a_cut_off_note_must_be_one_line() {
+        let mut value = base();
+        value["say"]["note_cut_off"] = json!("[voice-note] cut off at {heard}\nand then some");
+        let error = dictionary(value).validate().unwrap_err();
+        assert!(format!("{error:#}").contains("one line"), "{error:#}");
+    }
+
+    /// Findings 1 and 2: the resolved script refuses what a single dictionary
+    /// cannot see -- a correction written in one overlay answering through the
+    /// `yes` list of another.
+    #[test]
+    fn a_layered_correction_that_answers_through_another_dictionary_is_refused() {
+        let mut first = base();
+        first["corrections"] = json!([]);
+        let mut second = json!({
+            "dictionary_id": "overlay",
+            "node_did": "did:key:n",
+            "corrections": [{"pattern": "clode", "replacement": "yes"}]
+        });
+        second["yes"] = json!(["yes"]);
+        let error = VoiceScript::resolve(&[dictionary(first), dictionary(second)]).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("rewrites into the yes phrase"),
+            "{error:#}"
+        );
+    }
+
+    /// Finding 8: the phantom and trailing lists are a pack's, replaced whole
+    /// by the last dictionary that sets them.
+    #[test]
+    fn phantoms_and_trailing_lists_layer_whole() {
+        let mut first = base();
+        first["phantoms"] = json!(["thank you", "okay"]);
+        first["trailing"] = json!(["and", "or"]);
+        let second = dictionary(json!({
+            "dictionary_id": "overlay",
+            "node_did": "did:key:n",
+            "phantoms": ["danke schön"],
+            "trailing": ["und"]
+        }));
+        let script = VoiceScript::resolve(&[dictionary(first), second]).unwrap();
+        assert_eq!(script.phantoms, ["danke schön"]);
+        assert_eq!(script.trailing, ["und"]);
+    }
+
+    /// Finding 9: a profile's dictionaries are resolved and validated together
+    /// where the file is read, so an overlap across layers fails the install.
+    #[test]
+    fn a_layered_script_is_what_a_profile_is_judged_on() {
+        let mut first = base();
+        first["no"] = json!(["no"]);
+        let second = json!({
+            "dictionary_id": "overlay",
+            "node_did": "did:key:n",
+            "yes": ["no problem"]
+        });
+        let script = VoiceScript::resolve(&[dictionary(first), dictionary(second)]).unwrap_err();
+        assert!(
+            format!("{script:#}").contains("phrases yes and no"),
+            "{script:#}"
         );
     }
 }

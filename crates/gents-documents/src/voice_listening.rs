@@ -46,6 +46,10 @@ pub struct VoiceListening {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub live_every_millis: Option<u64>,
+    /// A phantom transcript in a turn voiced for less than this is dropped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub phantom_voiced_millis: Option<u32>,
 }
 
 impl VoiceListening {
@@ -59,8 +63,11 @@ impl VoiceListening {
     pub const OUTPUT_DELAY_MILLIS: u64 = 400;
     pub const MAX_TURN_MILLIS: u32 = 60_000;
     pub const LIVE_EVERY_MILLIS: u64 = 1_000;
+    pub const PHANTOM_VOICED_MILLIS: u32 = 400;
     pub const MAX_VOICED: f32 = 1.0;
     pub const MIN_SPEECH_MILLIS_FLOOR: u32 = 16;
+    /// A confirmation span shorter than a frame would confirm nothing.
+    pub const CONFIRM_MILLIS_FLOOR: u32 = 16;
     /// A duration past the hosting process's patience is a typo, not a setting.
     pub const MAX_MILLIS: u64 = 600_000;
 
@@ -76,6 +83,7 @@ impl VoiceListening {
             output_delay_millis: later.output_delay_millis.or(self.output_delay_millis),
             max_turn_millis: later.max_turn_millis.or(self.max_turn_millis),
             live_every_millis: later.live_every_millis.or(self.live_every_millis),
+            phantom_voiced_millis: later.phantom_voiced_millis.or(self.phantom_voiced_millis),
         }
     }
 
@@ -97,14 +105,24 @@ impl VoiceListening {
                 self.voiced(),
                 Self::MAX_VOICED
             ));
+        } else if self.voiced() <= 0.0 {
+            violations.push("voiced must be greater than zero, or no frame is speech".to_owned());
         }
         for (name, value) in [
             ("loud_rms", self.loud_rms()),
             ("silent_rms", self.silent_rms()),
         ] {
-            if !value.is_finite() || value < 0.0 {
-                violations.push(format!("{name} must be a non-negative number"));
+            if !value.is_finite() || value <= 0.0 {
+                violations.push(format!(
+                    "{name} must be a positive number, or no sound is the user and none is silence"
+                ));
             }
+        }
+        if self.confirm_millis() < Self::CONFIRM_MILLIS_FLOOR {
+            violations.push(format!(
+                "confirm_millis must be at least {}, or speech over the agent is never confirmed",
+                Self::CONFIRM_MILLIS_FLOOR
+            ));
         }
         if self.silent_rms() > self.loud_rms() {
             violations.push(format!(
@@ -125,6 +143,10 @@ impl VoiceListening {
             ("output_delay_millis", self.output_delay_millis()),
             ("max_turn_millis", u64::from(self.max_turn_millis())),
             ("live_every_millis", self.live_every_millis()),
+            (
+                "phantom_voiced_millis",
+                u64::from(self.phantom_voiced_millis()),
+            ),
         ] {
             if value > Self::MAX_MILLIS {
                 violations.push(format!(
@@ -155,6 +177,7 @@ impl VoiceListening {
             output_delay_millis: Some(self.output_delay_millis()),
             max_turn_millis: Some(self.max_turn_millis()),
             live_every_millis: Some(self.live_every_millis()),
+            phantom_voiced_millis: Some(self.phantom_voiced_millis()),
         }
     }
 
@@ -197,5 +220,10 @@ impl VoiceListening {
 
     pub fn live_every_millis(&self) -> u64 {
         self.live_every_millis.unwrap_or(Self::LIVE_EVERY_MILLIS)
+    }
+
+    pub fn phantom_voiced_millis(&self) -> u32 {
+        self.phantom_voiced_millis
+            .unwrap_or(Self::PHANTOM_VOICED_MILLIS)
     }
 }

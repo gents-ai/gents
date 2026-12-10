@@ -158,12 +158,13 @@ def step : Phase → Event → Transition
   | .thinking, .sentence => ⟨.speaking, [.say]⟩
   | .thinking, .done => ⟨.listening, []⟩
   | .thinking, .approval => ⟨.asking, [.ask]⟩
+  | .thinking, .rest => ⟨.asking, [.offer]⟩
   | .speaking, .speech => ⟨.interjecting, [.pause]⟩
   | .speaking, .sentence => ⟨.speaking, [.say]⟩
   | .speaking, .done => ⟨.listening, []⟩
   | .speaking, .approval => ⟨.asking, [.ask]⟩
   | .speaking, .rest => ⟨.asking, [.offer]⟩
-  | .asking, .approval => ⟨.asking, [.ask]⟩
+  | .asking, .approval => ⟨.asking, [.hush, .ask]⟩
   | .asking, .speech => ⟨.answering, [.hush]⟩
   | .asking, .settled => ⟨.thinking, [.hush]⟩
   | .asking, .done => ⟨.thinking, []⟩
@@ -171,9 +172,11 @@ def step : Phase → Event → Transition
   | .answering, .noise => ⟨.asking, [.ask]⟩
   | .answering, .understood => ⟨.thinking, []⟩
   | .answering, .resume => ⟨.speaking, [.say]⟩
-  | .answering, .newTurn => ⟨.thinking, [.send]⟩
+  | .answering, .newTurn => ⟨.thinking, [.interrupt, .send]⟩
   | .answering, .misheard => ⟨.asking, [.ask]⟩
   | .answering, .settled => ⟨.thinking, []⟩
+  | .answering, .approval => ⟨.asking, [.hush, .ask]⟩
+  | .answering, .rest => ⟨.asking, [.offer]⟩
   | .interjecting, .words => ⟨.thinking, [.hush, .interrupt, .send]⟩
   | .interjecting, .noise => ⟨.thinking, [.release]⟩
   | .interjecting, .sentence => ⟨.interjecting, [.hold]⟩
@@ -191,13 +194,32 @@ theorem only_words_hush_an_interjection (event : Event)
 theorem noise_resumes_the_reply : step .interjecting .noise = ⟨.thinking, [.release]⟩ := rfl
 
 theorem only_words_stop_the_turn (phase : Phase) (event : Event)
-    (h : .interrupt ∈ (step phase event).actions) : phase = .interjecting ∧ event = .words := by
+    (h : .interrupt ∈ (step phase event).actions) :
+    (phase = .interjecting ∧ event = .words) ∨ (phase = .answering ∧ event = .newTurn) := by
   cases phase <;> cases event <;> simp_all [step]
 
+/-- A yes or a no answers the approval without stopping the turn that waits on
+it; only words that are no answer at all are a new turn, and that one stops it. -/
 theorem an_answer_never_stops_the_waiting_turn (phase : Phase) (event : Event)
-    (h : phase = .asking ∨ phase = .answering) :
+    (h : .answer ∈ (step phase event).actions) :
     .interrupt ∉ (step phase event).actions := by
-  rcases h with rfl | rfl <;> cases event <;> simp [step]
+  cases phase <;> cases event <;> simp_all [step]
+
+/-- An approval that replaces one being asked, or one the user is answering, is
+hushed in before it is asked: a queued question behind the old one would be
+answered by words the user said to the old one. -/
+theorem a_replacing_approval_is_hushed_in :
+    step .answering .approval = ⟨.asking, [.hush, .ask]⟩ := rfl
+
+theorem a_replacing_approval_is_hushed_in_while_asking :
+    step .asking .approval = ⟨.asking, [.hush, .ask]⟩ := rfl
+
+/-- The kept rest is offered again once the approval that superseded its offer
+is answered or settled, and never played without the user asking for it. -/
+theorem the_kept_rest_is_offered_again : step .answering .rest = ⟨.asking, [.offer]⟩ := rfl
+
+theorem the_kept_rest_is_offered_again_after_a_settled_approval :
+    step .thinking .rest = ⟨.asking, [.offer]⟩ := rfl
 
 /-- A turn is sent only for the user's own words: the words that ended their
 hearing, or an answer that was not about the rest offer. -/
@@ -308,6 +330,17 @@ def answered : Ask → Answer → Outcome
   | .rest, .yes => .rest
   | .rest, .no => .send
   | .rest, .other => .send
+
+/-- What a spoken reply answers, by what was asked. Only a rest phrase asks for
+the kept sentences, and only at the rest offer; at an approval the same words
+are not an answer the grammar knows, so they are asked again rather than
+approving the call. -/
+def asked (ask : Ask) (text : String) (yes no fillers rest : List String) : Answer :=
+  match ask with
+  | .approval => understand text yes no fillers
+  | .rest =>
+      if (rest.map words).any (mentions (words text)) then .yes
+      else understand text yes no fillers
 
 /-- Whether a chunk long enough to offer the rest keeps more of the reply. A
 bound of zero never offers, so it keeps nothing. -/

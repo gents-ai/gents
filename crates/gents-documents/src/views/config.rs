@@ -267,6 +267,8 @@ configuration_view!(
         NO,
         FILLERS,
         REST,
+        PHANTOMS,
+        TRAILING,
         CORRECTIONS,
         REWRITES,
         NUMBERS,

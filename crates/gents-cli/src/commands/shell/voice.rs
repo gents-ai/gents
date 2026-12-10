@@ -99,27 +99,39 @@ impl Following {
 }
 
 /// What a waiting plugin approval looked like when it was last passed on, so
-/// a change in the queue is told once.
+/// a change in the queue is told once. A different question settles the one
+/// the conversation knew before it is asked, so the queued question is never
+/// answered by words the user said to the old one.
 pub(super) fn approval_changed(
     following: &mut Following,
     waiting: Option<&super::approvals::ApprovalAsk>,
-) -> Option<TurnEvent> {
+) -> Vec<TurnEvent> {
     match waiting {
         Some(waiting) => {
             if following.approval.as_deref() == Some(waiting.id.as_str()) {
-                return None;
+                return Vec::new();
+            }
+            // A different question settles the one before it is asked: the
+            // engine then hushes whatever asked the old one, so the new
+            // question is never answered by words said to the old.
+            let mut events = Vec::with_capacity(2);
+            if let Some(id) = following.approval.take() {
+                events.push(TurnEvent::Settled { id });
             }
             following.approval = Some(waiting.id.clone());
-            Some(TurnEvent::Approval {
+            events.push(TurnEvent::Approval {
                 id: waiting.id.clone(),
                 question: waiting.question.clone(),
-            })
+            });
+            events
         }
         // The question left the queue: settle the one the conversation knows.
         None => following
             .approval
             .take()
-            .map(|id| TurnEvent::Settled { id }),
+            .map(|id| TurnEvent::Settled { id })
+            .into_iter()
+            .collect(),
     }
 }
 

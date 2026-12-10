@@ -163,7 +163,11 @@ pub(super) async fn run(
     let asked = read_mailbox(work.clone(), true).await;
     source.asked(asked);
     source.reread_work();
-    let mut approval_watch = source.approvals.as_ref().map(|approvals| approvals.asked());
+    // Held for the conversation's life and marked seen as each question is
+    // passed on: a receiver taken again on every pass would be "changed" from
+    // the moment one question arrived, and spin the loop.
+    let mut approval_watch = source.approvals.as_ref().map(|approvals| approvals.watch());
+    let mut watched_run = source.speaking.as_ref().map(|speaking| speaking.id);
     let mut lost = None;
     let next = loop {
         nuclei::select! {
@@ -183,10 +187,18 @@ pub(super) async fn run(
                 event => source.watched(event),
             },
         }
-        // The conversation may have started or stopped above; its queue watch
-        // is taken again so a waiting question is passed on as it appears.
+        // The conversation may have started or stopped above: its queue watch
+        // follows it, and a question that arrives is marked seen as it is
+        // passed on, so the loop then waits for the next one.
         source.follow_approvals();
-        approval_watch = source.approvals.as_ref().map(|approvals| approvals.asked());
+        if let Some(watch) = &mut approval_watch {
+            watch.borrow_and_update();
+        }
+        let run = source.speaking.as_ref().map(|speaking| speaking.id);
+        if run != watched_run {
+            watched_run = run;
+            approval_watch = source.approvals.as_ref().map(|approvals| approvals.watch());
+        }
     };
     // The feeds end once nothing reads them, and a waiting sign-in once cancelled; the rest
     // end with their reads.
@@ -2983,7 +2995,7 @@ impl Source {
             }
             let _ = watching.send(Watched::VoiceEnded(id));
         });
-        self.approvals = Some(approvals::follow(&self.home));
+        self.approvals = Some(approvals::follow(&self.home, session.clone()));
         self.speaking = Some(Speaking {
             id,
             tab,
@@ -3106,15 +3118,15 @@ impl Source {
         let Some(approvals) = self.approvals.as_ref() else {
             return;
         };
-        let waiting = approvals.asked();
+        let waiting = approvals.watch();
+        let waiting = waiting.borrow();
         let Some(speaking) = &mut self.speaking else {
             return;
         };
         let Some(following) = &mut speaking.turn else {
             return;
         };
-        let event = voice::approval_changed(following, waiting.borrow().as_ref());
-        if let Some(event) = event {
+        for event in voice::approval_changed(following, waiting.as_ref()) {
             let _ = following.events.try_send(event);
         }
     }

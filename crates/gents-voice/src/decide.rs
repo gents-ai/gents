@@ -127,12 +127,13 @@ pub fn step(phase: Phase, event: Event) -> Transition {
         (P::Thinking, E::Sentence) => (P::Speaking, &[Say]),
         (P::Thinking, E::Done) => (P::Listening, &[]),
         (P::Thinking, E::Approval) => (P::Asking, &[Ask]),
+        (P::Thinking, E::Rest) => (P::Asking, &[Offer]),
         (P::Speaking, E::Speech) => (P::Interjecting, &[Pause]),
         (P::Speaking, E::Sentence) => (P::Speaking, &[Say]),
         (P::Speaking, E::Done) => (P::Listening, &[]),
         (P::Speaking, E::Approval) => (P::Asking, &[Ask]),
         (P::Speaking, E::Rest) => (P::Asking, &[Offer]),
-        (P::Asking, E::Approval) => (P::Asking, &[Ask]),
+        (P::Asking, E::Approval) => (P::Asking, &[Hush, Ask]),
         (P::Asking, E::Speech) => (P::Answering, &[Hush]),
         (P::Asking, E::Settled) => (P::Thinking, &[Hush]),
         (P::Asking, E::Done) => (P::Thinking, &[]),
@@ -140,7 +141,9 @@ pub fn step(phase: Phase, event: Event) -> Transition {
         (P::Answering, E::Noise) => (P::Asking, &[Ask]),
         (P::Answering, E::Understood) => (P::Thinking, &[]),
         (P::Answering, E::Resume) => (P::Speaking, &[Say]),
-        (P::Answering, E::NewTurn) => (P::Thinking, &[Send]),
+        (P::Answering, E::NewTurn) => (P::Thinking, &[Interrupt, Send]),
+        (P::Answering, E::Approval) => (P::Asking, &[Hush, Ask]),
+        (P::Answering, E::Rest) => (P::Asking, &[Offer]),
         (P::Answering, E::Misheard) => (P::Asking, &[Ask]),
         (P::Answering, E::Settled) => (P::Thinking, &[]),
         (P::Interjecting, E::Words) => (P::Thinking, &[Hush, Interrupt, Send]),
@@ -209,6 +212,32 @@ pub fn understand(text: &str, yes: &[String], no: &[String], fillers: &[String])
         Answer::Yes
     } else {
         Answer::Other
+    }
+}
+
+/// What a spoken reply answers, by what was asked. Only a rest phrase asks for
+/// the kept sentences, and only at the rest offer; at an approval the same
+/// words are not an answer the grammar knows, so the approval is asked again
+/// rather than approved on words the user never meant as consent. Lean
+/// `Voice.asked`.
+pub fn asked(
+    ask: Ask,
+    text: &str,
+    yes: &[String],
+    no: &[String],
+    fillers: &[String],
+    rest: &[String],
+) -> Answer {
+    match ask {
+        Ask::Approval => understand(text, yes, no, fillers),
+        Ask::Rest => {
+            let heard = words(text);
+            if rest.iter().any(|phrase| mentions(&heard, &words(phrase))) {
+                Answer::Yes
+            } else {
+                understand(text, yes, no, fillers)
+            }
+        }
     }
 }
 
@@ -292,6 +321,34 @@ mod tests {
     fn the_rest_offer_follows_the_lean_model() {
         families::voice_contracts_rest::replay(|input| {
             rest_pending(input.spoken, input.bound, input.more)
+        });
+    }
+
+    #[test]
+    fn a_rest_phrase_asks_for_the_kept_rest_at_the_offer_only() {
+        families::voice_contracts_asked_rests::replay::<Answer>(|reply| {
+            asked(
+                Ask::Rest,
+                &reply.text,
+                &reply.yes,
+                &reply.no,
+                &reply.fillers,
+                &reply.rest,
+            )
+        });
+    }
+
+    #[test]
+    fn a_rest_phrase_is_no_answer_to_a_tool_approval() {
+        families::voice_contracts_asked_approvals::replay::<Answer>(|reply| {
+            asked(
+                Ask::Approval,
+                &reply.text,
+                &reply.yes,
+                &reply.no,
+                &reply.fillers,
+                &reply.rest,
+            )
         });
     }
 

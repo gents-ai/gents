@@ -75,6 +75,47 @@ def phraseOverlaps : Conformance.Family Phrases Bool where
     , ⟨["no go ahead"], ["go"], []⟩ ]
   model := fun p => overlaps p.yes p.no p.rest
 
+structure RestReply where
+  text : String
+  yes : List String
+  no : List String
+  fillers : List String
+  rest : List String
+  deriving Lean.ToJson
+
+/-- A rest phrase asks for the kept sentences at the rest offer only. -/
+@[conformance_family]
+def askedRests : Conformance.Family RestReply Answer where
+  inputs :=
+    [ ⟨"the rest", yes, no, fillers, ["the rest", "go on", "continue"]⟩
+    , ⟨"continue.", yes, no, fillers, ["the rest", "go on", "continue"]⟩
+    , ⟨"read the rest please", yes, no, fillers, ["the rest", "go on", "continue"]⟩
+    , ⟨"yes", yes, no, fillers, ["the rest", "go on", "continue"]⟩
+    , ⟨"no", yes, no, fillers, ["the rest", "go on", "continue"]⟩
+    , ⟨"", yes, no, fillers, ["the rest", "go on", "continue"]⟩
+    , ⟨"what is two plus two", yes, no, fillers, ["the rest", "go on", "continue"]⟩
+    , ⟨"Yes, the rest.", yes, no, fillers, ["the rest", "go on", "continue"]⟩
+    , ⟨"go on", yes, no, fillers, ["go on"]⟩
+    , ⟨"stop the rest", yes, no, fillers, ["the rest", "go on"]⟩ ]
+  model := fun r => asked .rest r.text r.yes r.no r.fillers r.rest
+
+/-- At an approval a rest phrase is no answer at all, so it asks the question
+again instead of approving the call. -/
+@[conformance_family]
+def askedApprovals : Conformance.Family RestReply Answer where
+  inputs :=
+    [ ⟨"the rest", yes, no, fillers, ["the rest", "go on", "continue"]⟩
+    , ⟨"go on", yes, no, fillers, ["the rest", "go on", "continue"]⟩
+    , ⟨"continue", yes, no, fillers, ["the rest", "go on", "continue"]⟩
+    , ⟨"yes", yes, no, fillers, ["the rest", "go on", "continue"]⟩
+    , ⟨"no", yes, no, fillers, ["the rest", "go on", "continue"]⟩
+    , ⟨"go on, do it", yes, no, fillers, ["the rest", "go on", "continue"]⟩
+    , ⟨"", yes, no, fillers, ["the rest", "go on", "continue"]⟩
+    , ⟨"Yes, the rest.", yes, no, fillers, ["the rest", "go on", "continue"]⟩
+    , ⟨"go on", yes, no, fillers, []⟩
+    , ⟨"sure", yes, no, fillers, []⟩ ]
+  model := fun r => asked .approval r.text r.yes r.no r.fillers r.rest
+
 @[conformance_family]
 def answers : Conformance.Family Reply Answer where
   inputs :=

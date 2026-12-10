@@ -726,65 +726,11 @@ fn a_lone_thank_you_over_the_agents_work_leaves_it_running_but_a_deliberate_one_
     });
 }
 
-/// The live retest: a sniff came back as "sigh" and was sent as a turn.
-#[test]
-fn a_sound_is_never_sent_however_long_it_was_voiced() {
-    edge::testing::paused(|edge| async move {
-        let (base, _) = speech_service("Sigh.").await;
-        let agent = Recorder::default();
-        let (media, heard, _) = media_host(after_silence(&vowel(16_000)));
-        let voice = converse(
-            agent.clone(),
-            profile(&base),
-            Vec::new(),
-            services(&edge),
-            media,
-            heard,
-            VoiceLog::off(),
-        )
-        .await
-        .unwrap();
-        let mut phase = voice.phase();
-        reaches(&mut phase, Phase::Hearing).await;
-        reaches(&mut phase, Phase::Listening).await;
-        assert!(
-            agent.sent.lock().unwrap().is_empty(),
-            "{:?}",
-            agent.sent.lock().unwrap()
-        );
-    });
-}
-
-#[test]
-fn sounds_are_tags_or_sound_words_alone() {
-    for said in [
-        "sigh",
-        "Sigh.",
-        "[sniff]",
-        "(coughs)",
-        "*sighs*",
-        "[sniff] (cough)",
-        "Heh heh heh.",
-        "Ha, ha!",
-        "Clears throat.",
-    ] {
-        assert!(super::sound(said), "{said}");
-    }
-    for said in [
-        "Sigh, that broke again.",
-        "[sniff] Stop.",
-        "Laugh at this one.",
-        "Okay.",
-        "",
-        "(",
-        "Thank you.",
-    ] {
-        assert!(!super::sound(said), "{said}");
-    }
-}
-
 #[test]
 fn phantoms_are_whole_transcripts_only() {
+    let script = script();
+    let phantoms = &script.script.phantoms;
+    assert!(!phantoms.is_empty(), "the fixture pack lists its phantoms");
     for said in [
         "Thank you.",
         "thank you",
@@ -794,7 +740,7 @@ fn phantoms_are_whole_transcripts_only() {
         "Okay.",
         "Thank you for watching!",
     ] {
-        assert!(super::phantom(said), "{said}");
+        assert!(super::phantom(said, phantoms), "{said}");
     }
     for said in [
         "Thank you, that fixed it.",
@@ -803,13 +749,30 @@ fn phantoms_are_whole_transcripts_only() {
         "",
         "Yeah.",
     ] {
-        assert!(!super::phantom(said), "{said}");
+        assert!(!super::phantom(said, phantoms), "{said}");
+    }
+}
+
+/// Gents names no phantom of its own, so a pack that lists none drops none.
+#[test]
+fn a_pack_with_no_phantoms_has_no_phantom_transcripts() {
+    let mut dictionary = crate::spoken::generic_dictionary();
+    dictionary.phantoms.clear();
+    let script = gents_documents::VoiceScript::resolve(&[dictionary])
+        .unwrap()
+        .compile()
+        .unwrap();
+    assert!(script.script.phantoms.is_empty());
+    for said in ["Thank you.", "Thanks!", "Okay."] {
+        assert!(!super::phantom(said, &script.script.phantoms), "{said}");
     }
 }
 
 #[test]
 fn a_transcript_that_trails_off_is_not_finished_whatever_its_period() {
     use crate::decide::Ending;
+    let script = script();
+    let trailing = &script.script.trailing;
     for said in [
         "I'm going to.",
         "Yeah, maybe who can do that, or maybe...",
@@ -818,7 +781,7 @@ fn a_transcript_that_trails_off_is_not_finished_whatever_its_period() {
         "It took me a minute —",
         "Check the logs and.",
     ] {
-        assert_eq!(super::ending_of(said), Ending::Open, "{said}");
+        assert_eq!(super::ending_of(said, trailing), Ending::Open, "{said}");
     }
     for said in [
         "Yeah, let's time them both.",
@@ -826,9 +789,42 @@ fn a_transcript_that_trails_off_is_not_finished_whatever_its_period() {
         "Go for it!",
         "I think so.",
     ] {
-        assert_eq!(super::ending_of(said), Ending::Closed, "{said}");
+        assert_eq!(super::ending_of(said, trailing), Ending::Closed, "{said}");
     }
-    assert_eq!(super::ending_of(""), Ending::Closed);
+    assert_eq!(super::ending_of("", trailing), Ending::Closed);
+}
+
+/// The trailing words are the pack's: an English `"a"` in a pack of another
+/// language is not that language's trailing word, so its turns end normally.
+#[test]
+fn only_the_packs_trailing_words_hold_a_turn_open() {
+    use crate::decide::Ending;
+    let english = script();
+    assert_eq!(
+        super::ending_of("Quiero a la casa.", &english.script.trailing),
+        Ending::Open,
+        "English's own trailing word holds an English pack's turn open"
+    );
+    assert_eq!(
+        super::ending_of("Quiero a la casa.", &[] as &[String]),
+        Ending::Closed,
+        "a pack that lists no trailing words ends the turn"
+    );
+    // A pack of another language lists its own trailing words and not English's.
+    let mut dictionary = crate::spoken::generic_dictionary();
+    dictionary.trailing = vec!["y".to_owned(), "pero".to_owned()];
+    let spanish = gents_documents::VoiceScript::resolve(&[dictionary])
+        .unwrap()
+        .compile()
+        .unwrap();
+    assert_eq!(
+        super::ending_of("la casa a.", &spanish.script.trailing),
+        Ending::Closed
+    );
+    assert_eq!(
+        super::ending_of("la casa y.", &spanish.script.trailing),
+        Ending::Open
+    );
 }
 
 #[test]
@@ -930,5 +926,118 @@ fn a_long_reply_offers_its_rest_and_a_yes_says_the_kept_sentences() {
         );
         assert_eq!(*phase.borrow(), Phase::Speaking, "the kept rest plays");
         assert!(agent.sent.lock().unwrap()[0].starts_with("What happened?"));
+    });
+}
+
+/// A script from `dictionary`, compiled, as a pack ships it.
+fn pack(dictionary: gents_documents::VoiceDictionary) -> gents_documents::CompiledScript {
+    gents_documents::VoiceScript::resolve(&[dictionary])
+        .expect("the pack layers")
+        .compile()
+        .expect("the pack compiles")
+}
+
+/// Finding 1: a pack's correction must not answer an approval for the user.
+/// The engine reads an answer as it was heard, so `"no"` stays a no even when
+/// a correction would rewrite every transcript into `"yes"`.
+#[test]
+fn a_packs_correction_never_turns_a_no_into_an_approval() {
+    edge::testing::paused(|edge| async move {
+        let (base, _) = speech_service_over("No.", QUESTION_BYTES).await;
+        let agent = Recorder::asking("I need to change a file. ", "approval-3");
+        let mut dictionary = crate::spoken::generic_dictionary();
+        // A legal correction: it fixes a misheard name and does not answer.
+        dictionary
+            .corrections
+            .push(gents_documents::VoiceCorrection {
+                pattern: "clode".to_owned(),
+                replacement: "Claude".to_owned(),
+            });
+        let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            pack(dictionary),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        reaches(&mut phase, Phase::Asking).await;
+        two_seconds_after_the_interjection(&mut host).await;
+        assert_eq!(
+            *agent.decided.lock().unwrap(),
+            [("approval-3".to_string(), false)],
+            "the user said no and the call is denied"
+        );
+    });
+}
+
+/// Finding 4: a rest phrase says the kept sentences; before, it was a new user
+/// turn that dropped them and sent "continue" to the agent.
+#[test]
+fn a_rest_phrase_says_the_kept_sentences_without_a_new_turn() {
+    edge::testing::paused(|edge| async move {
+        let (base, _) = speech_service_reading(Arc::new(question_then_rest)).await;
+        let agent = Recorder::replying(long_reply());
+        let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            script(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        reaches(&mut phase, Phase::Asking).await;
+        two_seconds_after_the_interjection(&mut host).await;
+        assert_eq!(
+            agent.sent.lock().unwrap().len(),
+            1,
+            "the rest phrase is no new turn"
+        );
+        assert_eq!(*phase.borrow(), Phase::Speaking, "the kept rest plays");
+    });
+}
+
+/// The question before a long reply, and "the rest" to its offer.
+fn question_then_rest(length: usize) -> &'static str {
+    if length > 40_000 {
+        "What happened?"
+    } else {
+        "The rest."
+    }
+}
+
+/// Finding 5: a long reply that finishes must come back to listening once its
+/// kept sentences played. Before, the engine stayed in `Speaking` for good.
+#[test]
+fn a_long_reply_comes_back_to_listening_once_its_rest_played() {
+    edge::testing::paused(|edge| async move {
+        let (base, _) = speech_service_reading(Arc::new(question_then_yes)).await;
+        let agent = Recorder::replying(long_reply());
+        let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            script(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        reaches(&mut phase, Phase::Asking).await;
+        two_seconds_after_the_interjection(&mut host).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        reaches(&mut phase, Phase::Listening).await;
     });
 }
