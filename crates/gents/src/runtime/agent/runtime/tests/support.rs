@@ -13,9 +13,6 @@ pub(super) use gents_store::graphql::escape_graphql_string;
 pub(super) use gents_tools::surface::ToolCeiling;
 pub(super) use serde_json::Value;
 
-/// Records the plugin store change at `plugin_home` for `coordinate` as the
-/// Agent of `fixture`, on its home's Node: `installed`, or the plugin's
-/// removal when `None`.
 pub(super) async fn record_plugin_change(
     fixture: &AgentRuntimeHome,
     plugin_home: &std::path::Path,

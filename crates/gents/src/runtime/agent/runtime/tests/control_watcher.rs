@@ -99,9 +99,6 @@ pub(super) const TEST_CONTROL_WATCHER_TIMING: ControlWatcherTiming = ControlWatc
     idle_sleep: Duration::from_secs(60),
 };
 
-/// The default Agent of a home as a control watcher reconciles it: its
-/// document-backed runtime, the runtime status that runtime started, and the
-/// tool runtime it resolves surfaces with.
 pub(super) struct WatchedAgent {
     pub(super) node: Arc<defra_node::Node>,
     pub(super) agent: crate::Gents,
@@ -158,7 +155,6 @@ impl WatchedAgent {
         subscribe_control_changes(&self.node).unwrap()
     }
 
-    /// Spawns the watcher over `subscription`, under `dispatch` when given.
     pub(super) fn spawn(
         &self,
         subscription: super::super::control_watcher::ControlSubscription,
