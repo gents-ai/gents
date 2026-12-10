@@ -190,6 +190,7 @@ impl ToolCallLifecycle {
                 let selected = persisted_selected.clone();
                 let admission = admission_ref;
                 Box::pin(async move {
+                    txn.contend_with_request_siblings();
                     let existing = {
                         use gents_protocol::document_query::{
                             fields::agent_tool_call as fields, Filter, Query, Selection,

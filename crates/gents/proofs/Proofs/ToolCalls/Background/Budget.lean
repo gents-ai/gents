@@ -181,19 +181,24 @@ theorem receipt_commits_after_bounded_conflicts (conflicts : Nat) :
 /-- Attempts for a transaction that contends with the request's siblings. The
 owned loop admits a turn's calls one at a time (a non-read call is dispatched
 alone, and a read batch awaits each call's admission and receipt before the
-next), so while one call's admission or receipt is in flight the only
-concurrent writers of its request and session documents are its running
-children, at most `maxBackgroundedPerParent` whatever the Agent configures
-(`admitted_background_within_ceiling`), and the request's execution
-lease renewal. Renewals of one lease are at least half its duration apart
-(`RequestExecutionLease.consecutive_renewals_obey_cadence`), longer than this
-attempt series for any lease of at least a few seconds, so at most one renewal
-lands in it. Two more attempts outlast them; the second is the renewal's
-(`tla/BackgroundAdmissionContention` `RenewalBudget`). Admitting sibling calls concurrently is outside this bound: each then contends
-with every sibling commit and can exhaust it
-(`tla/BackgroundAdmissionContention`, #3592). This is not a guarantee under
-unbounded external writes. -/
-def receiptContentionAttempts : Nat := maxBackgroundedPerParent + 2
+next), so while a session-scoped transaction (`admit_spawned_background`,
+`complete_delivery`, `enqueue_background_completion`, `publish_provider_turn`,
+or output segment append) is in flight, the concurrent writers of its request
+and session documents are its running children — at most
+`maxBackgroundedPerParent` whatever the Agent configures
+(`admitted_background_within_ceiling`), each committing two session-scoped
+transactions (`complete_delivery` updating `AgentSession.observation` and
+`enqueue_background_completion` writing `AgentSession` / `AgentMessage`) —
+plus the request's execution lease renewal. Renewals of one lease are at least
+half its duration apart (`RequestExecutionLease.consecutive_renewals_obey_cadence`),
+longer than this attempt series for any lease of at least a few seconds, so at
+most one renewal lands in it. Two more attempts outlast them: one for the
+renewal (`tla/BackgroundAdmissionContention` `RenewalBudget`) and one final
+uncontested commit (`tla/SessionSiblingContention`). Admitting sibling calls
+concurrently is outside this bound: each then contends with every sibling commit
+and can exhaust it (`tla/BackgroundAdmissionContention`, #3592). This is not a
+guarantee under unbounded external writes. -/
+def receiptContentionAttempts : Nat := 2 * maxBackgroundedPerParent + 2
 
 theorem admission_cohort_receipt_commits :
     receiptCommits (List.replicate (receiptContentionAttempts - 1) false ++ [true])

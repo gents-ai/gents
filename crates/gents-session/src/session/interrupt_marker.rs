@@ -198,11 +198,18 @@ pub struct UnreadableMarker {
 /// Reads the marker of the session `(node_did, session_id)` (unique), whoever
 /// requested it: every request of the session, an Agent's auxiliary request in
 /// a User's session included, records and compares that session's generation.
+/// Locates the marker by `(node_did, session_id)` first so callers never read
+/// `AgentSession` on the common path (`InterruptGeneration.markerReadFootprint`);
+/// only when no marker is readable is `AgentSession` read to distinguish a
+/// missing session from one whose marker this reader cannot read.
 pub async fn session_marker_in_txn(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
     session_id: &str,
 ) -> Result<SessionMarker> {
+    if let Some(marker) = read_by_session_key_in_txn(txn, node_did, session_id).await? {
+        return Ok(SessionMarker::Found(marker));
+    }
     let Some(session) = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
         txn, node_did, session_id,
     )
@@ -246,12 +253,15 @@ pub async fn interrupt_marker_in_txn(
     if let Some(marker) = read_by_session_key_in_txn(txn, node_did, session_id).await? {
         return Ok(SessionMarker::Found(marker));
     }
-    Ok(
-        match session_marker_in_txn(txn, node_did, session_id).await? {
-            SessionMarker::Found(_) | SessionMarker::Unreadable => SessionMarker::Unreadable,
-            SessionMarker::NoSession => SessionMarker::NoSession,
-        },
+    let session = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
+        txn, node_did, session_id,
     )
+    .await?;
+    Ok(if session.is_some() {
+        SessionMarker::Unreadable
+    } else {
+        SessionMarker::NoSession
+    })
 }
 
 /// The generation a claim records, or `None` when it refuses the request

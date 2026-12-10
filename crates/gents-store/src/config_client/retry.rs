@@ -5,10 +5,12 @@ use super::write_telemetry::ConflictSource;
 use crate::graphql::GraphqlResponseError;
 
 pub(super) const RECEIPT_WRITE_MAX_RETRIES: u32 = 4;
-/// `Background.receiptContentionAttempts`: outlasts the running children and the one lease
-/// renewal that can commit while a call's attempts run. Bounded retry, not a progress guarantee.
+/// `Background.receiptContentionAttempts`: outlasts each running child's two
+/// session-scoped commits (`complete_delivery` + `enqueue_background_completion`)
+/// and the one lease renewal that can commit while a call's attempts run.
+/// Bounded retry, not a progress guarantee.
 pub(super) const REQUEST_SIBLING_MAX_ATTEMPTS: u32 =
-    gents_protocol::job::MAX_BACKGROUNDED_TOOLS_PER_PARENT as u32 + 2;
+    2 * gents_protocol::job::MAX_BACKGROUNDED_TOOLS_PER_PARENT as u32 + 2;
 
 /// Exposes the DefraDB access error a transaction callback failed with, so the
 /// transaction owner classifies conflicts and storage failures by type. A

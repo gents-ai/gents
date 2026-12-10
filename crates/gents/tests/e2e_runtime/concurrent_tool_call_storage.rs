@@ -106,19 +106,43 @@ async fn sessions_of_one_agent_store_tool_calls_together() {
         );
         let escaped = escape_graphql_string(doc);
         let query = format!(
-            r#"{{ AgentToolCall(filter: {{request_doc_id: {{_eq: "{escaped}"}}}}) {{ _docID lifecycle_state }} }}"#
+            r#"{{ AgentToolCall(filter: {{request_doc_id: {{_eq: "{escaped}"}}}}) {{ _docID tool_name lifecycle_state tool_failure_class }} }}"#
         );
         let stored = rows_when(&access, "AgentToolCall", &query, |data: &Value| {
             data["AgentToolCall"].as_array().is_some_and(|rows| {
-                rows.len() == 2 * CALLS
-                    && rows.iter().all(|row| {
-                        ToolCallState::from_persisted(row["lifecycle_state"].as_str().unwrap())
-                            == Some(ToolCallState::Completed)
-                    })
+                let any_failed = rows.iter().any(|row| {
+                    matches!(
+                        ToolCallState::from_persisted(row["lifecycle_state"].as_str().unwrap()),
+                        Some(
+                            ToolCallState::Failed
+                                | ToolCallState::Cancelled
+                                | ToolCallState::TimedOut
+                        )
+                    )
+                });
+                any_failed
+                    || (rows.len() == 2 * CALLS
+                        && rows.iter().all(|row| {
+                            ToolCallState::from_persisted(row["lifecycle_state"].as_str().unwrap())
+                                == Some(ToolCallState::Completed)
+                        }))
             })
         })
         .await;
-        assert_eq!(stored["AgentToolCall"].as_array().unwrap().len(), 2 * CALLS);
+        let rows = stored["AgentToolCall"].as_array().unwrap();
+        assert_eq!(
+            rows.len(),
+            2 * CALLS,
+            "expected {} completed tool calls, got {rows:?}",
+            2 * CALLS
+        );
+        assert!(
+            rows.iter().all(|row| {
+                ToolCallState::from_persisted(row["lifecycle_state"].as_str().unwrap())
+                    == Some(ToolCallState::Completed)
+            }),
+            "every tool call must complete, got {rows:?}"
+        );
     }
     runtime.shutdown().await.unwrap();
     backend.shutdown().await;

@@ -368,6 +368,8 @@ async fn background_completion_transaction_attempt(
 )> {
     use sha2::{Digest, Sha256};
 
+    txn.contend_with_request_siblings();
+
     let CompletionAttempt {
         content,
         message_key,

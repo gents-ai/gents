@@ -1254,6 +1254,104 @@ async fn only_another_interrupt_aborts_a_session_interrupt() {
     }
 }
 
+/// External premise of `InterruptGeneration.markerReadFootprint`
+/// (`only_a_marker_write_aborts_a_marker_read`): with a transaction that called
+/// `read_for_session_in_txn` paused before commit, a concurrent write of
+/// `AgentSession` commits beside it and costs it no attempt; an interrupt that
+/// bumps the marker aborts that attempt and it commits on the next.
+#[nuclei::test]
+async fn only_an_interrupt_aborts_a_marker_read() {
+    for (writer, expected_attempts) in [("session", 1), ("interrupt", 2)] {
+        let case: ModeledCase = serde_json::from_value(json!({
+            "name": format!("marker-read-{writer}"), "node_id": 1, "requester_id": 1,
+            "session_id": 904, "active_request_id": 104, "inputs": []
+        }))
+        .unwrap();
+        let fixture = fixture(&case).await;
+        let parent = fixture.parent.clone();
+        let attempts = std::sync::atomic::AtomicUsize::new(0);
+        let reader = fixture
+            .agent_access
+            .transact_write("test.marker_read_footprint", |txn| {
+                let (parent, attempts) = (&parent, &attempts);
+                Box::pin(async move {
+                    attempts.fetch_add(1, Ordering::SeqCst);
+                    let marker = crate::session::interrupt_marker::read_for_session_in_txn(
+                        txn,
+                        &parent.node_did,
+                        &parent.session_id,
+                    )
+                    .await?;
+                    anyhow::ensure!(marker.is_some(), "session marker must exist");
+                    txn.execute(&format!(
+                        r#"mutation {{ update_AgentRequest(docID: "{}", input: {{ deadline: "2099-01-01T00:00:00Z" }}) {{ _docID }} }}"#,
+                        parent.doc_id
+                    ))
+                    .await?;
+                    Ok::<_, anyhow::Error>(())
+                })
+            });
+        let write = async {
+            if writer == "interrupt" {
+                fixture
+                    .agent_access
+                    .transact_write("test.marker_read_footprint.interrupt", |txn| {
+                        let parent = &parent;
+                        Box::pin(async move {
+                            interrupt_session_in_txn(
+                                txn,
+                                &parent.session_id,
+                                &parent.node_did,
+                                parent.requester_did.as_deref(),
+                            )
+                            .await
+                        })
+                    })
+                    .await
+                    .expect("the interrupt commits")
+                    .expect("the interrupt is permitted");
+                return;
+            }
+            let session = fixture
+                .agent_access
+                .execute(&format!(
+                    r#"{{ AgentSession(filter: {{ node_did: {{ _eq: "{}" }}, session_id: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+                    parent.node_did, parent.session_id
+                ))
+                .await
+                .expect("read the session")["data"]["AgentSession"][0]["_docID"]
+                .as_str()
+                .expect("the session")
+                .to_owned();
+            fixture
+                .agent_access
+                .write(
+                    "test.marker_read_footprint.session",
+                    &format!(
+                        r#"mutation {{ update_AgentSession(docID: "{session}", input: {{ tags: ["written"] }}) {{ _docID }} }}"#
+                    ),
+                )
+                .await
+                .expect("the concurrent session write commits");
+        };
+        let (result, paused) = with_write_before_commit(reader, write).await;
+        assert!(paused, "the write must commit inside the marker reader");
+        result.unwrap();
+        assert_eq!(
+            attempts.load(Ordering::SeqCst),
+            expected_attempts,
+            "concurrent write: {writer}"
+        );
+        fixture
+            .home
+            .store
+            .node
+            .shutdown()
+            .await
+            .expect("shut down test node");
+    }
+}
+
 /// A session interrupt lands while its session is written continuously
 /// (`InterruptGeneration.only_another_interrupt_aborts_an_interrupt`,
 /// `InterruptCoverage.tla` `InterruptCommits`): rounds of a wake publication,
