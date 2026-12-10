@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use gents_store::config_client::ConfigAccess;
 
+use super::config_delete::confirm_deleted;
 use super::ClientRuntime;
 use gents_store::client_journal::records::publication;
 
@@ -34,21 +35,8 @@ impl ClientRuntime {
             .await
         }
         .await;
-        match result {
-            Ok(()) => {
-                self.observe_committed_config(&row.node_did, "save agent")
-                    .await;
-                self.clear_mutation_error();
-                tracing::info!(
-                    target: "gents_desktop_core::writes",
-                    doc_type = "agent",
-                    row_id = %row.agent_did,
-                    "desktop write saved"
-                );
-                Ok(())
-            }
-            Err(error) => Err(self.record_mutation_error("save agent", error)),
-        }
+        self.finish_config_save(result, &row.node_did, "save agent", "agent", &row.agent_did)
+            .await
     }
 
     pub async fn patch_config_components(
@@ -61,16 +49,10 @@ impl ClientRuntime {
         )],
     ) -> Result<()> {
         let access = self.operator_access(node_did)?;
-        match gents::client_operations::patch_config_components_on(&access, node_did, patches).await
-        {
-            Ok(()) => {
-                self.observe_committed_config(node_did, "patch config components")
-                    .await;
-                self.clear_mutation_error();
-                Ok(())
-            }
-            Err(error) => Err(self.record_mutation_error("patch config components", error)),
-        }
+        let result =
+            gents::client_operations::patch_config_components_on(&access, node_did, patches).await;
+        self.finish_config_write(result, node_did, "patch config components")
+            .await
     }
 
     pub async fn read_config_editor(
@@ -174,67 +156,36 @@ impl ClientRuntime {
             .await
         }
         .await;
-        match result {
-            Ok(()) => {
-                self.observe_committed_config(&document.node.node_did, "apply config components")
-                    .await;
-                self.clear_mutation_error();
-                Ok(())
-            }
-            Err(error) => Err(self.record_mutation_error("apply config components", error)),
-        }
+        self.finish_config_write(result, &document.node.node_did, "apply config components")
+            .await
     }
 
     pub async fn save_node(&self, row: &gents_documents::Node) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
         let result = gents::client_operations::upsert_node_on(&access, row).await;
-        match result {
-            Ok(()) => {
-                self.observe_committed_config(&row.node_did, "save node")
-                    .await;
-                self.clear_mutation_error();
-                tracing::info!(
-                    target: "gents_desktop_core::writes",
-                    doc_type = "node",
-                    row_id = %row.node_did,
-                    "desktop write saved"
-                );
-                Ok(())
-            }
-            Err(error) => Err(self.record_mutation_error("save node", error)),
-        }
+        self.finish_config_save(result, &row.node_did, "save node", "node", &row.node_did)
+            .await
     }
 
     pub async fn set_default_agent(&self, node_did: &str, agent_did: &str) -> Result<()> {
         let access = self.operator_access(node_did)?;
-        match gents::client_operations::set_default_agent_on(&access, node_did, agent_did).await {
-            Ok(()) => {
-                self.observe_committed_config(node_did, "set default agent")
-                    .await;
-                self.clear_mutation_error();
-                Ok(())
-            }
-            Err(error) => Err(self.record_mutation_error("set default agent", error)),
-        }
+        let result =
+            gents::client_operations::set_default_agent_on(&access, node_did, agent_did).await;
+        self.finish_config_write(result, node_did, "set default agent")
+            .await
     }
 
     pub async fn save_backend(&self, row: &gents_documents::InferenceBackend) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
-        match gents::client_operations::upsert_inference_backend_on(&access, row).await {
-            Ok(()) => {
-                self.observe_committed_config(&row.node_did, "save backend")
-                    .await;
-                self.clear_mutation_error();
-                tracing::info!(
-                    target: "gents_desktop_core::writes",
-                    doc_type = "backend",
-                    row_id = %row.backend_id,
-                    "desktop write saved"
-                );
-                Ok(())
-            }
-            Err(error) => Err(self.record_mutation_error("save backend", error)),
-        }
+        let result = gents::client_operations::upsert_inference_backend_on(&access, row).await;
+        self.finish_config_save(
+            result,
+            &row.node_did,
+            "save backend",
+            "backend",
+            &row.backend_id,
+        )
+        .await
     }
 
     /// Switches a subscription backend between one account and the account
@@ -247,45 +198,19 @@ impl ClientRuntime {
         rotation: gents_inference::backends::rotation::BackendRotation,
     ) -> Result<gents_inference::backends::rotation::RotationOutcome> {
         let access = self.operator_access(node_did)?;
-        match gents::client_operations::set_backend_rotation_on(
+        let result = gents::client_operations::set_backend_rotation_on(
             &access, node_did, id, expected, rotation,
         )
-        .await
-        {
-            Ok(outcome) => {
-                self.observe_committed_config(node_did, "set backend rotation")
-                    .await;
-                self.clear_mutation_error();
-                tracing::info!(
-                    target: "gents_desktop_core::writes",
-                    doc_type = "backend",
-                    row_id = %id,
-                    "desktop write saved"
-                );
-                Ok(outcome)
-            }
-            Err(error) => Err(self.record_mutation_error("set backend rotation", error)),
-        }
+        .await;
+        self.finish_config_save(result, node_did, "set backend rotation", "backend", id)
+            .await
     }
 
     pub async fn save_tools(&self, row: &gents_documents::Tools) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
         let result = gents::client_operations::upsert_tools_on(&access, row).await;
-        match result {
-            Ok(()) => {
-                self.observe_committed_config(&row.node_did, "save tools")
-                    .await;
-                self.clear_mutation_error();
-                tracing::info!(
-                    target: "gents_desktop_core::writes",
-                    doc_type = "tools",
-                    row_id = %row.tools_id,
-                    "desktop write saved"
-                );
-                Ok(())
-            }
-            Err(error) => Err(self.record_mutation_error("save tools", error)),
-        }
+        self.finish_config_save(result, &row.node_did, "save tools", "tools", &row.tools_id)
+            .await
     }
 
     pub async fn save_tool_service_registry(
@@ -293,21 +218,15 @@ impl ClientRuntime {
         row: &gents_documents::ToolServiceRegistry,
     ) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
-        match gents::client_operations::upsert_tool_service_registry_on(&access, row).await {
-            Ok(()) => {
-                self.observe_committed_config(&row.node_did, "save tool service registry")
-                    .await;
-                self.clear_mutation_error();
-                tracing::info!(
-                    target: "gents_desktop_core::writes",
-                    doc_type = "tool_service_registry",
-                    row_id = %row.service_id,
-                    "desktop write saved"
-                );
-                Ok(())
-            }
-            Err(error) => Err(self.record_mutation_error("save tool service registry", error)),
-        }
+        let result = gents::client_operations::upsert_tool_service_registry_on(&access, row).await;
+        self.finish_config_save(
+            result,
+            &row.node_did,
+            "save tool service registry",
+            "tool_service_registry",
+            &row.service_id,
+        )
+        .await
     }
 
     pub async fn select_agent_model(
@@ -340,21 +259,15 @@ impl ClientRuntime {
         row: &gents_documents::InferenceProfile,
     ) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
-        match gents::client_operations::upsert_inference_profile_on(&access, row).await {
-            Ok(()) => {
-                self.observe_committed_config(&row.node_did, "save inference profile")
-                    .await;
-                self.clear_mutation_error();
-                tracing::info!(
-                    target: "gents_desktop_core::writes",
-                    doc_type = "inference_profile",
-                    row_id = %row.profile_id,
-                    "desktop write saved"
-                );
-                Ok(())
-            }
-            Err(error) => Err(self.record_mutation_error("save inference profile", error)),
-        }
+        let result = gents::client_operations::upsert_inference_profile_on(&access, row).await;
+        self.finish_config_save(
+            result,
+            &row.node_did,
+            "save inference profile",
+            "inference_profile",
+            &row.profile_id,
+        )
+        .await
     }
 
     /// A disconnected runtime must not stage its reviewer in the client replica.
@@ -373,109 +286,92 @@ impl ClientRuntime {
 
     pub async fn save_task(&self, row: &gents_documents::Task) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
-        match gents::client_operations::upsert_task_on(&access, row).await {
-            Ok(()) => {
-                self.observe_committed_config(&row.node_did, "save task")
-                    .await;
-                self.clear_mutation_error();
-                tracing::info!(
-                    target: "gents_desktop_core::writes",
-                    doc_type = "task",
-                    row_id = %row.task_id,
-                    "desktop write saved"
-                );
-                Ok(())
-            }
-            Err(error) => Err(self.record_mutation_error("save task", error)),
-        }
+        let result = gents::client_operations::upsert_task_on(&access, row).await;
+        self.finish_config_save(result, &row.node_did, "save task", "task", &row.task_id)
+            .await
     }
 
     pub async fn save_skill(&self, row: &gents_documents::SkillDocument) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
-        match gents::client_operations::upsert_skill_on(&access, row).await {
-            Ok(()) => {
-                self.observe_committed_config(&row.node_did, "save skill")
-                    .await;
-                self.clear_mutation_error();
-                tracing::info!(
-                    target: "gents_desktop_core::writes",
-                    doc_type = "skill",
-                    row_id = %row.skill_id,
-                    "desktop write saved"
-                );
-                Ok(())
-            }
-            Err(error) => Err(self.record_mutation_error("save skill", error)),
-        }
+        let result = gents::client_operations::upsert_skill_on(&access, row).await;
+        self.finish_config_save(result, &row.node_did, "save skill", "skill", &row.skill_id)
+            .await
     }
 
     pub async fn save_schedule(&self, row: &gents_documents::Schedule) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
-        match gents::client_operations::upsert_schedule_on(&access, row).await {
-            Ok(()) => {
-                self.observe_committed_config(&row.node_did, "save schedule")
-                    .await;
-                self.clear_mutation_error();
-                tracing::info!(
-                    target: "gents_desktop_core::writes",
-                    doc_type = "schedule",
-                    row_id = %row.schedule_id,
-                    "desktop write saved"
-                );
-                Ok(())
-            }
-            Err(error) => Err(self.record_mutation_error("save schedule", error)),
-        }
+        let result = gents::client_operations::upsert_schedule_on(&access, row).await;
+        self.finish_config_save(
+            result,
+            &row.node_did,
+            "save schedule",
+            "schedule",
+            &row.schedule_id,
+        )
+        .await
     }
 
     pub async fn save_trigger(&self, row: &gents_documents::Trigger) -> Result<()> {
         let access = self.operator_access(&row.node_did)?;
-        match gents::client_operations::upsert_trigger_on(&access, row).await {
-            Ok(()) => {
-                self.observe_committed_config(&row.node_did, "save trigger")
-                    .await;
-                self.clear_mutation_error();
-                tracing::info!(
-                    target: "gents_desktop_core::writes",
-                    doc_type = "trigger",
-                    row_id = %row.trigger_id,
-                    "desktop write saved"
-                );
-                Ok(())
-            }
-            Err(error) => Err(self.record_mutation_error("save trigger", error)),
-        }
+        let result = gents::client_operations::upsert_trigger_on(&access, row).await;
+        self.finish_config_save(
+            result,
+            &row.node_did,
+            "save trigger",
+            "trigger",
+            &row.trigger_id,
+        )
+        .await
     }
 
     pub async fn save_event_source(&self, document: &gents_documents::EventSource) -> Result<()> {
         let access = self.operator_access(&document.node_did)?;
-        match gents::client_operations::upsert_event_source_on(&access, document).await {
-            Ok(()) => {
-                self.observe_committed_config(&document.node_did, "save event source")
-                    .await;
-                self.clear_mutation_error();
-                Ok(())
-            }
-            Err(error) => Err(self.record_mutation_error("save event source", error)),
-        }
+        let result = gents::client_operations::upsert_event_source_on(&access, document).await;
+        self.finish_config_write(result, &document.node_did, "save event source")
+            .await
     }
 
     pub async fn delete_event_source(&self, event_source_id: &str, node_did: &str) -> Result<()> {
         let access = self.operator_access(node_did)?;
-        match gents::client_operations::delete_event_source_on(&access, node_did, event_source_id)
+        let deleted =
+            gents::client_operations::delete_event_source_on(&access, node_did, event_source_id)
+                .await;
+        let result = confirm_deleted(deleted, "EventSource", "event_source_id", event_source_id);
+        self.finish_config_write(result, node_did, "delete event source")
             .await
-        {
-            Ok(0) => Err(self.record_mutation_error(
-                "delete event source",
-                anyhow::anyhow!("no EventSource document with event_source_id {event_source_id:?}"),
-            )),
-            Ok(_) => {
-                self.observe_committed_config(node_did, "delete event source")
-                    .await;
+    }
+
+    async fn finish_config_save<T>(
+        &self,
+        result: Result<T>,
+        node_did: &str,
+        action: &str,
+        doc_type: &str,
+        row_id: &str,
+    ) -> Result<T> {
+        let value = self.finish_config_write(result, node_did, action).await?;
+        tracing::info!(
+            target: "gents_desktop_core::writes",
+            doc_type,
+            row_id = %row_id,
+            "desktop write saved"
+        );
+        Ok(value)
+    }
+
+    async fn finish_config_write<T>(
+        &self,
+        result: Result<T>,
+        node_did: &str,
+        action: &str,
+    ) -> Result<T> {
+        match result {
+            Ok(value) => {
+                self.observe_committed_config(node_did, action).await;
                 self.clear_mutation_error();
-                Ok(())
+                Ok(value)
             }
-            Err(error) => Err(self.record_mutation_error("delete event source", error)),
+            Err(error) => Err(self.record_mutation_error(action, error)),
         }
     }
 }
