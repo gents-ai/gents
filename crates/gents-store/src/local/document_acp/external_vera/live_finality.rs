@@ -4,7 +4,6 @@ use std::io::Read as _;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use acp::RemotePolicies as _;
 use defra_node::Node;
@@ -18,6 +17,7 @@ use crate::local::document_acp::{
     DocumentAcp, SharedDevice, VeraClusterTrust, VeraConnection, VeraDeploymentAnchor,
 };
 use crate::local::store_key::StoreKey;
+use crate::test_support::{observe_until, STALL_CEILING};
 
 #[derive(Deserialize)]
 struct Fixture {
@@ -87,20 +87,23 @@ async fn open(
 async fn await_height(node: &Node, height: u64) {
     let mut subscription = node.subscribe(&[EventName::AcpHeightAdvanced]);
     let provider = node.vera_acp().unwrap();
-    tokio::time::timeout(Duration::from_secs(120), async {
-        loop {
-            if provider.light_client_status().unwrap().height >= height {
-                return;
-            }
+    observe_until(
+        STALL_CEILING,
+        async || {
             subscription.recv().await.expect("ACP subscription closed");
-        }
-    })
+        },
+        async || {
+            let status = provider.light_client_status().unwrap();
+            if status.height >= height {
+                Ok(())
+            } else {
+                Err(status.height)
+            }
+        },
+    )
     .await
-    .unwrap_or_else(|_| {
-        panic!(
-            "waiting for certified height {height}, last status {:?}",
-            provider.light_client_status()
-        )
+    .unwrap_or_else(|last| {
+        panic!("waiting for certified height {height}: last height {last} after {STALL_CEILING:?} without progress")
     });
 }
 
