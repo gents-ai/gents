@@ -253,6 +253,28 @@ configuration_view!(
     ]
 );
 configuration_view!(
+    VoiceDictionaryList,
+    crate::VoiceDictionary,
+    voice_dictionary,
+    DICTIONARY_ID,
+    [
+        DICTIONARY_ID,
+        NODE_DID,
+        DISPLAY_NAME,
+        DESCRIPTION,
+        SAY,
+        YES,
+        NO,
+        FILLERS,
+        REST,
+        CORRECTIONS,
+        REWRITES,
+        NUMBERS,
+        CREATED_AT,
+        TAGS,
+    ]
+);
+configuration_view!(
     VoiceProfileList,
     crate::VoiceProfile,
     voice_profile,
@@ -267,7 +289,7 @@ configuration_view!(
         TRANSCRIPTION,
         SPEECH,
         TURN,
-        PHRASES,
+        DICTIONARIES,
         CREATED_AT,
         TAGS,
     ]

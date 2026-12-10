@@ -84,6 +84,13 @@ pub enum Event {
     Understood,
     Misheard,
     Settled,
+    /// The reply's chunk reached its bound and more of it is still coming.
+    Rest,
+    /// The user asked for the kept rest of the reply.
+    Resume,
+    /// The answer was not about the offer: it is a new user turn.
+    #[serde(rename = "new_turn")]
+    NewTurn,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +105,8 @@ pub enum Action {
     Ask,
     Hold,
     Release,
+    /// Say the chunk was long and ask whether to hear the rest; the rest is kept.
+    Offer,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -122,11 +131,16 @@ pub fn step(phase: Phase, event: Event) -> Transition {
         (P::Speaking, E::Sentence) => (P::Speaking, &[Say]),
         (P::Speaking, E::Done) => (P::Listening, &[]),
         (P::Speaking, E::Approval) => (P::Asking, &[Ask]),
+        (P::Speaking, E::Rest) => (P::Asking, &[Offer]),
+        (P::Asking, E::Approval) => (P::Asking, &[Ask]),
         (P::Asking, E::Speech) => (P::Answering, &[Hush]),
         (P::Asking, E::Settled) => (P::Thinking, &[Hush]),
+        (P::Asking, E::Done) => (P::Thinking, &[]),
         (P::Answering, E::Words) => (P::Answering, &[Answer]),
         (P::Answering, E::Noise) => (P::Asking, &[Ask]),
         (P::Answering, E::Understood) => (P::Thinking, &[]),
+        (P::Answering, E::Resume) => (P::Speaking, &[Say]),
+        (P::Answering, E::NewTurn) => (P::Thinking, &[Send]),
         (P::Answering, E::Misheard) => (P::Asking, &[Ask]),
         (P::Answering, E::Settled) => (P::Thinking, &[]),
         (P::Interjecting, E::Words) => (P::Thinking, &[Hush, Interrupt, Send]),
@@ -221,6 +235,46 @@ pub fn understand(text: &str, yes: &[String], no: &[String], fillers: &[String])
     }
 }
 
+/// What the conversation last asked the user, which their next words answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ask {
+    /// A tool approval: yes allows it once, no denies it.
+    Approval,
+    /// Whether to hear the rest of a chunk that reached its bound.
+    Rest,
+}
+
+/// What an understood answer does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// The verdict answers the tool approval; the reply carries on.
+    Answered,
+    /// The answer was neither yes nor no: ask the approval again.
+    Reask,
+    /// The user asked for the rest: say what was kept.
+    Rest,
+    /// Anything else is a new user turn; the kept rest is dropped.
+    Send,
+}
+
+/// What an answer does, by what was asked. Lean `Voice.answered`.
+pub fn answered(asked: Ask, verdict: Answer) -> Outcome {
+    match (asked, verdict) {
+        (Ask::Approval, Answer::Yes | Answer::No) => Outcome::Answered,
+        (Ask::Approval, Answer::Other) => Outcome::Reask,
+        (Ask::Rest, Answer::Yes) => Outcome::Rest,
+        (Ask::Rest, Answer::No | Answer::Other) => Outcome::Send,
+    }
+}
+
+/// Whether a chunk long enough to offer the rest still has more to say. A
+/// bound of zero never offers, so it keeps nothing. Lean `Voice.restPending`.
+pub fn rest_pending(spoken: u64, bound: u64, more: bool) -> bool {
+    more && bound > 0 && spoken >= bound
+}
+
 #[cfg(test)]
 mod tests {
     use gents_lean_vocab::families;
@@ -249,6 +303,18 @@ mod tests {
                 phase: transition.phase,
                 actions: transition.actions.to_vec(),
             }
+        });
+    }
+
+    #[test]
+    fn answers_at_an_ask_follow_the_lean_model() {
+        families::voice_answered::replay(|input| answered(input.ask, input.answer));
+    }
+
+    #[test]
+    fn the_rest_offer_follows_the_lean_model() {
+        families::voice_contracts_rest::replay(|input| {
+            rest_pending(input.spoken, input.bound, input.more)
         });
     }
 

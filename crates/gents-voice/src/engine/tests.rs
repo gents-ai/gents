@@ -3,9 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
-use gents_documents::{
-    VoicePhrases, VoiceProfile, VoiceSay, VoiceSpeech, VoiceTranscription, VoiceTurn,
-};
+use gents_documents::{VoiceProfile, VoiceSpeech, VoiceTranscription, VoiceTurn};
 use nuclei::io::{AsyncReadExt, AsyncWriteExt};
 use nuclei::net::TcpListener;
 use nuclei::sync::watch;
@@ -18,6 +16,7 @@ use crate::decide::Phase;
 use crate::log::VoiceLog;
 use crate::media::{HeardQueue, Media};
 use crate::speech::Services;
+use crate::spoken::generic_script;
 use crate::test_support::Recorder;
 
 /// Speech services on the test's paused runtime.
@@ -124,19 +123,7 @@ fn profile(base: &str) -> VoiceProfile {
             sample_rate: 24_000,
         },
         turn: VoiceTurn::default(),
-        phrases: VoicePhrases {
-            say: VoiceSay {
-                approval: "{question} Say yes or no.".into(),
-                approval_again: "Yes or no?".into(),
-                approved: "Okay.".into(),
-                denied: "Okay, I won't.".into(),
-                no_answer: "No answer.".into(),
-            },
-            yes: vec!["yes".into()],
-            no: vec!["no".into()],
-            fillers: Vec::new(),
-            corrections: Vec::new(),
-        },
+        dictionaries: vec!["test".into()],
         created_at: None,
         tags: Vec::new(),
     }
@@ -304,6 +291,10 @@ async fn takes_pauses(host: &mut Host, count: usize) {
     );
 }
 
+fn script() -> gents_documents::CompiledScript {
+    generic_script()
+}
+
 async fn reaches(phase: &mut watch::Receiver<Phase>, wanted: Phase) {
     let reached = nuclei::time::timeout(
         Duration::from_secs(30),
@@ -327,7 +318,7 @@ fn a_pause_after_speech_sends_the_transcript() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -351,7 +342,7 @@ fn speech_transcribed_as_nothing_returns_to_listening() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -380,7 +371,7 @@ fn a_blip_too_short_for_speech_is_never_transcribed() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -411,7 +402,7 @@ fn a_short_run_during_playback_does_not_cut_the_reply_off() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -476,7 +467,7 @@ fn a_voice_too_quiet_to_be_the_users_is_never_heard() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -504,7 +495,7 @@ fn noise_over_the_agents_work_leaves_its_turn_running() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -530,7 +521,7 @@ fn words_over_the_agents_work_stop_it_and_are_sent() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -560,7 +551,7 @@ fn noise_over_a_reply_pauses_it_and_plays_it_on() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -590,7 +581,7 @@ fn words_over_a_reply_hush_it_stop_the_turn_and_are_sent() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -613,7 +604,10 @@ fn words_over_a_reply_hush_it_stop_the_turn_and_are_sent() {
         assert_eq!(*agent.interrupted.lock().unwrap(), ["turn"]);
         let sent = agent.sent.lock().unwrap();
         assert_eq!(sent.len(), 2);
-        assert!(sent[1].starts_with("[voice: you were cut off"), "{sent:?}");
+        assert!(
+            sent[1].starts_with(gents_protocol::voice_note::MARKER),
+            "the pack's note starts with the marker: {sent:?}"
+        );
     });
 }
 
@@ -650,7 +644,7 @@ fn what_the_user_says_shows_as_they_speak_and_clears_once_sent() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -679,7 +673,7 @@ fn a_blip_never_shows_words() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -708,7 +702,7 @@ fn a_lone_thank_you_over_the_agents_work_leaves_it_running_but_a_deliberate_one_
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -835,4 +829,103 @@ fn a_transcript_that_trails_off_is_not_finished_whatever_its_period() {
         assert_eq!(super::ending_of(said), Ending::Closed, "{said}");
     }
     assert_eq!(super::ending_of(""), Ending::Closed);
+}
+
+#[test]
+fn a_spoken_yes_answers_the_turns_approval() {
+    edge::testing::paused(|edge| async move {
+        let (base, _) = speech_service_over("Yes.", QUESTION_BYTES).await;
+        let agent = Recorder::asking("I need to change a file. ", "approval-1");
+        let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            script(),
+            services(&edge),
+            media,
+            heard,
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        reaches(&mut phase, Phase::Asking).await;
+        two_seconds_after_the_interjection(&mut host).await;
+        assert_eq!(
+            *agent.decided.lock().unwrap(),
+            [("approval-1".to_string(), true)]
+        );
+        assert_eq!(*phase.borrow(), Phase::Thinking, "the waiting turn runs on");
+    });
+}
+
+#[test]
+fn a_spoken_no_denies_the_turns_approval() {
+    edge::testing::paused(|edge| async move {
+        let (base, _) = speech_service_over("No.", QUESTION_BYTES).await;
+        let agent = Recorder::asking("I need to change a file. ", "approval-2");
+        let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            script(),
+            services(&edge),
+            media,
+            heard,
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        reaches(&mut phase, Phase::Asking).await;
+        two_seconds_after_the_interjection(&mut host).await;
+        assert_eq!(
+            *agent.decided.lock().unwrap(),
+            [("approval-2".to_string(), false)]
+        );
+    });
+}
+
+/// A reply past the chunk bound: two full sentences, then one more.
+fn long_reply() -> &'static str {
+    "The build took a long time because the linker ran twice over every object file in the whole workspace, and neither the first nor the second pass cached anything. \
+     The second pass found nothing left to do, so it only wasted the time it took to walk the tree again. \
+     I turned treating warnings as errors back on afterwards, which the build now respects. \
+     Nothing else changed in the source.\n"
+}
+
+/// The question before the reply, and a yes to its rest offer.
+fn question_then_yes(length: usize) -> &'static str {
+    if length > 40_000 {
+        "What happened?"
+    } else {
+        "Yes."
+    }
+}
+
+#[test]
+fn a_long_reply_offers_its_rest_and_a_yes_says_the_kept_sentences() {
+    edge::testing::paused(|edge| async move {
+        let (base, _) = speech_service_reading(Arc::new(question_then_yes)).await;
+        let agent = Recorder::replying(long_reply());
+        let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            script(),
+            services(&edge),
+            media,
+            heard,
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        reaches(&mut phase, Phase::Asking).await;
+        two_seconds_after_the_interjection(&mut host).await;
+        assert_eq!(
+            agent.sent.lock().unwrap().len(),
+            1,
+            "the user's yes is no new turn"
+        );
+        assert_eq!(*phase.borrow(), Phase::Speaking, "the kept rest plays");
+        assert!(agent.sent.lock().unwrap()[0].starts_with("What happened?"));
+    });
 }

@@ -30,7 +30,16 @@ pub struct VoiceProfile {
         deserialize_with = "super::serde_helpers::deserialize_default_on_null"
     )]
     pub turn: VoiceTurn,
-    pub phrases: VoicePhrases,
+    /// The dictionaries this conversation's words come from, in order: later
+    /// ones win, per `VoiceDictionary`.
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_default_on_null",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
+    #[schemars(transform = crate::accepts_null)]
+    pub dictionaries: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub created_at: Option<String>,
@@ -95,48 +104,6 @@ impl Default for VoiceTurn {
     }
 }
 
-/// What the client says and understands around approvals.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
-pub struct VoicePhrases {
-    pub say: VoiceSay,
-    pub yes: Vec<String>,
-    pub no: Vec<String>,
-    #[serde(
-        default,
-        deserialize_with = "super::serde_helpers::deserialize_default_on_null"
-    )]
-    pub fillers: Vec<String>,
-    #[serde(
-        default,
-        deserialize_with = "super::serde_helpers::deserialize_default_on_null"
-    )]
-    pub corrections: Vec<VoiceCorrection>,
-}
-
-/// The sentences the client speaks; `approval` contains `{question}`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
-pub struct VoiceSay {
-    pub approval: String,
-    pub approval_again: String,
-    pub approved: String,
-    pub denied: String,
-    pub no_answer: String,
-}
-
-/// A case-insensitive pattern the client rewrites in transcribed speech (a
-/// misheard name or a homophone).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
-pub struct VoiceCorrection {
-    pub pattern: String,
-    pub replacement: String,
-}
-
 impl VoiceProfile {
     pub const MIN_SAMPLE_RATE: u32 = 8_000;
     pub const MAX_SAMPLE_RATE: u32 = 48_000;
@@ -144,7 +111,6 @@ impl VoiceProfile {
     pub const MAX_PAUSE_MILLIS: u32 = 5_000;
     pub const MIN_QUICK_PAUSE_MILLIS: u32 = 100;
     pub const MAX_ECHO_GUARD_MILLIS: u32 = 2_000;
-    pub const APPROVAL_QUESTION: &'static str = "{question}";
 
     /// Every rule a stored or pack-authored profile satisfies, reported
     /// together so a caller can fix them in one pass.
@@ -226,47 +192,16 @@ impl VoiceProfile {
                 Self::MAX_ECHO_GUARD_MILLIS
             ));
         }
-        let say = &self.phrases.say;
-        if !say.approval.contains(Self::APPROVAL_QUESTION) {
+        if self.dictionaries.iter().any(|id| id.trim().is_empty()) {
             violations.push(format!(
-                "voice profile {id} phrases say approval must contain {}",
-                Self::APPROVAL_QUESTION
+                "voice profile {id} dictionaries must not carry an empty id"
             ));
         }
-        for (name, value) in [
-            ("approval", say.approval.as_str()),
-            ("approval_again", say.approval_again.as_str()),
-            ("approved", say.approved.as_str()),
-            ("denied", say.denied.as_str()),
-            ("no_answer", say.no_answer.as_str()),
-        ] {
-            if value.trim().is_empty() {
+        let mut seen = std::collections::BTreeSet::new();
+        for dictionary in &self.dictionaries {
+            if !seen.insert(dictionary.trim()) {
                 violations.push(format!(
-                    "voice profile {id} phrases say {name} must not be empty"
-                ));
-            }
-        }
-        for (name, words) in [("yes", &self.phrases.yes), ("no", &self.phrases.no)] {
-            if words.is_empty() {
-                violations.push(format!(
-                    "voice profile {id} phrases {name} must name at least one word"
-                ));
-            }
-            if words.iter().any(|word| word.trim().is_empty()) {
-                violations.push(format!(
-                    "voice profile {id} phrases {name} must not carry an empty word"
-                ));
-            }
-        }
-        for correction in &self.phrases.corrections {
-            if regex::RegexBuilder::new(&correction.pattern)
-                .case_insensitive(true)
-                .build()
-                .is_err()
-            {
-                violations.push(format!(
-                    "voice profile {id} phrases correction pattern {:?} must be a valid regex",
-                    correction.pattern
+                    "voice profile {id} dictionaries names {dictionary:?} twice"
                 ));
             }
         }
@@ -308,19 +243,7 @@ mod tests {
                 "sample_rate": 24000
             },
             "turn": {"pause_millis": 700, "quick_pause_millis": 250, "echo_guard_millis": 250},
-            "phrases": {
-                "say": {
-                    "approval": "The agent asks: {question}. Say yes or no.",
-                    "approval_again": "Still waiting: {question}. Yes or no?",
-                    "approved": "Approved.",
-                    "denied": "Denied.",
-                    "no_answer": "No answer, so I will not do it."
-                },
-                "yes": ["yes", "yeah"],
-                "no": ["no", "nope"],
-                "fillers": ["um", "uh"],
-                "corrections": [{"pattern": "defra db", "replacement": "DefraDB"}]
-            },
+            "dictionaries": ["gents-voice", "fred-voice"],
             "tags": ["home"]
         })
     }
@@ -337,13 +260,6 @@ mod tests {
             "voice_profile_id": "desk", "node_did": "did:key:n", "language": "en",
             "transcription": {"url": "http://h/v1/audio/transcriptions", "model": "m"},
             "speech": {"url": "https://h/v1/audio/speech", "model": "m", "sample_rate": 8000},
-            "phrases": {
-                "say": {
-                    "approval": "{question}?", "approval_again": "{question}?",
-                    "approved": "ok", "denied": "no", "no_answer": "hmm"
-                },
-                "yes": ["yes"], "no": ["no"]
-            }
         });
         let document = profile(minimal);
         document.validate().unwrap();
@@ -424,29 +340,14 @@ mod tests {
                 "turn echo_guard_millis 2001",
             ),
             (
-                vec!["phrases", "say", "approval"],
-                json!("The agent asks a question."),
-                "approval must contain {question}",
+                vec!["dictionaries"],
+                json!(["gents-voice", " "]),
+                "dictionaries must not carry an empty id",
             ),
             (
-                vec!["phrases", "say", "approved"],
-                json!(" "),
-                "phrases say approved must not be empty",
-            ),
-            (
-                vec!["phrases", "yes"],
-                json!([]),
-                "phrases yes must name at least one word",
-            ),
-            (
-                vec!["phrases", "no"],
-                json!(["no", ""]),
-                "phrases no must not carry an empty word",
-            ),
-            (
-                vec!["phrases", "corrections"],
-                json!([{"pattern": "(", "replacement": "x"}]),
-                "correction pattern",
+                vec!["dictionaries"],
+                json!(["gents-voice", "gents-voice"]),
+                "dictionaries names \"gents-voice\" twice",
             ),
         ] {
             let mut value = valid();
@@ -466,7 +367,8 @@ mod tests {
         value["language"] = json!("");
         value["speech"]["sample_rate"] = json!(123);
         value["turn"]["echo_guard_millis"] = json!(9000);
+        value["dictionaries"] = json!(["a", "a", ""]);
         let violations = profile(value).validation_violations();
-        assert_eq!(violations.len(), 3, "{violations:?}");
+        assert_eq!(violations.len(), 5, "{violations:?}");
     }
 }

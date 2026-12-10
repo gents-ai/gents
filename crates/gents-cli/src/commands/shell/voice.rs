@@ -1,9 +1,6 @@
 use std::path::PathBuf;
 
-use gents_documents::{
-    VoiceCorrection, VoicePhrases, VoiceProfile, VoiceSay, VoiceSpeech, VoiceTranscription,
-    VoiceTurn,
-};
+use gents_documents::{CompiledScript, VoiceDictionary, VoiceProfile, VoiceScript};
 use gents_shell::app::transcript::ChatLine;
 use gents_shell::sample::Tone;
 use gents_shell::source::VoiceState;
@@ -19,6 +16,12 @@ pub(super) enum VoiceCall {
     },
     Interrupt {
         turn: String,
+    },
+    /// Answers the plugin approval the followed turn waits on.
+    Decide {
+        approval: String,
+        allow: bool,
+        reply: oneshot::Sender<Result<(), VoiceError>>,
     },
 }
 
@@ -41,8 +44,16 @@ impl Agent for ShellAgent {
             .map_err(|_| closed())
     }
 
-    async fn decide(&self, _approval: String, _allow: bool) -> Result<(), VoiceError> {
-        Ok(())
+    async fn decide(&self, approval: String, allow: bool) -> Result<(), VoiceError> {
+        let (reply, answer) = oneshot::channel();
+        self.calls
+            .send(VoiceCall::Decide {
+                approval,
+                allow,
+                reply,
+            })
+            .map_err(|_| closed())?;
+        answer.await.map_err(|_| closed())?
     }
 }
 
@@ -67,6 +78,8 @@ pub(super) struct Following {
     pub(super) events: mpsc::Sender<TurnEvent>,
     pub(super) before: RapidHashSet<String>,
     pub(super) sent: RapidHashMap<String, usize>,
+    /// The waiting plugin approval last passed on, by id.
+    pub(super) approval: Option<String>,
 }
 
 impl Following {
@@ -80,7 +93,33 @@ impl Following {
             events,
             before: shown.keys().cloned().collect(),
             sent: RapidHashMap::new(),
+            approval: None,
         }
+    }
+}
+
+/// What a waiting plugin approval looked like when it was last passed on, so
+/// a change in the queue is told once.
+pub(super) fn approval_changed(
+    following: &mut Following,
+    waiting: Option<&super::approvals::ApprovalAsk>,
+) -> Option<TurnEvent> {
+    match waiting {
+        Some(waiting) => {
+            if following.approval.as_deref() == Some(waiting.id.as_str()) {
+                return None;
+            }
+            following.approval = Some(waiting.id.clone());
+            Some(TurnEvent::Approval {
+                id: waiting.id.clone(),
+                question: waiting.question.clone(),
+            })
+        }
+        // The question left the queue: settle the one the conversation knows.
+        None => following
+            .approval
+            .take()
+            .map(|id| TurnEvent::Settled { id }),
     }
 }
 
@@ -134,106 +173,54 @@ pub(super) fn media_host() -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-/// The node's profile for `agent`, else its profile for any agent, else local speech services
-/// on Ollama's default port.
-pub(super) fn pick(profiles: Vec<VoiceProfile>, node: &str, agent: &str) -> VoiceProfile {
-    let mut profiles = profiles.into_iter();
+/// The node's profile for `agent`, else its profile for any agent. A node
+/// with none has no words to speak: the voice pack supplies the profile and
+/// its dictionaries.
+pub(super) fn pick(profiles: Vec<VoiceProfile>, agent: &str) -> Option<VoiceProfile> {
     let mut general = None;
-    for profile in profiles.by_ref() {
+    for profile in profiles {
         match profile.agent_did.as_deref() {
-            Some(did) if did == agent => return profile,
+            Some(did) if did == agent => return Some(profile),
             None if general.is_none() => general = Some(profile),
             _ => {}
         }
     }
-    general.unwrap_or_else(|| local(node))
+    general
 }
 
-fn local(node: &str) -> VoiceProfile {
-    let words = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect();
-    let corrections = [
-        (r"\bde[fv]\s*(?:ra|r|a)?\s*d\.?\s*b\b", "defradb"),
-        (r"\bdef\s+i\s*d\s*b\b", "defradb"),
-        (r"\bclode\b", "Claude"),
-        (r"\bherd(?:er)?(\s+mcp\b)", "herdr$1"),
-        (r"\bgens\b", "gents"),
-        (r"\b(?:omp|ump)\b", "omp"),
-    ];
-    VoiceProfile {
-        voice_profile_id: "local".into(),
-        node_did: node.into(),
-        display_name: None,
-        description: None,
-        agent_did: None,
-        language: "en".into(),
-        transcription: VoiceTranscription {
-            url: "http://127.0.0.1:11434/v1/audio/transcriptions".into(),
-            model: "lfm3-audio".into(),
-            prompt: None,
-        },
-        speech: VoiceSpeech {
-            url: "http://127.0.0.1:11434/v1/audio/speech".into(),
-            model: "phonon:40m-en".into(),
-            voice: Some("Harper".into()),
-            sample_rate: 24_000,
-        },
-        turn: VoiceTurn::default(),
-        phrases: VoicePhrases {
-            say: VoiceSay {
-                approval: "{question} Say yes or no.".into(),
-                approval_again: "Sorry, was that a yes or a no?".into(),
-                approved: "Okay.".into(),
-                denied: "Okay, I won't.".into(),
-                no_answer: "Sorry, I didn't get an answer to that.".into(),
-            },
-            yes: words(&[
-                "yes",
-                "yeah",
-                "yep",
-                "yup",
-                "sure",
-                "go ahead",
-                "do it",
-                "run it",
-                "allow it",
-                "allow",
-                "approve",
-                "approved",
-                "confirm",
-                "confirmed",
-                "that's right",
-                "correct",
-                "sounds good",
-                "fine",
-            ]),
-            no: words(&[
-                "no", "nope", "don't", "do not", "not", "wait", "stop", "cancel", "never",
-                "hold on", "nah", "deny",
-            ]),
-            fillers: words(&[
-                "okay",
-                "ok",
-                "please",
-                "and",
-                "um",
-                "uh",
-                "oh",
-                "go",
-                "it",
-                "now",
-                "thanks",
-                "thank you",
-                "that's",
-            ]),
-            corrections: corrections
-                .iter()
-                .map(|(pattern, replacement)| VoiceCorrection {
-                    pattern: (*pattern).into(),
-                    replacement: (*replacement).into(),
-                })
-                .collect(),
-        },
-        created_at: None,
-        tags: Vec::new(),
+/// The profile's dictionaries in the order it lists them, resolved into one
+/// script. A dictionary it names but the node does not have is reported by
+/// name, so the fix is a pack install and not a guess.
+pub(super) fn script(
+    profile: &VoiceProfile,
+    dictionaries: Vec<VoiceDictionary>,
+) -> Result<CompiledScript, String> {
+    let mut by_id: RapidHashMap<&str, VoiceDictionary> = RapidHashMap::new();
+    for dictionary in &dictionaries {
+        by_id.insert(dictionary.dictionary_id.as_str(), dictionary.clone());
     }
+    let mut layered = Vec::with_capacity(profile.dictionaries.len());
+    let mut missing = Vec::new();
+    for id in profile.dictionaries.iter().map(|id| id.trim()) {
+        match by_id.get(id) {
+            Some(dictionary) => layered.push(dictionary.clone()),
+            None => missing.push(id),
+        }
+    }
+    if !missing.is_empty() {
+        return Err(format!(
+            "the node has no voice dictionary {}; install the voice pack that ships it",
+            missing
+                .iter()
+                .map(|id| format!("{id:?}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    if layered.is_empty() {
+        return Err("the voice profile names no dictionaries".to_owned());
+    }
+    VoiceScript::resolve(&layered)
+        .and_then(|script| script.compile())
+        .map_err(|error| format!("{error:#}"))
 }

@@ -660,6 +660,7 @@ impl ConfigReferences {
             Collection::Page => decode::<PageDocument>(value)?.validate()?,
             Collection::PluginSource => decode::<PluginSourceDocument>(value)?.validate()?,
             Collection::VoiceProfile => decode::<VoiceProfile>(value)?.validate()?,
+            Collection::VoiceDictionary => decode::<VoiceDictionary>(value)?.validate()?,
             Collection::Skill | Collection::CallbackModule => {}
         }
         Ok(())
@@ -859,8 +860,12 @@ pub fn references_of(
             if let Some(id) = doc.agent_did.as_deref() {
                 push(Collection::Agent, id, "agent_did")?;
             }
+            for dictionary in &doc.dictionaries {
+                push(Collection::VoiceDictionary, dictionary, "dictionaries")?;
+            }
         }
-        Collection::Node
+        Collection::VoiceDictionary
+        | Collection::Node
         | Collection::InferenceBackend
         | Collection::InferenceSampling
         | Collection::InferenceRetryPolicy
@@ -909,7 +914,8 @@ fn referenced_collections(collection: Collection) -> &'static [Collection] {
             Collection::EventSource,
             Collection::Callback,
         ],
-        Collection::VoiceProfile => &[Collection::Agent],
+        Collection::VoiceProfile => &[Collection::Agent, Collection::VoiceDictionary],
+        Collection::VoiceDictionary => &[],
         Collection::Node
         | Collection::InferenceBackend
         | Collection::InferenceSampling

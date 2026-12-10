@@ -32,15 +32,16 @@ pub enum Collection {
     Page,
     PluginSource,
     VoiceProfile,
+    VoiceDictionary,
 }
 
 /// This enumeration provides no reference-safety guarantee; publication must
 /// validate the complete manifest and atomically commit it, including legal
 /// reference cycles.
-pub const DESIRED_STATE_APPLY_ORDER: [Collection; 28] = Collection::ALL;
+pub const DESIRED_STATE_APPLY_ORDER: [Collection; 29] = Collection::ALL;
 
 impl Collection {
-    pub const ALL: [Collection; 28] = [
+    pub const ALL: [Collection; 29] = [
         Self::Node,
         Self::DefaultAgentSelection,
         Self::Agent,
@@ -69,6 +70,7 @@ impl Collection {
         Self::Page,
         Self::PluginSource,
         Self::VoiceProfile,
+        Self::VoiceDictionary,
     ];
 
     /// One document per Node, whose logical ID is its owner's `node_did`.
@@ -113,6 +115,7 @@ impl Collection {
             Self::Page => Some("pages"),
             Self::PluginSource => Some("plugin_sources"),
             Self::VoiceProfile => Some("voice_profiles"),
+            Self::VoiceDictionary => Some("voice_dictionaries"),
         }
     }
 
@@ -146,6 +149,7 @@ impl Collection {
             Self::Page => "Page",
             Self::PluginSource => "PluginSource",
             Self::VoiceProfile => "VoiceProfile",
+            Self::VoiceDictionary => "VoiceDictionary",
         }
     }
 
@@ -180,6 +184,7 @@ impl Collection {
             Self::Page => "page_id",
             Self::PluginSource => "plugin_id",
             Self::VoiceProfile => "voice_profile_id",
+            Self::VoiceDictionary => "dictionary_id",
         }
     }
 }

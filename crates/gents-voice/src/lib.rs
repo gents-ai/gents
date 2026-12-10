@@ -11,6 +11,7 @@ mod media;
 mod sentences;
 mod speaker;
 mod speech;
+mod spoken;
 #[cfg(test)]
 mod test_support;
 

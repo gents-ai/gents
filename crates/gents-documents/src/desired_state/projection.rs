@@ -114,6 +114,7 @@ pub fn config_projection(
         Collection::Page => project::<PageDocument>(value),
         Collection::PluginSource => project::<PluginSourceDocument>(value),
         Collection::VoiceProfile => project::<VoiceProfile>(value),
+        Collection::VoiceDictionary => project::<VoiceDictionary>(value),
     }
 }
 

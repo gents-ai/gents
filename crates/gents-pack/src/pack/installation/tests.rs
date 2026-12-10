@@ -496,24 +496,54 @@ async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
         "language": "en",
         "transcription": {"url": "http://127.0.0.1:8080/v1/audio/transcriptions", "model": "whisper-1"},
         "speech": {"url": "http://127.0.0.1:8081/v1/audio/speech", "model": "tts-1", "sample_rate": 24000},
-        "phrases": {
-            "say": {"approval": "{question}?", "approval_again": "{question}?", "approved": "Approved.",
-                "denied": "Denied.", "no_answer": "No answer."},
-            "yes": ["yes"], "no": ["no"]
-        },
+        "dictionaries": ["gents-voice", "fred-voice"],
         "tags": ["gents:pack:acme/demo"]
     }))
     .unwrap()];
+    config.voice_dictionaries = vec![
+        serde_json::from_value(json!({
+            "node_did": OWNER,
+            "dictionary_id": "gents-voice",
+            "say": {
+                "approval": "{question} Say yes or no.",
+                "approval_again": "Yes or no?",
+                "approved": "Okay.",
+                "denied": "Okay, I won't.",
+                "no_answer": "No answer.",
+                "more": "Want the rest?",
+                "note_cut_off": "[voice-note] cut off at {heard}",
+                "note_cut_off_early": "[voice-note] cut off early"
+            },
+            "yes": ["yes"],
+            "no": ["no"],
+            "rest": ["the rest"],
+            "tags": ["gents:pack:acme/demo"]
+        }))
+        .unwrap(),
+        serde_json::from_value(json!({
+            "node_did": OWNER,
+            "dictionary_id": "fred-voice",
+            "say": {"approved": "Right."},
+            "corrections": [{"pattern": r"\bherder\b", "replacement": "herdr"}],
+            "tags": ["gents:pack:acme/demo"]
+        }))
+        .unwrap(),
+    ];
 
     let report = install(&access, "1", &config, DriftPolicy::Refuse)
         .await
         .unwrap();
     assert_eq!(
         report.created,
-        vec!["Tools/voice-tools", "VoiceProfile/desk"]
+        vec![
+            "Tools/voice-tools",
+            "VoiceProfile/desk",
+            "VoiceDictionary/fred-voice",
+            "VoiceDictionary/gents-voice"
+        ]
     );
     let live = access
-        .execute("{ VoiceProfile { voice_profile_id language tags } }")
+        .execute("{ VoiceProfile { voice_profile_id language dictionaries tags } }")
         .await
         .unwrap();
     assert_eq!(
@@ -521,9 +551,18 @@ async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
         json!([{
             "voice_profile_id": "desk",
             "language": "en",
+            "dictionaries": ["gents-voice", "fred-voice"],
             "tags": ["gents:pack:acme/demo"]
         }])
     );
+    let layered = gents_documents::VoiceScript::resolve(&config.voice_dictionaries)
+        .expect("the shipped dictionaries layer into one script");
+    assert_eq!(
+        layered.say.approved, "Right.",
+        "the later dictionary wins per key"
+    );
+    assert_eq!(layered.yes, ["yes"], "an earlier list stays whole");
+    assert_eq!(layered.corrections.len(), 1, "corrections append");
 
     let removed = remove_pack(
         &access,
@@ -536,13 +575,25 @@ async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
     .unwrap();
     assert_eq!(
         removed.documents.removed,
-        vec!["Tools/voice-tools", "VoiceProfile/desk"]
+        vec![
+            "Tools/voice-tools",
+            "VoiceDictionary/fred-voice",
+            "VoiceDictionary/gents-voice",
+            "VoiceProfile/desk"
+        ]
     );
     assert_eq!(
         access
             .execute("{ VoiceProfile { voice_profile_id } }")
             .await
             .unwrap()["data"]["VoiceProfile"],
+        json!([])
+    );
+    assert_eq!(
+        access
+            .execute("{ VoiceDictionary { dictionary_id } }")
+            .await
+            .unwrap()["data"]["VoiceDictionary"],
         json!([])
     );
 }
