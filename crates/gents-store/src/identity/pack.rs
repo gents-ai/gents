@@ -34,6 +34,17 @@ pub enum PackIdentityError {
         "fresh pack installation for {coordinate:?} requires a provisioned pack identity binding"
     )]
     MissingBindingProvisioning { coordinate: String },
+    #[error("home {} holds no node identity, so pack {coordinate:?}'s own identity cannot be derived", .home.display())]
+    HomeHoldsNoNode {
+        coordinate: String,
+        home: std::path::PathBuf,
+    },
+    #[error("loading the node custody of {}", .home.display())]
+    HomeCustody {
+        home: std::path::PathBuf,
+        #[source]
+        source: crate::local::home::HomeNodeIdentityError,
+    },
     #[error(transparent)]
     Identity(#[from] Box<IdentityError>),
 }
