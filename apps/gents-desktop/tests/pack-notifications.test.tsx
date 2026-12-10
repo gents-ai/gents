@@ -291,6 +291,7 @@ describe("the owner of plugins' notifications", () => {
     expect(otherPlace).not.toBe(first);
     const long = packPlace(`document:did:key:${"z".repeat(200)}/board`);
     for (const place of [first!, long]) expect(place).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+    expect(packPlace("a")).toBe("pack-af63dc4c8601ec8c");
   });
 
   it("keeps a plugin's newest held notices, and counts the rest in the summary", async () => {

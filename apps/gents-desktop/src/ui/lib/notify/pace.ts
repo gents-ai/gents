@@ -13,8 +13,8 @@ import { notifyPlatform, type Notice, type NotifyPlatform } from "./platform";
     told while no notice was told for this long is told at once, and opens
     a window of this length; what falls due inside it is held, and when it
     ends everything held is told as one summary (one notice per kind or per
-    plugin, counting each session once), which opens the next window. A window opens only once the system took a
-    notice. A question or a failure needs the person, so it is never held:
+    plugin, counting each session once), which opens the next window. A
+    window opens only once the system took a notice. A question or a failure needs the person, so it is never held:
     it is told at its burst, and telling it neither opens nor ends a
     window. Held notices go the way of a pending burst: dropped when the
     window comes to the front, and without the ones about the session on
