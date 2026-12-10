@@ -5,11 +5,11 @@ import { inNativeShell, windowLabel } from "../../../lib/nativeShell";
 import type { Route } from "../router";
 import { changesBetween, type NotifyEvent, type NotifyKind } from "./events";
 import {
+  createPacer,
   listed,
   notShown,
-  windowInFront,
-  windowPacer,
-  type Pacer,
+  paceDefaults,
+  type PaceDeps,
   type Source,
   type Told,
 } from "./pace";
@@ -21,12 +21,7 @@ export const BURST_MOST = 6000;
 /* a question or a failure needs the person, so the pace never holds it */
 const UNPACED: ReadonlySet<NotifyKind> = new Set(["question", "failed"]);
 
-export type NotifyDeps = {
-  /** this window's teller of system notifications */
-  pacer: Pacer;
-  now: () => number;
-  /** the window is in front and shown */
-  focused: () => boolean;
+export type NotifyDeps = PaceDeps & {
   /** the window is shown, in front or not */
   visible: () => boolean;
   enabled: () => boolean;
@@ -36,9 +31,7 @@ export type NotifyDeps = {
 };
 
 const defaults = (): NotifyDeps => ({
-  pacer: windowPacer(),
-  now: () => Date.now(),
-  focused: windowInFront,
+  ...paceDefaults(),
   visible: () => document.visibilityState === "visible",
   enabled: () => flag("notifications"),
   kinds: notifyKinds,
@@ -110,7 +103,7 @@ export function noticesFor(events: readonly NotifyEvent[]): Told[] {
     the person while the app is in the background: never about the session
     on screen, never twice for one request or item, a burst as one notice
     per kind, each kind as this device has it switched. Every window runs
-    it; only the one that speaks tells, through its pacer. */
+    it; only the one that speaks tells, at a pace of its own. */
 export function watchNotifications(
   stores: { fleet: FleetStore; selection: SelectionStore },
   deps: NotifyDeps = defaults(),
@@ -137,16 +130,19 @@ export function watchNotifications(
         ? `${e.session.nodeDid}\u0000${e.session.sessionId}`
         : e.key,
     stillDue: (e) => !onScreen(e),
+    /* a plugin's own window shows one page, never the fleet */
+    pages: false,
   };
+  const pacer = createPacer(deps, fleet);
 
   const flush = () => {
     timer = null;
     const events = queued;
     queued = [];
     if (deps.focused() || events.length === 0) return;
-    void deps.pacer.due(deps.speaks()).then((now) => {
-      if (now === "offer") deps.pacer.missed(noticesFor(events)[0]!);
-      else if (now === "tell" && !deps.focused()) deps.pacer.tell(fleet, events);
+    void pacer.due(deps.speaks()).then((now) => {
+      if (now === "offer") pacer.missed(noticesFor(events)[0]!);
+      else if (now === "tell" && !deps.focused()) pacer.tell(events);
     }, notShown);
   };
 
@@ -170,6 +166,7 @@ export function watchNotifications(
 
   return () => {
     unsubscribe();
+    pacer.stop();
     if (timer) clearTimeout(timer);
   };
 }
