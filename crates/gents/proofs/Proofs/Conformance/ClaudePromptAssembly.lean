@@ -3,6 +3,7 @@ import Proofs.Conformance.ContractCases.PromptAssembly
 import Proofs.Session.PromptAssembly.ClaudeAttribution
 import Proofs.Session.PromptAssembly.ClaudeBody
 import Proofs.Session.PromptAssembly.ClaudeCache
+import Proofs.Session.PromptAssembly.ClaudeImages
 import Proofs.Session.PromptAssembly.ClaudeOrigin
 import Proofs.Session.PromptAssembly.ClaudeWire
 import Proofs.Session.PromptAssembly.ClaudeSse
@@ -344,6 +345,22 @@ def cachePlacement : Conformance.Family CacheInput (List CachePlaced) where
   model := fun i =>
     (PromptAssembly.ClaudeCache.place i.caching i.skipWrite (i.messages.map CacheMessage.toModel)).map
       CachePlaced.ofModel
+
+deriving instance ToJson for PromptAssembly.ClaudeImages.Origin
+
+structure ImageInput where
+  origin : PromptAssembly.ClaudeImages.Origin
+  width : Nat
+  height : Nat
+  deriving ToJson
+
+/-- Each image's note in request order; `none` sends the image. -/
+@[conformance_family]
+def imageLimits : Conformance.Family (List ImageInput) (List (Option String)) where
+  inputs := Conformance.ContractCases.promptAssemblyClaudeImageCases.map fun c =>
+    c.images.map fun i => ({ origin := i.origin, width := i.width, height := i.height } : ImageInput)
+  model := fun images =>
+    PromptAssembly.ClaudeImages.notes (images.map fun i => ⟨i.origin, i.width, i.height⟩)
 
 inductive StartSignatureKind where
   | text

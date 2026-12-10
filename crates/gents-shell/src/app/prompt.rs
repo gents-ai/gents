@@ -716,7 +716,7 @@ mod tests {
     #[test]
     fn the_deadline_keeps_a_running_turn_thinking() {
         let mut app = running_hello();
-        app.compose(0, "more".to_string());
+        app.compose(0, "more".to_string(), Vec::new());
         app.tick(std::time::Instant::now() + crate::app::sent::SEND_DEADLINE);
         assert!(app.thinking(), "the first turn still runs");
     }
@@ -1048,6 +1048,7 @@ mod tests {
             agent: "Engineer".to_string(),
             text: text.to_string(),
             request: crate::testing::request_of(sends),
+            images: Vec::new(),
         }
     }
 

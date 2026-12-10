@@ -925,6 +925,7 @@ mod tests {
             agent: "Engineer".to_string(),
             text: text.to_string(),
             request,
+            images: Vec::new(),
         };
         let (mut app, intended) = shown(Regular, vec![asking("q1")]);
         type_text(&mut app, "draft");
@@ -1026,6 +1027,7 @@ mod tests {
             agent: "Engineer".to_string(),
             text: "hi".to_string(),
             request: request_of(&sends),
+            images: Vec::new(),
         };
         assert_eq!(sends, [hi]);
     }
@@ -1139,6 +1141,7 @@ mod tests {
             agent: "Engineer".to_string(),
             text: "hello".to_string(),
             request: request_of(&sends),
+            images: Vec::new(),
         };
         assert_eq!(sends, [hello]);
     }

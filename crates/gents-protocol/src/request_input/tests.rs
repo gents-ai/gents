@@ -261,6 +261,20 @@ fn signed_request_input_fields_follow_the_lean_encoding() {
 }
 
 #[test]
+fn attachments_from_bytes_take_the_media_type_of_their_signature() {
+    gents_lean_vocab::families::request_input_contracts_attachment_media_type::replay(|case| {
+        let bytes: Vec<u8> = case
+            .bytes
+            .iter()
+            .map(|byte| u8::try_from(*byte).unwrap())
+            .collect();
+        RequestAttachment::from_bytes(&case.name, &bytes)
+            .ok()
+            .map(|attachment| attachment.media_type)
+    });
+}
+
+#[test]
 fn generated_queue_sources_parse_and_key_through_the_protocol_owner() {
     gents_lean_vocab::families::contracts_r6_queue_source::replay(|i| {
         let parsed = serde_json::from_value::<QueueSource>(serde_json::json!(i.queue_source)).ok();

@@ -1,5 +1,6 @@
 mod forms;
 mod git;
+mod image;
 mod items;
 mod menus;
 mod nodes;

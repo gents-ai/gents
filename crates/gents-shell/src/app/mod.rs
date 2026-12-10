@@ -41,8 +41,8 @@ use crate::sample::{
     answer, note, MenuId, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
 };
 use crate::source::{
-    Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, NodeRef,
-    Prefs, Readiness, Session, Skill, Update, NOT_SENT,
+    Agent, BackgroundCall, Change, Connection, Day, Image, Intent, Job, MailboxEntry, MenuRow,
+    NodeRef, Prefs, Readiness, Session, Skill, Update, NOT_SENT,
 };
 use fields::Field;
 use form::FormState;
@@ -60,6 +60,8 @@ const STOPPING: &str = "stopping the turn";
 const NOTHING_RUNNING: &str = "nothing is running";
 const CTRL_C_AGAIN: &str = "ctrl-c again to quit";
 const STARTING: &str = "starting the session, try again in a moment";
+const READING_IMAGE: &str = "Reading the image.";
+const IMAGES_ONLY_IN_MESSAGES: &str = "Only a message carries images: remove them first.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
@@ -228,6 +230,8 @@ pub struct App {
     pub(crate) epoch: Instant,
     /// Text the terminal copies after this input.
     clipboard: Option<String>,
+    /// The tab whose image read is out, and the paste its box takes if the read fails.
+    reading: Option<(u64, String)>,
     /// The messages this shell sent whose own line shows, while they may still fail.
     pub(crate) sent: Vec<sent::Sent>,
     /// The request of each send the source has not answered, once per send (Lean `State.wire`).
@@ -366,6 +370,7 @@ impl App {
             now: None,
             epoch: Instant::now(),
             clipboard: None,
+            reading: None,
             sent: Vec::new(),
             unanswered: Vec::new(),
             accepted: Vec::new(),
@@ -563,6 +568,7 @@ impl App {
             Update::Branch(branch) => self.branch = Some(branch),
             Update::Node(node) => self.switch_to(node),
             Update::Notice(notice) => self.notice = Some(notice),
+            Update::ImageRead { tab, image } => self.image_read(tab, image),
             Update::Prompts { session, prompts } => {
                 if let Some(tab) = self.showing(&session) {
                     tab.prompts = prompts;
@@ -673,7 +679,7 @@ impl App {
             first.starting = true;
             first.following = true;
             first.since = Some(Instant::now());
-            let intent = self.compose(0, text);
+            let intent = self.compose(0, text, Vec::new());
             self.emit(intent);
         }
     }
@@ -1154,6 +1160,9 @@ impl App {
                     self.act(Action::EnterInput);
                 }
                 self.focus = Pane::Agent;
+                if text.is_empty() || image_path(text).is_some() {
+                    return self.read_image(text);
+                }
                 let tab = &mut self.tabs[self.active];
                 tab.input.paste_message(text);
                 let starts_with_slash = tab.input.text().starts_with('/');
@@ -1165,6 +1174,41 @@ impl App {
                 } else {
                     self.slash = Some(0);
                 }
+            }
+        }
+    }
+
+    /// An empty paste, which terminals send for a clipboard holding only an image, reads the
+    /// clipboard's image; a pasted image path reads that file. One read is out at a time.
+    fn read_image(&mut self, pasted: &str) {
+        let tab = &mut self.tabs[self.active];
+        self.notice = Some(READING_IMAGE.to_string());
+        if self.reading.is_some() {
+            return tab.input.paste_message(pasted);
+        }
+        let tab = tab.id;
+        self.reading = Some((tab, pasted.to_string()));
+        let path = image_path(pasted);
+        self.emit(Intent::ReadImage { tab, path });
+    }
+
+    /// A failed read types in the paste that asked for it, so no text is lost. Only the read
+    /// out is answered: one a node switch left behind is not.
+    fn image_read(&mut self, id: u64, image: Result<Image, String>) {
+        let Some((_, pasted)) = self.reading.take_if(|(tab, _)| *tab == id) else {
+            return;
+        };
+        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) else {
+            return;
+        };
+        match image {
+            Ok(image) => {
+                tab.input.attach(image);
+                self.notice = None;
+            }
+            Err(why) => {
+                tab.input.paste_message(&pasted);
+                self.notice = Some(why);
             }
         }
     }
@@ -1264,6 +1308,7 @@ impl App {
             }
             Action::EnterInput if self.item_takes_text() => self.start_answer(),
             Action::EnterInput => self.enter_input(),
+            Action::PasteImage => self.paste(""),
             Action::MoveFocus(dir) => self.move_focus(dir),
             Action::NextPane => self.step_pane(true),
             Action::PrevPane => self.step_pane(false),
@@ -1629,7 +1674,18 @@ impl App {
             self.notice = Some("Switching nodes. Your draft stays on this node.".into());
             return;
         }
+        let id = self.tabs[self.active].id;
+        if self.reading.as_ref().is_some_and(|(tab, _)| *tab == id) {
+            self.notice = Some(READING_IMAGE.to_string());
+            return;
+        }
+        let images = self.tabs[self.active].input.images();
         let message = matches!(sending, Sending::Text);
+        let reply = message && self.prompt_reply().is_some();
+        if !images.is_empty() && (matches!(sending, Sending::Goal) || reply) {
+            self.notice = Some(IMAGES_ONLY_IN_MESSAGES.to_string());
+            return;
+        }
         let typed = !self.tabs[self.active].input.text().trim().is_empty();
         let typed = typed || !self.bound_ticks().is_empty();
         // A reply to a prompt is a mailbox request, not a turn, so it may answer a subagent's,
@@ -1690,13 +1746,14 @@ impl App {
         tab.input.clear();
         tab.scroll = 0;
         let intent = match sending {
-            Sending::Text => self.compose(self.active, text),
+            Sending::Text => self.compose(self.active, text, images),
             Sending::Skill(skill) => Intent::SendSkill {
                 tab: id,
                 session,
                 agent,
                 skill,
                 text,
+                images,
             },
             Sending::Goal => Intent::SetGoal {
                 tab: id,
@@ -2271,6 +2328,37 @@ impl App {
             _ => {}
         }
     }
+}
+
+/// The file a paste names when it is one absolute path to an image, as terminals paste a dropped
+/// or copied file: quoted, or bare with backslash escapes. The bytes still decide the type.
+fn image_path(pasted: &str) -> Option<String> {
+    let pasted = pasted.trim_end_matches(['\n', '\r']);
+    let quoted = ['\'', '"']
+        .into_iter()
+        .find_map(|quote| pasted.strip_prefix(quote)?.strip_suffix(quote));
+    let path: String = match quoted {
+        Some(path) => path.to_string(),
+        None if pasted.starts_with('/') => {
+            let (mut path, mut chars) = (String::new(), pasted.chars());
+            while let Some(c) = chars.next() {
+                path.push(if c == '\\' {
+                    chars.next().unwrap_or(c)
+                } else {
+                    c
+                });
+            }
+            path
+        }
+        None => pasted.to_string(),
+    };
+    let file = std::path::Path::new(&path);
+    let image = file.extension().is_some_and(|extension| {
+        ["png", "jpg", "jpeg", "gif", "webp"]
+            .iter()
+            .any(|kind| extension.eq_ignore_ascii_case(kind))
+    });
+    (image && file.is_absolute() && !path.contains('\n')).then_some(path)
 }
 
 #[cfg(test)]

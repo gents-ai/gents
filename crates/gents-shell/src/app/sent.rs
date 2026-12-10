@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use super::transcript::{blank, own_item, ChatLine};
 use super::App;
 use crate::sample::Tone;
-use crate::source::{Ending, Intent};
+use crate::source::{Ending, Image, Intent};
 
 /// The client deadline of one send (Lean `ClientOptimisticSend.timeout`), the desktop's
 /// `CHAT_SEND_DEADLINE_MS`.
@@ -96,6 +96,7 @@ pub(crate) struct Sent {
     pub(crate) tab: u64,
     pub(crate) agent: String,
     pub(crate) text: String,
+    pub(crate) images: Vec<Image>,
     pub(crate) status: Status,
     /// When a pending send with no reply fails.
     until: Instant,
@@ -108,6 +109,7 @@ impl Sent {
         tab: u64,
         agent: String,
         text: String,
+        images: Vec<Image>,
         now: Instant,
     ) -> Sent {
         Sent {
@@ -115,6 +117,7 @@ impl Sent {
             tab,
             agent,
             text,
+            images,
             status: Status::Pending,
             until: now + SEND_DEADLINE,
         }
@@ -174,7 +177,7 @@ fn own(request: &str, text: String) -> ChatLine {
 impl App {
     /// Lean `compose`: picks the message's identity and draws its own line last in tab `at`,
     /// before the message leaves.
-    pub(super) fn compose(&mut self, at: usize, text: String) -> Intent {
+    pub(super) fn compose(&mut self, at: usize, text: String, images: Vec<Image>) -> Intent {
         let request = uuid::Uuid::new_v4().to_string();
         let tab = &mut self.tabs[at];
         tab.lines.extend([own(&request, text.clone()), blank()]);
@@ -184,6 +187,7 @@ impl App {
             tab.id,
             agent.clone(),
             text.clone(),
+            images.clone(),
             Instant::now(),
         );
         self.sent.push(sent);
@@ -194,6 +198,7 @@ impl App {
             agent,
             text,
             request,
+            images,
         }
     }
 
@@ -292,6 +297,7 @@ impl App {
             agent: sent.agent.clone(),
             text: sent.text.clone(),
             request: sent.request.clone(),
+            images: sent.images.clone(),
         };
         self.settle();
         self.emit(intent);
@@ -440,7 +446,7 @@ mod conformance {
     fn observe(held: Sent) {
         let (mut app, _intents) = crate::testing::connected(crate::keys::KeySet::Vim, 80, 24);
         app.tabs[0].session = Some("s1".to_string());
-        app.compose(0, held.text);
+        app.compose(0, held.text, held.images);
         app.sent[0].status = held.status;
         let request = Some(app.sent[0].request.clone());
         let line = ChatLine {
@@ -471,8 +477,14 @@ mod conformance {
             };
             match action["kind"].as_str().unwrap() {
                 "compose" => {
-                    let compose =
-                        Sent::compose(String::new(), 0, String::new(), String::new(), now);
+                    let compose = Sent::compose(
+                        String::new(),
+                        0,
+                        String::new(),
+                        String::new(),
+                        Vec::new(),
+                        now,
+                    );
                     sent = Some(compose);
                     wire += 1;
                 }

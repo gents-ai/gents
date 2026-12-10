@@ -24,7 +24,7 @@ use gents_protocol::node_readiness::{
 use gents_protocol::operations::request::{
     MessageSendInput, RequestInterruptInput, RequestReceipt,
 };
-use gents_protocol::request_input::RequestInput;
+use gents_protocol::request_input::{RequestAttachment, RequestInput};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
 use gents_protocol::session::SessionScope;
@@ -34,9 +34,9 @@ use gents_session::views::transcript::Scope;
 use gents_shell::app::transcript::ChatLine;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone};
 use gents_shell::source::{
-    Agent, BackgroundCall, Change, Connection, Doc, Ending, FormRef, FormValues, Input, Intent,
-    Job, MailboxEntry, MenuAct, NodeAct, NodeRef, PackAct, Prefs, Prompt, Readiness, SavedAccount,
-    Session, SharingAct, Skill, Update,
+    Agent, BackgroundCall, Change, Connection, Doc, Ending, FormRef, FormValues, Image, Input,
+    Intent, Job, MailboxEntry, MenuAct, NodeAct, NodeRef, PackAct, Prefs, Prompt, Readiness,
+    SavedAccount, Session, SharingAct, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
 use nuclei::sync::mpsc;
@@ -47,7 +47,7 @@ use serde_json::Value;
 use super::sections::{self, new_id};
 use super::tree::git_changes;
 use super::work::{self, Work};
-use super::{forms, git, items, menus, nodes, packs, prefs, setup, sharing, usage};
+use super::{forms, git, image, items, menus, nodes, packs, prefs, setup, sharing, usage};
 use crate::commands::accounts::account_rows;
 use crate::commands::config::crud::{query_collection_sorted, SKILL_SPEC};
 use crate::commands::mailbox;
@@ -1149,8 +1149,9 @@ impl Source {
                 agent,
                 text,
                 request,
+                images,
             } => {
-                self.send(tab, session, &agent, text, Vec::new(), Some(request))
+                self.send(tab, session, &agent, text, attached(images), Some(request))
                     .await
             }
             Intent::ReadSkills { agent } => self.read_skills(agent).await,
@@ -1160,6 +1161,7 @@ impl Source {
                 agent,
                 skill,
                 text,
+                images,
             } => {
                 let listed = self.skills.get(&agent).into_iter().flatten();
                 if !listed.into_iter().any(|listed| *listed == skill) {
@@ -1170,8 +1172,11 @@ impl Source {
                         request: None,
                     });
                 }
-                self.send(tab, session, &agent, text, vec![skill], None)
-                    .await
+                let input = RequestInput {
+                    selected_skill_ids: vec![skill],
+                    ..attached(images)
+                };
+                self.send(tab, session, &agent, text, input, None).await
             }
             Intent::SetGoal {
                 tab,
@@ -1180,6 +1185,13 @@ impl Source {
                 objective,
             } => self.goal(tab, session, &agent, objective).await,
             Intent::Interrupt { session, turn, .. } => self.interrupt(session, turn).await,
+            Intent::ReadImage { tab, path } => {
+                let updates = self.updates.clone();
+                self.spawn(async move {
+                    let image = image::read(path).await;
+                    let _ = updates.send(Input::Runtime(Update::ImageRead { tab, image }));
+                });
+            }
             Intent::Refresh => self.reread_work(),
             Intent::Dismiss { item } => self.dismiss(&item).await,
             Intent::Reply { item, text, picks } => self.reply(&item, &text, &picks).await,
@@ -2667,7 +2679,7 @@ impl Source {
         session: Option<String>,
         agent: &str,
         text: String,
-        skills: Vec<String>,
+        input: RequestInput,
         request: Option<String>,
     ) {
         let work = match self.work.clone() {
@@ -2699,9 +2711,8 @@ impl Source {
             content: text,
             request_id: request.clone(),
             input: RequestInput {
-                selected_skill_ids: skills,
                 unrestricted_run: self.unrestricted_agent.as_deref() == Some(agent),
-                ..Default::default()
+                ..input
             },
             ..Default::default()
         };
@@ -2814,6 +2825,19 @@ impl Source {
             }
         }
         self.tell(Update::TurnEnded { session, turn });
+    }
+}
+
+/// The input that carries the box's images as the request's attachments.
+fn attached(images: Vec<Image>) -> RequestInput {
+    let attachments = images.into_iter().map(|image| RequestAttachment {
+        name: image.name,
+        media_type: image.media_type,
+        data: image.data,
+    });
+    RequestInput {
+        attachments: attachments.collect(),
+        ..Default::default()
     }
 }
 

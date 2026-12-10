@@ -1,13 +1,14 @@
-//! The Gents history as typed Messages-API messages: user text, tool results
-//! with their image limits, and the assistant codec that replays thinking.
+//! The Gents history as typed Messages-API messages: user text, images and
+//! PDFs, tool results, the image limits, and the assistant codec that replays
+//! thinking.
 
 use gents_claude::wire::{
     js_restringify, ContentBlock, Message as WireMessage, MessageContent, RawObject, Role,
     ToolResultContent as WireToolResult,
 };
 use gents_protocol::message::{
-    AssistantContent, DocumentSourceKind, Image, Message, ReasoningContent, ToolCall,
-    ToolResultContent, UserContent,
+    AssistantContent, Document, DocumentMediaType, DocumentSourceKind, Image, Message,
+    ReasoningContent, ToolCall, ToolResultContent, UserContent,
 };
 use serde_json::value::{to_raw_value, RawValue};
 
@@ -47,6 +48,23 @@ pub(super) fn wire_messages(history: &[Message]) -> Result<Vec<WireMessage>, Mes
                         UserContent::Text(text) if !text.text.is_empty() => {
                             blocks.push(text_block(&text.text));
                         }
+                        UserContent::Image(image) => {
+                            blocks.extend(image_block(image).map(|block| {
+                                match omissions.next().flatten() {
+                                    Some(note) => text_block(&note),
+                                    None => block,
+                                }
+                            }));
+                        }
+                        UserContent::Document(Document {
+                            data: DocumentSourceKind::Base64(data),
+                            media_type: Some(media_type @ DocumentMediaType::Pdf),
+                            ..
+                        }) => blocks.push(ContentBlock::Document {
+                            media_type: media_type.to_mime_type().to_owned(),
+                            data: data.clone(),
+                            cache_control: None,
+                        }),
                         UserContent::ToolResult(result) => blocks.push(ContentBlock::ToolResult {
                             tool_use_id: result.id.clone(),
                             content: tool_result_content(&result.content, &mut omissions),

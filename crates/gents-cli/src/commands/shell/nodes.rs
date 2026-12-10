@@ -106,10 +106,12 @@ pub(super) fn only_here(intent: &Intent) -> Option<Update> {
     }
 }
 
-/// What a lost source still answers: the Nodes menu, its acts and the node forms.
+/// What a lost source still answers: the Nodes menu, its acts, the node forms, and image reads,
+/// which need no node.
 pub(super) fn answered_while_lost(intent: &Intent) -> bool {
     match intent {
         Intent::ReadMenu(menu) => *menu == MenuId::Nodes,
+        Intent::ReadImage { .. } => true,
         Intent::Act { act, .. } => matches!(act, MenuAct::Node(_)),
         Intent::OpenForm { form, .. } | Intent::SaveForm { form, .. } => {
             matches!(form, FormRef::AddNode | FormRef::RenameNode(_))
