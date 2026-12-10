@@ -209,6 +209,20 @@ fn auxiliary_task_join_result(joined: std::result::Result<Result<()>, JoinError>
     }
 }
 
+fn managed_agent_access(
+    node: &Arc<defra_node::Node>,
+    agent_config: &ResolvedAgent,
+    agent_did: &str,
+) -> Result<gents_store::config_client::ConfigAccess> {
+    Ok(
+        gents_store::config_client::ConfigAccess::local_managed_agent(
+            node.clone(),
+            identity::Did::new(agent_did)?,
+            agent_config.agent_identity.as_ref(),
+        )?,
+    )
+}
+
 pub(super) struct AgentDaemonInit<M>
 where
     M: ProviderModel,

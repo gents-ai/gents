@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use tracing::Instrument;
 
-use super::super::AgentDaemon;
+use super::super::{managed_agent_access, AgentDaemon};
 use crate::runtime::agent::loop_stream::{AggregateTokenBudget, FoldedPrompt};
 use crate::turn::prompt::{BuiltPrompt, PromptBuilder};
 use crate::turn::provider_input::budget::ContextCalibration;
@@ -94,11 +94,7 @@ where
             && session::resumed_request_has_published_input(&self.node, request).await?;
         let resume_from_history =
             resume_same_request || session::retry_has_published_input(&self.node, request).await?;
-        let access = gents_store::config_client::ConfigAccess::local_managed_agent(
-            self.node.clone(),
-            identity::Did::new(request.agent_did.clone())?,
-            self.agent_config.agent_identity.as_ref(),
-        )?;
+        let access = managed_agent_access(&self.node, &self.agent_config, &request.agent_did)?;
         let aggregate_token_budget =
             crate::turn::completion_factory::aggregate_token_budget_for_request(&access, request)
                 .await?;
@@ -251,11 +247,7 @@ where
         let mut message_times = rapidhash::RapidHashMap::default();
         let mut wake_notifications = Vec::new();
         if timed || !resume_from_history {
-            let access = gents_store::config_client::ConfigAccess::local_managed_agent(
-                self.node.clone(),
-                identity::Did::new(&request.agent_did)?,
-                self.agent_config.agent_identity.as_ref(),
-            )?;
+            let access = managed_agent_access(&self.node, &self.agent_config, &request.agent_did)?;
             let through = lifecycle.background_completion_input_through_sequence();
             if timed {
                 message_times = session::message_times::load(
@@ -332,11 +324,8 @@ where
         } = inputs;
         for assembly_attempt in 0..=1 {
             let background_cutoff = lifecycle.background_completion_input_through_sequence();
-            let compaction_access = gents_store::config_client::ConfigAccess::local_managed_agent(
-                self.node.clone(),
-                identity::Did::new(&request.agent_did)?,
-                self.agent_config.agent_identity.as_ref(),
-            )?;
+            let compaction_access =
+                managed_agent_access(&self.node, &self.agent_config, &request.agent_did)?;
             let compaction_state = session::load_prompt_compaction_state_with_access(
                 &compaction_access,
                 &request.session_id,
