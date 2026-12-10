@@ -24,9 +24,6 @@ impl WorkerTicket {
 pub(crate) enum CapacityError {
     #[error("request worker capacity acquisition cancelled")]
     Cancelled,
-    #[cfg(test)]
-    #[error("request worker capacity is full")]
-    ActiveFull,
     #[error("request generation already has an active worker")]
     AlreadyOwned,
     #[error("request worker guard no longer owns its exact generation ticket")]
@@ -229,39 +226,6 @@ impl WorkerCapacity {
                 _ = changed => {}
             }
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn try_acquire_unbound(
-        self: &Arc<Self>,
-    ) -> Result<UnboundActiveGuard, CapacityError> {
-        let mut inner = self.inner();
-        if !inner.resuming.is_empty() || self.free(&inner) == 0 {
-            return Err(CapacityError::ActiveFull);
-        }
-        inner.unbound += 1;
-        Ok(UnboundActiveGuard {
-            capacity: self.clone(),
-            bound: false,
-        })
-    }
-
-    /// Lean `WorkerCapacity.acquire`: a request takes a worker only when one
-    /// is free and no request whose wait ended is queued for one.
-    #[cfg(test)]
-    fn try_admit(&self, ticket: &WorkerTicket, marker: Arc<()>) -> Result<(), CapacityError> {
-        let mut inner = self.inner();
-        if inner.active.contains_key(ticket)
-            || inner.waiting.contains(ticket)
-            || inner.resuming.iter().any(|(queued, _)| queued == ticket)
-        {
-            return Err(CapacityError::AlreadyOwned);
-        }
-        if !inner.resuming.is_empty() || self.free(&inner) == 0 {
-            return Err(CapacityError::ActiveFull);
-        }
-        inner.active.insert(ticket.clone(), marker);
-        Ok(())
     }
 
     /// Lean `WorkerCapacity.wait`: the request does no work of its own, so it
@@ -517,38 +481,55 @@ mod tests {
     /// Builds the fixture's `pre` state through the production transitions:
     /// the requests that wait give a worker back before the ones that hold one
     /// take it, and the ones whose wait already ended queue last. Returns each
-    /// ticket's worker marker: a release only frees the worker of the marker
-    /// that admitted it, as a lease's drop frees its own.
-    fn stage(
+    /// ticket's real lease: releasing the state's listener frees the worker of
+    /// the lease that admitted it, as a request's end does.
+    async fn stage(
         capacity: &Arc<WorkerCapacity>,
         pre: &StateWire,
-    ) -> RapidHashMap<WorkerTicket, Arc<()>> {
-        let mut markers = RapidHashMap::default();
+    ) -> RapidHashMap<WorkerTicket, Arc<WorkerLease>> {
+        let mut leases = RapidHashMap::default();
         for raw in pre.waiting.iter().chain(pre.resuming.iter()) {
             let key = ticket(raw);
-            let marker = Arc::new(());
-            capacity
-                .try_admit(&key, marker)
-                .expect("a fixture waiting ticket is admitted first");
+            let lease = holding(capacity, &key).await;
             capacity.wait_ticket(&key);
             assert!(capacity.is_waiting(&key), "staged wait");
+            leases.insert(key, lease);
         }
         for raw in &pre.active {
             let key = ticket(raw);
-            let marker = Arc::new(());
-            capacity
-                .try_admit(&key, marker.clone())
-                .expect("a fixture active ticket is admitted after the waits");
+            let lease = holding(capacity, &key).await;
             assert!(capacity.is_holding(&key), "staged hold");
-            markers.insert(key, marker);
+            leases.insert(key, lease);
         }
         for raw in &pre.resuming {
             let key = ticket(raw);
-            let marker = Arc::new(());
-            capacity.wake_ticket(&key, marker);
+            let lease = leases
+                .get(&key)
+                .expect("a resumer was staged as a wait");
+            capacity.wake_ticket(&key, lease.marker.clone());
             assert!(capacity.is_holding(&key), "staged resumer");
         }
-        markers
+        leases
+    }
+
+    /// Admits `ticket` the way the runtime does after dequeue: a worker permit
+    /// from `acquire_unbound`, then the claim's ticket. `None` is the model's
+    /// refusal, which leaves the state as it was.
+    async fn admit(
+        capacity: &Arc<WorkerCapacity>,
+        ticket: &WorkerTicket,
+    ) -> Option<Arc<WorkerLease>> {
+        use futures::FutureExt;
+
+        let guard = capacity
+            .acquire_unbound(&CancellationToken::new())
+            .now_or_never()?
+            .expect("an uncancelled acquisition is never cancelled");
+        match guard.bind(ticket.clone()) {
+            Ok(lease) => Some(lease),
+            Err((_, CapacityError::AlreadyOwned)) => None,
+            Err((_, error)) => panic!("{error}"),
+        }
     }
 
     #[nuclei::test]
@@ -557,7 +538,7 @@ mod tests {
             gents_lean_vocab::families::worker_capacity_contracts_transition::cases::<String>()
         {
             let capacity = WorkerCapacity::new(case.input.pre.active_limit as usize);
-            let markers = stage(&capacity, &case.input.pre);
+            let mut leases = stage(&capacity, &case.input.pre).await;
             let before = observe(&capacity);
             assert_eq!(
                 wire(&before),
@@ -567,9 +548,13 @@ mod tests {
             );
             let key = ticket(&case.input.operation.ticket);
             let observed = match case.input.operation.kind.as_str() {
-                "acquire" => match capacity.try_admit(&key, Arc::new(())) {
-                    Ok(()) => Some(observe(&capacity)),
-                    Err(CapacityError::AlreadyOwned) | Err(CapacityError::ActiveFull) => {
+                "acquire" => match admit(&capacity, &key).await {
+                    Some(lease) => {
+                        let observed = observe(&capacity);
+                        drop(lease);
+                        Some(observed)
+                    }
+                    None => {
                         assert_eq!(
                             wire(&observe(&capacity)),
                             wire(&before),
@@ -578,13 +563,12 @@ mod tests {
                         );
                         None
                     }
-                    Err(error) => panic!("{}: unexpected refusal {error}", case.input.name),
                 },
                 "release" => {
-                    let marker = markers
-                        .get(&key)
+                    let lease = leases
+                        .remove(&key)
                         .expect("a fixture releases the worker it holds");
-                    capacity.release_ticket(&key, marker, true);
+                    drop(lease);
                     assert!(
                         !capacity.is_holding(&key),
                         "{}: a released ticket holds nothing",
@@ -602,7 +586,8 @@ mod tests {
                         "{}: a wake follows its wait",
                         case.input.name
                     );
-                    capacity.wake_ticket(&key, Arc::new(()));
+                    let lease = leases.get(&key).expect("a woken ticket still holds its lease");
+                    capacity.wake_ticket(&key, lease.marker.clone());
                     Some(observe(&capacity))
                 }
                 other => panic!("no production operation {other}"),
@@ -613,15 +598,10 @@ mod tests {
 
     /// A request that took its level's permit and bound its claim's ticket, as
     /// the runtime does once `claim_request` has supplied a generation.
-    fn holding(capacity: &Arc<WorkerCapacity>, ticket: &WorkerTicket) -> Arc<WorkerLease> {
-        let guard = capacity
-            .try_acquire_unbound()
-            .map_err(|error| error.to_string())
-            .expect("the level admits the request");
-        guard
-            .bind(ticket.clone())
-            .map_err(|(_, error)| error.to_string())
-            .expect("the claim binds the request's ticket")
+    async fn holding(capacity: &Arc<WorkerCapacity>, ticket: &WorkerTicket) -> Arc<WorkerLease> {
+        admit(capacity, ticket)
+            .await
+            .expect("the level admits the request")
     }
 
     /// A request that only waits gives its worker back for the wait, so the
@@ -631,7 +611,8 @@ mod tests {
     async fn released_while_gives_the_worker_back_for_the_wait() {
         let capacity = WorkerCapacity::new(1);
         let ticket = WorkerTicket::new("doc", "generation");
-        let lease = holding(&capacity, &ticket);
+        let next = WorkerTicket::new("next", "generation");
+        let lease = holding(&capacity, &ticket).await;
         assert!(
             capacity.is_holding(&ticket),
             "a working request holds a worker"
@@ -639,16 +620,19 @@ mod tests {
 
         let observed = lease
             .released_while(async {
-                (
+                let waited = (
                     capacity.is_waiting(&ticket),
                     capacity.holds_a_worker(&ticket),
-                    capacity.try_acquire_unbound().is_ok(),
-                )
+                );
+                let next = admit(&capacity, &next).await;
+                let admitted = next.is_some();
+                drop(next);
+                (waited, admitted)
             })
             .await;
         assert_eq!(
             observed,
-            (true, false, true),
+            ((true, false), true),
             "a waiting request holds no worker and leaves its level one for the next request"
         );
         assert!(
@@ -671,11 +655,14 @@ mod tests {
     async fn nested_waits_release_once() {
         let capacity = WorkerCapacity::new(1);
         let ticket = WorkerTicket::new("doc", "generation");
-        let lease = holding(&capacity, &ticket);
+        let next = WorkerTicket::new("next", "generation");
+        let lease = holding(&capacity, &ticket).await;
 
         let observed = lease
             .released_while(async {
-                let outer = capacity.try_acquire_unbound().is_ok();
+                let next = admit(&capacity, &next).await;
+                let outer = next.is_some();
+                drop(next);
                 let inner = lease
                     .released_while(async { capacity.holds_a_worker(&ticket) })
                     .await;
@@ -708,9 +695,7 @@ mod tests {
 
         let slot = capacity.begin_request();
         let ticket = WorkerTicket::new("doc", "generation");
-        capacity
-            .try_admit(&ticket, Arc::new(()))
-            .expect("the level admits its only worker");
+        let lease = holding(&capacity, &ticket).await;
         assert!(
             capacity.needs_daemon(1).now_or_never().is_none(),
             "a busy daemon on a level with no free worker already serves every request it can"
@@ -721,6 +706,7 @@ mod tests {
             capacity.needs_daemon(1).now_or_never().is_some(),
             "the daemon that only waits cannot take a queued request, so its level grows one"
         );
+        drop(lease);
         drop(slot);
     }
 }
