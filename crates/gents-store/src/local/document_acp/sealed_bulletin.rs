@@ -10,7 +10,7 @@ use acp::RemotePolicies as _;
 use anyhow::{ensure, Context as _};
 use commonware_codec::{Copying, DecodeExt as _};
 use defra_node::keyring::{self, Keyring};
-use rand::{rngs::OsRng, TryRngCore as _};
+use rand::{rngs::SysRng, TryRng as _};
 use sha2::{Digest as _, Sha256};
 use vera::vera_rs::{DeviceEncryptionKey, SealedBulletinCommand, SealedBulletinError};
 pub use vera::vera_rs::{
@@ -390,7 +390,7 @@ fn load_or_stage(
         Err(error) => return Err(error.into()),
     }
     let mut seed = Zeroizing::new([0; 32]);
-    OsRng
+    SysRng
         .try_fill_bytes(seed.as_mut())
         .map_err(|_| BulletinKeyError::Entropy)?;
     match keyring.create(name, seed.as_ref()) {
