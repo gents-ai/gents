@@ -1,4 +1,0 @@
----- MODULE MCWallClockBoundSlowHost ----
-EXTENDS WallClockBound
-
-====

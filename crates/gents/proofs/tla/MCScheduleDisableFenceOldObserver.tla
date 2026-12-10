@@ -1,4 +1,0 @@
----- MODULE MCScheduleDisableFenceOldObserver ----
-EXTENDS ScheduleDisableFence
-
-====

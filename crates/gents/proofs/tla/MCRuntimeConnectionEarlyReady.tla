@@ -1,4 +1,0 @@
----- MODULE MCRuntimeConnectionEarlyReady ----
-EXTENDS RuntimeConnectionTransport
-
-====

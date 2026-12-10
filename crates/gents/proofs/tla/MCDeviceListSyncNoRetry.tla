@@ -1,3 +1,0 @@
----- MODULE MCDeviceListSyncNoRetry ----
-EXTENDS DeviceListSync
-====

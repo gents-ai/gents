@@ -1,4 +1,0 @@
----- MODULE MCNativeWorkerRecordObservationSubscribeAfterRead ----
-EXTENDS NativeWorkerRecordObservation
-
-====

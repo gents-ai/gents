@@ -187,6 +187,33 @@ class Downstream(unittest.TestCase):
         self.assertEqual(self.invoke("check-headers", "--schema", str(self.tla))[0],
                          f"tla: --schema {self.tla} is not a file")
 
+    def test_a_header_bound_config_checks_the_spec_its_header_names(self):
+        (self.tla / "MCBound.cfg").write_text("\\* spec: Downstream\n\\* expect: holds\n"
+                                              "SPECIFICATION Spec\nINVARIANT TypeOK\n")
+        status, output = self.check_headers()
+        self.assertEqual(status, 0, output)
+        self.assertIn("1 specs and 2 configurations checked", output)
+        cfg = self.tla / "MCBound.cfg"
+        self.assertEqual(tla_check.header_spec(cfg), "Downstream")
+        self.assertEqual(tla_check.checked_module(cfg), "Downstream")
+        self.assertEqual(tla_check.expectation(cfg), tla_check.Expect("holds", 2))
+        self.assertEqual(list(tla_check.resolved_modules(cfg, self.tla)),
+                         ["local/Downstream.tla", "local/generated/LeanDecision_Packs_Install.tla"])
+
+    def test_a_header_bound_config_is_selected_with_its_spec(self):
+        (self.tla / "MCBound.cfg").write_text("\\* spec: Downstream\n\\* expect: holds\n"
+                                              "SPECIFICATION Spec\nINVARIANT TypeOK\n")
+        files = self.tla.parent / "changed"
+        files.write_text("proofs/tla/MCBound.cfg\n")
+        self.assertEqual(self.invoke("select", "--files", str(files), "--proofs-dir", str(self.proofs)),
+                         (None, "Downstream\n"))
+
+    def test_a_config_neither_named_after_a_module_nor_by_a_spec_line_is_refused(self):
+        (self.tla / "MCOrphan.cfg").write_text("\\* expect: holds\nSPECIFICATION Spec\n")
+        self.assertIn("no module MCOrphan.tla and no `\\* spec: <Spec>` line", self.check_headers()[1])
+        (self.tla / "MCOrphan.cfg").write_text("\\* spec: Nowhere\n\\* expect: holds\nSPECIFICATION Spec\n")
+        self.assertIn("spec Nowhere is not a spec here", self.check_headers()[1])
+
     def test_run_all_fails_when_it_finds_no_configuration(self):
         empty = self.root / "empty"
         empty.mkdir()

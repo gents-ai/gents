@@ -1,4 +1,0 @@
----- MODULE MCClientIdentityMetadataRemoveThenRename ----
-EXTENDS ClientIdentityMetadata
-
-====

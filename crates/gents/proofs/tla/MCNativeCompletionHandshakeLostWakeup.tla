@@ -1,4 +1,0 @@
----- MODULE MCNativeCompletionHandshakeLostWakeup ----
-EXTENDS NativeCompletionHandshake
-
-====

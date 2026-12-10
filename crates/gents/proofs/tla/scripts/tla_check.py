@@ -16,8 +16,9 @@ source roots a `models:` declaration may be in, and `--no-workspace-crates`
 checks a repository without a Cargo workspace, where every spec names
 `\\* crates: none`.
 
-Header grammar (AGENTS.md). A config `MC*.cfg` (or `Sanity.cfg`) starts with
-exactly one of
+Header grammar (AGENTS.md). A config `MC*.cfg` (or `Sanity.cfg`) starts with an
+optional `\\* spec: <Spec>` line, naming the spec TLC model-checks for it when
+no `MC*.tla` module is named after the config, and then exactly one of
 
   \\* expect: holds
   \\* expect: deadlock
@@ -101,6 +102,7 @@ IDENT = r"[A-Za-z_][A-Za-z0-9_]*"
 LEAN_NAME = r"[A-Za-z_][A-Za-z0-9_'?!]*(?:\.[A-Za-z_][A-Za-z0-9_'?!]*)+"
 CRATE = r"[a-z][a-z0-9_-]*"
 EXPECT = re.compile(rf"\\\* expect: (holds|deadlock|violates ({IDENT})( initially)?)")
+SPEC_LINE = re.compile(rf"\\\* spec: ({IDENT})")
 STATES = re.compile(r"\\\* states: ([1-9][0-9]*)")
 DEFAULT_FLOOR = 2
 MODULE = re.compile(rf"-{{4,}} MODULE ({IDENT}) -{{4,}}")
@@ -166,17 +168,36 @@ class Expect(namedtuple("Expect", "verdict floor")):
     """A config's recorded TLC result and the fewest distinct states it must reach."""
 
 
+def header_spec(cfg):
+    """The base module a config names on its `\\* spec: <Spec>` line, or None."""
+    lines = cfg.read_text().splitlines()
+    match = SPEC_LINE.fullmatch(lines[0]) if lines else None
+    return match.group(1) if match else None
+
+
+def checked_module(cfg):
+    """The module TLC model-checks for `cfg`: the module named after the config
+    where one exists beside it, else the spec its `\\* spec:` line names."""
+    if cfg.with_suffix(".tla").exists():
+        return cfg.stem
+    spec = header_spec(cfg)
+    if spec is None:
+        raise HeaderError(f"{cfg.name}: no module {cfg.stem}.tla and no `\\* spec: <Spec>` line")
+    return spec
+
+
 def expectation(cfg):
     lines = cfg.read_text().splitlines()
-    match = EXPECT.fullmatch(lines[0]) if lines else None
+    first = 1 if lines and SPEC_LINE.fullmatch(lines[0]) else 0
+    match = EXPECT.fullmatch(lines[first]) if len(lines) > first else None
     if not match:
-        raise HeaderError(f"{cfg.name}: first line must be "
+        raise HeaderError(f"{cfg.name}: line {first + 1} must be "
                           "`\\* expect: holds|deadlock|violates <Name>[ initially]`")
     floor = DEFAULT_FLOOR
-    if len(lines) > 1 and lines[1].startswith("\\* states:"):
-        states = STATES.fullmatch(lines[1])
+    if len(lines) > first + 1 and lines[first + 1].startswith("\\* states:"):
+        states = STATES.fullmatch(lines[first + 1])
         if not states:
-            raise HeaderError(f"{cfg.name}: second line must be `\\* states: <N>` when it names states")
+            raise HeaderError(f"{cfg.name}: the line after expect must be `\\* states: <N>` when it names states")
         floor = int(states.group(1))
     sections = cfg_sections(cfg.read_text())
     if match.group(2):
@@ -238,11 +259,16 @@ def configs(tla=TLA):
 
 
 def spec_of(cfg, known):
+    """The spec a config checks: the one spec the module named after it extends,
+    or the spec its `\\* spec:` line names when no module is named after it."""
     if cfg.stem in known:
         return cfg.stem
     module = cfg.with_suffix(".tla")
     if not module.exists():
-        raise HeaderError(f"{cfg.name}: no module {module.name}")
+        spec = checked_module(cfg)
+        if spec not in known:
+            raise HeaderError(f"{cfg.name}: spec {spec} is not a spec here")
+        return spec
     named = [name for name in extends(module) if name in known]
     if len(named) != 1:
         raise HeaderError(f"{module.name}: must extend exactly one spec, extends {named}")
@@ -643,7 +669,7 @@ class Tlc:
             if text is not None:
                 config = scratch / cfg.name
                 config.write_text(text)
-            command = tlc_command(self.java, self.jar, self.heap, scratch, config, cfg.stem,
+            command = tlc_command(self.java, self.jar, self.heap, scratch, config, checked_module(cfg),
                                   final_liveness=self.final_liveness, library=self.library)
             started = time.time()
             try:
@@ -685,12 +711,13 @@ RESULT_FORMAT = "1"
 
 
 def named_modules(cfg, tla=TLA, library_dirs=()):
-    """Name -> (label, file) of the module named after `cfg` and, transitively,
-    of every module it extends or instantiates, resolved beside it, under
+    """Name -> (label, file) of the module TLC checks for `cfg` — the module
+    named after it, or the spec its header names — and, transitively, of every
+    module it extends or instantiates, resolved beside it, under
     generated/ or in a library directory, TLC's search order. A label names
     the directory by its place in that order, not its path. A name that
     resolves nowhere maps to None."""
-    found, pending = {}, [cfg.stem]
+    found, pending = {}, [checked_module(cfg)]
     while pending:
         name = pending.pop()
         if name in found:

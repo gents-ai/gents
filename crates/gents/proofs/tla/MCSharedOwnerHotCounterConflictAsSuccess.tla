@@ -1,4 +1,0 @@
----- MODULE MCSharedOwnerHotCounterConflictAsSuccess ----
-EXTENDS SharedOwnerHotCounter
-
-====

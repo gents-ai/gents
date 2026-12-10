@@ -1561,8 +1561,12 @@ class TlaSelection(unittest.TestCase):
         self.assertTrue(contract["ts_lean"])
 
     def test_a_config_selects_its_spec_and_the_runner_selects_every_spec(self):
+        # A header-bound config (no `MC*.tla` of its name) and one whose module
+        # exists both select the spec they check.
         self.assertEqual(select("crates/gents/proofs/tla/MCPackUxWatchTransient.cfg")["contract"]["tla"],
                          ["PackUxWatch"])
+        self.assertEqual(select("crates/gents/proofs/tla/MCMemoryAliasMerge.cfg")["contract"]["tla"],
+                         ["MemoryAliasMerge"])
         everything = sorted(gate.tla_check.specs())
         self.assertEqual(select("crates/gents/proofs/tla/scripts/tla_check.py")["contract"]["tla"], everything)
         self.assertEqual(select("Makefile")["contract"]["tla"], everything)
@@ -1668,6 +1672,24 @@ class TlaRecordedOutcomes(unittest.TestCase):
                 self.assertNotEqual(check.result_key(cfg, tla), before, changed)
                 path.write_text(original)
             self.assertEqual(check.result_key(cfg, tla), before)
+
+    def test_a_header_bound_config_reads_the_spec_its_header_names(self):
+        """With no `MC*.tla` beside it, the config's `\\* spec:` line is the module
+        TLC checks, and the key covers exactly the modules that reading pulls in."""
+        check = gate.tla_check
+        with tempfile.TemporaryDirectory() as scratch:
+            tla = self.layout(scratch)
+            (tla / "MCA.tla").unlink()
+            cfg = tla / "MCA.cfg"
+            cfg.write_text("\\* spec: A\n\\* expect: holds\nSPECIFICATION Spec\n")
+            self.assertEqual(check.checked_module(cfg), "A")
+            self.assertEqual([path.relative_to(tla).as_posix() for path in check.module_files(cfg, tla)],
+                             ["A.tla", "Base.tla", "generated/LeanDecision_X.tla"])
+            before = check.result_key(cfg, tla)
+            spec = tla / "A.tla"
+            spec.write_text("---- MODULE A ----\n\\* lean: X.d\n\\* crates: none\n"
+                            "EXTENDS Base,\n  LeanDecision_X\nx == 2\n====\n")
+            self.assertNotEqual(check.result_key(cfg, tla), before)
 
     def test_only_whole_verdicts_are_recorded_and_unreadable_records_are_absent(self):
         check = gate.tla_check
@@ -1922,6 +1944,12 @@ class TlaStructure(unittest.TestCase):
             cfg.write_text("\\* expect: holds\n\\* states: many\nSPECIFICATION Spec\n")
             with self.assertRaises(check.HeaderError):
                 check.expectation(cfg)
+            cfg.write_text("\\* spec: A\n\\* expect: violates Live\n\\* states: 40\n"
+                           "SPECIFICATION Spec\nPROPERTY Live\n")
+            self.assertEqual(check.expectation(cfg), ("violates Live", 40))
+            cfg.write_text("\\* spec: A\nSPECIFICATION Spec\n")
+            with self.assertRaises(check.HeaderError):
+                check.expectation(cfg)
 
     def test_tlc_runs_with_a_large_thread_stack(self):
         """A default Java thread stack overflows on a large generated table."""
@@ -1932,6 +1960,7 @@ class TlaStructure(unittest.TestCase):
         script = (check.TLA / "scripts/run-tlc.sh").read_text()
         self.assertIn("s/^jvm: //p", script)
         self.assertIn('"${JVM[@]}"', script)
+        self.assertIn(r"s/^\\\* spec: //p", script)
 
     def test_a_cached_jdk_is_reinstalled_unless_its_stamp_names_the_pinned_archive(self):
         check = gate.tla_check

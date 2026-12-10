@@ -1,3 +1,0 @@
----- MODULE MCAccessWakeLostDuringRead ----
-EXTENDS AccessWake
-====

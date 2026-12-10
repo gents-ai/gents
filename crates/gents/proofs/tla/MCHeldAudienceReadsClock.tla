@@ -1,3 +1,0 @@
----- MODULE MCHeldAudienceReadsClock ----
-EXTENDS HeldAudienceReads
-====

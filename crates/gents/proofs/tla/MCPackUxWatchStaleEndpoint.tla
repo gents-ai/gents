@@ -1,4 +1,0 @@
----- MODULE MCPackUxWatchStaleEndpoint ----
-EXTENDS PackUxWatch
-
-====

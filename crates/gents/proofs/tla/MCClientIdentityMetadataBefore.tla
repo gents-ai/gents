@@ -1,4 +1,0 @@
----- MODULE MCClientIdentityMetadataBefore ----
-EXTENDS ClientIdentityMetadata
-
-====

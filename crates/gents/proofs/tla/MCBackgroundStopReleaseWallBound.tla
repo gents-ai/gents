@@ -1,4 +1,0 @@
----- MODULE MCBackgroundStopReleaseWallBound ----
-EXTENDS BackgroundStopRelease
-
-====

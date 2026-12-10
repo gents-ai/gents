@@ -1,4 +1,0 @@
----- MODULE MCExclusivePopoverLease ----
-EXTENDS ExclusivePopoverLease
-
-====

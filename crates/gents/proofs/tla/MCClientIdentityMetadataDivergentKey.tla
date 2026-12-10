@@ -1,4 +1,0 @@
----- MODULE MCClientIdentityMetadataDivergentKey ----
-EXTENDS ClientIdentityMetadata
-
-====

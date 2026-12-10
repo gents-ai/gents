@@ -1,4 +1,0 @@
----- MODULE MCScriptFixtureExecChildWriterUnwaited ----
-EXTENDS ScriptFixtureExec
-
-====

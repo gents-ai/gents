@@ -1,3 +1,0 @@
----- MODULE MCSessionSearchIndexerGreen ----
-EXTENDS SessionSearchIndexer
-====

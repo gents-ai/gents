@@ -1,4 +1,0 @@
----- MODULE MCDesktopUpdateListenerNoRegistration ----
-EXTENDS DesktopUpdateListener
-
-====

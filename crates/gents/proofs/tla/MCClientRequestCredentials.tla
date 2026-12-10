@@ -1,3 +1,0 @@
----- MODULE MCClientRequestCredentials ----
-EXTENDS ClientRequestCredentials
-====

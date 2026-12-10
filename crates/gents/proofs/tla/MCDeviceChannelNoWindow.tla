@@ -1,3 +1,0 @@
----- MODULE MCDeviceChannelNoWindow ----
-EXTENDS DeviceChannel
-====

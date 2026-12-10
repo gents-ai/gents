@@ -1,4 +1,0 @@
----- MODULE MCStoreHandoffUnboundedWait ----
-EXTENDS StoreHandoff
-
-====

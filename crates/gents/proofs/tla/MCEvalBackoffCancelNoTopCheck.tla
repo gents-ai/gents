@@ -1,4 +1,0 @@
----- MODULE MCEvalBackoffCancelNoTopCheck ----
-EXTENDS EvalBackoffCancel
-
-====

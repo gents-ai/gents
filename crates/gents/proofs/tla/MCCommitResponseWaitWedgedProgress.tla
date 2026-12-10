@@ -1,4 +1,0 @@
----- MODULE MCCommitResponseWaitWedgedProgress ----
-EXTENDS CommitResponseWait
-
-====

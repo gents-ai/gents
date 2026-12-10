@@ -1,4 +1,0 @@
----- MODULE MCDiagnosedReadinessNoRouterAck ----
-EXTENDS DiagnosedReadiness
-
-====

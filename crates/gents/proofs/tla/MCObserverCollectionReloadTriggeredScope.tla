@@ -1,4 +1,0 @@
----- MODULE MCObserverCollectionReloadTriggeredScope ----
-EXTENDS ObserverCollectionReload
-
-====

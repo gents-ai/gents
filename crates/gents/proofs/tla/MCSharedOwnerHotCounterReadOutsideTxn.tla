@@ -1,4 +1,0 @@
----- MODULE MCSharedOwnerHotCounterReadOutsideTxn ----
-EXTENDS SharedOwnerHotCounter
-
-====

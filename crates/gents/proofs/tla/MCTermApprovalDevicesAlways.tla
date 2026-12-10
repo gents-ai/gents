@@ -1,3 +1,0 @@
----- MODULE MCTermApprovalDevicesAlways ----
-EXTENDS TermApproval
-====

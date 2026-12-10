@@ -1,3 +1,0 @@
----- MODULE MCPluginStoreWatcherStop ----
-EXTENDS PluginStoreWatcherStop
-====

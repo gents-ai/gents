@@ -1,4 +1,0 @@
----- MODULE MCAgentWorkers ----
-EXTENDS AgentWorkers
-
-====

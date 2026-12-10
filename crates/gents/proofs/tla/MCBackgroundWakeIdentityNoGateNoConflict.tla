@@ -1,4 +1,0 @@
----- MODULE MCBackgroundWakeIdentityNoGateNoConflict ----
-EXTENDS BackgroundWakeIdentity
-
-====

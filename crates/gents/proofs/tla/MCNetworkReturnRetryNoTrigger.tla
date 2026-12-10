@@ -1,4 +1,0 @@
----- MODULE MCNetworkReturnRetryNoTrigger ----
-EXTENDS NetworkReturnRetry
-
-====

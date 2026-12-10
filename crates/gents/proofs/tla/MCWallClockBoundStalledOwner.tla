@@ -1,4 +1,0 @@
----- MODULE MCWallClockBoundStalledOwner ----
-EXTENDS WallClockBound
-
-====

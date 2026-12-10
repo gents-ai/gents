@@ -1,4 +1,0 @@
----- MODULE MCPackUxWatchUnbounded ----
-EXTENDS PackUxWatch
-
-====
