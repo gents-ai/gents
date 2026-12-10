@@ -1,8 +1,6 @@
-//! Host-enforced resource limits for pack page/plugin direct DefraDB GraphQL
-//! and subscription calls (Lean `Pack.SandboxDbBudget`).
-
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use rapidhash::{HashMapExt, RapidHashMap};
 use serde::{Deserialize, Serialize};
@@ -89,7 +87,6 @@ pub enum SandboxDbBudgetError {
     },
 }
 
-/// Pure finite admission gate matching Lean `Pack.SandboxDbBudget.admitOperationGate`.
 pub fn admit_operation_gate(
     operation: OperationKind,
     pack_bound: bool,
@@ -118,8 +115,6 @@ pub fn admit_operation_gate(
     }
 }
 
-/// Resolves the effective request deadline in milliseconds (Lean
-/// `Pack.SandboxDbBudget.resolveDeadline`).
 pub fn resolve_deadline(default_ms: u64, max_ms: u64, requested_ms: Option<u64>) -> Option<u64> {
     if max_ms == 0 {
         return None;
@@ -131,14 +126,12 @@ pub fn resolve_deadline(default_ms: u64, max_ms: u64, requested_ms: Option<u64>)
     }
 }
 
-/// Whether `timestamp_ms` still falls inside the sliding window of length
-/// `window_ms` at `now_ms` (Lean `Pack.SandboxDbBudget.inMutationWindow`).
+/// Ordering: callers must pass timestamps sampled from a monotonic clock; using
+/// `saturating_sub` matches Lean `Nat` subtraction even at `u64::MAX`.
 pub fn in_mutation_window(window_ms: u64, now_ms: u64, timestamp_ms: u64) -> bool {
-    window_ms > 0 && now_ms < timestamp_ms.saturating_add(window_ms)
+    window_ms > 0 && now_ms.saturating_sub(timestamp_ms) < window_ms
 }
 
-/// Number of recorded mutations active inside the sliding window at `now_ms`
-/// (Lean `Pack.SandboxDbBudget.countMutationsInWindow`).
 pub fn count_mutations_in_window(timestamps_ms: &[u64], window_ms: u64, now_ms: u64) -> usize {
     timestamps_ms
         .iter()
@@ -146,8 +139,6 @@ pub fn count_mutations_in_window(timestamps_ms: &[u64], window_ms: u64, now_ms: 
         .count()
 }
 
-/// Decides whether a sandbox operation is admitted against host-enforced limits
-/// (Lean `Pack.SandboxDbBudget.admitOperation`).
 pub fn admit_operation(
     limits: &SandboxDbLimits,
     operation: OperationKind,
@@ -159,7 +150,8 @@ pub fn admit_operation(
     let subscription_slot_available = active_subscriptions < limits.max_subscriptions_per_page;
     let mutation_count =
         count_mutations_in_window(recent_mutations_ms, limits.mutation_window_ms, now_ms);
-    let mutation_rate_available = mutation_count < limits.max_mutations_per_window;
+    let mutation_rate_available =
+        limits.mutation_window_ms > 0 && mutation_count < limits.max_mutations_per_window;
     admit_operation_gate(
         operation,
         pack_bound,
@@ -168,8 +160,6 @@ pub fn admit_operation(
     )
 }
 
-/// Decides whether a completed response or subscription frame may be delivered
-/// (Lean `Pack.SandboxDbBudget.admitResponse`).
 pub fn admit_response(
     effective_deadline_ms: u64,
     max_result_bytes: usize,
@@ -179,6 +169,14 @@ pub fn admit_response(
     if effective_deadline_ms == 0 || elapsed_ms > effective_deadline_ms {
         ResponseDecision::RefuseDeadlineExceeded
     } else if result_bytes > max_result_bytes {
+        ResponseDecision::RefuseResultTooLarge
+    } else {
+        ResponseDecision::Deliver
+    }
+}
+
+pub fn admit_subscription_frame(max_result_bytes: usize, frame_bytes: usize) -> ResponseDecision {
+    if frame_bytes > max_result_bytes {
         ResponseDecision::RefuseResultTooLarge
     } else {
         ResponseDecision::Deliver
@@ -202,22 +200,53 @@ impl PageBudgetState {
     }
 }
 
+/// Opaque admission token binding the resolved deadline, response cap, and
+/// admission timestamp to the response check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AdmittedGraphql {
-    pub effective_deadline_ms: u64,
-    pub max_result_bytes: usize,
+    effective_deadline_ms: u64,
+    max_result_bytes: usize,
+    admitted_at_ms: u64,
 }
 
-/// RAII subscription slot held for the lifetime of an active sandbox page
-/// subscription; dropping it frees the slot immediately.
+impl AdmittedGraphql {
+    pub fn effective_deadline_ms(&self) -> u64 {
+        self.effective_deadline_ms
+    }
+
+    pub fn max_result_bytes(&self) -> usize {
+        self.max_result_bytes
+    }
+}
+
+/// RAII subscription slot; dropping releases the slot and reclaims idle page
+/// state under the tracker lock.
+#[must_use = "dropping a SubscriptionPermit immediately releases the subscription slot"]
 pub struct SubscriptionPermit {
     page_id: String,
+    max_result_bytes: usize,
     pages: Arc<Mutex<RapidHashMap<String, PageBudgetState>>>,
 }
 
 impl SubscriptionPermit {
     pub fn page_id(&self) -> &str {
         &self.page_id
+    }
+
+    pub fn check_frame(&self, frame_bytes: usize) -> Result<(), SandboxDbBudgetError> {
+        match admit_subscription_frame(self.max_result_bytes, frame_bytes) {
+            ResponseDecision::Deliver => Ok(()),
+            ResponseDecision::RefuseResultTooLarge => Err(SandboxDbBudgetError::ResultTooLarge {
+                result_bytes: frame_bytes,
+                max_result_bytes: self.max_result_bytes,
+            }),
+            ResponseDecision::RefuseDeadlineExceeded => {
+                Err(SandboxDbBudgetError::DeadlineExceeded {
+                    deadline_ms: 0,
+                    elapsed_ms: 0,
+                })
+            }
+        }
     }
 }
 
@@ -236,11 +265,13 @@ impl Drop for SubscriptionPermit {
     }
 }
 
-/// Stateful per-page tracker enforcing host sandbox GraphQL and subscription
-/// budgets across concurrent pages.
+/// Host tracker enforcing per-page sandbox GraphQL and subscription budgets;
+/// callers must cancel in-flight execution at `effective_deadline_ms()` and
+/// bound streaming serialization before invoking `check_response`.
 #[derive(Debug, Clone)]
 pub struct PageDbBudgetTracker {
     limits: SandboxDbLimits,
+    origin: Instant,
     pages: Arc<Mutex<RapidHashMap<String, PageBudgetState>>>,
 }
 
@@ -254,12 +285,17 @@ impl PageDbBudgetTracker {
     pub fn new(limits: SandboxDbLimits) -> Self {
         Self {
             limits,
+            origin: Instant::now(),
             pages: Arc::new(Mutex::new(RapidHashMap::new())),
         }
     }
 
     pub fn limits(&self) -> SandboxDbLimits {
         self.limits
+    }
+
+    fn monotonic_now_ms(&self) -> u64 {
+        u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
     pub fn active_subscriptions(&self, page_id: &str) -> usize {
@@ -272,9 +308,33 @@ impl PageDbBudgetTracker {
             .map_or(0, |state| state.active_subscriptions)
     }
 
-    /// Admits a one-shot GraphQL query or mutation for `page_id`, resolving its
-    /// effective deadline and recording the mutation timestamp on admission.
+    pub fn tracked_pages(&self) -> usize {
+        let pages = self
+            .pages
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        pages.len()
+    }
+
+    pub fn sweep_expired_at(&self, now_ms: u64) {
+        let mut pages = self
+            .pages
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        sweep_expired_locked(&mut pages, self.limits.mutation_window_ms, now_ms);
+    }
+
     pub fn try_admit_graphql(
+        &self,
+        page_id: &str,
+        operation: OperationKind,
+        pack_bound: bool,
+        requested_deadline_ms: Option<u64>,
+    ) -> Result<AdmittedGraphql, SandboxDbBudgetError> {
+        self.admit_graphql_inner(page_id, operation, pack_bound, requested_deadline_ms, None)
+    }
+
+    pub fn try_admit_graphql_at(
         &self,
         page_id: &str,
         operation: OperationKind,
@@ -282,6 +342,26 @@ impl PageDbBudgetTracker {
         requested_deadline_ms: Option<u64>,
         now_ms: u64,
     ) -> Result<AdmittedGraphql, SandboxDbBudgetError> {
+        self.admit_graphql_inner(
+            page_id,
+            operation,
+            pack_bound,
+            requested_deadline_ms,
+            Some(now_ms),
+        )
+    }
+
+    fn admit_graphql_inner(
+        &self,
+        page_id: &str,
+        operation: OperationKind,
+        pack_bound: bool,
+        requested_deadline_ms: Option<u64>,
+        explicit_now_ms: Option<u64>,
+    ) -> Result<AdmittedGraphql, SandboxDbBudgetError> {
+        if !pack_bound {
+            return Err(SandboxDbBudgetError::UnboundPackIdentity);
+        }
         if operation == OperationKind::Subscription {
             return Err(SandboxDbBudgetError::SubscriptionRequiresPermit);
         }
@@ -296,39 +376,43 @@ impl PageDbBudgetTracker {
             .pages
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let state = pages.entry(page_id.to_owned()).or_default();
-        state.prune_mutations(self.limits.mutation_window_ms, now_ms);
-        let recent = state.recent_mutations_ms.make_contiguous();
+        let now_ms = explicit_now_ms.unwrap_or_else(|| self.monotonic_now_ms());
+        sweep_expired_locked(&mut pages, self.limits.mutation_window_ms, now_ms);
+
+        let (active_subscriptions, recent) = match pages.get_mut(page_id) {
+            Some(state) => (
+                state.active_subscriptions,
+                state.recent_mutations_ms.make_contiguous() as &[u64],
+            ),
+            None => (0, &[][..]),
+        };
         let decision = admit_operation(
             &self.limits,
             operation,
             pack_bound,
-            state.active_subscriptions,
+            active_subscriptions,
             recent,
             now_ms,
         );
         match decision {
             AdmissionDecision::Admit => {
                 if operation == OperationKind::Mutation {
-                    state.recent_mutations_ms.push_back(now_ms);
-                } else if state.is_idle() {
-                    pages.remove(page_id);
+                    pages
+                        .entry(page_id.to_owned())
+                        .or_default()
+                        .recent_mutations_ms
+                        .push_back(now_ms);
                 }
                 Ok(AdmittedGraphql {
                     effective_deadline_ms,
                     max_result_bytes: self.limits.max_result_bytes,
+                    admitted_at_ms: now_ms,
                 })
             }
             AdmissionDecision::RefuseUnboundPackIdentity => {
-                if state.is_idle() {
-                    pages.remove(page_id);
-                }
                 Err(SandboxDbBudgetError::UnboundPackIdentity)
             }
             AdmissionDecision::RefuseMutationRateLimit => {
-                if state.is_idle() {
-                    pages.remove(page_id);
-                }
                 Err(SandboxDbBudgetError::MutationRateLimited {
                     page_id: page_id.to_owned(),
                     limit: self.limits.max_mutations_per_window,
@@ -336,90 +420,138 @@ impl PageDbBudgetTracker {
                 })
             }
             AdmissionDecision::RefuseSubscriptionLimit => {
-                unreachable!("subscriptions are rejected before admit_operation")
+                Err(SandboxDbBudgetError::SubscriptionLimitReached {
+                    page_id: page_id.to_owned(),
+                    limit: self.limits.max_subscriptions_per_page,
+                })
             }
         }
     }
 
-    /// Admits a new concurrent subscription for `page_id` and returns an RAII
-    /// permit that releases the slot on drop.
     pub fn try_admit_subscription(
+        &self,
+        page_id: &str,
+        pack_bound: bool,
+    ) -> Result<SubscriptionPermit, SandboxDbBudgetError> {
+        self.admit_subscription_inner(page_id, pack_bound, None)
+    }
+
+    pub fn try_admit_subscription_at(
         &self,
         page_id: &str,
         pack_bound: bool,
         now_ms: u64,
     ) -> Result<SubscriptionPermit, SandboxDbBudgetError> {
+        self.admit_subscription_inner(page_id, pack_bound, Some(now_ms))
+    }
+
+    fn admit_subscription_inner(
+        &self,
+        page_id: &str,
+        pack_bound: bool,
+        explicit_now_ms: Option<u64>,
+    ) -> Result<SubscriptionPermit, SandboxDbBudgetError> {
+        if !pack_bound {
+            return Err(SandboxDbBudgetError::UnboundPackIdentity);
+        }
         let mut pages = self
             .pages
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let state = pages.entry(page_id.to_owned()).or_default();
-        state.prune_mutations(self.limits.mutation_window_ms, now_ms);
-        let recent = state.recent_mutations_ms.make_contiguous();
+        let now_ms = explicit_now_ms.unwrap_or_else(|| self.monotonic_now_ms());
+        sweep_expired_locked(&mut pages, self.limits.mutation_window_ms, now_ms);
+
+        let (active_subscriptions, recent) = match pages.get_mut(page_id) {
+            Some(state) => (
+                state.active_subscriptions,
+                state.recent_mutations_ms.make_contiguous() as &[u64],
+            ),
+            None => (0, &[][..]),
+        };
         let decision = admit_operation(
             &self.limits,
             OperationKind::Subscription,
             pack_bound,
-            state.active_subscriptions,
+            active_subscriptions,
             recent,
             now_ms,
         );
         match decision {
             AdmissionDecision::Admit => {
-                state.active_subscriptions += 1;
+                pages
+                    .entry(page_id.to_owned())
+                    .or_default()
+                    .active_subscriptions += 1;
                 Ok(SubscriptionPermit {
                     page_id: page_id.to_owned(),
+                    max_result_bytes: self.limits.max_result_bytes,
                     pages: self.pages.clone(),
                 })
             }
             AdmissionDecision::RefuseUnboundPackIdentity => {
-                if state.is_idle() {
-                    pages.remove(page_id);
-                }
                 Err(SandboxDbBudgetError::UnboundPackIdentity)
             }
             AdmissionDecision::RefuseSubscriptionLimit => {
-                if state.is_idle() {
-                    pages.remove(page_id);
-                }
                 Err(SandboxDbBudgetError::SubscriptionLimitReached {
                     page_id: page_id.to_owned(),
                     limit: self.limits.max_subscriptions_per_page,
                 })
             }
             AdmissionDecision::RefuseMutationRateLimit => {
-                unreachable!("subscriptions do not consume mutation rate budget")
+                Err(SandboxDbBudgetError::MutationRateLimited {
+                    page_id: page_id.to_owned(),
+                    limit: self.limits.max_mutations_per_window,
+                    window_ms: self.limits.mutation_window_ms,
+                })
             }
         }
     }
 
-    /// Checks a completed response or subscription payload against the
-    /// effective deadline and result byte cap.
     pub fn check_response(
         &self,
-        effective_deadline_ms: u64,
-        elapsed_ms: u64,
+        admitted: &AdmittedGraphql,
         result_bytes: usize,
     ) -> Result<(), SandboxDbBudgetError> {
+        self.check_response_at(admitted, self.monotonic_now_ms(), result_bytes)
+    }
+
+    pub fn check_response_at(
+        &self,
+        admitted: &AdmittedGraphql,
+        completed_at_ms: u64,
+        result_bytes: usize,
+    ) -> Result<(), SandboxDbBudgetError> {
+        let elapsed_ms = completed_at_ms.saturating_sub(admitted.admitted_at_ms);
         match admit_response(
-            effective_deadline_ms,
-            self.limits.max_result_bytes,
+            admitted.effective_deadline_ms,
+            admitted.max_result_bytes,
             elapsed_ms,
             result_bytes,
         ) {
             ResponseDecision::Deliver => Ok(()),
             ResponseDecision::RefuseDeadlineExceeded => {
                 Err(SandboxDbBudgetError::DeadlineExceeded {
-                    deadline_ms: effective_deadline_ms,
+                    deadline_ms: admitted.effective_deadline_ms,
                     elapsed_ms,
                 })
             }
             ResponseDecision::RefuseResultTooLarge => Err(SandboxDbBudgetError::ResultTooLarge {
                 result_bytes,
-                max_result_bytes: self.limits.max_result_bytes,
+                max_result_bytes: admitted.max_result_bytes,
             }),
         }
     }
+}
+
+fn sweep_expired_locked(
+    pages: &mut RapidHashMap<String, PageBudgetState>,
+    window_ms: u64,
+    now_ms: u64,
+) {
+    pages.retain(|_, state| {
+        state.prune_mutations(window_ms, now_ms);
+        !state.is_idle()
+    });
 }
 
 #[cfg(test)]
@@ -502,7 +634,19 @@ mod tests {
     }
 
     #[test]
-    fn tracker_enforces_per_page_subscriptions_mutations_and_response_caps() {
+    fn sandbox_db_budget_subscription_frame_matches_lean_cases() {
+        use gents_lean_vocab::families::sandbox_db_budget_subscription_frame as family;
+
+        family::replay::<ResponseDecision>(|input| family::ResponseOutput {
+            decision: admit_subscription_frame(
+                usize::try_from(input.max_result_bytes).unwrap(),
+                usize::try_from(input.frame_bytes).unwrap(),
+            ),
+        });
+    }
+
+    #[test]
+    fn tracker_enforces_per_page_limits_precedence_and_reclaims_expired_pages() {
         let tracker = PageDbBudgetTracker::new(SandboxDbLimits {
             default_deadline_ms: 5_000,
             max_deadline_ms: 10_000,
@@ -512,48 +656,60 @@ mod tests {
             mutation_window_ms: 1_000,
         });
 
-        // Unbound calls fail closed.
         assert!(matches!(
-            tracker.try_admit_graphql("page/notes", OperationKind::Query, false, None, 1_000),
+            tracker.try_admit_graphql_at(
+                "page/notes",
+                OperationKind::Subscription,
+                false,
+                Some(0),
+                1_000
+            ),
             Err(SandboxDbBudgetError::UnboundPackIdentity)
         ));
         assert!(matches!(
-            tracker.try_admit_subscription("page/notes", false, 1_000),
+            tracker.try_admit_subscription_at("page/notes", false, 1_000),
             Err(SandboxDbBudgetError::UnboundPackIdentity)
         ));
 
-        // Per-page subscription permits are capped and freed on drop, isolated across pages.
         let permit_a = tracker
-            .try_admit_subscription("page/notes", true, 1_000)
+            .try_admit_subscription_at("page/notes", true, 1_000)
             .unwrap();
         let permit_b = tracker
-            .try_admit_subscription("page/notes", true, 1_000)
+            .try_admit_subscription_at("page/notes", true, 1_000)
             .unwrap();
         assert_eq!(permit_a.page_id(), "page/notes");
         assert_eq!(tracker.active_subscriptions("page/notes"), 2);
+        permit_a.check_frame(512).unwrap();
         assert!(matches!(
-            tracker.try_admit_subscription("page/notes", true, 1_000),
+            permit_a.check_frame(513),
+            Err(SandboxDbBudgetError::ResultTooLarge {
+                result_bytes: 513,
+                max_result_bytes: 512
+            })
+        ));
+        assert!(matches!(
+            tracker.try_admit_subscription_at("page/notes", true, 1_000),
             Err(SandboxDbBudgetError::SubscriptionLimitReached { limit: 2, .. })
         ));
         let other_page_permit = tracker
-            .try_admit_subscription("page/calendar", true, 1_000)
+            .try_admit_subscription_at("page/calendar", true, 1_000)
             .unwrap();
         assert_eq!(tracker.active_subscriptions("page/calendar"), 1);
 
         drop(permit_a);
         assert_eq!(tracker.active_subscriptions("page/notes"), 1);
         let permit_c = tracker
-            .try_admit_subscription("page/notes", true, 1_000)
+            .try_admit_subscription_at("page/notes", true, 1_000)
             .unwrap();
         assert_eq!(tracker.active_subscriptions("page/notes"), 2);
         drop(permit_b);
         drop(permit_c);
         drop(other_page_permit);
         assert_eq!(tracker.active_subscriptions("page/notes"), 0);
+        assert_eq!(tracker.tracked_pages(), 0);
 
-        // Mutations enforce sliding-window rate limit without blocking queries.
         let admitted = tracker
-            .try_admit_graphql(
+            .try_admit_graphql_at(
                 "page/notes",
                 OperationKind::Mutation,
                 true,
@@ -561,43 +717,88 @@ mod tests {
                 1_000,
             )
             .unwrap();
-        assert_eq!(admitted.effective_deadline_ms, 10_000);
-        assert_eq!(admitted.max_result_bytes, 512);
+        assert_eq!(admitted.effective_deadline_ms(), 10_000);
+        assert_eq!(admitted.max_result_bytes(), 512);
         tracker
-            .try_admit_graphql("page/notes", OperationKind::Mutation, true, None, 1_200)
+            .try_admit_graphql_at("page/notes", OperationKind::Mutation, true, None, 1_200)
             .unwrap();
         assert!(matches!(
-            tracker.try_admit_graphql("page/notes", OperationKind::Mutation, true, None, 1_999),
+            tracker.try_admit_graphql_at("page/notes", OperationKind::Mutation, true, None, 1_999),
             Err(SandboxDbBudgetError::MutationRateLimited {
                 limit: 2,
                 window_ms: 1_000,
                 ..
             })
         ));
-        // Queries stay admitted even while mutations are rate-limited.
         tracker
-            .try_admit_graphql("page/notes", OperationKind::Query, true, None, 1_999)
+            .try_admit_graphql_at("page/notes", OperationKind::Query, true, None, 1_999)
             .unwrap();
-        // Once the first mutation expires at t=2_000, another mutation succeeds.
         tracker
-            .try_admit_graphql("page/notes", OperationKind::Mutation, true, None, 2_000)
+            .try_admit_graphql_at("page/notes", OperationKind::Mutation, true, None, 2_000)
             .unwrap();
 
-        // Response checks enforce deadline and size cap.
-        tracker.check_response(5_000, 5_000, 512).unwrap();
+        tracker
+            .try_admit_graphql_at("page/ephemeral", OperationKind::Mutation, true, None, 2_000)
+            .unwrap();
+        assert_eq!(tracker.tracked_pages(), 2);
+        tracker
+            .try_admit_graphql_at("page/other", OperationKind::Query, true, None, 3_500)
+            .unwrap();
+        assert_eq!(tracker.tracked_pages(), 0);
+
+        tracker.check_response_at(&admitted, 11_000, 512).unwrap();
         assert!(matches!(
-            tracker.check_response(5_000, 5_001, 100),
+            tracker.check_response_at(&admitted, 11_001, 100),
             Err(SandboxDbBudgetError::DeadlineExceeded {
-                deadline_ms: 5_000,
-                elapsed_ms: 5_001
+                deadline_ms: 10_000,
+                elapsed_ms: 10_001
             })
         ));
         assert!(matches!(
-            tracker.check_response(5_000, 100, 513),
+            tracker.check_response_at(&admitted, 1_100, 513),
             Err(SandboxDbBudgetError::ResultTooLarge {
                 result_bytes: 513,
                 max_result_bytes: 512
             })
         ));
+    }
+
+    #[test]
+    fn tracker_handles_concurrent_subscription_and_mutation_contention() {
+        let tracker = PageDbBudgetTracker::new(SandboxDbLimits {
+            default_deadline_ms: 5_000,
+            max_deadline_ms: 10_000,
+            max_result_bytes: 1024,
+            max_subscriptions_per_page: 4,
+            max_mutations_per_window: 5,
+            mutation_window_ms: 60_000,
+        });
+        let barrier = Arc::new(std::sync::Barrier::new(8));
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            let tracker = tracker.clone();
+            let barrier = barrier.clone();
+            handles.push(std::thread::spawn(move || {
+                barrier.wait();
+                let sub = tracker.try_admit_subscription("page/shared", true);
+                let mut_ok = tracker
+                    .try_admit_graphql("page/shared", OperationKind::Mutation, true, None)
+                    .is_ok();
+                barrier.wait();
+                let sub_ok = sub.is_ok();
+                drop(sub);
+                (sub_ok, mut_ok)
+            }));
+        }
+        let mut admitted_subs = 0usize;
+        let mut admitted_muts = 0usize;
+        for handle in handles {
+            let (sub_ok, mut_ok) = handle.join().unwrap();
+            admitted_subs += usize::from(sub_ok);
+            admitted_muts += usize::from(mut_ok);
+        }
+        assert_eq!(admitted_subs, 4);
+        assert_eq!(admitted_muts, 5);
+        assert_eq!(tracker.active_subscriptions("page/shared"), 0);
     }
 }

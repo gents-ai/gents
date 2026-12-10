@@ -62,6 +62,8 @@ def sampleLimits : Limits :=
     maxMutationsPerWindow := 3
     mutationWindowMs := 1000 }
 
+def u64Max : Nat := 18446744073709551615
+
 def admissionCases : List AdmissionInput :=
   [ ⟨"unbound-query-refused", sampleLimits, .query, false, 0, [], 5000⟩
   , ⟨"unbound-mutation-refused", sampleLimits, .mutation, false, 0, [], 5000⟩
@@ -80,8 +82,11 @@ def admissionCases : List AdmissionInput :=
       0, [4001, 4500, 4999], 5000⟩
   , ⟨"mutation-zero-rate-limit-refuses", { sampleLimits with maxMutationsPerWindow := 0 },
       .mutation, true, 0, [], 5000⟩
-  , ⟨"mutation-zero-window-prunes-all-prior", { sampleLimits with mutationWindowMs := 0 },
-      .mutation, true, 0, [4999, 5000, 5000], 5000⟩ ]
+  , ⟨"mutation-zero-window-fails-closed", { sampleLimits with mutationWindowMs := 0 },
+      .mutation, true, 0, [4999, 5000, 5000], 5000⟩
+  , ⟨"mutation-u64-max-stays-in-window",
+      { sampleLimits with maxMutationsPerWindow := 1, mutationWindowMs := 1 },
+      .mutation, true, 0, [u64Max], u64Max⟩ ]
 
 @[conformance_family]
 def admission : Family AdmissionInput AdmissionOutput where
@@ -119,5 +124,24 @@ def response : Family ResponseInput ResponseOutput where
   inputs := responseCases
   model := fun i =>
     { decision := admitResponse i.effectiveDeadlineMs i.maxResultBytes i.elapsedMs i.resultBytes }
+
+structure SubscriptionFrameInput where
+  name : String
+  maxResultBytes : Nat
+  frameBytes : Nat
+  deriving ToJson
+
+def subscriptionFrameCases : List SubscriptionFrameInput :=
+  [ ⟨"within-cap", 1024, 512⟩
+  , ⟨"exact-cap", 1024, 1024⟩
+  , ⟨"one-byte-over-cap", 1024, 1025⟩
+  , ⟨"zero-cap-empty-frame", 0, 0⟩
+  , ⟨"zero-cap-nonempty-frame", 0, 1⟩ ]
+
+@[conformance_family]
+def subscriptionFrame : Family SubscriptionFrameInput ResponseOutput where
+  inputs := subscriptionFrameCases
+  model := fun i =>
+    { decision := admitSubscriptionFrame i.maxResultBytes i.frameBytes }
 
 end Conformance.SandboxDbBudget

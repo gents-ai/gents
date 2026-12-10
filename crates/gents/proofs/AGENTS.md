@@ -27,11 +27,11 @@ group can span layers.
 | Directory | Models |
 | --- | --- |
 | `Shared` | Ids and time, provider-input shaping shared by `gents-protocol`, `gents-loop` and `gents-claude` (rendered capture, tool result text, account rotation, completion retry), canonical output state |
-| `Store` | Store access and its errors (`AccessClassification`, `DecisionRead`, `StorageFailure`), persistence and storage observation, the write gate, home opening and handoff, key custody, subscriptions, and the access policy (`Identity/`; `cargo run -p gents-lean-vocab --example regenerate_household_policy` writes its YAML into `crates/gents-schemas/schemas/agent/` through `GenerateHouseholdPolicy.lean`, `GenerateHouseholdPolicyV2.lean` and `GenerateMailboxPolicy.lean`) |
+| `Store` | Store access and its errors (`AccessClassification`, `DecisionRead`, `StorageFailure`), persistence and storage observation, the write gate, home opening and handoff, key custody, subscriptions, pack identity derivation (`Identity/PackIdentity.lean`), and the access policy (`Identity/`; `cargo run -p gents-lean-vocab --example regenerate_household_policy` writes its YAML into `crates/gents-schemas/schemas/agent/` through `GenerateHouseholdPolicy.lean`, `GenerateHouseholdPolicyV2.lean` and `GenerateMailboxPolicy.lean`) |
 | `Documents` | Configuration documents and their publication (`ApplyReconcile/`), defaults, desired state, scope templates, skills, document views |
 | `Inference` | Backend admission and inference calls, scheduling, accounts and their resolver, usage reads, inference recovery |
 | `P2P` | Enrollment, pairing reconcile and routes, peer discovery, the backpressure obligation model |
-| `Pack` | Pack resolution, core packs, plugin wiring, grants and ownership |
+| `Pack` | Pack resolution, core packs, plugin wiring, grants and ownership, sandbox database budget (`SandboxDbBudget.lean`) |
 | `Session` | Requests and execution leases, sessions, forks and recovery, the session queue, prompt assembly, compaction and transcripts, command policy, managed execution, workspaces, hooks, client turn-state derivation (`Client/`) |
 | `Tools` | The tool surface, self-config and its grants, tool policy, root admission, edit matching, LSP and MCP health, agent experience memory (`Memory/`) |
 | `ToolCalls` | Tool dispatch, background tool rows, plugin jobs, trigger identity, tool-call recovery |
