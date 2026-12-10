@@ -1217,6 +1217,7 @@ async fn install_dependee(
             access: &local,
             owner: runtime.did(),
             plugin_home: None,
+            runtime: None,
         },
         &archive,
         &crate::pack::PackGraphInputs {
@@ -1234,6 +1235,7 @@ async fn install_dependee(
             access,
             owner: runtime.did(),
             plugin_home: None,
+            runtime: None,
         },
         &archive,
         &prepared,
@@ -1585,6 +1587,7 @@ async fn a_delayed_plugin_notification_projects_the_current_home_pin() {
             source: None,
             source_history: Vec::new(),
             created_collections: Vec::new(),
+            pack_identity: Default::default(),
         },
     )
     .unwrap();
@@ -1832,6 +1835,7 @@ fn operator_record(archive: &crate::pack::archive::PackArchive) -> crate::pack::
         source: None,
         source_history: Vec::new(),
         created_collections: Vec::new(),
+        pack_identity: Default::default(),
     }
 }
 
@@ -1843,6 +1847,7 @@ async fn self_config_install(archive: &crate::pack::archive::PackArchive, home: 
             plugin_home: home
                 .map(|home| crate::plugin::store::StoreWriter::Offline(home.to_owned()))
                 .as_ref(),
+            runtime: None,
         },
         archive,
         &[],
@@ -1891,6 +1896,7 @@ async fn operator_installs_document_pack_with_its_data_plugin() {
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
+            runtime: None,
         },
         &archive,
         &[],
@@ -1961,6 +1967,7 @@ async fn a_prepared_install_ships_a_command_task_only_under_the_grant() {
         access: &access,
         owner: OWNER,
         plugin_home: None,
+        runtime: None,
     };
     let install = |grant_authority: bool| {
         install_prepared_document_pack(
@@ -2110,6 +2117,7 @@ async fn a_prepared_graph_refuses_privileged_tools_without_consent() {
             access: &access().await,
             owner: OWNER,
             plugin_home: None,
+            runtime: None,
         },
         &archive,
         &prepared,
@@ -2156,6 +2164,7 @@ async fn prepare_returns_the_slot_it_cannot_pick_a_model_for() {
             access: &access,
             owner: OWNER,
             plugin_home: None,
+            runtime: None,
         },
         &manifest,
         &config(&[]),
@@ -2461,6 +2470,7 @@ async fn prepare_graph(
             plugin_home: plugin_home
                 .map(|home| crate::plugin::store::StoreWriter::Offline(home.to_owned()))
                 .as_ref(),
+            runtime: None,
         },
         root,
         &crate::pack::PackGraphInputs {
@@ -2502,6 +2512,7 @@ async fn install_prepared_graph(
             plugin_home: plugin_home
                 .map(|home| crate::plugin::store::StoreWriter::Offline(home.to_owned()))
                 .as_ref(),
+            runtime: None,
         },
         root,
         prepared,
@@ -2934,6 +2945,7 @@ async fn refused_dependency(dependee_plugin: bool, change: &dyn Fn(&mut Value)) 
             access: &local,
             owner: gents_store::identity::NodeIdentity::did(&runtime),
             plugin_home: None,
+            runtime: None,
         },
         &dependent,
         &crate::pack::PackGraphInputs {
@@ -3039,6 +3051,7 @@ async fn prepare_naming_plugin(
             plugin_home: plugin_home
                 .map(|home| crate::plugin::store::StoreWriter::Offline(home.to_owned()))
                 .as_ref(),
+            runtime: None,
         },
         manifest,
         &config_naming_plugin("acme/web_search"),
@@ -3109,6 +3122,7 @@ async fn remote_install_refuses_unverifiable_plugin_before_writes_and_installs_p
                 access,
                 owner,
                 plugin_home: None,
+                runtime: None,
             },
             archive.manifest(),
             config,
@@ -3153,6 +3167,7 @@ async fn remote_install_refuses_unverifiable_plugin_before_writes_and_installs_p
             access: &access,
             owner: identity.did(),
             plugin_home: None,
+            runtime: None,
         },
         &archive,
         &[],
@@ -3512,6 +3527,7 @@ async fn pinned_plugin_references_match_executable_model_before_install_or_updat
                     plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                         home.path().to_owned(),
                     )),
+                    runtime: None,
                 },
                 archive.manifest(),
                 &config,
@@ -3561,6 +3577,7 @@ async fn failed_transaction_begin_restores_the_previous_plugin_record() {
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
+            runtime: None,
         },
         &manifest,
         &format!("sha256:{}", "1".repeat(64)),
@@ -3580,6 +3597,7 @@ async fn failed_transaction_begin_restores_the_previous_plugin_record() {
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
+            runtime: None,
         },
         &manifest,
         &format!("sha256:{}", "2".repeat(64)),
@@ -3631,6 +3649,7 @@ async fn plugin_update_rolls_back_files_when_surviving_pin_rejects_and_accepts_u
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
+            runtime: None,
         },
         &manifest,
         &format!("sha256:{}", "1".repeat(64)),
@@ -3665,6 +3684,7 @@ async fn plugin_update_rolls_back_files_when_surviving_pin_rejects_and_accepts_u
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
+            runtime: None,
         },
         &manifest,
         &format!("sha256:{}", "2".repeat(64)),
@@ -3697,6 +3717,7 @@ async fn plugin_update_rolls_back_files_when_surviving_pin_rejects_and_accepts_u
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
+            runtime: None,
         },
         &manifest,
         &format!("sha256:{}", "2".repeat(64)),
@@ -3749,6 +3770,7 @@ async fn cancelling_pack_install_caller_does_not_cancel_owned_commit() {
                 plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                     home_path.to_owned(),
                 )),
+                runtime: None,
             },
             &manifest,
             &format!("sha256:{}", "3".repeat(64)),
@@ -3815,6 +3837,7 @@ async fn cancelling_pack_documents_caller_does_not_restore_owned_plugin_commit()
                 access: &child_access,
                 owner: OWNER,
                 plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(home_path)),
+                runtime: None,
             },
             &pack,
             &config,
@@ -4098,6 +4121,7 @@ async fn installed_plugin_pin_is_rechecked_at_graph_commit() {
                 plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                     home.path().to_owned(),
                 )),
+                runtime: None,
             },
             &manifest,
             &format!("sha256:{}", "4".repeat(64)),
@@ -4174,6 +4198,7 @@ async fn installed_plugin_pin_stays_locked_through_document_commit() {
                 plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                     home_for_install.to_owned(),
                 )),
+                runtime: None,
             },
             &manifest,
             &format!("sha256:{}", "3".repeat(64)),
@@ -4454,6 +4479,7 @@ async fn definitive_document_drift_rejection_restores_previously_pinned_plugin()
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
+            runtime: None,
         },
         &manifest,
         &format!("sha256:{}", "1".repeat(64)),
@@ -4474,6 +4500,7 @@ async fn definitive_document_drift_rejection_restores_previously_pinned_plugin()
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
+            runtime: None,
         },
         &manifest,
         &format!("sha256:{}", "2".repeat(64)),
@@ -4750,6 +4777,7 @@ async fn hosted_plugin_root_preserves_existing_pack_documents() -> Result<()> {
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
+            runtime: None,
         },
         &archive,
         &crate::pack::PackGraphInputs {
@@ -4821,6 +4849,7 @@ async fn a_retirement_the_node_did_not_record_keeps_the_plugin_bytes() {
         registry_url: crate::pack::registry::DEFAULT_REGISTRY_URL,
         store: Some(&writer),
         grants_authority: false,
+        runtime: None,
     };
     // An actor that is not the node's cannot write its record.
     let stranger =
@@ -4939,6 +4968,7 @@ async fn plugin_port_variable_installs_retains_on_reinstall_and_reconfigures_sam
         access: &access,
         owner: runtime.did(),
         plugin_home: Some(&writer),
+        runtime: None,
     };
     let policy = DocumentGraphPolicy {
         drift: DriftPolicy::Refuse,

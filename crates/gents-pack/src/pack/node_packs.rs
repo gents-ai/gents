@@ -207,6 +207,9 @@ pub struct NodePacks<'a> {
     /// Whether this actor's installs carry the operator's consent to what a
     /// pack's plugins ask for.
     pub grants_authority: bool,
+    /// The node runtime this actor's operations hold, which derives a pack's
+    /// identity; `None` reads the home's custody instead.
+    pub runtime: Option<&'a dyn gents_store::identity::NodeIdentity>,
 }
 
 impl<'a> NodePacks<'a> {
@@ -583,6 +586,7 @@ impl<'a> NodePacks<'a> {
                 access: self.access,
                 owner: self.node_did,
                 plugin_home: self.store,
+                runtime: self.runtime,
             },
             distribution.archive(),
             &crate::pack::PackGraphInputs {
@@ -683,6 +687,7 @@ impl<'a> NodePacks<'a> {
                 access: self.access,
                 owner: self.node_did,
                 plugin_home: self.store,
+                runtime: self.runtime,
             },
             distribution.archive(),
             &dependencies

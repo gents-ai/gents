@@ -33,6 +33,7 @@ impl PackInstaller {
             registry_url: self.core.registry_url(),
             store: self.store.as_ref(),
             grants_authority: self.core.held_grants().pack_authority,
+            runtime: self.core.runtime_identity().ok(),
         }
     }
 

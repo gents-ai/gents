@@ -199,6 +199,7 @@ pub(crate) async fn install_job_fixture(
             plugin_home: Some(&gents_pack::plugin::store::StoreWriter::Offline(
                 plugin_home.to_owned(),
             )),
+            runtime: None,
         },
         archive.manifest(),
         &config,
@@ -220,6 +221,7 @@ pub(crate) async fn install_job_fixture(
             plugin_home: Some(&gents_pack::plugin::store::StoreWriter::Offline(
                 plugin_home.to_owned(),
             )),
+            runtime: None,
         },
         &archive,
         &[],

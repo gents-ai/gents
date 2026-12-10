@@ -481,6 +481,7 @@ pub async fn install_documents_pack_resolved_inner(
                 access,
                 owner,
                 plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(home.clone())),
+                runtime: Some(local.runtime.as_ref()),
             },
             pack.archive(),
             &graph,
@@ -494,6 +495,7 @@ pub async fn install_documents_pack_resolved_inner(
                 owner,
                 plugin_home: (!args.remote)
                     .then_some(&crate::plugin::store::StoreWriter::Offline(home.clone())),
+                runtime: local.map(|local| local.runtime.as_ref()),
             },
             pack.archive(),
             &graph,
@@ -717,6 +719,20 @@ pub async fn install_documents_pack_resolved_inner(
         pack.manifest().metadata.namespace,
         pack.manifest().name
     );
+    // Decided before any collection is published or document committed, so a
+    // home that cannot derive the pack's identity is refused with nothing
+    // written.
+    let pack_identity = if record_home {
+        crate::pack::install_identity::decide_install_identity(
+            &home,
+            local.map(|local| local.runtime.as_ref()),
+            &root_coordinate,
+            crate::pack::install_identity::PackResources::of(pack.archive()),
+        )
+        .map_err(anyhow::Error::new)?
+    } else {
+        crate::pack::install_identity::InstallationIdentity::NotApplicable
+    };
     let applied_schemas = crate::pack::apply_pack_graph_schemas_for_prepared(
         schema_access,
         owner,
@@ -733,6 +749,7 @@ pub async fn install_documents_pack_resolved_inner(
             owner,
             plugin_home: (!args.remote)
                 .then_some(&crate::plugin::store::StoreWriter::Offline(home.clone())),
+            runtime: local.map(|local| local.runtime.as_ref()),
         },
         pack.archive(),
         &prepared,
@@ -791,6 +808,7 @@ pub async fn install_documents_pack_resolved_inner(
                 source: Some(pack.provenance()),
                 source_history: Vec::new(),
                 created_collections,
+                pack_identity,
             },
             crate::pack::InstalledVia::Operator,
             explicit,

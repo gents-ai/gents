@@ -51,6 +51,11 @@ pub struct HomePackInstall {
     /// a record written before the field existed lists none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub created_collections: Vec<String>,
+    /// The pack's own identity, decided before the install wrote anything
+    /// ([`super::install_identity::decide_install_identity`]). A record written
+    /// before pack identities existed carries none.
+    #[serde(default)]
+    pub pack_identity: super::install_identity::InstallationIdentity,
 }
 
 /// Lean `PluginJob.provenanceOf`: a written record reads as written; a missing
@@ -84,14 +89,15 @@ pub fn record_after_install_via(
 }
 
 /// Writes `record` with the provenance [`record_after_install_via`] decides,
-/// replacing any prior record.
+/// replacing any prior record. The identity is the one the install decided
+/// before it wrote anything, so a writer never derives one here.
 pub fn record_after_install(
     home: &Path,
     mut record: HomePackInstall,
     installed_via: InstalledVia,
     explicit: bool,
 ) -> Result<()> {
-    let prior_record = read_home_install(home, &record.coordinate)?;
+    let prior_record = read_home_install_record(home, &record.coordinate)?;
     record_source(&mut record, prior_record.as_ref())?;
     if let Some(prior) = &prior_record {
         for collection in &prior.created_collections {
@@ -210,7 +216,10 @@ pub fn write_home_install(home: &Path, record: &HomePackInstall) -> Result<()> {
     Ok(())
 }
 
-pub fn read_home_install(home: &Path, coordinate: &str) -> Result<Option<HomePackInstall>> {
+/// Reads one install record as written, without verifying the identity it
+/// binds: the read an install makes of its own prior record before it decides
+/// what to write.
+pub fn read_home_install_record(home: &Path, coordinate: &str) -> Result<Option<HomePackInstall>> {
     let path = record_path(home, coordinate)?;
     match std::fs::read(&path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
@@ -219,6 +228,23 @@ pub fn read_home_install(home: &Path, coordinate: &str) -> Result<Option<HomePac
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
     }
+}
+
+/// Reads one install record and re-derives the pack identity it binds, so a
+/// restart reads the derivation rather than the file. A home whose custody
+/// cannot be read fails; only a record that binds nothing is returned as
+/// written.
+pub fn read_home_install(home: &Path, coordinate: &str) -> Result<Option<HomePackInstall>> {
+    let Some(mut record) = read_home_install_record(home, coordinate)? else {
+        return Ok(None);
+    };
+    let Some(binding) = record.pack_identity.binding() else {
+        return Ok(Some(record));
+    };
+    let custody = super::install_identity::load_home_custody(home)?;
+    let verified = super::install_identity::verify_binding(&custody, &binding)?;
+    record.pack_identity = super::install_identity::InstallationIdentity::of_binding(verified);
+    Ok(Some(record))
 }
 
 pub fn forget_home_install(home: &Path, coordinate: &str) -> Result<()> {
@@ -413,6 +439,7 @@ mod tests {
             source: None,
             source_history: Vec::new(),
             created_collections: Vec::new(),
+            pack_identity: Default::default(),
         }
     }
 

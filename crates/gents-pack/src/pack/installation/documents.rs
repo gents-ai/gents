@@ -510,13 +510,15 @@ pub(super) fn installed_dependency_bindings(
 }
 
 /// The node a pack installs on: its configuration store `access`, its DID
-/// `owner`, and the writer of its local home `plugin_home`, absent when the
-/// install has none to read plugins from (a remote or hosted node).
+/// `owner`, the writer of its local home `plugin_home` (absent when the install
+/// has none to read plugins from, as on a remote or hosted node), and the
+/// runtime identity the install already holds, which derives the pack's own.
 #[derive(Clone, Copy)]
 pub struct InstallTarget<'a> {
     pub access: &'a ConfigAccess,
     pub owner: &'a str,
     pub plugin_home: Option<&'a crate::plugin::store::StoreWriter>,
+    pub runtime: Option<&'a dyn gents_store::identity::NodeIdentity>,
 }
 
 /// The pack graph an install prepares beside its root, and the installer's
@@ -706,6 +708,7 @@ pub async fn prepare_hosted_document_pack_archive(
             access,
             owner,
             plugin_home: None,
+            runtime: None,
         },
         archive,
         graph,
@@ -1156,6 +1159,7 @@ async fn prepare_document_pack_install_inner(
         access,
         owner,
         plugin_home,
+        ..
     } = *target;
     let plugin_home = plugin_home.map(crate::plugin::store::StoreWriter::home);
     let PackGraphInputs {
@@ -1673,6 +1677,7 @@ pub async fn install_prepared_document_pack_with_options(
         access,
         owner,
         plugin_home,
+        ..
     } = *target;
     let plugin_home = plugin_home.map(crate::plugin::store::StoreWriter::home);
     let coordinate = format!(
@@ -1680,6 +1685,21 @@ pub async fn install_prepared_document_pack_with_options(
         archive.manifest().metadata.namespace,
         archive.manifest().name
     );
+    // Decided before any collection is published or document committed, so a
+    // home that cannot derive the pack's identity is refused with nothing
+    // written.
+    let install_identity = match plugin_home {
+        Some(home) => Some(
+            crate::pack::install_identity::decide_install_identity(
+                home,
+                target.runtime,
+                &coordinate,
+                crate::pack::install_identity::PackResources::of(archive),
+            )
+            .map_err(anyhow::Error::new)?,
+        ),
+        None => None,
+    };
     crate::pack::command_authority::require_command_task_grant(
         access,
         owner,
@@ -1818,7 +1838,7 @@ pub async fn install_prepared_document_pack_with_options(
             .collect(),
     );
     identity.dependencies = dependency_coordinates;
-    if let Some(home) = plugin_home {
+    if let Some((home, pack_identity)) = plugin_home.zip(install_identity) {
         record_home_install(
             home,
             archive.manifest(),
@@ -1827,6 +1847,7 @@ pub async fn install_prepared_document_pack_with_options(
                 assets,
                 dependency_assets,
                 created_collections,
+                pack_identity,
             },
             super::super::installer_provenance(installed_via, grant_authority),
             true,
@@ -1836,12 +1857,13 @@ pub async fn install_prepared_document_pack_with_options(
 }
 
 /// What one install left in the home: its asset root, its dependencies' asset
-/// roots, and the collections it created.
+/// roots, the collections it created, and the identity it decided.
 #[derive(Default)]
 pub(super) struct HomeInstallContents {
     pub assets: String,
     pub dependency_assets: Vec<(String, String)>,
     pub created_collections: Vec<String>,
+    pub pack_identity: crate::pack::install_identity::InstallationIdentity,
 }
 
 /// Writes the home record of an install through
@@ -1859,6 +1881,7 @@ pub(super) fn record_home_install(
         assets,
         dependency_assets,
         created_collections,
+        pack_identity,
     } = contents;
     super::super::record_after_install(
         home,
@@ -1875,6 +1898,7 @@ pub(super) fn record_home_install(
             source: None,
             source_history: Vec::new(),
             created_collections,
+            pack_identity,
         },
         installed_via,
         explicit,
@@ -2431,6 +2455,7 @@ pub(super) async fn install_document_graph(
             access,
             owner,
             plugin_home: home,
+            runtime: None,
         },
         stages,
         policy,

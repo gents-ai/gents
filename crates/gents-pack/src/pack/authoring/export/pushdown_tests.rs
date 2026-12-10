@@ -70,6 +70,7 @@ async fn install_in(
             plugin_home: plugin_home
                 .map(|home| crate::plugin::store::StoreWriter::Offline(home.to_owned()))
                 .as_ref(),
+            runtime: None,
         },
         archive,
         &crate::pack::PackGraphInputs {
@@ -88,6 +89,7 @@ async fn install_in(
             plugin_home: plugin_home
                 .map(|home| crate::plugin::store::StoreWriter::Offline(home.to_owned()))
                 .as_ref(),
+            runtime: None,
         },
         archive,
         &[],
@@ -388,6 +390,7 @@ async fn a_live_app_exports_installs_on_a_second_node_and_is_adopted_where_it_ca
             access: &local,
             owner: origin.node_identity.did(),
             plugin_home: None,
+            runtime: None,
         },
         &archive,
         &crate::pack::PackGraphInputs {

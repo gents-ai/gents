@@ -303,11 +303,13 @@ where
                 source: Some(source),
                 source_history: Vec::new(),
                 created_collections: Vec::new(),
+                pack_identity: Default::default(),
             };
             let publish_home = home.clone();
             let mut publish_record = record.clone();
             let previous = nuclei::task::spawn_blocking(move || -> Result<_> {
-                let previous = super::read_home_install(&publish_home, &publish_record.coordinate)?;
+                let previous =
+                    super::read_home_install_record(&publish_home, &publish_record.coordinate)?;
                 super::home_install::record_source(&mut publish_record, previous.as_ref())?;
                 let result = super::record_after_install(
                     &publish_home,

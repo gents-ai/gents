@@ -444,6 +444,7 @@ async fn dependency_slot_is_provisioned_once_and_owned_by_its_installation() {
             access: &local,
             owner: root.did(),
             plugin_home: None,
+            runtime: None,
         },
         &root_archive,
         &crate::pack::PackGraphInputs { dependencies: &[&dependency], requested: &BTreeMap::from([("model".into(), "profile".into())]), environment: // A binding given to this install names a slot of the root pack: the
@@ -467,6 +468,7 @@ async fn dependency_slot_is_provisioned_once_and_owned_by_its_installation() {
             access: &access,
             owner: root.did(),
             plugin_home: None,
+            runtime: None,
         },
         &root_archive,
         &prepared,

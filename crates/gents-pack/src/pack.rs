@@ -53,9 +53,10 @@ pub mod wiring;
 pub use gents_documents::{is_valid_ux_data_tool_name, UxDataSurface, MAX_UX_DATA_SURFACE_ID_LEN};
 pub use home_install::{
     forget_home_install, installer_provenance, list_home_installs, list_home_installs_with_skips,
-    list_readable_home_installs, read_home_install, record_after_install, write_home_install,
-    HomePackInstall, InstalledVia, SkippedHomeInstall,
+    list_readable_home_installs, read_home_install, read_home_install_record, record_after_install,
+    write_home_install, HomePackInstall, InstalledVia, SkippedHomeInstall,
 };
+pub mod install_identity;
 pub use inference::{
     bind_pack_install_config, inference_profile_options, inspect_pack_inference_bindings,
     install_pack_documents, install_pack_documents_with_expectations,
@@ -65,6 +66,9 @@ pub use inference::{
 pub(crate) use inference::{
     inspect_pack_inference_bindings_with_node_binding,
     preview_pack_inference_bindings_with_node_binding,
+};
+pub use install_identity::{
+    decide_install_identity, HomeCustody, InstallationIdentity, PackResources,
 };
 pub use installation::declared_collections;
 #[cfg(any(test, feature = "test-fixtures"))]

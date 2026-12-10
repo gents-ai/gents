@@ -482,6 +482,7 @@ async fn run_inner(
                 access: &access,
                 owner: &state.node_did,
                 plugin_home: Some(&store),
+                runtime: state.node_identity.as_deref(),
             },
             received.root.archive(),
             &gents_pack::pack::PackGraphInputs {
@@ -664,6 +665,20 @@ async fn run_inner(
         received.root.manifest().metadata.namespace,
         received.root.manifest().name
     );
+    // Decided before any collection is published or document committed, so a
+    // home that cannot derive the pack's identity is refused with nothing
+    // written.
+    let pack_identity = if received.request.explicit {
+        gents_pack::pack::install_identity::decide_install_identity(
+            &home,
+            state.node_identity.as_deref(),
+            &root_coordinate,
+            gents_pack::pack::install_identity::PackResources::of(received.root.archive()),
+        )
+        .map_err(SessionFailure::not_installed(Class::PreparationFailed))?
+    } else {
+        gents_pack::pack::install_identity::InstallationIdentity::NotApplicable
+    };
     let applied_schemas = if received.root.manifest().has_documents() {
         gents_pack::pack::apply_pack_graph_schemas_for_prepared(
             &runtime_access,
@@ -718,6 +733,7 @@ async fn run_inner(
             source: Some(received.root.provenance()),
             source_history: Vec::new(),
             created_collections,
+            pack_identity,
         };
         Some(gents_pack::pack::HostedHomePublication {
             home,

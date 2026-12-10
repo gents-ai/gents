@@ -453,6 +453,7 @@ mod tests {
                         access: &runtime_access,
                         owner: runtime.did(),
                         plugin_home: Some(&writer),
+                        runtime: None,
                     },
                     &archive,
                     &crate::pack::PackGraphInputs {
@@ -550,6 +551,7 @@ mod tests {
                     source: None,
                     source_history: Vec::new(),
                     created_collections: Vec::new(),
+                    pack_identity: Default::default(),
                 },
                 leases: Vec::new(),
             };

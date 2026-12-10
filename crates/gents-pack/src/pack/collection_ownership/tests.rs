@@ -133,6 +133,7 @@ async fn install_archive_graph(
             access: &local_user,
             owner,
             plugin_home: None,
+            runtime: None,
         },
         root,
         &PackGraphInputs {
@@ -152,6 +153,7 @@ async fn install_archive_graph(
             access,
             owner,
             plugin_home: None,
+            runtime: None,
         },
         root,
         &prepared,

@@ -849,6 +849,7 @@ async fn install_pack(access: &ConfigAccess, owner: &str, repo: &Path) -> PackAg
             access,
             owner,
             plugin_home: None,
+            runtime: None,
         },
         &archive,
         &gents_pack::pack::PackGraphInputs {
@@ -880,6 +881,7 @@ async fn install_pack(access: &ConfigAccess, owner: &str, repo: &Path) -> PackAg
             access,
             owner,
             plugin_home: None,
+            runtime: None,
         },
         &archive,
         &[],

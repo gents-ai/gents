@@ -1909,6 +1909,7 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
             access: &home.access,
             owner: &owner,
             plugin_home: Some(&writer),
+            runtime: None,
         },
         &archive,
         &gents_pack::pack::PackGraphInputs {
@@ -1926,6 +1927,7 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
             access: &home.access,
             owner: &owner,
             plugin_home: Some(&writer),
+            runtime: None,
         },
         &archive,
         &[],
@@ -2139,6 +2141,7 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
             source: None,
             source_history: Vec::new(),
             created_collections: Vec::new(),
+            pack_identity: Default::default(),
         },
     )
     .unwrap();
@@ -2202,6 +2205,7 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
             source: None,
             source_history: Vec::new(),
             created_collections: Vec::new(),
+            pack_identity: Default::default(),
         },
     )
     .unwrap();
@@ -2252,6 +2256,7 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
             source: None,
             source_history: Vec::new(),
             created_collections: Vec::new(),
+            pack_identity: Default::default(),
         },
     )
     .unwrap();

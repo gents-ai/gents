@@ -548,6 +548,7 @@ async fn plugin_update_retirement_conforms_to_lean() {
                         registry_url: crate::pack::registry::DEFAULT_REGISTRY_URL,
                         store: Some(&writer),
                         grants_authority: false,
+                        runtime: None,
                     };
                     let distribution =
                         Distribution::stored(next_archive, PackSource::Local { file_name: None });
@@ -618,6 +619,7 @@ async fn plugins_pack_update_retires_dropped_plugins_or_refuses_when_selected() 
         registry_url: crate::pack::registry::DEFAULT_REGISTRY_URL,
         store: Some(&writer),
         grants_authority: false,
+        runtime: None,
     };
     let installed_v1 = user_packs
         .install_plugins(
@@ -710,6 +712,7 @@ async fn plugins_pack_update_retires_dropped_plugins_or_refuses_when_selected() 
         registry_url: crate::pack::registry::DEFAULT_REGISTRY_URL,
         store: Some(&writer),
         grants_authority: false,
+        runtime: None,
     };
     let hidden_plan = actor_packs
         .plan_plugins(
@@ -820,6 +823,7 @@ async fn install_doc_pack(
             access: user_access,
             owner,
             plugin_home: Some(writer),
+            runtime: None,
         },
         archive,
         &crate::pack::PackGraphInputs {
@@ -836,6 +840,7 @@ async fn install_doc_pack(
             access: user_access,
             owner,
             plugin_home: Some(writer),
+            runtime: None,
         },
         archive,
         &[],

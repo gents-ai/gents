@@ -66,21 +66,24 @@ type Result<T, E = HomeNodeIdentityError> = std::result::Result<T, E>;
 /// without an `init.json` — a trial or embedded home — holds its key at
 /// [`HOME_NODE_KEY_FILE_NAME`].
 pub fn load_home_node_identity(home: &Path) -> Result<Arc<dyn crate::identity::NodeIdentity>> {
-    let config = read_init_config::<serde_json::Value, serde_json::Value>(home).map_err(
-        |source| HomeNodeIdentityError::ReadInitConfig {
-            home: home.to_path_buf(),
-            source,
-        },
-    )?;
+    let config =
+        read_init_config::<serde_json::Value, serde_json::Value>(home).map_err(|source| {
+            HomeNodeIdentityError::ReadInitConfig {
+                home: home.to_path_buf(),
+                source,
+            }
+        })?;
     let Some(config) = config else {
         let key_path = home.join(HOME_NODE_KEY_FILE_NAME);
         return if key_path.exists() {
-            Ok(Arc::new(KeyIdentity::load_existing(&key_path, None).map_err(
-                |source| HomeNodeIdentityError::LoadKey {
-                    path: key_path.clone(),
-                    source,
-                },
-            )?))
+            Ok(Arc::new(
+                KeyIdentity::load_existing(&key_path, None).map_err(|source| {
+                    HomeNodeIdentityError::LoadKey {
+                        path: key_path.clone(),
+                        source,
+                    }
+                })?,
+            ))
         } else {
             Err(HomeNodeIdentityError::NoHomeNode {
                 home: home.to_path_buf(),
@@ -118,70 +121,68 @@ pub fn load_recorded_home_identity(
             home: home.to_path_buf(),
         });
     }
-    let identity: Arc<dyn crate::identity::NodeIdentity> = if let Some(key_path) = key_path
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        let key_path = PathBuf::from(key_path);
-        if !key_path.exists() {
-            return Err(HomeNodeIdentityError::KeyMissing {
-                did: expected_did.to_owned(),
-                path: key_path,
-            });
-        }
-        Arc::new(
-            KeyIdentity::load_existing(&key_path, None).map_err(|source| {
-                HomeNodeIdentityError::LoadKey {
-                    path: key_path.clone(),
-                    source,
+    let identity: Arc<dyn crate::identity::NodeIdentity> =
+        if let Some(key_path) = key_path.map(str::trim).filter(|value| !value.is_empty()) {
+            let key_path = PathBuf::from(key_path);
+            if !key_path.exists() {
+                return Err(HomeNodeIdentityError::KeyMissing {
+                    did: expected_did.to_owned(),
+                    path: key_path,
+                });
+            }
+            Arc::new(
+                KeyIdentity::load_existing(&key_path, None).map_err(|source| {
+                    HomeNodeIdentityError::LoadKey {
+                        path: key_path.clone(),
+                        source,
+                    }
+                })?,
+            )
+        } else {
+            match identity_backend
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                Some("macos-keychain") => {
+                    let label = keychain_label
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .ok_or_else(|| HomeNodeIdentityError::KeychainLabelMissing {
+                            home: home.to_path_buf(),
+                        })?;
+                    Arc::new(
+                        crate::identity::load_macos_keychain_identity(label, None).map_err(
+                            |source| HomeNodeIdentityError::LoadKeychain {
+                                label: label.to_owned(),
+                                source,
+                            },
+                        )?,
+                    )
                 }
-            })?,
-        )
-    } else {
-        match identity_backend
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            Some("macos-keychain") => {
-                let label = keychain_label
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .ok_or_else(|| HomeNodeIdentityError::KeychainLabelMissing {
+                Some("macos-secure-enclave") => {
+                    let label = secure_enclave_label
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .ok_or_else(|| HomeNodeIdentityError::SecureEnclaveLabelMissing {
+                            home: home.to_path_buf(),
+                        })?;
+                    Arc::new(
+                        crate::identity::load_macos_secure_enclave_identity(label, None).map_err(
+                            |source| HomeNodeIdentityError::LoadSecureEnclave {
+                                label: label.to_owned(),
+                                source,
+                            },
+                        )?,
+                    )
+                }
+                backend => {
+                    return Err(HomeNodeIdentityError::UnsupportedBackend {
                         home: home.to_path_buf(),
-                    })?;
-                Arc::new(
-                    crate::identity::load_macos_keychain_identity(label, None).map_err(
-                        |source| HomeNodeIdentityError::LoadKeychain {
-                            label: label.to_owned(),
-                            source,
-                        },
-                    )?,
-                )
+                        backend: backend.unwrap_or_default().to_owned(),
+                    })
+                }
             }
-            Some("macos-secure-enclave") => {
-                let label = secure_enclave_label
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .ok_or_else(|| HomeNodeIdentityError::SecureEnclaveLabelMissing {
-                        home: home.to_path_buf(),
-                    })?;
-                Arc::new(
-                    crate::identity::load_macos_secure_enclave_identity(label, None).map_err(
-                        |source| HomeNodeIdentityError::LoadSecureEnclave {
-                            label: label.to_owned(),
-                            source,
-                        },
-                    )?,
-                )
-            }
-            backend => {
-                return Err(HomeNodeIdentityError::UnsupportedBackend {
-                    home: home.to_path_buf(),
-                    backend: backend.unwrap_or_default().to_owned(),
-                })
-            }
-        }
-    };
+        };
     let loaded = identity.did();
     if loaded != expected_did {
         return Err(HomeNodeIdentityError::DidMismatch {

@@ -58,6 +58,7 @@ async fn install_in(
             plugin_home: plugin_home
                 .map(|home| gents_pack::plugin::store::StoreWriter::Offline(home.to_owned()))
                 .as_ref(),
+            runtime: None,
         },
         archive,
         &gents_pack::pack::PackGraphInputs {
@@ -76,6 +77,7 @@ async fn install_in(
             plugin_home: plugin_home
                 .map(|home| gents_pack::plugin::store::StoreWriter::Offline(home.to_owned()))
                 .as_ref(),
+            runtime: None,
         },
         archive,
         &[],
