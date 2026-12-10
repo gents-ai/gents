@@ -435,7 +435,7 @@ function Opened({
   }, [question, confirmed, confirmedAtOpen, onDone]);
   const asking =
     question !== null && !answeredAtOpen && (!answered || inFlight || confirmed);
-  useEffect(() => mailboxSeen.open(m), [m]);
+  useEffect(() => mailboxSeen.open([m]), [m]);
   return (
     <>
       {/* a question's prompt is its heading; the dialog is named by the item */}

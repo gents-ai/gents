@@ -1,4 +1,6 @@
 #[cfg(target_os = "macos")]
+mod attention;
+#[cfg(target_os = "macos")]
 mod browser;
 #[cfg(desktop)]
 mod links;
@@ -168,6 +170,7 @@ pub fn run() {
         notifications::desktop_notification_permission,
         notifications::desktop_request_notifications,
         notifications::desktop_post_notification,
+        attention::desktop_set_attention,
         browser::browser_open,
         browser::browser_select,
         browser::browser_place,
@@ -457,13 +460,19 @@ struct TrayRuntimeState {
 }
 
 #[cfg(desktop)]
+const TRAY_ID: &str = "gents-managed-server";
+
+#[cfg(target_os = "macos")]
+fn tray_icon(
+    _app: &tauri::App,
+) -> Result<tauri::image::Image<'static>, Box<dyn std::error::Error>> {
+    Ok(tauri::image::Image::from_bytes(attention::icon_for(false))?)
+}
+
+#[cfg(all(desktop, not(target_os = "macos")))]
 fn tray_icon<'a>(
     app: &'a tauri::App,
 ) -> Result<tauri::image::Image<'a>, Box<dyn std::error::Error>> {
-    if cfg!(target_os = "macos") {
-        let bytes = include_bytes!("../../icons/gents-app-icon-tray@2x.png");
-        return Ok(tauri::image::Image::from_bytes(bytes)?);
-    }
     Ok(app
         .default_window_icon()
         .cloned()
@@ -486,7 +495,7 @@ fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         active: Arc::new(AtomicBool::new(true)),
         main_hidden_by_close: AtomicBool::new(false),
     });
-    let tray = TrayIconBuilder::with_id("gents-managed-server")
+    let tray = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
         .tooltip("Gents local node")
         .icon(tray_icon(app)?)
