@@ -7,6 +7,7 @@ pub mod hooks;
 pub mod interrupt;
 pub mod lifecycle;
 pub mod retry_budget;
+mod scoped_scan;
 pub mod seam_error;
 pub mod streaming;
 pub mod watcher;
