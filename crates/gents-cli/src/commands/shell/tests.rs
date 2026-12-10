@@ -1164,6 +1164,7 @@ fn send(tab: u64, session: Option<&str>, agent: &str, text: &str) -> Intent {
         agent: agent.to_string(),
         text: text.to_string(),
         request: uuid::Uuid::new_v4().to_string(),
+        images: Vec::new(),
     }
 }
 
@@ -2753,6 +2754,7 @@ async fn a_skill_turn_sends_the_listed_skill() {
         agent: did("a"),
         skill: skill.to_string(),
         text: text.to_string(),
+        images: Vec::new(),
     };
     let is_turn = |update: &Update| matches!(update, Update::Turn { .. });
 
@@ -2815,6 +2817,7 @@ async fn yolo_shell_sends_unrestricted_run_only_for_its_engineer_agent() {
         agent: engineer.clone(),
         text: "run as engineer".into(),
         request: uuid::Uuid::new_v4().to_string(),
+        images: Vec::new(),
     });
     shell.until(is_turn).await;
 
@@ -2824,6 +2827,7 @@ async fn yolo_shell_sends_unrestricted_run_only_for_its_engineer_agent() {
         agent: sibling.clone(),
         text: "run as sibling".into(),
         request: uuid::Uuid::new_v4().to_string(),
+        images: Vec::new(),
     });
     shell.until(is_turn).await;
 
@@ -2841,6 +2845,54 @@ async fn yolo_shell_sends_unrestricted_run_only_for_its_engineer_agent() {
         };
         assert_eq!(input.unrestricted_run, expected_unrestricted, "{rows}");
     }
+    shell.close().await;
+    node._node.shutdown().await.expect("node shutdown");
+}
+
+#[nuclei::test]
+async fn a_pasted_image_path_is_sent_as_the_requests_attachment() {
+    let node = ChatNode::new().await;
+    let work = node.work();
+    let shell = open_shell(work.clone());
+    shell
+        .until(|update| matches!(update, Update::Agents(_)))
+        .await;
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("shot.png");
+    let png = [
+        0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n', 0, 0, 0, 13,
+    ];
+    std::fs::write(&path, png).unwrap();
+    shell.intend(Intent::ReadImage {
+        tab: 1,
+        path: Some(path.display().to_string()),
+    });
+    let read = shell
+        .until(|update| matches!(update, Update::ImageRead { .. }))
+        .await;
+    let Some(Update::ImageRead {
+        image: Ok(image), ..
+    }) = read.last().cloned()
+    else {
+        panic!("{read:?}");
+    };
+    shell.intend(Intent::Send {
+        tab: 1,
+        session: Some("with-image".into()),
+        agent: did("a"),
+        text: "what is [Image #1]".into(),
+        request: uuid::Uuid::new_v4().to_string(),
+        images: vec![image],
+    });
+    shell
+        .until(|update| matches!(update, Update::Turn { .. }))
+        .await;
+    let query = r#"{ AgentRequest(filter: { session_id: { _eq: "with-image" } }) { input } }"#;
+    let rows = work.access().execute(query).await.unwrap();
+    let input: gents_protocol::request_input::RequestInput =
+        serde_json::from_value(rows["data"]["AgentRequest"][0]["input"].clone()).unwrap();
+    let sent = gents_protocol::request_input::RequestAttachment::from_bytes("shot.png", &png);
+    assert_eq!(input.attachments, [sent.unwrap()], "{rows}");
     shell.close().await;
     node._node.shutdown().await.expect("node shutdown");
 }
@@ -2873,6 +2925,7 @@ async fn a_failed_skills_read_leaves_no_rows_to_show_or_send() {
         agent: did("a"),
         skill: "review".to_string(),
         text: String::new(),
+        images: Vec::new(),
     });
     let missed = shell
         .until(|update| matches!(update, Update::StartFailed { .. }))

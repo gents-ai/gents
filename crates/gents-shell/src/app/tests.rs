@@ -319,6 +319,137 @@ fn a_paste_of_up_to_five_lines_is_typed_into_the_box_and_a_field_gets_one_line()
     assert_eq!(query, "1 2 3 4 5 6");
 }
 
+fn png(name: &str) -> Image {
+    Image {
+        name: name.to_string(),
+        media_type: "image/png".to_string(),
+        data: "iVBORw0KGgo=".to_string(),
+    }
+}
+
+fn read_image(app: &App, path: Option<&str>) -> Intent {
+    Intent::ReadImage {
+        tab: app.tabs[0].id,
+        path: path.map(str::to_string),
+    }
+}
+
+#[test]
+fn ctrl_v_and_an_empty_paste_read_the_clipboard_image_and_a_text_paste_does_not() {
+    for set in [Regular, Vim, Emacs] {
+        let (mut app, intents) = ready(set);
+        press(&mut app, "ctrl-v");
+        assert_eq!(sent(&intents), [read_image(&app, None)], "{set:?}");
+        app.apply(Update::ImageRead {
+            tab: app.tabs[0].id,
+            image: Ok(png("clipboard")),
+        });
+        app.handle(Event::Paste(String::new()));
+        assert_eq!(sent(&intents), [read_image(&app, None)], "{set:?}");
+        app.apply(Update::ImageRead {
+            tab: app.tabs[0].id,
+            image: Ok(png("clipboard")),
+        });
+        app.handle(Event::Paste("text".to_string()));
+        assert!(sent(&intents).is_empty(), "{set:?}");
+        assert_eq!(app.tabs[0].input.text(), "[Image #1][Image #2]text");
+    }
+}
+
+#[test]
+fn a_pasted_image_path_reads_that_file_and_types_the_paste_in_when_it_fails() {
+    let paths = [
+        ("/tmp/shot.png", "/tmp/shot.png"),
+        ("'/tmp/a b.JPG'\n", "/tmp/a b.JPG"),
+        ("\"/tmp/a b.webp\"", "/tmp/a b.webp"),
+        ("/tmp/a\\ b.gif", "/tmp/a b.gif"),
+    ];
+    for (pasted, path) in paths {
+        let (mut app, intents) = ready(Regular);
+        app.handle(Event::Paste(pasted.to_string()));
+        assert_eq!(sent(&intents), [read_image(&app, Some(path))], "{pasted}");
+        assert!(app.tabs[0].input.is_empty());
+        app.apply(Update::ImageRead {
+            tab: app.tabs[0].id,
+            image: Err("No such file".to_string()),
+        });
+        assert_eq!(app.tabs[0].input.text(), pasted.trim_end());
+        assert_eq!(app.notice.as_deref(), Some("No such file"));
+    }
+    for typed in ["shot.png", "/tmp/notes.txt", "/tmp/a.png\n/tmp/b.png"] {
+        let (mut app, intents) = ready(Regular);
+        app.handle(Event::Paste(typed.to_string()));
+        assert!(sent(&intents).is_empty(), "{typed}");
+        assert_eq!(app.tabs[0].input.text(), typed);
+    }
+}
+
+#[test]
+fn sending_waits_for_an_image_read_and_carries_its_images() {
+    let (mut app, intents) = ready(Regular);
+    type_text(&mut app, "what is ");
+    press(&mut app, "ctrl-v");
+    press(&mut app, "enter");
+    assert_eq!(sent(&intents), [read_image(&app, None)]);
+    assert_eq!(app.notice.as_deref(), Some(READING_IMAGE));
+    app.apply(Update::ImageRead {
+        tab: app.tabs[0].id,
+        image: Ok(png("clipboard")),
+    });
+    assert_eq!(app.tabs[0].input.text(), "what is [Image #1]");
+    press(&mut app, "enter");
+    let sends = sent(&intents);
+    let carried = matches!(&sends[..], [Intent::Send { text, images, .. }]
+        if text == "what is [Image #1]" && *images == [png("clipboard")]);
+    assert!(carried, "{sends:?}");
+}
+
+#[test]
+fn a_failed_read_says_why_and_lets_the_box_send() {
+    let (mut app, intents) = ready(Regular);
+    press(&mut app, "ctrl-v");
+    app.apply(Update::ImageRead {
+        tab: app.tabs[0].id,
+        image: Err("No image on the clipboard.".to_string()),
+    });
+    assert_eq!(app.notice.as_deref(), Some("No image on the clipboard."));
+    type_text(&mut app, "hi");
+    press(&mut app, "enter");
+    let sends = sent(&intents);
+    assert!(matches!(&sends[..], [_, Intent::Send { .. }]), "{sends:?}");
+}
+
+#[test]
+fn an_image_no_read_asked_for_is_dropped() {
+    let (mut app, _intents) = ready(Regular);
+    app.apply(Update::ImageRead {
+        tab: app.tabs[0].id,
+        image: Ok(png("left behind by a node switch")),
+    });
+    assert!(app.tabs[0].input.is_empty());
+}
+
+#[test]
+fn a_goal_refuses_an_image_and_keeps_the_box() {
+    let (mut app, intents) = ready(Regular);
+    type_text(&mut app, "/goal ");
+    press(&mut app, "ctrl-v");
+    app.apply(Update::ImageRead {
+        tab: app.tabs[0].id,
+        image: Ok(png("clipboard")),
+    });
+    type_text(&mut app, " fix it");
+    press(&mut app, "enter");
+    assert!(
+        !sent(&intents)
+            .iter()
+            .any(|intent| matches!(intent, Intent::SetGoal { .. })),
+        "a goal takes text only"
+    );
+    assert_eq!(app.notice.as_deref(), Some(IMAGES_ONLY_IN_MESSAGES));
+    assert_eq!(app.tabs[0].input.images(), [png("clipboard")]);
+}
+
 fn ready(set: KeySet) -> (App, std::sync::mpsc::Receiver<Intent>) {
     let (mut app, intents) = crate::testing::connected(set, 132, 36);
     app.agents = crate::sample::agents();
@@ -1049,6 +1180,7 @@ fn a_subagent_streams_into_the_sidebar_beside_its_parent() {
         agent: "local:default".to_string(),
         text: "hi".to_string(),
         request: request_of(&sends),
+        images: Vec::new(),
     };
     assert_eq!(sends, [send]);
 
@@ -3007,6 +3139,7 @@ fn retry_sends_the_same_message_under_the_same_identity() {
         agent: app.tabs[0].agent_id.clone(),
         text: "hi".to_string(),
         request: request.clone(),
+        images: Vec::new(),
     };
     assert_eq!(sent(&intents), [again]);
     assert_eq!(app.tabs[0].lines, [own("hi", &request), blank()]);
@@ -3476,6 +3609,7 @@ fn an_unsent_line_retries_under_its_identity_after_a_switch_away_and_back() {
         agent: app.tabs[0].agent_id.clone(),
         text: "hi".to_string(),
         request,
+        images: Vec::new(),
     };
     assert_eq!(sent(&intents), [again]);
 }
@@ -4056,6 +4190,7 @@ fn a_skill_runs_with_the_text_after_it() {
         agent: agent.clone(),
         skill: "commit".to_string(),
         text: text.to_string(),
+        images: Vec::new(),
     };
     assert_eq!(sent(&intents), [skill(None, "fix the bug")]);
     assert!(app.tabs[0].input.is_empty());
@@ -4155,6 +4290,7 @@ fn a_paste_into_an_open_command_is_its_argument() {
         agent: agent.clone(),
         skill: "commit".to_string(),
         text: "fix\nthe bug".to_string(),
+        images: Vec::new(),
     };
     assert_eq!(sent(&intents), [skill]);
 }

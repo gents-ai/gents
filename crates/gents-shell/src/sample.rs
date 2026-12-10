@@ -714,6 +714,10 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
             text: NOT_WIRED.to_string(),
             tone: Tone::Warn,
         }],
+        Intent::ReadImage { tab, .. } => vec![Update::ImageRead {
+            tab: *tab,
+            image: Err(NOT_WIRED.to_string()),
+        }],
         Intent::ReadSkills { .. }
         | Intent::Watch { .. }
         | Intent::Interrupt { .. }
@@ -1344,6 +1348,7 @@ const REGULAR_KEYS: &[(&str, &str)] = &[
         "Text editing",
         "opt/ctrl-arrows word · cmd-arrows line · opt-bs word",
     ),
+    ("Paste an image", "ctrl-v, or paste its file's path"),
     ("Back one layer", "esc"),
     ("Quick-jump bar", "ctrl-p · F1"),
     ("Slash commands", "/"),
@@ -1384,6 +1389,7 @@ const VIM_KEYS: &[(&str, &str)] = &[
     ("Toggle the right sidebar", "] or ctrl-w ]"),
     ("Quick-jump bar", ": / ctrl-p · F1"),
     ("Slash commands", "/ while writing"),
+    ("Paste an image", "ctrl-v, or paste its file's path"),
     ("Search the focused pane", "/ in normal mode"),
     ("Back one layer", "esc"),
     ("Keys overlay", "?"),
@@ -1426,6 +1432,7 @@ const EMACS_KEYS: &[(&str, &str)] = &[
         "Text editing",
         "opt/ctrl-arrows word · cmd-arrows line · opt-bs word",
     ),
+    ("Paste an image", "ctrl-v, or paste its file's path"),
     ("Quit", "ctrl-x ctrl-c · ctrl-c twice"),
     ("ctrl-c", "clears, then stops the turn"),
 ];

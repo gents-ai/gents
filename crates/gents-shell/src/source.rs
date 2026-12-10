@@ -58,6 +58,7 @@ pub enum Intent {
         /// The identity the app picked at enter: the runtime holds one request under it however
         /// often it is sent.
         request: String,
+        images: Vec<Image>,
     },
     /// The slash list opened: answered with `Update::Skills` for `agent`.
     ReadSkills {
@@ -70,6 +71,7 @@ pub enum Intent {
         agent: String,
         skill: String,
         text: String,
+        images: Vec<Image>,
     },
     /// Starts a goal whose objective is the session's next message. `Started` and
     /// `StartFailed` answer it as they answer `Send`.
@@ -83,6 +85,12 @@ pub enum Intent {
         session: String,
         agent: String,
         turn: String,
+    },
+    /// Reads an image for `tab`'s box: the file at `path`, else the clipboard's. Answered with
+    /// `Update::ImageRead`.
+    ReadImage {
+        tab: u64,
+        path: Option<String>,
     },
     /// The Workflows or Background view is shown.
     Refresh,
@@ -155,6 +163,24 @@ pub enum Intent {
         act: FormAct,
         values: FormValues,
     },
+}
+
+/// An image the source read for the box, which the shell only carries to the send.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Image {
+    pub name: String,
+    pub media_type: String,
+    /// The bytes, in base64.
+    pub data: String,
+}
+
+impl fmt::Debug for Image {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Image")
+            .field("name", &self.name)
+            .field("media_type", &self.media_type)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What the shell says of a submission the source never took.
@@ -313,6 +339,11 @@ pub enum Update {
         context: Context,
     },
     Notice(String),
+    /// What `Intent::ReadImage` read for `tab`'s box, or why it read none.
+    ImageRead {
+        tab: u64,
+        image: Result<Image, String>,
+    },
     /// The session's open questions and approvals, oldest first, replaced whole.
     Prompts {
         session: String,
