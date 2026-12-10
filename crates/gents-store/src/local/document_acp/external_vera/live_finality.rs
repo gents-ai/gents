@@ -128,11 +128,7 @@ async fn external_homes_follow_finality_rotation_and_reopen() {
         Arc::new(KeyIdentity::load_or_create(host_home.join("node.key"), None).unwrap());
     let follower_key_identity =
         KeyIdentity::load_or_create(follower_home.join("node.key"), None).unwrap();
-    let reader_seed: [u8; 32] = follower_key_identity
-        .ed25519_seed()
-        .as_slice()
-        .try_into()
-        .unwrap();
+    let reader_seed = follower_key_identity.ed25519_seed();
     let follower_identity: Arc<dyn NodeIdentity> = Arc::new(follower_key_identity);
     let account = identity::Did::new(host_identity.did()).unwrap();
     let rpc_urls = vec![fixture.rpc_url];

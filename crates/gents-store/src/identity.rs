@@ -263,8 +263,10 @@ impl KeyIdentity {
     }
 
     #[cfg(all(test, feature = "vera"))]
-    pub(crate) fn ed25519_seed(&self) -> zeroize::Zeroizing<Vec<u8>> {
-        zeroize::Zeroizing::new(self.identity.private_key_bytes())
+    pub(crate) fn ed25519_seed(&self) -> zeroize::Zeroizing<[u8; 32]> {
+        let bytes = zeroize::Zeroizing::new(self.identity.private_key_bytes());
+        let key = crypto::Ed25519PrivateKey::from_bytes(&bytes).expect("fixture Ed25519 keypair");
+        zeroize::Zeroizing::new(key.underlying().to_bytes())
     }
 
     fn from_raw_identity(
