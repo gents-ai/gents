@@ -10,7 +10,7 @@ import {
   REDUCED_MOTION_QUERY,
   type ReduceMotionPreference,
 } from "./motion";
-import { ZOOM_STEPS } from "./lib/zoom";
+import { stepZoom, ZOOM_STEPS, type ZoomAction } from "./lib/zoom";
 import type { NotifyKind } from "./lib/notify/events";
 
 export type NavMode = "hover" | "expanded" | "collapsed";
@@ -283,8 +283,10 @@ export const preferences = {
       navWidth: Math.round(Math.min(NAV_WIDTH.max, Math.max(NAV_WIDTH.min, width))),
     });
   },
-  setZoom(zoom: number) {
-    store.setState({ zoom });
+  /** a step up or down, or back to actual size: the zoom keys, the View
+      menu and the Zoom setting alike */
+  zoom(action: ZoomAction) {
+    store.setState({ zoom: stepZoom(store.getState().zoom, action) });
   },
   setSentTurn(sentTurn: SentTurnPlacement) {
     store.setState({ sentTurn });
@@ -425,6 +427,7 @@ export const useSidebarMode = (): SidebarMode =>
 export const useNavWidth = () => usePreferences((p) => p.navWidth);
 export const collapsedNav = (): CollapsedNav => store.getState().navCollapsed;
 export const zoomLevel = () => store.getState().zoom;
+export const useZoomLevel = () => usePreferences((p) => p.zoom);
 /** how the sidebar shows now, outside React */
 export const sidebarMode = (): SidebarMode => {
   const { nav, navHidden } = store.getState();

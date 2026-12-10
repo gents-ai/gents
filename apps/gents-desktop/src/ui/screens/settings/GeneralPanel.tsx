@@ -2,6 +2,7 @@ import type { ReduceMotionPreference } from "@/motion";
 import type { ThemePreference } from "@/theme";
 import { useEffect, useRef, useState } from "react";
 import {
+  inNativeShell,
   productTelemetryStatus,
   setProductTelemetry,
   type ProductTelemetryStatus,
@@ -14,9 +15,11 @@ import {
   useSidebarMode,
   useSentTurnPlacement,
   useThemePreference,
+  useZoomLevel,
 } from "@/preferences";
+import { stepZoom, type ZoomAction } from "@/lib/zoom";
 import { MOD } from "../Shortcuts";
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Minus, Monitor, Moon, Plus, Sun } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@gents/ui/components/toggle-group";
 import { Hint } from "../Hint";
 import { Button } from "@gents/ui/components/button";
@@ -61,6 +64,39 @@ function ThemeChoice({ value }: { value: ThemePreference }) {
   );
 }
 
+/* the zoom the keys set, a step down or up from it, and back to actual
+   size */
+function ZoomRow() {
+  const zoom = useZoomLevel();
+  const button = (action: ZoomAction) => ({
+    disabled: stepZoom(zoom, action) === zoom,
+    onClick: () => preferences.zoom(action),
+  });
+  return (
+    <Row label="Zoom" description="Size of text and controls in every window.">
+      <div className="flex shrink-0 items-center gap-2">
+        <span className="text-sm text-muted-foreground tabular-nums">
+          {Math.round(zoom * 100)}%
+        </span>
+        <Button
+          variant="outline"
+          size="icon-sm"
+          aria-label="Zoom out"
+          {...button("out")}
+        >
+          <Minus />
+        </Button>
+        <Button variant="outline" size="icon-sm" aria-label="Zoom in" {...button("in")}>
+          <Plus />
+        </Button>
+        <Button variant="outline" size="sm" {...button("reset")}>
+          Reset
+        </Button>
+      </div>
+    </Row>
+  );
+}
+
 export function GeneralPanel() {
   const theme = useThemePreference();
   const reduceMotion = useReduceMotionPreference();
@@ -88,6 +124,7 @@ export function GeneralPanel() {
         >
           <ThemeChoice value={theme} />
         </Row>
+        {inNativeShell() && <ZoomRow />}
         <ChoiceRow
           id="settings-nav"
           label="Sidebar"

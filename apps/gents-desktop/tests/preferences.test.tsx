@@ -1,12 +1,17 @@
-import { within, screen, waitFor } from "@testing-library/react";
+import { act, within, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GeneralPanel } from "../src/ui/screens/settings/GeneralPanel";
 import { renderIn, testApp } from "./app-fixture";
 import * as nativeShell from "../src/lib/nativeShell";
+import { usePlatformSetup } from "../src/ui/app/platform";
+import { preferences, resetPreferences, zoomLevel } from "../src/ui/preferences";
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  resetPreferences();
+});
 
 describe("the viewer's preferences", () => {
   it("apply the theme to the document as the general settings change it", async () => {
@@ -123,5 +128,80 @@ describe("the viewer's preferences", () => {
         screen.getByRole("combobox", { name: "Usage telemetry" }),
       ).toHaveTextContent("On"),
     );
+  });
+
+  it("zoom every window a step at a time, and back to actual size", async () => {
+    vi.spyOn(nativeShell, "inNativeShell").mockReturnValue(true);
+    const user = userEvent.setup();
+    renderIn(testApp(), <GeneralPanel />);
+    const row = screen
+      .getByText("Zoom")
+      .closest("[data-slot=field-row]") as HTMLElement;
+    const button = (name: string) => within(row).getByRole("button", { name });
+    expect(row).toHaveTextContent("100%");
+    expect(button("Reset")).toBeDisabled();
+
+    await user.click(button("Zoom in"));
+    await user.click(button("Zoom in"));
+    expect(row).toHaveTextContent("125%");
+    expect(zoomLevel()).toBe(1.25);
+    expect(button("Reset")).toBeEnabled();
+    await user.click(button("Zoom out"));
+    expect(row).toHaveTextContent("110%");
+    await user.click(button("Reset"));
+    expect(row).toHaveTextContent("100%");
+    expect(button("Reset")).toBeDisabled();
+
+    /* the ends of the steps */
+    const steps = (action: "in" | "out", times: number) =>
+      act(() => {
+        for (let i = 0; i < times; i++) preferences.zoom(action);
+      });
+    steps("in", 5);
+    expect(row).toHaveTextContent("200%");
+    expect(button("Zoom in")).toBeDisabled();
+    expect(button("Zoom out")).toBeEnabled();
+    steps("out", 9);
+    expect(row).toHaveTextContent("67%");
+    expect(button("Zoom out")).toBeDisabled();
+    expect(button("Zoom in")).toBeEnabled();
+  });
+
+  it("offer no zoom outside the app's own windows", () => {
+    renderIn(testApp(), <GeneralPanel />);
+    expect(screen.getByText("Theme")).toBeVisible();
+    expect(screen.queryByText("Zoom")).toBeNull();
+  });
+
+  it("show the zoom the keys set, which the setting steps the same way", async () => {
+    vi.spyOn(nativeShell, "inNativeShell").mockReturnValue(true);
+    const applied = vi
+      .spyOn(nativeShell, "setWebviewZoom")
+      .mockImplementation(() => {});
+    const step = vi.spyOn(preferences, "zoom");
+    function Shell() {
+      usePlatformSetup();
+      return <GeneralPanel />;
+    }
+    const user = userEvent.setup();
+    renderIn(testApp(), <Shell />);
+    const row = screen
+      .getByText("Zoom")
+      .closest("[data-slot=field-row]") as HTMLElement;
+    const press = (key: string) =>
+      act(() => {
+        document.body.dispatchEvent(
+          new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true }),
+        );
+      });
+
+    press("=");
+    expect(row).toHaveTextContent("110%");
+    await user.click(within(row).getByRole("button", { name: "Zoom in" }));
+    expect(row).toHaveTextContent("125%");
+    press("0");
+    expect(row).toHaveTextContent("100%");
+    expect(step.mock.calls).toEqual([["in"], ["in"], ["reset"]]);
+    expect(applied.mock.calls.map(([zoom]) => zoom)).toEqual([1, 1.1, 1.25, 1]);
   });
 });
