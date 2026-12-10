@@ -24,6 +24,10 @@
 \* permit is released when the call's stream ends, before its tool calls run
 \* (`hold_stream_guard_mapped`, `owned_loop_stream`).
 \*
+\* A request's worker belongs to the request, not to the handles it lends out:
+\* the request's end gives the worker back, so a hook clone a background owner
+\* keeps past that end holds no worker (Lean `WorkerCapacity.release`).
+\*
 \* A root turn makes a model call whose tool call starts its delegate at hop
 \* one (`agent_new`), then waits in its turn for the delegate's result: the
 \* model keeps the turn open with tool calls that poll or sleep. The delegate

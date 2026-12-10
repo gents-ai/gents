@@ -337,7 +337,7 @@ impl WorkerCapacity {
     /// `WorkerCapacity.waiting_holds_no_worker`, which a waiting or resuming
     /// lease fails even though it still owns its ticket.
     #[cfg(test)]
-    fn holds_a_worker(&self, ticket: &WorkerTicket) -> bool {
+    pub(crate) fn holds_a_worker(&self, ticket: &WorkerTicket) -> bool {
         self.inner().active.contains_key(ticket)
     }
 }

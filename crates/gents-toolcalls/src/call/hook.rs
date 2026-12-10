@@ -225,10 +225,10 @@ pub struct DefraSessionHook {
     steering_input_source: Option<Arc<SteeringInputSource>>,
     inference_observation:
         Option<std::sync::Weak<gents_inference::inference_observation::InferenceObservationGuard>>,
-    /// The worker permit of the request this hook serves. A request that only
-    /// waits on a tool call gives its worker back for the wait, so an Agent
-    /// with fewer workers than sessions still starts every request.
-    request_worker: Option<Arc<dyn gents_loop::session_hook::RequestWorker>>,
+    /// The worker permit of the request this hook serves, borrowed: a hook
+    /// clone a background owner keeps must not hold the worker past the
+    /// request's end.
+    request_worker: Option<std::sync::Weak<dyn gents_loop::session_hook::RequestWorker>>,
 }
 
 struct SteeringInputSource {
@@ -297,13 +297,13 @@ impl DefraSessionHook {
         self
     }
 
-    /// Gives the hook the worker permit of the request it serves, so a
-    /// foreground wait can lend that worker back.
+    /// Borrows the worker permit of the request the hook serves, so a
+    /// foreground wait can lend that worker back while the request lives.
     pub fn with_request_worker(
         mut self,
         worker: Option<Arc<dyn gents_loop::session_hook::RequestWorker>>,
     ) -> Self {
-        self.request_worker = worker;
+        self.request_worker = worker.as_ref().map(Arc::downgrade);
         self
     }
 
@@ -1135,11 +1135,12 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
             .and_then(std::sync::Weak::upgrade)
             .map(|owner| owner.begin_tool(internal_id));
         // The request only waits while the tool runs, so it lends its worker
-        // back for the wait and takes one before its next work. A hook with no
-        // worker handle (a request admitted without a permit) runs as before.
+        // back for the wait and takes one before its next work. The permit is
+        // borrowed: a hook clone the wait hands to a background owner leaves
+        // the request's own end to release the worker.
         let work: gents_loop::session_hook::WorkerlessForeground<'_> =
             Box::pin(self.run_backgroundable_foreground(name, internal_id, call, context));
-        match self.request_worker.clone() {
+        match self.request_worker.as_ref().and_then(std::sync::Weak::upgrade) {
             Some(worker) => worker.released_while(work).await,
             None => work.await,
         }

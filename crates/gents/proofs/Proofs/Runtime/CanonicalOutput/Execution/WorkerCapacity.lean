@@ -9,7 +9,9 @@ owners' worlds.
 
 A request leases its worker by its execution ticket. The lease holds a worker
 while the request works and none while it only waits; the ticket stays bound
-across the wait, so the request resumes as itself.
+across the wait, so the request resumes as itself. The request's end gives the
+worker back, so a handle to the lease that another owner keeps past that end
+holds nothing.
 -/
 namespace CanonicalOutput.Execution.WorkerCapacity
 
@@ -86,7 +88,9 @@ def acquire (s : State) (ticket : Ticket) : Option State :=
     some { s with active := insert ticket s.active }
   else none
 
-/-- The request ends and gives back whatever its lease holds. -/
+/-- Decision: the request, not the last holder of a handle to it, ends and
+gives back whatever its lease holds: a handle another owner keeps past the
+request's end holds no worker. -/
 def release (s : State) (ticket : Ticket) : State :=
   settle { s with
     active := s.active.erase ticket
