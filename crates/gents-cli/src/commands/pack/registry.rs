@@ -413,13 +413,8 @@ pub(crate) mod tests {
             .route("/api/v1/login", post(fake_login))
             .route("/api/v1/me", get(fake_me))
             .with_state(state.clone());
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-            .await
-            .expect("bind fake registry");
-        let addr = listener.local_addr().expect("local addr");
-        tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
-        });
+        let (addr, server) = gents_store::test_support::spawn_test_router(app).await;
+        server.detach();
         (format!("http://{addr}"), state)
     }
 
@@ -484,7 +479,7 @@ pub(crate) mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn fetch_pack_downloads_verifies_and_caches() {
         let (bytes, digest) = sample_pack();
         let (base_url, state) = start_fake_registry(bytes.clone(), digest.clone()).await;
@@ -513,7 +508,7 @@ pub(crate) mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_digest_mismatch_is_refused_naming_both_digests() {
         let (bytes, _real_digest) = sample_pack();
         let wrong_digest = "0".repeat(64);
@@ -530,7 +525,7 @@ pub(crate) mod tests {
         assert_eq!(stored_packs(home.path()), 0);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_coordinate_mismatch_is_refused_before_the_pack_is_cached() {
         let (bytes, digest) = sample_pack();
         let (base_url, _state) = start_fake_registry(bytes, digest.clone()).await;
@@ -553,7 +548,7 @@ pub(crate) mod tests {
         assert_eq!(stored_packs(home.path()), 0);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_unknown_pack_is_a_clean_not_found_not_a_silent_success() {
         let (bytes, digest) = sample_pack();
         let (base_url, _state) = start_fake_registry(bytes, digest).await;
@@ -566,19 +561,13 @@ pub(crate) mod tests {
         assert!(format!("{error:#}").contains("nothing at"), "{error:#}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn download_rejects_an_oversized_body_before_buffering_it() {
         let app = Router::new().route(
             "/api/v1/packs/{ns}/{name}/{version}/download",
             get(fake_oversized_download),
         );
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-            .await
-            .unwrap();
-        let address = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
-        });
+        let (address, _server) = gents_store::test_support::spawn_test_router(app).await;
         let client = RegistryClient::new(format!("http://{address}"));
         let error = client
             .download("gents", "oversized", "1.0.0")

@@ -57,7 +57,7 @@ struct AutoCommitFault {
     fired: AtomicBool,
 }
 
-tokio::task_local! {
+nuclei::task_local! {
     static RELATIONSHIP_CHANGE_FAULT: Arc<RelationshipChangeFault>;
     static AUTO_COMMIT_FAULT: Arc<AutoCommitFault>;
 }

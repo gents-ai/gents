@@ -24,15 +24,15 @@ async fn handed_over(provider: DocumentAcp) -> anyhow::Result<()> {
     )?
     .with_fallback(UNREACHED_DEADLINE);
     let mut scans = watcher.scans();
-    let handed = tokio::spawn(async move { watcher.next_request().await });
-    tokio::time::timeout(STALL_CEILING, scans.wait_for(|scans| *scans >= 1)).await??;
+    let handed = nuclei::spawn(async move { watcher.next_request().await });
+    nuclei::time::timeout(STALL_CEILING, scans.wait_for(|scans| *scans >= 1)).await??;
 
     let request_id = uuid::Uuid::new_v4().to_string();
     let path = household.directory.path().join("user.key");
-    let raw = tokio::task::spawn_blocking(move || {
+    let raw = nuclei::task::spawn_blocking(move || {
         gents_store::identity::load_or_create_file_identity(&path)
     })
-    .await??;
+    .await?;
     let user = ClientUser(household.user.clone(), raw);
     let access = household.as_user()?;
     let create = build_signed_client_request(
@@ -57,11 +57,11 @@ async fn handed_over(provider: DocumentAcp) -> anyhow::Result<()> {
     )
     .await?;
     submit_client_request(&access, &create).await?;
-    let request = tokio::time::timeout(STALL_CEILING, handed)
+    let request = nuclei::time::timeout(STALL_CEILING, handed)
         .await
         .map_err(|_| {
             anyhow::anyhow!("{provider}: the request reached the watcher only by its fallback")
-        })??
+        })?
         .ok_or_else(|| anyhow::anyhow!("the request watcher stopped"))??;
     anyhow::ensure!(
         request.request_id == request_id,
@@ -72,7 +72,7 @@ async fn handed_over(provider: DocumentAcp) -> anyhow::Result<()> {
 }
 
 /// TLA `AccessWake` (`MCAccessWakeGreen`, `MCAccessWakeNodeStore`).
-#[tokio::test]
+#[nuclei::test]
 async fn a_client_request_reaches_the_watcher_without_its_fallback_rescan() -> anyhow::Result<()> {
     for provider in PROVIDERS {
         handed_over(provider).await?;
@@ -82,7 +82,7 @@ async fn a_client_request_reaches_the_watcher_without_its_fallback_rescan() -> a
 
 /// TLA `AccessWake` (`MCAccessWakeGreen`; without the access wake,
 /// `MCAccessWakeRowOnly`).
-#[tokio::test]
+#[nuclei::test]
 async fn a_relationship_change_alone_wakes_a_subscription_on_a_vera_home() -> anyhow::Result<()> {
     let household = Household::open(DocumentAcp::Vera).await?;
     let mut changes =
@@ -94,7 +94,7 @@ async fn a_relationship_change_alone_wakes_a_subscription_on_a_vera_home() -> an
         .add_actor_relationship("Node", &household.node_doc, "runtime_reader", &reader)
         .await?;
     loop {
-        let batch = tokio::time::timeout(STALL_CEILING, changes.recv())
+        let batch = nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .map_err(|_| anyhow::anyhow!("no access change reached the subscription"))?
             .ok_or_else(|| anyhow::anyhow!("the subscription closed"))?;

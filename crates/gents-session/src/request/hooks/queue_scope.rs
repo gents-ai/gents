@@ -335,7 +335,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn load_for_asked_fetches_ancestor_chain_without_unrelated_session_rows() {
         let signed_home = gents_documents::test_support::SignedHome::start(
             "queue-scope-asked",

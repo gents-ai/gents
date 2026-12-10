@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use gents_pack::plugin::store::ReadOutcome;
-use tokio::time::Instant;
+use nuclei::time::Instant;
 
 /// Lean `RuntimeReconcile.SurfacePublication.epochDeadline`.
 pub(super) fn epoch_deadline(opened: Option<Instant>, now: Instant, budget: Duration) -> Instant {

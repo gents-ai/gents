@@ -1415,7 +1415,7 @@ mod tests {
         .unwrap()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn durable_chain_is_idempotent_conflict_visible_and_restartable() {
         let (db, node_did, signer) = reduction_fixture(Some("did:key:user")).await;
         let node = db.node.clone();
@@ -1876,7 +1876,7 @@ mod tests {
         assert!(decode_checkpoint(&mismatched, &suffix, "").is_err());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn source_boundary_high_water_matches_the_lean_model() {
         for case in gents_lean_vocab::families::source_boundary_high_water::cases() {
             let node_db = gents_store::test_support::TestStore::start(
@@ -1930,7 +1930,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn managed_reduction_publication_obeys_session_readers_and_rolls_back() {
         use gents_store::config_client::ConfigApplyTxn;
         use gents_store::identity::NodeIdentity;
@@ -2101,7 +2101,7 @@ mod tests {
         node.shutdown().await.unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn shared_reduction_snapshots_reload_exactly_and_reuse_pinned_blocks() {
         let (db, node_did, signer) = reduction_fixture(None).await;
         let node = db.node.clone();

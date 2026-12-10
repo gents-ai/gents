@@ -211,7 +211,7 @@ async fn settle(h: &JobHarness, tool_call_id: &str, refusal: &str) -> Settled {
             }
             Err(error) => panic!("job {tool_call_id} is unreadable: {error:?}"),
         }
-        tokio::time::timeout(STALL_CEILING, changes.recv())
+        nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .unwrap_or_else(|_| {
                 panic!("{tool_call_id} made no progress for {STALL_CEILING:?}; last read: {view:?}")
@@ -220,7 +220,7 @@ async fn settle(h: &JobHarness, tool_call_id: &str, refusal: &str) -> Settled {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn nine_concurrent_adoptions_on_one_request_leave_exactly_eight() {
     let ids: Vec<String> = (1..=9).map(|n| format!("cap-{n}")).collect();
     let prompts: Vec<String> = ids.iter().map(|id| format!("{id} child")).collect();

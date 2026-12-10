@@ -61,8 +61,8 @@ async fn submit_edit_inner(
             .is_some_and(|rows| rows.len() == 1),
         "queue edit requires its existing physical session"
     );
-    let cancel = tokio_util::sync::CancellationToken::new();
-    let worker = tokio::spawn(run_session_command_reconciler(
+    let cancel = nuclei::sync::CancellationToken::new();
+    let worker = nuclei::spawn(run_session_command_reconciler(
         db.node.clone(),
         db.node_identity.clone(),
         support::fixtures::session_command_agent_snapshot(db).await,
@@ -98,7 +98,7 @@ async fn submit_edit_inner(
         }
     };
     cancel.cancel();
-    worker.await??;
+    worker.await?;
     result
 }
 
@@ -143,7 +143,7 @@ async fn install_review_skill(db: &TestStore, fixture: &support::ManagedAgentFix
     }).await.expect("install User-authored review skill");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn signed_queue_edit_reorders_preserves_slots_and_cancels_atomically() {
     let db = trial_store("signed-queue-management").await;
     let fixture = support::managed_agent_fixture(&db).await;
@@ -284,7 +284,7 @@ async fn signed_queue_edit_reorders_preserves_slots_and_cancels_atomically() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stale_queue_snapshot_rejects_edit_without_mutating_signed_requests() {
     let db = trial_store("stale-queue-management").await;
     let fixture = support::managed_agent_fixture(&db).await;
@@ -344,7 +344,7 @@ async fn stale_queue_snapshot_rejects_edit_without_mutating_signed_requests() {
         .all(|entry| entry.content != "must never appear"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn invalid_edited_attachment_does_not_supersede_the_original() {
     let db = trial_store("invalid-edited-attachment").await;
     let fixture = support::managed_agent_fixture(&db).await;
@@ -384,7 +384,7 @@ async fn invalid_edited_attachment_does_not_supersede_the_original() {
     assert_eq!(row_as(&fixture, &original).await, before);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn queue_edit_skill_context_matches_the_lean_model() {
     let cases =
         gents_lean_vocab::families::queue_edit_skill_context_edit::cases::<String, String>();
@@ -447,7 +447,7 @@ async fn queue_edit_skill_context_matches_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn authored_edit_keeps_queue_slot_and_retains_new_attachment_bytes() {
     let db = trial_store("authored-queue-edit").await;
     let fixture = support::managed_agent_fixture(&db).await;
@@ -512,7 +512,7 @@ async fn authored_edit_keeps_queue_slot_and_retains_new_attachment_bytes() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn authored_edit_changes_allowed_skills_without_losing_queue_position() {
     let db = trial_store("allowed-edited-skill").await;
     let fixture = support::managed_agent_fixture(&db).await;
@@ -565,7 +565,7 @@ async fn authored_edit_changes_allowed_skills_without_losing_queue_position() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn signed_pending_replacement_authenticates_delivery_and_each_position_field() {
     let db = trial_store("queue-signature-tampering").await;
     let fixture = support::managed_agent_fixture(&db).await;
@@ -665,7 +665,7 @@ async fn signed_pending_replacement_authenticates_delivery_and_each_position_fie
         .expect("tampering clones must not change the persisted signed replacement");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn explicit_steering_prioritizes_one_message_without_losing_other_queued_input() {
     let db = trial_store("explicit-pending-steer").await;
     let fixture = support::managed_agent_fixture(&db).await;

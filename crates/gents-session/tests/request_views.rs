@@ -4,12 +4,12 @@ use gents_store::config_client::ConfigAccess;
 use gents_store::identity::{GrantSet, NodeIdentity};
 use serde_json::json;
 
-#[tokio::test]
+#[nuclei::test]
 async fn request_views_match_model_on_served_node() -> anyhow::Result<()> {
-    let cases = tokio::task::spawn_blocking(
+    let cases = nuclei::task::spawn_blocking(
         gents_lean_vocab::families::request_views_observed_seed::cases::<String>,
     )
-    .await?;
+    .await;
     assert_eq!(cases.len(), 192);
     let (db, _, owner) = gents_documents::test_support::SignedHome::start(
         "request-views",
@@ -17,14 +17,14 @@ async fn request_views_match_model_on_served_node() -> anyhow::Result<()> {
     )
     .await
     .into_parts();
-    let reader = tokio::task::spawn_blocking(|| {
+    let reader = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("request-view-reader")
     })
-    .await?;
-    let stranger = tokio::task::spawn_blocking(|| {
+    .await;
+    let stranger = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("request-view-stranger")
     })
-    .await?;
+    .await;
     let administrator = ConfigAccess::local_as(db.node.clone(), db.node_identity.did().parse()?);
     for actor in [&reader, &stranger] {
         GrantSet::OperatorUser
@@ -115,11 +115,11 @@ async fn request_views_match_model_on_served_node() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn causal_request_views_match_model_on_served_node() -> anyhow::Result<()> {
     let cases =
-        tokio::task::spawn_blocking(gents_lean_vocab::families::request_views_causal_child::cases)
-            .await?;
+        nuclei::task::spawn_blocking(gents_lean_vocab::families::request_views_causal_child::cases)
+            .await;
     assert_eq!(cases.len(), 16);
     let (db, _, owner) = gents_documents::test_support::SignedHome::start(
         "causal-request-views",
@@ -127,13 +127,13 @@ async fn causal_request_views_match_model_on_served_node() -> anyhow::Result<()>
     )
     .await
     .into_parts();
-    let (reader, stranger) = tokio::task::spawn_blocking(|| {
+    let (reader, stranger) = nuclei::task::spawn_blocking(|| {
         (
             gents_store::test_support::test_identity("causal-request-reader"),
             gents_store::test_support::test_identity("causal-request-stranger"),
         )
     })
-    .await?;
+    .await;
     let administrator = ConfigAccess::local_as(db.node.clone(), db.node_identity.did().parse()?);
     for actor in [&reader, &stranger] {
         GrantSet::OperatorUser

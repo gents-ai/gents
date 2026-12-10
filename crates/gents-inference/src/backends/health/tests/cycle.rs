@@ -80,7 +80,7 @@ impl CycleFixture {
     }
 
     async fn wait_for_promotion(&self, backend: &InferenceBackend) {
-        tokio::time::timeout(
+        nuclei::time::timeout(
             Duration::from_secs(10),
             gents_store::test_support::read_when_changed(
                 &self.db.node,
@@ -145,7 +145,7 @@ impl CycleFixture {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn spawned_prober_observes_a_new_backend_before_the_next_periodic_tick() {
     let fixture = CycleFixture::new().await;
     let node = fixture.db.node.clone();
@@ -156,7 +156,7 @@ async fn spawned_prober_observes_a_new_backend_before_the_next_periodic_tick() {
     let cancel = CancellationToken::new();
     let _cancel_on_drop = cancel.clone().drop_guard();
     let (events, _received) = mpsc::channel(1);
-    let prober = tokio_util::task::AbortOnDropHandle::new(spawn_backend_prober(
+    let prober = spawn_backend_prober(
         node.clone(),
         health.clone(),
         BackendProberOptions {
@@ -167,7 +167,7 @@ async fn spawned_prober_observes_a_new_backend_before_the_next_periodic_tick() {
         cancel.clone(),
         initial.node_did.clone(),
         Arc::new(crate::admission::AdmissionRegistry::new(node.clone())),
-    ));
+    );
     fixture.wait_for_promotion(&initial).await;
     let initial_health = health.get(&initial.backend_id).await.unwrap();
     assert_modeled_probe(None, &initial_health, "probeSuccess");
@@ -187,17 +187,17 @@ async fn spawned_prober_observes_a_new_backend_before_the_next_periodic_tick() {
     assert_eq!(listener.recorded_requests().len(), 2);
 
     cancel.cancel();
-    tokio::time::timeout(Duration::from_secs(10), prober)
+    nuclei::time::timeout(Duration::from_secs(10), prober)
         .await
-        .expect("the prober did not cancel")
-        .unwrap();
+        .expect("the prober did not cancel");
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cycle_reproduces_fleet_evidence_dead_backend_demotes_and_recovers() {
     let options = probe_options();
-    let client = reqwest::Client::builder()
+    let client = gents_protocol::graphql::http_client_builder()
+        .unwrap()
         .timeout(options.probe_timeout)
         .build()
         .unwrap();
@@ -274,10 +274,11 @@ async fn cycle_reproduces_fleet_evidence_dead_backend_demotes_and_recovers() {
     assert!(!health_map.measured_blocks_routing("spark").await);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cycle_probes_anthropic_key_backends_independently() {
     let options = probe_options();
-    let client = reqwest::Client::builder()
+    let client = gents_protocol::graphql::http_client_builder()
+        .unwrap()
         .timeout(options.probe_timeout)
         .build()
         .unwrap();
@@ -338,10 +339,10 @@ async fn cycle_probes_anthropic_key_backends_independently() {
     listener.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cycle_marks_reachable_unknown_backends_promotable() {
     let options = probe_options();
-    let client = reqwest::Client::new();
+    let client = net::http::Client::new(gents_store::test_support::test_edge());
     let health_map = BackendHealthMap::new();
     let fixture = CycleFixture::new().await;
     let node = fixture.db.node.clone();
@@ -398,7 +399,7 @@ async fn cycle_marks_reachable_unknown_backends_promotable() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_probe_cycle_scopes_same_named_backends_to_its_node() {
     let fixture = CycleFixture::new().await;
     let node = fixture.db.node.clone();
@@ -442,7 +443,7 @@ async fn runtime_probe_cycle_scopes_same_named_backends_to_its_node() {
     let health = BackendHealthMap::new();
     let outcome = run_backend_probe_cycle(
         node.clone(),
-        &reqwest::Client::new(),
+        &net::http::Client::new(gents_store::test_support::test_edge()),
         &health,
         &probe_options(),
         &local.node_did,
@@ -458,10 +459,10 @@ async fn runtime_probe_cycle_scopes_same_named_backends_to_its_node() {
     assert!(foreign_observation.catalogs.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cycle_never_probes_or_demotes_chatgpt_codex_backends() {
     let options = probe_options();
-    let client = reqwest::Client::new();
+    let client = net::http::Client::new(gents_store::test_support::test_edge());
     let health_map = BackendHealthMap::new();
     let fixture = CycleFixture::new().await;
     let node = fixture.db.node.clone();
@@ -484,16 +485,16 @@ async fn cycle_never_probes_or_demotes_chatgpt_codex_backends() {
     assert!(!health_map.measured_blocks_routing("codex").await);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn probe_shutdown_cancels_pending_backend_without_pruning_or_failure() {
-    use tokio::io::AsyncReadExt;
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+    use nuclei::io::AsyncReadExt;
+    let listener = nuclei::net::TcpListener::bind(("127.0.0.1", 0))
         .await
         .unwrap();
     let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
-    let started = Arc::new(tokio::sync::Notify::new());
+    let started = Arc::new(nuclei::sync::Notify::new());
     let seen = started.clone();
-    let server = tokio::spawn(async move {
+    let server = nuclei::spawn(async move {
         let (mut stream, _) = listener.accept().await.unwrap();
         let mut request = [0; 1024];
         assert!(stream.read(&mut request).await.unwrap() > 0);
@@ -528,14 +529,13 @@ async fn probe_shutdown_cancels_pending_backend_without_pruning_or_failure() {
         pending.node_did.clone(),
         Arc::new(crate::admission::AdmissionRegistry::new(node.clone())),
     );
-    tokio::time::timeout(Duration::from_secs(2), started.notified())
+    nuclei::time::timeout(Duration::from_secs(2), started.notified())
         .await
         .unwrap();
     cancel.cancel();
-    tokio::time::timeout(Duration::from_secs(1), handle)
+    nuclei::time::timeout(Duration::from_secs(1), handle)
         .await
-        .expect("pending backend observation must stop on shutdown")
-        .unwrap();
+        .expect("pending backend observation must stop on shutdown");
     assert!(
         received.try_recv().is_err(),
         "cancelled discovery has no health event"
@@ -553,7 +553,7 @@ async fn probe_shutdown_cancels_pending_backend_without_pruning_or_failure() {
     }
     assert!(health.get("later").await.is_none());
     server.abort();
-    assert!(server.await.unwrap_err().is_cancelled());
+    assert!(server.join().await.unwrap_err().is_cancelled());
     node.shutdown().await.expect("node shutdown");
 }
 
@@ -588,7 +588,7 @@ async fn measured_entries(health: &BackendHealthMap) -> Vec<(u64, BackendHealthS
     entries
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cycle_retention_matches_the_lean_model() {
     let fixture = CycleFixture::new().await;
     let node = fixture.db.node.clone();
@@ -642,7 +642,7 @@ async fn cycle_retention_matches_the_lean_model() {
         };
         let outcome = probe_selected_backends(
             &node,
-            &reqwest::Client::new(),
+            &net::http::Client::new(gents_store::test_support::test_edge()),
             &backends,
             ProbeEnv {
                 now: Utc::now(),
@@ -676,7 +676,7 @@ async fn cycle_retention_matches_the_lean_model() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn scheduled_cycles_match_the_lean_trace() {
     for case in
         gents_lean_vocab::families::backend_health_retention_trace::cases::<BackendHealthState>()
@@ -739,7 +739,7 @@ async fn scheduled_cycles_match_the_lean_trace() {
             let before = health.snapshot().await;
             let outcome = run_scheduled_backend_probe_cycle(
                 node.clone(),
-                &reqwest::Client::new(),
+                &net::http::Client::new(gents_store::test_support::test_edge()),
                 &health,
                 &options,
                 fixture.db.node_identity.did(),
@@ -909,18 +909,18 @@ async fn probe_held_models<F>(
 ) where
     F: std::future::Future<Output = ()>,
 {
-    let client = reqwest::Client::new();
+    let client = net::http::Client::new(gents_store::test_support::test_edge());
     let cycle = probe_selected_backends(node, &client, backends, env, None, None);
-    tokio::pin!(cycle);
-    tokio::select! {
+    let mut cycle = std::pin::pin!(cycle);
+    nuclei::select! {
         biased;
         () = models.entered_times(nth) => {}
         _ = &mut cycle => panic!("probe {nth} ended before its models request arrived"),
     }
     during.await;
-    tokio::time::pause();
+    nuclei::time::pause();
     cycle.await;
-    tokio::time::resume();
+    nuclei::time::resume();
 }
 
 fn probe_env<'a>(
@@ -940,7 +940,7 @@ fn probe_env<'a>(
 /// A backend busy streaming a call admitted to it answers its models endpoint
 /// slower than the probe waits; probes that time out while that call receives
 /// response items leave it healthy, and the call queued behind it is admitted.
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn a_busy_backend_whose_models_probes_time_out_stays_routable() {
     use crate::test_support::scripted_backend::StreamScript;
     use futures::StreamExt;
@@ -962,7 +962,7 @@ async fn a_busy_backend_whose_models_probes_time_out_stays_routable() {
     let signer = fixture.agent_signer().await;
     probe_selected_backends(
         &node,
-        &reqwest::Client::new(),
+        &net::http::Client::new(gents_store::test_support::test_edge()),
         &backends,
         probe_env(&health, &options, &registry),
         None,
@@ -983,7 +983,7 @@ async fn a_busy_backend_whose_models_probes_time_out_stays_routable() {
         .await
         .unwrap();
     let queued_model = admitted_model(&fixture, &signer, &registry, &backend, "req-queued").await;
-    let queued = tokio::spawn(stream_to_end(queued_model, "queued call"));
+    let queued = nuclei::spawn(stream_to_end(queued_model, "queued call"));
     crate::admission::tests::wait_for_request_call_state(&node, &signer, "req-queued", "queued")
         .await;
 
@@ -1014,12 +1014,12 @@ async fn a_busy_backend_whose_models_probes_time_out_stays_routable() {
     while let Some(item) = stream.next().await {
         item.unwrap();
     }
-    queued.await.unwrap().unwrap();
+    queued.await.unwrap();
 }
 
 /// With no call admitted to it, a backend whose models probes time out is
 /// demoted at the third, as failed probes demote it.
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn models_probes_timing_out_with_no_call_in_flight_demote_at_the_threshold() {
     let fixture = CycleFixture::new().await;
     let node = fixture.db.node.clone();
@@ -1031,7 +1031,7 @@ async fn models_probes_timing_out_with_no_call_in_flight_demote_at_the_threshold
     let registry = crate::admission::AdmissionRegistry::new(node.clone());
     probe_selected_backends(
         &node,
-        &reqwest::Client::new(),
+        &net::http::Client::new(gents_store::test_support::test_edge()),
         &backends,
         probe_env(&health, &options, &registry),
         None,
@@ -1068,7 +1068,7 @@ async fn models_probes_timing_out_with_no_call_in_flight_demote_at_the_threshold
 /// A call admitted before an outage stalls with the backend's models
 /// endpoint; the probes demote the backend, the call queued behind it ends as
 /// `BackendGone`, and the stalled call still finishes by its own response.
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn a_call_in_flight_across_an_outage_finishes_after_its_backend_is_demoted() {
     use crate::test_support::scripted_backend::{StreamChunk, StreamScript};
     use futures::StreamExt;
@@ -1090,7 +1090,7 @@ async fn a_call_in_flight_across_an_outage_finishes_after_its_backend_is_demoted
     let signer = fixture.agent_signer().await;
     probe_selected_backends(
         &node,
-        &reqwest::Client::new(),
+        &net::http::Client::new(gents_store::test_support::test_edge()),
         &backends,
         probe_env(&health, &options, &registry),
         None,
@@ -1111,7 +1111,7 @@ async fn a_call_in_flight_across_an_outage_finishes_after_its_backend_is_demoted
         .await
         .unwrap();
     let queued_model = admitted_model(&fixture, &signer, &registry, &backend, "req-behind").await;
-    let queued = tokio::spawn(stream_to_end(queued_model, "queued call"));
+    let queued = nuclei::spawn(stream_to_end(queued_model, "queued call"));
     crate::admission::tests::wait_for_request_call_state(&node, &signer, "req-behind", "queued")
         .await;
 
@@ -1133,6 +1133,7 @@ async fn a_call_in_flight_across_an_outage_finishes_after_its_backend_is_demoted
         .reconcile_admission(&registry, &backend, &health)
         .await;
     let gone = queued
+        .join()
         .await
         .unwrap()
         .expect_err("a demoted backend admits no queued call");

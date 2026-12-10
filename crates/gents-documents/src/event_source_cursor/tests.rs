@@ -32,7 +32,7 @@ fn read_access_probe_decisions_match_lean() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn held_agent_cursor_seed_uses_runtime_observed_node_binding() -> Result<()> {
     let fixture = fixture(false)
         .await
@@ -127,7 +127,7 @@ async fn held_agent_cursor_seed_uses_runtime_observed_node_binding() -> Result<(
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn source_only_replacement_seeds_disabled_consumers_before_later_arrivals() -> Result<()> {
     let fixture = fixture(false).await?;
     let node = &fixture.node;
@@ -173,7 +173,7 @@ fn seed_position_matches_the_lean_model() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn first_arrival_after_missing_collection_matches_the_lean_model() -> Result<()> {
     let cases = gents_lean_vocab::families::event_source_cursor_first_arrival::cases();
     for case in &cases {

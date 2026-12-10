@@ -65,7 +65,7 @@ async fn reserve_inventory_session(
     id
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn uncaptured_terminal_is_unknown_and_an_empty_closure_is_known() {
     let (fixture, _request) = published_admission_with_owner(PublishedAdmissionOptions {
         name: "inventory-source-unknown".into(),
@@ -168,10 +168,10 @@ async fn uncaptured_terminal_is_unknown_and_an_empty_closure_is_known() {
     assert!(empty.entries.is_empty());
     assert_ne!(empty.binding.digest, terminal.binding.digest);
     node.shutdown().await.expect("node shutdown");
-    tokio::fs::remove_dir_all(fixture.path).await.unwrap();
+    nuclei::fs::remove_dir_all(fixture.path).await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_projection_cases_use_native_owners_and_scopes() {
     use base64::Engine as _;
     use gents_lean_vocab::families::file_inventory_contracts_source_projection_pages as source_projection;
@@ -330,11 +330,10 @@ async fn generated_projection_cases_use_native_owners_and_scopes() {
             let foreign = if projection.owner != model_tool.agent_did {
                 let key_path = fixture.path.join("foreign-projection.key");
                 Some(
-                    tokio::task::spawn_blocking(move || {
+                    nuclei::task::spawn_blocking(move || {
                         gents_store::identity::KeyIdentity::load_or_create(key_path, None)
                     })
                     .await
-                    .unwrap()
                     .unwrap(),
                 )
             } else {
@@ -450,7 +449,7 @@ async fn generated_projection_cases_use_native_owners_and_scopes() {
             }
         }
         node.shutdown().await.expect("node shutdown");
-        tokio::fs::remove_dir_all(fixture.path).await.unwrap();
+        nuclei::fs::remove_dir_all(fixture.path).await.unwrap();
     }
 }
 
@@ -513,7 +512,7 @@ async fn retain_fork_fixture_capture(
     }).await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_fork_inventory_retains_only_selected_native_origins() {
     use gents_lean_vocab::families::file_inventory_contracts_fork_snapshot as fork;
     use gents_session::session::{fork_on, ForkBoundary, ForkParams};
@@ -910,7 +909,7 @@ async fn generated_fork_inventory_retains_only_selected_native_origins() {
             snapshot.binding
         );
         node.shutdown().await.expect("node shutdown");
-        tokio::fs::remove_dir_all(fixture.path).await.unwrap();
+        nuclei::fs::remove_dir_all(fixture.path).await.unwrap();
     }
 }
 
@@ -951,7 +950,7 @@ fn observed_resource_order(
     Some(ordered.into_iter().map(|(_, _, label)| label).collect())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn terminal_publications_order_real_inventory_rows() {
     for case in gents_lean_vocab::families::file_inventory_contracts_terminal_chronology::cases() {
         let (background, notify) = match case.input.name.as_str() {
@@ -1083,7 +1082,7 @@ async fn check_real_inventory_chronology(
         .unwrap();
     assert_eq!(inventory.binding, repeated.binding);
     node.shutdown().await.expect("node shutdown");
-    tokio::fs::remove_dir_all(fixture.path).await.unwrap();
+    nuclei::fs::remove_dir_all(fixture.path).await.unwrap();
     observed
 }
 

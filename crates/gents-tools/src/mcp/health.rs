@@ -5,9 +5,9 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
+use nuclei::sync::CancellationToken;
+use nuclei::sync::RwLock;
 use serde::{Deserialize, Serialize};
-use tokio::sync::RwLock;
-use tokio_util::sync::CancellationToken;
 
 use gents_protocol::tool_service_health::ToolServiceHealthProjection;
 
@@ -217,14 +217,14 @@ pub struct ServiceHealthMap {
     /// A failed or cancelled write has an ambiguous outcome. Removing the last
     /// confirmed snapshot before awaiting it forces the next publish to name
     /// every field. This belongs to the same owner as the live observations.
-    persisted: Arc<tokio::sync::Mutex<RapidHashMap<(String, String), MCPServiceHealthSnapshot>>>,
+    persisted: Arc<nuclei::sync::Mutex<RapidHashMap<(String, String), MCPServiceHealthSnapshot>>>,
 }
 
 impl ServiceHealthMap {
     pub fn new() -> Self {
         Self {
             inner: Arc::new(RwLock::new(RapidHashMap::new())),
-            persisted: Arc::new(tokio::sync::Mutex::new(RapidHashMap::new())),
+            persisted: Arc::new(nuclei::sync::Mutex::new(RapidHashMap::new())),
         }
     }
 
@@ -467,18 +467,18 @@ pub struct HealthCycleScope<'a> {
 pub fn spawn_health_checker(
     runtime: HealthCheckerRuntime,
     cancel: CancellationToken,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+) -> nuclei::Task<()> {
+    nuclei::spawn(async move {
         if let Err(error) = runtime.run_cycle(&cancel).await {
             tracing::warn!(error = %error, "initial health check cycle failed");
         }
 
-        let mut ticker = tokio::time::interval(runtime.options.cycle_interval);
-        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut ticker = nuclei::time::interval(runtime.options.cycle_interval);
+        ticker.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Skip);
         ticker.tick().await;
 
         loop {
-            tokio::select! {
+            nuclei::select! {
                 _ = cancel.cancelled() => {
                     tracing::debug!("health checker cancelled");
                     return;
@@ -685,7 +685,7 @@ async fn run_health_check_cycle_with_cancel(
         };
         let cancellation = cancel.cloned().unwrap_or_default();
         let Some(probe_result) = cancellation
-            .run_until_cancelled(tokio::time::timeout(
+            .run_until_cancelled(nuclei::time::timeout(
                 options.probe_timeout,
                 mcp_pool.list_tools_with_node_did(&service_id, &endpoint, outbound_actor),
             ))
@@ -940,7 +940,7 @@ fn now_plus_duration(now: DateTime<Utc>, duration: Duration) -> DateTime<Utc> {
 }
 
 /// External premise: an MCP health probe fails with transport and OS errors
-/// (rmcp, reqwest, std::io) recorded as text in the health row; their kind
+/// (net::http, std::io) recorded as text in the health row; their kind
 /// survives only in that wording.
 fn classify_last_error(error: &str) -> &'static str {
     let lower = error.to_lowercase();
@@ -1189,8 +1189,8 @@ mod registry_parsing_tests {
 mod tests {
     use chrono::Duration as ChronoDuration;
     use defra_node::Node as EmbeddedNode;
+    use gents_protocol::mcp::ListToolsResult;
     use gents_store::node_scope::ContextCalls as _;
-    use rmcp::model::ListToolsResult;
     use serde_json::Value;
     use std::sync::Arc;
 
@@ -1204,7 +1204,7 @@ mod tests {
     use gents_store::config_client::ConfigAccess;
     use gents_store::identity::NodeIdentity;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn service_health_publication_preserves_native_ownership_and_revocation(
     ) -> anyhow::Result<()> {
         use anyhow::Context;
@@ -1435,7 +1435,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn health_persistence_skips_unchanged_rows_and_only_commits_changed_fields() {
         fn runtime_reader(node: &Arc<EmbeddedNode>) -> ConfigAccess {
             ConfigAccess::local_as(
@@ -1659,7 +1659,7 @@ mod tests {
 
     /// External premise: no writer refreshes `ToolServiceRegistry.updated_at`
     /// after the create stamp, and readers that query the field see that stamp.
-    #[tokio::test]
+    #[nuclei::test]
     async fn successful_probe_of_an_old_registry_row_is_healthy() {
         let now = chrono::Utc::now();
         let created_at = now - ChronoDuration::minutes(10);
@@ -1701,7 +1701,7 @@ mod tests {
         assert_eq!(entry.health.last_error, None);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn mcp_health_cycle_drops_registry_absent_services() {
         let now = chrono::Utc::now();
         let health_map = ServiceHealthMap::new();
@@ -1735,7 +1735,7 @@ mod tests {
         assert!(health_map.get("removed-service").await.is_none());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn persisted_health_rows_are_node_scoped_and_stale_rows_sweep_within_the_agent() {
         let (db_a, _root_a) = crate::mcp::meta::tests::test_node().await;
         let (db_b, _root_b) = crate::mcp::meta::tests::test_node().await;
@@ -1830,7 +1830,7 @@ mod tests {
         node_b.shutdown().await.unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn queued_health_probe_rechecks_service_visibility_and_route() {
         for revoke in [false, true] {
             let (db, _runtime) = crate::mcp::meta::tests::test_node().await;
@@ -1903,7 +1903,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn client_probe_sends_the_actual_actor_only_when_enabled() {
         use gents_store::identity::NodeIdentity;
         let directory = tempfile::tempdir().unwrap();
@@ -1913,7 +1913,7 @@ mod tests {
         )
         .unwrap();
         let (endpoint, requests) = crate::mcp::pool::tests::spawn_header_capture_mcp_server().await;
-        let endpoint = reqwest::Url::parse(&endpoint).unwrap();
+        let endpoint = url::Url::parse(&endpoint).unwrap();
         let service = McpHealthCheckService {
             service_id: "client-service".into(),
             hostname: endpoint.host_str().unwrap().into(),
@@ -2007,12 +2007,12 @@ mod tests {
         services.len() as u64
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn probe_shutdown_follows_the_lean_shutdown_model() {
         for case in gents_lean_vocab::families::mcp_health_shutdown_observation::cases::<String>() {
             let input = &case.input;
             let probed = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-            let started = Arc::new(tokio::sync::Notify::new());
+            let started = Arc::new(nuclei::sync::Notify::new());
             let failing = input
                 .registry
                 .iter()
@@ -2060,7 +2060,7 @@ mod tests {
                 snapshot
             };
             let before = sorted(health.snapshot_full(k_max).await);
-            let cancel = tokio_util::sync::CancellationToken::new();
+            let cancel = nuclei::sync::CancellationToken::new();
             match input.shutdown.as_str() {
                 "before_cycle" => {
                     cancel.cancel();
@@ -2077,10 +2077,9 @@ mod tests {
                         },
                         cancel,
                     );
-                    tokio::time::timeout(std::time::Duration::from_secs(1), handle)
+                    nuclei::time::timeout(std::time::Duration::from_secs(1), handle)
                         .await
-                        .expect("an already-cancelled health worker must not start a cycle")
-                        .unwrap();
+                        .expect("an already-cancelled health worker must not start a cycle");
                     node.shutdown().await.expect("shut down test node");
                 }
                 "during_probe" => {
@@ -2091,7 +2090,7 @@ mod tests {
                         .iter()
                         .map(|id| registry_entry(id))
                         .collect::<Vec<_>>();
-                    let handle = tokio::spawn(async move {
+                    let handle = nuclei::spawn(async move {
                         super::run_health_check_cycle_with_cancel(
                             registry,
                             now,
@@ -2110,14 +2109,13 @@ mod tests {
                         )
                         .await
                     });
-                    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+                    nuclei::time::timeout(std::time::Duration::from_secs(2), started.notified())
                         .await
                         .unwrap();
                     cancel.cancel();
-                    tokio::time::timeout(std::time::Duration::from_secs(1), handle)
+                    nuclei::time::timeout(std::time::Duration::from_secs(1), handle)
                         .await
                         .expect("pending MCP observation must stop on shutdown")
-                        .unwrap()
                         .unwrap();
                 }
                 other => panic!("unknown shutdown {other}"),
@@ -2246,14 +2244,14 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn health_cycle_records_an_auth_refusal_from_an_https_style_endpoint() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        use nuclei::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             while let Ok((mut stream, _)) = listener.accept().await {
-                tokio::spawn(async move {
+                nuclei::spawn(async move {
                     let mut buffer = [0_u8; 4096];
                     let _ = stream.read(&mut buffer).await;
                     let _ = stream
@@ -2261,9 +2259,11 @@ mod tests {
                             b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer scope=\"read\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
                         )
                         .await;
-                });
+                })
+                .detach();
             }
-        });
+        })
+        .detach();
         let service = McpHealthCheckService {
             service_id: "remote".into(),
             hostname: String::new(),

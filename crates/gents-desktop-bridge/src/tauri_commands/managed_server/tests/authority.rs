@@ -231,7 +231,7 @@ async fn reprovisioning_with_another_name_leaves_the_home_and_preference_alone()
     };
     save_preference(&state, &forge).await.unwrap();
     gents_server::server_host::ensure_standard_home(
-        &crate::tests::support::runtime_handle(),
+        &gents_store::test_support::test_edge(),
         gents_server::server_host::ProvisionOptions {
             home: node_home.clone(),
             desktop_root: state.policy.desktop_paths.root().to_path_buf(),

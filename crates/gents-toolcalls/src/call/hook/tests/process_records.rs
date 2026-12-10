@@ -20,7 +20,7 @@ pub(crate) async fn process_for_generated_outcome(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn call_keyed_process_record_remains_cancellable_after_restart() {
     let directory = tempfile::tempdir().unwrap();
     let registry = crate::call::hook::background_executions::BackgroundExecutionRegistry::default()
@@ -46,7 +46,7 @@ async fn call_keyed_process_record_remains_cancellable_after_restart() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn durable_process_record_survives_a_fresh_store() {
     use ownership::test_support::OwnedTestProcess;
     use ownership::{ProcessObservation, ProcessRecordStore};
@@ -70,7 +70,7 @@ async fn durable_process_record_survives_a_fresh_store() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn reused_call_ids_keep_distinct_durable_process_owners_after_restart() {
     use ownership::test_support::OwnedTestProcess;
     use ownership::ProcessObservation;

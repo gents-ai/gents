@@ -92,7 +92,7 @@ async fn stored_call(
 
 /// Lean InferenceCall's terminal states have no outgoing transitions. A sweep
 /// that observed running before the owner completed must preserve that outcome.
-#[tokio::test]
+#[nuclei::test]
 async fn stale_recovery_preserves_concurrent_completion_and_usage() {
     let (db, signer, snapshot) = fixture("running").await;
     let node = db.node.clone();
@@ -121,7 +121,7 @@ async fn stale_recovery_preserves_concurrent_completion_and_usage() {
     assert_eq!(stored_call(&node, &signer).await, completed);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn competing_recovery_counts_only_the_winner_and_preserves_terminal_stamp() {
     let (db, signer, snapshot) = fixture("running").await;
     let node = db.node.clone();
@@ -147,7 +147,7 @@ async fn competing_recovery_counts_only_the_winner_and_preserves_terminal_stamp(
     assert_eq!(stored_call(&node, &signer).await, terminal);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stale_queued_recovery_cannot_cancel_a_running_call() {
     let (db, signer, snapshot) = fixture("queued").await;
     let node = db.node.clone();
@@ -216,7 +216,7 @@ async fn seeded_pending_call(
 }
 
 /// Lean: InferenceCall.Persistence.recovery_winner_cannot_be_reopened.
-#[tokio::test]
+#[nuclei::test]
 async fn recovery_winner_rejects_late_running_persistence() {
     let (db, signer, snapshot) = fixture("queued").await;
     let node = db.node.clone();
@@ -242,7 +242,7 @@ async fn recovery_winner_rejects_late_running_persistence() {
     assert_eq!(stored_call(&node, &signer).await, terminal);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn physical_call_updates_preserve_identity_and_state_predicates() {
     use super::super::controller::InferenceCallRecord;
     use super::super::persistence::{
@@ -330,7 +330,7 @@ async fn physical_call_updates_preserve_identity_and_state_predicates() {
 
 /// Exercise the real queued acquisition path: losing the durable start must
 /// return its semaphore/bookkeeping and never hand provider code a permit.
-#[tokio::test]
+#[nuclei::test]
 async fn recovered_queued_call_cannot_acquire_provider_permit() {
     use super::super::controller::BackendAdmissionController;
     let (db, signer) = super::super::tests::test_node().await;
@@ -354,7 +354,7 @@ async fn recovered_queued_call_cannot_acquire_provider_permit() {
             node.clone(),
             seeded_pending_call(&node, &signer, "holder-call").await,
             "recovery-cas",
-            gents_store::drop_cleanup::DropCleanup::current(),
+            gents_store::drop_cleanup::DropCleanup::on(gents_store::test_support::test_edge()),
             None,
             None,
         )
@@ -363,20 +363,20 @@ async fn recovered_queued_call_cannot_acquire_provider_permit() {
     let waiting_controller = controller.clone();
     let waiting_node = node.clone();
     let waiting_signer = signer.clone();
-    let waiting = tokio::spawn(async move {
+    let waiting = nuclei::spawn(async move {
         let pending = seeded_pending_call(&waiting_node, &waiting_signer, "waiting-call").await;
         waiting_controller
             .acquire(
                 waiting_node,
                 pending,
                 "recovery-cas",
-                gents_store::drop_cleanup::DropCleanup::current(),
+                gents_store::drop_cleanup::DropCleanup::on(gents_store::test_support::test_edge()),
                 None,
                 None,
             )
             .await
     });
-    let queued = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    let queued = nuclei::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             if let Some(row) = load_stale_inference_calls(
                 &agent_access(&node, &signer),
@@ -390,7 +390,7 @@ async fn recovered_queued_call_cannot_acquire_provider_permit() {
             {
                 break row;
             }
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         }
     })
     .await
@@ -404,10 +404,9 @@ async fn recovered_queued_call_cannot_acquire_provider_permit() {
     .unwrap());
     holder.finish_success(None).await.unwrap();
     drop(holder);
-    let result = tokio::time::timeout(std::time::Duration::from_secs(5), waiting)
+    let result = nuclei::time::timeout(std::time::Duration::from_secs(5), waiting)
         .await
-        .expect("recovered waiter must finish")
-        .unwrap();
+        .expect("recovered waiter must finish");
     assert!(
         result.is_err(),
         "a recovered queued call must not obtain a provider permit"
@@ -434,7 +433,7 @@ async fn recovered_queued_call_cannot_acquire_provider_permit() {
 /// waiting for the canonical gate must still return real admission ownership.
 /// Once the existing gate owner exits, AdmissionPermit's Drop repair installs
 /// exactly one terminal outcome on the already-created call.
-#[tokio::test]
+#[nuclei::test]
 async fn aborting_terminal_finalizer_returns_real_permit_and_repairs_call_once() {
     use super::super::controller::BackendAdmissionController;
     use gents_loop::provider::completion::StreamEnd;
@@ -461,7 +460,7 @@ async fn aborting_terminal_finalizer_returns_real_permit_and_repairs_call_once()
             node.clone(),
             seeded_pending_call(&node, &signer, "aborted-finalizer-call").await,
             "recovery-cas",
-            gents_store::drop_cleanup::DropCleanup::current(),
+            gents_store::drop_cleanup::DropCleanup::on(gents_store::test_support::test_edge()),
             None,
             None,
         )
@@ -469,12 +468,12 @@ async fn aborting_terminal_finalizer_returns_real_permit_and_repairs_call_once()
         .unwrap();
     assert_eq!(controller.pool.available_permits_for_test(), 0);
 
-    let gate_entered = std::sync::Arc::new(tokio::sync::Notify::new());
-    let release_gate = std::sync::Arc::new(tokio::sync::Notify::new());
+    let gate_entered = std::sync::Arc::new(nuclei::sync::Notify::new());
+    let release_gate = std::sync::Arc::new(nuclei::sync::Notify::new());
     let blocker_node = node.clone();
     let blocker_entered = gate_entered.clone();
     let blocker_release = release_gate.clone();
-    let blocker = tokio::spawn(async move {
+    let blocker = nuclei::spawn(async move {
         gents_store::config_client::ConfigAccess::transact_local_write(
             &blocker_node,
             None,
@@ -493,7 +492,7 @@ async fn aborting_terminal_finalizer_returns_real_permit_and_repairs_call_once()
     });
     gate_entered.notified().await;
 
-    let (invoked_tx, invoked_rx) = tokio::sync::oneshot::channel();
+    let (invoked_tx, invoked_rx) = nuclei::sync::oneshot::channel();
     let inner: ModelStream = futures::stream::iter(vec![Ok(RawStreamingChoice::FinalResponse(
         StreamEnd::default(),
     ))])
@@ -507,16 +506,16 @@ async fn aborting_terminal_finalizer_returns_real_permit_and_repairs_call_once()
         false,
     );
     let mut terminal = Box::pin(stream.next());
-    tokio::select! {
+    nuclei::select! {
         result = invoked_rx => result.expect("terminal finalizer must start"),
         item = &mut terminal => panic!("terminal item escaped blocked persistence: {item:?}"),
     }
     drop(terminal);
     drop(stream);
 
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    nuclei::time::timeout(std::time::Duration::from_secs(5), async {
         while controller.pool.held_for_test() != 0 {
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         }
     })
     .await
@@ -529,11 +528,12 @@ async fn aborting_terminal_finalizer_returns_real_permit_and_repairs_call_once()
 
     release_gate.notify_one();
     blocker
+        .join()
         .await
         .expect("gate blocker task")
         .expect("gate blocker transaction");
 
-    let rows = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    let rows = nuclei::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             let response = agent_query(&node, &signer,
                     r#"{ InferenceCall(filter: {call_id: {_eq: "aborted-finalizer-call"}}) {call_state} }"#,
@@ -543,7 +543,7 @@ async fn aborting_terminal_finalizer_returns_real_permit_and_repairs_call_once()
             if rows.first().is_some_and(|row| row["call_state"] == "completed") {
                 break rows;
             }
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         }
     })
     .await

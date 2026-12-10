@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
+use edge::Edge as Handle;
 use gents_observe::client_projection::query::{load_node_snapshot_on, SnapshotReadError};
 use gents_protocol::client_access::{ClientAccessReceipt, ClientAccessState};
 use gents_protocol::runtime_connection::RuntimeConnection;
@@ -13,25 +14,25 @@ use gents_store::client_error::{BridgeError, BridgeErrorCode};
 use gents_store::client_journal::runtime_access::{self, AccessStatus};
 use gents_store::client_journal::runtime_directory::RuntimeDirectory;
 use gents_store::config_client::ConfigAccess;
-use tokio::runtime::Handle;
-use tokio::sync::mpsc;
+use nuclei::sync::mpsc;
 
 use super::source::{self, Opening};
 use super::{forms, work};
 
 pub(super) fn intent_channel(
-    runtime: &Handle,
+    _runtime: &Handle,
 ) -> (Sender<Intent>, mpsc::UnboundedReceiver<Intent>) {
     let (intents, intended) = std::sync::mpsc::channel::<Intent>();
-    let (forward, bridged) = tokio::sync::mpsc::unbounded_channel();
+    let (forward, bridged) = nuclei::sync::mpsc::unbounded_channel();
     // Ends when the App drops its sender.
-    runtime.spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         while let Ok(intent) = intended.recv() {
             if forward.send(intent).is_err() {
                 return;
             }
         }
-    });
+    })
+    .detach();
     (intents, bridged)
 }
 
@@ -511,7 +512,6 @@ pub(super) fn short(did: &str) -> &str {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::commands::eval::testing::test_runtime_handle;
     use gents_shell::source::Connection;
     use gents_store::client_journal::paths::DesktopPaths;
     use gents_store::client_journal::principal_identity::PrincipalIdentity;
@@ -596,14 +596,12 @@ pub(super) mod tests {
 
     async fn next_input(told: &Told) -> Input {
         let told = told.clone();
-        test_runtime_handle()
-            .spawn_blocking(move || {
-                let told = told.lock().unwrap();
-                told.recv_timeout(super::super::tests::WAIT)
-            })
-            .await
-            .unwrap()
-            .expect("the source should have told something by now")
+        nuclei::task::spawn_blocking(move || {
+            let told = told.lock().unwrap();
+            told.recv_timeout(super::super::tests::WAIT)
+        })
+        .await
+        .expect("the source should have told something by now")
     }
 
     async fn switched(told: &Told, expected: &NodeRef) -> Sender<Intent> {
@@ -628,7 +626,7 @@ pub(super) mod tests {
     ) {
         let (intents, intended) = mpsc::unbounded_channel();
         let (updates, told) = std::sync::mpsc::channel();
-        let runtime = test_runtime_handle();
+        let runtime = gents_store::test_support::test_edge();
         runtime.spawn(drive(first, intended, updates, runtime.clone()));
         (intents, std::sync::Arc::new(std::sync::Mutex::new(told)))
     }
@@ -762,7 +760,7 @@ pub(super) mod tests {
         assert_eq!(short("did:k"), "did:k");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_nodes_menu_reads_this_terminals_saved_connections() {
         let (home, studio) = cli_home().await;
         let rows = rows(home.path(), &studio, &studio.did).await.unwrap();
@@ -785,7 +783,7 @@ pub(super) mod tests {
         assert_eq!(rows.len(), 3);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn drive_tells_each_node_before_its_run() {
         let (home, studio) = cli_home().await;
         let node = super::super::tests::ChatNode::new().await;
@@ -818,14 +816,20 @@ pub(super) mod tests {
     ) -> (
         mpsc::UnboundedSender<Intent>,
         Told,
-        tokio::task::JoinHandle<Option<NodeRef>>,
+        nuclei::Task<Option<NodeRef>>,
     ) {
         let first = opening_on(on.clone(), studio, Err("off".into()), home, None);
         let (intents, mut intended) = mpsc::unbounded_channel();
         let (updates, told) = std::sync::mpsc::channel();
         let told = std::sync::Arc::new(std::sync::Mutex::new(told));
-        let run = test_runtime_handle().spawn(async move {
-            source::run(first, &mut intended, updates, test_runtime_handle()).await
+        let run = nuclei::spawn(async move {
+            source::run(
+                first,
+                &mut intended,
+                updates,
+                gents_store::test_support::test_edge(),
+            )
+            .await
         });
         let update = super::tests::told(&told).await;
         assert!(
@@ -835,7 +839,7 @@ pub(super) mod tests {
         (intents, told, run)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_lost_source_still_lists_nodes_and_switches() {
         let (home, studio) = cli_home().await;
         let (intents, told, run) = lost_source(home.path(), &studio, &studio).await;
@@ -862,10 +866,10 @@ pub(super) mod tests {
             local: false,
         };
         intents.send(switch(&rack)).unwrap();
-        assert_eq!(super::super::tests::within(run).await.unwrap(), Some(rack));
+        assert_eq!(super::super::tests::within(run).await, Some(rack));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn work_for_remote_binds_the_saved_did() {
         let (home, _) = cli_home().await;
         let rack = saved_node(
@@ -881,7 +885,7 @@ pub(super) mod tests {
         assert_eq!(work.access().actor_did().as_deref(), Some(identity.did()));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn drive_moves_from_a_lost_node_to_the_next() {
         let (home, studio) = cli_home().await;
         let closed = "http://127.0.0.1:1/api/v0/graphql";
@@ -931,17 +935,17 @@ pub(super) mod tests {
         runtime: &gents::client_test_support::ServedRuntimeHome,
         name: &str,
     ) -> String {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use nuclei::io::{AsyncReadExt, AsyncWriteExt};
         let upstream = runtime.graphql().trim_start_matches("http://");
         let upstream = upstream.split('/').next().unwrap().to_string();
         let status = serde_json::json!({"node_did": runtime.node_did(), "node_name": name});
         let status = status.to_string();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             while let Ok((mut client, _)) = listener.accept().await {
                 let (upstream, status) = (upstream.clone(), status.clone());
-                tokio::spawn(async move {
+                nuclei::spawn(async move {
                     let mut head = vec![0; 8192];
                     let Ok(read) = client.read(&mut head).await else {
                         return;
@@ -955,15 +959,17 @@ pub(super) mod tests {
                         let _ = client.write_all(answer.as_bytes()).await;
                         return;
                     }
-                    let Ok(mut server) = tokio::net::TcpStream::connect(&upstream).await else {
+                    let Ok(mut server) = nuclei::net::TcpStream::connect(&upstream).await else {
                         return;
                     };
                     if server.write_all(&head[..read]).await.is_ok() {
-                        let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+                        let _ = nuclei::io::copy_bidirectional(&mut client, &mut server).await;
                     }
-                });
+                })
+                .detach();
             }
-        });
+        })
+        .detach();
         address
     }
 
@@ -1008,7 +1014,7 @@ pub(super) mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn add_node_shows_the_desktops_copy_and_this_terminal() {
         use super::super::testing::{keys_of, shown_values};
         use gents_shell::source::FieldKind;
@@ -1046,7 +1052,7 @@ pub(super) mod tests {
         assert!(form.actions.is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_address_nothing_answers_fails_under_the_field() {
         let (home, studio) = cli_home().await;
         let port = std::net::TcpListener::bind("127.0.0.1:0")
@@ -1087,7 +1093,7 @@ pub(super) mod tests {
         assert!(saved(home.path()).await.unwrap().is_empty());
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[nuclei::test(threads = 4)]
     async fn adding_a_node_saves_a_waiting_connection() {
         let runtime = gents::client_test_support::ServedRuntimeHome::start().await;
         let address = served_at(&runtime, "rack-7").await;
@@ -1141,7 +1147,7 @@ pub(super) mod tests {
         runtime.shutdown().await;
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[nuclei::test(threads = 4)]
     async fn a_waiting_node_is_asked_again_and_a_refused_one_requests_again() {
         use gents_protocol::client_access::{ClientAccessDecision, DecideClientAccess};
         let runtime = gents::client_test_support::ServedRuntimeHome::start().await;
@@ -1211,7 +1217,7 @@ pub(super) mod tests {
         format!("http://127.0.0.1:{port}/api/v0/graphql")
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn rename_saves_the_label_this_terminal_shows() {
         use gents_shell::source::{FormError, FormValues};
         let (home, studio) = cli_home().await;
@@ -1288,7 +1294,7 @@ pub(super) mod tests {
         assert_eq!(super::tests::told(&told).await, refused);
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[nuclei::test(threads = 4)]
     async fn check_says_what_the_node_answers() {
         use gents_protocol::client_access::{ClientAccessDecision, DecideClientAccess};
         let (home, studio) = cli_home().await;
@@ -1338,7 +1344,7 @@ pub(super) mod tests {
         runtime.shutdown().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn removing_asks_then_forgets_the_connection() {
         let (home, studio) = cli_home().await;
         let approved = Some(ClientAccessState::Approved);
@@ -1387,7 +1393,7 @@ pub(super) mod tests {
         assert!(saved(home.path()).await.unwrap().is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn removing_the_current_node_returns_to_this_computer() {
         let (home, studio) = cli_home().await;
         let approved = Some(ClientAccessState::Approved);
@@ -1407,12 +1413,12 @@ pub(super) mod tests {
         intents.send(act).unwrap();
 
         let ended = super::super::tests::within(run).await;
-        assert_eq!(ended.unwrap(), Some(studio));
+        assert_eq!(ended, Some(studio));
         assert_eq!(notice_told(&told).await, "Connection removed");
         assert!(saved(home.path()).await.unwrap().is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_failed_remove_of_the_current_node_stays_on_it() {
         let (home, studio) = cli_home().await;
         let approved = Some(ClientAccessState::Approved);
@@ -1453,7 +1459,7 @@ pub(super) mod tests {
         assert!(!run.is_finished());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn drive_says_an_unreachable_remote_is_offline() {
         let (home, studio) = cli_home().await;
         let approved = Some(ClientAccessState::Approved);

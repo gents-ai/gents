@@ -55,7 +55,7 @@ fn reported_socket(readiness: &Value, configured: SocketAddr) -> Result<SocketAd
 
 #[cfg(target_os = "macos")]
 async fn observe_udp(pid: u32, configured: SocketAddr, expected: Option<SocketAddr>) -> Result<()> {
-    let output = tokio::process::Command::new("/usr/sbin/lsof")
+    let output = nuclei::process::Command::new("/usr/sbin/lsof")
         .args(["-a", "-p", &pid.to_string(), "-iUDP", "-nP", "-Ftn"])
         .output()
         .await
@@ -131,11 +131,11 @@ pub async fn spawn_observed_server(
     let registered_gents_home = support::process::served_home_dir(home, args);
     let owned_home = home.to_owned();
     let owned_args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-    let mut serve = tokio::task::spawn_blocking(move || {
+    let mut serve = nuclei::task::spawn_blocking(move || {
         let args: Vec<&str> = owned_args.iter().map(String::as_str).collect();
         support::spawn_server_with_env(&owned_home, port, &args, &[("RUST_LOG", LOG)])
     })
-    .await??;
+    .await?;
     let stdout = serve
         .stdout_log
         .as_ref()
@@ -148,7 +148,7 @@ pub async fn spawn_observed_server(
         .context("server stderr capture")?
         .path()
         .to_owned();
-    let (stdout_tx, mut stdout_changes) = tokio::sync::mpsc::unbounded_channel();
+    let (stdout_tx, mut stdout_changes) = nuclei::sync::mpsc::unbounded_channel();
     let mut stdout_watch = notify::recommended_watcher(move |event| {
         let _ = stdout_tx.send(event);
     })?;
@@ -157,33 +157,33 @@ pub async fn spawn_observed_server(
         &stdout,
         notify::RecursiveMode::NonRecursive,
     )?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(30);
     let mut startup_samples = 0;
     let readiness = loop {
         observe_udp(serve.child.id(), configured, None).await?;
         startup_samples += 1;
-        let output = tokio::fs::read_to_string(&stdout).await?;
+        let output = nuclei::fs::read_to_string(&stdout).await?;
         if let Some(value) = support::process::server_readiness_json(&output) {
             break value;
         }
         ensure!(
             serve.child.try_wait()?.is_none(),
             "server exited during bind observation: {}",
-            tokio::fs::read_to_string(&stderr).await?
+            nuclei::fs::read_to_string(&stderr).await?
         );
-        match tokio::time::timeout_at(deadline, stdout_changes.recv()).await {
+        match nuclei::time::timeout_at(deadline, stdout_changes.recv()).await {
             Ok(Some(event)) => {
                 event?;
             }
             Ok(None) => anyhow::bail!("server stdout watch closed"),
             Err(_) => anyhow::bail!(
                 "server readiness timed out: {}",
-                tokio::fs::read_to_string(&stderr).await?
+                nuclei::fs::read_to_string(&stderr).await?
             ),
         }
     };
     drop(stdout_watch);
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         support::graphql::register_served_home(
             &registered_home,
             &registered_gents_home,
@@ -191,14 +191,14 @@ pub async fn spawn_observed_server(
             port,
         )
     })
-    .await??;
+    .await?;
     let actual = reported_socket(&readiness, configured)?;
-    let finish = tokio::time::Instant::now() + Duration::from_secs(2);
+    let finish = nuclei::time::Instant::now() + Duration::from_secs(2);
     let mut ready_samples = 0;
-    while tokio::time::Instant::now() < finish {
+    while nuclei::time::Instant::now() < finish {
         observe_udp(serve.child.id(), configured, Some(actual)).await?;
         ready_samples += 1;
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        nuclei::time::sleep(Duration::from_millis(100)).await;
     }
     ensure!(
         startup_samples > 0 && ready_samples > 1,
@@ -216,11 +216,11 @@ pub async fn spawn_observed_server(
 ) -> Result<(ServeProcess, u16, Value)> {
     let home = home.to_owned();
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-    let (serve, port, readiness) = tokio::task::spawn_blocking(move || {
+    let (serve, port, readiness) = nuclei::task::spawn_blocking(move || {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         support::spawn_server_with_ready_json_recovering(&home, port, &args, &[])
     })
-    .await??;
+    .await?;
     reported_socket(&readiness, configured)?;
     Ok((serve, port, readiness))
 }

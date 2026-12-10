@@ -13,7 +13,7 @@ fn agent_identities(directory: &std::path::Path) -> anyhow::Result<(KeyIdentity,
     ))
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_provider_inputs_require_the_selected_agent_to_read_exact_documents(
 ) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
@@ -139,7 +139,7 @@ async fn modeled_provider_inputs_require_the_selected_agent_to_read_exact_docume
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_inference_inputs_require_each_selected_native_document() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let owner =
@@ -335,23 +335,23 @@ async fn modeled_inference_inputs_require_each_selected_native_document() -> any
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_provider_inputs_recheck_backend_metadata_as_agent() -> anyhow::Result<()> {
     use gents_store::config_client::{GraphqlEndpoint, NodePermission};
 
     let directory = tempfile::tempdir()?;
     let key_path = directory.path().to_owned();
-    let (runtime, user, agent) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+    let (runtime, user, agent) = nuclei::task::spawn_blocking(move || -> anyhow::Result<_> {
         Ok((
             KeyIdentity::load_or_create(key_path.join("runtime"), None)?,
             KeyIdentity::load_or_create(key_path.join("user"), None)?,
             KeyIdentity::load_or_create(key_path.join("agent"), None)?,
         ))
     })
-    .await??;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+    .await?;
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0")
         .await?
-        .into_std()?;
+        .into_inner();
     let address = listener.local_addr()?;
     let node = Arc::new(
         defra_node::Node::builder()

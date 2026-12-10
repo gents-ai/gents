@@ -5,14 +5,15 @@
 use rapidhash::RapidHashMap;
 use std::fmt;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 
 use gents_claude::oauth::{self, AuthorizeRequest, ClientOverride, ExchangeRequest, Pkce};
 use gents_login_ui::CallbackPage;
+use nuclei::sync::{mpsc, Notify};
 use rand::RngCore;
 use tiny_http::Server;
-use tokio::sync::{mpsc, Notify};
 use url::Url;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,27 +57,47 @@ impl fmt::Debug for LoginTokens {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ShutdownHandle {
+    cancelled: Arc<AtomicBool>,
     notify: Arc<Notify>,
+    server: Arc<Server>,
+}
+
+impl fmt::Debug for ShutdownHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShutdownHandle").finish_non_exhaustive()
+    }
 }
 
 impl ShutdownHandle {
     pub fn shutdown(&self) {
+        self.cancelled.store(true, Ordering::Release);
         self.notify.notify_one();
+        self.server.unblock();
     }
 }
 
 pub struct LoginServer {
     pub auth_url: String,
     pub actual_port: u16,
-    task: tokio::task::JoinHandle<io::Result<LoginTokens>>,
+    task: Option<nuclei::Task<io::Result<LoginTokens>>>,
     shutdown: ShutdownHandle,
 }
 
+impl Drop for LoginServer {
+    fn drop(&mut self) {
+        self.shutdown.shutdown();
+    }
+}
+
 impl LoginServer {
-    pub async fn block_until_done(self) -> io::Result<LoginTokens> {
-        self.task
+    pub async fn block_until_done(mut self) -> io::Result<LoginTokens> {
+        let task = self
+            .task
+            .take()
+            .expect("login callback task is present before awaiting");
+        task.join()
             .await
             .map_err(|error| io::Error::other(format!("login callback task failed: {error}")))?
     }
@@ -115,15 +136,23 @@ pub fn run_loopback_login(options: LoginOptions) -> io::Result<LoginServer> {
         }
     });
 
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let task_cancelled = cancelled.clone();
     let notify = Arc::new(Notify::new());
     let task_notify = notify.clone();
     let task_server = server.clone();
-    let task = tokio::spawn(async move {
+    let task = nuclei::spawn(async move {
         let result = loop {
-            tokio::select! {
+            if task_cancelled.load(Ordering::Acquire) {
+                break Err(io::Error::other("Claude login was cancelled"));
+            }
+            nuclei::select! {
                 _ = task_notify.notified() => break Err(io::Error::other("Claude login was cancelled")),
                 request = receiver.recv() => {
                     let Some(request) = request else {
+                        if task_cancelled.load(Ordering::Acquire) {
+                            break Err(io::Error::other("Claude login was cancelled"));
+                        }
                         break Err(io::Error::other("Claude login callback server stopped"));
                     };
                     let outcome =
@@ -131,7 +160,7 @@ pub fn run_loopback_login(options: LoginOptions) -> io::Result<LoginServer> {
                             .await;
                     let (page, completed) = outcome.into_parts();
                     let response = gents_login_ui::response(page);
-                    let _ = tokio::task::spawn_blocking(move || request.respond(response)).await;
+                    let _ = nuclei::task::spawn_blocking(move || request.respond(response)).join().await;
                     if let Some(result) = completed {
                         break result;
                     }
@@ -145,8 +174,12 @@ pub fn run_loopback_login(options: LoginOptions) -> io::Result<LoginServer> {
     Ok(LoginServer {
         auth_url,
         actual_port,
-        task,
-        shutdown: ShutdownHandle { notify },
+        task: Some(task),
+        shutdown: ShutdownHandle {
+            cancelled,
+            notify,
+            server,
+        },
     })
 }
 
@@ -371,7 +404,8 @@ pub(crate) async fn exchange_code(
         client_id: Some(&options.client_id),
     })
     .map_err(io::Error::other)?;
-    let response = reqwest::Client::new()
+    let edge = gents_protocol::graphql::process_edge().map_err(io::Error::other)?;
+    let response = net::http::Client::new(edge)
         .post(&options.token_url)
         .timeout(std::time::Duration::from_millis(post.timeout_ms))
         .header("Content-Type", "application/json")
@@ -393,7 +427,7 @@ pub(crate) async fn exchange_code(
     login_tokens(&body, now_ms()?)
 }
 
-fn redacted_transport_error(error: reqwest::Error) -> io::Error {
+fn redacted_transport_error(error: net::Error) -> io::Error {
     let kind = if error.is_timeout() {
         "timed out"
     } else if error.is_connect() {
@@ -435,7 +469,7 @@ mod tests {
         assert!(!rendered.contains(&pkce.verifier), "{rendered}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn exchange_error_never_echoes_the_code() {
         let (url, _handle) = one_shot_server(401, r#"{"error":"invalid_grant"}"#).await;
         let opts = LoginOptions {
@@ -512,7 +546,7 @@ mod tests {
         assert_eq!(params["scope"], oauth::LOGIN_SCOPES.join(" "));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn exchange_posts_the_owner_body_and_parses_the_response() {
         let (url, handle) = one_shot_server(200, FULL_RESPONSE).await;
         let opts = LoginOptions {
@@ -524,7 +558,7 @@ mod tests {
             .await
             .expect("tokens");
         assert_eq!(tokens.refresh_token, "refresh-1");
-        let request = handle.await.expect("server");
+        let request = handle.join().await.expect("server");
         let body: serde_json::Value =
             serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
         assert_eq!(body["grant_type"], "authorization_code");
@@ -535,16 +569,13 @@ mod tests {
         assert_eq!(body["code_verifier"], pkce.verifier);
     }
 
-    async fn one_shot_server(
-        status: u16,
-        body: &'static str,
-    ) -> (String, tokio::task::JoinHandle<String>) {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+    async fn one_shot_server(status: u16, body: &'static str) -> (String, nuclei::Task<String>) {
+        use nuclei::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = nuclei::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind");
         let url = format!("http://{}/v1/oauth/token", listener.local_addr().unwrap());
-        let handle = tokio::spawn(async move {
+        let handle = nuclei::spawn(async move {
             let (mut socket, _) = listener.accept().await.expect("accept");
             let mut buf = Vec::new();
             let mut chunk = [0u8; 4096];

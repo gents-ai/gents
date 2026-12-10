@@ -570,7 +570,7 @@ fn starter_receipt(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn recorded_summary_starters_follow_the_starter_verification_model() {
     use crate::test_support::SessionRead;
     use gents_store::identity::NodeIdentity;
@@ -676,16 +676,16 @@ async fn recorded_summary_starters_follow_the_starter_verification_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn build_runtime_snapshot_resolves_deployments_concurrently() {
     use crate::client_runtime::ClientRuntime;
     use crate::snapshot::build_runtime_snapshot;
     use axum::routing::{get, post};
     use gents_store::client_journal::paths::DesktopPaths;
     use gents_store::identity::NodeIdentity;
+    use nuclei::sync::Barrier;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
-    use tokio::sync::Barrier;
 
     let dir = tempfile::tempdir().unwrap();
     let signer = Arc::new(
@@ -704,11 +704,10 @@ async fn build_runtime_snapshot_resolves_deployments_concurrently() {
     let mut server_tasks = Vec::new();
     for (node_idx, label) in [(1, "Alpha"), (2, "Beta")] {
         let node_key = Arc::new(
-            tokio::task::spawn_blocking(move || {
+            nuclei::task::spawn_blocking(move || {
                 gents_store::test_support::test_identity(&format!("concurrent-node-{node_idx}"))
             })
-            .await
-            .unwrap(),
+            .await,
         );
         let node_did = NodeIdentity::did(node_key.as_ref()).to_owned();
         let source = gents_protocol::session::SessionReference {
@@ -807,11 +806,9 @@ async fn build_runtime_snapshot_resolves_deployments_concurrently() {
                     }
                 }),
             );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let graphql = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
-        server_tasks.push(tokio::spawn(async move {
-            let _ = axum::serve(listener, router).await;
-        }));
+        let (addr, handle) = gents_store::test_support::spawn_test_router(router).await;
+        let graphql = format!("http://{addr}/api/v0/graphql");
+        server_tasks.push(handle);
 
         core.connect_runtime(gents_protocol::runtime_connection::RuntimeConnection {
             node_did: node_did.clone(),
@@ -834,7 +831,7 @@ async fn build_runtime_snapshot_resolves_deployments_concurrently() {
     }
 
     gate_starters.store(true, Ordering::SeqCst);
-    let snapshot = tokio::time::timeout(
+    let snapshot = nuclei::time::timeout(
         gents_store::test_support::STALL_CEILING,
         build_runtime_snapshot(&core),
     )

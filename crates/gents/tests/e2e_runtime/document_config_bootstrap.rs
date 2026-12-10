@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use crate::support::agent_requests::RequestActors;
 use crate::support::{managed_agent_fixture, trial_store};
 
-#[tokio::test]
+#[nuclei::test]
 async fn canonical_config_roundtrips_scoped_references_and_preserves_explicit_default() {
     let db = trial_store("document-config-scoped-roundtrip").await;
     // The enrolled User creates the Node and its Agent (with its creation
@@ -185,7 +185,7 @@ async fn canonical_config_roundtrips_scoped_references_and_preserves_explicit_de
     assert_eq!(models, ["model-a", "test-model"]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_create_returns_its_physical_receipt() {
     let db = trial_store("session-create-receipt").await;
     let actors = RequestActors::new(&db).await;

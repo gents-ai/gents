@@ -16,7 +16,7 @@ async fn observe(access: &ConfigAccess, owner: &str, selected: &str) -> bool {
         .is_ok()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn enabled_and_native_invoke_are_independent_at_unattended_admission() -> anyhow::Result<()> {
     let home = tempfile::tempdir()?;
     let root =
@@ -140,7 +140,7 @@ async fn enabled_and_native_invoke_are_independent_at_unattended_admission() -> 
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn missing_native_node_authority_is_not_treated_as_invoke() -> anyhow::Result<()> {
     let home = tempfile::tempdir()?;
     let root =

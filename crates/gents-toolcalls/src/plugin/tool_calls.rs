@@ -293,7 +293,7 @@ mod tests {
         ));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_child_is_asked_for_a_structured_result_only_where_it_offers_one() {
         let forms = Arc::new(FormCheckingToolEffects::default());
         let parent = gents_loop::tool::ToolCallEnvelope::default()
@@ -321,7 +321,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn rounds_chain_a_query_result_into_a_chart_without_model_calls() {
         let tools = Arc::new(RecordingToolEffects::default());
         let parent = gents_loop::tool::ToolCallEnvelope::default()
@@ -375,7 +375,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_installed_wasm_plugin_gets_only_explicitly_granted_tool_calls() {
         use gents_loop::tool::ToolDyn;
         use gents_pack::plugin::test_fixtures::{asking_plugin_wat, installed_plugin};
@@ -408,7 +408,7 @@ mod tests {
         assert!(Session::for_call(true, &gents_loop::tool::ToolCallEnvelope::default()).is_none());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn receipt_records_effective_tool_service_and_exact_first_guest_input() {
         use gents_loop::tool::ToolDyn;
         use gents_pack::plugin::test_fixtures::installed_echo;
@@ -457,7 +457,7 @@ mod tests {
         assert!(tools.0.lock().unwrap().is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_fatal_hook_termination_cannot_be_swallowed_by_the_guest() {
         let parent = gents_loop::tool::ToolCallEnvelope::default()
             .with_effects(Some(
@@ -519,7 +519,7 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn tool_call_availability_conforms_to_lean() {
         for case in gents_lean_vocab::families::plugin_resources_availabilities::cases() {
             let granted = case.input.grant;
@@ -591,7 +591,7 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn serving_children_is_not_charged_to_the_guest_clock() {
         let clock = RoundClock::new();
         let parent = gents_loop::tool::ToolCallEnvelope::default()
@@ -647,7 +647,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_child_parked_on_operator_consent_is_not_charged_to_the_guest_clock() {
         let home = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();

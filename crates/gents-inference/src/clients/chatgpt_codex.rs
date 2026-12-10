@@ -252,7 +252,7 @@ pub async fn build_responses_client(
         bearer,
         crate::rendered_request::RenderedRequestCapturingHttpClient::new(
             crate::clients::provider_http::ProviderHttpClient::with_usage(
-                Default::default(),
+                net::http::Client::new(gents_protocol::graphql::process_edge()?),
                 usage,
             ),
         ),

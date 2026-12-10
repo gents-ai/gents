@@ -91,9 +91,13 @@ pub(super) fn document(
 /// Tests the endpoint `values` name for the service `id`, with the desktop's toasts
 /// (`ToolServicesPanel.tsx:91-111`); the bridge's status for a test that answers is "ok"
 /// (`gents-desktop-bridge/src/commands/tool_service.rs:36`).
-pub(super) async fn test(values: &[(String, String)], id: &str) -> (String, Tone) {
+pub(super) async fn test(
+    edge: edge::Edge,
+    values: &[(String, String)],
+    id: &str,
+) -> (String, Tone) {
     let tested = match target(values, id) {
-        Ok(target) => test_tool_service(&target)
+        Ok(target) => test_tool_service(edge, &target)
             .await
             .map_err(|error| format!("{error:#}")),
         Err(problem) => Err(problem.message),

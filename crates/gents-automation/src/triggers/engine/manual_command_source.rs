@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use chrono::{SecondsFormat, Utc};
 use defra_node::Node as EmbeddedNode;
-use tokio::sync::watch;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::watch;
+use nuclei::sync::CancellationToken;
 
 use crate::triggers::engine::command::{
     boot_recovery_decision, manual_claim_decision, BootRecoveryDecision, ManualClaimDecision,
@@ -352,9 +352,8 @@ impl ManualCommandSource {
     }
 
     async fn wait_for_change(&mut self) -> bool {
-        let fallback = tokio::time::sleep(self.fallback_poll);
-        tokio::pin!(fallback);
-        tokio::select! {
+        let mut fallback = std::pin::pin!(nuclei::time::sleep(self.fallback_poll));
+        nuclei::select! {
             biased;
             _ = self.cancel.cancelled() => false,
             changed = self.snapshot_rx.changed(), if self.snapshot_open => {
@@ -379,7 +378,7 @@ impl ManualCommandSource {
                     }
                 }
             }
-            _ = &mut fallback => true,
+            _ = fallback.as_mut() => true,
         }
     }
 }
@@ -537,7 +536,7 @@ fn build_fire_intent(
             };
             if let Some(error) = error {
                 let finished_at = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
-                tokio::spawn(async move {
+                nuclei::spawn(async move {
                     if let Err(record_err) = gents_documents::fail_manual_command_run(
                         &node,
                         &local_did,
@@ -554,7 +553,8 @@ fn build_fire_intent(
                             "failed to record rejected manual command Task run"
                         );
                     }
-                });
+                })
+                .detach();
             }
         }),
     }

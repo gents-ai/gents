@@ -470,7 +470,7 @@ pub(super) async fn apply_projection_acp_read_filter(
 
 pub(super) struct ProjectionAcpReadDecider<'a> {
     scope: &'a ProjectionAcpReadScope,
-    client: reqwest::Client,
+    client: net::http::Client,
     cache: BTreeMap<(String, String), bool>,
 }
 
@@ -478,9 +478,8 @@ impl<'a> ProjectionAcpReadDecider<'a> {
     fn new(scope: &'a ProjectionAcpReadScope) -> Result<Self> {
         Ok(Self {
             scope,
-            client: reqwest::Client::builder()
-                .timeout(Duration::from_secs(10))
-                .build()
+            client: gents_protocol::graphql::http_client_builder()
+                .and_then(|builder| builder.timeout(Duration::from_secs(10)).build())
                 .context("building ACP decision client")?,
             cache: BTreeMap::new(),
         })
@@ -777,14 +776,11 @@ mod tests {
     async fn spawn_mock_acp(
         allowed: BTreeMap<(String, String), bool>,
     ) -> Result<ProjectionAcpReadScope> {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-        let addr = listener.local_addr()?;
+        let (listener, addr) = gents_store::http_server::bind_loopback().await?;
         let router = Router::new()
             .route("/api/v0/acp/document/decide", post(mock_acp_decide))
             .with_state(Arc::new(allowed));
-        tokio::spawn(async move {
-            let _ = axum::serve(listener, router).await;
-        });
+        gents_store::test_support::spawn_test_router_on(listener, router).detach();
         Ok(ProjectionAcpReadScope {
             caller: gents_store::config_client::GraphqlEndpoint::anonymous(format!(
                 "http://{addr}/api/v0/graphql"
@@ -932,7 +928,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn projection_acp_filter_omits_rows_denied_by_defradb_acp() -> Result<()> {
         let mut allowed = BTreeMap::new();
         for (resource_name, doc_id) in [
@@ -995,7 +991,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn projection_acp_filter_uses_configured_resource_names() -> Result<()> {
         let mut allowed = BTreeMap::new();
         for (resource_name, doc_id) in [
@@ -1036,7 +1032,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn projection_acp_filter_denies_root_request_fail_closed() -> Result<()> {
         let scope = spawn_mock_acp(BTreeMap::new()).await?;
         let error = apply_projection_acp_read_filter(acp_fixture_rows(), &scope)

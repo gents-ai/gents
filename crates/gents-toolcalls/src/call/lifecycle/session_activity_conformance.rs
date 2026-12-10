@@ -93,7 +93,7 @@ fn modeled_observation(
     modeled
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn tool_publications_follow_lean_session_activity() {
     for case in gents_lean_vocab::families::contracts_tool_activity::cases::<String>() {
         let input = &case.input;

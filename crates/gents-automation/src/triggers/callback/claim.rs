@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use defra_node::Node as EmbeddedNode;
 
-use super::documents::{update_invocation_mutation, CallbackInvocationDoc};
+use super::documents::{update_invocation_in_txn, CallbackInvocationDoc};
 use super::{
     LIFECYCLE_CLAIMED, LIFECYCLE_DENIED, LIFECYCLE_FAILED, LIFECYCLE_PENDING, LIFECYCLE_RUNNING,
     LIFECYCLE_SUCCEEDED,
@@ -78,10 +78,9 @@ pub async fn claim_invocation(
                 .to_owned(),
         );
     }
-    let mutation = update_invocation_mutation(&claimed, Some(LIFECYCLE_PENDING));
-    let response = access
+    let updated = access
         .transact_write("callback.claim_invocation", |txn| {
-            let mutation = &mutation;
+            let claimed = &claimed;
             Box::pin(async move {
                 let (binding_doc, binding) = gents_documents::read_desired_state_record_in_txn(
                     txn,
@@ -161,15 +160,11 @@ pub async fn claim_invocation(
                         "callback module changed before claim"
                     );
                 }
-                txn.execute_local_response(mutation)
-                    .await
-                    .map_err(Into::<anyhow::Error>::into)
+                update_invocation_in_txn(txn, claimed, Some(LIFECYCLE_PENDING)).await
             })
         })
         .await?;
-    if gents_store::graphql::single_mutation_document(&response, "update_CallbackInvocation")?
-        .is_some()
-    {
+    if updated {
         return Ok(Some(claimed));
     }
     let current = super::documents::load_invocation(

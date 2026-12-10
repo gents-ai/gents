@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 use uuid::Uuid;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn config_apply_reconciles_running_context_without_restart() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let home = tempdir.path().join("home");

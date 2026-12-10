@@ -1,12 +1,12 @@
-#[tokio::test]
+#[nuclei::test]
 async fn pairing_sweep_races_shutdown_as_the_lean_supervisor_model() {
     for case in gents_lean_vocab::families::pairing_reconcile_supervisor_shutdown_race::cases() {
         let store = MockStore::with_desired(Some(PairingDesired {
             replicator_addresses: set(&[TEST_TRANSPORT_ADDRESS_A]),
             ..Default::default()
         }));
-        let started = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
+        let started = Arc::new(nuclei::sync::Notify::new());
+        let release = Arc::new(nuclei::sync::Notify::new());
         let admin = MockAdmin {
             active_peers_started: Some(started.clone()),
             active_peers_release: Some(release.clone()),
@@ -24,9 +24,9 @@ async fn pairing_sweep_races_shutdown_as_the_lean_supervisor_model() {
             &mut dropped,
             &cancel,
         );
-        tokio::pin!(sweep);
+        let mut sweep = std::pin::pin!(sweep);
 
-        tokio::select! {
+        nuclei::select! {
             _ = started.notified() => {}
             result = &mut sweep => panic!("{}: sweep returned before admin barrier: {result:?}", case.input.name),
         }
@@ -34,13 +34,13 @@ async fn pairing_sweep_races_shutdown_as_the_lean_supervisor_model() {
         if case.input.cancelled_during_admin_wait {
             cancel.cancel();
         }
-        let before_release = tokio::time::timeout(Duration::from_millis(100), &mut sweep).await;
+        let before_release = nuclei::time::timeout(Duration::from_millis(100), &mut sweep).await;
         let resolved_inside = before_release.is_ok();
         let completed = match before_release {
             Ok(completed) => Some(completed),
             Err(_) => {
                 release.notify_one();
-                tokio::time::timeout(Duration::from_millis(100), &mut sweep)
+                nuclei::time::timeout(Duration::from_millis(100), &mut sweep)
                     .await
                     .ok()
             }
@@ -56,12 +56,12 @@ async fn pairing_sweep_races_shutdown_as_the_lean_supervisor_model() {
     }
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn pairing_reconciler_retries_sweeps_as_the_lean_supervisor_model() {
     for case in gents_lean_vocab::families::pairing_reconcile_supervisor_sweep_retry::cases() {
-        let enumeration_started = Arc::new(tokio::sync::Notify::new());
-        let enumeration_release = Arc::new(tokio::sync::Notify::new());
-        let convergence_completed = Arc::new(tokio::sync::Notify::new());
+        let enumeration_started = Arc::new(nuclei::sync::Notify::new());
+        let enumeration_release = Arc::new(nuclei::sync::Notify::new());
+        let convergence_completed = Arc::new(nuclei::sync::Notify::new());
         let store = MockStore {
             desired: Mutex::new(Ok(Some(PairingDesired {
                 replicator_addresses: set(&["addr1"]),
@@ -87,11 +87,11 @@ async fn pairing_reconciler_retries_sweeps_as_the_lean_supervisor_model() {
                 crate::p2p_reconcile::intervals::DEFAULT_SWEEP,
                 &cancel,
             );
-        tokio::pin!(reconciler);
-        let started_at = tokio::time::Instant::now();
+        let mut reconciler = std::pin::pin!(reconciler);
+        let started_at = nuclei::time::Instant::now();
 
-        let terminated_before_enumeration = tokio::time::timeout(Duration::from_secs(1), async {
-            tokio::select! {
+        let terminated_before_enumeration = nuclei::time::timeout(Duration::from_secs(1), async {
+            nuclei::select! {
                 _ = enumeration_started.notified() => false,
                 _ = &mut reconciler => true,
             }
@@ -100,7 +100,7 @@ async fn pairing_reconciler_retries_sweeps_as_the_lean_supervisor_model() {
         .unwrap_or_else(|_| panic!("{}: the enumeration never succeeded", case.input.name));
         let attempts = *store.list_peer_ids_calls.lock().unwrap() as u64;
         let retry_trigger = (attempts > 1).then(|| {
-            if tokio::time::Instant::now() == started_at {
+            if nuclei::time::Instant::now() == started_at {
                 "immediateFirstIntervalTick".to_string()
             } else {
                 "laterIntervalTick".to_string()
@@ -109,10 +109,10 @@ async fn pairing_reconciler_retries_sweeps_as_the_lean_supervisor_model() {
         let emitted_before_convergence = admin.emitted.lock().unwrap().clone();
 
         let converged = convergence_completed.notified();
-        tokio::pin!(converged);
+        let mut converged = std::pin::pin!(converged);
         enumeration_release.notify_one();
-        let terminated_before_convergence = tokio::time::timeout(Duration::from_secs(1), async {
-            tokio::select! {
+        let terminated_before_convergence = nuclei::time::timeout(Duration::from_secs(1), async {
+            nuclei::select! {
                 _ = &mut converged => false,
                 _ = &mut reconciler => true,
             }
@@ -129,7 +129,7 @@ async fn pairing_reconciler_retries_sweeps_as_the_lean_supervisor_model() {
         );
 
         cancel.cancel();
-        let cancellation_prioritized = tokio::time::timeout(Duration::from_millis(100), &mut reconciler)
+        let cancellation_prioritized = nuclei::time::timeout(Duration::from_millis(100), &mut reconciler)
             .await
             .is_ok();
         case.check(
@@ -144,7 +144,7 @@ async fn pairing_reconciler_retries_sweeps_as_the_lean_supervisor_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stale_peer_dial_does_not_head_of_line_block_ready_peer() {
     for case in gents_lean_vocab::families::pairing_sweep_scheduling_sweep::cases() {
         assert_eq!(
@@ -165,9 +165,9 @@ async fn stale_peer_dial_does_not_head_of_line_block_ready_peer() {
             ]),
             applied: Mutex::new(BTreeMap::new()),
         };
-        let stale_started = Arc::new(tokio::sync::Notify::new());
-        let stale_release = Arc::new(tokio::sync::Notify::new());
-        let replicator_installed = Arc::new(tokio::sync::Notify::new());
+        let stale_started = Arc::new(nuclei::sync::Notify::new());
+        let stale_release = Arc::new(nuclei::sync::Notify::new());
+        let replicator_installed = Arc::new(nuclei::sync::Notify::new());
         let admin = MockAdmin {
             blocked_connect_address: Some("stale-addr".into()),
             blocked_connect_started: Some(stale_started.clone()),
@@ -178,20 +178,20 @@ async fn stale_peer_dial_does_not_head_of_line_block_ready_peer() {
         let mut replay_connections = BTreeMap::new();
         let mut failing_peers = BTreeSet::new();
         let sweep = sweep_pairings(&admin, &store, &mut replay_connections, &mut failing_peers);
-        tokio::pin!(sweep);
+        let mut sweep = std::pin::pin!(sweep);
 
-        tokio::select! {
+        nuclei::select! {
             _ = stale_started.notified() => {}
             result = &mut sweep => panic!("sweep returned before stale dial barrier: {result:?}"),
         }
         let ready_installed =
-            tokio::time::timeout(Duration::from_millis(500), replicator_installed.notified())
+            nuclei::time::timeout(Duration::from_millis(500), replicator_installed.notified())
                 .await
                 .is_ok()
                 && admin.replicators.lock().unwrap().contains_key("ready-addr");
 
         stale_release.notify_one();
-        tokio::time::timeout(Duration::from_secs(1), &mut sweep)
+        nuclei::time::timeout(Duration::from_secs(1), &mut sweep)
             .await
             .expect("sweep must finish after stale dial is released")
             .expect("sweep result");
@@ -209,7 +209,7 @@ async fn stale_peer_dial_does_not_head_of_line_block_ready_peer() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn peer_reconnect_between_sweeps_replays_on_connection_event() {
     let filter = one_filter("AgentRequest", "requester_did", "did:key:peer");
     let store = MockStore::with_desired(Some(PairingDesired {
@@ -222,7 +222,7 @@ async fn peer_reconnect_between_sweeps_replays_on_connection_event() {
         replicator_addresses: set(&[TEST_TRANSPORT_ADDRESS_A]),
         replicator_filter: filter.clone(),
     };
-    let installed = Arc::new(tokio::sync::Notify::new());
+    let installed = Arc::new(nuclei::sync::Notify::new());
     let admin = MockAdmin {
         active: Mutex::new(vec![TEST_TRANSPORT_PEER_ID.into()]),
         replicator_installed: Some(installed.clone()),
@@ -250,12 +250,12 @@ async fn peer_reconnect_between_sweeps_replays_on_connection_event() {
                 crate::p2p_reconcile::intervals::DEFAULT_SWEEP,
                 &cancel,
             );
-    tokio::pin!(reconciler);
+    let mut reconciler = std::pin::pin!(reconciler);
 
     let startup_replay = installed.notified();
-    tokio::pin!(startup_replay);
-    tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::select! {
+    let mut startup_replay = std::pin::pin!(startup_replay);
+    nuclei::time::timeout(Duration::from_secs(5), async {
+        nuclei::select! {
             _ = &mut startup_replay => {}
             result = &mut reconciler => panic!("reconciler stopped: {result:?}"),
         }
@@ -273,9 +273,9 @@ async fn peer_reconnect_between_sweeps_replays_on_connection_event() {
         ));
     }
     let reconnect_replay = installed.notified();
-    tokio::pin!(reconnect_replay);
-    tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::select! {
+    let mut reconnect_replay = std::pin::pin!(reconnect_replay);
+    nuclei::time::timeout(Duration::from_secs(5), async {
+        nuclei::select! {
             _ = &mut reconnect_replay => {}
             result = &mut reconciler => panic!("reconciler stopped: {result:?}"),
         }
@@ -294,12 +294,12 @@ async fn peer_reconnect_between_sweeps_replays_on_connection_event() {
     );
 
     cancel.cancel();
-    tokio::time::timeout(Duration::from_millis(100), &mut reconciler)
+    nuclei::time::timeout(Duration::from_millis(100), &mut reconciler)
         .await
         .expect("cancellation must stop the reconciler");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn sweep_deduplicates_snapshot_active_peers_and_list_replicators_in_steady_state() {
     let peer_id_1 = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7b1";
     let peer_id_2 = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7b2";
@@ -420,7 +420,7 @@ async fn sweep_deduplicates_snapshot_active_peers_and_list_replicators_in_steady
     assert_eq!(*admin.active_peers_calls.lock().unwrap(), 3);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pairing_batch_scoping_reconciles_changed_peer_preserves_dropped_and_falls_back() {
     let peer_a_transport = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7a1";
     let peer_b_transport = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7b2";
@@ -429,7 +429,7 @@ async fn pairing_batch_scoping_reconciles_changed_peer_preserves_dropped_and_fal
     let filter_a = one_filter("AgentRequest", "requester_did", "did:key:peer-a");
     let filter_b = one_filter("AgentRequest", "requester_did", "did:key:peer-b");
 
-    let sweep_completed = Arc::new(tokio::sync::Notify::new());
+    let sweep_completed = Arc::new(nuclei::sync::Notify::new());
     let store = CountingScopedStore {
         desired: Mutex::new(BTreeMap::from([
             (
@@ -521,12 +521,12 @@ async fn pairing_batch_scoping_reconciles_changed_peer_preserves_dropped_and_fal
         crate::p2p_reconcile::intervals::DEFAULT_SWEEP,
         &cancel,
     );
-    tokio::pin!(reconciler);
+    let mut reconciler = std::pin::pin!(reconciler);
 
     // Wait for initial startup sweep (installs/replays both peers).
-    tokio::time::timeout(gents_store::test_support::STALL_CEILING, async {
+    nuclei::time::timeout(gents_store::test_support::STALL_CEILING, async {
         while *store.completed_sweeps.lock().unwrap() < 1 {
-            tokio::select! {
+            nuclei::select! {
                 _ = sweep_completed.notified() => {}
                 result = &mut reconciler => panic!("reconciler stopped: {result:?}"),
             }
@@ -563,9 +563,9 @@ async fn pairing_batch_scoping_reconciles_changed_peer_preserves_dropped_and_fal
     emit_update(&mock_collection_id("Agent"), "agent-1");
     emit_update(&mock_collection_id("PeerPairingDesired"), "doc-peer-a");
 
-    tokio::time::timeout(gents_store::test_support::STALL_CEILING, async {
+    nuclei::time::timeout(gents_store::test_support::STALL_CEILING, async {
         while *store.completed_sweeps.lock().unwrap() <= before_scoped {
-            tokio::select! {
+            nuclei::select! {
                 _ = sweep_completed.notified() => {}
                 result = &mut reconciler => panic!("reconciler stopped: {result:?}"),
             }
@@ -588,9 +588,9 @@ async fn pairing_batch_scoping_reconciles_changed_peer_preserves_dropped_and_fal
             connected: true,
         },
     ));
-    tokio::time::timeout(gents_store::test_support::STALL_CEILING, async {
+    nuclei::time::timeout(gents_store::test_support::STALL_CEILING, async {
         while *store.completed_sweeps.lock().unwrap() <= before_reconnect {
-            tokio::select! {
+            nuclei::select! {
                 _ = sweep_completed.notified() => {}
                 result = &mut reconciler => panic!("reconciler stopped: {result:?}"),
             }
@@ -608,9 +608,9 @@ async fn pairing_batch_scoping_reconciles_changed_peer_preserves_dropped_and_fal
     let before_fallback = *store.completed_sweeps.lock().unwrap();
     store.desired_reads.lock().unwrap().clear();
     emit_update(&mock_collection_id("PeerPairingDesired"), "unknown-doc");
-    tokio::time::timeout(gents_store::test_support::STALL_CEILING, async {
+    nuclei::time::timeout(gents_store::test_support::STALL_CEILING, async {
         while *store.completed_sweeps.lock().unwrap() <= before_fallback {
-            tokio::select! {
+            nuclei::select! {
                 _ = sweep_completed.notified() => {}
                 result = &mut reconciler => panic!("reconciler stopped: {result:?}"),
             }
@@ -624,12 +624,12 @@ async fn pairing_batch_scoping_reconciles_changed_peer_preserves_dropped_and_fal
     assert!(fallback_reads.contains(&"peer-b".to_string()));
 
     cancel.cancel();
-    tokio::time::timeout(gents_store::test_support::STALL_CEILING, &mut reconciler)
+    nuclei::time::timeout(gents_store::test_support::STALL_CEILING, &mut reconciler)
         .await
         .expect("cancellation must stop the reconciler");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn graphql_pairing_state_store_load_sweep_snapshot_and_lookup_changed_doc_peers() {
     let dir = tempfile::tempdir().unwrap();
     let key_path = dir.path().join("node.key");

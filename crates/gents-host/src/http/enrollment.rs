@@ -7,8 +7,8 @@ use gents_protocol::enrollment::{
     EnrollmentOfferRecord, EnrollmentOperatorDecisionCommand, EnrollmentOperatorQueryCommand,
 };
 use gents_store::identity::NodeIdentity;
+use nuclei::sync::RwLock;
 use serde::Serialize;
-use tokio::sync::RwLock;
 
 pub type EnrollmentOfferIssuerHandle =
     Arc<RwLock<Option<gents_p2p::p2p_reconcile::EnrollmentOfferIssuer>>>;

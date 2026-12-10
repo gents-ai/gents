@@ -8,7 +8,7 @@ use gents_loop::provider::streaming::{CompletionStream, ModelStream, RawStreamin
 use crate::llm::admitted::hold_stream_guard;
 use crate::test_support::doubles::{AsyncFinalizeProbe, DropProbe};
 
-#[tokio::test]
+#[nuclei::test]
 async fn holds_guard_until_stream_eof_and_preserves_final_response_metadata() {
     let drops = Arc::new(AtomicUsize::new(0));
     let inner: ModelStream = futures::stream::iter(vec![
@@ -34,9 +34,9 @@ async fn holds_guard_until_stream_eof_and_preserves_final_response_metadata() {
     assert_eq!(guarded.message_id.as_deref(), Some("msg_123"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn finalization_failure_replaces_terminal_response_with_error() {
-    let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = nuclei::sync::oneshot::channel();
     let inner: ModelStream = futures::stream::iter(vec![Ok(RawStreamingChoice::FinalResponse(
         StreamEnd::default(),
     ))])
@@ -62,7 +62,7 @@ async fn finalization_failure_replaces_terminal_response_with_error() {
     assert!(guarded.next().await.is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn drops_guard_when_caller_drops_stream_before_eof() {
     let drops = Arc::new(AtomicUsize::new(0));
     let inner: ModelStream = futures::stream::pending().boxed();
@@ -79,7 +79,7 @@ async fn drops_guard_when_caller_drops_stream_before_eof() {
     assert_eq!(drops.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn drops_guard_when_inner_stream_errors() {
     let drops = Arc::new(AtomicUsize::new(0));
     let inner: ModelStream = futures::stream::iter(vec![Err(

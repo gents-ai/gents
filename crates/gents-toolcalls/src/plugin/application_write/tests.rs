@@ -42,7 +42,7 @@ enum Sibling {
     DeleteTarget,
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_sibling_write_stales_a_pending_preview_as_the_model_decides() {
     let (db, tool) = fixture().await;
     let node = db.node.clone();
@@ -159,7 +159,7 @@ async fn apply(tool: &WriteTool, preview: WriteParams) -> Result<Value> {
     tool.execute(&next).await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn preview_create_update_delete_and_fresh_reads_preserve_json() {
     let (db, tool) = fixture().await;
     let node = db.node.clone();
@@ -209,7 +209,7 @@ async fn preview_create_update_delete_and_fresh_reads_preserve_json() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn changed_targets_and_overbroad_selection_never_apply() {
     let (db, tool) = fixture().await;
     let node = db.node.clone();
@@ -310,7 +310,7 @@ async fn changed_targets_and_overbroad_selection_never_apply() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn managed_credentials_scope_and_injection_are_refused() {
     let (db, tool) = fixture().await;
     let node = db.node.clone();
@@ -334,7 +334,7 @@ async fn managed_credentials_scope_and_injection_are_refused() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_relationship_input_uses_the_target_document_id() {
     let node_db = gents_store::test_support::TestStore::start(
         "native-relationship-input-uses-the-targe",
@@ -369,7 +369,7 @@ async fn native_relationship_input_uses_the_target_document_id() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_collection_grant_cannot_bypass_native_document_acp() {
     use gents_store::identity::NodeIdentity;
     let home = tempfile::tempdir().unwrap();
@@ -512,7 +512,7 @@ async fn run_write_tool(tool: &WriteTool, args: Value) -> std::result::Result<Va
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn definition_documents_options_input_filter_max_targets_and_digest() {
     let (db, tool) = fixture().await;
     let node = db.node.clone();
@@ -539,7 +539,7 @@ async fn definition_documents_options_input_filter_max_targets_and_digest() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn help_with_collection_and_fields_option_mistake_recover_cleanly() {
     let (db, tool) = fixture().await;
     let node = db.node.clone();
@@ -798,7 +798,7 @@ mod plugin {
             .clone()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn plugin_insert_update_and_delete_commit() {
         let node = node().await;
         let grant = grant(&["Note"]);
@@ -841,7 +841,7 @@ mod plugin {
         node.shutdown().await.expect("node shutdown");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn plugin_writes_to_protected_collections_follow_the_model() {
         let node = node().await;
         for case in gents_lean_vocab::families::datastore_protection_plugin_write::cases() {
@@ -864,7 +864,7 @@ mod plugin {
         node.shutdown().await.expect("node shutdown");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn plugin_write_to_runtime_or_ungranted_collection_is_refused() {
         let node = node().await;
         for (granted, target) in [("AgentRequest", "AgentRequest"), ("Other", "Note")] {
@@ -884,7 +884,7 @@ mod plugin {
         node.shutdown().await.expect("node shutdown");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn one_failing_plugin_write_commits_nothing() {
         let node = node().await;
         let error = apply_all(
@@ -902,7 +902,7 @@ mod plugin {
         node.shutdown().await.expect("node shutdown");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn stamped_values_come_from_host_facts() {
         let node = node().await;
         let grant = grant(&["Note"]);
@@ -950,7 +950,7 @@ mod plugin {
             .collect()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn on_conflict_inserts_resolve_as_the_lean_model() {
         use gents_lean_vocab::families::plugin_data_writes_conflict::{ConflictOutput, RowWire};
         let node = node().await;

@@ -90,7 +90,7 @@ fn flat<'a>(snapshot: &'a DesktopSessionSnapshot, call: &str) -> &'a ToolCallVie
         .unwrap_or_else(|| panic!("tool row {call}"))
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn job_rows_project_progress_paused_non_job_and_omitted_step_state() {
     let served = served_desktop().await;
 
@@ -223,7 +223,7 @@ async fn job_rows_project_progress_paused_non_job_and_omitted_step_state() {
     served.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fill_job_outcomes_batches_multiple_failed_jobs_into_one_read_and_skips_when_none_ended() {
     use gents_protocol::output::rows::output_segment_create_variables;
     use gents_protocol::output::{
@@ -421,16 +421,16 @@ async fn fill_job_outcomes_batches_multiple_failed_jobs_into_one_read_and_skips_
 }
 
 struct DeniedJob {
-    _server: wiremock::MockServer,
+    _server: crate::client_test_support::mock_server::MockServer,
     access: ConfigAccess,
     tool_row: AgentToolCallRow,
     store: ClientStore,
 }
 
 async fn denied_job(reads: u64) -> DeniedJob {
+    use crate::client_test_support::mock_server::matchers::method;
+    use crate::client_test_support::mock_server::{Mock, MockServer, ResponseTemplate};
     use gents_observe::client_projection::store::ClientStoreRows;
-    use wiremock::matchers::method;
-    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     let server = MockServer::start().await;
     Mock::given(method("POST"))
@@ -440,11 +440,10 @@ async fn denied_job(reads: u64) -> DeniedJob {
         .expect(reads)
         .mount(&server)
         .await;
-    let reader = tokio::task::spawn_blocking(|| {
+    let reader = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("job-denied-reader")
     })
-    .await
-    .unwrap();
+    .await;
     let access = ConfigAccess::Graphql(
         gents_store::config_client::GraphqlEndpoint::with_authenticated_delegation(
             format!("{}/api/v0/graphql", server.uri()),
@@ -520,7 +519,7 @@ async fn denied_job(reads: u64) -> DeniedJob {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fill_job_outcomes_propagates_permission_denial() {
     let DeniedJob {
         _server,
@@ -540,7 +539,7 @@ async fn fill_job_outcomes_propagates_permission_denial() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_snapshot_returns_the_job_outcome_denial_before_the_context_history_denial() {
     let DeniedJob {
         _server,

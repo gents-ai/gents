@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use crate::runner::{freeze, is_fresh, plan, read_progress, FreezeRefused, RunOptions};
 use crate::{RunRecord, TrialRecord};

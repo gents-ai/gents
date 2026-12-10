@@ -1,23 +1,22 @@
 use anyhow::{ensure, Context, Result};
 use bytes::Bytes;
-use futures::{SinkExt, StreamExt};
+use gents_desktop_bridge::host::framing::FrameStream;
 use gents_desktop_bridge::host::protocol;
 use gents_store::client_error::BridgeError;
 use gents_store::client_journal::paths::DesktopPaths;
+use nuclei::process::{Child, ChildStdin, ChildStdout, Command};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
-use tokio_util::codec::{FramedRead, FramedWrite, LengthDelimitedCodec};
 
 pub mod homes;
 
 pub struct Attachment {
     child: Child,
     pub(super) installation_build: Option<String>,
-    input: Option<FramedWrite<ChildStdin, LengthDelimitedCodec>>,
-    output: FramedRead<ChildStdout, LengthDelimitedCodec>,
+    input: Option<FrameStream<ChildStdin>>,
+    output: FrameStream<ChildStdout>,
     saw_update: bool,
 }
 
@@ -53,9 +52,8 @@ impl Attachment {
             .parent()
             .expect("client home parent")
             .to_owned();
-        let homes = tokio::task::spawn_blocking(move || homes::ProcessHomes::under(&home_root))
-            .await
-            .expect("native process homes");
+        let homes =
+            nuclei::task::spawn_blocking(move || homes::ProcessHomes::under(&home_root)).await;
         let mut child = Command::new(binary)
             .arg("--stdio")
             .arg("--home")
@@ -67,8 +65,8 @@ impl Attachment {
             .kill_on_drop(true)
             .spawn()
             .unwrap();
-        let input = FramedWrite::new(child.stdin.take().unwrap(), LengthDelimitedCodec::new());
-        let output = FramedRead::new(child.stdout.take().unwrap(), LengthDelimitedCodec::new());
+        let input = FrameStream::with_default_max(child.stdin.take().unwrap());
+        let output = FrameStream::with_default_max(child.stdout.take().unwrap());
         let mut attachment = Self {
             child,
             installation_build: None,
@@ -96,12 +94,12 @@ impl Attachment {
     }
 
     pub async fn next(&mut self) -> Value {
-        self.next_before(tokio::time::Instant::now() + Duration::from_secs(30))
+        self.next_before(nuclei::time::Instant::now() + Duration::from_secs(30))
             .await
     }
 
-    async fn next_before(&mut self, deadline: tokio::time::Instant) -> Value {
-        let bytes = tokio::time::timeout_at(deadline, self.output.next())
+    async fn next_before(&mut self, deadline: nuclei::time::Instant) -> Value {
+        let bytes = nuclei::time::timeout_at(deadline, self.output.next())
             .await
             .expect("native reply deadline")
             .expect("native output closed")
@@ -151,7 +149,7 @@ impl Attachment {
         args: Value,
         timeout: Duration,
     ) -> Result<Value, BridgeError> {
-        let deadline = tokio::time::Instant::now() + timeout;
+        let deadline = nuclei::time::Instant::now() + timeout;
         self.send(json!({"kind":"call", "id":id, "command":{"name":name, "args":args}}))
             .await;
         loop {
@@ -172,7 +170,7 @@ impl Attachment {
     }
 
     pub async fn wait_for_output_eof(&mut self) {
-        tokio::time::timeout(Duration::from_secs(10), async {
+        nuclei::time::timeout(Duration::from_secs(10), async {
             while let Some(frame) = self.output.next().await {
                 frame.expect("complete native frame before EOF");
             }
@@ -182,19 +180,14 @@ impl Attachment {
     }
 
     pub async fn wait_for_exit(&mut self) -> std::process::ExitStatus {
-        tokio::time::timeout(Duration::from_secs(10), self.child.wait())
+        nuclei::time::timeout(Duration::from_secs(10), self.child.wait())
             .await
             .expect("native attachment process exit deadline")
             .unwrap()
     }
 
     pub async fn close(mut self) {
-        <tokio_util::codec::FramedWrite<
-            tokio::process::ChildStdin,
-            tokio_util::codec::LengthDelimitedCodec,
-        > as futures_util::SinkExt<bytes::Bytes>>::close(self.input.as_mut().unwrap())
-        .await
-        .unwrap();
+        self.input.as_mut().unwrap().close().await.unwrap();
         drop(self.input.take());
         self.wait_for_output_eof().await;
         let status = self.wait_for_exit().await;
@@ -208,7 +201,7 @@ pub async fn wait_for_file(path: &Path) -> Result<()> {
     let parent = path
         .parent()
         .context("watched file must have a parent directory")?;
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let (tx, mut rx) = nuclei::sync::mpsc::unbounded_channel();
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
         if let Ok(event) = event {
             if !matches!(event.kind, EventKind::Access(_)) {
@@ -240,7 +233,7 @@ pub async fn wait_for_listener(
             return Ok(());
         }
         check_alive()?;
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        nuclei::time::sleep(Duration::from_millis(20)).await;
     }
 }
 

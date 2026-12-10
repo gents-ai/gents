@@ -1,12 +1,9 @@
 use super::shared::{MetaToolError, StructuredToolError};
 
-fn make_call_result(texts: &[&str]) -> rmcp::model::CallToolResult {
-    use rmcp::model::CallToolResult;
+fn make_call_result(texts: &[&str]) -> gents_protocol::mcp::CallToolResult {
+    use gents_protocol::mcp::{CallToolResult, Content};
 
-    let content = texts
-        .iter()
-        .map(|t| rmcp::model::Content::text(*t))
-        .collect();
+    let content = texts.iter().map(|t| Content::text(*t)).collect();
 
     CallToolResult::success(content)
 }
@@ -130,9 +127,9 @@ async fn remote_node() -> (Arc<defra_node::Node>, gents_store::identity::KeyIden
     (node, runtime)
 }
 
-fn catalog() -> rmcp::model::ListToolsResult {
-    rmcp::model::ListToolsResult::with_all_items(["selected", "hidden"].into_iter().map(|name| {
-        rmcp::model::Tool::new(name, name, Arc::new(serde_json::json!({"type":"object", "properties":{"value":{"type":"integer"}}, "required":["value"]}).as_object().unwrap().clone()))
+fn catalog() -> gents_protocol::mcp::ListToolsResult {
+    gents_protocol::mcp::ListToolsResult::with_all_items(["selected", "hidden"].into_iter().map(|name| {
+        gents_protocol::mcp::Tool::new(name, name, serde_json::json!({"type":"object", "properties":{"value":{"type":"integer"}}, "required":["value"]}).as_object().unwrap().clone())
     }).collect())
 }
 
@@ -152,7 +149,7 @@ fn remote_context(node: Arc<defra_node::Node>, pool: crate::mcp::pool::McpPool) 
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn service_enablement_at_use_matches_model() {
     let (node, _runtime) = remote_node().await;
     let access = gents_store::config_client::ConfigAccess::local_as(
@@ -168,11 +165,10 @@ async fn service_enablement_at_use_matches_model() {
         .unwrap();
     let doc_id = gents_store::graphql::escape_graphql_string(doc_id);
     let ctx = remote_context(node.clone(), crate::mcp::pool::McpPool::new());
-    let cases = tokio::task::spawn_blocking(|| {
+    let cases = nuclei::task::spawn_blocking(|| {
         gents_lean_vocab::families::household_mcp_service_lookup::cases()
     })
-    .await
-    .unwrap();
+    .await;
     for case in cases {
         let enabled = case.input.enabled;
         access.write("test.mcp.enablement", &format!(r#"mutation {{ update_ToolServiceRegistry(docID: "{doc_id}", input: {{ enabled: {enabled} }}) {{ _docID }} }}"#)).await.unwrap();
@@ -201,7 +197,7 @@ async fn service_enablement_at_use_matches_model() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn endpoint_rebind_during_preflight_does_not_dispatch_to_either_route() {
     let (node, _runtime) = remote_node().await;
     let access = gents_store::config_client::ConfigAccess::local_as(
@@ -253,7 +249,7 @@ async fn endpoint_rebind_during_preflight_does_not_dispatch_to_either_route() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn scoped_discovery_and_flat_dispatch_have_identical_permissions() {
     let (node, _runtime) = remote_node().await;
     let calls = Arc::new(AtomicUsize::new(0));
@@ -397,7 +393,7 @@ async fn scoped_discovery_and_flat_dispatch_have_identical_permissions() {
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn disabled_and_duplicate_registry_identity_fail_before_dispatch() {
     let (node, _runtime) = remote_node().await;
     let context = remote_context(node.clone(), crate::mcp::pool::McpPool::new());
@@ -419,7 +415,7 @@ async fn disabled_and_duplicate_registry_identity_fail_before_dispatch() {
 
 /// Dispatch reads storage through DefraDB workers, so timeouts run on the real
 /// clock: a paused clock would auto-advance past the storage watchdog.
-#[tokio::test]
+#[nuclei::test]
 async fn configured_discovery_timeout_cannot_fall_through_to_mutating_dispatch() {
     let (node, _runtime) = remote_node().await;
     let calls = Arc::new(AtomicUsize::new(0));
@@ -464,7 +460,7 @@ async fn configured_discovery_timeout_cannot_fall_through_to_mutating_dispatch()
 
 /// Dispatch reads storage through DefraDB workers, so timeouts run on the real
 /// clock: a paused clock would auto-advance past the storage watchdog.
-#[tokio::test]
+#[nuclei::test]
 async fn stale_limit_intersects_normal_call_timeout() {
     let (node, _runtime) = remote_node().await;
     for (normal, stale, expected) in [(3, 10, 3), (10, 2, 2)] {
@@ -513,26 +509,26 @@ async fn stale_limit_intersects_normal_call_timeout() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn call_tool_retries_only_when_preflight_annotations_certify_replay_safety() {
     let (node, _runtime) = remote_node().await;
 
     let idempotent_calls = Arc::new(AtomicUsize::new(0));
     let idempotent_calls_for_fn = Arc::clone(&idempotent_calls);
-    let mut idempotent_tool = rmcp::model::Tool::new(
+    let mut idempotent_tool = gents_protocol::mcp::Tool::new(
         "selected",
         "idempotent read",
-        Arc::new(
-            serde_json::json!({"type":"object", "properties":{"value":{"type":"integer"}}, "required":["value"]})
-                .as_object()
-                .unwrap()
-                .clone(),
-        ),
+        serde_json::json!({"type":"object", "properties":{"value":{"type":"integer"}}, "required":["value"]})
+            .as_object()
+            .unwrap()
+            .clone(),
     );
-    let mut annotations = rmcp::model::ToolAnnotations::default();
-    annotations.idempotent_hint = Some(true);
-    idempotent_tool.annotations = Some(annotations);
-    let idempotent_catalog = rmcp::model::ListToolsResult::with_all_items(vec![idempotent_tool]);
+    idempotent_tool.annotations = Some(gents_protocol::mcp::ToolAnnotations {
+        idempotent_hint: Some(true),
+        ..Default::default()
+    });
+    let idempotent_catalog =
+        gents_protocol::mcp::ListToolsResult::with_all_items(vec![idempotent_tool]);
     let idempotent_pool = crate::mcp::pool::McpPool::new_with_tool_handlers(
         move |_, _| {
             let catalog = idempotent_catalog.clone();

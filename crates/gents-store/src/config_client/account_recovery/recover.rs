@@ -81,11 +81,12 @@ impl GraphqlEndpoint {
         let votes = paths.account_recovery_votes_path();
         let lock = paths.account_recovery_votes_lock_path();
         let recorded = vote.clone();
-        tokio::task::spawn_blocking(move || record_recovery_vote(&votes, &lock, &recorded))
+        nuclei::task::spawn_blocking(move || record_recovery_vote(&votes, &lock, &recorded))
+            .join()
             .await
             .map_err(|error| AccountRecoveryError::Journal {
                 path: paths.account_recovery_votes_path().display().to_string(),
-                source: std::io::Error::other(error),
+                source: std::io::Error::other(error.to_string()),
             })??;
 
         let approval = proposal
@@ -110,7 +111,7 @@ impl GraphqlEndpoint {
     }
 }
 
-async fn answer<T>(response: reqwest::Response) -> Result<T, AccountRecoveryError>
+async fn answer<T>(response: net::http::Response) -> Result<T, AccountRecoveryError>
 where
     T: for<'de> Deserialize<'de>,
 {

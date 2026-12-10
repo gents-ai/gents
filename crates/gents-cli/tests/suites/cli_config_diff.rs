@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 use uuid::Uuid;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn config_diff_reports_no_changes_for_matching_live_state() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -92,7 +92,7 @@ async fn config_diff_reports_no_changes_for_matching_live_state() -> Result<()> 
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn config_diff_reports_updates_for_changed_backend_manifest() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");

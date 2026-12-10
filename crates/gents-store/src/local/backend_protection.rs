@@ -6,8 +6,8 @@ use std::{
 
 use futures::FutureExt as _;
 use hmac::{Hmac, Mac};
+use nuclei::io::AsyncWriteExt;
 use sha2::Sha256;
-use tokio::io::AsyncWriteExt;
 
 use super::{
     document_acp::{self, DocumentAcp, DocumentAcpError},
@@ -107,8 +107,8 @@ pub enum BackendProtectionError {
     Home(#[from] super::home::HomeError),
     #[error("backend protection schema initialization failed")]
     Schema(#[source] anyhow::Error),
-    #[error("backend protection durable sync failed")]
-    Join(#[from] tokio::task::JoinError),
+    #[error("backend protection durable sync failed: {0}")]
+    Join(String),
     #[error("the started node could not take its composition root's attachments")]
     Composition(#[from] crate::node_extension::ExtensionError),
     #[error("this device has no certified group assignment from transport account {0}")]
@@ -329,7 +329,7 @@ async fn close_temporary_node(node: Arc<defra_node::Node>, data: &Path) -> Resul
 pub(crate) fn with_default_pool_held<'a, T, E>(
     operation: futures::future::BoxFuture<'a, std::result::Result<T, E>>,
     pool_error: impl Fn(defra_node::Error) -> E + Send + 'a,
-    join_error: impl Fn(tokio::task::JoinError) -> E + Send + 'a,
+    join_error: impl Fn(nuclei::task::JoinError) -> E + Send + 'a,
 ) -> futures::future::BoxFuture<'a, std::result::Result<T, E>>
 where
     T: Send + 'a,
@@ -339,11 +339,12 @@ where
         let default_pool = storage::start_pool(Default::default(), None)
             .map_err(|error| pool_error(defra_node::Error::WorkerPoolStart(error)))?;
         let outcome = operation.await;
-        let stopped = tokio::task::spawn_blocking(move || {
+        let stopped = nuclei::task::spawn_blocking(move || {
             default_pool
                 .shutdown_blocking()
                 .map_err(defra_node::Error::WorkerPoolCall)
         })
+        .join()
         .await
         .map_err(join_error)?;
         match stopped {
@@ -425,7 +426,7 @@ pub(crate) fn checked_copy(
 }
 
 async fn check_lock(data: &Path, lock: &StoreLock) -> Result<PathBuf> {
-    let path = tokio::fs::canonicalize(data).await?;
+    let path = nuclei::fs::canonicalize(data).await?;
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(BackendProtectionError::LockMismatch);
     };
@@ -447,7 +448,7 @@ pub struct FreshBackendStore<'a> {
 impl<'a> FreshBackendStore<'a> {
     pub async fn observe(data: &Path, lock: &'a StoreLock) -> Result<Self> {
         let data = check_lock(data, lock).await?;
-        if tokio::fs::read_dir(&data)
+        if nuclei::fs::read_dir(&data)
             .await?
             .next_entry()
             .await?
@@ -515,7 +516,7 @@ impl<'a> FreshBackendStore<'a> {
             )
             .boxed(),
             BackendProtectionError::Node,
-            BackendProtectionError::Join,
+            |error| BackendProtectionError::Join(error.to_string()),
         )
         .await
     }
@@ -752,7 +753,10 @@ impl<'a> FreshBackendStore<'a> {
     ) -> Result<()> {
         if let Some(deployment) = deployment {
             let data = self.data.clone();
-            tokio::task::spawn_blocking(move || document_acp::record(&data, &deployment)).await??;
+            nuclei::task::spawn_blocking(move || document_acp::record(&data, &deployment))
+                .join()
+                .await
+                .map_err(|error| BackendProtectionError::Join(error.to_string()))??;
         }
         super::store_compat::record_compatible(&self.data, ids)?;
         let manifest = super::store_migration::StoreManifest::for_fresh_store(
@@ -789,14 +793,12 @@ pub(crate) async fn write_provenance_marker_for_lineage(
     let mut bytes = Vec::from(domain);
     bytes.extend_from_slice(&nonce);
     bytes.extend_from_slice(&mac.finalize().into_bytes());
-    let mut file = tokio::fs::OpenOptions::new()
+    let mut file = nuclei::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(data.join(marker_name))
         .await?;
     file.write_all(&bytes).await?;
-    // tokio::fs::File completes writes on a blocking thread; flush waits
-    // for the OS write to finish before drop when sync_all is skipped.
     file.flush().await?;
     if durability == storage::backends::DurabilityMode::Immediate {
         file.sync_all().await?;
@@ -805,7 +807,10 @@ pub(crate) async fn write_provenance_marker_for_lineage(
         #[cfg(unix)]
         {
             let data = data.to_path_buf();
-            tokio::task::spawn_blocking(move || std::fs::File::open(data)?.sync_all()).await??;
+            nuclei::task::spawn_blocking(move || std::fs::File::open(data)?.sync_all())
+                .join()
+                .await
+                .map_err(|error| BackendProtectionError::Join(error.to_string()))??;
         }
     }
     Ok(())
@@ -824,8 +829,11 @@ impl<'a> ProtectedBackendStore<'a> {
     pub async fn open(data: &Path, key: &StoreKey, lock: &'a StoreLock) -> Result<Self> {
         let data = check_lock(data, lock).await?;
         let listed = data.clone();
-        tokio::task::spawn_blocking(move || refuse_lineage(&listed, false)).await??;
-        let bytes = tokio::fs::read(data.join(MARKER))
+        nuclei::task::spawn_blocking(move || refuse_lineage(&listed, false))
+            .join()
+            .await
+            .map_err(|error| BackendProtectionError::Join(error.to_string()))??;
+        let bytes = nuclei::fs::read(data.join(MARKER))
             .await
             .map_err(|_| BackendProtectionError::InvalidProvenance)?;
         if bytes.len() != DOMAIN.len() + 16 + 32 || !bytes.starts_with(DOMAIN) {
@@ -899,8 +907,11 @@ impl<'a> ProtectedBackendStore<'a> {
                 super::store_compat::check_copy(&self.data, key, ids).await,
             )?;
         }
+        let identity = node;
         let operation = async {
-            let node = self.start_preflight(key, node, &did, document_acp).await?;
+            let node = self
+                .start_preflight(key, identity, &did, document_acp)
+                .await?;
             let checked = async {
                 validate_binding(&node).await?;
                 match account {
@@ -931,6 +942,10 @@ impl<'a> ProtectedBackendStore<'a> {
                 error => error,
             })?;
             closed?;
+            #[cfg(feature = "vera")]
+            if document_acp == DocumentAcp::Vera {
+                document_acp::settle_learned_holder(&self.data, key, identity).await?;
+            }
             if !stamped {
                 super::store_compat::record_compatible(&self.data, ids)?;
             }
@@ -956,14 +971,13 @@ impl<'a> ProtectedBackendStore<'a> {
                 node_did: did,
                 document_acp,
                 memory: crate::local::storage_backend::StoreMemory::SERVER,
+                edge: None,
             })
         }
         .boxed();
-        with_default_pool_held(
-            operation,
-            BackendProtectionError::Node,
-            BackendProtectionError::Join,
-        )
+        with_default_pool_held(operation, BackendProtectionError::Node, |error| {
+            BackendProtectionError::Join(error.to_string())
+        })
         .await
     }
 }
@@ -999,6 +1013,10 @@ impl ProtectedBackendStore<'_> {
             .with_storage_durability(self.durability)
             .with_node_identity_did(did.to_owned())
             .with_node_acp_enabled();
+            let builder = match gents_protocol::graphql::process_edge() {
+                Ok(edge) => builder.with_edge(edge),
+                Err(_) => builder,
+            };
             #[cfg(feature = "vera")]
             document_acp::await_port(&self.data, did).await?;
             let builder =
@@ -1033,6 +1051,7 @@ pub struct PreflightProtectedBackendStore<'a> {
     node_did: String,
     document_acp: DocumentAcp,
     memory: crate::local::storage_backend::StoreMemory,
+    edge: Option<edge::Edge>,
 }
 
 impl PreflightProtectedBackendStore<'_> {
@@ -1063,21 +1082,30 @@ impl PreflightProtectedBackendStore<'_> {
         self
     }
 
+    #[must_use]
+    pub fn with_edge(mut self, edge: edge::Edge) -> Self {
+        self.edge = Some(edge);
+        self
+    }
+
     /// Construct the served node from the same locked data directory whose
     /// provenance was checked. Callers cannot substitute another native node.
     /// The caller reads `plugins` from its plugin store while it holds that
     /// store's lease, and keeps the lease until this returns. The node is
     /// returned already carrying `composition`, so no caller can serve
     /// requests from a node its lifecycle points cannot find.
-    pub async fn start_node_with_projection(
+    pub async fn start_node_with_projection<F>(
         self,
         key: &StoreKey,
         runtime: Arc<dyn crate::identity::NodeIdentity>,
-        configure: impl FnOnce(defra_node::NodeBuilder) -> defra_node::NodeBuilder + Send,
+        configure: F,
         policy: Arc<dyn super::ToolSourcePolicy>,
         plugins: Vec<super::ProjectedPlugin>,
         composition: &crate::node_extension::Extensions,
-    ) -> Result<(Arc<defra_node::Node>, BackendAdmission)> {
+    ) -> Result<(Arc<defra_node::Node>, BackendAdmission)>
+    where
+        F: FnMut(defra_node::NodeBuilder) -> defra_node::NodeBuilder + Send,
+    {
         if runtime.did() != self.node_did {
             return Err(BackendProtectionError::WrongNode);
         }
@@ -1087,6 +1115,9 @@ impl PreflightProtectedBackendStore<'_> {
         }
         if let Some(postponed) = &self.postponed {
             extensions.attach(postponed.clone())?;
+        }
+        if let Some(edge) = &self.edge {
+            extensions.attach(Arc::new(edge.clone()))?;
         }
         let data = self.store.data.clone();
         let started = self
@@ -1099,47 +1130,92 @@ impl PreflightProtectedBackendStore<'_> {
         Ok(started)
     }
 
-    async fn start_node_with_plugins(
+    #[cfg_attr(
+        not(feature = "vera"),
+        expect(
+            clippy::never_loop,
+            reason = "only a Vera home starts again in a settled part"
+        )
+    )]
+    async fn start_node_with_plugins<F>(
         self,
         key: &StoreKey,
         runtime: Arc<dyn crate::identity::NodeIdentity>,
-        configure: impl FnOnce(defra_node::NodeBuilder) -> defra_node::NodeBuilder + Send,
+        mut configure: F,
         policy: Arc<dyn super::ToolSourcePolicy>,
         plugins: Vec<super::ProjectedPlugin>,
-    ) -> Result<(Arc<defra_node::Node>, BackendAdmission)> {
-        let projection = super::document_projector_with_installed_plugins(
-            runtime.clone(),
-            policy,
-            plugins,
-            self.transport.clone(),
-            document_acp::recorded_policy_ids(&self.store.data)?,
-        )
-        .map_err(|error| BackendProtectionError::Schema(error.into()))?;
-        let builder = super::store_key::persistent_builder(&self.store.data, key, self.memory)
-            .map_err(|error| BackendProtectionError::Schema(error.into()))?
-            .with_storage_durability(self.store.durability)
-            .with_document_projector(projection)
-            .with_node_identity_did(self.node_did)
-            .with_node_acp_enabled();
+    ) -> Result<(Arc<defra_node::Node>, BackendAdmission)>
+    where
+        F: FnMut(defra_node::NodeBuilder) -> defra_node::NodeBuilder + Send,
+    {
         #[cfg(feature = "vera")]
-        document_acp::await_port(&self.store.data, runtime.did()).await?;
-        let builder =
-            document_acp::configure(builder, &self.store.data, key, self.document_acp, &runtime)
-                .await?;
-        let builder = configure(builder);
-        let builder = match &self.transport {
-            Some(gate) => builder.with_replica_registration(gate.registration()),
-            None => builder,
-        };
-        let node = build_configured(builder, &self.store.data, self.document_acp).await?;
-        if let Err(error) = validate_binding(&node).await {
-            let _ = close_temporary_node(node, &self.store.data).await;
-            return Err(error);
+        let mut settled = false;
+        loop {
+            let projection = super::document_projector_with_installed_plugins(
+                runtime.clone(),
+                policy.clone(),
+                plugins.clone(),
+                self.transport.clone(),
+                document_acp::recorded_policy_ids(&self.store.data)?,
+            )
+            .map_err(|error| BackendProtectionError::Schema(error.into()))?;
+            let builder = super::store_key::persistent_builder(&self.store.data, key, self.memory)
+                .map_err(|error| BackendProtectionError::Schema(error.into()))?
+                .with_storage_durability(self.store.durability)
+                .with_document_projector(projection)
+                .with_node_identity_did(self.node_did.clone())
+                .with_node_acp_enabled();
+            let builder = match self.edge.clone() {
+                Some(edge) => builder.with_edge(edge),
+                None => builder,
+            };
+            #[cfg(feature = "vera")]
+            document_acp::await_port(&self.store.data, runtime.did()).await?;
+            let builder = document_acp::configure(
+                builder,
+                &self.store.data,
+                key,
+                self.document_acp,
+                &runtime,
+            )
+            .await?;
+            let builder = configure(builder);
+            let builder = match &self.transport {
+                Some(gate) => builder.with_replica_registration(gate.registration()),
+                None => builder,
+            };
+            match build_configured(builder, &self.store.data, self.document_acp).await {
+                #[cfg(feature = "vera")]
+                Err(BackendProtectionError::Node(error))
+                    if !settled
+                        && document_acp::settle_refused(
+                            &self.store.data,
+                            key,
+                            &runtime,
+                            &error,
+                        )
+                        .await? =>
+                {
+                    settled = true;
+                }
+                Ok(node) => {
+                    #[cfg(feature = "vera")]
+                    if let Err(error) = document_acp::settle_started(&self.store.data) {
+                        let _ = close_temporary_node(node, &self.store.data).await;
+                        return Err(error.into());
+                    }
+                    if let Err(error) = validate_binding(&node).await {
+                        let _ = close_temporary_node(node, &self.store.data).await;
+                        return Err(error);
+                    }
+                    let admission = BackendAdmission {
+                        node: Arc::downgrade(&node),
+                    };
+                    return Ok((node, admission));
+                }
+                Err(error) => return Err(error),
+            }
         }
-        let admission = BackendAdmission {
-            node: Arc::downgrade(&node),
-        };
-        Ok((node, admission))
     }
 }
 
@@ -1183,24 +1259,27 @@ async fn grant_node_runtime(
 /// node observed either way is refused before it serves or admits work. This
 /// is the one runtime check of that invariant.
 async fn require_runtime_may_start(node: &defra_node::Node) -> Result<()> {
-    let nac = node.nac_manager();
-    if !nac.is_enabled().await {
-        return Err(BackendProtectionError::NodeAcpNotEnabled {
-            status: nac.info().await.status,
-        });
-    }
+    let nac = Arc::clone(node.nac_manager());
     let did = node
         .node_identity_did()
-        .and_then(|did| identity::Did::new(did).ok())
-        .ok_or(BackendProtectionError::InvalidProvenance)?;
-    if nac
-        .check_permission(&did, acp::nac::NodePermission::DacBypass)
-        .await
-        .map_err(BackendProtectionError::NodeAcpRead)?
-    {
-        return Err(BackendProtectionError::NodeReadsPastDocumentAcp);
-    }
-    Ok(())
+        .and_then(|did| identity::Did::new(did).ok());
+    crate::node_scope::on_pool(node, move || async move {
+        if !nac.is_enabled().await {
+            return Err(BackendProtectionError::NodeAcpNotEnabled {
+                status: nac.info().await.status,
+            });
+        }
+        let did = did.ok_or(BackendProtectionError::InvalidProvenance)?;
+        if nac
+            .check_permission(&did, acp::nac::NodePermission::DacBypass)
+            .await
+            .map_err(BackendProtectionError::NodeAcpRead)?
+        {
+            return Err(BackendProtectionError::NodeReadsPastDocumentAcp);
+        }
+        Ok(())
+    })
+    .await?
 }
 
 async fn validate_binding(node: &defra_node::Node) -> Result<()> {

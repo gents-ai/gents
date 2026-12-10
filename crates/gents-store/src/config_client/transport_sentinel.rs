@@ -83,28 +83,35 @@ pub async fn submit_publisher(
     }
     let policy = HomePolicyIds::embedded_vera_transport_v2().id(BuiltInPolicy::Household);
     let provider = node.document_acp();
-    if provider
-        .get_doc_owner(policy, "nodes", &approval.parent)
-        .await?
-        .as_ref()
-        != Some(&account)
-    {
+    let parent = approval.parent;
+    let owner = {
+        let (provider, parent) = (Arc::clone(&provider), parent.clone());
+        crate::node_scope::on_pool(node, move || async move {
+            provider.get_doc_owner(policy, "nodes", &parent).await
+        })
+        .await??
+    };
+    if owner.as_ref() != Some(&account) {
         bail!("publisher Node is not owned by the anchored account");
     }
     let timer = AcpOpTimer::start("submit_transport_publisher");
     let context = defra_core::RequestContext::default()
         .with_request_delegation(approval.account, approval.token);
-    let result = acp::bound_to_request(&provider, &context)
-        .add_relationship(
-            &account,
-            acp::Subject::entity(publisher),
-            policy,
-            "nodes",
-            &approval.parent,
-            "transport_publisher",
-            &[],
-        )
-        .await;
+    let bound = acp::bound_to_request(&provider, &context);
+    let result = crate::node_scope::on_pool(node, move || async move {
+        bound
+            .add_relationship(
+                &account,
+                acp::Subject::entity(publisher),
+                policy,
+                "nodes",
+                &parent,
+                "transport_publisher",
+                &[],
+            )
+            .await
+    })
+    .await?;
     timer.finish_result_for_node(node, "Node", "transport_publisher", &result);
     result?;
     Ok(())
@@ -127,23 +134,36 @@ pub(crate) async fn revoke_device_grants(
     let provider = node.document_acp();
     let policy_id = HomePolicyIds::embedded_vera_transport_v2().id(BuiltInPolicy::Household);
     let provider_error = |error| ConfigClientError::Node(Box::new(defra_node::Error::Acp(error)));
-    for (resource, document) in [
-        ("device_groups", scope.group.as_str()),
-        ("nodes", node_document),
-    ] {
-        let owner = provider
-            .get_doc_owner(policy_id, resource, document)
-            .await
-            .map_err(provider_error)?;
-        if owner.as_ref() != Some(&scope.account) {
-            return Err(ConfigClientError::SharedDeviceAdmission);
-        }
+    let owned = {
+        let provider = Arc::clone(&provider);
+        let account = scope.account.clone();
+        let documents = [
+            ("device_groups", scope.group.clone()),
+            ("nodes", node_document.to_owned()),
+        ];
+        crate::node_scope::on_pool(node, move || async move {
+            for (resource, document) in documents {
+                let owner = provider
+                    .get_doc_owner(policy_id, resource, &document)
+                    .await?;
+                if owner.as_ref() != Some(&account) {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        })
+        .await?
+        .map_err(provider_error)?
+    };
+    if !owned {
+        return Err(ConfigClientError::SharedDeviceAdmission);
     }
     let bound = RequestBoundAudience {
         audience: node_delegation_audience(node).ok_or(DelegationError::AudienceUnavailable)?,
         issued_at: node_provider_time(node).ok_or(DelegationError::AudienceUnavailable)?,
     };
     let subject = vera_delegation::SubjectRef::Actor(device.to_string());
+    let mut revocations = Vec::new();
     for (resource, object_id, relation) in [
         ("device_groups", scope.group.as_str(), "member"),
         ("nodes", node_document, "transport_publisher"),
@@ -165,20 +185,32 @@ pub(crate) async fn revoke_device_grants(
         )?;
         let context = defra_core::RequestContext::default()
             .with_request_delegation(scope.account.to_string(), token);
-        acp::bound_to_request(&provider, &context)
-            .delete_actor_relationship(
-                &scope.account,
-                device,
-                policy_id,
-                resource,
-                object_id,
-                relation,
-                &[],
-            )
-            .await
-            .map_err(provider_error)?;
+        revocations.push((
+            acp::bound_to_request(&provider, &context),
+            resource,
+            object_id.to_owned(),
+            relation,
+        ));
     }
-    Ok(())
+    let (account, device) = (scope.account.clone(), device.clone());
+    crate::node_scope::on_pool(node, move || async move {
+        for (bound, resource, object_id, relation) in revocations {
+            bound
+                .delete_actor_relationship(
+                    &account,
+                    &device,
+                    policy_id,
+                    resource,
+                    &object_id,
+                    relation,
+                    &[],
+                )
+                .await?;
+        }
+        Ok(())
+    })
+    .await?
+    .map_err(provider_error)
 }
 
 /// The relationship a sentinel registers its collection with: the Node it
@@ -245,18 +277,36 @@ pub async fn submit(
     let operation = command(&approval.collection, &relationships)?;
     let account = identity::Did::new(&approval.account)?;
     let provider = node.document_acp();
-    if provider
-        .get_doc_owner(operation.policy_id, "nodes", &approval.parent)
+    let (policy, resource, object) = (
+        operation.policy_id.to_owned(),
+        operation.resource.to_owned(),
+        operation.object_id.to_owned(),
+    );
+    let parent_owned = {
+        let provider = Arc::clone(&provider);
+        let (policy, resource, object) = (policy.clone(), resource.clone(), object.clone());
+        let (parent, account) = (approval.parent.clone(), account.clone());
+        crate::node_scope::on_pool(node, move || async move {
+            if provider
+                .get_doc_owner(&policy, "nodes", &parent)
+                .await?
+                .as_ref()
+                != Some(&account)
+            {
+                return Ok(None);
+            }
+            provider
+                .get_doc_owner(&policy, &resource, &object)
+                .await
+                .map(Some)
+        })
         .await?
-        .as_ref()
-        != Some(&account)
-    {
+        .map_err(anyhow::Error::from)?
+    };
+    let Some(existing) = parent_owned else {
         bail!("sentinel parent is not owned by the anchored account");
-    }
-    if let Some(existing_owner) = provider
-        .get_doc_owner(operation.policy_id, operation.resource, operation.object_id)
-        .await?
-    {
+    };
+    if let Some(existing_owner) = existing {
         if existing_owner != account {
             bail!(
                 "transport collection {} ({}/{}) is already bootstrapped on this Vera chain by \
@@ -282,15 +332,13 @@ pub async fn submit(
     let timer = AcpOpTimer::start("submit_transport_sentinel");
     let context = defra_core::RequestContext::default()
         .with_request_delegation(approval.account, approval.token);
-    let result = acp::bound_to_request(&provider, &context)
-        .register_doc_object(
-            &account,
-            operation.policy_id,
-            operation.resource,
-            operation.object_id,
-            &relationships,
-        )
-        .await;
+    let bound = acp::bound_to_request(&provider, &context);
+    let result = crate::node_scope::on_pool(node, move || async move {
+        bound
+            .register_doc_object(&account, &policy, &resource, &object, &relationships)
+            .await
+    })
+    .await?;
     timer.finish_result_for_node(node, &approval.collection, "parent", &result);
     result?;
     Ok(())

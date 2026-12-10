@@ -83,7 +83,7 @@ mod tests {
     use super::*;
     use crate::identity::NodeIdentity as _;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn private_journal_retains_submissions_without_a_runtime_schema_or_peer(
     ) -> anyhow::Result<()> {
         let temp = tempfile::tempdir()?;
@@ -132,7 +132,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn another_store_is_refused_before_registering_the_journal() -> anyhow::Result<()> {
         let node = Arc::new(crate::test_support::node_builder().build().await?);
         let access = ConfigAccess::local(node.clone());

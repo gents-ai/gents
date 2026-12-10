@@ -6,7 +6,7 @@ use gents_observe::client_projection::observe::RuntimeConnectionStatus;
 /// turn (one provider call, a short answer, no tools) the request's and its
 /// session's changes read their session scope, so the node is read in full
 /// only when the subscriptions are renewed.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn a_plain_turn_reads_no_node_snapshot() {
     let marker = "PLAIN-TURN";
     let desktop = RunningDesktop::start(vec![StreamPlan::current_authored_user(
@@ -17,7 +17,7 @@ async fn a_plain_turn_reads_no_node_snapshot() {
     let node = desktop.node_did().to_owned();
     let mut updates = desktop.core.store_updates();
     let deadline = std::time::Duration::from_secs(60);
-    tokio::time::timeout(deadline, async {
+    nuclei::time::timeout(deadline, async {
         while desktop.core.stores().runtime_connection(&node)
             != Some(RuntimeConnectionStatus::Connected)
         {
@@ -47,7 +47,7 @@ async fn a_plain_turn_reads_no_node_snapshot() {
         });
         request && head
     };
-    tokio::time::timeout(deadline, async {
+    nuclei::time::timeout(deadline, async {
         while !finished() {
             updates.changed().await.unwrap();
         }

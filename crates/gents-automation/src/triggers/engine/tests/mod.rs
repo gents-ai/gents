@@ -7,8 +7,8 @@ use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Duration as ChronoDuration, SecondsFormat, Utc};
-use tokio::sync::{mpsc, watch, Notify};
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
+use nuclei::sync::{mpsc, watch, Notify};
 
 use super::*;
 use crate::test_support::doubles::SpyMaterializer;
@@ -328,9 +328,8 @@ pub(super) async fn signed_materializer_agent(
     .await;
     let binding = gents_inference::test_support::default_agent(&signed_home).await;
     let (db, user, access) = signed_home.into_parts();
-    let template = tokio::task::spawn_blocking(|| integration_test_agent("materializer-template"))
-        .await
-        .expect("build test agent template");
+    let template =
+        nuclei::task::spawn_blocking(|| integration_test_agent("materializer-template")).await;
     let identity =
         gents_store::identity::resolve_agent_identity(db.node_identity.as_ref(), &binding)
             .expect("derive the fixture's held Agent from its runtime key");
@@ -425,12 +424,12 @@ mod manual_source;
 mod production_materializer;
 mod schedule_source;
 
-#[tokio::test]
+#[nuclei::test]
 async fn trigger_engine_dispatch_matches_lean_generated_contract_cases() {
     dispatch_contract::trigger_engine_dispatch_matches_lean_generated_contract_cases().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn event_group_eligibility_matches_lean_generated_contract_cases() {
     dispatch_contract::event_group_eligibility_matches_lean_generated_contract_cases().await;
 }

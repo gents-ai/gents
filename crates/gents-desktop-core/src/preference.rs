@@ -46,8 +46,8 @@ pub fn parse_tool_ceiling(value: &str) -> Option<ManagedServerToolCeiling> {
     }
 }
 pub async fn read_home_identity(node_home: &std::path::Path) -> Option<HomeIdentity> {
-    let home = tokio::fs::canonicalize(node_home).await.ok()?;
-    let bytes = tokio::fs::read(node_home.join("init.json")).await.ok()?;
+    let home = nuclei::fs::canonicalize(node_home).await.ok()?;
+    let bytes = nuclei::fs::read(node_home.join("init.json")).await.ok()?;
     let init: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
     let text = |key: &str| {
         init.get(key)

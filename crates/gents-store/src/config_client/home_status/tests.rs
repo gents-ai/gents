@@ -15,7 +15,8 @@ fn named(deployment: u64) -> ReportedDelegationAudience {
 }
 
 async fn home() -> crate::identity::KeyIdentity {
-    tokio::task::spawn_blocking(|| crate::test_support::test_identity("signing-home"))
+    nuclei::task::spawn_blocking(|| crate::test_support::test_identity("signing-home"))
+        .join()
         .await
         .unwrap()
 }
@@ -27,7 +28,7 @@ fn statement_field(status: &mut serde_json::Value) -> &mut serde_json::Value {
     &mut status[STATUS_HOME_ATTESTATION_FIELD]["statement"]
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_signed_status_keeps_exactly_what_the_home_signed() {
     let home = home().await;
     let nonce = super::fresh_nonce();
@@ -43,7 +44,7 @@ async fn a_signed_status_keeps_exactly_what_the_home_signed() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_status_altered_after_signing_is_refused() {
     let home = home().await;
     let nonce = super::fresh_nonce();
@@ -80,10 +81,11 @@ async fn a_status_altered_after_signing_is_refused() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_status_is_refused_for_each_reason_it_is_not_the_homes() {
     let home = home().await;
-    let other = tokio::task::spawn_blocking(|| crate::test_support::test_identity("other-home"))
+    let other = nuclei::task::spawn_blocking(|| crate::test_support::test_identity("other-home"))
+        .join()
         .await
         .unwrap();
     let nonce = super::fresh_nonce();
@@ -146,7 +148,7 @@ async fn a_status_is_refused_for_each_reason_it_is_not_the_homes() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_home_whose_runtime_has_not_started_says_it_cannot_sign() {
     let nonce = super::fresh_nonce();
     let mut status = serde_json::json!({ "node_did": "did:key:home" });

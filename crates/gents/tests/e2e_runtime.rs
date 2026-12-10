@@ -7,6 +7,8 @@ mod background_admission_contention;
 mod client_submission_contention;
 #[path = "e2e_runtime/completion_retry_tape.rs"]
 mod completion_retry_tape;
+#[path = "e2e_runtime/concurrent_tool_call_storage.rs"]
+mod concurrent_tool_call_storage;
 #[path = "e2e_runtime/document_config_bootstrap.rs"]
 mod document_config_bootstrap;
 #[path = "e2e_runtime/effective_model_binding.rs"]
@@ -27,6 +29,8 @@ mod plaintext_reasoning_replay;
 mod provider_fixture_redaction;
 #[path = "e2e_runtime/rendered_request_capture.rs"]
 mod rendered_request_capture;
+#[path = "e2e_runtime/request_id_survives_stubbing.rs"]
+mod request_id_survives_stubbing;
 #[path = "e2e_runtime/runtime_observability.rs"]
 mod runtime_observability;
 #[path = "e2e_runtime/schedule_snapshot_reconcile.rs"]

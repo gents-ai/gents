@@ -83,7 +83,7 @@ async fn holds_the_node_policies(node: &defra_node::Node, owner: &str) -> anyhow
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_opted_in_home_decides_document_access_through_its_vera_node_across_a_restart(
 ) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
@@ -92,7 +92,7 @@ async fn an_opted_in_home_decides_document_access_through_its_vera_node_across_a
     let stranger = {
         let path = directory.path().join("stranger.key");
         let stranger =
-            tokio::task::spawn_blocking(move || KeyIdentity::load_or_create(path, None)).await??;
+            nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(path, None)).await?;
         identity::Did::new(stranger.did())?
     };
 
@@ -158,7 +158,7 @@ async fn an_opted_in_home_decides_document_access_through_its_vera_node_across_a
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_home_that_did_not_opt_in_starts_no_vera_node() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let home = home(directory.path(), "local").await?;
@@ -219,14 +219,14 @@ async fn opted_in_home_with_a_document(root: &Path, name: &str) -> anyhow::Resul
     Ok(home)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_home_whose_vera_directory_is_lost_is_refused_and_nothing_is_created(
 ) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let home = opted_in_home_with_a_document(directory.path(), "lost").await?;
     let vera = home.data.join("vera");
     let kept = directory.path().join("kept");
-    tokio::fs::rename(&vera, &kept).await?;
+    nuclei::fs::rename(&vera, &kept).await?;
 
     for _ in 0..2 {
         let refused = refused(&home).await?;
@@ -238,29 +238,29 @@ async fn a_home_whose_vera_directory_is_lost_is_refused_and_nothing_is_created(
         assert!(!vera.exists());
     }
 
-    tokio::fs::create_dir(&vera).await?;
+    nuclei::fs::create_dir(&vera).await?;
     assert!(matches!(
         refused(&home).await?,
         BackendProtectionError::DocumentAcp(DocumentAcpError::DeploymentMissing { .. })
     ));
     assert!(!vera.join("node").exists());
 
-    tokio::fs::remove_dir(&vera).await?;
-    tokio::fs::rename(&kept, &vera).await?;
+    nuclei::fs::remove_dir(&vera).await?;
+    nuclei::fs::rename(&kept, &vera).await?;
     let node = start(&home, DocumentAcp::Vera).await?;
     assert!(reads(&node, &identity::Did::new(home.node.did())?).await?);
     node.shutdown().await?;
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_home_whose_vera_directory_is_swapped_for_another_deployment_is_refused(
 ) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let home = opted_in_home_with_a_document(directory.path(), "swapped").await?;
     let twin_home = directory.path().join("twin");
-    tokio::fs::create_dir(&twin_home).await?;
-    tokio::fs::copy(
+    nuclei::fs::create_dir(&twin_home).await?;
+    nuclei::fs::copy(
         directory.path().join("swapped").join("node.key"),
         twin_home.join("node.key"),
     )
@@ -274,8 +274,8 @@ async fn a_home_whose_vera_directory_is_swapped_for_another_deployment_is_refuse
 
     let vera = home.data.join("vera");
     let kept = directory.path().join("kept");
-    tokio::fs::rename(&vera, &kept).await?;
-    tokio::fs::rename(twin.data.join("vera"), &vera).await?;
+    nuclei::fs::rename(&vera, &kept).await?;
+    nuclei::fs::rename(twin.data.join("vera"), &vera).await?;
 
     for _ in 0..2 {
         let refused = refused(&home).await?;
@@ -286,15 +286,15 @@ async fn a_home_whose_vera_directory_is_swapped_for_another_deployment_is_refuse
         assert!(damaged(&refused, &home));
     }
 
-    tokio::fs::remove_dir_all(&vera).await?;
-    tokio::fs::rename(&kept, &vera).await?;
+    nuclei::fs::remove_dir_all(&vera).await?;
+    nuclei::fs::rename(&kept, &vera).await?;
     let node = start(&home, DocumentAcp::Vera).await?;
     assert!(reads(&node, &identity::Did::new(home.node.did())?).await?);
     node.shutdown().await?;
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_opted_in_home_is_refused_under_another_deployment_identity() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut home = home(directory.path(), "another-identity").await?;
@@ -305,7 +305,7 @@ async fn an_opted_in_home_is_refused_under_another_deployment_identity() -> anyh
     home.node = {
         let path = directory.path().join("another.key");
         Arc::new(
-            tokio::task::spawn_blocking(move || KeyIdentity::load_or_create(path, None)).await??,
+            nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(path, None)).await?,
         )
     };
 
@@ -398,7 +398,7 @@ async fn reads_task(
         .await?)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_user_writes_over_http_under_a_delegation_its_client_minted() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut home = home(directory.path(), "opted-in").await?;
@@ -484,7 +484,7 @@ async fn a_user_writes_over_http_under_a_delegation_its_client_minted() -> anyho
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_user_writes_over_http_on_the_node_store_as_before() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut home = home(directory.path(), "local").await?;
@@ -579,7 +579,7 @@ fn refusal(error: &ConfigClientError) -> Option<UserWriteRefusal> {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_client_signed_create_in_the_runtime_process_is_owned_by_its_user_on_vera(
 ) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
@@ -670,7 +670,7 @@ async fn a_client_signed_create_in_the_runtime_process_is_owned_by_its_user_on_v
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_client_signed_create_in_the_runtime_process_on_the_node_store_is_unchanged(
 ) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;

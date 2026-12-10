@@ -190,6 +190,6 @@ pub(super) async fn await_background_completion(
                 deadline.as_secs()
             );
         }
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        nuclei::time::sleep(Duration::from_secs(2)).await;
     }
 }

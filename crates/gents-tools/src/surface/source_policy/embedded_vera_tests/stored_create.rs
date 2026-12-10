@@ -28,10 +28,10 @@ const AGENT_DOC: &str = "bae-stored-create-agent";
 async fn client_user(root: &std::path::Path, name: &str) -> anyhow::Result<ClientUser> {
     let capability = client_key(root, name).await?;
     let path = root.join(name);
-    let raw = tokio::task::spawn_blocking(move || {
+    let raw = nuclei::task::spawn_blocking(move || {
         gents_store::identity::load_or_create_file_identity(&path)
     })
-    .await??;
+    .await?;
     Ok(ClientUser(capability, raw))
 }
 
@@ -219,7 +219,7 @@ pub(super) async fn fixture(name: &str) -> anyhow::Result<Fixture> {
 
 async fn nothing_before_commit() {}
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_stored_create_runs_under_the_request_bound_credentials_its_client_signed_into_it(
 ) -> anyhow::Result<()> {
     let Fixture {
@@ -305,7 +305,7 @@ async fn a_stored_create_runs_under_the_request_bound_credentials_its_client_sig
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_stored_create_whose_credentials_lapse_before_it_is_sent_is_settled_by_its_client(
 ) -> anyhow::Result<()> {
     let Fixture {
@@ -334,7 +334,7 @@ async fn a_stored_create_whose_credentials_lapse_before_it_is_sent_is_settled_by
     let created = stage(&node, &agent, &prepared, &credentials, || async {
         let lapsed = minted + lifetime + Duration::from_secs(2);
         while let Ok(wait) = lapsed.duration_since(SystemTime::now()) {
-            tokio::time::sleep(wait + Duration::from_millis(10)).await;
+            nuclei::time::sleep(wait + Duration::from_millis(10)).await;
         }
     })
     .await?
@@ -375,7 +375,7 @@ fn skewed(seconds: i64) -> Arc<dyn Fn() -> u64 + Send + Sync> {
     })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_stored_create_from_a_device_whose_clock_is_minutes_off_is_admitted() -> anyhow::Result<()>
 {
     let Fixture {

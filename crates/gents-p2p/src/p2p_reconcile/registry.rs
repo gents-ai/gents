@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use gents_store::graphql::escape_graphql_string;
 
@@ -220,8 +220,8 @@ async fn registry_heartbeat(
         return Ok(());
     };
 
-    let mut interval = tokio::time::interval(intervals.registry_heartbeat);
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut interval = nuclei::time::interval(intervals.registry_heartbeat);
+    interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
     let renewal_interval = intervals.lease_renewal_interval();
     let mut published = None;
 
@@ -247,7 +247,7 @@ async fn registry_heartbeat(
     interval.tick().await;
 
     loop {
-        tokio::select! {
+        nuclei::select! {
             _ = cancel.cancelled() => {
                 if let Err(error) =
                     tick_registry(

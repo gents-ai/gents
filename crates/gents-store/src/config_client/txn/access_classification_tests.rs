@@ -438,7 +438,7 @@ async fn finish() -> axum::Json<serde_json::Value> {
 
 /// `AccessClassification.storeWrapped viewErrorExecute transactionConflict
 /// anyhow = conflict`, at the transaction owner: the callback is run again.
-#[tokio::test]
+#[nuclei::test]
 async fn a_conflict_on_a_typed_view_read_reruns_an_application_callback() {
     use axum::routing::post;
 
@@ -448,13 +448,12 @@ async fn a_conflict_on_a_typed_view_read_reruns_an_application_callback() {
         .route("/api/v0/graphql", post(read))
         .route("/api/v0/tx/{id}", post(finish).delete(finish))
         .with_state(std::sync::Arc::clone(&served));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
-    let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    }));
+    let (address, handle) = crate::test_support::spawn_test_router(app).await;
+    let endpoint = format!("http://{address}/api/v0/graphql");
+    let _server = handle;
     let identity =
-        tokio::task::spawn_blocking(|| crate::test_support::test_identity("view-conflict-reader"))
+        nuclei::task::spawn_blocking(|| crate::test_support::test_identity("view-conflict-reader"))
+            .join()
             .await
             .unwrap();
     let access = crate::config_client::ConfigAccess::Graphql(
@@ -467,7 +466,7 @@ async fn a_conflict_on_a_typed_view_read_reruns_an_application_callback() {
         )
         .unwrap(),
     );
-    let rows = tokio::time::timeout(
+    let rows = nuclei::time::timeout(
         std::time::Duration::from_secs(10),
         access.transact_readonly("test.view_read.conflict", |txn| {
             Box::pin(async move {

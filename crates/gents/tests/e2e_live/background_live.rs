@@ -28,11 +28,10 @@ impl Fixture {
         let target = live_target().await;
         let db = trial_store(name).await;
         let actors = bind_target(&db, &target).await;
-        let root = tokio::task::spawn_blocking(tempfile::tempdir)
+        let root = nuclei::task::spawn_blocking(tempfile::tempdir)
             .await
-            .unwrap()
             .unwrap();
-        tokio::fs::write(root.path().join("waiting.txt"), "")
+        nuclei::fs::write(root.path().join("waiting.txt"), "")
             .await
             .unwrap();
         crate::support::fixtures::configure_agent_tools_as(&actors.fixture.access, actors.node_did(), actors.agent_did(),
@@ -133,7 +132,7 @@ impl Fixture {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn background_tool_success_returns_handle_and_wait_tool_returns_terminal_envelope() {
     let fixture = Fixture::new("live-background-wait").await;
     fixture.request("spawn-and-wait", "Call process with argv [\"spawn\", \"bash\"] and options {\"arguments\": {\"command\":\"printf\",\"args\":[\"done\"]}}. Use the returned tool_call_id to call process with argv [\"wait\", \"<tool_call_id>\"]. After it completes, acknowledge briefly.").await;
@@ -152,7 +151,7 @@ async fn background_tool_success_returns_handle_and_wait_tool_returns_terminal_e
     fixture.runtime.shutdown().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn process_controls_manage_same_principal_job_across_request_turns() {
     let fixture = Fixture::new("live-background-cross-turn").await;
     let child = fixture.spawn("printf", &["retained result"]).await;
@@ -176,7 +175,7 @@ async fn process_controls_manage_same_principal_job_across_request_turns() {
     fixture.runtime.shutdown().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn cancel_tool_cancels_running_background_row_through_canonical_control_call() {
     let fixture = Fixture::new("live-background-cancel").await;
     let path = fixture._root.path().join("waiting.txt");
@@ -209,12 +208,12 @@ async fn unknown_handle(verb: &str) {
     fixture.runtime.shutdown().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn cancel_tool_unknown_handle_returns_tool_error_instead_of_failing_turn() {
     unknown_handle("cancel").await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn wait_tool_unknown_handle_returns_tool_error_instead_of_failing_turn() {
     unknown_handle("wait").await;
 }

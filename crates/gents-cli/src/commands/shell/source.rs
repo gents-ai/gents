@@ -4,6 +4,7 @@ use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
 use chrono::{DateTime, Local, Utc};
+use edge::Edge as Handle;
 use gents_observe::client_file_review::tool_file_changes_on;
 use gents_observe::client_inference::{load_inference_setup_state, AgentView};
 use gents_observe::client_projection::canonical_output::CanonicalLiveText;
@@ -38,12 +39,10 @@ use gents_shell::source::{
     Session, SharingAct, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
+use nuclei::sync::mpsc;
+use nuclei::sync::CancellationToken;
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde_json::Value;
-use tokio::runtime::Handle;
-use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
 
 use super::sections::{self, new_id};
 use super::tree::git_changes;
@@ -161,7 +160,7 @@ pub(super) async fn run(
     source.reread_work();
     let mut lost = None;
     let next = loop {
-        tokio::select! {
+        nuclei::select! {
             intent = intents.recv() => match intent {
                 Some(intent) => if let Some(node) = source.take(intent).await {
                     break Some(node);
@@ -187,7 +186,7 @@ pub(super) async fn run(
         return source.lost_until_switch(why, intents).await;
     }
     source.tasks.close();
-    source.tasks.wait().await;
+    let _ = source.tasks.drain(std::time::Duration::MAX).await;
     next
 }
 
@@ -515,7 +514,7 @@ impl<T> Shown<T> {
 /// Ends when the source does, which drops the subscription and its connection.
 async fn forward(mut changes: Changes, feed: Feed, watching: mpsc::UnboundedSender<Watched>) {
     let ended = loop {
-        tokio::select! {
+        nuclei::select! {
             change = changes.recv() => match change {
                 Ok(Some(change)) => {
                     let _ = watching.send(Watched::Changed(feed, change));
@@ -855,7 +854,7 @@ struct Source {
     tree: Option<PathBuf>,
     runtime: Handle,
     /// Everything the source starts, which the source's end waits for.
-    tasks: TaskTracker,
+    tasks: edge::Scope,
     watching: mpsc::UnboundedSender<Watched>,
     /// Whether the tool-call subscription is open, so the views need no reread until it says.
     live: bool,
@@ -895,7 +894,7 @@ struct Source {
     pack_query: String,
     pack_page: u32,
     /// Held through each pack change, so another is refused while it runs.
-    pack_changes: Arc<tokio::sync::Mutex<()>>,
+    pack_changes: Arc<nuclei::sync::Mutex<()>>,
     /// Each agent's last listed skills, whose ids a skill turn may send.
     skills: RapidHashMap<String, Vec<String>>,
     /// The Engineer DID when opened with `gents --yolo`.
@@ -938,8 +937,8 @@ impl Source {
             work,
             home,
             tree: None,
+            tasks: runtime.scope(),
             runtime,
-            tasks: TaskTracker::new(),
             watching,
             live: false,
             reading: false,
@@ -973,7 +972,7 @@ impl Source {
     where
         F: Future<Output = ()> + Send + 'static,
     {
-        self.tasks.spawn_on(task, &self.runtime);
+        drop(self.tasks.edge().spawn(task));
     }
 
     /// The shell aborts the source when it ends, so an update it no longer reads is dropped.
@@ -1082,8 +1081,8 @@ impl Source {
         };
         self.lost(why);
         self.tasks.close();
-        self.tasks.wait().await;
-        self.tasks.reopen();
+        let _ = self.tasks.drain(std::time::Duration::MAX).await;
+        self.tasks = self.runtime.scope();
         let mut next = None;
         while let Some(intent) = intents.recv().await {
             if !nodes::answered_while_lost(&intent) {
@@ -1098,7 +1097,7 @@ impl Source {
             }
         }
         self.tasks.close();
-        self.tasks.wait().await;
+        let _ = self.tasks.drain(std::time::Duration::MAX).await;
         next
     }
 
@@ -1411,8 +1410,9 @@ impl Source {
                         tone,
                     }
                 };
-                self.answer_setup(noted, |access, node| async move {
-                    Ok(forms::act(&access, &node, &form, &act, &values.0, &id).await)
+                let edge = self.runtime.clone();
+                self.answer_setup(noted, move |access, node| async move {
+                    Ok(forms::act(edge, &access, &node, &form, &act, &values.0, &id).await)
                 });
             }
         }
@@ -1755,11 +1755,10 @@ impl Source {
     fn save_prefs(&self, prefs: Prefs) {
         let (home, updates) = (self.home.clone(), self.updates.clone());
         self.spawn(async move {
-            let saved = tokio::task::spawn_blocking(move || prefs::save_prefs(&home, prefs)).await;
-            let failed = saved.map_or_else(
-                |error| Some(error.to_string()),
-                |saved| saved.err().map(|e| e.to_string()),
-            );
+            let failed = nuclei::task::spawn_blocking(move || prefs::save_prefs(&home, prefs))
+                .await
+                .err()
+                .map(|e| e.to_string());
             if let Some(error) = failed {
                 let notice = format!("could not save the shell preferences: {error}");
                 let _ = updates.send(Input::Runtime(Update::Notice(notice)));
@@ -2241,8 +2240,8 @@ impl Source {
                 self.node_waiting = true;
                 let (due, delay) = (self.watching.clone(), snapshot_retry_delay(failures));
                 self.spawn(async move {
-                    tokio::select! {
-                        () = tokio::time::sleep(delay) => {
+                    nuclei::select! {
+                        () = nuclei::time::sleep(delay) => {
                             let _ = due.send(Watched::NodeDue);
                         }
                         () = due.closed() => {}
@@ -2871,13 +2870,14 @@ mod tests {
 
     use super::super::tests::{home_serving, within, WAIT};
     use super::*;
-    use crate::commands::eval::testing::test_runtime_handle;
 
     const OFF: &str = "jobs are off";
 
     /// A source with `work` off, so no intent can start a real sign-in, and the updates it
     /// tells and the events its loop would read.
-    fn idle_source() -> (
+    fn idle_source_on(
+        runtime: edge::Edge,
+    ) -> (
         Source,
         std::sync::mpsc::Receiver<Input>,
         mpsc::UnboundedReceiver<Watched>,
@@ -2885,7 +2885,6 @@ mod tests {
         let (updates, told) = std::sync::mpsc::channel();
         let (watching, watched) = mpsc::unbounded_channel();
         let off = Err(OFF.to_string());
-        let runtime = test_runtime_handle();
         let source = Source::new(
             updates,
             off,
@@ -2895,6 +2894,14 @@ mod tests {
             String::new(),
         );
         (source, told, watched)
+    }
+
+    fn idle_source() -> (
+        Source,
+        std::sync::mpsc::Receiver<Input>,
+        mpsc::UnboundedReceiver<Watched>,
+    ) {
+        idle_source_on(gents_store::test_support::test_edge())
     }
 
     fn sign_in() -> Intent {
@@ -2915,7 +2922,7 @@ mod tests {
 
     /// The picker lists what it was last told, so an agent that stops being runnable and
     /// recovers is told again, though it is not new.
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_agent_that_recovers_is_listed_again() {
         let (mut source, told, _watched) = idle_source();
         let runnable = |names: &[&str]| Runnable {
@@ -2953,7 +2960,7 @@ mod tests {
         assert_eq!(listed, [vec!["a"], vec!["b"], vec!["a", "b"]]);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_second_sign_in_waits_its_turn() {
         let (mut source, told, _watched) = idle_source();
         let waiting = CancellationToken::new();
@@ -2966,7 +2973,7 @@ mod tests {
         assert!(!waiting.is_cancelled(), "the waiting sign-in is left alone");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_sign_in_right_after_a_cancel_starts() {
         let (mut source, told, _watched) = idle_source();
         let waiting = CancellationToken::new();
@@ -2980,14 +2987,14 @@ mod tests {
         assert_eq!(signed_in(&told), [Err(OFF.to_string())]);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_cancelled_sign_in_never_answers_for_the_next() {
         let (mut source, told, mut watched) = idle_source();
         let old = SavedAccount {
             label: "Old".to_string(),
             account_ref: "old".to_string(),
         };
-        let (returned, drained) = tokio::sync::oneshot::channel();
+        let (returned, drained) = nuclei::sync::oneshot::channel();
         // As a login draining after its stop, whose tokens were already issued.
         source.start_sign_in(move |_, run| async move {
             run.cancelled().await;
@@ -3008,33 +3015,37 @@ mod tests {
         assert!(!newer.is_cancelled());
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_sign_in_past_its_wait_says_it_timed_out() {
-        let (mut source, told, mut watched) = idle_source();
-        let (returned, stopped) = tokio::sync::oneshot::channel();
-        source.start_sign_in(|_, run| async move {
-            let login = async {
-                run.cancelled().await;
-                let _ = returned.send(());
-                Err::<SavedAccount, _>(anyhow::anyhow!("Sign-in cancelled."))
-            };
-            setup::waited(login, &run, "Grok").await
-        });
+    #[test]
+    fn a_sign_in_past_its_wait_says_it_timed_out() {
+        gents_store::test_support::paused_edge(|edge| async move {
+            let (mut source, told, mut watched) = idle_source_on(edge);
+            let (returned, stopped) = nuclei::sync::oneshot::channel();
+            source.start_sign_in(|_, run| async move {
+                let login = async {
+                    run.cancelled().await;
+                    let _ = returned.send(());
+                    Err::<SavedAccount, _>(anyhow::anyhow!("Sign-in cancelled."))
+                };
+                setup::waited(login, &run, "Grok").await
+            });
 
-        // Paused, the clock jumps to the wait's end; the run answers as its login returns.
-        stopped.await.expect("the timer stopped the login");
-        while let Ok(answered) = watched.try_recv() {
+            // Paused, the clock jumps to the wait's end; the run answers as its login returns.
+            stopped.await.expect("the timer stopped the login");
+            let answered = watched.recv().await.expect("the timed-out login answered");
             source.watched(answered);
-        }
+            while let Ok(extra) = watched.try_recv() {
+                source.watched(extra);
+            }
 
-        let timed_out = "Grok sign-in timed out waiting for the browser.";
-        assert_eq!(signed_in(&told), [Err(timed_out.to_string())]);
-        assert!(source.signing_in.is_none(), "the next sign-in may start");
+            let timed_out = "Grok sign-in timed out waiting for the browser.";
+            assert_eq!(signed_in(&told), [Err(timed_out.to_string())]);
+            assert!(source.signing_in.is_none(), "the next sign-in may start");
+        });
     }
 
     /// On a remote, what reads or writes this computer's home stays here; running a task goes to
     /// the node the shell is on.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     async fn a_remote_node_keeps_this_computers_menus_here() {
         let (mut source, told, _watched) = idle_source();
         source.node.local = false;
@@ -3082,7 +3093,7 @@ mod tests {
         assert_eq!(notice, OFF);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_pack_search_is_kept_and_starts_at_page_one() {
         use gents_shell::source::PackAct;
         let (mut source, told, _watched) = idle_source();
@@ -3138,7 +3149,9 @@ mod tests {
 
     /// A source with `work` on, over a home whose runtime does not answer, and the home and its
     /// key's folder.
-    async fn without_runtime() -> (
+    async fn without_runtime_on(
+        runtime: edge::Edge,
+    ) -> (
         Source,
         Told,
         mpsc::UnboundedReceiver<Watched>,
@@ -3152,7 +3165,6 @@ mod tests {
         assert!(work.is_ok(), "this CLI's User signs: {:?}", work.err());
         let (updates, told) = std::sync::mpsc::channel();
         let (watching, watched) = mpsc::unbounded_channel();
-        let runtime = test_runtime_handle();
         let source = Source::new(
             updates,
             work,
@@ -3165,13 +3177,22 @@ mod tests {
         (source, told, watched, [home, keys])
     }
 
+    async fn without_runtime() -> (
+        Source,
+        Told,
+        mpsc::UnboundedReceiver<Watched>,
+        [tempfile::TempDir; 2],
+    ) {
+        without_runtime_on(gents_store::test_support::test_edge()).await
+    }
+
     async fn next(told: &Told) -> Update {
         let told = told.clone();
-        let input = test_runtime_handle()
-            .spawn_blocking(move || told.lock().unwrap().recv_timeout(Duration::from_secs(10)))
-            .await
-            .unwrap()
-            .expect("the source should have told an update by now");
+        let input = nuclei::task::spawn_blocking(move || {
+            told.lock().unwrap().recv_timeout(Duration::from_secs(10))
+        })
+        .await
+        .expect("the source should have told an update by now");
         match input {
             Input::Runtime(update) => update,
             other => panic!("{other:?}"),
@@ -3180,7 +3201,7 @@ mod tests {
 
     /// Packs is read by its own owner, which waits for the runtime, not by `menus::read_menu`,
     /// which answers no rows for it.
-    #[tokio::test]
+    #[nuclei::test]
     async fn packs_are_read_by_their_owner() {
         let (mut source, told, _watched, _dirs) = without_runtime().await;
 
@@ -3214,7 +3235,7 @@ mod tests {
         within(watched.recv()).await.is_some()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_pack_change_waits_for_the_runtime() {
         let (mut source, told, watched, [home, _]) = without_runtime().await;
 
@@ -3230,7 +3251,7 @@ mod tests {
         assert!(!data.exists(), "a pack call opened the store");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_refusal_asks_and_reads_nothing_again() {
         use gents_shell::source::EditedChoice::Refuse;
         let (source, told, watched, _dirs) = without_runtime().await;
@@ -3260,7 +3281,7 @@ mod tests {
 
     /// A read of the node asked during the back-off after a failed one waits for it
     /// (`ObserverResync.startable`): the source hears the back-off end before any read lands.
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_node_read_waits_out_the_back_off() {
         let (mut source, _told, mut watched, _dirs) = without_runtime().await;
         let node = || Stale {
@@ -3283,30 +3304,31 @@ mod tests {
 
     /// The back-off's timer ends with the source's loop, so a switch does not wait it out: on
     /// a paused clock, a timer still pending would advance it.
-    #[tokio::test]
-    async fn the_back_off_ends_with_the_source() {
-        let (mut source, _told, mut watched, _dirs) = without_runtime().await;
+    #[test]
+    fn the_back_off_ends_with_the_source() {
+        gents_store::test_support::paused_edge(|edge| async move {
+            let (mut source, _told, mut watched, _dirs) = without_runtime_on(edge).await;
 
-        source.reread_chat(Stale {
-            node: true,
-            ..Default::default()
+            source.reread_chat(Stale {
+                node: true,
+                ..Default::default()
+            });
+            let failed = watched.recv().await.unwrap();
+            source.watched(failed);
+            let paused = nuclei::time::Instant::now();
+            drop(watched);
+            source.tasks.close();
+            let _ = source.tasks.drain(std::time::Duration::MAX).await;
+
+            assert_eq!(
+                nuclei::time::Instant::now(),
+                paused,
+                "the back-off was waited out"
+            );
         });
-        let failed = within(watched.recv()).await.unwrap();
-        source.watched(failed);
-        tokio::time::pause();
-        let paused = tokio::time::Instant::now();
-        drop(watched);
-        source.tasks.close();
-        source.tasks.wait().await;
-
-        assert_eq!(
-            tokio::time::Instant::now(),
-            paused,
-            "the back-off was waited out"
-        );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_success_reads_packs_again() {
         use gents_shell::source::EditedChoice::Refuse;
         let (mut source, told, mut watched, _dirs) = without_runtime().await;
@@ -3332,7 +3354,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_second_pack_change_is_refused_while_one_runs() {
         let (mut source, told, _watched) = idle_source();
         let running = source.pack_changes.clone().try_lock_owned().unwrap();
@@ -3353,7 +3375,7 @@ mod tests {
         drop(running);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn remove_confirms_first() {
         let (mut source, told, _watched) = idle_source();
         let remove = |confirmed| {
@@ -3386,7 +3408,7 @@ mod tests {
         Intent::Act { menu, act }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn sign_in_saves_the_token_and_refuses_an_empty_one() {
         use gents_shell::source::FormError;
         let (mut source, told, _watched, _dirs) = without_runtime().await;
@@ -3431,7 +3453,7 @@ mod tests {
 
     /// Binding and signing out wait for a change that runs, as install does; the reads that ask
     /// do not.
-    #[tokio::test]
+    #[nuclei::test]
     async fn pack_writes_wait_their_turn_and_reads_do_not() {
         let (mut source, told, _watched, _dirs) = without_runtime().await;
         let running = source.pack_changes.clone().try_lock_owned().unwrap();
@@ -3455,7 +3477,7 @@ mod tests {
         drop(running);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_keyword_searches_from_page_one() {
         let (mut source, told, _watched, _dirs) = without_runtime().await;
         source.pack_page = 3;

@@ -78,8 +78,8 @@ pub async fn filter_stale_store_exit(home: &Path, exit: ServiceExit) -> Option<S
         return Some(exit);
     }
     let home = home.to_owned();
-    let verdict = tokio::task::spawn_blocking(move || store_compatibility_from_files(&home)).await;
-    if matches!(verdict, Ok(Ok(Some(StoreCompatibility::Absent)))) {
+    let verdict = nuclei::task::spawn_blocking(move || store_compatibility_from_files(&home)).await;
+    if matches!(verdict, Ok(Some(StoreCompatibility::Absent))) {
         None
     } else {
         Some(exit)
@@ -238,7 +238,7 @@ pub async fn set_aside_home_as(home: &Path, label: String) -> Result<PathBuf, Bl
             reason: error.to_string(),
         },
     })?;
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let _store = store;
         let to = set_aside_target(&from, &label, &stamp);
         fs::rename(&from, &to)
@@ -249,10 +249,4 @@ pub async fn set_aside_home_as(home: &Path, label: String) -> Result<PathBuf, Bl
             })
     })
     .await
-    .unwrap_or_else(|error| {
-        Err(Blocker::CannotSetAside {
-            home: home.to_path_buf(),
-            reason: error.to_string(),
-        })
-    })
 }

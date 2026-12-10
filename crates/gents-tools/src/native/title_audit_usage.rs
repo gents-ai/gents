@@ -844,7 +844,7 @@ mod tests {
         .to_owned()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn generated_title_usage_cases_bind_the_signed_catalog() {
         let catalog = |name: &str, result: UsageResult<ParentAuditUsage>| match result {
             Ok(totals) => gents_lean_vocab::families::title_usage_catalog::TotalsResult {

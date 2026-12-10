@@ -439,7 +439,7 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn acp_operations_emit_structured_latency_events_when_debug_enabled() {
         use tracing::Instrument as _;
 

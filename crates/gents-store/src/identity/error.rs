@@ -217,8 +217,8 @@ pub enum IdentityError {
         #[source]
         source: defra_core::Error,
     },
-    #[error("joining DefraDB remote signing task")]
-    JoinRemoteSigning(#[source] tokio::task::JoinError),
+    #[error("joining DefraDB remote signing task: {0}")]
+    JoinRemoteSigning(String),
     #[error("BLS registered identities cannot be used as gents runtime identities")]
     BlsRegistered,
     #[error("registered identity key type {key_type} cannot be used as a gents runtime identity")]

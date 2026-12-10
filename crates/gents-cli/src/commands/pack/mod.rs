@@ -33,7 +33,7 @@ pub(crate) use source::{resolve_subject_pack, single_slot, single_slot_agent, Su
 
 use gents_pack::pack::PackChangeError;
 
-pub(crate) async fn dispatch(command: PackCommand) -> Result<()> {
+pub(crate) async fn dispatch(command: PackCommand, edge: edge::Edge) -> Result<()> {
     match command {
         PackCommand::List(args) => list(args).await,
         PackCommand::Show(args) => inspect::show(args).await,
@@ -46,7 +46,7 @@ pub(crate) async fn dispatch(command: PackCommand) -> Result<()> {
         PackCommand::Fmt(args) => edit::fmt(args),
         PackCommand::Export(args) => export::export(args).await,
         PackCommand::Diff(args) => inspect::diff(args).await,
-        PackCommand::Test(args) => test::test(args).await,
+        PackCommand::Test(args) => test::test(args, edge).await,
         PackCommand::Check(args) => check::check(args).await,
         PackCommand::Install(args) => install(args).await.map_err(PackChangeError::into_anyhow),
         PackCommand::Wire(args) => wire::wire(args).await,
@@ -60,9 +60,9 @@ pub(crate) async fn dispatch(command: PackCommand) -> Result<()> {
             .await
             .map_err(PackChangeError::into_anyhow),
         PackCommand::Prune(args) => cache::prune(args).await,
-        PackCommand::Scenario(PackScenarioCommand::Run(args)) => scenario::run(args).await,
+        PackCommand::Scenario(PackScenarioCommand::Run(args)) => scenario::run(args, edge).await,
         PackCommand::Scenario(PackScenarioCommand::Init(args)) => scenario::init_pack(args).await,
-        PackCommand::Scenario(PackScenarioCommand::Seed(args)) => scenario::seed(args).await,
+        PackCommand::Scenario(PackScenarioCommand::Seed(args)) => scenario::seed(args, edge).await,
         PackCommand::Build(args) => build::dispatch(args),
         PackCommand::Search(args) => registry::search(args).await,
         PackCommand::Info(args) => account::info(args).await,

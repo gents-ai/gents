@@ -143,7 +143,7 @@ async fn tool_delivery_rows(
         .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn spawn_receipt_survives_modeled_publication_contention() {
     for case in gents_lean_vocab::families::contracts_background_receipt_contention::cases() {
         let (node, path, mut tool) = published_spawn_parent("receipt-contention").await;
@@ -166,7 +166,7 @@ async fn spawn_receipt_survives_modeled_publication_contention() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn terminal_point_selection_retains_state_and_tool_identity_fences() {
     for (name, changed_field, changed_value) in [
         ("stale-terminal-point", "lifecycle_state", "cancelled"),
@@ -217,7 +217,7 @@ async fn terminal_point_selection_retains_state_and_tool_identity_fences() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_streaming_tool_preserves_raw_prefix_and_publishes_terminal_failure() {
     for case in gents_lean_vocab::families::terminal_diagnostic_contracts_streamed_failure::cases()
     {
@@ -316,7 +316,7 @@ async fn failed_streaming_tool_preserves_raw_prefix_and_publishes_terminal_failu
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancelled_and_timed_out_streaming_tools_preserve_raw_prefixes() {
     for (name, timeout) in [("streamed-cancel", false), ("streamed-timeout", true)] {
         let (node, path, mut tool) = published_spawn_parent(name).await;
@@ -566,7 +566,7 @@ async fn interrupted_presentation(tool: &ToolCallLifecycle) -> String {
     .expect("terminal delivery presentation")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn interrupted_tool_diagnostics_follow_the_lean_output_budget() {
     use crate::call::lifecycle::admission_fixture::PublishedAdmission;
     use gents_lean_vocab::families::interrupted_diagnostic_budget::Diagnostic;
@@ -700,7 +700,7 @@ fn generated_terminal_diagnostic_replay_cases_bind_native_replay() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn completed_streaming_tool_still_rejects_a_non_extension() {
     let (node, path, mut tool) = published_spawn_parent("streamed-complete-conflict").await;
     let binding = tool
@@ -726,7 +726,7 @@ async fn completed_streaming_tool_still_rejects_a_non_extension() {
     let _ = std::fs::remove_dir_all(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn spawned_background_replays_parent_provenance_and_never_authors_a_child_tool_result() {
     let (published, _request_owner) = published_admission_with_owner(PublishedAdmissionOptions {
         name: "replay".to_owned(),
@@ -858,7 +858,7 @@ async fn spawned_background_replays_parent_provenance_and_never_authors_a_child_
     let _ = std::fs::remove_dir_all(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn spawned_background_admission_rejects_a_stale_parent_generation() {
     let (node, path, mut parent) = published_spawn_parent("stale").await;
     let request_doc_id = parent.request_doc_id.clone().unwrap();
@@ -899,7 +899,7 @@ async fn spawned_background_admission_rejects_a_stale_parent_generation() {
     let _ = std::fs::remove_dir_all(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn background_bridge_receipt_is_authored_once_and_keeps_bridge_running() {
     let (node, path, mut bridge) = published_background_bridge("receipt").await;
     let tool_doc_id = bridge.doc_id().unwrap().to_owned();
@@ -935,7 +935,7 @@ async fn background_bridge_receipt_is_authored_once_and_keeps_bridge_running() {
     let _ = std::fs::remove_dir_all(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn background_bridge_completion_closes_its_source_and_notifies_without_a_second_native_result(
 ) {
     let (node, path, mut bridge) = published_background_bridge("receipt-completion").await;
@@ -1081,7 +1081,7 @@ async fn background_bridge_completion_closes_its_source_and_notifies_without_a_s
     let _ = std::fs::remove_dir_all(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn concurrent_background_bridge_completion_replays_one_exact_closure() {
     let (node, path, mut bridge) = published_background_bridge("concurrent-replay").await;
     let tool_doc_id = bridge.doc_id().unwrap().to_owned();
@@ -1103,7 +1103,7 @@ async fn concurrent_background_bridge_completion_replays_one_exact_closure() {
     let one_result = crate::call::lifecycle::CausedRequestTerminal::Completed {
         output: "one result".into(),
     };
-    let (left, right) = tokio::join!(
+    let (left, right) = nuclei::join!(
         first.settle_session_message(&one_result, None),
         second.settle_session_message(&one_result, None)
     );

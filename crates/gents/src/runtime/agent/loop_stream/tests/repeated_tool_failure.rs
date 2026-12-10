@@ -1,4 +1,4 @@
-#[tokio::test]
+#[nuclei::test]
 async fn repeated_tool_failures_follow_the_lean_model() {
     for case in gents_lean_vocab::families::repeated_tool_failure_contracts_owned_loop::cases::<
         String,

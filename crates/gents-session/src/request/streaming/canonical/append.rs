@@ -89,6 +89,7 @@ async fn append_in_txn_with_target(
     prepared: &OutputSegment,
     fixture_now: Option<DateTime<Utc>>,
 ) -> Result<(String, Option<SessionChildTarget>)> {
+    txn.contend_with_request_siblings();
     anyhow::ensure!(
         matches!(&prepared.source, OutputSource::ProviderTurn { .. })
             && matches!(&prepared.writer, OutputWriter::RequestExecution { execution_generation }

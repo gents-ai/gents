@@ -96,7 +96,7 @@ async fn apply(household: &Household, access: &ConfigAccess) -> anyhow::Result<A
 /// grants on its own document. Over HTTP the apply commits whole on either
 /// kind of home; in the runtime's process only the Node and managed Agents
 /// mutate, so the same apply as the User is refused and stores nothing.
-#[tokio::test]
+#[nuclei::test]
 async fn a_users_apply_of_an_agents_configuration_commits_whole_over_http() -> anyhow::Result<()> {
     for provider in PROVIDERS {
         let household = Household::open(provider).await?;

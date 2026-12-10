@@ -200,7 +200,7 @@ async fn create_authored_header(
     .await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn late_delivered_segments_match_the_lean_reads() {
     use gents_protocol::output::rows::{
         output_segment_create_variables, CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,

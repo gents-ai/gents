@@ -214,12 +214,11 @@ impl InferenceTarget {
 
     pub async fn discover_model(&mut self) -> Result<()> {
         let url = format!("{}/models", self.endpoint().trim_end_matches('/'));
-        let client = tokio::task::spawn_blocking(|| {
-            reqwest::Client::builder()
-                .timeout(Duration::from_secs(15))
-                .build()
+        let client = nuclei::task::spawn_blocking(|| {
+            gents_protocol::graphql::http_client_builder()
+                .and_then(|builder| builder.timeout(Duration::from_secs(15)).build())
         })
-        .await??;
+        .await?;
         let mut request = client.get(&url);
         if let Some(key) = self.backend.auth.resolve_api_key()? {
             request = request.bearer_auth(key);

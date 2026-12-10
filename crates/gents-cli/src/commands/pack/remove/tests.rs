@@ -58,7 +58,7 @@ fn assets_fixture_spec() -> String {
     fixture_dir("assets_fixture").to_str().unwrap().to_owned()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unconfigured_home_distinguishes_no_node_from_unobserved_node() {
     let home = tempfile::tempdir().unwrap();
     let guard = gents_pack::plugin::store::try_lock_store(home.path()).unwrap();
@@ -90,7 +90,7 @@ async fn unconfigured_home_distinguishes_no_node_from_unobserved_node() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_bundled_assets_pack_removes_without_a_node() {
     let home = tempfile::tempdir().unwrap();
     let installed = install(home.path(), assets_fixture_spec()).await.unwrap();
@@ -121,7 +121,7 @@ async fn a_bundled_assets_pack_removes_without_a_node() {
     assert!(format!("{error:#}").contains("is not installed"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_assets_pack_from_a_directory_releases_its_archive() {
     let home = tempfile::tempdir().unwrap();
     let installed = install(home.path(), assets_fixture_spec()).await.unwrap();
@@ -138,7 +138,7 @@ async fn an_assets_pack_from_a_directory_releases_its_archive() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_cache_version_with_runs_is_retained_and_reported() {
     let home = tempfile::tempdir().unwrap();
     let installed = install(home.path(), assets_fixture_spec()).await.unwrap();
@@ -162,7 +162,7 @@ async fn a_cache_version_with_runs_is_retained_and_reported() {
     assert!(format!("{error:#}").contains("is not installed"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_busy_cache_lock_fails_removal_loudly() {
     let home = tempfile::tempdir().unwrap();
     let installed = install(home.path(), assets_fixture_spec()).await.unwrap();
@@ -184,7 +184,7 @@ async fn a_busy_cache_lock_fails_removal_loudly() {
         .expect("the record was untouched by the failed attempt");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn same_name_assets_have_independent_removal_locks() {
     let home = tempfile::tempdir().unwrap();
     let mut roots = Vec::new();
@@ -230,7 +230,7 @@ async fn install_unscoped_assets(home: &Path, package: String) -> HomePackInstal
     record
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn recorded_unscoped_assets_use_their_original_lock_and_retention_rules() {
     let home = tempfile::tempdir().unwrap();
     let record = install_unscoped_assets(home.path(), assets_fixture_spec()).await;
@@ -246,7 +246,7 @@ async fn recorded_unscoped_assets_use_their_original_lock_and_retention_rules() 
     assert!(root.exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn recorded_unscoped_runs_are_retained_without_relocating_them() {
     let home = tempfile::tempdir().unwrap();
     let record = install_unscoped_assets(home.path(), assets_fixture_spec()).await;
@@ -260,7 +260,7 @@ async fn recorded_unscoped_runs_are_retained_without_relocating_them() {
     assert!(root.join("runs").exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn recorded_unscoped_assets_are_released_after_verifying_their_contents() {
     let home = tempfile::tempdir().unwrap();
     let record = install_unscoped_assets(home.path(), assets_fixture_spec()).await;
@@ -268,7 +268,7 @@ async fn recorded_unscoped_assets_are_released_after_verifying_their_contents() 
     assert!(!home.path().join(&record.assets).exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn removing_a_materialized_pack_preserves_a_digest_named_namespace() {
     let home = tempfile::tempdir().unwrap();
     let dir = (0..64)
@@ -303,7 +303,7 @@ async fn removing_a_materialized_pack_preserves_a_digest_named_namespace() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn releasing_an_unpacked_pack_preserves_recorded_runs_on_every_release() {
     let home = tempfile::tempdir().unwrap();
     let dir = assets_pack_dir("fixture", "unpacked", "1.0.0");
@@ -330,7 +330,7 @@ async fn releasing_an_unpacked_pack_preserves_recorded_runs_on_every_release() {
     assert!(root.join("manifest.json").is_file());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unscoped_receipts_cannot_release_another_namespace_or_modified_assets() {
     let home = tempfile::tempdir().unwrap();
     let record = install_unscoped_assets(home.path(), assets_fixture_spec()).await;
@@ -356,7 +356,7 @@ async fn unscoped_receipts_cannot_release_another_namespace_or_modified_assets()
     assert!(root.exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn forged_asset_paths_do_not_release_files_or_install_receipts() {
     let home = tempfile::tempdir().unwrap();
     install(home.path(), assets_fixture_spec()).await.unwrap();
@@ -429,7 +429,7 @@ fn plugin_pack_dir(
     dir
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_plugins_pack_retires_on_uninitialized_home_and_refuses_when_node_is_unobserved() {
     let home = tempfile::tempdir().unwrap();
     let afb = build_shared_plugin(b"{}");
@@ -500,7 +500,7 @@ async fn a_plugins_pack_retires_on_uninitialized_home_and_refuses_when_node_is_u
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn standalone_plugin_remove_releases_unreferenced_bytes() {
     let home = tempfile::tempdir().unwrap();
     let afb = build_shared_plugin(br#"{"standalone":true}"#);
@@ -552,7 +552,7 @@ async fn standalone_plugin_remove_releases_unreferenced_bytes() {
     assert!(gents_pack::plugin::store::read_bytes(home.path(), &digest_hex).is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn documents_pack_removal_releases_materialized_asset_cache() {
     let home = initialized_home().await;
     let pack = documents_pack_dir();
@@ -649,7 +649,7 @@ async fn demo_tools_rows(home: &Path) -> usize {
     count
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_document_removal_releases_its_node_before_the_next_command() {
     let home = initialized_home().await;
     let error = remove_pkg(home.path(), "gents/missing").await.unwrap_err();
@@ -657,7 +657,7 @@ async fn failed_document_removal_releases_its_node_before_the_next_command() {
     assert_eq!(demo_tools_rows(home.path()).await, 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn documents_pack_with_a_home_record_is_removed_from_the_node_and_forgotten() {
     let home = initialized_home().await;
     let pack = documents_pack_dir();
@@ -684,7 +684,7 @@ async fn documents_pack_with_a_home_record_is_removed_from_the_node_and_forgotte
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn assets_pack_still_takes_the_early_path() {
     let home = tempfile::tempdir().unwrap();
     install(home.path(), assets_fixture_spec()).await.unwrap();
@@ -705,7 +705,7 @@ async fn assets_pack_still_takes_the_early_path() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn referenced_plugin_removal_refuses_before_changing_pack_or_store_records() {
     let afb = build_shared_plugin(b"{}");
     for documents in [true, false] {
@@ -819,7 +819,7 @@ fn build_shared_plugin(output: &[u8]) -> Vec<u8> {
     )
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn wiring_holds_store_lock_through_pin_commit() {
     let old = build_shared_plugin(br#"{"v":"old"}"#);
     let new = build_shared_plugin(br#"{"v":"new"}"#);
@@ -841,14 +841,14 @@ async fn wiring_holds_store_lock_through_pin_commit() {
             .digest;
         let pause = std::sync::Arc::new(gents_pack::pack::plugin_wire::WireTestPause {
             home: home.path().to_owned(),
-            reached: tokio::sync::Notify::new(),
-            release: tokio::sync::Notify::new(),
+            reached: nuclei::sync::Notify::new(),
+            release: nuclei::sync::Notify::new(),
         });
         let writer = case.input.held.then(|| {
             *gents_pack::pack::plugin_wire::WIRE_TEST_PAUSE
                 .lock()
                 .unwrap() = Some(pause.clone());
-            tokio::spawn({
+            nuclei::spawn({
                 let access = access.clone();
                 let owner = owner.clone();
                 let path = home.path().to_owned();
@@ -922,7 +922,7 @@ async fn wiring_holds_store_lock_through_pin_commit() {
         };
         assert!(format!("{:#}", result.unwrap_err()).contains("plugin store is busy"));
         pause.release.notify_one();
-        writer.await.unwrap().unwrap();
+        writer.await.unwrap();
         *gents_pack::pack::plugin_wire::WIRE_TEST_PAUSE
             .lock()
             .unwrap() = None;
@@ -957,7 +957,7 @@ async fn wiring_holds_store_lock_through_pin_commit() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn documents_pack_with_schema_patch_installs_after_schema_application() {
     let home = initialized_home().await;
     let afb = build_shared_plugin(b"{}");
@@ -1013,7 +1013,7 @@ async fn documents_pack_with_schema_patch_installs_after_schema_application() {
         .expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn remote_wire_refuses_new_pin_before_http_access_but_allows_preview_and_remove() {
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
@@ -1030,9 +1030,7 @@ async fn remote_wire_refuses_new_pin_before_http_access_but_allows_preview_and_r
             }
         }
     });
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (address, server) = gents_store::test_support::spawn_test_router(app).await;
     let home = tempfile::tempdir().unwrap();
     let access = gents_store::config_client::ConfigAccess::graphql(format!(
         "http://{address}/api/v0/graphql"
@@ -1079,7 +1077,7 @@ async fn remote_wire_refuses_new_pin_before_http_access_but_allows_preview_and_r
     server.abort();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn wire_through_a_served_endpoint_reads_its_plan_before_reaching_the_runtime() {
     let home = initialized_home().await;
     let init = gents_service::home_state::read_init_config(home.path())
@@ -1129,7 +1127,7 @@ async fn wire_through_a_served_endpoint_reads_its_plan_before_reaching_the_runti
     assert!(format!("{error:#}").contains("acme/missing is not installed"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn removal_holds_plugin_lock_after_reference_check_until_deletion() {
     for case in
         gents_lean_vocab::families::contracts_pack_installation_wire_lock_wire_during_removal::cases(
@@ -1143,12 +1141,12 @@ async fn removal_holds_plugin_lock_after_reference_check_until_deletion() {
             .unwrap();
         let pause = std::sync::Arc::new(super::RemovalTestPause {
             home: home.path().to_owned(),
-            reached: tokio::sync::Notify::new(),
-            release: tokio::sync::Notify::new(),
+            reached: nuclei::sync::Notify::new(),
+            release: nuclei::sync::Notify::new(),
         });
         let remover = case.input.held.then(|| {
             *super::REMOVAL_TEST_PAUSE.lock().unwrap() = Some(pause.clone());
-            tokio::spawn({
+            nuclei::spawn({
                 let home = home.path().to_owned();
                 async move { super::remove_home_install(&home, "acme/tools").await }
             })
@@ -1195,13 +1193,13 @@ async fn removal_holds_plugin_lock_after_reference_check_until_deletion() {
         };
         assert!(format!("{:#}", result.unwrap_err()).contains("plugin store is busy"));
         pause.release.notify_one();
-        remover.await.unwrap().unwrap();
+        remover.await.unwrap();
         *super::REMOVAL_TEST_PAUSE.lock().unwrap() = None;
         assert!(gents_pack::plugin::store::read_record(home.path(), "acme", "shared").is_err());
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn delegated_home_removal_uses_the_existing_store_guard() {
     let home = initialized_home().await;
     let afb = build_shared_plugin(b"{}");
@@ -1218,7 +1216,7 @@ async fn delegated_home_removal_uses_the_existing_store_guard() {
 
 /// A wire batch is one transaction: a pair refused after another was planned
 /// leaves the earlier pair unwritten, where one write per pair left it wired.
-#[tokio::test]
+#[nuclei::test]
 async fn a_refused_pair_leaves_every_pair_of_its_batch_unwritten() {
     let afb = build_shared_plugin(b"{}");
     let home = initialized_home().await;

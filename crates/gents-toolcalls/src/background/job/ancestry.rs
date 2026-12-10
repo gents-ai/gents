@@ -10,7 +10,7 @@ use serde_json::Value;
 use gents_store::config_client::ConfigAccess;
 
 #[cfg(test)]
-tokio::task_local! {
+nuclei::task_local! {
     static ANCESTRY_QUERIES: std::sync::Arc<std::sync::atomic::AtomicUsize>;
 }
 
@@ -270,7 +270,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn direct_job_child_session_is_started_by_job() {
         let chain = chain().await;
         let access = ConfigAccess::local(chain.node.clone());
@@ -278,7 +278,7 @@ mod tests {
         chain.node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn agent_new_grandchild_of_a_job_is_started_by_job() {
         let chain = chain().await;
         let access = ConfigAccess::local(chain.node.clone());
@@ -286,7 +286,7 @@ mod tests {
         chain.node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn unrelated_session_chain_is_not_started_by_job() {
         let chain = chain().await;
         let access = ConfigAccess::local(chain.node.clone());
@@ -297,7 +297,7 @@ mod tests {
         chain.node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn ancestry_walk_issues_at_most_two_queries_per_hop_level() {
         let chain = chain().await;
         let access = ConfigAccess::local(chain.node.clone());

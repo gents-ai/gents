@@ -20,10 +20,10 @@ pub async fn background_tool(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wiremock::matchers::{body_string_contains, method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
+    use crate::client_test_support::mock_server::matchers::{body_string_contains, method, path};
+    use crate::client_test_support::mock_server::{Mock, MockServer, ResponseTemplate};
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn background_command_uses_the_runtime_when_the_replica_has_no_tool_row() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))

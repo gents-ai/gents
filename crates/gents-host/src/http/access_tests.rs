@@ -77,12 +77,12 @@ fn principal_endpoint(
 
 struct Fixture {
     _temp: tempfile::TempDir,
-    _server: tokio_util::task::AbortOnDropHandle<()>,
+    _server: nuclei::Task<()>,
     owner: PrincipalIdentity,
     other: PrincipalIdentity,
     admin: PrincipalIdentity,
     endpoint: String,
-    client: reqwest::Client,
+    client: net::http::Client,
     queries: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     query_bearers: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     status_requests: std::sync::Arc<std::sync::atomic::AtomicUsize>,
@@ -155,8 +155,8 @@ impl Fixture {
         let admin = PrincipalIdentity::load_or_create(&admin_paths)
             .await
             .unwrap();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let (listener, addr) = gents_store::http_server::bind_loopback().await.unwrap();
+        let endpoint = format!("http://{addr}");
         let router = runtime_routes(&endpoint, &owner);
         let queries = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let observed_queries = queries.clone();
@@ -251,9 +251,7 @@ impl Fixture {
             },
         ));
         let router = HttpAuthority::for_endpoint(&endpoint).wrap(router);
-        let server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-            axum::serve(listener, router).await.unwrap();
-        }));
+        let server = gents_store::test_support::spawn_test_router_on(listener, router);
         Self {
             _temp: temp,
             _server: server,
@@ -261,14 +259,18 @@ impl Fixture {
             other,
             admin,
             endpoint,
-            client: reqwest::Client::builder().no_proxy().build().unwrap(),
+            client: gents_protocol::graphql::http_client_builder()
+                .unwrap()
+                .no_proxy()
+                .build()
+                .unwrap(),
             queries,
             query_bearers,
             status_requests,
         }
     }
 
-    fn get(&self, path: &str) -> reqwest::RequestBuilder {
+    fn get(&self, path: &str) -> net::http::RequestBuilder {
         self.client.get(format!("{}{path}", self.endpoint))
     }
 
@@ -277,7 +279,7 @@ impl Fixture {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn startup_gate_blocks_concurrent_client_operations_until_owner_bootstrap_finishes() {
     use axum::{
         routing::{get, post},
@@ -289,8 +291,8 @@ async fn startup_gate_blocks_concurrent_client_operations_until_owner_bootstrap_
     let ready = Arc::new(AtomicBool::new(false));
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = calls.clone();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let (listener, addr) = gents_store::http_server::bind_loopback().await.unwrap();
+    let endpoint = format!("http://{addr}");
     let router = Router::new()
         .route("/private-bind-probe", get(|| async { "probe" }))
         .route(
@@ -306,10 +308,8 @@ async fn startup_gate_blocks_concurrent_client_operations_until_owner_bootstrap_
     let router = HttpAuthority::for_endpoint(&endpoint)
         .with_startup_gate(ready.clone(), "/private-bind-probe".into())
         .wrap(router);
-    let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, router).await.unwrap();
-    }));
-    let client = reqwest::Client::new();
+    let _server = gents_store::test_support::spawn_test_router_on(listener, router);
+    let client = net::http::Client::new(gents_store::test_support::test_edge());
     assert_eq!(
         client
             .get(format!("{endpoint}/private-bind-probe"))
@@ -319,7 +319,7 @@ async fn startup_gate_blocks_concurrent_client_operations_until_owner_bootstrap_
             .status(),
         StatusCode::OK
     );
-    let mut pending = tokio::task::JoinSet::new();
+    let mut pending = nuclei::task::JoinSet::new();
     for _ in 0..16 {
         let client = client.clone();
         let url = format!("{endpoint}/api/v0/graphql");
@@ -342,7 +342,7 @@ async fn startup_gate_blocks_concurrent_client_operations_until_owner_bootstrap_
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn complete_http_router_refuses_foreign_hosts_and_preserves_operator_authorization() {
     let directory = tempfile::tempdir().unwrap();
     let paths = DesktopPaths::from_root(directory.path().join("operator"));
@@ -368,7 +368,8 @@ async fn complete_http_router_refuses_foreign_hosts_and_preserves_operator_autho
         .build()
         .await
         .unwrap();
-    let client = reqwest::Client::builder()
+    let client = gents_protocol::graphql::http_client_builder()
+        .unwrap()
         .no_proxy()
         .timeout(std::time::Duration::from_secs(5))
         .build()
@@ -401,7 +402,7 @@ async fn complete_http_router_refuses_foreign_hosts_and_preserves_operator_autho
         "/sessions",
         "/missing/",
     ] {
-        for method in [reqwest::Method::GET, reqwest::Method::POST] {
+        for method in [net::http::Method::GET, net::http::Method::POST] {
             let response = client
                 .request(method.clone(), format!("{endpoint}{path}"))
                 .header(header::HOST, "attacker.example:9191")
@@ -457,9 +458,9 @@ struct Case {
     reads_as: Option<String>,
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_http_access_cases_bind_real_bearers_and_router_dispatch() {
-    let stdout = tokio::task::spawn_blocking(|| {
+    let stdout = nuclei::task::spawn_blocking(|| {
         gents_lean_contract::run_prepared_generator(
             &gents_lean_contract::proofs_dir().unwrap(),
             "Proofs.Conformance.HttpAccess:olean",
@@ -467,7 +468,6 @@ async fn generated_http_access_cases_bind_real_bearers_and_router_dispatch() {
         )
     })
     .await
-    .unwrap()
     .unwrap();
     let cases: Vec<Case> = serde_json::from_str(&stdout).unwrap();
     assert_eq!(cases.len(), 24);
@@ -594,7 +594,7 @@ async fn generated_http_access_cases_bind_real_bearers_and_router_dispatch() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_http_routes_enforce_authentication_and_host_authority() {
     let f = Fixture::start().await;
     let authorization = principal_endpoint(format!("{}/api/v0/graphql", f.endpoint), &f.other)
@@ -737,7 +737,7 @@ async fn runtime_http_routes_enforce_authentication_and_host_authority() {
 /// The desktop's managed-runtime status check reads as the User through the
 /// client-signed endpoint. It never loads the hosted runtime's node key, and
 /// without a User signer it sends nothing rather than reading anonymously.
-#[tokio::test]
+#[nuclei::test]
 async fn managed_readiness_status_reads_as_the_user_never_the_node_key() {
     use gents::client_runtime::{fetch_hosted_runtime_status, HostedRuntimeStatusError};
     use identity::Identity as _;
@@ -818,7 +818,7 @@ async fn managed_readiness_status_reads_as_the_user_never_the_node_key() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hosted_status_reader_uses_the_home_admin_independently_of_saved_access_state() {
     use gents::client_runtime::{fetch_hosted_runtime_status, hosted_status_signer};
     use gents_store::identity::NodeIdentity as _;

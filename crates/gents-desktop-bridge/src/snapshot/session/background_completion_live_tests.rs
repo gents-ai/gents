@@ -129,7 +129,7 @@ fn automated_background(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn live_background_completions_project_as_tool_attributed_activity() {
     for json in [
         include_str!("../../../../gents/proofs/tla/generated/traces/MCBackgroundEnvelopeProjection.sample-1.json"),
@@ -343,7 +343,7 @@ async fn replay(trace: &Trace) {
         if let Some(observed) = observe(&fixture.access, &submitted).await {
             break observed;
         }
-        if let Ok(update) = tokio::time::timeout(STALL_CEILING, updates.recv()).await {
+        if let Ok(update) = nuclei::time::timeout(STALL_CEILING, updates.recv()).await {
             update.expect("embedded-node update subscription closed");
         } else {
             let session = escape_graphql_string(SESSION_ID);

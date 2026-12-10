@@ -54,10 +54,14 @@ async fn list_join_requests(
     let Some((home, target)) = co_hosted_runtime(state, node_did).await? else {
         return Err(not_co_hosted());
     };
-    let pending = gents_service::server_host::pending_managed_enrollments(&home, &target.graphql)
-        .await
-        .map_err(|error| BridgeError::untyped(format!("{error:#}")))?;
-    Ok(pending.into_iter().map(JoinRequestView::from).collect())
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        let pending =
+            gents_service::server_host::pending_managed_enrollments(&home, &target.graphql)
+                .await
+                .map_err(|error| BridgeError::untyped(format!("{error:#}")))?;
+        Ok(pending.into_iter().map(JoinRequestView::from).collect())
+    })
+    .await
 }
 
 async fn list_join_members(
@@ -67,10 +71,14 @@ async fn list_join_members(
     let Some((home, target)) = co_hosted_runtime(state, node_did).await? else {
         return Err(not_co_hosted());
     };
-    let members = gents_service::server_host::managed_enrollment_members(&home, &target.graphql)
-        .await
-        .map_err(query_error)?;
-    Ok(members.into_iter().map(JoinMemberView::from).collect())
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        let members =
+            gents_service::server_host::managed_enrollment_members(&home, &target.graphql)
+                .await
+                .map_err(query_error)?;
+        Ok(members.into_iter().map(JoinMemberView::from).collect())
+    })
+    .await
 }
 
 async fn read_join_history(
@@ -80,10 +88,13 @@ async fn read_join_history(
     let Some((home, target)) = co_hosted_runtime(state, node_did).await? else {
         return Err(not_co_hosted());
     };
-    gents_service::server_host::managed_enrollment_history(&home, &target.graphql)
-        .await
-        .map(JoinHistoryView::from)
-        .map_err(query_error)
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        gents_service::server_host::managed_enrollment_history(&home, &target.graphql)
+            .await
+            .map(JoinHistoryView::from)
+            .map_err(query_error)
+    })
+    .await
 }
 
 async fn decide_join_request(
@@ -93,29 +104,32 @@ async fn decide_join_request(
     let Some((home, target)) = co_hosted_runtime(state, &request.node_did).await? else {
         return Err(not_co_hosted());
     };
-    let decided = match request.decision.into() {
-        gents_service::server_host::ManagedEnrollmentDecision::Approve { lease_seconds } => {
-            gents_service::server_host::admit_managed_enrollment(
-                &home,
-                &target.graphql,
-                &request.request_id,
-                lease_seconds,
-            )
-            .await
-        }
-        decision => {
-            gents_service::server_host::decide_managed_enrollment(
-                &home,
-                &target.graphql,
-                &request.request_id,
-                decision,
-            )
-            .await
-        }
-    };
-    decided
-        .map(JoinRequestDecisionView::from)
-        .map_err(decision_error)
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        let decided = match request.decision.into() {
+            gents_service::server_host::ManagedEnrollmentDecision::Approve { lease_seconds } => {
+                gents_service::server_host::admit_managed_enrollment(
+                    &home,
+                    &target.graphql,
+                    &request.request_id,
+                    lease_seconds,
+                )
+                .await
+            }
+            decision => {
+                gents_service::server_host::decide_managed_enrollment(
+                    &home,
+                    &target.graphql,
+                    &request.request_id,
+                    decision,
+                )
+                .await
+            }
+        };
+        decided
+            .map(JoinRequestDecisionView::from)
+            .map_err(decision_error)
+    })
+    .await
 }
 
 fn not_co_hosted() -> BridgeError {
@@ -349,7 +363,7 @@ mod tests {
     fn a_request_no_longer_pending_reads_as_not_found() {
         let refused = |code| {
             anyhow::Error::from(EnrollmentDecisionRejected {
-                status: reqwest::StatusCode::CONFLICT,
+                status: net::http::StatusCode::CONFLICT,
                 message: "request is not pending".into(),
                 code,
             })

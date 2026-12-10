@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use gents_inference::auth::xai_login::{poll_device_token, request_device_code};
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
-use tokio_util::sync::CancellationToken;
 
 use crate::cli::args::GrokLoginArgs;
 use crate::commands::login_wait::{connect_first_sign_in, print_sign_in_notes, until_cancelled};
@@ -64,7 +64,7 @@ where
     O: FnOnce(&str, Option<&str>),
 {
     let provider = gents_inference::clients::xai_grok::normalize_provider(&opts.provider);
-    let http = reqwest::Client::builder()
+    let http = gents_protocol::graphql::http_client_builder()?
         .timeout(Duration::from_secs(30))
         .build()
         .context("preparing the Grok / xAI sign-in connection")?;

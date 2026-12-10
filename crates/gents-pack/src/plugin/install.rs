@@ -422,7 +422,7 @@ impl StagedPluginInstall {
 
     pub(crate) async fn finish(mut self, committed: bool) -> Result<()> {
         let records = self.records.take();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             if let Some(records) = records {
                 if committed {
                     store::release_unreferenced_bytes_locked(
@@ -436,7 +436,9 @@ impl StagedPluginInstall {
             }
             Ok(())
         })
-        .await?
+        .join()
+        .await
+        .map_err(|error| anyhow::anyhow!("{error}"))?
     }
 }
 
@@ -444,7 +446,7 @@ impl Drop for StagedPluginInstall {
     fn drop(&mut self) {
         if let Some(records) = self.records.take() {
             self.cleanup.spawn(async move {
-                let _ = tokio::task::spawn_blocking(move || {
+                let _ = nuclei::task::spawn_blocking(move || {
                     if let Err(error) = rollback_pack_plugin_records(&records.home, &records.previous) {
                         tracing::error!(%error, "failed to restore plugin records after cancellation");
                     }
@@ -480,8 +482,9 @@ pub(crate) async fn stage_pack_graph(
     inputs: Vec<PluginStageInput>,
     consent: bool,
     owner: &str,
+    cleanup: gents_store::drop_cleanup::DropCleanup,
 ) -> Result<StagedPluginInstall, GrantError> {
-    stage_pack_graph_with_wait(writer, inputs, consent, owner, store::LEASE_WAIT).await
+    stage_pack_graph_with_wait(writer, inputs, consent, owner, store::LEASE_WAIT, cleanup).await
 }
 
 pub(crate) async fn stage_pack_graph_with_wait(
@@ -490,17 +493,17 @@ pub(crate) async fn stage_pack_graph_with_wait(
     consent: bool,
     owner: &str,
     lease_wait: std::time::Duration,
+    cleanup: gents_store::drop_cleanup::DropCleanup,
 ) -> Result<StagedPluginInstall, GrantError> {
     if owner.is_empty() && inputs.iter().any(|input| !input.bindings.is_empty()) {
         return Err(anyhow::anyhow!("plugin slot bindings require an owner").into());
     }
-    let cleanup = gents_store::drop_cleanup::DropCleanup::current();
     let lock = writer
-        .lock_until(tokio::time::Instant::now() + lease_wait)
+        .lock_until(nuclei::time::Instant::now() + lease_wait)
         .await?;
     let home = writer.home().to_owned();
     let owner = owner.to_owned();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let existing_records = store::list_records(&home)?;
         let mut previous = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
@@ -628,6 +631,7 @@ pub(crate) async fn stage_pack_graph_with_wait(
             }
         }
     })
+    .join()
     .await
-    .map_err(anyhow::Error::from)?
+    .map_err(|error| anyhow::anyhow!("{error}"))?
 }

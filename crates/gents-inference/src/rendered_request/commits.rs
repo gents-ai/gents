@@ -73,7 +73,7 @@ where
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
-tokio::task_local! {
+nuclei::task_local! {
     static FIELD_COMMIT_STATEMENTS: std::sync::Arc<std::sync::atomic::AtomicUsize>;
 }
 

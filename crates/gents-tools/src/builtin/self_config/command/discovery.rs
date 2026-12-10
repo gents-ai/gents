@@ -50,7 +50,7 @@ impl ConfigCommandTool {
             })
             .collect::<Result<Vec<_>>>()?;
         let root = context.root();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             discover_configuration_within(
                 &DiscoveryRequest {
                     sources,
@@ -59,8 +59,9 @@ impl ConfigCommandTool {
                 &root,
             )
         })
+        .join()
         .await
-        .context("configuration discovery did not finish")?
+        .map_err(|error| anyhow::anyhow!("configuration discovery did not finish: {error}"))?
         .to_model_json_pretty()
         .context("serializing sanitized configuration discovery inventory")
     }

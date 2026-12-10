@@ -129,13 +129,13 @@ where
     M: ProviderModel,
     H: SessionHook + 'static,
 {
-    let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+    let (sender, receiver) = crate::rt::sync::mpsc::unbounded_channel();
     if let Some(compactor) = config.turn_compactor.take() {
         config.turn_compactor = Some(Arc::new(move |request| {
             let future = compactor(request);
             let sender = sender.clone();
             Box::pin(async move {
-                let (reply, result) = tokio::sync::oneshot::channel();
+                let (reply, result) = crate::rt::sync::oneshot::channel();
                 sender.send(CompactionWork { future, reply }).map_err(|_| {
                     TurnCompactionError::Compactor(Box::new(std::io::Error::new(
                         std::io::ErrorKind::BrokenPipe,
@@ -159,12 +159,12 @@ where
 
 struct CompactionWork {
     future: crate::tool::BoxFuture<'static, Result<TurnCompactionOutcome, TurnCompactionError>>,
-    reply: tokio::sync::oneshot::Sender<Result<TurnCompactionOutcome, TurnCompactionError>>,
+    reply: crate::rt::sync::oneshot::Sender<Result<TurnCompactionOutcome, TurnCompactionError>>,
 }
 
 struct AdmissionWork {
     future: crate::tool::BoxFuture<'static, ToolCallHookAction>,
-    reply: tokio::sync::oneshot::Sender<ToolCallHookAction>,
+    reply: crate::rt::sync::oneshot::Sender<ToolCallHookAction>,
 }
 
 enum OwnedLoopItem {
@@ -183,12 +183,12 @@ fn admission_work<H>(
     context: crate::tool::ToolCallEnvelope,
 ) -> (
     AdmissionWork,
-    tokio::sync::oneshot::Receiver<ToolCallHookAction>,
+    crate::rt::sync::oneshot::Receiver<ToolCallHookAction>,
 )
 where
     H: SessionHook + 'static,
 {
-    let (reply, receiver) = tokio::sync::oneshot::channel();
+    let (reply, receiver) = crate::rt::sync::oneshot::channel();
     let future = Box::pin(async move {
         hook.on_tool_call(&name, call_id, &internal_id, &arguments, &context)
             .await
@@ -198,7 +198,7 @@ where
 
 fn drive_admissions<S>(
     stream: S,
-    mut compactions: tokio::sync::mpsc::UnboundedReceiver<CompactionWork>,
+    mut compactions: crate::rt::sync::mpsc::UnboundedReceiver<CompactionWork>,
 ) -> impl Stream<Item = Result<LoopStreamItem, LoopStreamError>>
 where
     S: Stream<Item = Result<OwnedLoopItem, LoopStreamError>>,
@@ -209,7 +209,7 @@ where
         loop {
             let item = match resumed.take() {
                 Some(item) => item,
-                None => tokio::select! {
+                None => crate::rt::select! {
                     item = stream.next() => item,
                     Some(work) = compactions.recv() => {
                         // The summarizer runs another owned loop. Poll it after the
@@ -226,7 +226,7 @@ where
                 Ok(OwnedLoopItem::Admission(work)) => {
                     let action = work.future.await;
                     // Return control to the owning select at each handoff boundary.
-                    tokio::task::yield_now().await;
+                    crate::rt::task::yield_now().await;
                     if work.reply.send(action).is_err() {
                         yield Err(LoopStreamError::new(
                             crate::error::LoopFailureCause::Tool,
@@ -234,7 +234,7 @@ where
                         ));
                         break;
                     }
-                    tokio::task::yield_now().await;
+                    crate::rt::task::yield_now().await;
                 }
                 // Admission and transport capture can enter native transactions;
                 // poll them outside the owned-loop frame on the calling task.
@@ -356,7 +356,7 @@ where
                     prompt: authored_prompt.clone(),
                     folded: config.folded_prompts.clone(),
                 });
-                let (reply, committed) = tokio::sync::oneshot::channel();
+                let (reply, committed) = crate::rt::sync::oneshot::channel();
                 yield OwnedLoopItem::Output(LoopStreamItem::AuthoredInputReady {
                     context: authored.context,
                     prompt: authored.prompt,
@@ -373,7 +373,7 @@ where
                 new_messages.extend(input.folded);
             }
             if hook.is_some() {
-                let (reply, committed) = tokio::sync::oneshot::channel();
+                let (reply, committed) = crate::rt::sync::oneshot::channel();
                 yield OwnedLoopItem::Output(LoopStreamItem::SteeringBoundary { include_time, reply });
                 new_messages.extend(receive_publication(committed).await?.folded);
             }
@@ -524,7 +524,7 @@ where
                     };
                     let dispatch_activity = activity.clone();
                     let dispatch_idle_timeout = config.provider_idle_timeout;
-                    let (reply, result) = tokio::sync::oneshot::channel();
+                    let (reply, result) = crate::rt::sync::oneshot::channel();
                     yield OwnedLoopItem::ProviderWork(Box::pin(async move {
                         let dispatch = box_provider_call(move || async move {
                             dispatch_model.completion_stream(&dispatch_request, &dispatch_call).await
@@ -734,7 +734,7 @@ where
                     let poll_receiver = audit_receiver.clone();
                     let poll_idle_timeout = config.provider_idle_timeout;
                     let first_item = !saw_stream_item;
-                    let (reply, mut result) = tokio::sync::oneshot::channel();
+                    let (reply, mut result) = crate::rt::sync::oneshot::channel();
                     yield OwnedLoopItem::ProviderWork(Box::pin(async move {
                         let mut stream = stream;
                         let next = {
@@ -744,9 +744,9 @@ where
                                 poll_activity.as_deref(),
                                 first_item,
                             );
-                            tokio::pin!(next_item);
+                            let mut next_item = std::pin::pin!(next_item);
                             if let Some(receiver) = poll_receiver.as_ref() {
-                                tokio::select! {
+                                crate::rt::select! {
                                     biased;
                                     audit = crate::provider_audit::recv_one(receiver) => (Some(audit), None),
                                     item = &mut next_item => (None, Some(item)),
@@ -1345,7 +1345,7 @@ where
                 _ => Vec::new(),
             };
             let (time_tx, time_rx) = if include_time && hook.is_some() {
-                let (tx, rx) = tokio::sync::oneshot::channel();
+                let (tx, rx) = crate::rt::sync::oneshot::channel();
                 (Some(tx), Some(rx))
             } else {
                 (None, None)
@@ -1416,11 +1416,11 @@ where
                 } else { 0 };
                 if batch_len > 1 {
                     let batch = (0..batch_len).map(|_| pending_calls.pop_front().expect("batch prefix exists")).collect();
-                    let (admission_tx, mut admission_rx) = tokio::sync::mpsc::unbounded_channel();
+                    let (admission_tx, mut admission_rx) = crate::rt::sync::mpsc::unbounded_channel();
                     let batch_work = parallel::run_batch(batch, tools.clone(), hook.clone(), tool_scope.clone(), tool_context.clone(), activity.as_ref().is_some_and(|activity| activity.token_limit_reached()), Some(admission_tx));
-                    tokio::pin!(batch_work);
+                    let mut batch_work = std::pin::pin!(batch_work);
                     let (results, termination) = loop {
-                        tokio::select! {
+                        crate::rt::select! {
                             Some(work) = admission_rx.recv() => yield OwnedLoopItem::Admission(work),
                             result = &mut batch_work => break result,
                         }
@@ -1560,7 +1560,7 @@ where
                                 tools: tools.clone(),
                                 hook: hook.clone(),
                                 parent_internal_id: internal_call_id.clone(),
-                                fatal: tokio::sync::Mutex::new(None), composed: Default::default(),
+                                fatal: crate::rt::sync::Mutex::new(None), composed: Default::default(),
                             })
                         });
                         let execution = if suppressed {
@@ -1577,7 +1577,7 @@ where
                             let execution_name = tool_name.clone();
                             let execution_id = internal_call_id.clone();
                             let execution_context = tool_context.clone();
-                            let (reply, result) = tokio::sync::oneshot::channel();
+                            let (reply, result) = crate::rt::sync::oneshot::channel();
                             yield OwnedLoopItem::ForegroundWork(Box::pin(async move {
                                 let execution = match execution_hook {
                                     Some(hook) => hook.run_foreground_tool(&execution_name, &execution_id, call, &execution_context).await,
@@ -1600,7 +1600,7 @@ where
                             let settle_call_id = tool_call.call_id.clone();
                             let settle_internal_id = internal_call_id.clone();
                             let settle_args = tool_args.clone();
-                            let (reply, result) = tokio::sync::oneshot::channel();
+                            let (reply, result) = crate::rt::sync::oneshot::channel();
                             yield OwnedLoopItem::ForegroundWork(Box::pin(async move {
                                 let action = tool_dispatch::settle_foreground(
                                     settle_hook.as_ref(), settle_effects.as_ref(), &settle_name,
@@ -1668,7 +1668,7 @@ where
 
             if pending_results.is_empty() {
                 if hook.is_some() {
-                    let (reply, committed) = tokio::sync::oneshot::channel();
+                    let (reply, committed) = crate::rt::sync::oneshot::channel();
                     yield OwnedLoopItem::Output(LoopStreamItem::SteeringBoundary { include_time, reply });
                     let committed = receive_publication(committed).await?.folded;
                     if !committed.is_empty() {
@@ -1714,7 +1714,7 @@ where
                     }
                 }
                 if hook.is_some() {
-                    let (reply, decision) = tokio::sync::oneshot::channel();
+                    let (reply, decision) = crate::rt::sync::oneshot::channel();
                     yield OwnedLoopItem::Output(LoopStreamItem::FinishOrIntake { text: turn_text.clone(), include_time, reply });
                     match decision.await.map_err(|error| StreamingError::Completion(CompletionError::ProviderError(format!("finish acknowledgment dropped: {error}"))))?
                         .map_err(|error| StreamingError::Completion(CompletionError::ProviderError(format!("finish or intake failed: {}", ErrorChain(&error)))))? {
@@ -1774,7 +1774,7 @@ async fn take_rebound_tools(config: &mut LoopConfig) -> Option<Arc<Vec<Box<dyn T
 }
 
 async fn receive_publication(
-    committed: tokio::sync::oneshot::Receiver<
+    committed: crate::rt::sync::oneshot::Receiver<
         Result<AuthoredInputPublication, StreamProcessorError>,
     >,
 ) -> Result<AuthoredInputPublication, StreamingError> {
@@ -1797,7 +1797,7 @@ async fn sleep_retry_delay(
     delay: std::time::Duration,
     deadline: Option<DateTime<Utc>>,
 ) -> Result<(), StreamingError> {
-    tokio::time::sleep(delay).await;
+    crate::rt::time::sleep(delay).await;
     let observed_at = Utc::now();
     if crate::completion_retry::retry_wake_fits_deadline(observed_at, deadline) {
         return Ok(());

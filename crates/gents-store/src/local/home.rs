@@ -84,7 +84,7 @@ pub enum HomeError {
     #[error("runtime lock {} is not a regular file", path.display())]
     LockNotRegular { path: PathBuf },
     #[error("runtime startup waiter stopped before completing")]
-    StartupWaiterStopped(#[source] tokio::sync::oneshot::error::RecvError),
+    StartupWaiterStopped(#[source] nuclei::sync::oneshot::error::RecvError),
     #[error("starting runtime startup waiter")]
     StartStartupWaiter(#[source] std::io::Error),
     #[error("resolving runtime home {}", path.display())]
@@ -96,11 +96,11 @@ pub enum HomeError {
     #[error("reserving runtime startup")]
     ReserveStartup(#[source] std::io::Error),
     #[error("store release waiter stopped before completing")]
-    ReleaseWaiterStopped(#[source] tokio::sync::oneshot::error::RecvError),
+    ReleaseWaiterStopped(#[source] nuclei::sync::oneshot::error::RecvError),
     #[error("starting store release waiter")]
     StartReleaseWaiter(#[source] std::io::Error),
-    #[error("joining the store release waiter stopped")]
-    JoinReleaseWaiter(#[source] tokio::task::JoinError),
+    #[error("joining the store release waiter stopped: {0}")]
+    JoinReleaseWaiter(String),
     #[error("waiting for store lock {}", path.display())]
     WaitForLock {
         path: PathBuf,

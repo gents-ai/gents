@@ -8,7 +8,7 @@ use defra_node::Node as EmbeddedNode;
 use gents_inference::llm::message::Message;
 pub use gents_inference::llm::{HookAction, ToolCallHookAction, ToolResultHookAction};
 use gents_loop::tool::ToolDyn;
-use tokio::sync::Mutex;
+use nuclei::sync::Mutex;
 
 use crate::call::lifecycle::{InterruptDisposition, ToolCallLifecycle};
 use gents_loop::output_obligation::OutputObligationCheck;
@@ -42,11 +42,15 @@ pub enum FailurePolicy {
 pub struct HookStats {
     pub persistence_failures: u64,
     pub persistence_successes: u64,
+    pub conflict_refusals: u64,
 }
 
+#[derive(Default)]
 struct HookCounters {
     failures: AtomicU64,
     successes: AtomicU64,
+    refusals: AtomicU64,
+    refusal_streak: std::sync::atomic::AtomicU32,
 }
 
 #[derive(Clone, Default)]
@@ -426,10 +430,7 @@ impl DefraSessionHook {
             node_did: node_did.to_string(),
             truncation_limits: TruncationLimits::default(),
             failure_policy,
-            counters: Arc::new(HookCounters {
-                failures: AtomicU64::new(0),
-                successes: AtomicU64::new(0),
-            }),
+            counters: Arc::new(HookCounters::default()),
             state: Arc::new(Mutex::new(SessionState {
                 session_id: Some(uuid::Uuid::new_v4().to_string()),
                 current_request_id: None,
@@ -506,10 +507,7 @@ impl DefraSessionHook {
             node_did: node_did.to_string(),
             truncation_limits: TruncationLimits::default(),
             failure_policy,
-            counters: Arc::new(HookCounters {
-                failures: AtomicU64::new(0),
-                successes: AtomicU64::new(0),
-            }),
+            counters: Arc::new(HookCounters::default()),
             state: Arc::new(Mutex::new(SessionState {
                 session_id: Some(session_id.to_string()),
                 current_request_id: None,
@@ -635,6 +633,7 @@ impl DefraSessionHook {
         HookStats {
             persistence_failures: self.counters.failures.load(Ordering::Relaxed),
             persistence_successes: self.counters.successes.load(Ordering::Relaxed),
+            conflict_refusals: self.counters.refusals.load(Ordering::Relaxed),
         }
     }
 
@@ -653,16 +652,28 @@ impl DefraSessionHook {
         }
     }
 
-    fn on_tool_persistence_error(
+    async fn on_tool_persistence_error(
         &self,
         context: &str,
         error: &anyhow::Error,
+        call: &persistence::RefusedCall<'_>,
     ) -> ToolCallHookAction {
-        self.counters.failures.fetch_add(1, Ordering::Relaxed);
-        tracing::error!(error = %error, context = %context, "tool call persistence failed; dispatch denied");
-        ToolCallHookAction::Terminate {
-            reason: format!("tool call persistence failed: {error}"),
+        let stage = persistence::persistence_stage(error);
+        match persistence::tool_persistence_action(stage, error) {
+            persistence::ToolPersistenceAction::Terminate => {
+                self.counters.failures.fetch_add(1, Ordering::Relaxed);
+                tracing::error!(error = %error, context = %context, tool_call_id = call.internal_call_id, "tool call persistence failed; dispatch denied");
+                ToolCallHookAction::Terminate {
+                    reason: format!("tool call persistence failed: {error}"),
+                }
+            }
+            action => self.refuse_call(action, call, error).await,
         }
+    }
+
+    fn note_tool_persisted(&self) {
+        self.record_success();
+        self.counters.refusal_streak.store(0, Ordering::Relaxed);
     }
 
     pub async fn session_id(&self) -> Option<String> {
@@ -1415,5 +1426,42 @@ mod conformance {
             FailurePolicy::FailOpen,
             FailurePolicy::FailClosed,
         ]);
+    }
+
+    #[test]
+    fn a_conflict_is_refused_by_what_has_committed_and_any_other_failure_ends_the_turn() {
+        use crate::call::hook::persistence::{tool_persistence_action, ToolPersistenceStage};
+
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Failure {
+            AbortedConflict,
+            UnconfirmedConflict,
+            Storage,
+        }
+
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Stage {
+            BeforeEffect,
+            AfterEffect,
+        }
+
+        gents_lean_vocab::families::tool_dispatch_persistence_failure_action::replay(|input| {
+            let error = match input.persistence_failure {
+                Failure::AbortedConflict => {
+                    anyhow::Error::from(gents_store::config_client::classified_conflict_for_test())
+                }
+                Failure::UnconfirmedConflict => anyhow::Error::from(
+                    gents_store::config_client::unconfirmed_commit_conflict_for_test(),
+                ),
+                Failure::Storage => anyhow::anyhow!("storage failed"),
+            };
+            let stage = match input.persistence_stage {
+                Stage::BeforeEffect => ToolPersistenceStage::BeforeEffect,
+                Stage::AfterEffect => ToolPersistenceStage::AfterEffect,
+            };
+            tool_persistence_action(stage, &error)
+        });
     }
 }

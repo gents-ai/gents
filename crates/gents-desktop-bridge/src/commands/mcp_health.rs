@@ -80,7 +80,7 @@ pub async fn probe_mcp_service(
         &core.operator_access(node_did)?,
         node_did,
         service_id,
-        &McpPool::new(),
+        &McpPool::with_edge(core.edge()),
         gents_tools::mcp::probe::ProbeOptions {
             actor: core.node_identity().did(),
             timeout: gents_tools::mcp::probe::default_timeout(),

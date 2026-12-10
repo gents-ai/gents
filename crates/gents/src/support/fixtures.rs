@@ -170,7 +170,7 @@ pub fn default_tool_configs(
 
 pub async fn session_command_agent_snapshot(
     db: &gents_store::test_support::TestStore,
-) -> tokio::sync::watch::Receiver<
+) -> nuclei::sync::watch::Receiver<
     Arc<gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot>,
 > {
     let access = gents_store::config_client::ConfigAccess::local_as(
@@ -227,7 +227,7 @@ pub async fn session_command_agent_snapshot(
         dispatchers: Default::default(),
         agent_executor_capacities: Default::default(),
     };
-    let (_sender, receiver) = tokio::sync::watch::channel(Arc::new(snapshot));
+    let (_sender, receiver) = nuclei::sync::watch::channel(Arc::new(snapshot));
     receiver
 }
 
@@ -422,7 +422,7 @@ pub async fn held_canonical_message(
         ["AgentMessage", "AgentOutputSegment"],
     )
     .expect("subscribe canonical message collections");
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(10);
     loop {
         match gents_session::session::load_canonical_message(
             &fixture.access,
@@ -440,7 +440,7 @@ pub async fn held_canonical_message(
                         .is_some_and(gents_protocol::output::ReconstructionError::is_incomplete)
                 }) =>
             {
-                let changed = tokio::time::timeout_at(deadline, changes.recv())
+                let changed = nuclei::time::timeout_at(deadline, changes.recv())
                     .await
                     .unwrap_or_else(|_| {
                         panic!("read fixture canonical message {header} stalled: {error:#}")

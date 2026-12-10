@@ -121,7 +121,8 @@ fn read_open_image(target: &Located, file: std::fs::File) -> std::io::Result<Fil
 }
 
 async fn image(target: Located) -> FileImage {
-    tokio::task::spawn_blocking(move || read_image(&target))
+    nuclei::task::spawn_blocking(move || read_image(&target))
+        .join()
         .await
         .unwrap_or(FileImage::Unavailable {
             reason: ImageFailure::ReadFailed,

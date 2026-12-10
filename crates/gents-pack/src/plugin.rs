@@ -416,7 +416,6 @@ impl PluginRunner {
                 refill_fuel: None,
             }))
         });
-        let _wasi = wasi_runtime::enter()?;
         let output = match &session {
             None => run_afb_bytes(&self.afb_bytes, request).map_err(anyhow::Error::from),
             Some(session) => {
@@ -798,7 +797,6 @@ mod profile_switch_tests;
 pub mod script_engine;
 pub mod store;
 pub mod ux;
-pub(crate) mod wasi_runtime;
 
 pub use afterburner_core::manifold::Manifold;
 

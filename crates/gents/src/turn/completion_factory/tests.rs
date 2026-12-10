@@ -302,7 +302,7 @@ fn prior_usage_decode_rejects_partial_or_negative_components() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rehydrates_aggregate_budget_from_durable_inference_calls() {
     for case in gents_lean_vocab::families::budget_rehydration_ledger::cases::<String>() {
         let signed_home = gents_documents::test_support::SignedHome::enroll(
@@ -483,7 +483,7 @@ async fn rehydrates_aggregate_budget_from_durable_inference_calls() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn every_loop_config_arms_the_capture_scope_it_was_built_for() {
     use gents_inference::rendered_request::scope::{
         claim_pending, test_scope, CaptureClaim, CaptureScopeKind,
@@ -618,7 +618,7 @@ fn calibration_accounting(estimator: &str, estimated: usize, ratio: Option<u64>)
     .to_string()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_calibration_seeds_from_durable_inference_calls() {
     let signed_home = gents_documents::test_support::SignedHome::enroll(
         crate::support::trial_store("completion-session-calibration").await,

@@ -145,7 +145,7 @@ fn group_caused_keeps_every_request_of_one_call() {
     assert_eq!(grouped["call-1"][0].scope, scope("child"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn caused_requests_match_the_lean_projection() {
     for case in gents_lean_vocab::families::session_origin_projection::cases() {
         let node_db = gents_store::test_support::TestStore::start(
@@ -195,7 +195,7 @@ fn scope(session_id: &str) -> SessionScope {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn physical_request_scope_batch_keeps_requested_missing_and_foreign_rows_distinct() {
     let node_db = gents_store::test_support::TestStore::start(
         "physical-request-scope-batch-keeps-reque",
@@ -262,7 +262,7 @@ fn lineage_seed(input: &gents_lean_vocab::families::session_origin_lineage::Line
     json!({ "rows": rows })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_lineage_matches_the_lean_partition() {
     for case in gents_lean_vocab::families::session_origin_lineage::cases() {
         let db = started_node("session-lineage-matches-the-lean-partition").await;
@@ -295,7 +295,7 @@ async fn session_lineage_matches_the_lean_partition() {
 /// The recorded opening request is read by the session's exact scope: a
 /// session with the same label on another node is never read, and the
 /// label-only read is ambiguous there.
-#[tokio::test]
+#[nuclei::test]
 async fn recorded_opening_reads_the_exact_session_scope() {
     let node_db = gents_store::test_support::TestStore::start(
         "recorded-opening-reads-the-exact-session",

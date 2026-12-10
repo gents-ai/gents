@@ -2,7 +2,7 @@ use super::*;
 use gents_protocol::session::{SessionCreationCause, SessionCreationReceipt};
 use gents_store::identity::NodeIdentity;
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_creation_receipt_verifies_for_its_opening_request_as_modeled() {
     let directory = tempfile::tempdir().unwrap();
     let creator = gents_store::identity::KeyIdentity::load_or_create(
@@ -66,7 +66,7 @@ fn job_creation_binding_matches_executable_model() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn receipt_verification_matches_executable_creation_model() {
     let directory = tempfile::tempdir().unwrap();
     let node =
@@ -167,7 +167,7 @@ async fn receipt_verification_matches_executable_creation_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn receipt_signer_matches_creation_model() {
     let directory = tempfile::tempdir().unwrap();
     let creator = gents_store::identity::KeyIdentity::load_or_create(

@@ -75,7 +75,7 @@ pub async fn probe(
         ..HealthCheckerOptions::default()
     };
     let started = Instant::now();
-    let result = tokio::time::timeout(
+    let result = nuclei::time::timeout(
         timeout.saturating_mul(2),
         run_health_check_cycle_for_actor(
             vec![McpHealthCheckService::from(service)],
@@ -125,7 +125,7 @@ mod tests {
 
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_probe_reads_its_owners_enabled_service_again_before_contacting_it() {
         let directory = tempfile::tempdir().unwrap();
         let root = gents_store::identity::KeyIdentity::load_or_create(

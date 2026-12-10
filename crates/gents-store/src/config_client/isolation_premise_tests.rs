@@ -32,19 +32,20 @@ async fn node() -> (Arc<EmbeddedNode>, ConfigAccess) {
 async fn client_signed_node() -> (Arc<EmbeddedNode>, ConfigAccess, tempfile::TempDir) {
     let root = tempfile::tempdir().unwrap();
     let key = root.path().join("probe.key");
-    let identity = tokio::task::spawn_blocking(move || {
+    let identity = nuclei::task::spawn_blocking(move || {
         crate::identity::KeyIdentity::load_or_create(key, None)
     })
+    .join()
     .await
     .unwrap()
     .unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
     let node = Arc::new(
         EmbeddedNode::builder()
             .with_node_identity_did(identity.did())
             .with_node_acp_enabled()
-            .with_http(defra_node::HttpConfig::with_listener(listener.into_std().unwrap()).unwrap())
+            .with_http(defra_node::HttpConfig::with_listener(listener.into_inner()).unwrap())
             .build()
             .await
             .unwrap(),
@@ -436,7 +437,7 @@ async fn absent_point_read_then_create(
     (observed, absent, created.into_inner().unwrap().unwrap())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn embedded_isolation_premises() {
     let (node, access) = node().await;
 
@@ -788,7 +789,7 @@ async fn embedded_isolation_premises() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn client_signed_isolation_premises() {
     let (node, access, _root) = client_signed_node().await;
 
@@ -836,7 +837,7 @@ async fn client_signed_isolation_premises() {
 /// signer can name a document's id before the creating transaction commits
 /// (the premise `Identity.SessionInterrupt.marker_squatting_needs_the_creators_key`
 /// rests on).
-#[tokio::test]
+#[nuclei::test]
 async fn a_signed_create_takes_an_id_only_its_signer_can_derive() {
     let directory = tempfile::tempdir().unwrap();
     let root = Arc::new(

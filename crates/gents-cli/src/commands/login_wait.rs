@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 /// Stops a login whose wait is dropped: its callback task would otherwise
 /// keep running and hold the callback port.
@@ -33,8 +33,8 @@ where
     S: FnOnce(),
 {
     let mut stop = StopOnDrop(Some(stop));
-    tokio::pin!(login);
-    tokio::select! {
+    let mut login = std::pin::pin!(login);
+    nuclei::select! {
         result = &mut login => return result.map_err(Into::into),
         () = cancel.cancelled() => {}
     }
@@ -84,7 +84,7 @@ pub(crate) fn print_sign_in_notes(sign_in: &gents_inference::auth::credential::S
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn cancelling_stops_the_login_and_says_so() {
         let cancel = CancellationToken::new();
         let stopped = CancellationToken::new();
@@ -104,7 +104,7 @@ mod tests {
         assert_eq!(stops, 1);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn tokens_issued_while_stopping_are_kept() {
         let cancel = CancellationToken::new();
         let stopped = CancellationToken::new();
@@ -117,7 +117,7 @@ mod tests {
         assert_eq!(tokens.unwrap(), 7);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn dropping_the_wait_stops_the_login_once() {
         let cancel = CancellationToken::new();
         let mut stops = 0;
@@ -126,7 +126,7 @@ mod tests {
             &cancel,
             || stops += 1,
         );
-        let _ = tokio::time::timeout(std::time::Duration::ZERO, wait).await;
+        let _ = nuclei::time::timeout(std::time::Duration::ZERO, wait).await;
         assert_eq!(stops, 1);
     }
 }

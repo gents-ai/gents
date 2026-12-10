@@ -34,9 +34,8 @@ impl ServedRuntimeHome {
         let user_dir = tempfile::tempdir().unwrap();
         let key = user_dir.path().join("user.key");
         let user: Arc<dyn NodeIdentity> = Arc::new(
-            tokio::task::spawn_blocking(move || KeyIdentity::load_or_create(key, None).unwrap())
-                .await
-                .unwrap(),
+            nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(key, None).unwrap())
+                .await,
         );
         let mut home = Self::start_unpublished_for(user).await;
         home._user_dir = Some(user_dir);
@@ -384,9 +383,8 @@ impl ServedRuntimeHome {
     pub async fn fresh_did(&self) -> String {
         let directory = tempfile::tempdir().unwrap();
         let key = directory.path().join("foreign.key");
-        tokio::task::spawn_blocking(move || KeyIdentity::load_or_create(key, None).unwrap())
+        nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(key, None).unwrap())
             .await
-            .unwrap()
             .did()
             .to_owned()
     }
@@ -452,14 +450,14 @@ impl ServedRuntimeHome {
 /// subscriptions stream through untouched.
 pub struct GatedRuntimeProxy {
     url: String,
-    held: tokio::sync::mpsc::UnboundedReceiver<HeldRequest>,
-    task: tokio::task::JoinHandle<()>,
+    held: nuclei::sync::mpsc::UnboundedReceiver<HeldRequest>,
+    task: nuclei::Task<()>,
 }
 
 /// A request the proxy holds; dropping it without [`Self::release`] fails it.
 pub struct HeldRequest {
     pub body: String,
-    release: tokio::sync::oneshot::Sender<()>,
+    release: nuclei::sync::oneshot::Sender<()>,
 }
 
 impl HeldRequest {
@@ -483,13 +481,13 @@ impl GatedRuntimeProxy {
             .and_then(|rest| rest.split('/').next())
             .expect("an http runtime GraphQL URL")
             .to_owned();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
-        let (held_tx, held_rx) = tokio::sync::mpsc::unbounded_channel();
-        let task = tokio::spawn(async move {
-            let mut connections = tokio::task::JoinSet::new();
+        let (held_tx, held_rx) = nuclei::sync::mpsc::unbounded_channel();
+        let task = nuclei::spawn(async move {
+            let mut connections = nuclei::task::JoinSet::new();
             loop {
-                tokio::select! {
+                nuclei::select! {
                     accepted = listener.accept() => {
                         let Ok((client, _)) = accepted else { break };
                         connections.spawn(forward(client, upstream.clone(), held, held_tx.clone()));
@@ -511,7 +509,7 @@ impl GatedRuntimeProxy {
 
     /// The next held request, in arrival order.
     pub async fn next(&mut self) -> HeldRequest {
-        tokio::time::timeout(std::time::Duration::from_secs(15), self.held.recv())
+        nuclei::time::timeout(std::time::Duration::from_secs(15), self.held.recv())
             .await
             .expect("a held runtime request")
             .expect("proxy running")
@@ -525,12 +523,12 @@ impl Drop for GatedRuntimeProxy {
 }
 
 async fn forward(
-    mut client: tokio::net::TcpStream,
+    mut client: nuclei::net::TcpStream,
     upstream: String,
     held: fn(&str) -> bool,
-    held_tx: tokio::sync::mpsc::UnboundedSender<HeldRequest>,
+    held_tx: nuclei::sync::mpsc::UnboundedSender<HeldRequest>,
 ) {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use nuclei::io::{AsyncReadExt, AsyncWriteExt};
     let mut request = Vec::new();
     let mut buffer = [0_u8; 8192];
     let (head_end, length) = loop {
@@ -566,19 +564,19 @@ async fn forward(
         request.splice(line_end..line_end, b"connection: close\r\n".iter().copied());
         let body = String::from_utf8_lossy(&request[request.len() - length..]).into_owned();
         if held(&body) {
-            let (release, released) = tokio::sync::oneshot::channel();
+            let (release, released) = nuclei::sync::oneshot::channel();
             if held_tx.send(HeldRequest { body, release }).is_err() || released.await.is_err() {
                 return;
             }
         }
     }
-    let Ok(mut server) = tokio::net::TcpStream::connect(&upstream).await else {
+    let Ok(mut server) = nuclei::net::TcpStream::connect(&upstream).await else {
         return;
     };
     if server.write_all(&request).await.is_err() {
         return;
     }
-    let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+    let _ = nuclei::io::copy_bidirectional(&mut client, &mut server).await;
 }
 
 /// An HTTP proxy in front of a served runtime that forwards every request to
@@ -591,19 +589,19 @@ pub struct ReplyLossProxy {
     arm: Arc<std::sync::atomic::AtomicBool>,
     commit: Arc<std::sync::atomic::AtomicBool>,
     losing: Arc<std::sync::atomic::AtomicBool>,
-    task: tokio::task::JoinHandle<()>,
+    task: nuclei::Task<()>,
 }
 
 impl ReplyLossProxy {
     pub async fn start(graphql: &str) -> Self {
+        use nuclei::io::{AsyncReadExt, AsyncWriteExt};
         use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-        let upstream: std::net::SocketAddr = reqwest::Url::parse(graphql)
+        let upstream: std::net::SocketAddr = url::Url::parse(graphql)
             .unwrap()
             .socket_addrs(|| None)
             .unwrap()[0];
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
         let creates = Arc::new(AtomicUsize::new(0));
         let arm = Arc::new(AtomicBool::new(false));
@@ -611,7 +609,7 @@ impl ReplyLossProxy {
         let losing = Arc::new(AtomicBool::new(false));
         let (counted, armed, committing, lost) =
             (creates.clone(), arm.clone(), commit.clone(), losing.clone());
-        let task = tokio::spawn(async move {
+        let task = nuclei::spawn(async move {
             while let Ok((mut client, _)) = listener.accept().await {
                 let (counted, armed, committing, lost) = (
                     counted.clone(),
@@ -619,7 +617,7 @@ impl ReplyLossProxy {
                     committing.clone(),
                     lost.clone(),
                 );
-                tokio::spawn(async move {
+                nuclei::spawn(async move {
                     let _ = async {
                         let mut request = Vec::new();
                         let header_end = loop {
@@ -653,7 +651,7 @@ impl ReplyLossProxy {
                             }
                             request.extend_from_slice(&bytes[..count]);
                         }
-                        let mut server = tokio::net::TcpStream::connect(upstream).await?;
+                        let mut server = nuclei::net::TcpStream::connect(upstream).await?;
                         let start = headers.lines().next().unwrap_or_default();
                         if start.contains("/client-sign") {
                             counted.fetch_add(1, Ordering::SeqCst);
@@ -661,7 +659,7 @@ impl ReplyLossProxy {
                                 committing.store(true, Ordering::SeqCst);
                             }
                             server.write_all(&request).await?;
-                            tokio::io::copy_bidirectional(&mut client, &mut server).await?;
+                            nuclei::io::copy_bidirectional(&mut client, &mut server).await?;
                             return Ok(());
                         }
                         let forwarded = headers
@@ -695,7 +693,8 @@ impl ReplyLossProxy {
                         client.shutdown().await
                     }
                     .await;
-                });
+                })
+                .detach();
             }
         });
         Self {

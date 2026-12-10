@@ -18,7 +18,7 @@ fn bind_test_evaluator(spec: &mut TrialSpec, home: &mut EmbeddedHome) {
     home.set_evaluator(identity, capability);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn trigger_checkpoint_uses_selected_agent_visibility_and_advances_serial_arrivals() {
     use gents_automation::test_support::checkpoint_prefix;
     use gents_automation::triggers::task_fire_key;
@@ -293,7 +293,7 @@ async fn trigger_checkpoint_uses_selected_agent_visibility_and_advances_serial_a
     home.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn every_installed_trial_agent_can_read_its_operational_collections() {
     let dir = tempfile::tempdir().unwrap();
     let pack_dir = dir.path().join("pack");
@@ -427,7 +427,7 @@ fn the_trial_seed_is_sampled_only_on_a_wire_that_takes_one() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn installing_a_pack_binds_its_inference_slot_to_the_frozen_profile() {
     let dir = tempfile::tempdir().unwrap();
     let pack_dir = dir.path().join("pack");
@@ -626,7 +626,7 @@ async fn installing_a_pack_binds_its_inference_slot_to_the_frozen_profile() {
     home.node.shutdown().await.expect("shutdown node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_trial_subject_supplies_an_omitted_default_agent() {
     let dir = tempfile::tempdir().unwrap();
     let pack_dir = dir.path().join("pack");
@@ -679,7 +679,7 @@ async fn a_trial_subject_supplies_an_omitted_default_agent() {
     home.node.shutdown().await.expect("shutdown node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn authored_seed_schema_signs_without_installing_the_collection() {
     let dir = tempfile::tempdir().unwrap();
     let pack_dir = dir.path().join("pack");
@@ -787,7 +787,7 @@ async fn authored_seed_schema_signs_without_installing_the_collection() {
     home.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn subject_schemas_are_installed_before_documents_without_fixture_copies() {
     let dir = tempfile::tempdir().unwrap();
     let pack_dir = dir.path().join("pack");
@@ -891,7 +891,7 @@ async fn subject_schemas_are_installed_before_documents_without_fixture_copies()
     home.node.shutdown().await.expect("shutdown node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_fixtures_publish_only_declared_cross_agent_readers() {
     let dir = tempfile::tempdir().unwrap();
     let pack_dir = dir.path().join("pack");
@@ -1016,7 +1016,7 @@ async fn session_fixtures_publish_only_declared_cross_agent_readers() {
     home.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn expired_request_fixtures_are_signed_published_and_expired_without_inference() {
     let transition = gents_protocol::request_lifecycle::RequestLifecycleState::Pending
         .transition_to(gents_protocol::request_lifecycle::RequestLifecycleState::Dead)
@@ -1110,7 +1110,7 @@ async fn expired_request_fixtures_are_signed_published_and_expired_without_infer
     home.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "materializes all 5001 signed historical requests"]
 async fn discover_old_fixture_publishes_full_expired_traffic() {
     let dir = tempfile::tempdir().unwrap();
@@ -1175,7 +1175,7 @@ async fn discover_old_fixture_publishes_full_expired_traffic() {
 /// archive under its pack authority, which records the operator, with the
 /// pack's skill attached to the subject's Context through the evaluator's own
 /// store, which it holds and signs for as the trial node's init User.
-#[tokio::test]
+#[nuclei::test]
 async fn core_packs_are_left_on_the_subject_as_init_leaves_them() {
     let dir = tempfile::tempdir().unwrap();
     let pack = dir.path().join("pack");
@@ -1225,7 +1225,7 @@ async fn core_packs_are_left_on_the_subject_as_init_leaves_them() {
     home.node.shutdown().await.expect("shutdown node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_subject_packs_plugins_are_published_to_the_trial_home() {
     use gents_pack::plugin::store;
 
@@ -1320,7 +1320,7 @@ async fn plugin_trial(name: &str, pack: std::path::PathBuf) -> (TrialSpec, Embed
     (spec, home)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_subject_plugin_reaching_the_host_installs_only_when_contained() {
     use gents_pack::plugin::store;
 
@@ -1359,7 +1359,7 @@ async fn a_subject_plugin_reaching_the_host_installs_only_when_contained() {
     home.node.shutdown().await.expect("shutdown node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_subject_packs_delete_capable_data_plugin_is_published() {
     use gents_pack::plugin::store;
 
@@ -1412,7 +1412,7 @@ async fn a_subject_packs_delete_capable_data_plugin_is_published() {
     home.node.shutdown().await.expect("shutdown node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_plugin_model_slot_the_definition_names_is_bound_to_the_trial_profile() {
     use gents_pack::plugin::store;
 
@@ -1465,7 +1465,7 @@ async fn a_plugin_model_slot_the_definition_names_is_bound_to_the_trial_profile(
     home.node.shutdown().await.expect("shutdown node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn configuration_fixtures_are_readable_and_editable_by_the_engineer() {
     let dir = tempfile::tempdir().unwrap();
     let pack = dir.path().join("pack");

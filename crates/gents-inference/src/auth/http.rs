@@ -276,7 +276,7 @@ pub(crate) async fn bootstrap_oauth_client_typed(
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_rebuilt_client_does_not_serve_a_removed_sign_ins_cached_token() {
         use crate::auth::claude::{
             credential_from_login_tokens, ClaudeLoginTokens, CLAUDE_OAUTH_PRODUCT,

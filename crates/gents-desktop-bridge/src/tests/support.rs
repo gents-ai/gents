@@ -6,17 +6,6 @@ use gents_store::client_journal::paths::DesktopPaths;
 use gents_store::graphql::escape_graphql_string;
 use tempfile::TempDir;
 
-/// A test's `#[tokio::test]` runtime is its entry point; code under test takes
-/// that runtime's handle from here.
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a test's #[tokio::test] runtime is its entry-point runtime"
-)]
-#[cfg(feature = "tauri-host")]
-pub fn runtime_handle() -> tokio::runtime::Handle {
-    tokio::runtime::Handle::current()
-}
-
 pub async fn boot_core() -> (Arc<ClientRuntime>, TempDir) {
     let tempdir = tempfile::tempdir().expect("tempdir");
     let paths = DesktopPaths::from_root(tempdir.path());
@@ -228,7 +217,7 @@ impl RunningDesktop {
         ready: impl Fn(&serde_json::Value) -> bool,
     ) -> serde_json::Value {
         let access = self.runtime.user_access();
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+        let deadline = nuclei::time::Instant::now() + std::time::Duration::from_secs(60);
         let mut updates = self
             .runtime
             .node()
@@ -239,7 +228,7 @@ impl RunningDesktop {
                 return data;
             }
             if !matches!(
-                tokio::time::timeout_at(deadline, updates.recv()).await,
+                nuclei::time::timeout_at(deadline, updates.recv()).await,
                 Ok(Some(_))
             ) {
                 let state = access
@@ -582,24 +571,21 @@ pub fn fixture_job_progress(
     }
 }
 
-pub type HostConnection =
-    tokio_util::codec::Framed<tokio::io::DuplexStream, tokio_util::codec::LengthDelimitedCodec>;
+pub type HostConnection = crate::host::framing::FrameStream<nuclei::io::DuplexStream>;
 
 pub async fn attach_host(
     host: Arc<crate::host::ClientHost>,
-    stop: tokio_util::sync::CancellationToken,
+    stop: nuclei::sync::CancellationToken,
 ) -> (
     HostConnection,
     serde_json::Value,
-    tokio::task::JoinHandle<anyhow::Result<()>>,
+    nuclei::Task<anyhow::Result<()>>,
 ) {
     use bytes::Bytes;
-    use futures::{SinkExt, StreamExt};
-    let (client, server) = tokio::io::duplex(64 * 1024);
-    let task = tokio::spawn(host.serve(server, stop));
-    let mut client = tokio_util::codec::LengthDelimitedCodec::builder()
-        .max_frame_length(crate::host::protocol::MAX_FRAME_BYTES)
-        .new_framed(client);
+    let (client, server) = nuclei::io::duplex(64 * 1024);
+    let task = nuclei::spawn(host.serve(server, stop));
+    let mut client =
+        crate::host::framing::FrameStream::new(client, crate::host::protocol::MAX_FRAME_BYTES);
     client
         .send(Bytes::from(
             serde_json::to_vec(&serde_json::json!({
@@ -621,7 +607,6 @@ pub async fn call_host(
     command: serde_json::Value,
 ) -> serde_json::Value {
     use bytes::Bytes;
-    use futures::{SinkExt, StreamExt};
     client
         .send(Bytes::from(
             serde_json::to_vec(&serde_json::json!({
@@ -633,7 +618,7 @@ pub async fn call_host(
         ))
         .await
         .unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+    nuclei::time::timeout(std::time::Duration::from_secs(30), async {
         loop {
             let frame = client.next().await.unwrap().unwrap();
             let response: serde_json::Value = serde_json::from_slice(&frame).unwrap();
@@ -678,14 +663,14 @@ pub async fn refresh_request_and_assert_fresh_projection(
 /// no daemon status route.
 pub struct ServingStatusProxy {
     url: String,
-    task: tokio::task::JoinHandle<()>,
+    task: nuclei::Task<()>,
 }
 
 impl ServingStatusProxy {
     pub async fn start(upstream_graphql: &str, node_did: &str) -> Self {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use nuclei::io::{AsyncReadExt, AsyncWriteExt};
 
-        let upstream = reqwest::Url::parse(upstream_graphql)
+        let upstream = url::Url::parse(upstream_graphql)
             .unwrap()
             .socket_addrs(|| None)
             .unwrap()[0];
@@ -699,12 +684,12 @@ impl ServingStatusProxy {
                 gents_protocol::goal_control::GOAL_STOP_CONTRACT_VERSION,
         })
         .to_string();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
-        let task = tokio::spawn(async move {
+        let task = nuclei::spawn(async move {
             while let Ok((mut client, _)) = listener.accept().await {
                 let status = status.clone();
-                tokio::spawn(async move {
+                nuclei::spawn(async move {
                     let mut head = Vec::new();
                     let mut byte = [0_u8; 1];
                     while !head.ends_with(b"\r\n") {
@@ -721,14 +706,15 @@ impl ServingStatusProxy {
                         let _ = client.write_all(response.as_bytes()).await;
                         return;
                     }
-                    let Ok(mut server) = tokio::net::TcpStream::connect(upstream).await else {
+                    let Ok(mut server) = nuclei::net::TcpStream::connect(upstream).await else {
                         return;
                     };
                     if server.write_all(&head).await.is_err() {
                         return;
                     }
-                    let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
-                });
+                    let _ = nuclei::io::copy_bidirectional(&mut client, &mut server).await;
+                })
+                .detach();
             }
         });
         Self { url, task }

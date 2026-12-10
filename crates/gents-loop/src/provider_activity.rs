@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use tokio::time::Instant;
+use crate::rt::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ActivityPhase {
@@ -21,7 +21,7 @@ struct ActivityState {
 #[derive(Debug, Default)]
 pub struct ProviderActivity {
     state: Mutex<ActivityState>,
-    received_text_chunks: tokio::sync::watch::Sender<usize>,
+    received_text_chunks: crate::rt::sync::watch::Sender<usize>,
 }
 
 impl ProviderActivity {
@@ -35,7 +35,7 @@ impl ProviderActivity {
         self.received_text_chunks.send_modify(|count| *count += 1);
     }
 
-    pub fn received_text_chunks(&self) -> tokio::sync::watch::Receiver<usize> {
+    pub fn received_text_chunks(&self) -> crate::rt::sync::watch::Receiver<usize> {
         self.received_text_chunks.subscribe()
     }
 

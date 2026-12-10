@@ -935,7 +935,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn error_response_terminalizes_an_existing_streaming_response() {
         let node_db = gents_store::test_support::TestStore::start(
             "error-response-terminalizes-an-existing-",

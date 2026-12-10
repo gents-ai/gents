@@ -2,10 +2,10 @@ use super::*;
 use anyhow::Context;
 use futures::FutureExt;
 use gents_loop::session_hook::{ForegroundCall, ForegroundResult};
+use nuclei::sync::oneshot;
+use nuclei::sync::CancellationToken;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
-use tokio::sync::oneshot;
-use tokio_util::sync::CancellationToken;
 
 impl DefraSessionHook {
     pub(in crate::call::hook) async fn foreground_background_request(
@@ -142,7 +142,7 @@ impl DefraSessionHook {
             recorder,
         )
         .unwrap_or_default();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             let mut lifecycle = lifecycle;
             let check_registry = hook.background_executions.clone();
             let check_call = lifecycle.tool_call_id().to_owned();
@@ -164,9 +164,10 @@ impl DefraSessionHook {
                 check_registry.live_process_evidence(&check_call, &check_doc)
                     != gents_session::exec::ownership::LiveProcessEvidence::NeverSpawned
             });
-            let execution = AssertUnwindSafe(async { call(handoff.clone(), Some(cleanup)).await })
-                .catch_unwind();
-            tokio::pin!(execution);
+            let mut execution = std::pin::pin!(
+                AssertUnwindSafe(async { call(handoff.clone(), Some(cleanup)).await })
+                    .catch_unwind()
+            );
             let mut changes = Some(changes);
             let mut answer = Some(answer);
             let mut backgrounded = false;
@@ -221,10 +222,10 @@ impl DefraSessionHook {
                             "foreground background request read failed"),
                     }
                 }
-                tokio::select! {
+                nuclei::select! {
                     biased;
                     _ = async {
-                        tokio::select! {
+                        nuclei::select! {
                             _ = parent_token.cancelled() => {},
                             _ = async {
                                 if let Some(answer) = answer.as_mut() { answer.closed().await }
@@ -271,7 +272,7 @@ impl DefraSessionHook {
                         drop(reservation);
                         return;
                     }
-                    outcome = &mut execution => {
+                    outcome = execution.as_mut() => {
                         if backgrounded {
                             super::background_tools::finish::finish_background_execution(
                                 lifecycle, hook.node.clone(), hook.background_live_outputs.clone(),
@@ -328,7 +329,8 @@ impl DefraSessionHook {
                     },
                 }
             }
-        });
+        })
+        .detach();
         result.await.unwrap_or_else(|_| {
             ForegroundResult::Settled(
                 gents_loop::tool_call_lifecycle::ToolOutcome::tool_returned_error(

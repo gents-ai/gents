@@ -49,7 +49,7 @@ async fn run(
     script: &str,
     args: &[String],
 ) -> std::process::Output {
-    tokio::process::Command::new(SANDBOX_EXEC)
+    nuclei::process::Command::new(SANDBOX_EXEC)
         .args(["-p", &profile])
         .args(parameters)
         .args(["--", "/usr/bin/python3", "-c", script])
@@ -62,7 +62,7 @@ async fn run(
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn command_isolation_seatbelt_matches_lean() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path().canonicalize().unwrap();
@@ -104,7 +104,7 @@ async fn command_isolation_seatbelt_matches_lean() {
         backup_key.to_str().unwrap().into(),
         plan.to_str().unwrap().into(),
     ]);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     for case in gents_lean_vocab::families::command_isolation_seatbelt::cases::<
         CommandExecutionMode,
@@ -191,7 +191,7 @@ print('credentials_protected=%s network=%s writes=%s' % (protected, network, wri
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn protected_hard_link_names_inside_one_namespace_are_allowed_and_unreadable() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path().canonicalize().unwrap();
@@ -228,7 +228,7 @@ print('protected hard-link aliases denied')
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn dangling_links_protect_relative_and_absolute_targets() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path().canonicalize().unwrap();
@@ -388,7 +388,7 @@ fn write_identity_config(home: &Path, custom_key: &Path) {
     .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn changed_identity_configuration_invalidates_waiting_command_exclusions() {
     use crate::runtime_context::ToolWorkspaceScope;
     let folder = tempfile::tempdir().unwrap();

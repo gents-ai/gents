@@ -103,7 +103,7 @@ impl Reset {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_held_row_waits_once_the_opt_in_is_off() {
     let reset = Reset::new("inference", Some(T)).await;
     let goal = reset.goal().await;
@@ -113,7 +113,7 @@ async fn a_held_row_waits_once_the_opt_in_is_off() {
     assert!(reset.f.children().await.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_held_row_waits_for_the_latest_reset() {
     let reset = Reset::new("inference", Some(T)).await;
     let goal = reset.goal().await;
@@ -126,7 +126,7 @@ async fn a_held_row_waits_for_the_latest_reset() {
     assert_eq!(reset.f.children().await, [first.request_id]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn reset_account_facts_drive_resume_at_reset() {
     for case in gents_lean_vocab::families::goal_reset_account_trace::cases::<String, GoalStatus>()
     {
@@ -163,7 +163,7 @@ async fn reset_account_facts_drive_resume_at_reset() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn account_removal_follows_the_lean_reset_model() {
     for case in gents_lean_vocab::families::goal_reset_resume_account_resumes::cases() {
         let reset = Reset::new("inference", Some(T)).await;

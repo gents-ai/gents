@@ -28,11 +28,10 @@ impl Launching {
         let dirs = tempfile::tempdir().unwrap();
         let evaluator_path = dirs.path().join("evaluator.key");
         let evaluator = Arc::new(
-            tokio::task::spawn_blocking(move || {
+            nuclei::task::spawn_blocking(move || {
                 gents_store::identity::KeyIdentity::load_or_create(evaluator_path, None)
             })
             .await
-            .unwrap()
             .unwrap(),
         );
         let evaluator_did = evaluator.did().to_owned();
@@ -201,7 +200,7 @@ impl Launching {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn launching_fixture_commits_user_signed_node_and_denies_ungranted_client() {
     let launching = Launching::new().await;
     let response = launching
@@ -228,11 +227,10 @@ async fn launching_fixture_commits_user_signed_node_and_denies_ungranted_client(
     assert_ne!(launching.owner(), evaluator);
 
     let stranger_path = launching.dirs.path().join("ungranted.key");
-    let stranger = tokio::task::spawn_blocking(move || {
+    let stranger = nuclei::task::spawn_blocking(move || {
         gents_store::identity::KeyIdentity::load_or_create(stranger_path, None)
     })
     .await
-    .unwrap()
     .unwrap();
     let outsider = ConfigAccess::Graphql(
         gents_store::config_client::GraphqlEndpoint::as_principal(
@@ -507,7 +505,7 @@ fn sidecar(run_dir: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(run_dir.join("run.json")).unwrap()).unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn freeze_writes_the_run_materializes_the_pack_and_is_idempotent() {
     let launching = Launching::new().await;
     let pack = launching.pack("pack", "Off");
@@ -557,7 +555,7 @@ async fn freeze_writes_the_run_materializes_the_pack_and_is_idempotent() {
     assert_eq!(again.record, frozen.record, "a frozen run is reused whole");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn freeze_records_the_requested_evaluator_and_refuses_an_empty_one() {
     let launching = Launching::new().await;
     let pack = launching.pack("pack", "Off");
@@ -587,7 +585,7 @@ async fn freeze_records_the_requested_evaluator_and_refuses_an_empty_one() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn freeze_refuses_a_duplicate_or_unsafe_cell_id() {
     let launching = Launching::new().await;
     let pack = launching.pack("pack", "Off");
@@ -631,7 +629,7 @@ async fn freeze_refuses_a_duplicate_or_unsafe_cell_id() {
     assert!(refusal(&error).contains("run_id"), "{error:#}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn freeze_materializes_only_the_declared_assets() {
     let launching = Launching::new().await;
     let pack = launching.pack("pack", "Off");
@@ -659,7 +657,7 @@ async fn freeze_materializes_only_the_declared_assets() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn freeze_refuses_a_seed_range_past_i64() {
     let launching = Launching::new().await;
     let pack = launching.pack("pack", "Off");
@@ -689,7 +687,7 @@ async fn freeze_refuses_a_seed_range_past_i64() {
     assert_eq!(frozen.record.origin.seed_base, i64::MAX);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn freeze_refuses_a_changed_origin_for_an_existing_run_id() {
     let launching = Launching::new().await;
     let pack = launching.pack("pack", "Off");
@@ -706,7 +704,7 @@ async fn freeze_refuses_a_changed_origin_for_an_existing_run_id() {
     assert!(refusal(&error).contains("different origin"), "{error:#}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn freeze_refuses_an_unknown_case_and_a_case_off_the_split() {
     let launching = Launching::new().await;
     let pack = launching.pack("pack", "Off");
@@ -730,7 +728,7 @@ async fn freeze_refuses_an_unknown_case_and_a_case_off_the_split() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn freeze_refuses_any_host_bash_under_embedded_but_not_under_process() {
     let launching = Launching::new().await;
 
@@ -788,7 +786,7 @@ async fn freeze_refuses_any_host_bash_under_embedded_but_not_under_process() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn freeze_refuses_a_plugin_artifact_that_is_missing_or_not_admitted() {
     let launching = Launching::new().await;
     let request = |run_id: &str, pack: &Path| {
@@ -862,7 +860,7 @@ pub(crate) fn plugin_manifold(grant: Value) -> Value {
     json!({ "manifold": manifold })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_embedded_subjects_plugins_hold_only_their_sandbox_and_limits() {
     let launching = Launching::new().await;
     let request = |run_id: &str, pack: &Path| {
@@ -958,7 +956,7 @@ async fn an_embedded_subjects_plugins_hold_only_their_sandbox_and_limits() {
     .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn host_bash_holds_only_when_the_subject_and_the_launcher_both_ask_for_it() {
     let launching = Launching::new().await;
     let mut opted_in = definition(launching.owner());
@@ -1060,7 +1058,7 @@ async fn host_bash_holds_only_when_the_subject_and_the_launcher_both_ask_for_it(
     assert!(thawed.cells[0].tools_unrestricted_bash);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn freeze_refuses_an_oauth_backend() {
     let launching = Launching::new().await;
     launching
@@ -1090,7 +1088,7 @@ async fn freeze_refuses_an_oauth_backend() {
     assert!(refusal(&error).contains("node_oauth"), "{error:#}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn freeze_refuses_a_profile_whose_sampling_document_is_missing() {
     let launching = Launching::new().await;
     launching
@@ -1118,7 +1116,7 @@ async fn freeze_refuses_a_profile_whose_sampling_document_is_missing() {
     assert!(refusal(&error).contains("spare"), "{error:#}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn freeze_refuses_an_invalidated_run() {
     let launching = Launching::new().await;
     let pack = launching.pack("pack", "Off");
@@ -1170,7 +1168,7 @@ async fn freeze_refuses_an_invalidated_run() {
     assert!(refusal(&error).contains("invalidated"), "{error:#}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn freeze_refuses_a_malformed_purpose() {
     let launching = Launching::new().await;
     let pack = launching.pack("pack", "Off");
@@ -1196,7 +1194,7 @@ async fn freeze_refuses_a_malformed_purpose() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn freeze_persists_request_captures_and_refuses_a_changed_list() {
     let launching = Launching::new().await;
     let pack = launching.pack("pack", "Off");
@@ -1228,7 +1226,7 @@ async fn freeze_persists_request_captures_and_refuses_a_changed_list() {
     assert!(refusal(&error).contains("capture"), "{error:#}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn freeze_writes_the_definition_it_froze_and_resume_reads_it_back() {
     let launching = Launching::new().await;
     let pack = launching.pack("pack", "Off");
@@ -1280,7 +1278,7 @@ async fn freeze_writes_the_definition_it_froze_and_resume_reads_it_back() {
     assert!(refusal(&error).contains("no longer digests"), "{error:#}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_run_frozen_without_the_file_falls_back_to_the_live_definition() {
     let launching = Launching::new().await;
     let pack = launching.pack("pack", "Off");

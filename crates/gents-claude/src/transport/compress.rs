@@ -34,7 +34,7 @@ pub enum CompressError {
 /// Gzips `body` the way Bun 1.4.4 does.
 ///
 /// Synchronous by design: it is CPU-bound, so callers run it under
-/// `tokio::task::spawn_blocking` for large bodies.
+/// blocking thread pool for large bodies.
 pub fn gzip(body: &[u8]) -> Result<Vec<u8>, CompressError> {
     let lvl = CompressionLvl::new(LEVEL).map_err(|_| CompressError::Encoder)?;
     let mut compressor = Compressor::new(lvl);

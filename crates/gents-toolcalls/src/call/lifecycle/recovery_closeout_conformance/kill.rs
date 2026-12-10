@@ -41,7 +41,7 @@ async fn kill_fixture(observation: KillObservation) -> (PublishedAdmission, Opti
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_kill_cases_drive_the_session_message_kill() {
     use crate::background::caused::KillOutcome;
     use gents_protocol::tool_call::ToolCallState;

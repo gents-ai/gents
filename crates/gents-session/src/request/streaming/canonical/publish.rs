@@ -137,6 +137,7 @@ pub(in crate::request::streaming) async fn publish_provider_turn_with_time(
             let tool_deadline_at = plan.tool_deadline_at.clone();
             let background_calls = plan.background_calls.clone();
             Box::pin(async move {
+            txn.contend_with_request_siblings();
             let exemplar = plan.final_flush.as_ref().context("provider publication has no output")?;
             anyhow::ensure!(
                 matches!(&exemplar.source, OutputSource::ProviderTurn { .. } | OutputSource::Authored { .. })

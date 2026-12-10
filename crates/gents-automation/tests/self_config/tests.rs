@@ -9,9 +9,9 @@ mod live_documents;
 #[path = "tests/pack_authoring.rs"]
 mod pack_authoring;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-static PLUGIN_BUILDER_STUB: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static PLUGIN_BUILDER_STUB: nuclei::sync::Mutex<()> = nuclei::sync::Mutex::const_new(());
 
-#[tokio::test]
+#[nuclei::test]
 async fn effective_config_reports_inherited_workspace_network_as_disabled() {
     let fixture =
         gents_automation::test_support::self_config_fixture("workspace-network-report").await;
@@ -53,7 +53,7 @@ async fn effective_config_reports_inherited_workspace_network_as_disabled() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn canonical_self_config_preview_and_apply_preserve_scope_and_reject_lockout() {
     let fixture =
         gents_automation::test_support::self_config_fixture("canonical-self-config").await;
@@ -61,9 +61,7 @@ async fn canonical_self_config_preview_and_apply_preserve_scope_and_reject_locko
     fixture.grant_engineer_tool_sources().await;
     fixture.grant_node_reader().await;
     let sibling = fixture.install_sibling("unconfigured").await;
-    let other = tokio::task::spawn_blocking(|| node_identity("other-self-config"))
-        .await
-        .unwrap();
+    let other = nuclei::task::spawn_blocking(|| node_identity("other-self-config")).await;
     let foreign = other.did().to_owned();
     gents_documents::test_support::bootstrap_signed_test_node(fixture.user_access(), &foreign)
         .await;
@@ -157,7 +155,7 @@ async fn canonical_self_config_preview_and_apply_preserve_scope_and_reject_locko
     assert!(foreign_tools[0]["self_config"].is_null());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn direct_tools_root_saves_follow_the_lean_model() {
     for case in gents_lean_vocab::families::self_config_tools_root_outcomes::cases::<String>() {
         let fixture = gents_automation::test_support::self_config_fixture("root-policy").await;
@@ -263,7 +261,7 @@ async fn direct_tools_root_saves_follow_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unrelated_backend_patch_keeps_environment_reference_unresolved() {
     const VARIABLE: &str = "GENTS_TEST_UNRELATED_PATCH_ENV_REFERENCE";
     const SENTINEL: &str = "sentinel-env-secret-never-stored";
@@ -315,7 +313,7 @@ async fn unrelated_backend_patch_keeps_environment_reference_unresolved() {
     assert!(read.to_string().contains(VARIABLE));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_self_config_cannot_set_or_change_an_oauth_account() {
     let fixture = gents_automation::test_support::self_config_fixture("self-config-account").await;
     fixture.grant_selected_configuration().await;
@@ -387,7 +385,7 @@ async fn backend_self_config_cannot_set_or_change_an_oauth_account() {
     core.apply(backend_request(endpoint)).await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_created_agent_with_host_tools_names_the_users_root_reader_grant() {
     let (fixture, core) = account_choice_core("created-root-access").await;
     let root = fixture.admitted_workspace_root().await;
@@ -482,7 +480,7 @@ async fn a_created_agent_with_host_tools_names_the_users_root_reader_grant() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pack_install_uses_current_node_and_inference_chain() {
     let (home, plugins) =
         gents_toolcalls::test_support::home_with_fixture_pack("plugin_documents_fixture");
@@ -799,7 +797,7 @@ async fn pack_install_uses_current_node_and_inference_chain() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pack_documents_install_and_release_documents_dependencies() {
     let (home, plugins) =
         gents_toolcalls::test_support::home_with_fixture_pack("dependent_fixture");
@@ -853,7 +851,7 @@ async fn pack_documents_install_and_release_documents_dependencies() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pack_document_installation_uses_existing_lifecycle() {
     let (_fixture, directory) =
         gents_pack::test_support::fixture_pack_copy("documents_fixture", &json!({}));

@@ -35,7 +35,7 @@ async fn check_host_release_preconditions(
 ) -> std::result::Result<LockedHostRelease, Box<Response>> {
     let home = store.home().to_owned();
     let guard = store
-        .lock_until(tokio::time::Instant::now() + gents_pack::plugin::store::LEASE_WAIT)
+        .lock_until(nuclei::time::Instant::now() + gents_pack::plugin::store::LEASE_WAIT)
         .await
         .map_err(|error| {
             Box::new(json_error(
@@ -45,7 +45,7 @@ async fn check_host_release_preconditions(
         })?;
     let inspect_home = home.clone();
     let inspect_spec = spec.clone();
-    let (guard, inspection) = tokio::task::spawn_blocking(move || {
+    let (guard, inspection) = nuclei::task::spawn_blocking(move || {
         let inspection = gents_pack::pack::home_removal::inspect_documents_release_locked(
             &guard,
             &inspect_home,
@@ -54,12 +54,6 @@ async fn check_host_release_preconditions(
         Ok::<_, anyhow::Error>((guard, inspection))
     })
     .await
-    .map_err(|error| {
-        Box::new(json_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            error.to_string(),
-        ))
-    })?
     .map_err(|error| {
         Box::new(json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -195,7 +189,7 @@ pub async fn release_handler(
             "runtime plugin store unavailable",
         );
     };
-    let release = tokio::spawn(async move {
+    let release = nuclei::spawn(async move {
         gents_pack::pack::home_removal::release_documents_pack_spec_with_guard(
             checked.guard,
             &checked.home,
@@ -206,9 +200,8 @@ pub async fn release_handler(
     })
     .await;
     match release {
-        Ok(Ok(released)) => private(Json(released).into_response()),
-        Ok(Err(error)) => json_error(StatusCode::INTERNAL_SERVER_ERROR, format!("{error:#}")),
-        Err(error) => json_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()),
+        Ok(released) => private(Json(released).into_response()),
+        Err(error) => json_error(StatusCode::INTERNAL_SERVER_ERROR, format!("{error:#}")),
     }
 }
 
@@ -233,19 +226,19 @@ pub async fn release_remote(
     endpoint: &GraphqlEndpoint,
     report: &gents_pack::pack::RemoveReport,
 ) -> Result<DocumentsRelease> {
-    let mut url = reqwest::Url::parse(endpoint.url())?;
+    let mut url = url::Url::parse(endpoint.url())?;
     let prefix = url
         .path()
         .strip_suffix("/api/v0/graphql")
         .context("hosted pack release requires a Gents runtime GraphQL endpoint")?
         .to_owned();
     url.set_path(&format!("{prefix}{PATH}"));
-    let client = tokio::task::spawn_blocking(|| {
-        reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
+    let client = nuclei::task::spawn_blocking(|| {
+        gents_protocol::graphql::http_client_builder()?
+            .no_redirect()
             .build()
     })
-    .await??;
+    .await?;
     let spec = ReleasedPackSpec::from(report);
     crate::http_client::endpoint_get_json(endpoint, |endpoint| {
         endpoint.authorize(client.post(url.clone()).json(&spec))

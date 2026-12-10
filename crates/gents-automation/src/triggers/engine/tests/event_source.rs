@@ -509,7 +509,7 @@ async fn scenario_selection_seeding_and_branchable(node: &Arc<defra_node::Node>)
         .expect("schema registered")
         .collection_id;
     subs.publish_update(collection_id.clone(), "");
-    let skipped = tokio::time::timeout(Duration::from_millis(500), source.next_fire()).await;
+    let skipped = nuclei::time::timeout(Duration::from_millis(500), source.next_fire()).await;
     assert!(
         skipped.is_err(),
         "a collection-level update with an empty doc id must not fire: {:?}",
@@ -525,7 +525,7 @@ async fn scenario_selection_seeding_and_branchable(node: &Arc<defra_node::Node>)
         .unwrap()
         .to_owned();
     subs.publish_update(collection_id, doc_id);
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .expect("next_fire timed out waiting for the real document update")
         .expect("next_fire returned None for a real document update");
@@ -559,7 +559,7 @@ async fn scenario_selection_seeding_and_branchable(node: &Arc<defra_node::Node>)
         .as_str()
         .unwrap()
         .to_owned();
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .expect("a WorkspaceReceipt write must reach the event source")
         .expect("the receipt must deliver");
@@ -600,7 +600,7 @@ async fn scenario_readiness_reconcile_and_sanitization(node: &Arc<defra_node::No
         .execute(r#"mutation { create_ReadyInput(input: {value: "after"}) {_docID} }"#)
         .await
         .has_errors());
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .unwrap()
         .unwrap();
@@ -631,7 +631,7 @@ async fn scenario_readiness_reconcile_and_sanitization(node: &Arc<defra_node::No
         .with_runtime_observer(Some(observer.clone()))
         .with_seed_failure_signal(seed_failed_tx);
     let schema_node = node.clone();
-    let install = tokio::spawn(async move {
+    let install = nuclei::spawn(async move {
         seed_failed_rx
             .wait_for(|&failures| failures >= 1)
             .await
@@ -642,7 +642,7 @@ async fn scenario_readiness_reconcile_and_sanitization(node: &Arc<defra_node::No
             .unwrap();
     });
     source.reconcile_subscriptions(&snapshot).await;
-    install.await.unwrap();
+    install.await;
     assert_eq!(
         *observer.0.lock().unwrap(),
         vec![(1, snapshot.configuration_fingerprint(), Ok(()))]
@@ -761,7 +761,7 @@ async fn scenario_readiness_reconcile_and_sanitization(node: &Arc<defra_node::No
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn event_source_subscription_seeding_and_readiness_scenarios() {
     let node_db = configured_event_node().await;
     let node = node_db.node.clone();
@@ -794,14 +794,15 @@ async fn scenario_webhook_delivery_filter_and_hydration(node: &Arc<defra_node::N
         vec!["WebhookEmit".to_string()]
     );
     let n = node.clone();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         listen_rx.wait_for(|&c| c >= 1).await.unwrap();
         let resp = n
             .execute(r#"mutation { create_WebhookEmit(input: { external_id: "wh-1", payload: "{}" }) { _docID } }"#)
             .await;
         assert!(!resp.has_errors(), "{:?}", resp.errors);
-    });
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    })
+    .detach();
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .expect("next_fire timed out waiting for WebhookEmit")
         .expect("next_fire returned None");
@@ -854,7 +855,7 @@ async fn scenario_webhook_delivery_filter_and_hydration(node: &Arc<defra_node::N
     source.reconcile_subscriptions(snapshot.as_ref()).await;
     let n = node.clone();
     let own = owner.to_owned();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         listen_rx.wait_for(|&c| c >= 1).await.unwrap();
         for (invocation_id, binding_id) in [
             ("inv-other", "another-binding"),
@@ -879,8 +880,9 @@ async fn scenario_webhook_delivery_filter_and_hydration(node: &Arc<defra_node::N
             .await
             .expect("CallbackResult written");
         }
-    });
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    })
+    .detach();
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .expect("next_fire timed out waiting for CallbackResult")
         .expect("next_fire returned None");
@@ -891,7 +893,7 @@ async fn scenario_webhook_delivery_filter_and_hydration(node: &Arc<defra_node::N
     );
     let result = admit_selected_event(node, &intent, owner).await;
     (intent.on_result)(result);
-    let extra = tokio::time::timeout(Duration::from_millis(500), source.next_fire()).await;
+    let extra = nuclei::time::timeout(Duration::from_millis(500), source.next_fire()).await;
     assert!(
         extra.is_err(),
         "fired more than once: {:?}",
@@ -928,13 +930,14 @@ async fn scenario_webhook_delivery_filter_and_hydration(node: &Arc<defra_node::N
         event_source_with_listen_signal(rx, node.clone(), cancel.clone());
     source.reconcile_subscriptions(snapshot.as_ref()).await;
     let n = node.clone();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         listen_rx.wait_for(|&c| c >= 1).await.unwrap();
         assert!(!n.execute(r#"mutation { create_WebhookFilter(input: { external_id: "wh-other", payload: "{}", kind: "other", email: "other@example.com" }) { _docID } }"#).await.has_errors());
         listen_rx.wait_for(|&c| c >= 2).await.unwrap();
         assert!(!n.execute(r#"mutation { create_WebhookFilter(input: { external_id: "wh-signup", payload: "{}", kind: "signup", email: "alice@example.com" }) { _docID } }"#).await.has_errors());
-    });
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    })
+    .detach();
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .unwrap()
         .unwrap();
@@ -973,11 +976,12 @@ async fn scenario_webhook_delivery_filter_and_hydration(node: &Arc<defra_node::N
         event_source_with_listen_signal(rx, node.clone(), cancel.clone());
     source.reconcile_subscriptions(snapshot.as_ref()).await;
     let n = node.clone();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         listen_rx.wait_for(|&c| c >= 1).await.unwrap();
         assert!(!n.execute(r#"mutation { create_WebhookHydrate(input: { external_id: "wh-hydrate", payload: "{\"foo\":1}", kind: "signup", email: "bob@example.com" }) { _docID } }"#).await.has_errors());
-    });
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    })
+    .detach();
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .unwrap()
         .unwrap();
@@ -1017,7 +1021,7 @@ async fn scenario_runtime_fields_and_fanout(node: &Arc<defra_node::Node>, owner:
         .map(|index| {
             let node = node.clone();
             let node_did = node_did.clone();
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 gents_documents::update_trigger_runtime_fields(
                     &node,
                     &node_did,
@@ -1035,7 +1039,7 @@ async fn scenario_runtime_fields_and_fanout(node: &Arc<defra_node::Node>, owner:
         .collect::<Vec<_>>();
     let mut committed = 0;
     for update in updates {
-        match update.await.unwrap() {
+        match update.await {
             Ok(()) => committed += 1,
             Err(error) => assert!(
                 gents_store::config_client::is_classified_transaction_conflict(&error),
@@ -1068,11 +1072,12 @@ async fn scenario_runtime_fields_and_fanout(node: &Arc<defra_node::Node>, owner:
         event_source_with_listen_signal(rx, node.clone(), cancel.clone());
     source.reconcile_subscriptions(snapshot.as_ref()).await;
     let n = node.clone();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         listen_rx.wait_for(|&c| c >= 1).await.unwrap();
         assert!(!n.execute(r#"mutation { create_WebhookFired(input: { external_id: "wh-fire", payload: "{}" }) { _docID } }"#).await.has_errors());
-    });
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    })
+    .detach();
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .unwrap()
         .unwrap();
@@ -1138,11 +1143,12 @@ async fn scenario_runtime_fields_and_fanout(node: &Arc<defra_node::Node>, owner:
         event_source_with_listen_signal(rx, node.clone(), cancel.clone());
     source.reconcile_subscriptions(snapshot.as_ref()).await;
     let n = node.clone();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         listen_rx.wait_for(|&c| c >= 1).await.unwrap();
         assert!(!n.execute(r#"mutation { create_WebhookSkipErr(input: { external_id: "wh-skip", payload: "{}" }) { _docID } }"#).await.has_errors());
-    });
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    })
+    .detach();
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .unwrap()
         .unwrap();
@@ -1204,13 +1210,13 @@ async fn scenario_runtime_fields_and_fanout(node: &Arc<defra_node::Node>, owner:
     let mut source = EventSource::new(rx, node.clone(), cancel.clone());
     source.reconcile_subscriptions(snapshot.as_ref()).await;
     assert!(!node.execute(r#"mutation { create_WebhookFanout(input: { external_id: "wh-fanout", payload: "{}" }) { _docID } }"#).await.has_errors());
-    let first = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let first = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .unwrap()
         .unwrap();
     let result = admit_observed_event(node, &first).await;
     (first.on_result)(result);
-    let second = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let second = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .unwrap()
         .unwrap();
@@ -1260,24 +1266,25 @@ async fn scenario_runtime_fields_and_fanout(node: &Arc<defra_node::Node>, owner:
         event_source_with_listen_signal(rx, node.clone(), cancel.clone());
     source.reconcile_subscriptions(snapshot.as_ref()).await;
     let n = node.clone();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         listen_rx.wait_for(|&c| c >= 1).await.unwrap();
         assert!(!n.execute(r#"mutation { create_WebhookMissFirst(input: { external_id: "wh-missfirst", payload: "{}", kind: "other" }) { _docID } }"#).await.has_errors());
-    });
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    })
+    .detach();
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .unwrap()
         .unwrap();
     assert_eq!(intent.trigger_id.as_deref(), Some("trigger-b-matches"));
     assert!(
-        tokio::time::timeout(Duration::from_millis(300), source.next_fire())
+        nuclei::time::timeout(Duration::from_millis(300), source.next_fire())
             .await
             .is_err()
     );
     cancel.cancel();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn event_source_webhook_delivery_filter_fanout_and_runtime_fields_scenarios() {
     let node_db = configured_event_node().await;
     let node = node_db.node.clone();
@@ -1329,7 +1336,7 @@ async fn scenario_per_group_recovery_and_timeout(node: &Arc<defra_node::Node>, o
     let (_tx, rx) = watch::channel(snapshot.clone());
     let mut source = EventSource::new(rx, node.clone(), CancellationToken::new());
     source.reconcile_subscriptions(snapshot.as_ref()).await;
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .unwrap()
         .unwrap();
@@ -1419,7 +1426,7 @@ async fn scenario_per_group_recovery_and_timeout(node: &Arc<defra_node::Node>, o
     let (_tx, rx) = watch::channel(snapshot.clone());
     let mut source = EventSource::new(rx, node.clone(), CancellationToken::new());
     source.reconcile_subscriptions(snapshot.as_ref()).await;
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .unwrap()
         .unwrap();
@@ -1471,7 +1478,7 @@ async fn scenario_deferred_correlation_and_fingerprint(node: &Arc<defra_node::No
         ))
         .await
         .has_errors());
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .unwrap()
         .unwrap();
@@ -1528,7 +1535,7 @@ async fn scenario_deferred_correlation_and_fingerprint(node: &Arc<defra_node::No
         ))
         .await
         .has_errors());
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .unwrap()
         .unwrap();
@@ -1588,7 +1595,7 @@ async fn scenario_deferred_correlation_and_fingerprint(node: &Arc<defra_node::No
     assert_eq!(source.group_recovery_page_query_count(), 2);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn event_source_group_recovery_and_deferred_correlation_scenarios() {
     let node_db = configured_event_node().await;
     let node = node_db.node.clone();
@@ -1598,7 +1605,7 @@ async fn event_source_group_recovery_and_deferred_correlation_scenarios() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_sibling_delivery_case_preserves_pending_correlation() {
     use gents_lean_vocab::families::event_delivery_event_source_siblings as family;
     let node_db = configured_event_node().await;
@@ -1663,7 +1670,7 @@ async fn generated_sibling_delivery_case_preserves_pending_correlation() {
             .as_str()
             .expect("created document id")
             .to_string();
-        let first = tokio::time::timeout(STALL_CEILING, source.next_fire())
+        let first = nuclei::time::timeout(STALL_CEILING, source.next_fire())
             .await
             .expect("ready sibling delivery timed out")
             .expect("ready sibling must not be blocked by missing correlation");
@@ -1682,7 +1689,7 @@ async fn generated_sibling_delivery_case_preserves_pending_correlation() {
             ))
             .await;
         assert!(!response.has_errors(), "{:#?}", response.errors);
-        let second = tokio::time::timeout(STALL_CEILING, source.next_fire())
+        let second = nuclei::time::timeout(STALL_CEILING, source.next_fire())
             .await
             .expect("deferred sibling delivery timed out")
             .expect("deferred sibling must become eligible when correlation arrives");
@@ -1700,7 +1707,7 @@ async fn generated_sibling_delivery_case_preserves_pending_correlation() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn group_evaluation_matches_the_lean_group_model() {
     let node_db = configured_event_node().await;
     let node = node_db.node.clone();
@@ -1823,7 +1830,7 @@ fn source_fields_query_refuses_a_hostile_collection_name() {
     assert!(query.contains(r#"__type(name: "Job")"#), "{query}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn event_source_scopes_subscription_and_keeps_durable_ready_false_on_filtered_updates() {
     let db = configured_event_node().await;
     let node = &db.node;
@@ -1878,7 +1885,7 @@ async fn event_source_scopes_subscription_and_keeps_durable_ready_false_on_filte
     subs.publish_update(unrelated_id.clone(), "doc-unrelated");
     // An empty doc_id on a watched collection is delivered by ChangeSubscription, but ignored.
     subs.publish_update(watched_id.clone(), "");
-    assert!(tokio::time::timeout(
+    assert!(nuclei::time::timeout(
         Duration::from_millis(200),
         source.conformance_notification()
     )
@@ -1898,7 +1905,7 @@ async fn event_source_scopes_subscription_and_keeps_durable_ready_false_on_filte
         .unwrap()
         .to_owned();
     subs.publish_update(watched_id, doc_id);
-    let intent = tokio::time::timeout(STALL_CEILING, source.conformance_notification())
+    let intent = nuclei::time::timeout(STALL_CEILING, source.conformance_notification())
         .await
         .expect("watched update must deliver")
         .expect("watched intent");
@@ -1930,7 +1937,7 @@ impl HeldNotifications {
     }
 
     async fn hold(&mut self, doc_id: &str, document: &str) {
-        let notification = tokio::time::timeout(STALL_CEILING, async {
+        let notification = nuclei::time::timeout(STALL_CEILING, async {
             loop {
                 let message = self
                     .node_updates
@@ -1961,7 +1968,7 @@ impl HeldNotifications {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_event_source_convergence_reaches_fixed_point() {
     let db = configured_event_node().await;
     let node = db.node.clone();

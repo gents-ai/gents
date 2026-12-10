@@ -8,7 +8,7 @@ const XAI_FREE_TIER_REFUSAL: &str = "ProviderError: You've used all the included
 
 /// A failed call's recorded verdict and statement reach the Agent that made
 /// it through its own signed read, as the permit recorded them.
-#[tokio::test]
+#[nuclei::test]
 async fn an_agent_reads_its_recorded_refusal_as_typed_fields() {
     let (db, signer) = super::tests::test_node().await;
     let node = db.node.clone();

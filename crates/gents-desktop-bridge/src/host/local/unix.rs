@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
 use gents_store::client_journal::paths::DesktopPaths;
-use tokio::net::{UnixListener, UnixStream};
+use nuclei::net::{UnixListener, UnixStream};
 
 pub type Connection = UnixStream;
 
@@ -131,7 +131,7 @@ mod tests {
     use gents_store::local::file_lock::FileLock;
     use std::time::Duration;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn long_history_homes_attach_without_moving_the_store() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir
@@ -183,16 +183,16 @@ mod tests {
         assert_eq!(std::fs::metadata(&directory).unwrap().mode() & 0o777, 0o755);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn concurrent_startup_waits_for_the_previous_discovery_owner() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DesktopPaths::from_root(dir.path());
         let first = startup_lock(&paths).await.unwrap();
         let waiting = acquire_startup_lock(lock_file(&paths, "client-start.lock").unwrap());
-        tokio::pin!(waiting);
+        let mut waiting = std::pin::pin!(waiting);
         assert!(futures::poll!(waiting.as_mut()).is_pending());
         drop(first);
-        let second = tokio::time::timeout(Duration::from_secs(30), waiting)
+        let second = nuclei::time::timeout(Duration::from_secs(30), waiting)
             .await
             .unwrap()
             .unwrap();
@@ -204,7 +204,7 @@ mod tests {
         assert!(FileLock::try_exclusive(lock_file(&paths, "client-start.lock").unwrap()).is_ok());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_existing_listener_is_not_replaced_and_stale_endpoints_are_recovered() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DesktopPaths::from_root(dir.path());
@@ -220,7 +220,7 @@ mod tests {
         assert!(LocalListener::bind(&paths).await.is_ok());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn endpoint_symlinks_and_regular_files_are_not_replaced() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DesktopPaths::from_root(dir.path());
@@ -236,7 +236,7 @@ mod tests {
         assert_eq!(std::fs::read(&target).unwrap(), b"keep");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn attaching_requires_a_private_home_and_rejects_endpoint_symlinks() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DesktopPaths::from_root(dir.path());

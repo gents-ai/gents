@@ -212,7 +212,7 @@ async fn managers(
 /// the owner, and every holder of a managing relation reached through the
 /// usersets `nodes#owner`, `nodes#administrator` and `agents#config_writer`,
 /// may change the managed relation; nobody else may.
-#[tokio::test]
+#[nuclei::test]
 async fn vera_node_owner_userset_manages_selection() -> anyhow::Result<()> {
     for provider in PROVIDERS {
         let seen_by = managers(provider).await?;

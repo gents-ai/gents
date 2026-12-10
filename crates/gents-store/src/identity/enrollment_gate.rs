@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use defra_node::Node;
-use tokio::sync::Mutex;
+use nuclei::sync::Mutex;
 
 #[derive(Default)]
 struct EnrollmentDecisionGate(Arc<Mutex<()>>);

@@ -43,7 +43,7 @@ fn document_pack(
     Ok(gents_pack::pack::archive::pack_dir(root)?.0)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn remote_pack_install_update_and_diagnose_keep_plugin_failures_isolated() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let home = temp.path().join("home");
@@ -115,11 +115,8 @@ async fn remote_pack_install_update_and_diagnose_keep_plugin_failures_isolated()
                 async move { bytes }
             }),
         );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let registry_url = format!("http://{}", listener.local_addr()?);
-    let _registry = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, registry).await.unwrap();
-    }));
+    let (addr, _registry) = gents_store::test_support::spawn_test_router(registry).await;
+    let registry_url = format!("http://{addr}");
     let failed = run_cli_failure_stdout_json(
         &home,
         &[
@@ -330,7 +327,7 @@ async fn remote_pack_install_update_and_diagnose_keep_plugin_failures_isolated()
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn plugin_only_pack_installs_through_reviewed_user_session() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let home = temp.path().join("client");
@@ -344,7 +341,7 @@ async fn plugin_only_pack_installs_through_reviewed_user_session() -> Result<()>
     let init_user_home = user_home_arg.clone();
     let init_home = home.clone();
     let inference_url = endpoint.endpoint().to_owned();
-    let init = tokio::task::spawn_blocking(move || {
+    let init = nuclei::task::spawn_blocking(move || {
         run_cli_json_with_env(
             &init_home,
             &[
@@ -363,7 +360,7 @@ async fn plugin_only_pack_installs_through_reviewed_user_session() -> Result<()>
             &[],
         )
     })
-    .await??;
+    .await?;
     let owner = node_did_from_init(&init)?;
     let port = allocate_port()?;
     let graphql = graphql_url(port);
@@ -377,7 +374,7 @@ async fn plugin_only_pack_installs_through_reviewed_user_session() -> Result<()>
     let plugin_pack = temp.path().join("plugin-only");
     let fixture_copy = fixture.clone();
     let plugin_copy = plugin_pack.clone();
-    tokio::task::spawn_blocking(move || -> Result<()> {
+    nuclei::task::spawn_blocking(move || -> Result<()> {
         copy_dir_all(&fixture_copy, &plugin_copy)?;
         let manifest_path = plugin_copy.join("manifest.json");
         let mut manifest: Value = serde_json::from_slice(&std::fs::read(&manifest_path)?)?;
@@ -387,11 +384,11 @@ async fn plugin_only_pack_installs_through_reviewed_user_session() -> Result<()>
         std::fs::write(manifest_path, serde_json::to_vec_pretty(&manifest)?)?;
         Ok(())
     })
-    .await??;
+    .await?;
     let pack_arg = plugin_pack.to_string_lossy().into_owned();
     let node_home = home.join(".gents").to_string_lossy().into_owned();
     let client_home = home.clone();
-    let outcome = tokio::task::spawn_blocking(move || {
+    let outcome = nuclei::task::spawn_blocking(move || {
         run_cli_json_with_env(
             &client_home,
             &["config", "pack", "install", &pack_arg, "--home", &node_home],
@@ -399,7 +396,6 @@ async fn plugin_only_pack_installs_through_reviewed_user_session() -> Result<()>
         )
     })
     .await?;
-    let outcome = outcome?;
     assert_eq!(outcome["apply"]["plugins"][0]["name"], "job_fixture");
     assert!(
         outcome["schemas"].is_null(),
@@ -436,7 +432,7 @@ async fn plugin_only_pack_installs_through_reviewed_user_session() -> Result<()>
 /// The hosted install route previews with the installer's environment, never
 /// the runtime's own: a value only the runtime holds leaves the variable unset,
 /// and a preview names the installer's variables without their values.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn hosted_pack_install_preview_names_variables_without_their_values() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let home = temp.path().join("home");
@@ -493,7 +489,7 @@ async fn hosted_pack_install_preview_names_variables_without_their_values() -> R
 /// A hosted install plans with the installer's values: when the runtime's own
 /// environment holds a different value for an install variable, both sides
 /// still plan the same graph and the install goes through.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn hosted_pack_install_ignores_the_runtime_environment() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let home = temp.path().join("home");
@@ -602,7 +598,7 @@ fn rooted_schema_pack(root: &Path) -> Result<()> {
 /// installer's root: the preview over the same session lists them and writes
 /// nothing, and the install returns the runtime's outcome, from which the CLI
 /// takes the planned root agents and grants each reader on that root.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_session_install_grants_its_planned_root_agents_reader_on_the_installers_root(
 ) -> Result<()> {
     let temp = tempfile::tempdir()?;
@@ -695,7 +691,7 @@ async fn a_session_install_grants_its_planned_root_agents_reader_on_the_installe
 /// from the CLI on a fresh running node succeeds through the hosted approver
 /// session, seeding the EventSourceCursor alongside the EventSource and
 /// Trigger.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn hosted_pack_install_with_event_source_seeds_cursor_and_succeeds() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let home = temp.path().join("home");

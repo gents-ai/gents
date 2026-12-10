@@ -56,11 +56,12 @@ where
 {
     let data = data.to_path_buf();
     let path = data.join(super::DEPLOYMENT_RECORD);
-    tokio::task::spawn_blocking(move || op(&data))
+    nuclei::task::spawn_blocking(move || op(&data))
+        .join()
         .await
         .map_err(|source| DocumentAcpError::Inspect {
             path,
-            source: std::io::Error::other(source),
+            source: std::io::Error::other(source.to_string()),
         })?
 }
 
@@ -125,9 +126,12 @@ pub async fn take_over(
                 }
             }
             let data = data.to_path_buf();
-            tokio::task::spawn_blocking(move || failed_takeover(&data, error))
+            nuclei::task::spawn_blocking(move || failed_takeover(&data, error))
+                .join()
                 .await
-                .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))
+                .map_err(|source| {
+                    DocumentAcpError::NotMoved(Box::new(std::io::Error::other(source.to_string())))
+                })
                 .and_then(Err)
         }
         Err(error) => Err(DocumentAcpError::NotMoved(Box::new(error))),

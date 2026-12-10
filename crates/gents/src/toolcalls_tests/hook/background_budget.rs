@@ -25,7 +25,7 @@ type AdmissionCase = gents_lean_vocab::family::Case<
     gents_lean_vocab::families::contracts_background_admission_bound::AdmissionObservation,
 >;
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_background_budget_uses_accepted_dispatch() {
     let cases = gents_lean_vocab::families::contracts_background_admission_bound::cases();
     assert!(cases.iter().any(|case| case.input.configured.is_none()));
@@ -168,7 +168,7 @@ async fn admit_until_refused(index: usize, case: &AdmissionCase) {
     // not a read footprint, so it is dispatched alone, and even a read batch
     // (`run_batch`) awaits each admission. Concurrent sibling admissions are
     // outside the attempt bound (tla/BackgroundAdmissionContention).
-    let results = tokio::time::timeout(std::time::Duration::from_secs(60), async {
+    let results = nuclei::time::timeout(std::time::Duration::from_secs(60), async {
         let mut results = Vec::with_capacity(ids.len());
         for (id, case) in ids.iter().zip(&batch) {
             results.push(

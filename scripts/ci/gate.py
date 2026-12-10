@@ -203,8 +203,7 @@ NEXTEST = "cargo-nextest"
 # Every script a selected job runs is here, under CONTRACT_PATHS or TS_PATHS;
 # test_gate.py fails when one would classify as inert.
 GLOBAL_PATHS = (
-    "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "clippy.toml", "rustfmt.toml",
-    ".cargo/", "Makefile", "scripts/ci/", ".github/workflows/ci.yml", ".github/actions/",
+    "Makefile", "scripts/ci/", ".github/workflows/ci.yml", ".github/actions/",
     ".github/scripts/setup-", ".github/scripts/rustc-direct.sh",
     ".github/scripts/ensure-rust-build-space.py", ".github/scripts/desktop-runtime-journey.sh",
     ".github/scripts/show-sccache-stats.sh", ".github/scripts/check-isolated-runtime-runner.py",
@@ -212,6 +211,14 @@ GLOBAL_PATHS = (
     "scripts/macos-clang-lld.sh", "scripts/linux-lld.sh", "scripts/measure-gents-binary.sh",
     "scripts/check-desktop-capabilities.sh", "third_party/", "examples/",
 )
+# Rust-only workspace config: affects formatting, lints, or every Rust crate
+# without invalidating browser/Playwright/Bombadil, notarization or TLA+ specs.
+FMT_PATHS = ("rustfmt.toml",)
+LINT_PATHS = ("clippy.toml",)
+RUST_GLOBAL_PATHS = ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/")
+# Version lockstep in ts-packages (`scripts/version-lockstep/carriers.mjs`)
+# reads both workspace Cargo.toml and Cargo.lock.
+VERSION_LOCKSTEP_RUST_PATHS = ("Cargo.toml", "Cargo.lock")
 CONTRACT_PATHS = (
     "contracts/", ".github/scripts/check-lean-", ".github/scripts/test-lean-",
     ".github/scripts/lean-import-layers.json", ".github/scripts/report-lean-import-layers.py",
@@ -240,8 +247,6 @@ NOTARY_PATHS = (
     ".github/scripts/notary_json.py",
     ".github/scripts/test-notarize-staged-artifact.py",
     ".github/workflows/notarize-staged-artifact.yml",
-    ".github/scripts/rc1-notary-auth.sh",
-    ".github/scripts/test-rc1-notary-auth.py",
     ".github/scripts/test-release-signing-mode.py",
     ".github/workflows/release-macos.yml",
 )
@@ -413,6 +418,13 @@ def classify(path, members):
         tags.add("core-packs")
     if under(path, GLOBAL_PATHS):
         return tags | {"all"}
+    if under(path, FMT_PATHS):
+        return tags | {"fmt"}
+    if under(path, LINT_PATHS):
+        return tags | {"lint"}
+    if under(path, RUST_GLOBAL_PATHS):
+        extra = {"rust-all", "ts-packages"} if path in VERSION_LOCKSTEP_RUST_PATHS else {"rust-all"}
+        return tags | extra
     if path.startswith(PROOFS + "/"):
         return tags | {"proofs"}
     if under(path, CONTRACT_PATHS):
@@ -771,15 +783,95 @@ def scope(tags, members, everything=False, tier="full"):
     those it builds and lints (their dependents), those whose tests it affects
     and tests at `tier`, and whether it reaches the frontend or the proofs."""
     everything = everything or "all" in tags
-    changed = set(members) if everything else {tag[6:] for tag in tags if tag.startswith("crate:")}
+    rust_all = everything or "rust-all" in tags
+    changed = set(members) if rust_all else {tag[6:] for tag in tags if tag.startswith("crate:")}
     built = dependents(members, changed)
     # Proofs change what the contract's consumers replay, not what compiles.
     affected = dependents(members, changed | {"gents-lean-contract"}) if "proofs" in tags else built
     # A draft tests the crates it changes; their dependents are still compiled
     # and linted, and tested once the pull request is ready for review.
     tested = affected if tier == "full" or "proofs" in tags else changed
-    return {"everything": everything, "changed": changed, "built": built, "affected": affected, "tested": tested,
-            "ts": everything or "ts" in tags, "proofs": everything or "proofs" in tags}
+    ts = everything or "ts" in tags
+    return {"everything": everything, "rust_all": rust_all, "changed": changed, "built": built,
+            "affected": affected, "tested": tested, "ts": ts,
+            "ts_packages": ts or "ts-packages" in tags, "proofs": everything or "proofs" in tags}
+
+
+# Relative weights for LPT bin-packing of disjoint portable crate partitions.
+# Any unlisted tested crate defaults to DEFAULT_PARTITION_WEIGHT so adding a
+# crate balances automatically without manual edits.
+PORTABLE_PARTITION_WEIGHTS = {
+    "gents-cli": 100,
+    "gents": 85,
+    "gents-tools": 80,
+    "gents-toolcalls": 70,
+    "gents-store": 65,
+    "gents-session": 60,
+    "gents-automation": 55,
+    "gents-pack": 45,
+    "gents-eval": 45,
+    "gents-shell": 40,
+    "gents-inference": 35,
+    "gents-client-host": 30,
+    "gents-desktop-core": 25,
+    "gents-documents": 25,
+    "gents-p2p": 25,
+    "gents-observe": 20,
+    "gents-host": 20,
+    "gents-loop": 15,
+    "gents-claude": 15,
+    "gents-protocol": 15,
+    "gents-lean-vocab": 15,
+}
+DEFAULT_PARTITION_WEIGHT = 5
+
+
+def partition_crates(packages, count):
+    """Split `packages` into `count` disjoint, load-balanced crate buckets.
+
+    Each tested crate (not in NO_TESTS) is placed by Longest-Processing-Time
+    bin-packing; helper crates from TEST_HELPER_PACKAGES stay with their owner
+    when both are selected so helper binaries and tests are not built twice;
+    NO_TESTS crates are assigned to the lightest bucket so `check_listing`
+    still verifies every package once. Original package order is preserved
+    inside each bucket.
+    """
+    if count <= 1:
+        return [list(packages)]
+    order = {package: index for index, package in enumerate(packages)}
+    present = set(packages)
+    co_located = {}
+    bundled = set()
+    for owner, helpers in TEST_HELPER_PACKAGES.items():
+        if owner in present:
+            kept = [helper for helper in helpers if helper in present and helper not in bundled]
+            if kept:
+                co_located[owner] = kept
+                bundled.update(kept)
+    units = []
+    no_tests = []
+    for package in packages:
+        if package in bundled:
+            continue
+        if package in NO_TESTS:
+            no_tests.append(package)
+            continue
+        members = [package, *co_located.get(package, ())]
+        weight = sum(PORTABLE_PARTITION_WEIGHTS.get(member, DEFAULT_PARTITION_WEIGHT) for member in members)
+        units.append((weight, order[package], members))
+    bucket_count = min(count, len(units))
+    if bucket_count <= 1:
+        return [list(packages)]
+    buckets = [[] for _ in range(bucket_count)]
+    loads = [0] * bucket_count
+    for weight, _, members in sorted(units, key=lambda item: (-item[0], item[1])):
+        target = min(range(bucket_count), key=lambda idx: (loads[idx], idx))
+        buckets[target].extend(members)
+        loads[target] += weight
+    for package in no_tests:
+        target = min(range(bucket_count), key=lambda idx: (loads[idx], len(buckets[idx]), idx))
+        buckets[target].append(package)
+    return [sorted(bucket, key=order.__getitem__) for bucket in buckets]
 
 
 def plan(files, members, everything=False, only=None, tier="full", mirrors=False):
@@ -793,22 +885,24 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
     everything, changed, built = reach["everything"], reach["changed"], reach["built"]
     affected, tested, ts, proofs = reach["affected"], reach["tested"], reach["ts"], reach["proofs"]
     rust = bool(changed)
+    lint_config = "lint" in tags
+    lint_workspace = everything or reach["rust_all"] or lint_config
     tla = tla_specs(files, members, everything)
     # The live suites (`live-e2e`) run after merge; lint them when they or a
-    # crate they use changed.
-    live_e2e_lint = [package for package in ("gents", "gents-cli") if package in built]
+    # crate they use changed, or when clippy.toml changed.
+    live_e2e_lint = [package for package in ("gents", "gents-cli") if package in built or lint_config]
     # The `vera` feature checks of the CLI, wherever the Vera tests run, and of
     # the desktop bridge, whose shared-home recovery only that feature builds.
     lint_vera = bool({"gents-cli", "gents-desktop-bridge"} & built)
     jobs = {
-        "fmt": rust,
-        "lint": rust,
+        "fmt": rust or "fmt" in tags,
+        "lint": rust or lint_config,
         # The builds beside the product's: the live suites, the Vera feature,
         # gents-loop for WASI and the desktop app's capability check.
         "lint-variants": bool(live_e2e_lint) or lint_vera or bool({"gents-loop", "gents-desktop-tauri"} & built),
         "contract": rust or ts or proofs or "contract" in tags or bool(tla),
         "notary-control": everything or "notary" in tags,
-        "ts-packages": ts,
+        "ts-packages": reach["ts_packages"],
         "ts-unit": ts,
         "ts-mobile-perf": ts,
         "ts-browser": ts,
@@ -862,19 +956,22 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
             entry = {"archive": ARCHIVE, "run": single, "packages": " ".join(archived),
                      "timeout": 150 if single else 90, "go": go}
             vera = vera_tests(archived)
-            # The slice that runs in the build job splits into the role's
-            # `partitions` hash partitions; each job builds the tests from
-            # its runner's compiler cache and kept target tree and runs its
-            # partition there, on any free portable runner. The Vera feature
-            # tests run in their own parallel partition against the runner's
-            # shared target tree and compiler cache instead of adding a serial
-            # tail onto partition 1.
+            # The slice that runs in the build job splits into up to the role's
+            # `partitions` disjoint crate partitions; each job builds and links
+            # only its own crates from the runner's compiler cache and kept
+            # target tree and runs all of their tests there, on any free
+            # portable runner. The Vera feature tests run in their own parallel
+            # partition against the runner's shared target tree and compiler
+            # cache instead of adding a serial tail onto partition 1.
             count_partitions = min(partitions("portable"), tested_crates) if single else 0
-            if count_partitions > 1:
+            buckets = partition_crates(archived, count_partitions) if count_partitions > 1 else []
+            if len(buckets) > 1:
                 archives += [{**entry, **placement("portable"),
+                              "packages": " ".join(bucket),
+                              "go": bool(AFTERBURNER & set(bucket)),
                               "vera": "",
-                              "partition": index, "partitions": count_partitions}
-                             for index in range(1, count_partitions + 1)]
+                              "partition": index, "partitions": len(buckets)}
+                             for index, bucket in enumerate(buckets, 1)]
                 if vera:
                     archives.append({
                         "archive": ARCHIVE, "run": True, "packages": "", "vera": vera,
@@ -927,6 +1024,7 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
             "tla": tla,
         },
         "core_packs": everything or "core-packs" in tags,
+        "lint_workspace": lint_workspace,
         "live_e2e_lint": live_e2e_lint,
         "lint_vera": lint_vera,
         "runs_on": {role: where["runs_on"] for role, where in placed.items()},
@@ -994,13 +1092,14 @@ PIPE_DRAIN_IDLE = 3.0
 PIPE_DRAIN_CAP = 60.0
 
 
-def output_lines(process, state):
+def output_lines(process, state, stream=None):
     """`process`'s output by line until EOF. A descendant that outlives the
     process can hold the pipe open forever, so once the process has exited the
     read stops after PIPE_DRAIN_IDLE seconds without output, or PIPE_DRAIN_CAP
     seconds in all, and sets state["pipe_held"]."""
+    pipe = process.stdout if stream is None else stream
     selector = selectors.DefaultSelector()
-    selector.register(process.stdout, selectors.EVENT_READ)
+    selector.register(pipe, selectors.EVENT_READ)
     pending = b""
     exited_at = last_output = None
     try:
@@ -1009,7 +1108,7 @@ def output_lines(process, state):
                 exited_at = last_output = time.monotonic()
             ready = selector.select(0.1)
             now = time.monotonic()
-            chunk = os.read(process.stdout.fileno(), 65536) if ready else None
+            chunk = os.read(pipe.fileno(), 65536) if ready else None
             if chunk == b"":
                 break
             if chunk:
@@ -1157,9 +1256,19 @@ def report():
 
 
 def package_flags(selection):
-    if selection["everything"]:
+    if selection["everything"] or selection.get("lint_workspace"):
         return ["--workspace"]
     return [flag for package in selection["built"] for flag in ("-p", package)]
+
+
+def rust_target_installed(target):
+    """True when `rustup` already has `target` installed for the active toolchain."""
+    try:
+        probe = subprocess.run(["rustup", "target", "list", "--installed"],
+                               cwd=ROOT, check=False, capture_output=True, text=True)
+    except OSError:
+        return False
+    return probe.returncode == 0 and target in probe.stdout.splitlines()
 
 
 def run_fmt(selection):
@@ -1176,7 +1285,10 @@ def run_lint(selection):
     # "none" setup, so the check is that the generated hack is current.
     sh(["cargo", "hakari", "generate", "--diff"])
     # The product build: no test targets, so no dev-dependency features.
-    sh(["cargo", "check", *packages, *profile])
+    # Running clippy (without -D warnings, matching the old cargo check pass)
+    # warms clippy-driver artifacts for the immediately following --all-targets
+    # pass instead of compiling twice, without failing on test-only helpers.
+    sh(["cargo", "clippy", *packages, *profile])
     sh(["cargo", "clippy", *packages, "--all-targets", *profile, "--", "-D", "warnings"])
 
 
@@ -1194,13 +1306,15 @@ def run_lint_variants(selection):
         sh(["cargo", "clippy", *packages, "--tests", "--features", features, *profile, "--", "-D", "warnings"],
            env={**os.environ, **side_tree_env("live-e2e")})
     if selection.get("lint_vera"):
-        sh(["cargo", "check", "-p", "gents-cli", "--tests", "--features", "vera", *profile],
-           env={**os.environ, **side_tree_env("vera")})
-        if "gents-desktop-bridge" in selection.get("built", []):
+        if "gents-cli" in built:
+            sh(["cargo", "check", "-p", "gents-cli", "--tests", "--features", "vera", *profile],
+               env={**os.environ, **side_tree_env("vera")})
+        if "gents-desktop-bridge" in built:
             sh(["cargo", "check", "-p", "gents-desktop-bridge", "--no-default-features", "--features", "vera",
-                *profile], env={**os.environ, **side_tree_env("vera")})
+                *profile], env={**os.environ, **side_tree_env("vera-bridge")})
     if "gents-loop" in built:
-        sh(["rustup", "target", "add", "wasm32-wasip1"])
+        if not rust_target_installed("wasm32-wasip1"):
+            sh(["rustup", "target", "add", "wasm32-wasip1"])
         sh(["cargo", "build", "-p", "gents-loop", "--target", "wasm32-wasip1", *profile],
            env={**os.environ, **side_tree_env("wasm32-wasip1")})
     if "gents-desktop-tauri" in built:
@@ -1214,7 +1328,6 @@ def run_notary_control():
     python = os.environ.get("PYTHON") or sys.executable
     sh(["bash", "-n", ".github/scripts/notarize-staged-artifact.sh"])
     sh([python, ".github/scripts/test-notarize-staged-artifact.py"])
-    sh([python, ".github/scripts/test-rc1-notary-auth.py"])
     sh([python, ".github/scripts/test-release-signing-mode.py"])
 
 
@@ -1222,6 +1335,21 @@ CONTRACT_JSON_BEGIN = b"---BEGIN GENTS LEAN CONTRACT JSON---"
 CONTRACT_JSON_END = b"---END GENTS LEAN CONTRACT JSON---"
 CONTRACT_CACHE_TARGET = "Proofs.Conformance.Contracts:olean"
 LEAN_ROOT_CONFIG_FILES = ("lakefile.lean", "lakefile.toml", "lake-manifest.json", "lean-toolchain")
+
+
+def mathlib_cache_hash(proofs):
+    """SHA-256 of the pinned Lean toolchain and Lake manifest that govern
+    Mathlib's precompiled cache."""
+    hasher = hashlib.sha256()
+    hasher.update(b"gents-mathlib-cache-v1\0")
+    for name in ("lean-toolchain", "lake-manifest.json"):
+        data = (proofs / name).read_bytes()
+        encoded = name.encode("utf-8")
+        hasher.update(struct.pack("<Q", len(encoded)))
+        hasher.update(encoded)
+        hasher.update(struct.pack("<Q", len(data)))
+        hasher.update(data)
+    return hasher.hexdigest()
 
 
 def lean_sources_hash(proofs):
@@ -1624,7 +1752,7 @@ def run_vera_tests(packages):
                  filterset, expected, profile=os.environ.get("PROFILE") or ARCHIVE_PROFILE)
 
 
-def native_tests(label, packages, flags, filterset, expected, profile=None):
+def native_tests(label, packages, flags, filterset, expected, profile=None, extra_features=()):
     """One `cargo nextest run`: one build, one parallel pool across its crates and binaries.
 
     Its JUnit report then fails a crate, or a macOS-only target, that ran no
@@ -1632,7 +1760,10 @@ def native_tests(label, packages, flags, filterset, expected, profile=None):
     every binary of one.
     """
     arguments = [*[flag for package in packages for flag in ("-p", package)], *flags]
-    features = sorted({feature for package in packages for feature in feature_flags(package)[1:]})
+    features = sorted({
+        *(feature for package in packages for feature in feature_flags(package)[1:]),
+        *extra_features,
+    })
     if features:
         arguments += ["--features", ",".join(features)]
     profile = profile or os.environ.get("PROFILE")
@@ -1672,17 +1803,48 @@ def run_native(entry, packages):
         fail(f"test:{entry['job']} runs tests that compile only on macOS; this host is {sys.platform}")
     if packages:
         native_tests(" ".join(packages), packages, [], None, set(packages))
-    for members, flags in macos_invocations(entry.get("macos_tests", [])):
-        expected = {binary_id(package, target) for package in members for target in macos_only_tests(package)}
-        native_tests(f"{' '.join(members)} {' '.join(flag for pair in flags for flag in pair)} (macOS only)",
-                     members, [flag for pair in flags for flag in pair], macos_filterset(members), expected)
-    if entry.get("journey"):
+    macos_packages = list(entry.get("macos_tests", []))
+    journey = bool(entry.get("journey"))
+    if not macos_packages and not journey:
+        return
+    # Combine macOS-only tests and the native client runtime journey into one
+    # package/feature graph so Cargo compiles the shared runtime stack once
+    # rather than three times back-to-back.
+    unified_packages = list(dict.fromkeys([
+        *macos_packages,
+        *(["gents-cli", "gents-client-host", "gents-media-host"] if journey else []),
+    ]))
+    target_pairs = sorted({
+        *(target for package in macos_packages for target in macos_only_tests(package)),
+        *({("--test", "integration")} if journey else set()),
+    })
+    target_flags = [flag for pair in target_pairs for flag in pair]
+    extra_features = ("gents-client-host/runtime-e2e",) if journey else ()
+    terms = []
+    expected = {binary_id(package, target) for package in macos_packages for target in macos_only_tests(package)}
+    if macos_packages:
+        terms.append(f"({macos_filterset(macos_packages)})")
+    if journey:
+        terms.append("(binary_id(=gents-client-host::integration) & test(/^runtime::/))")
+        expected.add("gents-client-host::integration")
         if os.environ.get("GITHUB_ACTIONS") and os.environ.get("CARGO_TARGET_DIR"):
             sh(["python3", ".github/scripts/ensure-rust-build-space.py", os.environ["CARGO_TARGET_DIR"]])
-        if sh([".github/scripts/desktop-runtime-journey.sh", "build"]):
-            cargo_test("native client runtime journey", [
-                "-p", "gents-client-host", "--features", "runtime-e2e", "--test", "integration"],
-                harness=("runtime::", "--test-threads=1"))
+        features = sorted({
+            *(feature for package in unified_packages for feature in feature_flags(package)[1:]),
+            *extra_features,
+        })
+        non_bin_flags = [flag for pair in target_pairs if pair[0] != "--bin" for flag in pair]
+        build_cmd = [
+            "cargo", "build", *profile_flags(),
+            *[flag for package in unified_packages for flag in ("-p", package)],
+            *non_bin_flags, "--bins",
+        ]
+        if features:
+            build_cmd += ["--features", ",".join(features)]
+        if not sh(build_cmd):
+            return
+    label = " ".join(unified_packages) + (" (macOS only + runtime journey)" if journey else " (macOS only)")
+    native_tests(label, unified_packages, target_flags, " | ".join(terms), expected, extra_features=extra_features)
 
 
 SUMMARY = re.compile(r"^\s*Summary \[\s*([\d.]+)s\] (\d+) tests? run: (.*)$")
@@ -1703,8 +1865,10 @@ def archive_dir():
     return ROOT / "target" / "gents-tests"
 
 
-def nextest(arguments, cwd=ROOT, label=None, expect=None, extra_env=None, drop_env=()):
-    """`cargo nextest`, recording the summary's counts; `expect` checks the listed tests per package."""
+def nextest(arguments, cwd=ROOT, label=None, expect=None, extra_env=None, drop_env=(), stdout_file=None):
+    """`cargo nextest`, recording the summary's counts. When `stdout_file` is
+    given, stdout is written directly to that path (e.g. clean JSON from
+    `nextest list`) while stderr streams live through the pipe-drain guard."""
     command = ["cargo", "nextest", *arguments]
     env = {**os.environ, **(extra_env or {})}
     for name in drop_env:
@@ -1712,18 +1876,29 @@ def nextest(arguments, cwd=ROOT, label=None, expect=None, extra_env=None, drop_e
     env.setdefault("RUST_MIN_STACK", "16777216")
     print(f"\n$ {shlex.join(command)}", flush=True)
     started = time.time()
-    process = subprocess.Popen(command, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                               start_new_session=True)
     counts = ""
     state = {}
-    for raw in output_lines(process, state):
-        line = raw.decode("utf-8", "replace")
-        sys.stdout.write(line)
-        sys.stdout.flush()
-        if match := SUMMARY.match(line.rstrip()):
-            counts = f"{match.group(2)} run: {match.group(3).strip()}"
-    process.wait()
-    process.stdout.close()
+    if stdout_file is not None:
+        with open(stdout_file, "wb") as sink:
+            process = subprocess.Popen(command, cwd=cwd, env=env, stdout=sink, stderr=subprocess.PIPE,
+                                       start_new_session=True)
+            for raw in output_lines(process, state, stream=process.stderr):
+                line = raw.decode("utf-8", "replace")
+                sys.stdout.write(line)
+                sys.stdout.flush()
+            process.wait()
+            process.stderr.close()
+    else:
+        process = subprocess.Popen(command, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   start_new_session=True)
+        for raw in output_lines(process, state):
+            line = raw.decode("utf-8", "replace")
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            if match := SUMMARY.match(line.rstrip()):
+                counts = f"{match.group(2)} run: {match.group(3).strip()}"
+        process.wait()
+        process.stdout.close()
     if state.get("pipe_held"):
         verdict = pipe_held_verdict(process)
     else:
@@ -1734,16 +1909,9 @@ def nextest(arguments, cwd=ROOT, label=None, expect=None, extra_env=None, drop_e
     return verdict == "ok"
 
 
-def partition_arguments(entry):
-    """The nextest partition of a partitioned build's own slice, else none."""
-    return ["--partition", f"hash:{entry['partition']}/{entry['partitions']}"] if entry.get("partition") else []
-
-
-def listed_tests(selection, workspace):
-    """Package -> (tests, ignored) that `cargo nextest list <selection>` finds, and
-    the paths of its test binaries. `selection` names an archive or a build."""
-    raw = subprocess.run(["cargo", "nextest", "list", *selection, "--message-format", "json", "--run-ignored", "all"],
-                         cwd=workspace, check=True, stdout=subprocess.PIPE).stdout
+def parse_listed_tests(raw):
+    """Parse `cargo nextest list --message-format json` stdout into
+    (package -> (tests, ignored), list[Path] of test binaries)."""
     tests, binaries = {}, []
     for suite in json.loads(raw)["rust-suites"].values():
         binaries.append(Path(suite["binary-path"]))
@@ -1752,6 +1920,14 @@ def listed_tests(selection, workspace):
         cases = suite["testcases"].values()
         tests[package] = (total + len(cases), ignored + sum(1 for case in cases if case.get("ignored")))
     return tests, binaries
+
+
+def listed_tests(selection, workspace):
+    """Package -> (tests, ignored) that `cargo nextest list <selection>` finds, and
+    the paths of its test binaries. `selection` names an archive or a build."""
+    raw = subprocess.run(["cargo", "nextest", "list", *selection, "--message-format", "json", "--run-ignored", "all"],
+                         cwd=workspace, check=True, stdout=subprocess.PIPE).stdout
+    return parse_listed_tests(raw)
 
 
 def junit_outcomes(path):
@@ -1811,8 +1987,9 @@ def run_build(selection, name, partition=None):
     if partition is None:
         base = next((entry for entry in entries if entry.get("packages")), entries[0])
         entry = {key: value for key, value in base.items() if key not in ("partition", "partitions")}
-        vera = " ".join(dict.fromkeys(pkg for item in entries for pkg in item.get("vera", "").split()))
-        entry["vera"] = vera
+        entry["packages"] = " ".join(dict.fromkeys(pkg for item in entries for pkg in item.get("packages", "").split()))
+        entry["vera"] = " ".join(dict.fromkeys(pkg for item in entries for pkg in item.get("vera", "").split()))
+        entry["go"] = any(item.get("go") for item in entries)
     else:
         entry = next((entry for entry in entries if entry.get("partition") == partition), None)
         if entry is None:
@@ -1974,13 +2151,24 @@ def build_here(entry, name, lean, packages):
             run_vera_tests(entry.get("vera", "").split())
         return
     selection = build_arguments(packages)
-    # `cargo nextest list` builds every test binary of the selection, as `archive` did.
-    built = nextest(["list", *selection, "--timings", "--list-type", "binaries-only"],
-                    label=f"build {name}: {len(packages)} crates")
-    show_timings(Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target") / "cargo-timings" / "cargo-timing.html")
-    if not built:
-        return
-    problems = check_listing(name, packages, selection, ROOT)
+    # One `cargo nextest list --message-format json` builds every test binary
+    # of the selection, writes Cargo's timing report and emits the test list
+    # for `check_listing` without a second Cargo/nextest pass.
+    with tempfile.TemporaryDirectory(prefix="gents-nextest-list-") as scratch:
+        listing_path = Path(scratch) / "listing.json"
+        built = nextest(["list", *selection, "--timings", "--message-format", "json", "--run-ignored", "all"],
+                        label=f"build {name}: {len(packages)} crates", stdout_file=listing_path)
+        show_timings(Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target") / "cargo-timings" / "cargo-timing.html")
+        if not built:
+            return
+        listed = None
+        if listing_path.is_file() and listing_path.stat().st_size > 0:
+            try:
+                listed = parse_listed_tests(listing_path.read_bytes())
+            except (OSError, ValueError, KeyError) as error:
+                results.append((f"check {name} build", f"listing parse failed: {error}", "", 0))
+                return
+    problems = check_listing(name, packages, selection, ROOT, listed=listed)
     if problems is None:
         return
     built = lean is None or lean.wait()
@@ -2017,16 +2205,19 @@ def build_archive(entry, name, lean, packages):
         run_vera_tests(entry.get("vera", "").split())
 
 
-def check_listing(name, packages, selection, source, output=None):
+def check_listing(name, packages, selection, source, output=None, listed=None):
     """The per-package test counts against NO_TESTS, the doctest check and, for an
     archive (`output`), relocatability. None when the listing failed, else the problems."""
     started = time.time()
-    try:
-        tests, binaries = listed_tests(selection, source)
-    except subprocess.CalledProcessError as error:
-        results.append((f"check {name} build", f"listing failed: exit {error.returncode}", "",
-                        time.time() - started))
-        return None
+    if listed is not None:
+        tests, binaries = listed
+    else:
+        try:
+            tests, binaries = listed_tests(selection, source)
+        except subprocess.CalledProcessError as error:
+            results.append((f"check {name} build", f"listing failed: exit {error.returncode}", "",
+                            time.time() - started))
+            return None
     problems = []
     for package in packages:
         total, _ = tests.get(package, (0, 0))
@@ -2052,8 +2243,9 @@ def check_listing(name, packages, selection, source, output=None):
 
 
 def test_run_arguments(entry):
-    """The in-job run's nextest options: the CI profile, its partition and the job's test threads."""
-    arguments = ["--profile", "ci", *partition_arguments(entry)]
+    """The in-job run's nextest options: the CI profile and the job's test threads.
+    Partitioned builds already assign disjoint crates per partition."""
+    arguments = ["--profile", "ci"]
     if os.environ.get("RUST_TEST_THREADS"):
         arguments += ["--test-threads", os.environ["RUST_TEST_THREADS"]]
     return arguments
@@ -2202,11 +2394,12 @@ def reuse_units(selection):
     if "fmt" in jobs:
         units.append({"unit": "fmt", "job": "fmt", "slice": {}, "closure": "fmt", "runs_on": routed("fmt")})
     if "lint" in jobs:
-        lint = {key: selection.get(key) for key in ("built", "everything")}
-        units.append({"unit": "lint", "job": "lint", "slice": lint, "closure": "gated", "runs_on": routed("lint")})
+        lint_all = bool(selection.get("everything") or selection.get("lint_workspace"))
+        lint = {"workspace": True} if lint_all else {"built": selection.get("built")}
+        units.append({"unit": "lint", "job": "lint", "slice": lint, "closure": "lint", "runs_on": routed("lint")})
     if "lint-variants" in jobs:
         variants = {key: selection.get(key) for key in ("built", "live_e2e_lint", "lint_vera")}
-        units.append({"unit": "lint-variants", "job": "lint-variants", "slice": variants, "closure": "gated",
+        units.append({"unit": "lint-variants", "job": "lint-variants", "slice": variants, "closure": "lint",
                       "runs_on": routed("lint-variants")})
     if "contract" in jobs:
         units.append({"unit": "contract", "job": "contract", "slice": selection["contract"], "closure": "gated",
@@ -2214,9 +2407,12 @@ def reuse_units(selection):
     if "notary-control" in jobs:
         units.append({"unit": "notary-control", "job": "notary-control", "slice": {}, "closure": "notary",
                       "runs_on": routed("notary-control")})
-    for job in ("ts-packages", "ts-fuzz"):
-        if job in jobs:
-            units.append({"unit": job, "job": job, "slice": {}, "closure": "ts", "runs_on": routed(job)})
+    if "ts-packages" in jobs:
+        units.append({"unit": "ts-packages", "job": "ts-packages", "slice": {}, "closure": "ts-packages",
+                      "runs_on": routed("ts-packages")})
+    if "ts-fuzz" in jobs:
+        units.append({"unit": "ts-fuzz", "job": "ts-fuzz", "slice": {}, "closure": "ts",
+                      "runs_on": routed("ts-fuzz")})
     for entry in selection.get("desktop_ui", []):
         units.append({"unit": entry["unit"], "job": entry["unit"].split(":", 1)[0], "slice": placed(entry),
                       "closure": "ts", "runs_on": routed(f"ts-{entry['suite']}")})
@@ -2233,16 +2429,22 @@ def reuse_units(selection):
 def reaches(closure, tags, reach):
     """Whether a file with these classify() tags and scope() is in a unit's
     closure: `tree` holds every file, `gated` every file the gate does not
-    classify inert, `fmt` the crates' files, `notary` the notarization scripts
-    and `ts` the frontend's (each with the paths that select everything)."""
+    classify inert or fmt/lint-config-only, `lint` adds `clippy.toml`, `fmt`
+    the crates' files and `rustfmt.toml`, `notary` the notarization scripts,
+    `ts-packages` the frontend plus Rust version-lockstep carriers, and `ts`
+    the frontend's (each with the paths that select everything)."""
     if closure == "tree":
         return True
     if closure == "gated":
-        return tags != {"inert"}
+        return tags != {"inert"} and not (tags <= {"fmt", "lint"})
+    if closure == "lint":
+        return tags != {"inert"} and tags != {"fmt"}
     if closure == "fmt":
-        return bool(reach["changed"])
+        return bool(reach["changed"]) or "fmt" in tags
     if closure == "notary":
         return "notary" in tags or "all" in tags
+    if closure == "ts-packages":
+        return reach["ts_packages"]
     return reach["ts"]
 
 
@@ -2399,7 +2601,14 @@ def main():
                                                "sanitized artifact name, NUL-separated").add_argument("unit")
     commands.add_parser("runners", help="reserve runners for the merge queue (.github/ci-runners.json `reserve`)") \
         .add_argument("--apply", action="store_true")
+    commands.add_parser("contract-fresh", help="exit 0 when the persistent Lean contract snapshot cache is fresh")
+    commands.add_parser("mathlib-cache-hash", help="print the SHA-256 stamp for the pinned Mathlib cache")
     arguments = parser.parse_args()
+    if arguments.command == "contract-fresh":
+        sys.exit(0 if contract_cache_fresh(ROOT / PROOFS) else 1)
+    if arguments.command == "mathlib-cache-hash":
+        print(mathlib_cache_hash(ROOT / PROOFS))
+        return
     if arguments.command == "runners":
         reconcile_runners(arguments.apply)
         return

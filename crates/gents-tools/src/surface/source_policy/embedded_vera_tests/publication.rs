@@ -3,7 +3,7 @@ use gents_store::local::document_acp::{ensure_node_publication, DocumentAcp, Doc
 
 use super::{home, start};
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_vera_home_refuses_node_run_peer_publication_and_a_local_home_does_not(
 ) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;

@@ -3,7 +3,7 @@ use crate::identity::{KeyIdentity, NodeIdentity};
 use serde_json::json;
 use std::sync::Arc;
 
-#[tokio::test]
+#[nuclei::test]
 async fn publication_matches_atomic_session_child_model() {
     for case in gents_lean_vocab::families::session_child_recovery_cases::cases() {
         let name = case.input.name.as_str();
@@ -78,8 +78,8 @@ async fn publication_matches_atomic_session_child_model() {
                 .await;
             assert!(result.is_err());
         } else if name == "complete" {
-            let reached = Arc::new(tokio::sync::Notify::new());
-            let release = Arc::new(tokio::sync::Notify::new());
+            let reached = Arc::new(nuclei::sync::Notify::new());
+            let release = Arc::new(nuclei::sync::Notify::new());
             let target = SessionChildTarget::message(&message);
             let paused = ConfigApplyTxn::with_successful_mutation_pause_at(
                 1,
@@ -93,8 +93,8 @@ async fn publication_matches_atomic_session_child_model() {
                     std::slice::from_ref(&target),
                 ),
             );
-            tokio::pin!(paused);
-            tokio::select! {
+            let mut paused = std::pin::pin!(paused);
+            nuclei::select! {
                 _ = reached.notified() => {},
                 _ = &mut paused => panic!("foreground publication did not reach its marker"),
             }
@@ -148,7 +148,7 @@ async fn publication_matches_atomic_session_child_model() {
 
 /// Recovery reads its pending children a page at a time: every child of a
 /// session with more than two pages pending is linked, none twice.
-#[tokio::test]
+#[nuclei::test]
 async fn recovery_links_every_pending_child_across_pages() {
     const CHILDREN: usize = 130;
     let home = tempfile::tempdir().unwrap();
@@ -212,7 +212,7 @@ async fn recovery_links_every_pending_child_across_pages() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn targeted_publication_links_multiple_collections_and_ignores_untargeted_siblings() {
     let home = tempfile::tempdir().unwrap();
     let runtime = KeyIdentity::load_or_create(home.path().join("node"), None).unwrap();
@@ -369,7 +369,7 @@ async fn targeted_publication_links_multiple_collections_and_ignores_untargeted_
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn recovery_batches_pending_children_and_falls_back_on_mixed_batch_error() {
     assert!(inline_child_publication_enabled());
     assert!(!without_child_relationship_repair(async { inline_child_publication_enabled() }).await);

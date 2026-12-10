@@ -11,7 +11,7 @@ fn tools_document(mut value: serde_json::Value) -> gents_documents::Tools {
     serde_json::from_value(value).unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn only_a_host_call_plugin_adds_the_process_tools() {
     let node_db = gents_store::test_support::TestStore::start(
         "only-a-host-call-plugin-adds-the-process",
@@ -75,7 +75,7 @@ async fn only_a_host_call_plugin_adds_the_process_tools() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_plugin_surface_built_during_an_install_waits_for_the_installer() {
     crate::test_support::enable_scoped_event_capture();
     let node_db = gents_store::test_support::TestStore::start(
@@ -106,9 +106,9 @@ async fn a_plugin_surface_built_during_an_install_waits_for_the_installer() {
             .with_agent_for_test(node_db.node_identity.clone(), node_db.node_identity.clone())
             .with_plugins(plugins);
     let installer = gents_pack::plugin::store::lock_store(home.path()).unwrap();
-    let deadline = tokio::time::Instant::now() + gents_tools::surface::PUBLICATION_WAIT;
-    let (waiting_tx, mut waiting) = tokio::sync::mpsc::unbounded_channel();
-    let building = tokio::spawn(tracing::instrument::WithSubscriber::with_subscriber(
+    let deadline = nuclei::time::Instant::now() + gents_tools::surface::PUBLICATION_WAIT;
+    let (waiting_tx, mut waiting) = nuclei::sync::mpsc::unbounded_channel();
+    let building = nuclei::spawn(tracing::instrument::WithSubscriber::with_subscriber(
         async move {
             surface
                 .build_tools_until(&runtime, deadline)
@@ -128,11 +128,11 @@ async fn a_plugin_surface_built_during_an_install_waits_for_the_installer() {
     }
     assert!(!building.is_finished());
     drop(installer);
-    let names = building.await.unwrap().unwrap();
+    let names = building.await.unwrap();
     assert!(names.iter().any(|name| name == "plugin"), "{names:?}");
 }
 
-struct PublicationWaits(tokio::sync::mpsc::UnboundedSender<()>);
+struct PublicationWaits(nuclei::sync::mpsc::UnboundedSender<()>);
 
 impl<S> tracing_subscriber::Layer<S> for PublicationWaits
 where

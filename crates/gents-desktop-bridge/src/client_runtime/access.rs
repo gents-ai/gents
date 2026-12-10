@@ -9,8 +9,8 @@ use gents_protocol::{
 use gents_store::client_journal::runtime_access::{self, AccessStatus};
 
 use super::ClientRuntime;
+use nuclei::time::Instant;
 use std::time::Duration;
-use tokio::time::Instant;
 
 /// How often a node is asked again about a request whose recheck stays due:
 /// always while a waiting request is refused, and first otherwise.

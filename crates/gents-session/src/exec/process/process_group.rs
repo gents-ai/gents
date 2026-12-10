@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use tokio::process::Child;
+use nuclei::process::Child;
 
 use crate::exec::output::KillReport;
 
@@ -18,7 +18,7 @@ pub(super) struct ManagedChild {
 
 impl ManagedChild {
     pub(super) fn new(child: Child) -> Self {
-        let pgid = child.id().and_then(|pid| i32::try_from(pid).ok());
+        let pgid = i32::try_from(child.id()).ok();
         Self {
             inner: child,
             pgid,
@@ -55,12 +55,12 @@ impl ManagedChild {
         }
         if let Some(pgid) = self.pgid {
             let _ = signal_process_group(pgid, libc::SIGTERM);
-            tokio::time::sleep(TERM_GRACE).await;
+            nuclei::time::sleep(TERM_GRACE).await;
             // Kill descendants before reaping the leader, even when it exited on TERM.
             let _ = signal_process_group(pgid, libc::SIGKILL);
         }
         if matches!(
-            tokio::time::timeout(KILL_GRACE, self.inner.wait()).await,
+            nuclei::time::timeout(KILL_GRACE, self.inner.wait()).await,
             Ok(Ok(_))
         ) {
             self.finished = true;
@@ -101,11 +101,11 @@ pub(super) async fn terminate_process_group(child: &mut ManagedChild) -> KillRep
         report.term_signal_sent = signal_process_group(pgid, libc::SIGTERM).is_ok();
         // Keep the leader waitable until the whole group has received KILL.
         // Reaping it first permits its process-group ID to be reused.
-        tokio::time::sleep(TERM_GRACE).await;
+        nuclei::time::sleep(TERM_GRACE).await;
         report.kill_signal_sent = signal_process_group(pgid, libc::SIGKILL).is_ok();
     }
     if matches!(
-        tokio::time::timeout(KILL_GRACE, child.inner.wait()).await,
+        nuclei::time::timeout(KILL_GRACE, child.inner.wait()).await,
         Ok(Ok(_))
     ) {
         report.reaped = true;
@@ -129,23 +129,28 @@ fn signal_process_group(pgid: i32, signal: i32) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::io::{AsyncBufReadExt, BufReader};
+    use nuclei::io::{AsyncBufReadExt, BufReader};
+    use std::os::unix::process::CommandExt as _;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn leader_term_exit_does_not_leave_term_ignoring_child() {
-        let mut command = tokio::process::Command::new("/bin/sh");
-        command.args(["-c", "trap 'exit 0' TERM; (trap '' TERM; printf 'ready\\n'; while :; do sleep 60; done) & wait"])
-            .process_group(0)
+        let mut command = nuclei::process::Command::new("/bin/sh");
+        command
+            .args([
+                "-c",
+                "trap 'exit 0' TERM; (trap '' TERM; printf 'ready\\n'; while :; do sleep 60; done) & wait",
+            ])
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true);
+        command.as_std_mut().process_group(0);
         let mut child =
-            ManagedChild::new(crate::exec::native_spawn::spawn_tokio(&mut command).unwrap());
+            ManagedChild::new(crate::exec::native_spawn::spawn_nuclei(&mut command).unwrap());
         let identity =
             crate::exec::ownership::ProcessIdentity::of_live(child.pgid().unwrap()).unwrap();
         let stdout = child.inner.stdout.take().unwrap();
         let mut line = String::new();
-        tokio::time::timeout(
+        nuclei::time::timeout(
             Duration::from_secs(5),
             BufReader::new(stdout).read_line(&mut line),
         )

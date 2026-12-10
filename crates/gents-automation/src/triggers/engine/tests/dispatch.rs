@@ -1,6 +1,6 @@
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn dispatch_renders_goal_objective_with_the_request_template_scope() {
     let mut task = spy_resolved_task("work on {{ event.item }} for {{ args.owner }}");
     task.goal_objective_template =
@@ -60,7 +60,7 @@ async fn dispatch_renders_goal_objective_with_the_request_template_scope() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn latest_only_goal_fire_retry_does_not_supersede_its_own_request() {
     let mut task = spy_resolved_task("durable work at {{ event.fired_at }}");
     task.goal_objective_template =
@@ -122,7 +122,7 @@ async fn latest_only_goal_fire_retry_does_not_supersede_its_own_request() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_fire_retry_recovers_after_goal_declaration_is_removed() {
     let mut goal_task = spy_resolved_task("durable work at {{ event.fired_at }}");
     goal_task.goal_objective_template = Some("finish durable work".to_string());
@@ -193,7 +193,7 @@ async fn goal_fire_retry_recovers_after_goal_declaration_is_removed() {
 
 /// Per-group dispatch of one complete group, with or without a request
 /// already materialized for its durable fire key.
-#[tokio::test]
+#[nuclei::test]
 async fn per_group_dispatch_marks_each_group_once() {
     gents_lean_vocab::snapshot().await;
     for case in gents_lean_vocab::families::event_delivery_group_marker::cases() {
@@ -267,7 +267,7 @@ async fn per_group_dispatch_marks_each_group_once() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dispatch_parallel_group_materializes_once_for_the_same_correlation() {
     let task = spy_resolved_task("group {{ group.correlation_value }}");
     let agent = spy_test_agent();
@@ -332,9 +332,9 @@ async fn dispatch_parallel_group_materializes_once_for_the_same_correlation() {
     let second_engine = engine.clone();
     let first_intent = make_intent();
     let second_intent = make_intent();
-    let first = tokio::spawn(async move { first_engine.dispatch(first_intent).await });
-    let second = tokio::spawn(async move { second_engine.dispatch(second_intent).await });
-    let results = [first.await.unwrap(), second.await.unwrap()];
+    let first = nuclei::spawn(async move { first_engine.dispatch(first_intent).await });
+    let second = nuclei::spawn(async move { second_engine.dispatch(second_intent).await });
+    let results = [first.await, second.await];
 
     assert_eq!(materializer.calls().len(), 1);
     assert_eq!(
@@ -353,7 +353,7 @@ async fn dispatch_parallel_group_materializes_once_for_the_same_correlation() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dispatch_serial_per_document_is_trigger_wide_despite_correlation() {
     let task = spy_resolved_task("run {{ event.correlation }}");
     let trigger = ResolvedEventTrigger {
@@ -411,7 +411,7 @@ async fn dispatch_serial_per_document_is_trigger_wide_despite_correlation() {
     assert!(materializer.calls().is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dispatch_serial_per_group_separates_correlation_and_membership_generation() {
     let task = spy_resolved_task("run {{ group.correlation_value }}");
     let trigger = ResolvedEventTrigger {
@@ -506,7 +506,7 @@ async fn dispatch_serial_per_group_separates_correlation_and_membership_generati
     assert_eq!(materializer.calls().len(), 2);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dispatch_latest_only_lock_blocks_second_supersede_until_first_materialize_finishes() {
     let task = spy_resolved_task("tick");
     let schedule = resolved_schedule("sched-1", task.clone());
@@ -539,8 +539,8 @@ async fn dispatch_latest_only_lock_blocks_second_supersede_until_first_materiali
 
     let engine1 = engine.clone();
     let first_intent = make_intent();
-    let mut first = tokio::spawn(async move { engine1.dispatch(first_intent).await });
-    tokio::select! {
+    let mut first = nuclei::spawn(async move { engine1.dispatch(first_intent).await });
+    nuclei::select! {
         entered = entered_rx.recv() => {
             entered.expect("first LatestOnly dispatch should enter materialize gate");
         }
@@ -554,8 +554,7 @@ async fn dispatch_latest_only_lock_blocks_second_supersede_until_first_materiali
         "first LatestOnly dispatch should supersede before materializing"
     );
 
-    let second = engine.dispatch(make_intent());
-    tokio::pin!(second);
+    let mut second = std::pin::pin!(engine.dispatch(make_intent()));
     std::future::poll_fn(|cx| match second.as_mut().poll(cx) {
         Poll::Pending => Poll::Ready(()),
         Poll::Ready(result) => panic!(
@@ -575,7 +574,7 @@ async fn dispatch_latest_only_lock_blocks_second_supersede_until_first_materiali
     );
 
     release.notify_waiters();
-    let first_result = first.await.unwrap();
+    let first_result = first.await;
     assert!(
         matches!(first_result, FireResult::Fired { .. }),
         "first LatestOnly dispatch should finish after release, got {first_result:?}"
@@ -609,7 +608,7 @@ async fn dispatch_latest_only_lock_blocks_second_supersede_until_first_materiali
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dispatch_errors_and_skips_materialize_on_template_render_failure() {
     let task = spy_resolved_task("{{ event.missing_field }}");
     let schedule = resolved_schedule("sched-1", task.clone());
@@ -671,7 +670,7 @@ async fn dispatch_errors_and_skips_materialize_on_template_render_failure() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dispatch_scopes_concurrency_by_the_agents_node_did() {
     let task = spy_resolved_task("tick");
     let schedule = resolved_schedule("sched-did", task.clone());
@@ -736,7 +735,7 @@ async fn dispatch_scopes_concurrency_by_the_agents_node_did() {
     assert_eq!(materializer.supersede_dids(), vec![expected_did]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn scheduled_target_uses_stable_receipt_and_actual_session_template_scope() {
     let task =
         spy_resolved_task("session={{ session.session_id }} request={{ request.request_id }}");

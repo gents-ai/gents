@@ -1,6 +1,6 @@
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn captured_context_details_require_exact_owner_and_admission_identity() {
     let db = seeded_node().await;
     let node = db.node.clone();
@@ -198,7 +198,7 @@ async fn captured_context_details_require_exact_owner_and_admission_identity() {
     .is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn ui_accounting_separates_compaction_usage_from_current_context() {
     let db = seeded_node().await;
     let node = db.node.clone();

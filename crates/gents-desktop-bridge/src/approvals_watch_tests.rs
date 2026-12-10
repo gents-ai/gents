@@ -5,7 +5,7 @@ use gents_pack::pack::BindAccess;
 use gents_tools::plugin::approval::{self, Answer, Request};
 use notify::event::{AccessKind, CreateKind, Flag, ModifyKind, RenameMode};
 use notify::{Event, EventKind};
-use tokio::sync::{mpsc, watch};
+use nuclei::sync::{mpsc, watch};
 
 use super::{
     changes_queue, watch_queue, watch_queue_with_ticks, PendingQueue, PromptSubscriptions,
@@ -49,7 +49,7 @@ fn file_question(home: &Path, id: &str) {
 }
 
 async fn signalled<T>(receive: &mut mpsc::Receiver<T>) -> T {
-    tokio::time::timeout(Duration::from_secs(5), receive.recv())
+    nuclei::time::timeout(Duration::from_secs(5), receive.recv())
         .await
         .expect("native queue change was not delivered")
         .expect("watch ended")
@@ -60,9 +60,9 @@ fn spawn_watch_with_ticks(
     heartbeat_interval: Duration,
     subscriptions: watch::Receiver<bool>,
     observed: impl FnMut(bool) + Send + 'static,
-) -> (tokio::task::JoinHandle<()>, watch::Receiver<u64>) {
+) -> (nuclei::Task<()>, watch::Receiver<u64>) {
     let (ticks_tx, ticks_rx) = watch::channel(0u64);
-    let task = tokio::spawn(watch_queue_with_ticks(
+    let task = nuclei::spawn(watch_queue_with_ticks(
         home,
         heartbeat_interval,
         subscriptions,
@@ -76,7 +76,7 @@ fn spawn_watch_with_ticks(
 
 async fn await_heartbeat_ticks(ticks: &mut watch::Receiver<u64>, count: u64) {
     let target = *ticks.borrow() + count;
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(5),
         ticks.wait_for(|&seen| seen >= target),
     )
@@ -124,7 +124,7 @@ fn listener_marks_and_read_notifications_are_not_queue_changes() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn filesystem_notifications_cover_atomic_questions_and_decisions() {
     let home = tempfile::tempdir().unwrap();
     let (send, mut receive) = mpsc::channel(1);
@@ -149,7 +149,7 @@ async fn filesystem_notifications_cover_atomic_questions_and_decisions() {
     assert!(pending.seen.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_partial_question_is_announced_when_its_write_finishes() {
     let home = tempfile::tempdir().unwrap();
     let (send, mut receive) = mpsc::channel(1);
@@ -170,12 +170,12 @@ async fn a_partial_question_is_announced_when_its_write_finishes() {
     assert_eq!(pending.seen.into_iter().collect::<Vec<_>>(), ["q1"]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_watch_recovers_after_the_queue_is_replaced() {
     let home = tempfile::tempdir().unwrap();
     let (send, mut receive) = mpsc::channel(8);
     let (_active, subscriptions) = watch::channel(true);
-    let task = tokio::spawn(watch_queue(
+    let task = nuclei::spawn(watch_queue(
         home.path().to_owned(),
         Duration::from_millis(100),
         subscriptions,
@@ -187,7 +187,9 @@ async fn native_watch_recovers_after_the_queue_is_replaced() {
     ));
     file_question(home.path(), "q1");
     signalled(&mut receive).await;
-    std::fs::remove_dir_all(approval::queue_dir(home.path())).unwrap();
+    let replaced = home.path().join("replaced-queue");
+    std::fs::rename(approval::queue_dir(home.path()), &replaced).unwrap();
+    std::fs::remove_dir_all(&replaced).unwrap();
     signalled(&mut receive).await;
     assert!(approval::pending_requests(home.path()).unwrap().is_empty());
     assert!(
@@ -213,12 +215,12 @@ async fn native_watch_recovers_after_the_queue_is_replaced() {
     task.abort();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_heartbeat_keeps_listening_without_queue_reads_or_webview_commands() {
     let home = tempfile::tempdir().unwrap();
     let (send, mut receive) = mpsc::channel(8);
     let (_active, subscriptions) = watch::channel(true);
-    let task = tokio::spawn(watch_queue(
+    let task = nuclei::spawn(watch_queue(
         home.path().to_owned(),
         Duration::from_millis(100),
         subscriptions,
@@ -248,7 +250,7 @@ async fn native_heartbeat_keeps_listening_without_queue_reads_or_webview_command
         .unwrap()
         .set_modified(stale)
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    nuclei::time::timeout(Duration::from_secs(5), async {
         while mark.metadata().unwrap().modified().unwrap() <= stale {
             signalled(&mut mark_changed).await;
         }
@@ -262,12 +264,12 @@ async fn native_heartbeat_keeps_listening_without_queue_reads_or_webview_command
     task.abort();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_replaced_queue_root_reattaches_the_current_format_watch() {
     let home = tempfile::tempdir().unwrap();
     let (send, mut receive) = mpsc::channel(8);
     let (_active, subscriptions) = watch::channel(true);
-    let task = tokio::spawn(watch_queue(
+    let task = nuclei::spawn(watch_queue(
         home.path().to_owned(),
         Duration::from_millis(100),
         subscriptions,
@@ -291,13 +293,13 @@ async fn a_replaced_queue_root_reattaches_the_current_format_watch() {
     task.abort();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_short_waiter_deadline_expires_without_waiting_for_the_heartbeat() {
     let home = tempfile::tempdir().unwrap();
     let queue = approval::prepare_listener(home.path()).unwrap();
     let (send, mut receive) = mpsc::channel(8);
     let (_active, subscriptions) = watch::channel(true);
-    let task = tokio::spawn(watch_queue(
+    let task = nuclei::spawn(watch_queue(
         home.path().to_owned(),
         Duration::from_secs(60),
         subscriptions,
@@ -338,7 +340,7 @@ fn prompt_tokens_keep_other_mounts_and_windows_subscribed() {
     assert!(!*active.borrow());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_watch_advertises_only_while_a_prompt_is_subscribed() {
     let home = tempfile::tempdir().unwrap();
     let (send, mut receive) = mpsc::channel(8);
@@ -389,7 +391,7 @@ async fn native_watch_advertises_only_while_a_prompt_is_subscribed() {
     task.abort();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unavailable_queue_does_not_advertise_a_prompt_listener() {
     let home = tempfile::tempdir().unwrap();
     let queue = approval::queue_dir(home.path());
@@ -405,11 +407,10 @@ async fn an_unavailable_queue_does_not_advertise_a_prompt_listener() {
     await_heartbeat_ticks(&mut ticks, 3).await;
     assert!(!queue.join(".listening").exists());
     assert!(!task.is_finished(), "the native watcher must stay alive");
-    task.abort();
-    assert!(task.await.unwrap_err().is_cancelled());
+    assert!(task.cancel().await.is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_incompatible_question_does_not_advertise_a_prompt_listener() {
     let home = tempfile::tempdir().unwrap();
     let queue = approval::prepare_listener(home.path()).unwrap();
@@ -433,8 +434,7 @@ async fn an_incompatible_question_does_not_advertise_a_prompt_listener() {
             .unwrap(),
         UNIX_EPOCH
     );
-    task.abort();
-    assert!(task.await.unwrap_err().is_cancelled());
+    assert!(task.cancel().await.is_none());
 }
 
 #[cfg(target_os = "macos")]
@@ -471,10 +471,11 @@ fn unrelated_home_changes_do_not_exhaust_watch_descriptors() {
     limits.rlim_cur = 256.min(limits.rlim_max);
     // SAFETY: only this test subprocess's soft limit changes, within its hard limit.
     assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limits) }, 0);
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap()
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "subprocess entry point must lower RLIMIT_NOFILE before starting the test runtime"
+    )]
+    gents_store::test_support::test_edge()
         .block_on(async {
             let home = tempfile::tempdir().unwrap();
             let unrelated = home.path().join("unrelated-pack");
@@ -490,7 +491,7 @@ fn unrelated_home_changes_do_not_exhaust_watch_descriptors() {
             let _watch = QueueWatch::start(home.path(), send).unwrap();
             std::fs::create_dir(home.path().join("unrelated-directory-change")).unwrap();
             assert!(
-                tokio::time::timeout(Duration::from_millis(500), receive.recv())
+                nuclei::time::timeout(Duration::from_millis(500), receive.recv())
                     .await
                     .is_err(),
                 "unrelated home change must not notify the approval queue watcher"
@@ -515,5 +516,6 @@ fn unrelated_home_changes_do_not_exhaust_watch_descriptors() {
                 .collect();
             file_question(home.path(), "stillreadable");
             assert_eq!(approval::pending_requests(home.path()).unwrap().len(), 1);
-        });
+        })
+        .unwrap();
 }

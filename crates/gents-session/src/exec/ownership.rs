@@ -250,24 +250,24 @@ impl ProcessIdentity {
     }
 
     pub async fn await_signalled_group_exit(&self, wait: Duration) -> ProcessObservation {
-        let deadline = tokio::time::Instant::now() + wait;
+        let deadline = nuclei::time::Instant::now() + wait;
         loop {
             let observed = self.observe_signalled_group();
-            if observed == ProcessObservation::Exited || tokio::time::Instant::now() >= deadline {
+            if observed == ProcessObservation::Exited || nuclei::time::Instant::now() >= deadline {
                 return observed;
             }
-            tokio::time::sleep(POLL_INTERVAL).await;
+            nuclei::time::sleep(POLL_INTERVAL).await;
         }
     }
 
     pub async fn await_leader_exit(&self, wait: Duration) -> ProcessObservation {
-        let deadline = tokio::time::Instant::now() + wait;
+        let deadline = nuclei::time::Instant::now() + wait;
         loop {
             let observed = self.observe();
-            if observed != ProcessObservation::Running || tokio::time::Instant::now() >= deadline {
+            if observed != ProcessObservation::Running || nuclei::time::Instant::now() >= deadline {
                 return observed;
             }
-            tokio::time::sleep(POLL_INTERVAL).await;
+            nuclei::time::sleep(POLL_INTERVAL).await;
         }
     }
 
@@ -644,17 +644,17 @@ mod platform {
 pub mod test_support {
     use super::{ProcessIdentity, ProcessRecorder};
     use crate::exec::{run_managed_exec, ManagedExecOutcome, ManagedExecRequest};
-    use tokio_util::sync::CancellationToken;
+    use nuclei::sync::CancellationToken;
 
     pub struct OwnedTestProcess {
         pub identity: ProcessIdentity,
         token: CancellationToken,
-        task: Option<tokio::task::JoinHandle<ManagedExecOutcome>>,
+        task: Option<nuclei::Task<ManagedExecOutcome>>,
     }
 
     impl OwnedTestProcess {
         pub async fn spawn(recorder: Option<ProcessRecorder>) -> Self {
-            let (sender, receiver) = tokio::sync::oneshot::channel();
+            let (sender, receiver) = nuclei::sync::oneshot::channel();
             let sender = std::sync::Mutex::new(Some(sender));
             let observer = ProcessRecorder::new(move |identity: ProcessIdentity| {
                 if let Some(recorder) = recorder.as_ref() {
@@ -669,7 +669,7 @@ pub mod test_support {
                 }
             });
             let token = CancellationToken::new();
-            let task = tokio::spawn(run_managed_exec(ManagedExecRequest {
+            let task = nuclei::spawn(run_managed_exec(ManagedExecRequest {
                 argv: vec!["sleep".into(), "60".into()],
                 cwd: std::env::temp_dir(),
                 deadline_at: None,
@@ -698,18 +698,18 @@ pub mod test_support {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn exited_unreaped_child_retains_exact_start_identity() {
-        let mut child = tokio::process::Command::new("/bin/sh")
+        let mut child = nuclei::process::Command::new("/bin/sh")
             .arg("-c")
             .arg("read ignored")
             .stdin(std::process::Stdio::piped())
             .spawn()
             .unwrap();
-        let pid = i32::try_from(child.id().unwrap()).unwrap();
+        let pid = i32::try_from(child.id()).unwrap();
         let live = ProcessIdentity::of_waitable_child(pid).expect("live child identity");
         drop(child.stdin.take());
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             // WNOWAIT leaves the child waitable, preventing PID reuse before identity capture.
             let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
             let result = unsafe {
@@ -722,8 +722,7 @@ pub mod test_support {
             };
             assert_eq!(result, 0);
         })
-        .await
-        .unwrap();
+        .await;
         let identity = ProcessIdentity::of_waitable_child(pid).expect("unreaped child identity");
         assert_eq!(identity, live);
         child.wait().await.unwrap();

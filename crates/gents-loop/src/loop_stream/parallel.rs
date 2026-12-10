@@ -63,7 +63,7 @@ pub(super) async fn run_batch<H>(
     scope: Option<CurrentToolRuntimeContext>,
     context: crate::tool::ToolCallEnvelope,
     token_limit: bool,
-    handoff: Option<tokio::sync::mpsc::UnboundedSender<super::AdmissionWork>>,
+    handoff: Option<crate::rt::sync::mpsc::UnboundedSender<super::AdmissionWork>>,
 ) -> (Vec<BatchResult>, Option<String>)
 where
     H: SessionHook + 'static,
@@ -150,7 +150,7 @@ where
         .filter(|item| item.skipped.is_none())
         .map(|item| item.internal_id.clone())
         .collect();
-    let batch_token = tokio_util::sync::CancellationToken::new();
+    let batch_token = crate::rt::sync::CancellationToken::new();
     let mut pending: FuturesUnordered<crate::tool::BoxFuture<'static, BatchResult>> =
         FuturesUnordered::new();
     for item in admitted {
@@ -189,7 +189,7 @@ where
                     tools: tools.clone(),
                     hook: hook.clone(),
                     parent_internal_id: internal_id.clone(),
-                    fatal: tokio::sync::Mutex::new(None),
+                    fatal: crate::rt::sync::Mutex::new(None),
                     composed: Default::default(),
                 })
             });
@@ -413,7 +413,7 @@ mod control_tests {
             .collect()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn ordered_admission_and_cancellation_settle_every_accepted_call() {
         for (actions, terminate_result, expected_cancelled) in [
             (vec!["run", "skip", "run"], false, false),
@@ -421,7 +421,7 @@ mod control_tests {
             (vec!["run", "run"], true, true),
         ] {
             let model_actions = actions.clone();
-            let expected: Vec<usize> = tokio::task::spawn_blocking(move || {
+            let expected: Vec<usize> = nuclei::task::spawn_blocking(move || {
                 use std::io::Write;
                 use std::process::{Command, Stdio};
                 let proof_dir = gents_lean_contract::proofs_dir().unwrap();
@@ -432,10 +432,10 @@ mod control_tests {
                 assert!(output.status.success());
                 let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
                 serde_json::from_value(value[0]["admitted"].clone()).unwrap()
-            }).await.unwrap();
+            }).await;
             let hook = Arc::new(Hook {
                 actions: actions.clone(),
-                settled: tokio::sync::Mutex::new(Vec::new()),
+                settled: nuclei::sync::Mutex::new(Vec::new()),
                 terminate_id: terminate_result.then_some(0),
                 cancelled_terminates: false,
                 cancel_token: false,
@@ -446,7 +446,7 @@ mod control_tests {
                 calls: count.clone(),
                 pending_second: terminate_result,
             })]);
-            let (results, termination) = tokio::time::timeout(
+            let (results, termination) = nuclei::time::timeout(
                 std::time::Duration::from_secs(2),
                 run_batch(
                     calls(actions.len()),
@@ -476,11 +476,11 @@ mod control_tests {
             }
         }
     }
-    #[tokio::test]
+    #[nuclei::test]
     async fn relayed_batch_preserves_admission_order_and_skips() {
         let hook = Arc::new(Hook {
             actions: vec!["run", "skip", "run"],
-            settled: tokio::sync::Mutex::new(Vec::new()),
+            settled: nuclei::sync::Mutex::new(Vec::new()),
             terminate_id: None,
             cancelled_terminates: false,
             cancel_token: false,
@@ -491,8 +491,8 @@ mod control_tests {
             calls: count.clone(),
             pending_second: false,
         })]);
-        let (admission_tx, mut admission_rx) = tokio::sync::mpsc::unbounded_channel();
-        let (result_tx, result_rx) = tokio::sync::oneshot::channel();
+        let (admission_tx, mut admission_rx) = nuclei::sync::mpsc::unbounded_channel();
+        let (result_tx, result_rx) = nuclei::sync::oneshot::channel();
         let work = run_batch(
             calls(3),
             tools,
@@ -503,15 +503,15 @@ mod control_tests {
             Some(admission_tx),
         );
         let inner = async_stream::stream! {
-            tokio::pin!(work);
+            let mut work = std::pin::pin!(work);
             loop {
-                tokio::select! {
+                nuclei::select! {
                     Some(work) = admission_rx.recv() => yield Ok(super::super::OwnedLoopItem::Admission(work)),
                     result = &mut work => { let _ = result_tx.send(result); break; }
                 }
             }
         };
-        let (_, compactions) = tokio::sync::mpsc::unbounded_channel();
+        let (_, compactions) = nuclei::sync::mpsc::unbounded_channel();
         let mut stream = Box::pin(super::super::drive_admissions(inner, compactions));
         assert!(stream.next().await.is_none());
         let (results, termination) = result_rx.await.unwrap();
@@ -530,9 +530,9 @@ mod control_tests {
         assert_eq!(settled, [(0, false), (2, false)]);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn later_termination_cancels_held_earlier_call() {
-        let model: serde_json::Value = tokio::task::spawn_blocking(|| {
+        let model: serde_json::Value = nuclei::task::spawn_blocking(|| {
             use std::io::Write;
             use std::process::{Command, Stdio};
             let proof_dir = gents_lean_contract::proofs_dir().unwrap();
@@ -546,19 +546,19 @@ mod control_tests {
             let output = lean.wait_with_output().unwrap();
             assert!(output.status.success());
             serde_json::from_slice(&output.stdout).unwrap()
-        }).await.unwrap();
+        }).await;
         let hook = Arc::new(Hook {
             actions: vec!["run", "run"],
-            settled: tokio::sync::Mutex::new(Vec::new()),
+            settled: nuclei::sync::Mutex::new(Vec::new()),
             terminate_id: Some(1),
             cancelled_terminates: true,
             cancel_token: false,
             request_tokens: Default::default(),
         });
         let tools: Arc<Vec<Box<dyn ToolDyn>>> = Arc::new(vec![Box::new(HeldFirst {
-            entered: Arc::new(tokio::sync::Notify::new()),
+            entered: Arc::new(nuclei::sync::Notify::new()),
         })]);
-        let (results, termination) = tokio::time::timeout(
+        let (results, termination) = nuclei::time::timeout(
             std::time::Duration::from_secs(2),
             run_batch(
                 calls(2),
@@ -605,7 +605,7 @@ mod control_tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn hook_dispatch_matches_the_lean_model() {
         for case in gents_lean_vocab::families::parallel_dispatch_hook_dispatch::cases::<String>() {
             let actions: Vec<&'static str> = case
@@ -621,7 +621,7 @@ mod control_tests {
                 .collect();
             let hook = Arc::new(Hook {
                 actions: actions.clone(),
-                settled: tokio::sync::Mutex::new(Vec::new()),
+                settled: nuclei::sync::Mutex::new(Vec::new()),
                 terminate_id: None,
                 cancelled_terminates: false,
                 cancel_token: case.input.hook_cancelled,

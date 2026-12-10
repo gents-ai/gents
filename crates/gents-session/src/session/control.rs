@@ -341,7 +341,7 @@ async fn ensure_session_executions_settled_in_txn(
         return Err(blocked(ResumeBlocker::BackgroundExecutions));
     }
     let witness = Arc::clone(executions);
-    let unexited = tokio::task::spawn_blocking(move || {
+    let unexited = nuclei::task::spawn_blocking(move || {
         Ok::<_, anyhow::Error>(
             witness
                 .process_records()?
@@ -353,8 +353,12 @@ async fn ensure_session_executions_settled_in_txn(
                 .collect::<Vec<_>>(),
         )
     })
+    .join()
     .await
-    .context("inspecting retained process ownership before resume")?
+    .map_err(|error| {
+        anyhow::anyhow!("inspecting retained process ownership before resume: {error}")
+    })
+    .and_then(|inner| inner)
     .map_err(|source| SessionControlError::ProcessOwnershipUnverifiable {
         session_id: session_id.to_owned(),
         source,

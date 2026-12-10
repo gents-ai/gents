@@ -60,8 +60,8 @@ async fn run_live_edit(name: &str, file: &str, seed: &str, prompt: &str) -> Stri
     )
     .await
     .expect("boot agent");
-    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-    let handle = tokio::spawn(agent.run(shutdown_rx));
+    let (shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
+    let handle = nuclei::spawn(agent.run(shutdown_rx));
     wait_for_runtime_ready(&db.node, &node_did).await;
     let booted = BootedAgent::new(shutdown_tx, handle, node_did.clone());
 
@@ -120,7 +120,7 @@ async fn run_live_edit(name: &str, file: &str, seed: &str, prompt: &str) -> Stri
     String::from_utf8_lossy(&std::fs::read(workspace.path().join(file)).unwrap()).into_owned()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[nuclei::test]
 async fn edit_file_live_model_preserves_other_content_and_line_endings() {
     let text = run_live_edit(
         "edit-file-live",
@@ -151,7 +151,7 @@ async fn edit_file_live_model_preserves_other_content_and_line_endings() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[nuclei::test]
 async fn edit_file_live_model_changes_several_places_in_one_request() {
     let text = run_live_edit(
         "edit-file-live-several",

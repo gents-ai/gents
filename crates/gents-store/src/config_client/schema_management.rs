@@ -30,8 +30,12 @@ impl ConfigAccess {
                     .await
             }
             Self::Graphql(_) => serde_json::from_value(
-                self.schema_request(reqwest::Method::GET, "collections?get_inactive=true", None)
-                    .await?,
+                self.schema_request(
+                    net::http::Method::GET,
+                    "collections?get_inactive=true",
+                    None,
+                )
+                .await?,
             )
             .map_err(Into::into),
         }
@@ -56,7 +60,7 @@ impl ConfigAccess {
             }
             Self::Graphql(_) => {
                 self.schema_request(
-                    reqwest::Method::PATCH,
+                    net::http::Method::PATCH,
                     "collections",
                     Some(json!({"Patch":patch})),
                 )
@@ -122,7 +126,7 @@ impl ConfigAccess {
             }
             Self::Graphql(_) => Ok(self
                 .schema_request(
-                    reqwest::Method::POST,
+                    net::http::Method::POST,
                     "collections/migrations",
                     Some(serde_json::to_value(config)?),
                 )
@@ -147,7 +151,7 @@ impl ConfigAccess {
             }
             Self::Graphql(_) => {
                 self.schema_request(
-                    reqwest::Method::POST,
+                    net::http::Method::POST,
                     "view",
                     Some(json!({"Query":query,"SDL":sdl})),
                 )
@@ -198,7 +202,7 @@ impl ConfigAccess {
             }
             Self::Graphql(_) => {
                 self.schema_request(
-                    reqwest::Method::DELETE,
+                    net::http::Method::DELETE,
                     &format!("collections/{collection}/truncate"),
                     None,
                 )
@@ -234,16 +238,20 @@ impl ConfigAccess {
                             .map(str::to_owned)
                             .or_else(|| node.node_identity_did().map(str::to_owned));
                         let context = context.with_identity(caller);
-                        node.database()
-                            .delete_collections_as(&context, collections, false)
-                            .await
-                            .map_err(|error| defra_node::Error::from(error).into())
+                        let database = std::sync::Arc::clone(node.database());
+                        crate::node_scope::on_pool(&node, move || async move {
+                            database
+                                .delete_collections_as(&context, collections, false)
+                                .await
+                        })
+                        .await?
+                        .map_err(|error| defra_node::Error::from(error).into())
                     })
                     .await
             }
             Self::Graphql(_) => {
                 self.schema_request(
-                    reqwest::Method::DELETE,
+                    net::http::Method::DELETE,
                     &format!("collections?name={}", collections.join(",")),
                     None,
                 )
@@ -255,7 +263,7 @@ impl ConfigAccess {
 
     async fn schema_request(
         &self,
-        method: reqwest::Method,
+        method: net::http::Method,
         route: &str,
         body: Option<Value>,
     ) -> Result<Value> {
@@ -275,7 +283,7 @@ impl ConfigAccess {
             .await?
             .map_err(|source| ConfigClientError::SchemaOperation {
                 url: url.clone(),
-                source,
+                source: Box::new(source),
             })?;
         let status = response.status();
         let bytes = response.bytes().await?;
@@ -297,11 +305,11 @@ impl ConfigAccess {
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn http_patch_does_not_substitute_the_active_version_for_an_inactive_publication() {
         use axum::{routing::patch, Json, Router};
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
+        let (listener, address) = crate::http_server::bind_loopback().await.unwrap();
+        let endpoint = format!("http://{address}/api/v0/graphql");
         let app = Router::new().route(
             "/api/v0/collections",
             patch(|Json(body): Json<Value>| async move {
@@ -309,9 +317,7 @@ mod tests {
                 axum::http::StatusCode::OK
             }),
         );
-        let server = tokio::spawn(async move {
-            axum::serve(listener, app).await.unwrap();
-        });
+        let server = crate::test_support::spawn_test_router_on(listener, app);
         let access = ConfigAccess::Graphql(super::super::GraphqlEndpoint::anonymous(endpoint));
         let result = access
             .patch_collection_schema(

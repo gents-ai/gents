@@ -85,7 +85,7 @@ impl ChangeSubscription {
             let Some(access) = self.access.as_mut() else {
                 return self.rows.recv().await;
             };
-            tokio::select! {
+            nuclei::select! {
                 batch = self.rows.recv() => return batch,
                 message = access.recv() => match message {
                     Some(_) => {
@@ -216,7 +216,7 @@ mod tests {
     /// TLA `AccessWake`: an access change wakes the watcher once for all the
     /// changes queued before it reads, as a batch asking for its whole scope,
     /// and row changes still arrive as row changes.
-    #[tokio::test]
+    #[nuclei::test]
     async fn access_changes_wake_a_subscription_that_listens_for_them() {
         use events::Bus as _;
         let bus = events::ChannelBus::new();
@@ -229,19 +229,19 @@ mod tests {
         bus.publish(cache_invalidated());
         bus.publish(cache_invalidated());
 
-        let batch = tokio::time::timeout(Duration::from_secs(5), listening.recv())
+        let batch = nuclei::time::timeout(Duration::from_secs(5), listening.recv())
             .await
             .expect("an access change wakes a listening subscription")
             .expect("subscription open");
         assert!(access_changed(&batch), "{batch:?}");
         assert!(
-            tokio::time::timeout(Duration::from_millis(50), listening.recv())
+            nuclei::time::timeout(Duration::from_millis(50), listening.recv())
                 .await
                 .is_err(),
             "queued access changes wake it once"
         );
         assert!(
-            tokio::time::timeout(Duration::from_millis(50), rows_only.recv())
+            nuclei::time::timeout(Duration::from_millis(50), rows_only.recv())
                 .await
                 .is_err(),
             "a subscription on the node's own store is not woken by access changes"
@@ -258,7 +258,7 @@ mod tests {
             true,
         )));
         for subscription in [&mut listening, &mut rows_only] {
-            let batch = tokio::time::timeout(Duration::from_secs(5), subscription.recv())
+            let batch = nuclei::time::timeout(Duration::from_secs(5), subscription.recv())
                 .await
                 .expect("a row change wakes the subscription")
                 .expect("subscription open");
@@ -267,7 +267,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn scoped_changes_survive_a_schema_patch_and_ignore_other_collections() {
         let node = EmbeddedNode::builder().build().await.unwrap();
         node.add_collection("type Watched { value: String } type Unwatched { value: String }")
@@ -294,7 +294,7 @@ mod tests {
             .await;
         assert!(!created.has_errors(), "{:?}", created.errors);
 
-        let batch = tokio::time::timeout(Duration::from_secs(5), changes.recv())
+        let batch = nuclei::time::timeout(Duration::from_secs(5), changes.recv())
             .await
             .expect("watched write wakes the subscription")
             .expect("subscription open");

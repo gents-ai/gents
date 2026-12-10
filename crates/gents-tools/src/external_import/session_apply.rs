@@ -515,7 +515,7 @@ pub(crate) async fn apply_one_session(
         Ok::<usize, anyhow::Error>(written_total)
     };
     let (messages_written, embeddings) =
-        tokio::try_join!(write_turns_fut, embed_chunks(&prepared_chunks))?;
+        nuclei::try_join!(write_turns_fut, embed_chunks(&prepared_chunks))?;
 
     let mut inference_calls_written = 0usize;
     let supersede_grok_summaries = session.source == ExternalSource::Grok

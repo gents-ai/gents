@@ -306,7 +306,7 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn backend_and_credential_documents_follow_modeled_native_acp() -> anyhow::Result<()> {
         use gents_store::config_client::ConfigAccess;
         use gents_store::graphql::{created_doc_id, escape_graphql_string};
@@ -448,7 +448,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn backend_credential_and_its_selection_publish_together() -> anyhow::Result<()> {
         use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
         use gents_store::identity::NodeIdentity;
@@ -506,10 +506,10 @@ mod tests {
             let actor = if case.input.authorized {
                 owner.clone()
             } else {
-                let stranger = tokio::task::spawn_blocking(|| {
+                let stranger = nuclei::task::spawn_blocking(|| {
                     gents_store::test_support::test_identity("credential-stranger")
                 })
-                .await?;
+                .await;
                 ConfigAccess::local_as(node.clone(), identity::Did::new(stranger.did())?)
             };
             if case.input.committed {

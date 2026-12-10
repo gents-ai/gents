@@ -1,8 +1,8 @@
 use super::{next_recheck, Recheck, ACCESS_RECHECK, ACCESS_RECHECK_CAP};
 use gents_observe::client_projection::observe::RuntimeConnectionStatus::{Connected, Refused};
 use gents_protocol::client_access::ClientAccessState::{Approved, Pending, Rejected};
+use nuclei::time::Instant;
 use std::time::Duration;
-use tokio::time::Instant;
 
 /// Asks `count` times in a row, each when the last one fell due, while the
 /// node keeps answering `saved`; the intervals in order.

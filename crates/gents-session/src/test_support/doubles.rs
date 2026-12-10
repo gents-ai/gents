@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use events::{DocumentChange, DocumentChangeBatch};
-use tokio::sync::oneshot;
+use nuclei::sync::oneshot;
 
 use crate::request::hooks::effect::{Access, DocRef, Effect, Manifest, Row, Write};
 use crate::request::hooks::hook::{Hook, Outcome, Query};
@@ -99,7 +99,7 @@ impl InterruptChangeFeed for TestInterruptFeed {
                 }
             }
             Self::AdvancingFlood(doc_id) => {
-                tokio::time::advance(Duration::from_millis(100)).await;
+                nuclei::time::advance(Duration::from_millis(100)).await;
                 Some(interrupt_batch(doc_id))
             }
             Self::Once(rx) => match rx.take() {
@@ -400,13 +400,13 @@ impl ReplayRequestReader for FaultingRequests<'_> {
 #[derive(Debug)]
 pub(crate) struct WatchAppender {
     buffer: Mutex<String>,
-    tx: tokio::sync::watch::Sender<String>,
+    tx: nuclei::sync::watch::Sender<String>,
 }
 
 #[cfg(windows)]
 impl WatchAppender {
-    pub(crate) fn new() -> (Arc<Self>, tokio::sync::watch::Receiver<String>) {
-        let (tx, rx) = tokio::sync::watch::channel(String::new());
+    pub(crate) fn new() -> (Arc<Self>, nuclei::sync::watch::Receiver<String>) {
+        let (tx, rx) = nuclei::sync::watch::channel(String::new());
         (
             Arc::new(Self {
                 buffer: Mutex::new(String::new()),

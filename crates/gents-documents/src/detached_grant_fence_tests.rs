@@ -6,8 +6,8 @@ use gents_store::config_client::{
 };
 use gents_store::identity::NodeIdentity as _;
 use gents_store::node_extension::Extensions;
+use nuclei::sync::Barrier;
 use serde::{Deserialize, Serialize};
-use tokio::sync::Barrier;
 
 use crate::test_support::{AdmitAllProfiles, SignedHome};
 
@@ -56,20 +56,23 @@ async fn agent_doc_id(home: &SignedHome, agent_did: &str) -> String {
 
 async fn fresh_target_did(label: &str) -> identity::Did {
     let label = label.to_owned();
-    let key = tokio::task::spawn_blocking(move || gents_store::test_support::test_identity(&label))
-        .await
-        .unwrap();
+    let key =
+        nuclei::task::spawn_blocking(move || gents_store::test_support::test_identity(&label))
+            .join()
+            .await
+            .unwrap();
     identity::Did::new(key.did()).unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn detached_grant_fence_conformance_on_signed_home() {
     let home = SignedHome::start("detached-grant-fence-conformance", Extensions::none()).await;
     let binding = home.create_agent("Fenced Agent", &AdmitAllProfiles).await;
     let agent_doc = agent_doc_id(&home, &binding.agent_did).await;
-    let foreign_user = tokio::task::spawn_blocking(|| {
+    let foreign_user = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("detached-grant-fence-foreign")
     })
+    .join()
     .await
     .unwrap();
     gents_store::test_support::grant_operator_user(
@@ -202,7 +205,7 @@ async fn detached_grant_fence_conformance_on_signed_home() {
     home.store.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn detached_grant_completion_fenced_under_concurrent_revocation() {
     let home = SignedHome::start("detached-grant-fence-contention", Extensions::none()).await;
     let binding = home
@@ -230,22 +233,22 @@ async fn detached_grant_completion_fenced_under_concurrent_revocation() {
         let revoke_target = target.clone();
         let revoke_barrier = Arc::clone(&barrier);
 
-        let complete_task = tokio::spawn(async move {
+        let complete_task = nuclei::spawn(async move {
             complete_barrier.wait().await;
             complete_access
                 .complete_relationship_grants(&complete_creator, &[complete_grant])
                 .await
         });
-        let revoke_task = tokio::spawn(async move {
+        let revoke_task = nuclei::spawn(async move {
             revoke_barrier.wait().await;
             revoke_access
                 .delete_actor_relationship("Agent", &revoke_doc, "session_writer", &revoke_target)
                 .await
         });
 
-        let (complete_result, revoke_result) = tokio::join!(complete_task, revoke_task);
-        complete_result.unwrap().unwrap();
-        revoke_result.unwrap().unwrap();
+        let (complete_result, revoke_result) = nuclei::join!(complete_task, revoke_task);
+        complete_result.unwrap();
+        revoke_result.unwrap();
 
         assert!(
             !home
@@ -290,13 +293,13 @@ async fn detached_grant_completion_fenced_under_concurrent_revocation() {
         let revoke_target = target.clone();
         let revoke_barrier = Arc::clone(&barrier);
 
-        let complete_task = tokio::spawn(async move {
+        let complete_task = nuclei::spawn(async move {
             complete_barrier.wait().await;
             complete_access
                 .complete_relationship_grants(&complete_creator, &[complete_grant])
                 .await
         });
-        let revoke_task = tokio::spawn(async move {
+        let revoke_task = nuclei::spawn(async move {
             revoke_barrier.wait().await;
             revoke_access
                 .transact_write("test.detached_fence.revoke", |txn| {
@@ -315,9 +318,9 @@ async fn detached_grant_completion_fenced_under_concurrent_revocation() {
                 .await
         });
 
-        let (complete_result, revoke_result) = tokio::join!(complete_task, revoke_task);
-        complete_result.unwrap().unwrap();
-        revoke_result.unwrap().unwrap();
+        let (complete_result, revoke_result) = nuclei::join!(complete_task, revoke_task);
+        complete_result.unwrap();
+        revoke_result.unwrap();
 
         assert!(
             !home
@@ -380,13 +383,13 @@ async fn detached_grant_completion_fenced_under_concurrent_revocation() {
         let revoke_node_doc = node_doc.clone();
         let revoke_barrier = Arc::clone(&barrier);
 
-        let complete_task = tokio::spawn(async move {
+        let complete_task = nuclei::spawn(async move {
             complete_barrier.wait().await;
             complete_access
                 .complete_relationship_grants(&complete_creator, &[complete_grant])
                 .await
         });
-        let revoke_task = tokio::spawn(async move {
+        let revoke_task = nuclei::spawn(async move {
             revoke_barrier.wait().await;
             revoke_access
                 .delete_resource_relationship(
@@ -399,9 +402,9 @@ async fn detached_grant_completion_fenced_under_concurrent_revocation() {
                 .await
         });
 
-        let (complete_result, revoke_result) = tokio::join!(complete_task, revoke_task);
-        complete_result.unwrap().unwrap();
-        revoke_result.unwrap().unwrap();
+        let (complete_result, revoke_result) = nuclei::join!(complete_task, revoke_task);
+        complete_result.unwrap();
+        revoke_result.unwrap();
 
         let relations = node_access
             .list_document_relationships("NodeRuntime", &local_doc)
@@ -416,16 +419,17 @@ async fn detached_grant_completion_fenced_under_concurrent_revocation() {
     home.store.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_revocation_does_not_fence_and_fresh_transaction_proceeds() {
     let home = SignedHome::start("detached-grant-fence-lifecycle", Extensions::none()).await;
     let binding = home
         .create_agent("Lifecycle Agent", &AdmitAllProfiles)
         .await;
     let agent_doc = agent_doc_id(&home, &binding.agent_did).await;
-    let foreign_user = tokio::task::spawn_blocking(|| {
+    let foreign_user = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("detached-grant-fence-lifecycle-foreign")
     })
+    .join()
     .await
     .unwrap();
     gents_store::test_support::grant_operator_user(

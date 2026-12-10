@@ -192,6 +192,27 @@ theorem only_another_interrupt_aborts_an_interrupt
   simp [TransactionFence.fencedAgainst, TransactionFence.conflicts, interruptFootprint,
     TransactionFence.Footprint.empty, List.contains_iff_mem, h_marker]
 
+/-- What a transaction checking a session's interrupt marker (such as dispatch
+start `tool_call.start_running_canonical`, admission, or completion enqueue)
+reads that the store validates: it locates the marker by `(node_did, session_id)`
+and reads the marker by id, without reading `AgentSession`. External premise
+(`only_an_interrupt_aborts_a_marker_read`, gents-session): a concurrent write
+of `AgentSession` (such as a sibling background child's observation refresh)
+commits beside the marker read and costs it no attempt; only an interrupt
+writing the marker aborts it. -/
+def markerReadFootprint (marker : TransactionFence.Doc) : TransactionFence.Footprint :=
+  { TransactionFence.Footprint.empty with pointReads := [marker] }
+
+/-- Only a writer of the marker aborts a marker read: sibling writes to
+`AgentSession` commit beside dispatch start without spending its Standard retry
+budget (`tla/SessionSiblingContention`). -/
+theorem only_a_marker_write_aborts_a_marker_read
+    (marker : TransactionFence.Doc) (other : TransactionFence.Footprint)
+    (h_marker : marker ∉ other.writes) :
+    TransactionFence.fencedAgainst (markerReadFootprint marker) other = false := by
+  simp [TransactionFence.fencedAgainst, TransactionFence.conflicts, markerReadFootprint,
+    TransactionFence.Footprint.empty, List.contains_iff_mem, h_marker]
+
 /-- An interrupt that read generation `g` and lost its attempt lost it to an
 interrupt that wrote the marker after it began, so the marker has passed `g`:
 every request whose claim recorded at most `g`, all that the lost attempt could

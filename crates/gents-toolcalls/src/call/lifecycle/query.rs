@@ -471,7 +471,7 @@ impl ToolCallLifecycle {
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn accepted_tool_reads_retain_the_callers_snapshot_through_terminal_commit() {
         use crate::call::lifecycle::admission_fixture::{
             published_admission_with_owner, PublishedAdmissionOptions,
@@ -490,7 +490,7 @@ mod tests {
         let did = fixture.node_did;
         let requester = tool.requester_did.clone();
         let actor = tool.actor().clone();
-        let tool = Arc::new(tokio::sync::Mutex::new(tool));
+        let tool = Arc::new(nuclei::sync::Mutex::new(tool));
         ConfigAccess::transact_local_readonly(
             &node,
             Some(actor.clone()),
@@ -511,8 +511,8 @@ mod tests {
                     .await?
                     .expect("accepted physical tool");
                     assert_eq!(before.state, ToolCallState::Running);
-                    tokio::spawn(async move { tool.lock().await.complete("finished").await })
-                        .await??;
+                    nuclei::spawn(async move { tool.lock().await.complete("finished").await })
+                        .await?;
                     let after = ToolCallLifecycle::load_by_doc_id_in_txn(
                         txn,
                         node,
@@ -546,10 +546,10 @@ mod tests {
         .unwrap();
         assert_eq!(fresh.state, ToolCallState::Completed);
         node.shutdown().await.expect("shut down test node");
-        tokio::fs::remove_dir_all(fixture.path).await.unwrap();
+        nuclei::fs::remove_dir_all(fixture.path).await.unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn load_preserves_requester_route_and_selected_tool_identity() {
         use crate::call::lifecycle::admission_fixture::{
             publish_accepted_on_claimed_request, published_admission_with_owner,
@@ -616,7 +616,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&fixture.path);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn transaction_reader_selects_invocation_replies_as_the_lean_model_says() {
         use crate::call::lifecycle::admission_fixture::published_spawn_parent;
         use gents_lean_vocab::families::invocation_reply_selection::ReplyObserved;

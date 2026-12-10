@@ -586,7 +586,7 @@ fn event_key(event: &RawStreamingChoice<StreamEnd>) -> String {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn chunk_boundaries_do_not_change_the_event_sequence() {
     let sse = format!(
         "{}{}",
@@ -614,7 +614,7 @@ async fn chunk_boundaries_do_not_change_the_event_sequence() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn split_multibyte_sse_signature_retains_exact_utf8() {
     let sse = "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"署名\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n";
     assert!(sse
@@ -640,7 +640,7 @@ async fn split_multibyte_sse_signature_retains_exact_utf8() {
     assert!(events.iter().all(Result::is_ok));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn malformed_utf8_fails_after_prior_valid_sse_events() {
     let mut bytes = sse_fixture_text("prior").into_bytes();
     bytes.extend_from_slice(b"data: \xff\n\n");
@@ -661,7 +661,7 @@ async fn malformed_utf8_fails_after_prior_valid_sse_events() {
         .contains("invalid UTF-8"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_stream_ends_at_message_stop_without_awaiting_the_rest_of_the_body() {
     let mut sse = sse_fixture_text("done");
     sse.push_str("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n");
@@ -685,7 +685,7 @@ async fn the_stream_ends_at_message_stop_without_awaiting_the_rest_of_the_body()
     assert_eq!(finals, 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn first_text_event_is_observable_before_the_body_is_exhausted() {
     let (tx, rx) = futures::channel::mpsc::unbounded::<Result<Bytes, http_client::Error>>();
     let body: http_client::BoxedStream = Box::pin(rx);
@@ -709,7 +709,7 @@ async fn first_text_event_is_observable_before_the_body_is_exhausted() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancellation_drains_received_signature_without_polling_provider_again() {
     use crate::rendered_request::scope::{
         arm, claim_pending, current_audit_sender, drain_ready_audit, test_scope, CaptureScopeKind,
@@ -1079,7 +1079,7 @@ fn claude_wire_start_cases_drive_native_parser() {
 #[test]
 fn non_success_error_carries_status_request_id_and_bounded_body_prefix() {
     let err = non_success_error(
-        reqwest::StatusCode::BAD_REQUEST,
+        net::http::StatusCode::BAD_REQUEST,
         Some("req_123"),
         &body_prefix(b"  {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"temperature\"}}\n"),
     );
@@ -1096,12 +1096,12 @@ fn non_success_error_carries_status_request_id_and_bounded_body_prefix() {
     let long = vec![b'x'; NON_SUCCESS_BODY_PREFIX_BYTES * 3];
     assert_eq!(body_prefix(&long).len(), NON_SUCCESS_BODY_PREFIX_BYTES);
 
-    let bare = non_success_error(reqwest::StatusCode::TOO_MANY_REQUESTS, None, "").to_string();
+    let bare = non_success_error(net::http::StatusCode::TOO_MANY_REQUESTS, None, "").to_string();
     assert!(bare.ends_with("(request-id -)"), "{bare}");
     assert!(!bare.contains("body="), "{bare}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn transport_429_usage_cap_reports_reset_time() {
     let _guard = lock_fixtures_for_test().await;
     let url = crate::clients::provider_http::tests::one_shot_server(
@@ -1162,8 +1162,9 @@ where
     S: crate::auth::credential::BearerSource,
 {
     let _guard = blocking_lock_fixtures_for_test();
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
+    nuclei::Builder::new()
+        .worker_threads(0)
+        .thread_stack_size(gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE)
         .build()
         .expect("runtime")
         .block_on(async {
@@ -1185,7 +1186,7 @@ where
                 RapidHashSet::new(),
             )
             .await;
-            handle.await.expect("request")
+            handle.join().await.expect("request")
         })
 }
 
@@ -1408,8 +1409,9 @@ fn claude_agent_header_cases_drive_the_sent_request() {
 #[test]
 fn usage_wiring_claude_live_messages_records_unified_headers() {
     let _guard = blocking_lock_fixtures_for_test();
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
+    nuclei::Builder::new()
+        .worker_threads(0)
+        .thread_stack_size(gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE)
         .build()
         .expect("runtime")
         .block_on(async {

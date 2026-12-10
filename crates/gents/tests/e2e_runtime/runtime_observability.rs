@@ -4,7 +4,7 @@ use gents::test_support::observers::RuntimeEventObserver;
 use gents::{DocumentRuntimeOptions, ProcessLifecycleState};
 use gents_store::config_client::ConfigAccess;
 use gents_tools::surface::ToolCeiling;
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 use crate::support::fixtures::bind_managed_agent_backend;
 use crate::support::interrupt::TEST_RUNTIME_READY_TIMEOUT;
@@ -19,7 +19,7 @@ async fn wait_for_observed<T>(
     description: &str,
     predicate: impl Fn(&T) -> bool,
 ) where
-    T: Clone + std::fmt::Debug,
+    T: Clone + std::fmt::Debug + Send + Sync + 'static,
 {
     let wait = async {
         loop {
@@ -29,7 +29,7 @@ async fn wait_for_observed<T>(
             receiver.changed().await?;
         }
     };
-    match tokio::time::timeout(TEST_RUNTIME_READY_TIMEOUT, wait).await {
+    match nuclei::time::timeout(TEST_RUNTIME_READY_TIMEOUT, wait).await {
         Ok(Ok(())) => {}
         Ok(Err(error)) => {
             panic!("runtime observer closed while waiting for {description}: {error}")
@@ -50,7 +50,7 @@ async fn wait_for_runtime_snapshot<F>(
 where
     F: Fn(&RuntimeSnapshot) -> bool,
 {
-    let deadline = tokio::time::Instant::now() + TEST_RUNTIME_READY_TIMEOUT;
+    let deadline = nuclei::time::Instant::now() + TEST_RUNTIME_READY_TIMEOUT;
     let mut readiness = access.subscribe_changes("NodeReadiness").await;
     let mut runtime = access.subscribe_changes("NodeRuntime").await;
     loop {
@@ -60,8 +60,8 @@ where
                 return snapshot.clone();
             }
         }
-        tokio::time::timeout_at(deadline, async {
-            tokio::select! {
+        nuclei::time::timeout_at(deadline, async {
+            nuclei::select! {
                 _ = readiness.recv() => {}
                 _ = runtime.recv() => {}
             }
@@ -76,7 +76,7 @@ where
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn runtime_status_surfaces_startup_reconcile_and_shutdown() {
     let db = trial_store("runtime-observability").await;
     let fixture = managed_agent_fixture(&db).await;
@@ -228,7 +228,7 @@ async fn runtime_status_surfaces_startup_reconcile_and_shutdown() {
     assert!(reconciled.last_reconcile_error.is_empty());
 
     let _ = shutdown_tx.send(true);
-    handle.await.unwrap().unwrap();
+    handle.await.unwrap();
 
     let shutdown = fetch_runtime_snapshot_as(&fixture.access, &node_did)
         .await

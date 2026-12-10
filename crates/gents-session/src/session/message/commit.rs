@@ -25,6 +25,8 @@ pub enum ToolCallTerminal {
 pub trait SessionMessageCall: Sized + Send + Sync {
     type ReceiptBinding: Send + Sync;
     type DispatchStart: Send + Sync;
+    /// Proof that the request's admission gate is held across the dispatch transaction.
+    type Admission: Send + Sync;
 
     fn doc_id(&self) -> Option<&str>;
     fn actor(&self) -> &identity::Did;
@@ -50,9 +52,12 @@ pub trait SessionMessageCall: Sized + Send + Sync {
         doc_id: &str,
     ) -> impl std::future::Future<Output = Result<Option<Self>>> + Send;
 
+    fn admission(&self) -> impl std::future::Future<Output = Result<Self::Admission>> + Send;
+
     fn start_running_in_txn(
         txn: &gents_store::config_client::ConfigApplyTxn<'_>,
         start: &Self::DispatchStart,
+        admission: &Self::Admission,
     ) -> impl std::future::Future<Output = Result<Option<chrono::DateTime<chrono::Utc>>>> + Send;
 
     fn publish_background_receipt_in_txn(
@@ -441,7 +446,9 @@ where
     };
     let binding = lifecycle.background_receipt_binding()?;
     let start = lifecycle.dispatch_start()?;
-    let (start, binding, plan, receipt_for) = (&start, &binding, &plan, &receipt_for);
+    let admission_guard = lifecycle.admission().await?;
+    let (start, binding, plan, receipt_for, admission) =
+        (&start, &binding, &plan, &receipt_for, &admission_guard);
     if lifecycle.actor().as_str() != cause.caller_agent_did
         || lifecycle.node_did() != cause.caller_node_did
         || lifecycle.session_id() != cause.caller_session_id
@@ -463,7 +470,7 @@ where
             label,
             move |txn| {
                 Box::pin(async move {
-                    let started_at = start_dispatch::<C>(txn, start).await?;
+                    let started_at = start_dispatch::<C>(txn, start, admission).await?;
                     let (enqueued, new_child) = if agent_new_create(plan).is_some() {
                         let (enqueued, create) = stage_agent_new_in_txn(txn, goals, cause, plan).await?;
                         (enqueued, Some(create))
@@ -506,6 +513,7 @@ where
                 failure.error
             }
         })?;
+    drop(admission_guard);
     lifecycle.mark_started(started_at);
     gents_store::config_client::session_children::publish_session_children_with_access(
         &lifecycle.access()?,
@@ -789,11 +797,12 @@ async fn ensure_planned_hop_current(
 async fn start_dispatch<C>(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     start: &C::DispatchStart,
+    admission: &C::Admission,
 ) -> Result<chrono::DateTime<chrono::Utc>>
 where
     C: SessionMessageCall,
 {
-    C::start_running_in_txn(txn, start)
+    C::start_running_in_txn(txn, start, admission)
         .await?
         .context("session-message row was altered or is no longer pending")
 }

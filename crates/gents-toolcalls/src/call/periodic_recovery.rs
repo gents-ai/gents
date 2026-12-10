@@ -441,7 +441,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn periodic_recovery_shares_single_running_tool_call_query_across_sweeps() {
         let db = gents_session::test_support::AgentHome::start("periodic-shared-tools").await;
         let agent: std::sync::Arc<dyn gents_store::identity::NodeIdentity> =

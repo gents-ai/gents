@@ -39,7 +39,7 @@ use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ConfigRead};
 use gents_store::graphql::{escape_graphql_string, graphql_string_list_literal};
 
 #[cfg(test)]
-tokio::task_local! {
+nuclei::task_local! {
     pub(super) static CHILD_QUERIES: std::sync::Arc<std::sync::atomic::AtomicUsize>;
 }
 
@@ -953,7 +953,7 @@ pub(crate) mod tests {
         .await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn children_are_attributed_by_retry_key_across_two_slots_with_a_retry_attempt() {
         let node = open().await;
         let chain = "chain-row";
@@ -1025,7 +1025,7 @@ pub(crate) mod tests {
         node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn message_requests_join_their_slot_by_session_and_never_open_a_slot() {
         let node = open().await;
         let chain = "chain-row";
@@ -1090,7 +1090,7 @@ pub(crate) mod tests {
         node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn failed_slot_reports_state_failed() {
         let node = open().await;
         let chain = "chain-row";
@@ -1123,7 +1123,7 @@ pub(crate) mod tests {
         node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn child_usage_sums_input_output_and_total_over_the_slot_session() {
         let node = open().await;
         let chain = "chain-row";
@@ -1290,7 +1290,7 @@ pub(crate) mod tests {
             .unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn batched_jobs_keep_their_own_result_caps_for_repeated_slots() {
         let node = open_with_agent().await;
         for (chain, request_id) in [("first-row", "first-child"), ("second-row", "second-child")] {
@@ -1327,7 +1327,7 @@ pub(crate) mod tests {
         node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn batched_jobs_reject_colliding_attempts_within_one_chain() {
         let node = open().await;
         for (request_id, retry_root) in [("first-child", "root"), ("foreign-child", "foreign-root")]
@@ -1360,7 +1360,7 @@ pub(crate) mod tests {
         node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn completed_child_reports_its_rendered_terminal_and_truncates_at_the_cap() {
         let node = open_with_agent().await;
         let chain = "chain-row";
@@ -1385,7 +1385,7 @@ pub(crate) mod tests {
         node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn interrupted_child_and_unselected_completion_take_their_state_from_the_terminal_owner()
     {
         let node = open().await;
@@ -1427,7 +1427,7 @@ pub(crate) mod tests {
         node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn session_requests_no_chain_row_caused_count_only_toward_usage() {
         let node = open().await;
         let chain = "chain-row";
@@ -1883,7 +1883,7 @@ pub(crate) mod tests {
         })
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn every_c9_argument_is_echoed_on_every_step() {
         let live = live_settings(JobPolicy::default());
         let mut job = new_job(Some(&live), None).await;
@@ -1921,7 +1921,7 @@ pub(crate) mod tests {
         job.node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn root_call_is_present_only_on_validated_resume_rows() {
         let live = live_settings(JobPolicy::default());
         let mut job = new_job(Some(&live), None).await;
@@ -1957,7 +1957,7 @@ pub(crate) mod tests {
         job.node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn ceiling_carries_live_intersect_pinned_limits_and_dynamic_targets() {
         let live = live_settings(JobPolicy {
             dynamic: DynamicMode::Run,
@@ -2007,7 +2007,7 @@ pub(crate) mod tests {
         job.node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn children_keep_each_slots_highest_attempt() {
         let live = live_settings(JobPolicy::default());
         let mut job = new_job(Some(&live), None).await;
@@ -2046,7 +2046,7 @@ pub(crate) mod tests {
         job.node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn jobs_state_follows_the_row_lifecycle_first() {
         let live = live_settings(JobPolicy::default());
         let mut job = new_job(Some(&live), None).await;
@@ -2099,7 +2099,7 @@ pub(crate) mod tests {
         job.node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn jobs_list_oldest_first_with_the_row_each_resumed() {
         let live = live_settings(JobPolicy::default());
         let mut job = new_job(Some(&live), None).await;
@@ -2144,7 +2144,7 @@ pub(crate) mod tests {
         job.node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn host_overwritten_fields_replace_guest_shaped_values() {
         let live = live_settings(JobPolicy::default());
         let mut job = new_job(Some(&live), None).await;
@@ -2334,7 +2334,7 @@ pub(crate) mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn step0_takes_the_plugin_from_the_binding_and_cwd_from_the_tool_root() {
         let bound = live_settings(JobPolicy::default());
         let mut job = new_job(None, None).await;
@@ -2405,7 +2405,7 @@ pub(crate) mod tests {
         job.node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn scratch_listing_ignores_a_tool_call_id_that_is_not_one_path_component() {
         let cwd = tempfile::tempdir().unwrap();
         let runs = cwd.path().join(".gents/workflows/runs");
@@ -2424,7 +2424,7 @@ pub(crate) mod tests {
         assert_eq!(super::scratch_files(Some(cwd.path()), "call-1").len(), 1);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn control_echoes_the_job_step_state_resume_block() {
         let live = live_settings(JobPolicy::default());
         let mut job = new_job(Some(&live), None).await;
@@ -2477,7 +2477,7 @@ pub(crate) mod tests {
         job.node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn step_input_echoes_the_persisted_resume_block() {
         let live = live_settings(JobPolicy::default());
         let mut job = new_job(Some(&live), None).await;

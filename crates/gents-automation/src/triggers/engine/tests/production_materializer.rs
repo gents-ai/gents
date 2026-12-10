@@ -128,7 +128,7 @@ async fn create_session_fire(
         .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn task_opening_grants_same_node_interrupt_only_with_verified_fire() {
     let (db, _user, client_access, agent) =
         signed_materializer_agent("task-opening-interrupt").await;
@@ -542,7 +542,7 @@ async fn task_opening_grants_same_node_interrupt_only_with_verified_fire() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_task_materialization_is_atomic_and_idempotent_for_one_durable_fire() {
     let (db, _user, client_access, behavior) =
         signed_materializer_agent("goal-task-atomic-idempotent").await;
@@ -822,11 +822,10 @@ async fn goal_task_materialization_is_atomic_and_idempotent_for_one_durable_fire
         "clearing terminal controller state must not replay the Task fire"
     );
 
-    for case in tokio::task::spawn_blocking(
+    for case in nuclei::task::spawn_blocking(
         gents_lean_vocab::families::contracts_task_goal_publication_materialized::cases::<String>,
     )
     .await
-    .unwrap()
     {
         let modeled = &case.input;
         let scheduled = ResolvedTask {
@@ -920,7 +919,7 @@ async fn goal_task_materialization_is_atomic_and_idempotent_for_one_durable_fire
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_task_replay_traces_match_the_lean_admission_model() {
     for case in gents_lean_vocab::families::trigger_materializer_goal_task_replay::cases::<String>()
     {
@@ -1193,7 +1192,7 @@ async fn materialize_recovery_fire(
         .expect("goal Task materialization")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_task_fire_recovery_matches_the_lean_recovery_model() {
     let fire_key = "shared-fire-key";
     let (other_db, _other_user, _other_client_access, other_behavior) =
@@ -1341,7 +1340,7 @@ async fn create_request(
         .unwrap_or_else(|error| panic!("creating AgentRequest {request_id} failed: {error:#}"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn group_marker_is_read_by_selected_held_agent_without_unrelated_reader_visibility() {
     use gents_store::identity::NodeIdentity;
     let (db, user, client_access, agent) = signed_materializer_agent("group-marker-agent").await;
@@ -1554,7 +1553,7 @@ async fn group_marker_is_read_by_selected_held_agent_without_unrelated_reader_vi
     db.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn group_marker_reads_match_the_lean_marker_model() {
     for (index, case) in gents_lean_vocab::families::trigger_materializer_group_marker::cases()
         .into_iter()
@@ -1618,7 +1617,7 @@ async fn group_marker_reads_match_the_lean_marker_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn workspace_fires_follow_the_lean_model() {
     let (db, _user, _client_access, behavior) = signed_materializer_agent("workspace-fire").await;
     let (foreign_db, _foreign_user, _foreign_client_access, _foreign_behavior) =
@@ -1746,7 +1745,7 @@ async fn workspace_fires_follow_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn trigger_wide_gate_traces_match_the_lean_gate_model() {
     for (index, case) in
         gents_lean_vocab::families::trigger_materializer_trigger_wide_gate::cases::<String, String>(
@@ -1914,7 +1913,7 @@ async fn publish_workspace_for_agent(
         .expect("publish Agent-owned workspace with native parent and roles");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_task_workspace_activation_retry_is_idempotent() {
     let (db, _user, _client_access, behavior) =
         signed_materializer_agent("workspace-goal-retry").await;
@@ -2101,7 +2100,7 @@ async fn canonical_partial_streams(
     (text, reasoning)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn latest_only_revokes_live_execution_and_terminalizes_response_atomically() {
     let (db, agent, access, materializer, _) =
         signed_trigger_materializer("latest-only-revokes", &["latest"]).await;
@@ -2185,7 +2184,7 @@ async fn latest_only_revokes_live_execution_and_terminalizes_response_atomically
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn replayed_dispatch_matches_the_lean_replay_model() {
     for (index, case) in
         gents_lean_vocab::families::trigger_materializer_dispatch::cases::<String>()
@@ -2298,7 +2297,7 @@ async fn replayed_dispatch_matches_the_lean_replay_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn scheduled_target_admission_is_atomic_and_recovers_same_occurrence() {
     let (db, _user, _client_access, behavior) =
         signed_materializer_agent("scheduled-target-admission").await;
@@ -2517,7 +2516,7 @@ async fn scheduled_target_admission_is_atomic_and_recovers_same_occurrence() {
 /// first's open transaction (after its first write, before its commit): both
 /// write the workspace's `binding_revision`, so the first aborts at its commit,
 /// runs again over the second's binding and is refused. One writer is bound.
-#[tokio::test]
+#[nuclei::test]
 async fn concurrent_exclusive_admissions_of_one_workspace_bind_one_writer() {
     use gents_session::request::lifecycle::materialize::{
         write_pending_agent_request_with_identity, PendingAgentRequest, PendingRequestIdentity,

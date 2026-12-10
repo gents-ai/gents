@@ -143,7 +143,7 @@ async fn create_foreground_tool_call(hook: &DefraSessionHook) -> String {
     tool_call_id
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_tool_output_running_returns_live_stream_tail() {
     let tempdir = tempfile::tempdir().expect("tempdir");
     let tools = gents_tools::native::ToolSet::builder()
@@ -224,7 +224,7 @@ async fn read_tool_output_running_returns_live_stream_tail() {
     assert_eq!(terminal["exited"].as_bool(), Some(true));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_tool_output_terminal_reads_persisted_result() {
     let (_db, hook, _session_id, _request_id) = setup_hook(
         "r4c-read-output-terminal",
@@ -249,7 +249,7 @@ async fn read_tool_output_terminal_reads_persisted_result() {
     assert!(result.get("exit_code").is_none(), "{result}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_tool_output_terminal_preserves_native_command_envelope() {
     let persisted = concat!(
         "gents_exec: {\"ok\":false,\"status\":\"exit_nonzero\",",
@@ -295,7 +295,7 @@ async fn read_tool_output_terminal_preserves_native_command_envelope() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_tool_output_pages_gap_free_across_budget() {
     let large = format!("{}tail", "prefix".repeat(60));
     let (_db, hook, _session_id, _request_id) = setup_hook(
@@ -381,7 +381,7 @@ async fn read_tool_output_pages_gap_free_across_budget() {
     assert_eq!(past_end["next_offset"].as_u64(), Some(large.len() as u64));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_process_multibyte_utf8_page_boundary_slices_on_char_boundary() {
     let char_3byte: char = '\u{2019}';
     let raw: String = std::iter::repeat_n(char_3byte, 64).collect();
@@ -444,7 +444,7 @@ async fn read_process_multibyte_utf8_page_boundary_slices_on_char_boundary() {
     assert_eq!(cursor, raw.len() as u64, "final cursor equals total_bytes");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_process_stdout_and_stderr_paging_across_boundary_is_gap_free() {
     let stdout_body = "A".repeat(200);
     let stderr_body = "B".repeat(200);
@@ -558,7 +558,7 @@ async fn read_process_stdout_and_stderr_paging_across_boundary_is_gap_free() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_tool_output_rejects_non_backgrounded() {
     let (_db, hook, _session_id, _request_id) = setup_hook(
         "r4c-read-output-foreground",
@@ -572,7 +572,7 @@ async fn read_tool_output_rejects_non_backgrounded() {
     assert_eq!(result["failure_class"].as_str(), Some("argument_invalid"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_tool_output_rejects_unauthorized() {
     let db = TestStore::start(
         "r4c-read-output-unauthorized",
@@ -601,7 +601,7 @@ async fn read_tool_output_rejects_unauthorized() {
     assert_eq!(result["failure_class"].as_str(), Some("tool_not_allowed"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_tool_output_has_exact_accepted_parent_tool_call_row() {
     let (_db, hook, _session_id, _request_id) = setup_hook(
         "r4c-read-output-no-row",

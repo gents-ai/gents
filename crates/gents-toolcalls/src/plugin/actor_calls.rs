@@ -188,9 +188,9 @@ mod tests {
     use gents_pack::plugin::{PluginBudget, PluginOutcome, PluginVerdict};
     use gents_store::node_extension::Extensions;
     use gents_store::test_support::{TestStore, STALL_CEILING, UNREACHED_DEADLINE};
-    use tokio_util::sync::CancellationToken;
+    use nuclei::sync::CancellationToken;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn foreground_round_calls_sibling_background_wasm_actor_end_to_end() {
         let dir = tempfile::tempdir().expect("tempdir");
         let store = TestStore::open_at(dir.path(), None, Extensions::none())
@@ -259,7 +259,7 @@ mod tests {
             install_variables: Default::default(),
         };
 
-        let actor_handle = tokio::spawn({
+        let actor_handle = nuclei::spawn({
             let node = Arc::clone(&store.node);
             let router = Arc::clone(&router);
             let afb = build_plugin_afb(&wat);
@@ -275,7 +275,7 @@ mod tests {
                 .await
             }
         });
-        tokio::time::timeout(STALL_CEILING, router.wait_for_actor("gents/raft_actor"))
+        nuclei::time::timeout(STALL_CEILING, router.wait_for_actor("gents/raft_actor"))
             .await
             .expect("actor must register before STALL_CEILING");
 
@@ -330,6 +330,7 @@ mod tests {
         assert_eq!(outcome.output["final"]["payload"]["committed"], json!(42));
 
         actor_handle
+            .join()
             .await
             .expect("join")
             .expect("actor exited cleanly");

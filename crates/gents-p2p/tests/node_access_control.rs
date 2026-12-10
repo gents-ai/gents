@@ -156,9 +156,9 @@ fn serve_phase(
     )
         -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + 'a>>,
 ) -> Result<()> {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
+    let runtime = nuclei::Builder::new()
         .worker_threads(2)
-        .enable_all()
+        .thread_stack_size(gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE)
         .build()?;
     let result = runtime.block_on(async {
         let address = free_address();
@@ -173,6 +173,7 @@ fn serve_phase(
 
 #[test]
 fn served_home_admits_only_its_principal_across_restart() -> Result<()> {
+    let _ = gents_store::test_support::test_edge();
     let home = tempfile::tempdir()?;
     let identity = Arc::new(KeyIdentity::load_or_create(
         home.path().join("principal.key"),

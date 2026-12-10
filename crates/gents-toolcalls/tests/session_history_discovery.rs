@@ -67,7 +67,7 @@ async fn complete_with_large_output(
     raw
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn output_pages_a_background_calls_stored_output_past_its_receipt() {
     use gents_toolcalls::call::lifecycle::admission_fixture::{
         published_admission, PublishedAdmissionOptions,
@@ -124,7 +124,7 @@ async fn output_pages_a_background_calls_stored_output_past_its_receipt() {
     fixture.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn output_pages_the_full_stored_tool_output_behind_a_bounded_view() {
     use gents_toolcalls::call::lifecycle::admission_fixture::{
         published_admission, PublishedAdmissionOptions,
@@ -260,7 +260,7 @@ async fn output_pages_the_full_stored_tool_output_behind_a_bounded_view() {
     std::fs::remove_dir_all(fixture.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn transcript_inlines_failed_tool_error_previews_and_stubs_large_successes() {
     use gents_loop::tool_call_lifecycle::FailureClass;
     use gents_protocol::tool_call::AwaitMode;

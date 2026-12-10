@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 
 use gents_tools::native::{LastRequestContextSnapshot, SessionContextDetails};
-use tokio::sync::Mutex;
+use nuclei::sync::Mutex;
 
 use super::ClientRuntime;
 use gents_store::config_client::ConfigAccess;
@@ -83,11 +83,11 @@ mod tests {
 
     use gents_store::client_journal::paths::DesktopPaths;
 
-    use serde_json::json;
-    use wiremock::{
+    use crate::client_test_support::mock_server::{
         matchers::{body_string_contains, method},
         Mock, MockServer, ResponseTemplate,
     };
+    use serde_json::json;
 
     fn fixture() -> (serde_json::Value, LastRequestContextSnapshot) {
         let body = json!({"messages":[{"role":"user","content":"Hello"}]});
@@ -143,7 +143,7 @@ mod tests {
             .await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn context_details_cache_retries_missing_captures_and_reuses_only_the_same_call() {
         let directory = tempfile::tempdir().unwrap();
         let core = std::sync::Arc::new(

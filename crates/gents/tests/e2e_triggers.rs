@@ -4,7 +4,7 @@ use gents::support;
 /// runs them concurrently, and event-source reconciliation boots the transport
 /// even single-node. Acquire before starting a node so readiness deadlines
 /// measure runtime work, not time blocked behind another transport user.
-static P2P_E2E_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static P2P_E2E_LOCK: nuclei::sync::Mutex<()> = nuclei::sync::Mutex::const_new(());
 
 #[path = "e2e_triggers/app_collection_pairing_p2p_e2e.rs"]
 mod app_collection_pairing_p2p_e2e;

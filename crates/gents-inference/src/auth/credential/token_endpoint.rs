@@ -1,4 +1,4 @@
-use reqwest::StatusCode;
+use net::http::StatusCode;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -42,7 +42,7 @@ impl TokenEndpoint {
     /// can never fail the decode.
     pub(crate) async fn exchange<R>(
         &self,
-        request: reqwest::RequestBuilder,
+        request: net::http::RequestBuilder,
     ) -> Result<R, OAuthAuthProblem>
     where
         R: DeserializeOwned,
@@ -68,7 +68,7 @@ impl TokenEndpoint {
     /// decodes the grant and classifies a rejection before falling back to [`Self::rejection`].
     pub(crate) async fn respond(
         &self,
-        request: reqwest::RequestBuilder,
+        request: net::http::RequestBuilder,
     ) -> Result<(StatusCode, bytes::Bytes), OAuthAuthProblem> {
         let response = request
             .send()
@@ -92,7 +92,7 @@ impl TokenEndpoint {
         })
     }
 
-    fn transport_failure(&self, error: &reqwest::Error) -> OAuthAuthProblem {
+    fn transport_failure(&self, error: &net::Error) -> OAuthAuthProblem {
         let detail = match self.transport_detail {
             TransportDetail::Display => error.to_string(),
             TransportDetail::Kind if error.is_timeout() => "timed out".to_owned(),

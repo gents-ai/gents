@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use super::plugin_lifecycle::{install, tests::fixture};
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_local_publication_survives_notification_outcomes() {
     for case in gents_lean_vocab::families::plugin_resources_publication::cases::<String, String>()
     {
@@ -84,13 +84,13 @@ async fn generated_local_publication_survives_notification_outcomes() {
                 assert!(result.is_err());
             }
             "notification_cancelled" => {
-                let reached = std::sync::Arc::new(tokio::sync::Notify::new());
-                let release = std::sync::Arc::new(tokio::sync::Notify::new());
+                let reached = std::sync::Arc::new(nuclei::sync::Notify::new());
+                let release = std::sync::Arc::new(nuclei::sync::Notify::new());
                 let caller_home = home.path().to_owned();
                 let notify_home = caller_home.clone();
                 let reached_notify = reached.clone();
                 let release_notify = release.clone();
-                let operation = tokio::spawn(async move {
+                let operation = nuclei::spawn(async move {
                     install(
                         &caller_home,
                         &next,
@@ -110,22 +110,21 @@ async fn generated_local_publication_survives_notification_outcomes() {
                     )
                     .await
                 });
-                tokio::time::timeout(std::time::Duration::from_secs(20), reached.notified())
+                nuclei::time::timeout(std::time::Duration::from_secs(20), reached.notified())
                     .await
                     .unwrap();
                 operation.abort();
-                assert!(operation.await.unwrap_err().is_cancelled());
+                assert!(operation.join().await.unwrap_err().is_cancelled());
                 assert!(crate::plugin::store::try_lock_store(home.path()).is_err());
                 release.notify_one();
                 let wait_home = home.path().to_owned();
-                let guard = tokio::time::timeout(
+                let guard = nuclei::time::timeout(
                     std::time::Duration::from_secs(20),
-                    tokio::task::spawn_blocking(move || {
+                    nuclei::task::spawn_blocking(move || {
                         crate::plugin::store::lock_store(&wait_home)
                     }),
                 )
                 .await
-                .unwrap()
                 .unwrap()
                 .unwrap();
                 drop(guard);
@@ -157,7 +156,7 @@ async fn generated_local_publication_survives_notification_outcomes() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn home_removal_excludes_reinstall_until_pin_and_records_are_removed() {
     let home = tempfile::tempdir().unwrap();
     let (_dir, _, archive) = fixture("1.0.0", false);
@@ -252,10 +251,11 @@ async fn home_removal_excludes_reinstall_until_pin_and_records_are_removed() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn non_pin_notification_rejection_restores_previous_plugin_and_home_record() {
     let home = tempfile::tempdir().unwrap();
-    let (_old_dir, _, old) = tokio::task::spawn_blocking(|| fixture("1.0.0", false))
+    let (_old_dir, _, old) = nuclei::task::spawn_blocking(|| fixture("1.0.0", false))
+        .join()
         .await
         .unwrap();
     install(
@@ -277,14 +277,16 @@ async fn non_pin_notification_rejection_restores_previous_plugin_and_home_record
         .unwrap();
     let old_plugin =
         crate::plugin::store::read_record(home.path(), "fixture", "native_echo").unwrap();
-    let (next_dir, _, _) = tokio::task::spawn_blocking(|| fixture("2.0.0", false))
+    let (next_dir, _, _) = nuclei::task::spawn_blocking(|| fixture("2.0.0", false))
+        .join()
         .await
         .unwrap();
-    let bytes = tokio::task::spawn_blocking(|| {
+    let bytes = nuclei::task::spawn_blocking(|| {
         crate::plugin::test_fixtures::build_plugin_afb(
             &crate::plugin::test_fixtures::constant_output_wat(br#"{"replacement":true}"#),
         )
     })
+    .join()
     .await
     .unwrap();
     std::fs::write(

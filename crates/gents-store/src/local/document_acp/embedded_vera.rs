@@ -634,9 +634,14 @@ pub(super) async fn keep_keys(
     };
     let held = held_keys::Held { device, deployment };
     let place = held_keys::Place::of(key, root)?;
-    tokio::task::spawn_blocking(move || place.keep(&held))
+    nuclei::task::spawn_blocking(move || place.keep(&held))
+        .join()
         .await
-        .map_err(|source| super::DocumentAcpError::KeysNotKept(Box::new(source)))?
+        .map_err(|source| {
+            super::DocumentAcpError::KeysNotKept(Box::new(std::io::Error::other(
+                source.to_string(),
+            )))
+        })?
 }
 
 /// Keep what a paired backup holds of its home: its `device` key and the
@@ -652,9 +657,14 @@ pub(super) async fn keep_paired(
         deployment: Some(deployment),
     };
     let place = held_keys::Place::of(key, root)?;
-    tokio::task::spawn_blocking(move || place.keep(&held))
+    nuclei::task::spawn_blocking(move || place.keep(&held))
+        .join()
         .await
-        .map_err(|source| super::DocumentAcpError::KeysNotKept(Box::new(source)))?
+        .map_err(|source| {
+            super::DocumentAcpError::KeysNotKept(Box::new(std::io::Error::other(
+                source.to_string(),
+            )))
+        })?
 }
 
 /// What the home at `data` keeps with its store key `key`: its device key

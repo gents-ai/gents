@@ -150,7 +150,10 @@ where
     if let Some(value) = cell.get() {
         return value;
     }
-    match tokio::task::spawn_blocking(move || cell.get_or_init(load)).await {
+    match nuclei::task::spawn_blocking(move || cell.get_or_init(load))
+        .join()
+        .await
+    {
         Ok(value) => value,
         Err(error) => std::panic::resume_unwind(error.into_panic()),
     }
@@ -185,11 +188,11 @@ mod off_runtime_load_tests {
         release.recv_timeout(Duration::from_secs(30)).is_ok()
     }
 
-    #[tokio::test]
+    #[nuclei::test(threads = 0)]
     async fn a_first_load_leaves_the_runtime_thread_free() {
         let (release, waiting) = mpsc::channel();
         *RELEASE.lock().unwrap() = Some(waiting);
-        let (loaded, ()) = tokio::join!(
+        let (loaded, ()) = nuclei::join!(
             super::load_off_runtime(&CELL, load_waiting_for_the_runtime),
             async move { release.send(()).unwrap() },
         );

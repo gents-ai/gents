@@ -511,7 +511,7 @@ mod input_reissuance_tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn generated_replacements_keep_reordered_messages_goal_and_captures() {
         let temp = tempfile::tempdir().unwrap();
         let signer =

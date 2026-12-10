@@ -9,9 +9,9 @@ name: Core packs
 # carries the pack builds it was tested with.
 
 on:
-  push:
-    branches: [main]
-    paths: &core-pack-inputs
+  pull_request:
+    types: [labeled, synchronize, reopened]
+    paths:
       - "release/starter-bundle.json"
       - "scripts/resolve-starter-pack-source.sh"
       - "scripts/starter-bundle-stamp.sh"
@@ -20,13 +20,8 @@ on:
       - "crates/gents-toolcalls/src/plugin/**"
       - "crates/gents-cli/src/commands/pack/**"
       - "crates/gents-cli/src/commands/afterburner_build.rs"
-      - "Makefile"
       - "rust-toolchain.toml"
-      - ".github/ci-runners.json"
-      - ".github/actions/rust-runner/**"
       - ".github/workflows/core-packs.yml"
-  pull_request:
-    paths: *core-pack-inputs
   workflow_dispatch:
     inputs:
       fresh:
@@ -45,14 +40,12 @@ on:
 permissions:
   contents: read
 
-# Let an active pack build finish and keep only the newest waiting run for
-# each pull request and main. Release callers each keep their own run.
+# A new push to a pull request cancels its in-progress pack build. Release
+# callers and manual dispatches each keep their own run.
 concurrency:
   group: >-
-    core-packs-${{ (github.event_name == 'pull_request' ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main'))
-    && github.ref || github.run_id }}
-  cancel-in-progress: false
+    core-packs-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_INCREMENTAL: "0"
@@ -74,10 +67,12 @@ env:
 jobs:
   build:
     name: Build and test core packs
-    # Fork pull requests never run on a self-hosted runner (ci.yml rust-and-cli).
+    # Fork pull requests never run on a self-hosted runner, and pull requests
+    # are opt-in via the `ci:run` label (same gate as ci.yml).
     if: >-
       github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'ci:run'))
     timeout-minutes: 150
     # The portable role of .github/ci-runners.json: the host toolchain, its
     # compiler cache and a kept target tree capped by the role's `target`.
@@ -138,9 +133,9 @@ jobs:
 
       # The pack build skips a plugin whose stamp records its mirrored source
       # digest, builder and artifact hash. The stamp does not cover the build
-      # driver, lockfile or toolchain, so they key the entry and an older entry
-      # is restored only when they match; only the artifacts and stamps are
-      # kept (the Cargo trees behind them are about 3 GiB). They live in the
+      # driver or toolchain, so they key the entry and an older entry is
+      # restored only when they match; only the artifacts and stamps are kept
+      # (the Cargo trees behind them are about 3 GiB). They live in the
       # checkouts of the starter bundle's git sources, one directory per
       # pinned commit, which the resolver completes around restored outputs.
       # A restored plugin carries the build path of the checkout that
@@ -153,12 +148,12 @@ jobs:
             target/starter-bundle-sources/*/packs/*/*/plugins/*.afb
             target/starter-bundle-sources/*/packs/*/*/target/plugins/*/target/gents-build.stamp
           key: >-
-            core-packs-plugins-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(
-            'Cargo.lock', 'crates/gents-pack/**',
+            core-packs-plugins-v5-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(
+            'rust-toolchain.toml', 'crates/gents-pack/**',
             'crates/gents-cli/src/commands/pack/**', 'crates/gents-cli/src/commands/afterburner_build.rs') }}-${{ hashFiles('release/starter-bundle.json') }}
           restore-keys: |
-            core-packs-plugins-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(
-            'Cargo.lock', 'crates/gents-pack/**',
+            core-packs-plugins-v5-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(
+            'rust-toolchain.toml', 'crates/gents-pack/**',
             'crates/gents-cli/src/commands/pack/**', 'crates/gents-cli/src/commands/afterburner_build.rs') }}-
 
       # Plugin builds and their `cargo test` keep their own target trees.

@@ -32,6 +32,7 @@ struct Address {
     status_reads: Arc<AtomicUsize>,
     delegations: Arc<AtomicUsize>,
     requests: Arc<AtomicUsize>,
+    _server: nuclei::Task<()>,
 }
 
 fn presents_delegation(headers: &HeaderMap) -> Option<u64> {
@@ -152,14 +153,13 @@ async fn address(answering: Answering, home: Arc<KeyIdentity>, other: Arc<KeyIde
                 }
             }
         });
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let local = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, router).await });
+    let (local, _server) = crate::test_support::spawn_test_router(router).await;
     Address {
         graphql: format!("http://{local}/api/v0/graphql"),
         status_reads,
         delegations,
         requests,
+        _server,
     }
 }
 
@@ -193,15 +193,16 @@ async fn contradictory(home: &KeyIdentity, nonce: &HomeNonce) -> serde_json::Val
     })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_status_naming_the_saved_node_with_an_audience_it_did_not_sign_mints_nothing() {
-    let (home, other, user) = tokio::task::spawn_blocking(|| {
+    let (home, other, user) = nuclei::task::spawn_blocking(|| {
         (
             Arc::new(crate::test_support::test_identity("saved-home")),
             Arc::new(crate::test_support::test_identity("impostor")),
             crate::test_support::test_identity("saved-user"),
         )
     })
+    .join()
     .await
     .unwrap();
     let capability = user.client_signing_capability().unwrap();

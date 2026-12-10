@@ -15,7 +15,7 @@ use gents_inference::test_support::scripted_backend::{
     ScriptedBackend, StreamPlan, StreamResponse, StreamScript,
 };
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn ordinary_queued_turns_follow_the_model_after_client_rediscovery() {
     use gents_lean_vocab::families::fold_queue_contracts_queued_turn_rediscovery as family;
     for case in family::cases::<String, String, String, String, String>() {
@@ -261,7 +261,7 @@ async fn replay_queued_turn_rediscovery_case(
     db.node.shutdown().await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn two_steers_behind_a_busy_turn_are_answered_by_one_inference() {
     use gents_lean_vocab::families::fold_queue_contracts_steers_behind_busy_turn as family;
     for case in family::cases::<String>() {

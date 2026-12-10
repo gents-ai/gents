@@ -288,7 +288,7 @@ mod tests {
         assert_eq!(maximum.token_budget, Some(i64::MAX));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn goal_create_help_states_omitted_budget_is_uncapped_and_a_budget_pauses() {
         let tools = build_goal_tools(true);
         assert_eq!(tools.len(), 1);
@@ -304,7 +304,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn goal_update_help_states_omission_preserves_cap_and_what_blocked_does() {
         let tools = build_goal_tools(false);
         assert_eq!(tools.len(), 1);

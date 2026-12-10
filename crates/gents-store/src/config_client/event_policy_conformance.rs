@@ -4,7 +4,7 @@ use crate::identity::NodeIdentity;
 use crate::node_scope::ContextCalls as _;
 use std::sync::Arc;
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_event_configuration_grants_use_native_permissions() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let root =

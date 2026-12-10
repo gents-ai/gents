@@ -362,7 +362,7 @@ async fn assert_invalid_terminal_selection(
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn response_show_hydrates_materialized_content_like_response_wait() -> Result<()> {
     let runtime = start_response_runtime("hydrate").await?;
     let request_id = format!("response-hydrate-{}", Uuid::new_v4().simple());
@@ -469,7 +469,7 @@ async fn response_show_hydrates_materialized_content_like_response_wait() -> Res
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn response_show_diagnoses_missing_materialized_message() -> Result<()> {
     let runtime = start_response_runtime("missing").await?;
 

@@ -300,7 +300,7 @@ fn the_store_conforms_to_the_model() {
 /// Removal releases exactly the candidate archives no remaining home record
 /// references (Lean `Pack.Store.removal_deletes_exactly_the_unreferenced`),
 /// replayed through `home_removal::release_archives` on a real store.
-#[tokio::test]
+#[nuclei::test]
 async fn pack_removal_releases_the_archives_the_model_releases() {
     use gents_lean_vocab::families::pack_store_removal as removal;
     let as_pack = |pack: &removal::Pack| -> family::Pack {

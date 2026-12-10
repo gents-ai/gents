@@ -3,7 +3,7 @@ use gents_protocol::schemas::AGENT_MESSAGE_NAME;
 use gents_store::schema::ensure_runtime_schemas;
 use std::sync::Arc;
 
-#[tokio::test]
+#[nuclei::test]
 async fn bounded_task_history_preserves_physical_twins_at_the_cutoff() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -109,7 +109,7 @@ fn session_head_seed_requires_observed_physical_and_logical_identity() {
     assert_eq!(accepted[0].request_id, "observed-request");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fetch_doc_patch_returns_empty_store_for_no_matches() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -137,7 +137,7 @@ async fn fetch_doc_patch_returns_empty_store_for_no_matches() {
     assert_eq!(patch.observed_documents, 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fetch_doc_patch_empty_input_is_no_op() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -165,7 +165,7 @@ async fn fetch_doc_patch_empty_input_is_no_op() {
     assert_eq!(patch.observed_documents, 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn trigger_patch_counts_physical_documents_for_mixed_present_and_missing_ids() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -218,7 +218,7 @@ async fn trigger_patch_counts_physical_documents_for_mixed_present_and_missing_i
     assert_eq!(patch.observed_documents, 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fetch_doc_patch_unknown_collection_errors() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -263,7 +263,7 @@ fn doc_patch_support_excludes_pairing_control_collections() {
     assert!(!supports_doc_patch_collection("SessionHydrationRequest"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn load_node_runtimes_hydrates_executor_capacity_and_queue_depth() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -305,7 +305,7 @@ async fn load_node_runtimes_hydrates_executor_capacity_and_queue_depth() {
     assert_eq!(runtime.agent_executor_queue_depth, Some(3));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn load_agent_tool_calls_hydrates_background_projection_fields() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -354,7 +354,7 @@ async fn load_agent_tool_calls_hydrates_background_projection_fields() {
     assert_eq!(tool_call.await_mode.as_deref(), Some("background"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn load_agent_tool_calls_hydrates_job_pin_and_progress() {
     use gents_protocol::job::{JobBudget, JobCeiling, JobOrigin, JobPin, JobProgress, JobState};
     use gents_store::config_client::ConfigAccess;
@@ -454,7 +454,7 @@ async fn load_agent_tool_calls_hydrates_job_pin_and_progress() {
     assert_eq!(tool_call.job_progress.as_ref(), Some(&progress));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn load_node_scoped_snapshot_excludes_other_nodes() {
     let node = Arc::new(
         gents_store::test_support::node_builder()

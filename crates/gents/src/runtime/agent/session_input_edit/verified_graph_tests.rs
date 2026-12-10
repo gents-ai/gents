@@ -21,7 +21,7 @@ async fn verified_signer_as(
     db::block::verify::verified_signature_signer_did(&block, &signature).map_err(anyhow::Error::msg)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> anyhow::Result<()> {
     for case in gents_lean_vocab::families::session_input_edit_claim::cases() {
         let db = gents_store::test_support::TestStore::start(

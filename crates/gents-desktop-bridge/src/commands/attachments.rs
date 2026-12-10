@@ -80,7 +80,7 @@ pub(crate) fn bounded_attachment_response(
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn attachment_read_uses_the_authenticated_runtime_and_exact_session() {
         use base64::{engine::general_purpose::STANDARD, Engine};
         let home = tempfile::tempdir().unwrap();

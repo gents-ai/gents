@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
-use tokio::sync::{watch, OwnedRwLockReadGuard, RwLock};
+use nuclei::sync::{watch, OwnedRwLockReadGuard, RwLock};
 
 use crate::runtime::status::RuntimeStatusHandle;
 use gents_automation::triggers::runtime_snapshot::{
@@ -33,7 +33,7 @@ pub(in crate::runtime::agent) struct RuntimeAdmissionGate {
     state: Arc<RwLock<bool>>,
     changed: watch::Sender<bool>,
     #[cfg(test)]
-    dispatch_attempted: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+    dispatch_attempted: Option<nuclei::sync::mpsc::UnboundedSender<String>>,
 }
 
 impl RuntimeAdmissionGate {
@@ -49,7 +49,7 @@ impl RuntimeAdmissionGate {
 
     #[cfg(test)]
     pub(super) fn closed_with_dispatch_probe(
-        dispatch_attempted: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+        dispatch_attempted: Option<nuclei::sync::mpsc::UnboundedSender<String>>,
     ) -> Self {
         let mut gate = Self::closed();
         gate.dispatch_attempted = dispatch_attempted;
@@ -73,7 +73,7 @@ impl RuntimeAdmissionGate {
             if *changed.borrow_and_update() {
                 return true;
             }
-            tokio::select! {
+            nuclei::select! {
                 biased;
                 _ = shutdown.changed() => return false,
                 result = changed.changed() => {
@@ -501,7 +501,7 @@ async fn wait_for_snapshot_change(
     admission_changed: &mut watch::Receiver<bool>,
     shutdown: &mut watch::Receiver<bool>,
 ) -> bool {
-    tokio::select! {
+    nuclei::select! {
         biased;
 
         changed = shutdown.changed() => changed.is_ok() && !*shutdown.borrow_and_update(),
@@ -558,7 +558,7 @@ where
         let readiness_aligned =
             readiness_observation.source_generation() == routed_snapshot.generation;
         if !readiness_aligned {
-            tokio::select! {
+            nuclei::select! {
                 biased;
 
                 _ = shutdown.changed() => return Ok(None),
@@ -610,7 +610,7 @@ where
             }
             return Ok(Some((request, routed_snapshot, readiness_observation)));
         }
-        let request = tokio::select! {
+        let request = nuclei::select! {
             biased;
 
             _ = shutdown.changed() => return Ok(None),

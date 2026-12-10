@@ -124,7 +124,7 @@ async fn agent_actor(
 /// `parent` relationship is staged in the session's own transaction, whoever
 /// signs it. A session never arrives over P2P: both collections are
 /// runtime-local, so no replicator is admitted for them.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn every_session_creating_path_gives_its_marker_to_the_sessions_readers() {
     let db = crate::support::trial_store("session-interrupt-access").await;
     let fixture = crate::support::managed_agent_fixture(&db).await;

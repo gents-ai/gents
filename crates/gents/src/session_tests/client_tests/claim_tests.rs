@@ -7,7 +7,7 @@ use gents_session::test_support::{seed_owned_agent, serve_client_node};
 use gents_store::config_client::{ConfigAccess, NodePermission};
 use gents_store::test_support::grant_operator_user;
 
-#[tokio::test]
+#[nuclei::test]
 async fn watcher_routes_native_private_requests_as_their_selected_agents() {
     use gents_session::request::watcher::{DefraWatcher, Watcher};
     let home = tempfile::tempdir().unwrap();
@@ -328,7 +328,7 @@ async fn watcher_routes_native_private_requests_as_their_selected_agents() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn client_tool_control_claim_rechecks_native_authority_and_retains_committed_claim() {
     use gents_protocol::tool_call::AwaitMode;
     use gents_toolcalls::call::control::client::{
@@ -517,8 +517,8 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
         .await
         .unwrap();
     let document_pause = Arc::new(ClaimPause {
-        observed: tokio::sync::Notify::new(),
-        resume: tokio::sync::Notify::new(),
+        observed: nuclei::sync::Notify::new(),
+        resume: nuclei::sync::Notify::new(),
         armed: std::sync::atomic::AtomicBool::new(true),
     });
     let document_claim = {
@@ -527,15 +527,15 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
         let agent = agent.clone();
         let doc = document_race.clone();
         let pause = document_pause.clone();
-        tokio::spawn(async move { claim_paused(&node, &access, &agent, &doc, &pause).await })
+        nuclei::spawn(async move { claim_paused(&node, &access, &agent, &doc, &pause).await })
     };
-    tokio::time::timeout(
+    nuclei::time::timeout(
         std::time::Duration::from_secs(5),
         document_pause.observed.notified(),
     )
     .await
     .expect("claim did not observe document ACP");
-    tokio::time::timeout(
+    nuclei::time::timeout(
         std::time::Duration::from_secs(5),
         user_access.delete_actor_relationship(
             "Agent",
@@ -550,7 +550,7 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
     document_pause.resume.notify_one();
     claims.push((
         ("agent", Some("client"), "call", "doc", true, true, true, 1),
-        document_claim.await.unwrap().unwrap().is_some(),
+        document_claim.await.unwrap().is_some(),
     ));
     let session_doc = create.session_doc_id.as_ref().unwrap();
     user_access
@@ -1155,8 +1155,8 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
         "the client does not inherit claim access"
     );
     let pause = Arc::new(ClaimPause {
-        observed: tokio::sync::Notify::new(),
-        resume: tokio::sync::Notify::new(),
+        observed: nuclei::sync::Notify::new(),
+        resume: nuclei::sync::Notify::new(),
         armed: std::sync::atomic::AtomicBool::new(true),
     });
     let paused = {
@@ -1165,12 +1165,12 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
         let agent = agent.clone();
         let doc = second.clone();
         let pause = pause.clone();
-        tokio::spawn(async move { claim_paused(&node, &access, &agent, &doc, &pause).await })
+        nuclei::spawn(async move { claim_paused(&node, &access, &agent, &doc, &pause).await })
     };
-    tokio::time::timeout(std::time::Duration::from_secs(5), pause.observed.notified())
+    nuclei::time::timeout(std::time::Duration::from_secs(5), pause.observed.notified())
         .await
         .expect("claim did not reach its native authorization boundary");
-    tokio::time::timeout(
+    nuclei::time::timeout(
         std::time::Duration::from_secs(5),
         admin.revoke_node_permission(&user.did().parse().unwrap(), NodePermission::DocumentUpdate),
     )
@@ -1178,10 +1178,7 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
     .expect("native revocation did not finish while the claim was open")
     .unwrap();
     pause.resume.notify_one();
-    claims.push((
-        held(true, false, false),
-        paused.await.unwrap().unwrap().is_some(),
-    ));
+    claims.push((held(true, false, false), paused.await.unwrap().is_some()));
     let retained = recover_claim(&agent_access, &agent, runtime.did(), &first_claim)
         .await
         .unwrap()
@@ -1263,7 +1260,7 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
 /// while the first is open. `AgentToolControl (client_did, intent_id)` is a
 /// unique index, so the first meets a conflict, rebuilds, and finds the
 /// winner's intent; one intent is saved.
-#[tokio::test]
+#[nuclei::test]
 async fn concurrent_submissions_of_one_tool_control_intent_save_one_intent() {
     use gents_protocol::tool_call::AwaitMode;
     use gents_toolcalls::call::control::client::{prepare, submit, ClientControlError};

@@ -319,7 +319,7 @@ pub async fn client_session_scope(
 }
 
 #[cfg(test)]
-#[tokio::test]
+#[nuclei::test]
 async fn stop_latch_reads_as_the_selected_actor() {
     use gents_store::identity::NodeIdentity as _;
     let home = tempfile::tempdir().unwrap();

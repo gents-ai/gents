@@ -45,7 +45,7 @@ where
     serde_json::from_value(data["AgentRequest"][0].clone()).expect("decode goal child")
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn durable_goal_continues_with_real_inference_until_model_completes() {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(

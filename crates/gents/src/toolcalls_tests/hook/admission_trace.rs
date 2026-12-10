@@ -13,7 +13,7 @@ use gents_store::test_support::STALL_CEILING;
 use gents_toolcalls::test_support::background_hook::{
     admission_receipt_matches, budget_hook_fixture, tool_row,
 };
-use tokio::sync::Notify;
+use nuclei::sync::Notify;
 
 const START: &str = "tool_call.start_running_canonical";
 const ADMIT: &str = "tool_call.admit_spawned_background";
@@ -186,7 +186,7 @@ async fn replay(trace: Trace) {
                 let i = actor.unwrap();
                 let parent = tool_row(&fixture.access, &fixture.session_id, &ids[i]).await;
                 let child = format!("spawned:{}", parent["_docID"].as_str().unwrap());
-                tokio::time::timeout(STALL_CEILING, entered[i].notified())
+                nuclei::time::timeout(STALL_CEILING, entered[i].notified())
                     .await
                     .expect("child entered");
                 release[i].notify_one();
@@ -238,6 +238,26 @@ async fn replay(trace: Trace) {
                 );
                 renewal_aborts += 1;
             }
+            "ReqWrite" => {
+                let read = format!(
+                    r#"{{AgentRequest(filter:{{_docID:{{_eq:"{doc_filter}"}}}}){{execution_lease_secs}}}}"#
+                );
+                let secs = fixture.access.execute(&read).await.unwrap()["data"]["AgentRequest"][0]
+                    ["execution_lease_secs"]
+                    .as_i64()
+                    .unwrap();
+                fixture
+                    .access
+                    .write(
+                        "test.admission_trace.request_write",
+                        &format!(
+                            r#"mutation {{ update_AgentRequest(docID: "{doc_filter}", input: {{ execution_lease_secs: {} }}) {{ _docID }} }}"#,
+                            secs + 1
+                        ),
+                    )
+                    .await
+                    .unwrap();
+            }
             "RenewCommit" => assert_eq!(
                 renewal.take().unwrap().finish().await,
                 RenewalAttemptOutcome::Committed
@@ -281,7 +301,7 @@ async fn replay(trace: Trace) {
             properties.push(("StartNeverConflicts", !start_conflicted));
             Red::Witness
         }
-        "MCBackgroundAdmissionContentionRenewalWitness" => {
+        "MCBackgroundAdmissionContentionRequestWritesLost" => {
             properties.push((
                 "RenewalNeverLost",
                 renewal_aborts < trace.constants["RenewAttempts"].as_u64().unwrap(),
@@ -309,17 +329,16 @@ async fn replay(trace: Trace) {
     fixture.db.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn background_admission_contention_traces() {
     let attempts = gents_store::config_client::TRANSACT_CONFLICT_MAX_RETRIES + 1;
     for json in [
         include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContention.sample-1.json"),
-        include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionLeaseLapse.json"),
         include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionRenewalBudget.json"),
-        include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionRenewalWitness.json"),
+        include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionRequestWrites.json"),
+        include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionRequestWritesLost.json"),
         include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionShortBudget.json"),
         include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionStartWitness.json"),
-        include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionUnfenced.json"),
         include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionUnspaced.json"),
     ] {
         replay(Trace::load(json, "BackgroundAdmissionContention", &[("RenewAttempts", attempts), ("StartAttempts", attempts)])).await;

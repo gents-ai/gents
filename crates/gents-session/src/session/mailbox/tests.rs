@@ -218,7 +218,7 @@ pub(super) fn args(action: MailboxAction, source_id: &str) -> FileMailboxItemArg
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stamping_is_owner_scoped_idempotent_and_never_reopens() {
     let node = test_node().await;
     let first = stamp_create(
@@ -297,7 +297,7 @@ async fn stamping_is_owner_scoped_idempotent_and_never_reopens() {
     assert!(error.to_string().contains("more than one"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stamping_rejects_missing_context_unknown_fields_and_unsupported_domain_routes() {
     let node = test_node().await;
     let mut missing = context("");
@@ -326,7 +326,7 @@ async fn stamping_rejects_missing_context_unknown_fields_and_unsupported_domain_
     .is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn event_stage_materialization_persists_explicit_requester_lineage() {
     let key_path =
         std::env::temp_dir().join(format!("mailbox-event-stage-{}.key", uuid::Uuid::new_v4()));
@@ -484,7 +484,7 @@ async fn event_stage_materialization_persists_explicit_requester_lineage() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn close_engines_are_disjoint_and_unsigned_replies_do_not_prevent_expiry() {
     let node = test_node().await;
     let observed_item = stamp_create(
@@ -643,7 +643,7 @@ async fn close_engines_are_disjoint_and_unsigned_replies_do_not_prevent_expiry()
     assert!(closed.resolved_doc_id.is_some());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn poisoned_rows_follow_the_lean_sweep_model() {
     use gents_lean_vocab::families::mailbox_sweep_contracts_poisoned_rows::PoisonOutput;
     for case in gents_lean_vocab::families::mailbox_sweep_contracts_poisoned_rows::cases() {
@@ -734,7 +734,7 @@ async fn poisoned_rows_follow_the_lean_sweep_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn mailbox_sweep_pages_by_node_and_progresses_while_rows_close() {
     use std::collections::BTreeMap;
 
@@ -1002,7 +1002,7 @@ async fn signer_as_actor(node: &EmbeddedNode, actor: &str, cid: &str) -> anyhow:
     db::block::verify::verified_signature_signer_did(&block, &signature).map_err(anyhow::Error::msg)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn remote_client_signs_conditional_mailbox_dismissal() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let actor = gents_store::identity::KeyIdentity::load_or_create(
@@ -1101,7 +1101,7 @@ async fn remote_client_signs_conditional_mailbox_dismissal() -> anyhow::Result<(
 /// A write of the item landing between the User's dismissal read and its
 /// commit aborts that commit with a DefraDB conflict; the dismissal re-reads
 /// and re-signs (`TransactionReplay.disposition`, signed-conflict rebuild).
-#[tokio::test]
+#[nuclei::test]
 async fn remote_dismissal_rebuilds_after_a_concurrent_item_write() -> anyhow::Result<()> {
     use gents_store::config_client::ConfigApplyTxn;
 

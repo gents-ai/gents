@@ -51,7 +51,7 @@ fn arguments_truncated_mid_object(cut_at: usize) -> String {
     valid[..end].to_string()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn post_status_json_single_backslash_escape_recovers_and_posts() {
     let args = arguments_with_single_backslash_escape();
     assert!(
@@ -69,7 +69,7 @@ async fn post_status_json_single_backslash_escape_recovers_and_posts() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn post_status_json_truncated_body_is_rejected_not_posted() {
     let args = arguments_truncated_mid_object(5_037);
     let tool = PostStatusTool;
@@ -96,7 +96,7 @@ async fn post_status_json_truncated_body_is_rejected_not_posted() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn post_status_json_incomplete_input_is_rejected_at_every_offset() {
     let tool = PostStatusTool;
     for cut_at in [4_096usize, 5_037, 6_500, 8_000] {

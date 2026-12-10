@@ -383,7 +383,7 @@ fn outcome_for_process(
 
 #[cfg(test)]
 mod tests {
-    #[tokio::test]
+    #[nuclei::test]
     async fn cancellation_uses_the_selected_agent_and_native_access() {
         use crate::call::lifecycle::admission_fixture::{
             published_admission, PublishedAdmissionOptions,
@@ -466,8 +466,8 @@ mod tests {
     use gents_protocol::message::{AssistantContent, Message, ToolCall, ToolFunction};
     use gents_session::request::lifecycle::RequestLifecycle;
     use gents_store::identity::NodeIdentity;
+    use nuclei::sync::CancellationToken;
     use std::time::Duration;
-    use tokio_util::sync::CancellationToken;
 
     async fn spawned_child(
         name: &str,
@@ -519,7 +519,7 @@ mod tests {
         reloaded
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn generated_stop_actions_select_the_durable_transition() {
         use gents_protocol::tool_call::ToolCallState;
         for case in gents_lean_vocab::families::native_refinement_stop_action::cases::<
@@ -561,7 +561,7 @@ mod tests {
                     token.clone(),
                 )
                 .unwrap();
-            let worker = tokio::spawn({
+            let worker = nuclei::spawn({
                 let token = token.clone();
                 async move {
                     token.cancelled().await;
@@ -594,7 +594,7 @@ mod tests {
                 CancelBackgroundToolCallOutcome::Cancelled {
                     live_execution_cancelled: true,
                 } => {
-                    worker.await.unwrap();
+                    worker.await;
                     assert!(
                         reload(&child, &fixture.node).await.is_cancelled(),
                         "{state:?}"
@@ -616,7 +616,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn stops_after_a_pending_observation_match_the_lean_model() {
         use gents_protocol::tool_call::ToolCallState;
         for case in gents_lean_vocab::families::background_stop_after_pending_observation::cases::<
@@ -655,7 +655,7 @@ mod tests {
                     .unwrap()),
                 ToolCallState::Pending | ToolCallState::Running => {}
             }
-            let worker = tokio::spawn({
+            let worker = nuclei::spawn({
                 let token = token.clone();
                 async move {
                     token.cancelled().await;
@@ -673,7 +673,7 @@ mod tests {
             .unwrap();
             let execution_signalled = token.is_cancelled();
             if execution_signalled {
-                worker.await.unwrap();
+                worker.await;
             } else {
                 worker.abort();
             }
@@ -704,7 +704,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
+    #[nuclei::test]
     async fn cancel_background_tool_call_terminalizes_row_and_token() {
         let home = gents_session::test_support::AgentHome::start("agent-tool-control-cancel").await;
         let node = home.node.clone();
@@ -804,7 +804,7 @@ mod tests {
         .await;
         let worker = {
             let token = token.clone();
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 token.cancelled().await;
                 process.finish().await;
                 drop(reservation);
@@ -865,7 +865,7 @@ mod tests {
             }
         );
         assert!(token.is_cancelled());
-        worker.await.unwrap();
+        worker.await;
 
         let row = ToolCallLifecycle::load_as(
             node.clone(),
@@ -900,7 +900,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
+    #[nuclei::test]
     async fn cancel_without_live_worker_never_reports_an_unobserved_stop() {
         use crate::call::lifecycle::admission_fixture::{
             published_admission, PublishedAdmissionOptions,
@@ -997,7 +997,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn owned_cancel_persists_custom_completion_reason_for_redrive() {
         use gents_protocol::background_completion::BACKGROUND_COMPLETION_WAKE_PROMPT;
         use gents_protocol::request_admission::SIGNED_REQUEST_FIELDS;

@@ -146,7 +146,7 @@ impl ConfigCommandTool {
                     .collect();
                 if !plugin_source_ids.is_empty() {
                     let home = store.home().to_owned();
-                    tokio::task::spawn_blocking(move || {
+                    nuclei::task::spawn_blocking(move || {
                         for id in plugin_source_ids {
                             if let Err(error) =
                                 gents_pack::pack::authoring::remove_plugin_source_build_root(
@@ -161,8 +161,13 @@ impl ConfigCommandTool {
                             }
                         }
                     })
+                    .join()
                     .await
-                    .context("cleaning up deleted plugin source build directories")?;
+                    .map_err(|error| {
+                        anyhow::anyhow!(
+                            "cleaning up deleted plugin source build directories: {error}"
+                        )
+                    })?;
                 }
             }
             receipt

@@ -62,7 +62,7 @@ pub async fn build_meta_tools(
                         selection.mcp_service_id,
                         tool.name
                     ),
-                    parameters: serde_json::Value::Object(tool.input_schema.as_ref().clone()),
+                    parameters: serde_json::Value::Object(tool.input_schema.clone()),
                 },
                 service_id: selection.mcp_service_id.clone(),
                 tool_name: tool.name.to_string(),

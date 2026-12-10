@@ -23,10 +23,21 @@ const TEXT_CHARS: usize = 8_000;
 pub const TOOL_PREVIEW_CHARS: usize = 240;
 const STATUS_LIMIT: usize = 20;
 
+/// The one answer for a request id that cannot be read without a session:
+/// unknown, owned by another requester, belonging to the calling session, or
+/// whose session is not messageable. One text keeps these cases
+/// indistinguishable, so the answer never reveals that a request exists.
+pub const REQUEST_NOT_READABLE: &str = "request is not found or its session is not messageable; discover sessions with agent (argv: [\"sessions\"])";
+
+/// Fail-closed answer when one requester holds the same request id twice.
+pub const REQUEST_AMBIGUOUS: &str = "request_id matches more than one request; pass session_id";
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentSessionReadArgs {
-    pub session_id: String,
+    /// The session to read. When absent, `request_id` names the request and
+    /// its one owning session is looked up (same node, own requests only).
+    pub session_id: Option<String>,
     #[serde(default)]
     pub view: ReadView,
     pub limit: Option<usize>,
@@ -43,32 +54,116 @@ pub enum ReadView {
     Status,
 }
 
+/// Lean `Session.AgentReadTarget.OptionalId`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum OptionalId {
+    Absent,
+    Blank,
+    Present,
+}
+
+impl OptionalId {
+    fn from_option(value: Option<&str>) -> Self {
+        match value {
+            None => Self::Absent,
+            Some(text) if text.trim().is_empty() => Self::Blank,
+            Some(_) => Self::Present,
+        }
+    }
+}
+
+/// Lean `Session.AgentReadTarget.ReadArgValidation`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ReadArgValidation {
+    Ok,
+    BlankSessionId,
+    MissingId,
+    RecentOrCursorRequiresSession,
+    LimitOutOfRange,
+    CursorRequiresRecent,
+    BlankRequestId,
+}
+
+/// Lean `Session.AgentReadTarget.validateArgs`.
+fn validate_read_args(
+    session_id: OptionalId,
+    request_id: OptionalId,
+    view: ReadView,
+    has_cursor: bool,
+    limit_valid: bool,
+) -> ReadArgValidation {
+    let has_session = session_id != OptionalId::Absent;
+    let has_request = request_id != OptionalId::Absent;
+    if session_id == OptionalId::Blank {
+        ReadArgValidation::BlankSessionId
+    } else if !has_session && !has_request {
+        ReadArgValidation::MissingId
+    } else if !has_session && (view == ReadView::Recent || has_cursor) {
+        ReadArgValidation::RecentOrCursorRequiresSession
+    } else if !limit_valid {
+        ReadArgValidation::LimitOutOfRange
+    } else if view != ReadView::Recent && has_cursor {
+        ReadArgValidation::CursorRequiresRecent
+    } else if request_id == OptionalId::Blank {
+        ReadArgValidation::BlankRequestId
+    } else {
+        ReadArgValidation::Ok
+    }
+}
+
 impl AgentSessionReadArgs {
+    /// The trimmed session id, when one was given.
+    pub fn session_id(&self) -> Option<&str> {
+        self.session_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+    }
+
+    /// The trimmed request id, when one was given.
+    pub fn request_id(&self) -> Option<&str> {
+        self.request_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+    }
+
     pub fn validate(&self) -> Result<()> {
-        anyhow::ensure!(
-            !self.session_id.trim().is_empty(),
-            "session_id is required; discover it with agent (argv: [\"sessions\"])"
-        );
-        anyhow::ensure!(
+        match validate_read_args(
+            OptionalId::from_option(self.session_id.as_deref()),
+            OptionalId::from_option(self.request_id.as_deref()),
+            self.view,
+            self.cursor.is_some(),
             self.limit.is_none_or(|limit| (1..=6).contains(&limit)),
-            "limit must be between 1 and 6"
-        );
-        anyhow::ensure!(
-            self.view == ReadView::Recent || self.cursor.is_none(),
-            "cursor is supported only for recent messages"
-        );
-        anyhow::ensure!(
-            self.request_id
-                .as_deref()
-                .is_none_or(|id| !id.trim().is_empty()),
-            "request_id must be non-empty when provided"
-        );
+        ) {
+            ReadArgValidation::Ok => {}
+            ReadArgValidation::BlankSessionId => {
+                anyhow::bail!("session_id must be non-empty when provided")
+            }
+            ReadArgValidation::MissingId => anyhow::bail!(
+                "session_id or options.request_id is required; discover them with agent (argv: [\"sessions\"])"
+            ),
+            ReadArgValidation::RecentOrCursorRequiresSession => {
+                anyhow::bail!("view=recent and cursor require session_id")
+            }
+            ReadArgValidation::LimitOutOfRange => {
+                anyhow::bail!("limit must be between 1 and 6")
+            }
+            ReadArgValidation::CursorRequiresRecent => {
+                anyhow::bail!("cursor is supported only for recent messages")
+            }
+            ReadArgValidation::BlankRequestId => {
+                anyhow::bail!("request_id must be non-empty when provided")
+            }
+        }
         if let Some(cursor) = &self.cursor {
             let cursor: Cursor = serde_json::from_str(cursor).context(
                 "invalid recent cursor; restart agent read with options.view=\"recent\"",
             )?;
             anyhow::ensure!(
-                cursor.session_id == self.session_id.trim(),
+                Some(cursor.session_id.as_str()) == self.session_id(),
                 "cursor belongs to another session; restart agent read with options.view=\"recent\""
             );
         }
@@ -468,6 +563,153 @@ async fn tool_summaries(
     Ok(json!({"items": summaries, "truncated": count > STATUS_LIMIT}))
 }
 
+/// Which session an `agent read` addresses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadSession {
+    /// The session named by the caller, or the one session that owns the
+    /// named request.
+    Session(String),
+    /// The request id alone cannot be read; answer with
+    /// [`REQUEST_NOT_READABLE`].
+    RequestNotReadable,
+    /// The caller holds more than one request with this id; answer with
+    /// [`REQUEST_AMBIGUOUS`].
+    RequestAmbiguous,
+}
+
+/// Lean `Session.AgentReadTarget.OwnerMatch`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum OwnerMatch {
+    Zero,
+    One,
+    Many,
+}
+
+/// Lean `Session.AgentReadTarget.ReadSessionDecision`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ReadSessionDecision {
+    UseNamedSession,
+    UseResolvedSession,
+    RequestNotReadable,
+    RequestAmbiguous,
+}
+
+/// Lean `Session.AgentReadTarget.resolveReadSession`.
+fn resolve_read_session_decision(
+    has_session_id: bool,
+    has_request_id: bool,
+    owner_match: OwnerMatch,
+    owner_empty: bool,
+    owner_is_caller: bool,
+    target_matches: bool,
+) -> ReadSessionDecision {
+    if has_session_id {
+        ReadSessionDecision::UseNamedSession
+    } else if !has_request_id {
+        ReadSessionDecision::RequestNotReadable
+    } else {
+        match owner_match {
+            OwnerMatch::Zero => ReadSessionDecision::RequestNotReadable,
+            OwnerMatch::Many => ReadSessionDecision::RequestAmbiguous,
+            OwnerMatch::One => {
+                if owner_empty || owner_is_caller || !target_matches {
+                    ReadSessionDecision::RequestNotReadable
+                } else {
+                    ReadSessionDecision::UseResolvedSession
+                }
+            }
+        }
+    }
+}
+
+/// Picks the session an `agent read` addresses. A given `session_id` is used
+/// as it is. Without one, the request id is looked up among this node's
+/// requests whose requester is the caller; the row's session must then pass
+/// the same send-target checks as a named session. The read is never
+/// forwarded: the request resolves to its one owning session or to no
+/// session at all.
+pub async fn read_session(
+    node: &Arc<EmbeddedNode>,
+    caller: &gents_protocol::row::AgentRequest,
+    tools: &AgentToolConfig,
+    args: &AgentSessionReadArgs,
+) -> Result<ReadSession> {
+    if let Some(session_id) = args.session_id() {
+        debug_assert_eq!(
+            resolve_read_session_decision(
+                true,
+                args.request_id().is_some(),
+                OwnerMatch::Zero,
+                false,
+                false,
+                false
+            ),
+            ReadSessionDecision::UseNamedSession
+        );
+        return Ok(ReadSession::Session(session_id.to_owned()));
+    }
+    let Some(request_id) = args.request_id() else {
+        debug_assert_eq!(
+            resolve_read_session_decision(false, false, OwnerMatch::Zero, false, false, false),
+            ReadSessionDecision::RequestNotReadable
+        );
+        return Ok(ReadSession::RequestNotReadable);
+    };
+    let identity: identity::Did = caller
+        .agent_did
+        .parse()
+        .context("session inspection requires a valid caller DID")?;
+    let access = ConfigAccess::local_as(node.clone(), identity);
+    let response = access
+        .execute(&format!(
+            "{{AgentRequest(filter: {{node_did: {{_eq: {}}}, request_id: {{_eq: {}}}, requester_did: {{_eq: {}}}}}, limit: 2) {{session_id}}}}",
+            quoted(&caller.node_did),
+            quoted(request_id),
+            quoted(&caller.agent_did),
+        ))
+        .await?;
+    let owners = rows(&response, "AgentRequest")?;
+    let (owner_match, session_id) = match owners.as_slice() {
+        [] => (OwnerMatch::Zero, String::new()),
+        [row] => (
+            OwnerMatch::One,
+            row["session_id"].as_str().unwrap_or_default().to_owned(),
+        ),
+        _ => (OwnerMatch::Many, String::new()),
+    };
+    let owner_empty = session_id.is_empty();
+    let owner_is_caller = !owner_empty && session_id == caller.session_id;
+    let target_matches = if owner_match == OwnerMatch::One && !owner_empty && !owner_is_caller {
+        super::resolve_send_target(
+            node,
+            &caller.node_did,
+            &caller.agent_did,
+            tools,
+            &session_id,
+        )
+        .await?
+        .is_some_and(|target| target.session_id == session_id)
+    } else {
+        false
+    };
+    match resolve_read_session_decision(
+        false,
+        true,
+        owner_match,
+        owner_empty,
+        owner_is_caller,
+        target_matches,
+    ) {
+        ReadSessionDecision::UseNamedSession | ReadSessionDecision::UseResolvedSession => {
+            Ok(ReadSession::Session(session_id))
+        }
+        ReadSessionDecision::RequestNotReadable => Ok(ReadSession::RequestNotReadable),
+        ReadSessionDecision::RequestAmbiguous => Ok(ReadSession::RequestAmbiguous),
+    }
+}
+
 pub async fn agent_session_read(
     node: &Arc<EmbeddedNode>,
     goals: &dyn super::SessionMessageGoals,
@@ -476,13 +718,18 @@ pub async fn agent_session_read(
     args: &AgentSessionReadArgs,
 ) -> Result<Value> {
     args.validate()?;
-    anyhow::ensure!(args.session_id.trim() != caller.session_id, "agent_session_read cannot address the calling session; use sessions to inspect this conversation");
+    let session_id = match read_session(node, caller, tools, args).await? {
+        ReadSession::Session(session_id) => session_id,
+        ReadSession::RequestNotReadable => anyhow::bail!(REQUEST_NOT_READABLE),
+        ReadSession::RequestAmbiguous => anyhow::bail!(REQUEST_AMBIGUOUS),
+    };
+    anyhow::ensure!(session_id != caller.session_id, "agent_session_read cannot address the calling session; use sessions to inspect this conversation");
     let target = super::resolve_send_target(
         node,
         &caller.node_did,
         &caller.agent_did,
         tools,
-        args.session_id.trim(),
+        &session_id,
     )
     .await?
     .context("session is not messageable; discover available sessions with agent_session_list")?;
@@ -649,24 +896,112 @@ mod tests {
     }
 
     #[test]
-    fn read_command_parses_optional_request_id_and_rejects_blank() {
-        let parsed = crate::session::message::parse_agent_command_str(
-            r#"{"argv":["read","s-1"],"options":{"view":"last","request_id":"r-42"}}"#,
-        )
-        .unwrap();
-        let crate::session::message::AgentCommand::Read(args) = parsed else {
-            panic!("expected Read command");
-        };
-        assert_eq!(args.session_id, "s-1");
-        assert_eq!(args.view, ReadView::Last);
-        assert_eq!(args.request_id.as_deref(), Some("r-42"));
-        args.validate().unwrap();
-
-        let blank = AgentSessionReadArgs {
+    fn validate_read_args_conforms_to_lean() {
+        use gents_lean_vocab::families::session_agent_read_target_validate_args as fam;
+        let cursor = serde_json::to_string(&Cursor {
+            node_did: "node".to_owned(),
+            requester_did: None,
             session_id: "s-1".to_owned(),
-            request_id: Some("   ".to_owned()),
+            before_sequence: 4,
+        })
+        .unwrap();
+        fam::replay::<OptionalId, ReadArgValidation, ReadView>(|i| {
+            let args = AgentSessionReadArgs {
+                session_id: match i.session_id {
+                    OptionalId::Absent => None,
+                    OptionalId::Blank => Some("   ".to_owned()),
+                    OptionalId::Present => Some("s-1".to_owned()),
+                },
+                request_id: match i.request_id {
+                    OptionalId::Absent => None,
+                    OptionalId::Blank => Some("   ".to_owned()),
+                    OptionalId::Present => Some("r-42".to_owned()),
+                },
+                view: i.view,
+                cursor: i.has_cursor.then(|| cursor.clone()),
+                limit: Some(if i.limit_valid { 3 } else { 0 }),
+            };
+            match args.validate() {
+                Ok(()) => ReadArgValidation::Ok,
+                Err(err) => match err.to_string().as_str() {
+                    "session_id must be non-empty when provided" => {
+                        ReadArgValidation::BlankSessionId
+                    }
+                    "session_id or options.request_id is required; discover them with agent (argv: [\"sessions\"])" => {
+                        ReadArgValidation::MissingId
+                    }
+                    "view=recent and cursor require session_id" => {
+                        ReadArgValidation::RecentOrCursorRequiresSession
+                    }
+                    "limit must be between 1 and 6" => ReadArgValidation::LimitOutOfRange,
+                    "cursor is supported only for recent messages" => {
+                        ReadArgValidation::CursorRequiresRecent
+                    }
+                    "request_id must be non-empty when provided" => {
+                        ReadArgValidation::BlankRequestId
+                    }
+                    other => panic!("unexpected validation error for {i:?}: {other}"),
+                },
+            }
+        });
+    }
+
+    #[test]
+    fn resolve_read_session_conforms_to_lean() {
+        use gents_lean_vocab::families::session_agent_read_target_resolve_read_session as fam;
+        fam::replay::<OwnerMatch, ReadSessionDecision>(|i| {
+            resolve_read_session_decision(
+                i.has_session_id,
+                i.has_request_id,
+                i.owner_match,
+                i.owner_empty,
+                i.owner_is_caller,
+                i.target_matches,
+            )
+        });
+    }
+
+    #[test]
+    fn read_command_parsing_and_cursor_session_binding() {
+        let parse_read = |raw: &str| {
+            let crate::session::message::AgentCommand::Read(args) =
+                crate::session::message::parse_agent_command_str(raw).unwrap()
+            else {
+                panic!("expected Read command");
+            };
+            args
+        };
+        let req_only = parse_read(r#"{"argv":["read"],"options":{"request_id":"r-42"}}"#);
+        assert_eq!(req_only.session_id, None);
+        assert_eq!(req_only.request_id(), Some("r-42"));
+        req_only.validate().unwrap();
+
+        let positional = parse_read(r#"{"argv":["read","s-1"],"options":{"request_id":"r-42"}}"#);
+        assert_eq!(positional.session_id.as_deref(), Some("s-1"));
+        assert_eq!(positional.request_id.as_deref(), Some("r-42"));
+
+        let neither =
+            crate::session::message::parse_agent_command_str(r#"{"argv":["read"]}"#).unwrap_err();
+        assert_eq!(neither.path, "/session_id");
+        assert!(neither.message.contains("options.request_id"), "{neither}");
+
+        let cursor = serde_json::to_string(&Cursor {
+            node_did: "node".to_owned(),
+            requester_did: None,
+            session_id: "s-1".to_owned(),
+            before_sequence: 4,
+        })
+        .unwrap();
+        let mismatched = AgentSessionReadArgs {
+            session_id: Some("s-2".to_owned()),
+            view: ReadView::Recent,
+            cursor: Some(cursor),
             ..Default::default()
         };
-        assert!(blank.validate().is_err());
+        assert!(mismatched
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("cursor belongs to another session"));
     }
 }

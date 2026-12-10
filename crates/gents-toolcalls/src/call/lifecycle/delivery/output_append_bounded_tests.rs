@@ -47,7 +47,7 @@ async fn source_rows_with_access(
     .collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn appends_tile_byte_ranges_and_close_commits_the_extent() {
     let (fixture, owner) = published_admission_with_owner(PublishedAdmissionOptions {
         name: "append-tiling".to_owned(),
@@ -104,10 +104,10 @@ async fn appends_tile_byte_ranges_and_close_commits_the_extent() {
 
     drop(owner);
     node.shutdown().await.expect("shut down test node");
-    let _ = tokio::fs::remove_dir_all(path).await;
+    let _ = nuclei::fs::remove_dir_all(path).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn retry_identity_with_different_bytes_is_rejected() {
     let (fixture, owner) = published_admission_with_owner(PublishedAdmissionOptions {
         name: "append-retry-conflict".to_owned(),
@@ -134,10 +134,10 @@ async fn retry_identity_with_different_bytes_is_rejected() {
 
     drop(owner);
     node.shutdown().await.expect("shut down test node");
-    let _ = tokio::fs::remove_dir_all(path).await;
+    let _ = nuclei::fs::remove_dir_all(path).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn idempotent_retry_returns_the_recorded_range_without_a_new_row() {
     let (fixture, owner) = published_admission_with_owner(PublishedAdmissionOptions {
         name: "append-idempotent-retry".to_owned(),
@@ -174,10 +174,10 @@ async fn idempotent_retry_returns_the_recorded_range_without_a_new_row() {
 
     drop(owner);
     node.shutdown().await.expect("shut down test node");
-    let _ = tokio::fs::remove_dir_all(path).await;
+    let _ = nuclei::fs::remove_dir_all(path).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn conflicting_ordinal_twin_rejects_the_next_append() {
     let (fixture, owner) = published_admission_with_owner(PublishedAdmissionOptions {
         name: "append-ordinal-twin".to_owned(),
@@ -246,10 +246,10 @@ async fn conflicting_ordinal_twin_rejects_the_next_append() {
 
     drop(owner);
     node.shutdown().await.expect("shut down test node");
-    let _ = tokio::fs::remove_dir_all(path).await;
+    let _ = nuclei::fs::remove_dir_all(path).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn per_append_source_reads_stay_bounded_as_segment_count_grows() {
     let (fixture, owner) = published_admission_with_owner(PublishedAdmissionOptions {
         name: "append-bounded-reads".to_owned(),
@@ -284,10 +284,10 @@ async fn per_append_source_reads_stay_bounded_as_segment_count_grows() {
 
     drop(owner);
     node.shutdown().await.expect("shut down test node");
-    let _ = tokio::fs::remove_dir_all(path).await;
+    let _ = nuclei::fs::remove_dir_all(path).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn corrupted_stream_bytes_after_is_rejected_on_append_and_close() {
     let (fixture, owner) = published_admission_with_owner(PublishedAdmissionOptions {
         name: "append-corrupt-bytes-after".to_owned(),
@@ -363,10 +363,10 @@ async fn corrupted_stream_bytes_after_is_rejected_on_append_and_close() {
 
     drop(owner);
     node.shutdown().await.expect("shut down test node");
-    let _ = tokio::fs::remove_dir_all(path).await;
+    let _ = nuclei::fs::remove_dir_all(path).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn regressed_timestamp_and_retry_of_earlier_attempt_follow_tail_contract() {
     let (fixture, owner) = published_admission_with_owner(PublishedAdmissionOptions {
         name: "append-time-and-earlier-retry".to_owned(),
@@ -408,5 +408,5 @@ async fn regressed_timestamp_and_retry_of_earlier_attempt_follow_tail_contract()
 
     drop(owner);
     node.shutdown().await.expect("shut down test node");
-    let _ = tokio::fs::remove_dir_all(path).await;
+    let _ = nuclei::fs::remove_dir_all(path).await;
 }

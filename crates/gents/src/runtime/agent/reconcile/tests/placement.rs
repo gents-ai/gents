@@ -105,7 +105,7 @@ impl Slots {
             .unwrap()
             .entry(agent_did.clone())
             .or_default() += 1;
-        tokio::select! {
+        nuclei::select! {
             _ = shutdown.changed() => {}
             _ = async {
                 let mut receiver = request_rx.lock().await;
@@ -125,7 +125,7 @@ struct Running {
     proposal_tx: mpsc::Sender<ResolvedRuntimeSnapshot>,
     joined_rx: mpsc::UnboundedReceiver<(String, u64)>,
     shutdown_tx: watch::Sender<bool>,
-    task: tokio::task::JoinHandle<Result<()>>,
+    task: nuclei::Task<Result<()>>,
 }
 
 async fn start(fixture: &Fixture, slots: &Slots, initial: ResolvedRuntimeSnapshot) -> Running {
@@ -164,7 +164,7 @@ async fn start(fixture: &Fixture, slots: &Slots, initial: ResolvedRuntimeSnapsho
     let placement = supervisor.placement();
     let (active_tx, active_rx) = watch::channel(supervisor.current_snapshot());
     let (proposal_tx, proposal_rx) = mpsc::channel(8);
-    let task = tokio::spawn(supervisor.run(active_tx, proposal_rx, shutdown_rx));
+    let task = nuclei::spawn(supervisor.run(active_tx, proposal_rx, shutdown_rx));
     Running {
         placement,
         active_rx,
@@ -178,7 +178,7 @@ async fn start(fixture: &Fixture, slots: &Slots, initial: ResolvedRuntimeSnapsho
 impl Running {
     async fn basis_reaches(&self, floor: u64) {
         let mut progress = self.placement.progress();
-        tokio::time::timeout(
+        nuclei::time::timeout(
             Duration::from_secs(2),
             progress
                 .wait_for(|progress| progress.basis.floors.get(SCOPE) == Some(&position(floor))),
@@ -191,15 +191,14 @@ impl Running {
     async fn stop(self, slots: &Slots) {
         slots.release.add_permits(8);
         let _ = self.shutdown_tx.send(true);
-        tokio::time::timeout(Duration::from_secs(2), self.task)
+        nuclei::time::timeout(Duration::from_secs(2), self.task)
             .await
             .expect("supervisor stops on shutdown")
-            .unwrap()
             .unwrap();
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_proposal_queued_behind_the_fence_is_dropped_and_never_restarts_the_agent() {
     let fixture = Fixture::new().await;
     let withdrawn = fixture.withdrawn_did();
@@ -217,7 +216,7 @@ async fn a_proposal_queued_behind_the_fence_is_dropped_and_never_restarts_the_ag
     running.proposal_tx.send(stale).await.unwrap();
     running.proposal_tx.send(current).await.unwrap();
     running.basis_reaches(2).await;
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(2),
         running
             .placement
@@ -235,7 +234,7 @@ async fn a_proposal_queued_behind_the_fence_is_dropped_and_never_restarts_the_ag
     running.stop(&slots).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unchanged_proposal_advances_the_published_basis() {
     let fixture = Fixture::new().await;
     let slots = Slots::new(fixture.withdrawn_did());
@@ -248,22 +247,22 @@ async fn an_unchanged_proposal_advances_the_published_basis() {
     let floor = position(2);
     let ids = ["withdrawn-doc".to_owned()];
     let barrier = placement.stopped(SCOPE, &floor, &ids);
-    tokio::pin!(barrier);
+    let mut barrier = std::pin::pin!(barrier);
     assert!(
-        tokio::time::timeout(Duration::from_millis(100), barrier.as_mut())
+        nuclei::time::timeout(Duration::from_millis(100), barrier.as_mut())
             .await
             .is_err(),
         "the barrier waits for a basis at the fence"
     );
     running.proposal_tx.send(unchanged).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(2), barrier)
+    nuclei::time::timeout(Duration::from_secs(2), barrier)
         .await
         .expect("a no-op at the fence's basis releases the barrier");
     assert_eq!(running.active_rx.borrow_and_update().generation, 1);
     running.stop(&slots).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_barrier_waits_for_the_retired_slot_to_join() {
     let fixture = Fixture::new().await;
     let withdrawn = fixture.withdrawn_did();
@@ -276,7 +275,7 @@ async fn the_barrier_waits_for_the_retired_slot_to_join() {
 
     running.placement.raise(SCOPE, &position(2));
     running.proposal_tx.send(withdrawal).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(2), running.active_rx.changed())
+    nuclei::time::timeout(Duration::from_secs(2), running.active_rx.changed())
         .await
         .expect("the withdrawal publishes a generation")
         .unwrap();
@@ -290,21 +289,21 @@ async fn the_barrier_waits_for_the_retired_slot_to_join() {
     let floor = position(2);
     let ids = ["withdrawn-doc".to_owned()];
     let barrier = placement.stopped(SCOPE, &floor, &ids);
-    tokio::pin!(barrier);
+    let mut barrier = std::pin::pin!(barrier);
     assert!(
-        tokio::time::timeout(Duration::from_millis(100), barrier.as_mut())
+        nuclei::time::timeout(Duration::from_millis(100), barrier.as_mut())
             .await
             .is_err(),
         "a retired slot that has not joined holds the barrier"
     );
 
     slots.release.add_permits(1);
-    let joined = tokio::time::timeout(Duration::from_secs(2), running.joined_rx.recv())
+    let joined = nuclei::time::timeout(Duration::from_secs(2), running.joined_rx.recv())
         .await
         .expect("the retired slot joins once released")
         .unwrap();
     assert_eq!(joined, (withdrawn.clone(), 1));
-    tokio::time::timeout(Duration::from_secs(2), barrier)
+    nuclei::time::timeout(Duration::from_secs(2), barrier)
         .await
         .expect("the barrier passes once the retired slot joined");
     running.stop(&slots).await;

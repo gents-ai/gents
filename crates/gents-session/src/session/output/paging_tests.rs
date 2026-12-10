@@ -8,11 +8,9 @@ use gents_protocol::output::rows::{
 use gents_protocol::output::*;
 use gents_store::config_client::ConfigAccess;
 
-#[tokio::test]
+#[nuclei::test]
 async fn transaction_payload_reads_cross_pages_and_reject_conflicting_segments() {
-    let builder = tokio::task::spawn_blocking(gents_store::test_support::node_builder)
-        .await
-        .unwrap();
+    let builder = nuclei::task::spawn_blocking(gents_store::test_support::node_builder).await;
     let node = Arc::new(builder.build().await.unwrap());
     gents_store::schema::ensure_runtime_schemas(&node)
         .await

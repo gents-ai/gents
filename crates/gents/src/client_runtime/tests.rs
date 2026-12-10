@@ -78,18 +78,30 @@ fn runtime_graphql_url_accepts_case_insensitive_http_schemes() {
     assert!(runtime_graphql_url("HTTPS://example.com:9191/status").is_err());
 }
 
-#[tokio::test]
+struct TestHttpServer {
+    uri: String,
+    _task: nuclei::Task<()>,
+}
+
+impl TestHttpServer {
+    fn uri(&self) -> &str {
+        &self.uri
+    }
+}
+
+#[nuclei::test]
 async fn peer_status_fetches_a_mixed_case_http_endpoint() {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/status"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"node_did": "did:key:node"})))
-        .expect(1)
-        .mount(&server)
-        .await;
-    let endpoint = server.uri().replacen("http://", "hTtP://", 1);
+    let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let hits_handler = hits.clone();
+    let (addr, _task) = gents_store::test_support::spawn_test_router(axum::Router::new().route(
+        "/status",
+        axum::routing::get(move || {
+            hits_handler.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async { axum::Json(json!({"node_did": "did:key:node"})) }
+        }),
+    ))
+    .await;
+    let endpoint = format!("hTtP://{addr}");
     let record = gents_protocol::runtime_connection::RuntimeConnection {
         label: ("Node").to_string(),
         node_did: ("did:key:node").to_string(),
@@ -100,25 +112,29 @@ async fn peer_status_fetches_a_mixed_case_http_endpoint() {
     };
     let status = super::http::peer_status(&record).await.unwrap().unwrap();
     assert_eq!(status["node_did"], "did:key:node");
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
-async fn status_server(body: serde_json::Value) -> wiremock::MockServer {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/status"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(body))
-        .mount(&server)
-        .await;
-    server
+async fn status_server(body: serde_json::Value) -> TestHttpServer {
+    let (addr, _task) = gents_store::test_support::spawn_test_router(axum::Router::new().route(
+        "/status",
+        axum::routing::get(move || {
+            let body = body.clone();
+            async move { axum::Json(body) }
+        }),
+    ))
+    .await;
+    TestHttpServer {
+        uri: format!("http://{addr}"),
+        _task,
+    }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_address_names_the_runtime_it_serves() {
     let server = status_server(json!({"node_did": "did:key:rack", "node_name": "rack-7"})).await;
     assert_eq!(
-        runtime_connection_at(&server.uri()).await.unwrap(),
+        runtime_connection_at(server.uri()).await.unwrap(),
         RuntimeConnection {
             node_did: "did:key:rack".to_owned(),
             label: "rack-7".to_owned(),
@@ -130,11 +146,11 @@ async fn an_address_names_the_runtime_it_serves() {
     );
 
     let unnamed = status_server(json!({"node_did": "did:key:rack"})).await;
-    let connection = runtime_connection_at(&unnamed.uri()).await.unwrap();
+    let connection = runtime_connection_at(unnamed.uri()).await.unwrap();
     assert_eq!(connection.label, connection.node_did);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_address_nothing_answers_is_unreachable_at_its_origin() {
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
@@ -154,7 +170,7 @@ async fn an_address_nothing_answers_is_unreachable_at_its_origin() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn saved_access_requests_record_each_answer() {
     use gents_protocol::client_access::{
         ClientAccessDecision, ClientAccessState, DecideClientAccess,
@@ -259,10 +275,10 @@ async fn saved_access_requests_record_each_answer() {
     runtime.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_runtime_that_names_no_node_is_refused() {
     let server = status_server(json!({})).await;
-    let error = runtime_connection_at(&server.uri()).await.unwrap_err();
+    let error = runtime_connection_at(server.uri()).await.unwrap_err();
     assert_eq!(error.message, "the runtime did not identify its Node");
 }
 
@@ -357,12 +373,12 @@ async fn serve_status_after(
     listener: std::net::TcpListener,
     drop_initial_connections: usize,
     body: serde_json::Value,
-) -> tokio::task::JoinHandle<()> {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+) -> nuclei::Task<()> {
+    use nuclei::io::{AsyncReadExt, AsyncWriteExt};
     let body = body.to_string();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         listener.set_nonblocking(true).unwrap();
-        let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+        let listener = nuclei::net::TcpListener::new(listener).unwrap();
         let mut remaining_drops = drop_initial_connections;
         loop {
             let Ok((mut stream, _)) = listener.accept().await else {
@@ -404,7 +420,7 @@ fn seed_home(home: &std::path::Path, did: &str, graphql: &str) {
     .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discovery_rejects_a_bad_live_did_without_touching_the_peer_store() {
     let did = "did:key:z6MkLocal";
     for live in [
@@ -446,7 +462,7 @@ async fn discovery_rejects_a_bad_live_did_without_touching_the_peer_store() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discovery_waits_for_a_runtime_that_is_not_listening_yet() {
     let did = "did:key:z6MkLocal";
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -462,7 +478,8 @@ async fn discovery_waits_for_a_runtime_that_is_not_listening_yet() {
         json!({ "node_did": did, "lifecycle": "ready" }),
     )
     .await;
-    let client = reqwest::Client::builder()
+    let client = gents_protocol::graphql::http_client_builder()
+        .unwrap()
         .timeout(std::time::Duration::from_millis(300))
         .build()
         .unwrap();
@@ -472,7 +489,7 @@ async fn discovery_waits_for_a_runtime_that_is_not_listening_yet() {
     server.abort();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discovery_fails_at_once_for_a_runtime_that_predates_readiness() {
     let did = "did:key:z6MkLocal";
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -484,10 +501,10 @@ async fn discovery_fails_at_once_for_a_runtime_that_predates_readiness() {
         node_name: "Local".to_string(),
         node_did: did.to_string(),
     };
-    let error = tokio::time::timeout(
+    let error = nuclei::time::timeout(
         std::time::Duration::from_secs(5),
         await_serving_runtime_within(
-            &reqwest::Client::new(),
+            &net::http::Client::new(gents_store::test_support::test_edge()),
             &runtime,
             std::time::Duration::from_secs(60),
         ),
@@ -538,21 +555,26 @@ fn hosted_record(
     record
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_status_without_a_user_signer_is_explicitly_unavailable() {
-    use wiremock::MockServer;
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().to_owned();
-    let server = MockServer::start().await;
-    let graphql = format!("{}/api/v0/graphql", server.uri());
+    let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let hits_handler = hits.clone();
+    let (addr, _server) =
+        gents_store::test_support::spawn_test_router(axum::Router::new().fallback(move || {
+            hits_handler.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async { axum::http::StatusCode::OK }
+        }))
+        .await;
+    let graphql = format!("http://{addr}/api/v0/graphql");
     let endpoint = graphql.clone();
-    let (home, did) = tokio::task::spawn_blocking(move || {
+    let (home, did) = nuclei::task::spawn_blocking(move || {
         let (home, did) = hosted_home(&root);
         seed_home(&home, &did, &endpoint);
         (home, did)
     })
-    .await
-    .unwrap();
+    .await;
     let record = hosted_record(&home, &did, &graphql);
     let error = super::fetch_hosted_runtime_status(&record, None)
         .await
@@ -561,25 +583,56 @@ async fn runtime_status_without_a_user_signer_is_explicitly_unavailable() {
         matches!(error, super::HostedRuntimeStatusError::NoUserSigner),
         "{error:#}"
     );
-    assert!(server.received_requests().await.unwrap().is_empty());
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
 /// W7 regression: the managed-runtime status check signs as the User and never
 /// opens the co-hosted runtime's node key, even when that key is on disk; a
 /// refusal is a typed denial rather than an anonymous retry.
-#[tokio::test]
+#[nuclei::test]
 async fn hosted_runtime_status_reads_as_the_user_and_never_loads_the_node_key() {
     use identity::Identity as _;
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
     let directory = tempfile::tempdir().unwrap();
     let home = directory.path().join("node");
     std::fs::create_dir_all(&home).unwrap();
     let key_path = home.join("node.key");
-    let node = gents_store::identity::load_or_create_file_identity(&key_path).unwrap();
+    let node = std::sync::Arc::new(
+        gents_store::identity::load_or_create_file_identity(&key_path).unwrap(),
+    );
     let did = node.did().unwrap().to_string();
-    let server = MockServer::start().await;
-    let graphql = format!("{}/api/v0/graphql", server.uri());
+    let deny = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let headers_seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let signed_did = did.clone();
+    let deny_handler = deny.clone();
+    let headers_handler = headers_seen.clone();
+    let node_handler = node.clone();
+    let (addr, _server) = gents_store::test_support::spawn_test_router(axum::Router::new().route(
+        "/status",
+        axum::routing::get(
+            move |headers: axum::http::HeaderMap, uri: axum::http::Uri| {
+                use axum::response::IntoResponse as _;
+                use identity::FullIdentity as _;
+                headers_handler.lock().unwrap().push(headers);
+                let denied = deny_handler.load(std::sync::atomic::Ordering::SeqCst);
+                let signed_did = signed_did.clone();
+                let node_handler = node_handler.clone();
+                async move {
+                    if denied {
+                        return axum::http::StatusCode::FORBIDDEN.into_response();
+                    }
+                    let mut status = gents_store::test_support::local_home_status_now(
+                        &signed_did,
+                        &|payload| node_handler.sign(payload).unwrap(),
+                        uri.query(),
+                    );
+                    status["tool_root"] = "/w".into();
+                    axum::Json(status).into_response()
+                }
+            },
+        ),
+    ))
+    .await;
+    let graphql = format!("http://{addr}/api/v0/graphql");
     seed_home(&home, &did, &graphql);
     std::fs::write(
         home.join("init.json"),
@@ -591,51 +644,33 @@ async fn hosted_runtime_status_reads_as_the_user_and_never_loads_the_node_key() 
             .unwrap();
     let capability = user.client_signing_capability().unwrap();
     let record = hosted_record(&home, &did, &graphql);
-    let signed_did = did.clone();
-    Mock::given(method("GET"))
-        .and(path("/status"))
-        .respond_with(move |request: &wiremock::Request| {
-            use identity::FullIdentity as _;
-            let mut status = gents_store::test_support::local_home_status_now(
-                &signed_did,
-                &|payload| node.sign(payload).unwrap(),
-                request.url.query(),
-            );
-            status["tool_root"] = "/w".into();
-            ResponseTemplate::new(200).set_body_json(status)
-        })
-        .mount(&server)
-        .await;
     let payload = super::fetch_hosted_runtime_status(&record, Some(&capability))
         .await
         .unwrap()
         .unwrap();
     assert_eq!(payload["tool_root"], "/w");
     assert!(!gents_store::identity::can_mint_defradb_bearer(&did));
-    let requests = server.received_requests().await.unwrap();
-    let bearer = requests
-        .iter()
-        .find_map(|request| request.headers.get("authorization"))
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .strip_prefix("Bearer ")
-        .unwrap();
-    assert_eq!(
-        identity::from_token(bearer.as_bytes())
+    {
+        let requests = headers_seen.lock().unwrap();
+        let bearer = requests
+            .iter()
+            .find_map(|headers| headers.get("authorization"))
             .unwrap()
-            .did()
+            .to_str()
             .unwrap()
-            .to_string(),
-        gents_store::identity::NodeIdentity::did(&user)
-    );
+            .strip_prefix("Bearer ")
+            .unwrap();
+        assert_eq!(
+            identity::from_token(bearer.as_bytes())
+                .unwrap()
+                .did()
+                .unwrap()
+                .to_string(),
+            gents_store::identity::NodeIdentity::did(&user)
+        );
+    }
 
-    server.reset().await;
-    Mock::given(method("GET"))
-        .and(path("/status"))
-        .respond_with(ResponseTemplate::new(403))
-        .mount(&server)
-        .await;
+    deny.store(true, std::sync::atomic::Ordering::SeqCst);
     let error = super::fetch_hosted_runtime_status(&record, Some(&capability))
         .await
         .unwrap_err();
@@ -649,14 +684,46 @@ async fn hosted_runtime_status_reads_as_the_user_and_never_loads_the_node_key() 
     assert!(!gents_store::identity::can_mint_defradb_bearer(&did));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn managed_readiness_status_rejects_redirects_without_forwarding_authority() {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
     let directory = tempfile::tempdir().unwrap();
     let (home, did) = hosted_home(directory.path());
-    let server = MockServer::start().await;
-    let graphql = format!("{}/api/v0/graphql", server.uri());
+    let status_hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let forwarded_hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let status_hits_h = status_hits.clone();
+    let forwarded_hits_h = forwarded_hits.clone();
+    let redirect_did = did.clone();
+    let (listener, addr) = gents_store::http_server::bind_loopback().await.unwrap();
+    let forwarded_url = format!("http://{addr}/forwarded");
+    let _server = gents_store::test_support::spawn_test_router_on(
+        listener,
+        axum::Router::new()
+            .route(
+                "/status",
+                axum::routing::get(move || {
+                    status_hits_h.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let location = forwarded_url.clone();
+                    let redirect_did = redirect_did.clone();
+                    async move {
+                        (
+                            axum::http::StatusCode::FOUND,
+                            [(axum::http::header::LOCATION, location)],
+                            axum::Json(
+                                json!({"node_did": redirect_did, "tool_root": "unreviewed"}),
+                            ),
+                        )
+                    }
+                }),
+            )
+            .route(
+                "/forwarded",
+                axum::routing::get(move || {
+                    forwarded_hits_h.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    async { axum::Json(json!({})) }
+                }),
+            ),
+    );
+    let graphql = format!("http://{addr}/api/v0/graphql");
     // Re-point only the live runtime state: `init.json` keeps the runtime
     // key path the hosted record opens.
     std::fs::write(
@@ -665,22 +732,6 @@ async fn managed_readiness_status_rejects_redirects_without_forwarding_authority
             .to_string(),
     )
     .unwrap();
-    Mock::given(method("GET"))
-        .and(path("/status"))
-        .respond_with(
-            ResponseTemplate::new(302)
-                .insert_header("Location", format!("{}/forwarded", server.uri()))
-                .set_body_json(json!({"node_did":did,"tool_root":"unreviewed"})),
-        )
-        .expect(1)
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/forwarded"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
-        .expect(0)
-        .mount(&server)
-        .await;
     let caller = gents_store::identity::KeyIdentity::load_or_create(
         directory.path().join("caller.key"),
         None,
@@ -693,14 +744,17 @@ async fn managed_readiness_status_rejects_redirects_without_forwarding_authority
     .await
     .unwrap_err();
     assert!(error.to_string().contains("302"), "{error:#}");
+    assert_eq!(status_hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(forwarded_hits.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn document_operator_endpoint_preserves_client_without_loading_runtime_key() {
     let directory = tempfile::tempdir().unwrap();
-    let runtime_key =
+    let runtime_key = std::sync::Arc::new(
         gents_store::identity::load_or_create_file_identity(&directory.path().join("runtime.key"))
-            .unwrap();
+            .unwrap(),
+    );
     let runtime_did = {
         use identity::Identity as _;
         runtime_key.did().unwrap().to_string()
@@ -711,25 +765,28 @@ async fn document_operator_endpoint_preserves_client_without_loading_runtime_key
         None,
     )
     .unwrap();
-    let server = wiremock::MockServer::start().await;
     let signed_did = runtime_did.clone();
-    wiremock::Mock::given(wiremock::matchers::path("/status"))
-        .respond_with(move |request: &wiremock::Request| {
+    let key_handler = runtime_key.clone();
+    let (addr, _server) = gents_store::test_support::spawn_test_router(axum::Router::new().route(
+        "/status",
+        axum::routing::get(move |uri: axum::http::Uri| {
             use identity::FullIdentity as _;
-            wiremock::ResponseTemplate::new(200).set_body_json(
-                gents_store::test_support::local_home_status_now(
+            let signed_did = signed_did.clone();
+            let key_handler = key_handler.clone();
+            async move {
+                axum::Json(gents_store::test_support::local_home_status_now(
                     &signed_did,
-                    &|payload| runtime_key.sign(payload).unwrap(),
-                    request.url.query(),
-                ),
-            )
-        })
-        .mount(&server)
-        .await;
+                    &|payload| key_handler.sign(payload).unwrap(),
+                    uri.query(),
+                ))
+            }
+        }),
+    ))
+    .await;
     let record = hosted_record(
         directory.path(),
         runtime,
-        &format!("{}/api/v0/graphql", server.uri()),
+        &format!("http://{addr}/api/v0/graphql"),
     );
     let capability = caller.client_signing_capability().unwrap();
     let endpoint = super::operator_endpoint(&record, &capability).unwrap();
@@ -737,34 +794,32 @@ async fn document_operator_endpoint_preserves_client_without_loading_runtime_key
     assert!(!gents_store::identity::can_mint_defradb_bearer(runtime));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_status_uses_the_caller_and_rejects_another_node() {
     use gents_store::identity::NodeIdentity as _;
     use identity::Identity as _;
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
     let directory = tempfile::tempdir().unwrap();
     let caller = gents_store::identity::KeyIdentity::load_or_create(
         directory.path().join("caller.key"),
         None,
     )
     .unwrap();
-    let server = MockServer::start().await;
+    let headers_seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let headers_handler = headers_seen.clone();
+    let (addr, _server) = gents_store::test_support::spawn_test_router(axum::Router::new().route(
+        "/status",
+        axum::routing::get(move |headers: axum::http::HeaderMap| {
+            headers_handler.lock().unwrap().push(headers);
+            async { axum::Json(json!({"node_did":"did:key:target", "service":"gents"})) }
+        }),
+    ))
+    .await;
     let endpoint = gents_store::config_client::GraphqlEndpoint::as_principal(
-        format!("{}/api/v0/graphql", server.uri()),
+        format!("http://{addr}/api/v0/graphql"),
         caller.did(),
     )
     .with_client_signing_capability(caller.client_signing_capability().unwrap())
     .unwrap();
-    Mock::given(method("GET"))
-        .and(path("/status"))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_json(json!({"node_did":"did:key:target", "service":"gents"})),
-        )
-        .expect(2)
-        .mount(&server)
-        .await;
     let value = super::fetch_runtime_status_for_node(&endpoint, "did:key:target")
         .await
         .unwrap();
@@ -774,9 +829,10 @@ async fn runtime_status_uses_the_caller_and_rejects_another_node() {
             .await
             .is_err()
     );
-    for request in server.received_requests().await.unwrap() {
-        let bearer = request
-            .headers
+    let requests = headers_seen.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    for headers in requests.iter() {
+        let bearer = headers
             .get("authorization")
             .unwrap()
             .to_str()
@@ -796,7 +852,7 @@ async fn runtime_status_uses_the_caller_and_rejects_another_node() {
 
 /// A home whose edge requires a delegation this client cannot learn to
 /// present is told as an update of Gents, never as a raw refusal.
-#[tokio::test]
+#[nuclei::test]
 async fn a_status_read_refused_at_a_vera_edge_asks_for_an_update() {
     let home = std::sync::Arc::new(gents_store::test_support::test_identity(
         "update-required-home",
@@ -843,9 +899,7 @@ async fn a_status_read_refused_at_a_vera_edge_asks_for_an_update() {
             },
         ),
     );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let served = tokio::spawn(async move { axum::serve(listener, edge).await });
+    let (address, served) = gents_store::test_support::spawn_test_router(edge).await;
     let user = gents_store::test_support::test_identity("update-required-user");
     let capability = gents_store::identity::NodeIdentity::client_signing_capability(&user).unwrap();
     let record = hosted_record(
@@ -869,10 +923,8 @@ async fn a_status_read_refused_at_a_vera_edge_asks_for_an_update() {
 /// A GraphQL request whose identity token the edge of a Vera home refuses is
 /// told as the same update of Gents, not as a raw HTTP 401; any other 401
 /// stays the refusal it was.
-#[tokio::test]
+#[nuclei::test]
 async fn a_graphql_request_refused_at_a_vera_edge_asks_for_an_update() {
-    use wiremock::matchers::method;
-    use wiremock::{Mock, MockServer, ResponseTemplate};
     for (body, update) in [
         (
             json!({
@@ -883,16 +935,20 @@ async fn a_graphql_request_refused_at_a_vera_edge_asks_for_an_update() {
         ),
         (json!({ "error": "refused" }), false),
     ] {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .respond_with(ResponseTemplate::new(401).set_body_json(body))
-            .mount(&server)
+        let (addr, _server) =
+            gents_store::test_support::spawn_test_router(axum::Router::new().route(
+                "/api/v0/graphql",
+                axum::routing::post(move || {
+                    let body = body.clone();
+                    async move { (axum::http::StatusCode::UNAUTHORIZED, axum::Json(body)) }
+                }),
+            ))
             .await;
         let user = gents_store::test_support::test_identity("graphql-update-user");
         let capability =
             gents_store::identity::NodeIdentity::client_signing_capability(&user).unwrap();
         let endpoint = gents_store::config_client::GraphqlEndpoint::as_principal(
-            format!("{}/api/v0/graphql", server.uri()),
+            format!("http://{addr}/api/v0/graphql"),
             capability.did(),
         )
         .with_client_signing_capability(capability)

@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use anyhow::{anyhow, Context, Result};
-use tokio::sync::{mpsc, watch};
-use tokio::task::JoinSet;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
+use nuclei::sync::{mpsc, watch};
+use nuclei::task::JoinSet;
 
 use super::context::StartupBarrier;
 use crate::runtime::agent::reconcile::GenerationSupervisor;
@@ -190,7 +190,7 @@ async fn resolve_startup(
         agent,
         tool_runtime,
         runtime_status,
-        tokio::time::Instant::now() + gents_tools::surface::PUBLICATION_WAIT,
+        nuclei::time::Instant::now() + gents_tools::surface::PUBLICATION_WAIT,
     )
     .await
 }
@@ -202,7 +202,7 @@ pub(super) async fn resolve_startup_until(
     agent: &Gents,
     tool_runtime: &ToolRuntimeContext,
     runtime_status: &RuntimeStatusHandle,
-    deadline: tokio::time::Instant,
+    deadline: nuclei::time::Instant,
 ) -> Result<(
     Option<super::control_watcher::ControlSubscription>,
     gents_automation::triggers::runtime_snapshot::ResolvedRuntimeSnapshot,
@@ -341,7 +341,7 @@ async fn run_agent_owned(
     .with_native_executables(agent.native_executables().clone());
     registry::probe_and_promote_enabled_backends(&agent.node).await;
 
-    let (control_subscription, resolved_snapshot, stuck_requests) = tokio::select! {
+    let (control_subscription, resolved_snapshot, stuck_requests) = nuclei::select! {
         biased;
         _ = external_shutdown.changed() => return Ok(()),
         resolved = resolve_startup(&agent, &tool_runtime, &runtime_status) => resolved?,
@@ -496,7 +496,7 @@ async fn run_agent_owned(
     );
 
     let service_admission = agent.service_admission();
-    let result = tokio::select! {
+    let result = nuclei::select! {
         biased;
         Some(error) = fatal_error_rx.recv() => Err(error),
         _ = external_shutdown.changed() => Ok(()),

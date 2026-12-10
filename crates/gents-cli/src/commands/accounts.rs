@@ -366,7 +366,7 @@ pub async fn request_usage_reads(
     provider: Option<&str>,
 ) -> Result<UsageReads> {
     let command = UsageReadCommand::signed(identity, trigger, provider).await?;
-    let mut url = reqwest::Url::parse(graphql.url()).context("parsing runtime GraphQL endpoint")?;
+    let mut url = url::Url::parse(graphql.url()).context("parsing runtime GraphQL endpoint")?;
     url.set_path("/accounts/usage/read");
     url.set_query(None);
     url.set_fragment(None);
@@ -375,8 +375,8 @@ pub async fn request_usage_reads(
         access.actor_did().as_deref() == Some(identity.did()),
         "usage request actor does not match its signer"
     );
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+    let client = gents_protocol::graphql::http_client_builder()?
+        .no_redirect()
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
     let response = graphql
@@ -387,7 +387,7 @@ pub async fn request_usage_reads(
     if !status.is_success() {
         if matches!(
             status,
-            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+            net::http::StatusCode::UNAUTHORIZED | net::http::StatusCode::FORBIDDEN
         ) {
             return Err(
                 gents_store::config_client::ConfigClientError::HttpOperationStatus {

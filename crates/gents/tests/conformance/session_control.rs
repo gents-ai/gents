@@ -151,7 +151,7 @@ async fn load_goal(
         .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_session_control_cases_drive_native_interrupt_stop_and_resume() {
     let db = support::trial_store("session-control-generated").await;
     let fixture = support::managed_agent_fixture(&db).await;
@@ -347,7 +347,7 @@ async fn generated_session_control_cases_drive_native_interrupt_stop_and_resume(
     db.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_resume_after_settlement_stages_the_paused_goal_continuation() {
     for resume_case in
         gents_lean_vocab::families::session_control_contracts_resume_after_settlement::cases()

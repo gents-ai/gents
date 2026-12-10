@@ -37,7 +37,7 @@ pub(in crate::runtime::agent::runtime) async fn demote_unbuildable_agents(
     system_log: bool,
     tool_runtime: &ToolRuntimeContext,
     snapshot: &mut ResolvedRuntimeSnapshot,
-    publication_deadline: tokio::time::Instant,
+    publication_deadline: nuclei::time::Instant,
 ) -> Result<()> {
     let mut agent_dids = snapshot.agents.keys().cloned().collect::<Vec<_>>();
     agent_dids.sort();
@@ -124,7 +124,7 @@ pub(in crate::runtime::agent::runtime) async fn validate_startup_snapshot(
     agent: &Gents,
     tool_runtime: &ToolRuntimeContext,
     snapshot: &mut ResolvedRuntimeSnapshot,
-    publication_deadline: tokio::time::Instant,
+    publication_deadline: nuclei::time::Instant,
 ) -> Result<()> {
     snapshot.validate_node_readiness_source().with_context(|| {
         format!(

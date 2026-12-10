@@ -216,7 +216,7 @@ async fn running_background_bash(
     session_id: &str,
 ) -> Result<ToolCallRow, Readiness> {
     let mut changes = access.subscribe_changes("AgentToolCall").await;
-    let mut deadline = tokio::time::Instant::now() + STALL_CEILING;
+    let mut deadline = nuclei::time::Instant::now() + STALL_CEILING;
     let mut last = String::from("no bash call");
     loop {
         let row = read_background_bash(access, session_id).await;
@@ -225,7 +225,7 @@ async fn running_background_bash(
             .map_or_else(|| last.clone(), ToolCallRow::describe);
         if answer != last {
             last = answer;
-            deadline = tokio::time::Instant::now() + STALL_CEILING;
+            deadline = nuclei::time::Instant::now() + STALL_CEILING;
         }
         match row.as_ref().and_then(ToolCallRow::state) {
             Some(ToolCallState::Running) => return Ok(row.expect("running row")),
@@ -237,7 +237,7 @@ async fn running_background_bash(
             }
             _ => {}
         }
-        if tokio::time::timeout_at(deadline, changes.recv())
+        if nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .is_err()
         {
@@ -263,17 +263,17 @@ async fn gate_writer(
 ) -> Result<std::fs::File, Readiness> {
     let tool_call_id = call.tool_call_id.clone().unwrap_or_default();
     let mut changes = access.subscribe_changes("AgentToolCall").await;
-    let mut deadline = tokio::time::Instant::now() + STALL_CEILING;
+    let mut deadline = nuclei::time::Instant::now() + STALL_CEILING;
     let mut last = call.describe();
     let path = gate.to_path_buf();
     let mut open =
-        tokio::task::spawn_blocking(move || std::fs::OpenOptions::new().write(true).open(path));
+        nuclei::task::spawn_blocking(move || std::fs::OpenOptions::new().write(true).open(path));
     loop {
         if let Some(row) = read_tool_call(access, &tool_call_id).await {
             let answer = row.describe();
             if answer != last {
                 last = answer;
-                deadline = tokio::time::Instant::now() + STALL_CEILING;
+                deadline = nuclei::time::Instant::now() + STALL_CEILING;
             }
             if row.state().is_some_and(ToolCallState::is_terminal) {
                 release_gate_open(&mut open, gate).await;
@@ -283,16 +283,14 @@ async fn gate_writer(
                 )));
             }
         }
-        let changed = tokio::select! {
+        let changed = nuclei::select! {
             biased;
             joined = &mut open => {
-                return joined
-                    .map_err(|error| Readiness::Ended(format!("join the gate open: {error}")))?
-                    .map_err(|error| {
-                        Readiness::Ended(format!("open {} for writing: {error}", gate.display()))
-                    });
+                return joined.map_err(|error| {
+                    Readiness::Ended(format!("open {} for writing: {error}", gate.display()))
+                });
             }
-            changed = tokio::time::timeout_at(deadline, changes.recv()) => changed,
+            changed = nuclei::time::timeout_at(deadline, changes.recv()) => changed,
         };
         if changed.is_err() {
             release_gate_open(&mut open, gate).await;
@@ -309,7 +307,7 @@ async fn gate_writer(
 /// nothing outlives the observation.
 #[cfg(unix)]
 async fn release_gate_open(
-    open: &mut tokio::task::JoinHandle<std::io::Result<std::fs::File>>,
+    open: &mut nuclei::Task<std::io::Result<std::fs::File>>,
     gate: &std::path::Path,
 ) {
     use std::os::unix::fs::OpenOptionsExt;
@@ -442,7 +440,7 @@ async fn enqueue_refused_probe(turn: &AcceptedBackgroundTurn, request_id: &str, 
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_shutdown_terminates_a_spawned_background_process() {
     let turn = boot_background_turn("r6-background-shutdown-stop", Vec::new()).await;
     finish_dynamic_turn(&turn);
@@ -453,7 +451,7 @@ async fn runtime_shutdown_terminates_a_spawned_background_process() {
     );
     let directory = tempfile::tempdir().unwrap();
     let gate = directory.path().join("gate");
-    assert!(tokio::process::Command::new("mkfifo")
+    assert!(nuclei::process::Command::new("mkfifo")
         .arg(&gate)
         .status()
         .await
@@ -503,7 +501,7 @@ async fn runtime_shutdown_terminates_a_spawned_background_process() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn a_background_probe_that_never_starts_fails_naming_the_call_state() {
     let turn = boot_background_turn("r6-background-shutdown-refused", Vec::new()).await;
     finish_dynamic_turn(&turn);
@@ -514,7 +512,7 @@ async fn a_background_probe_that_never_starts_fails_naming_the_call_state() {
     );
     let directory = tempfile::tempdir().unwrap();
     let gate = directory.path().join("gate");
-    assert!(tokio::process::Command::new("mkfifo")
+    assert!(nuclei::process::Command::new("mkfifo")
         .arg(&gate)
         .status()
         .await

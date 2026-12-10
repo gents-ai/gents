@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_support::doubles::BudgetExecutor;
 
-#[tokio::test]
+#[nuclei::test]
 async fn shared_trial_budget_reuses_capacity_across_runs_without_exceeding_ceiling() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut a = request(&launching, &pack, "budget-a");
@@ -15,7 +15,7 @@ async fn shared_trial_budget_reuses_capacity_across_runs_without_exceeding_ceili
     let b = prepare_run(&launching.access, &b, Isolation::Embedded)
         .await
         .unwrap();
-    let (started, mut starts) = tokio::sync::mpsc::unbounded_channel();
+    let (started, mut starts) = nuclei::sync::mpsc::unbounded_channel();
     let executor = BudgetExecutor {
         started,
         active: 0.into(),
@@ -40,7 +40,7 @@ async fn shared_trial_budget_reuses_capacity_across_runs_without_exceeding_ceili
         second.1.send(()).unwrap();
         starts.recv().await.unwrap().1.send(()).unwrap();
     };
-    let (a_result, b_result, ()) = tokio::join!(
+    let (a_result, b_result, ()) = nuclei::join!(
         execute_frozen(
             &a,
             &recorder,
@@ -65,7 +65,7 @@ async fn shared_trial_budget_reuses_capacity_across_runs_without_exceeding_ceili
     assert_eq!(opts.trial_budget.as_ref().unwrap().0.available_permits(), 2);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancelled_budget_wait_creates_no_attempt_and_does_not_leak_capacity() {
     assert!(TrialBudget::new(0).is_err());
     let (launching, pack) = launching("captured_rows_count").await;
@@ -103,7 +103,7 @@ async fn cancelled_budget_wait_creates_no_attempt_and_does_not_leak_capacity() {
         views: &views,
     };
     let trial = execute_trial(&context, &planned[0], &stop, &admission_stopped);
-    tokio::pin!(trial);
+    let mut trial = std::pin::pin!(trial);
     assert!(futures::poll!(&mut trial).is_pending());
     cancel.cancel();
     assert!(matches!(trial.await.unwrap(), Slot::Skipped));
@@ -131,7 +131,7 @@ async fn cancelled_budget_wait_creates_no_attempt_and_does_not_leak_capacity() {
     assert_eq!(budget.0.available_permits(), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stopped_budget_wait_finishes_without_waiting_for_unrelated_capacity() {
     assert!(TrialBudget::new(0).is_err());
     let (launching, pack) = launching("captured_rows_count").await;
@@ -169,7 +169,7 @@ async fn stopped_budget_wait_finishes_without_waiting_for_unrelated_capacity() {
         views: &views,
     };
     let trial = execute_trial(&context, &planned[0], &stop, &admission_stopped);
-    tokio::pin!(trial);
+    let mut trial = std::pin::pin!(trial);
     assert!(futures::poll!(&mut trial).is_pending());
     stop.store(true, Ordering::Relaxed);
     admission_stopped.cancel();
@@ -201,7 +201,7 @@ async fn stopped_budget_wait_finishes_without_waiting_for_unrelated_capacity() {
     assert_eq!(budget.0.available_permits(), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn embedded_run_holds_trials_to_the_process_ceiling() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "embedded-ceiling");
@@ -212,7 +212,7 @@ async fn embedded_run_holds_trials_to_the_process_ceiling() {
     let frozen = prepare_run(&launching.access, &request, Isolation::Embedded)
         .await
         .unwrap();
-    let (started, mut starts) = tokio::sync::mpsc::unbounded_channel();
+    let (started, mut starts) = nuclei::sync::mpsc::unbounded_channel();
     let executor = BudgetExecutor {
         started,
         active: 0.into(),
@@ -227,7 +227,7 @@ async fn embedded_run_holds_trials_to_the_process_ceiling() {
             held.push(starts.recv().await.unwrap());
         }
         for _ in 0..64 {
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         }
         assert_eq!(
             executor.active.load(Ordering::SeqCst),
@@ -241,7 +241,7 @@ async fn embedded_run_holds_trials_to_the_process_ceiling() {
             starts.recv().await.unwrap().1.send(()).unwrap();
         }
     };
-    let (outcome, ()) = tokio::join!(
+    let (outcome, ()) = nuclei::join!(
         execute_frozen(
             &frozen,
             &recorder,

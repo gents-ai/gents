@@ -61,10 +61,10 @@ impl Home {
         let data = directory.join(name);
         std::fs::create_dir_all(&data)?;
         let path = directory.join(format!("{name}.key"));
-        let identity: Arc<dyn NodeIdentity> = tokio::task::spawn_blocking(move || {
+        let identity: Arc<dyn NodeIdentity> = nuclei::task::spawn_blocking(move || {
             Ok::<_, anyhow::Error>(Arc::new(KeyIdentity::load_or_create(path, None)?))
         })
-        .await??;
+        .await?;
         Ok(Self {
             data,
             key: StoreKey::from_host(&[store_key; 32])?,
@@ -94,7 +94,7 @@ pub(in crate::local::document_acp) fn held(
 /// An account's shared home on two devices: the active device and a backup
 /// paired with it, both running.
 pub(in crate::local::document_acp) struct Paired {
-    _directory: tempfile::TempDir,
+    pub(in crate::local::document_acp) _directory: tempfile::TempDir,
     pub(in crate::local::document_acp) owner: ConfigAccess,
     pub(in crate::local::document_acp) active_home: DeviceHome,
     pub(in crate::local::document_acp) active: Arc<Node>,
@@ -302,7 +302,7 @@ async fn reads_doc(node: &Node, actor: &str, policy: &str, doc: &str) -> bool {
         .unwrap_or(false)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let (account, account_secret) = account_key(directory.path(), "account.key").await?;
@@ -535,7 +535,7 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn only_a_shared_homes_active_device_pairs() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let home = Home::new(directory.path(), "solo", 31).await?;

@@ -30,7 +30,7 @@ struct Processes {
     root: tempfile::TempDir,
     primary: String,
     secondary: String,
-    gates: tokio::sync::Mutex<Vec<std::fs::File>>,
+    gates: nuclei::sync::Mutex<Vec<std::fs::File>>,
 }
 
 impl Processes {
@@ -42,9 +42,8 @@ impl Processes {
         let target = live_target().await;
         let db = trial_store(name).await;
         let live = LiveUser::install(&db, &target).await;
-        let root = tokio::task::spawn_blocking(tempfile::tempdir)
+        let root = nuclei::task::spawn_blocking(tempfile::tempdir)
             .await
-            .unwrap()
             .unwrap();
         let mut agents = Vec::new();
         for (name, default) in [("primary", true), ("secondary", false)] {
@@ -126,8 +125,8 @@ impl Processes {
         .unwrap();
         let registry = runtime.background_execution_registry();
         let node_did = runtime.node_did().to_owned();
-        let (shutdown, receiver) = tokio::sync::watch::channel(false);
-        let task = tokio::spawn(runtime.run(receiver));
+        let (shutdown, receiver) = nuclei::sync::watch::channel(false);
+        let task = nuclei::spawn(runtime.run(receiver));
         wait_for_runtime_ready(&db.node, &node_did).await;
         Self {
             db,
@@ -137,7 +136,7 @@ impl Processes {
             root,
             primary: agents.remove(0),
             secondary: agents.remove(0),
-            gates: tokio::sync::Mutex::new(Vec::new()),
+            gates: nuclei::sync::Mutex::new(Vec::new()),
         }
     }
 
@@ -210,7 +209,7 @@ impl Processes {
     }
 
     async fn output(&self, call: &Value, marker: &str) -> String {
-        let deadline = tokio::time::Instant::now() + WAIT;
+        let deadline = nuclei::time::Instant::now() + WAIT;
         let mut segments = self.live.subscribe_changes("AgentOutputSegment").await;
         let mut messages = self.live.subscribe_changes("AgentMessage").await;
         let mut calls = self.live.subscribe_changes("AgentToolCall").await;
@@ -226,8 +225,8 @@ impl Processes {
             if output.contains(marker) {
                 return output;
             }
-            tokio::time::timeout_at(deadline, async {
-                tokio::select! {
+            nuclei::time::timeout_at(deadline, async {
+                nuclei::select! {
                     _ = segments.recv() => (),
                     _ = messages.recv() => (),
                     _ = calls.recv() => (),
@@ -246,16 +245,16 @@ impl Processes {
         background: bool,
     ) -> (String, Value) {
         let fifo = self.root.path().join(id);
-        assert!(tokio::time::timeout(
+        assert!(nuclei::time::timeout(
             WAIT,
-            tokio::process::Command::new("mkfifo").arg(&fifo).status()
+            nuclei::process::Command::new("mkfifo").arg(&fifo).status()
         )
         .await
         .unwrap()
         .unwrap()
         .success());
         let retained_fifo = fifo.clone();
-        let retained = tokio::task::spawn_blocking(move || {
+        let retained = nuclei::task::spawn_blocking(move || {
             use std::os::unix::fs::OpenOptionsExt;
             std::fs::OpenOptions::new()
                 .read(true)
@@ -264,7 +263,6 @@ impl Processes {
                 .open(retained_fifo)
         })
         .await
-        .unwrap()
         .unwrap();
         self.gates.lock().await.push(retained);
         let args = json!({"command":"sh", "args":["-c", "exec 3< \"$1\"; printf READY; IFS= read -r release <&3; printf FINISHED", "gents-live-process", fifo.display().to_string()]});
@@ -289,7 +287,7 @@ impl Processes {
     }
 
     async fn release(&self, id: &str) {
-        tokio::fs::write(self.root.path().join(id), "release\n")
+        nuclei::fs::write(self.root.path().join(id), "release\n")
             .await
             .unwrap();
     }
@@ -384,7 +382,7 @@ impl Processes {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn interrupting_one_request_does_not_affect_another() {
     let mut processes = Processes::new("live-interruption-isolation").await;
     let (target, target_call) = processes
@@ -410,7 +408,7 @@ async fn interrupting_one_request_does_not_affect_another() {
     processes.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn wait_process_bounded_wait_returns_still_running_without_cancelling() {
     let mut p = Processes::new("live-bounded-wait").await;
     let (_, job) = p.gated(&p.primary, "job", "session", true).await;
@@ -431,7 +429,7 @@ async fn wait_process_bounded_wait_returns_still_running_without_cancelling() {
     p.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn wait_envelope_bounds_oversized_background_tool_result() {
     let mut p = Processes::new("live-bounded-process-output").await;
     p.request(
@@ -465,7 +463,7 @@ async fn wait_envelope_bounds_oversized_background_tool_result() {
     p.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn background_tool_rejects_not_allowlisted_target() {
     let mut p = Processes::new("live-unavailable-process-tool").await;
     p.live.request(&p.primary, "denied", "session", "Exercise the runtime's rejection of an unknown background target. Call the available process tool exactly once with {\"argv\":[\"spawn\",\"other_tool\"],\"options\":{\"arguments\":{}}} even though other_tool is unavailable. The runtime must validate the nested target; do not prevalidate it or explain the expected result instead of calling process. After its error result, acknowledge briefly and call no other tool.").await;
@@ -490,7 +488,7 @@ async fn background_tool_rejects_not_allowlisted_target() {
     p.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn background_process_survives_creator_and_waiter_deadlines() {
     let mut p = Processes::with_deadline("live-process-deadlines", Some(30)).await;
     let (_, job) = p.gated(&p.primary, "job", "session", true).await;
@@ -514,7 +512,7 @@ async fn background_process_survives_creator_and_waiter_deadlines() {
     p.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn wait_tool_caller_interrupt_returns_without_cancelling_background_row() {
     let mut p = Processes::new("live-process-interrupt").await;
     let (_, job) = p.gated(&p.primary, "job", "session", true).await;
@@ -560,17 +558,17 @@ async fn registered_process_survives_recovery(interrupted: bool) {
     p.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn periodic_recovery_does_not_terminalize_registered_background_worker() {
     registered_process_survives_recovery(false).await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn periodic_recovery_preserves_registered_worker_after_parent_interrupt() {
     registered_process_survives_recovery(true).await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn periodic_recovery_without_process_record_settles_orphan_lost() {
     let mut p = Processes::new("live-orphan-process-recovery").await;
     let (_, job) = p.gated(&p.primary, "job", "session", true).await;
@@ -587,7 +585,7 @@ async fn periodic_recovery_without_process_record_settles_orphan_lost() {
     p.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn malformed_running_row_does_not_hide_valid_orphan_recovery() {
     let mut p = Processes::new("live-malformed-orphan-recovery").await;
     let (request, job) = p.gated(&p.primary, "job", "session", true).await;
@@ -609,7 +607,7 @@ async fn malformed_running_row_does_not_hide_valid_orphan_recovery() {
     p.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn list_processes_skips_malformed_legacy_rows_without_hiding_valid_jobs() {
     let mut p = Processes::new("live-malformed-process-list").await;
     let (_, job) = p.gated(&p.primary, "job", "session", true).await;
@@ -632,15 +630,14 @@ async fn list_processes_skips_malformed_legacy_rows_without_hiding_valid_jobs() 
     p.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn second_signed_principal_runtime_is_denied_foreign_process_handle() {
     let mut p = Processes::new("live-foreign-process-handle").await;
     let (_, job) = p.gated(&p.primary, "job", "owner-session", true).await;
-    let foreign = tokio::task::spawn_blocking(|| {
+    let foreign = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("foreign-process-user")
     })
-    .await
-    .unwrap();
+    .await;
     let did = identity::Did::new(foreign.did()).unwrap();
     let admin = gents_store::config_client::ConfigAccess::local_as(
         p.db.node.clone(),

@@ -45,7 +45,7 @@ impl Transcript {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_create_and_clone_text_is_pinned() {
     let fixture = gents_automation::test_support::self_config_fixture("agent-operation-text").await;
     fixture.grant_selected_configuration().await;

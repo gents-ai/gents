@@ -507,7 +507,7 @@ async fn observe(
     observed
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn generated_completion_stream_traces_replay_retry_publication_and_repair() {
     for case in family::cases::<Failure>() {
         let result = if case.input.missing_capture {
@@ -533,7 +533,7 @@ async fn generated_completion_stream_traces_replay_retry_publication_and_repair(
     }
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn generated_completion_text_discards_retracted_previews() {
     use gents_lean_vocab::families::completion_loop_text as family;
     for case in family::cases() {
@@ -557,7 +557,7 @@ async fn generated_completion_text_discards_retracted_previews() {
     }
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn retry_machine_witnesses_replay_through_the_owned_loop() {
     for case in
         gents_lean_vocab::families::completion_retry_contracts_loop_witness::cases::<String>()

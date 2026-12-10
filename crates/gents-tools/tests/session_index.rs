@@ -23,7 +23,7 @@ async fn session_chunks(access: &ConfigAccess, session_id: &str) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_session_index_defer_flush_incremental_search_and_acp() {
     let db = AgentHome::start("native-session-index-e2e").await;
     let node_did = db.node_identity.did().to_owned();

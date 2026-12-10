@@ -5,7 +5,7 @@ use gents_protocol::{
     operations::request::MessageSendInput,
 };
 
-#[tokio::test]
+#[nuclei::test]
 async fn offline_authored_intents_retain_order_binding_and_preparation_after_reopen(
 ) -> anyhow::Result<()> {
     let home = tempfile::tempdir()?;

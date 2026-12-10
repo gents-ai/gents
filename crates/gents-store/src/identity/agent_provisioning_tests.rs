@@ -1,6 +1,6 @@
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_agent_creator_and_node_owner_control_native_agent() -> anyhow::Result<()> {
     use acp::policy_yaml::{build_policy, parse_policy_yaml};
     use acp::{
@@ -65,7 +65,7 @@ async fn modeled_agent_creator_and_node_owner_control_native_agent() -> anyhow::
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_application_pairing_access_controls_native_overlay() -> anyhow::Result<()> {
     use acp::policy_yaml::{build_policy, parse_policy_yaml};
     use acp::{
@@ -151,7 +151,7 @@ async fn modeled_application_pairing_access_controls_native_overlay() -> anyhow:
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_provider_usage_evidence_reads_follow_the_household_policy() -> anyhow::Result<()> {
     use acp::policy_yaml::{build_policy, parse_policy_yaml};
     use acp::{

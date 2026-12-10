@@ -40,7 +40,7 @@ impl MetaToolContext {
         &self,
         service_id: &str,
         service: &ResolvedMcpService,
-    ) -> anyhow::Result<rmcp::model::ListToolsResult> {
+    ) -> anyhow::Result<gents_protocol::mcp::ListToolsResult> {
         let selection = self
             .service_selection(service_id)
             .ok_or_else(|| anyhow!("MCP service is not selected"))?;
@@ -57,7 +57,7 @@ impl MetaToolContext {
             selection.discovery_timeout_secs,
             crate::mcp::pool::MCP_LIST_TOOLS_TIMEOUT_SECS,
         )?;
-        tokio::time::timeout(
+        nuclei::time::timeout(
             discovery,
             self.mcp_pool.list_tools_with_limits(
                 service_id,
@@ -405,11 +405,11 @@ pub(super) async fn lookup_service(
     resolve_service(&entry, &ctx.local_hostname, ctx.local_subnet.as_deref())
 }
 
-pub(super) fn extract_text(result: &rmcp::model::CallToolResult) -> String {
+pub(super) fn extract_text(result: &gents_protocol::mcp::CallToolResult) -> String {
     result
         .content
         .iter()
-        .filter_map(|c| c.raw.as_text().map(|t| t.text.as_str()))
+        .filter_map(|c| c.as_text())
         .collect::<Vec<_>>()
         .join("\n")
 }

@@ -33,7 +33,7 @@ fn staged(report: &VerifySuitesReport, text: &str) -> bool {
     mentions(report, Area::StagedFixture, text)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_pack_staged_through_fixture_assets_is_held_to_the_loader() {
     let suites = Suites::new();
     let mut case = install_case(
@@ -77,7 +77,7 @@ async fn a_pack_staged_through_fixture_assets_is_held_to_the_loader() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn only_a_weighted_expectation_of_the_refused_file_makes_it_a_repair_target() {
     let stale_readme = json!([{"path": "packs/handbook/README.md", "contains": "Second edition"}]);
     let report = verified(install_case(retired_manifest(), stale_readme.clone())).await;
@@ -139,7 +139,7 @@ async fn only_a_weighted_expectation_of_the_refused_file_makes_it_a_repair_targe
     assert_eq!(report.repair_targets.len(), 1, "{}", report.render());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_text_file_read_through_a_pointer_fails_unless_the_case_grades_its_rewrite() {
     let case = |expect: Value| {
         let mut case = install_case(handbook_manifest(json!(HANDBOOK_ASSETS)), expect);
@@ -167,7 +167,7 @@ async fn a_text_file_read_through_a_pointer_fails_unless_the_case_grades_its_rew
     assert_eq!(report.repair_targets.len(), 1, "{}", report.render());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_staged_pack_config_is_decoded_whatever_its_manifest_selects() {
     let unmoved = json!([{"path": "packs/handbook/README.md", "exists": true}]);
     let broken_config = |manifest: Value| {
@@ -206,7 +206,7 @@ async fn a_staged_pack_config_is_decoded_whatever_its_manifest_selects() {
     assert_eq!(report.repair_targets.len(), 1, "{}", report.render());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_staged_plugin_holds_what_the_pack_builder_reads() {
     let case = |source: Option<&str>, extra: &[&str]| {
         let mut plugin = json!({
@@ -264,7 +264,7 @@ async fn a_staged_plugin_holds_what_the_pack_builder_reads() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_expectation_the_staged_file_already_meets_grades_no_repair() {
     let present = json!([{"path": "packs/handbook/manifest.json", "exists": true}]);
     let report = verified(install_case(retired_manifest(), present)).await;
@@ -281,7 +281,7 @@ async fn an_expectation_the_staged_file_already_meets_grades_no_repair() {
     assert_eq!(report.repair_targets.len(), 1, "{}", report.render());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unstaged_asset_is_repaired_at_the_manifest_or_the_asset_never_at_the_config() {
     let misnamed = || {
         handbook_manifest(json!([
@@ -308,7 +308,7 @@ async fn an_unstaged_asset_is_repaired_at_the_manifest_or_the_asset_never_at_the
     assert_eq!(report.repair_targets.len(), 1, "{}", report.render());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_staged_pack_the_case_grades_the_installing_of_is_a_repair_target() {
     let installing = |coordinate: &str, version: &str, collection: &str, weight: u32| {
         let mut case = install_case(
@@ -355,7 +355,7 @@ async fn a_staged_pack_the_case_grades_the_installing_of_is_a_repair_target() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_plugin_refused_for_its_entry_file_is_repaired_at_that_file() {
     let case = |expect: Value| {
         let mut assets: Vec<&str> = HANDBOOK_ASSETS.to_vec();
@@ -390,7 +390,7 @@ async fn a_plugin_refused_for_its_entry_file_is_repaired_at_that_file() {
     assert_eq!(report.repair_targets.len(), 1, "{}", report.render());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_null_pointer_reads_the_whole_text_as_the_grader_reads_it() {
     let case = |expect: Value| {
         let mut case = install_case(handbook_manifest(json!(HANDBOOK_ASSETS)), expect);
@@ -420,7 +420,7 @@ async fn a_null_pointer_reads_the_whole_text_as_the_grader_reads_it() {
     assert_eq!(report.repair_targets.len(), 1, "{}", report.render());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_fixture_asset_is_read_from_the_subject_a_trial_freezes() {
     let suites = Suites::new();
     let mut case = install_case(

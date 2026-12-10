@@ -4,7 +4,7 @@ use super::*;
 use crate::test_support::doubles::MemoryAppender;
 use gents_protocol::output::PresentationPart;
 
-#[tokio::test]
+#[nuclei::test]
 async fn deferred_host_batches_keep_distinct_producers_and_replace_only_their_own_type() {
     let registry = LiveToolOutputRegistry::default();
     let writer = registry.writer_for("physical-tool").await;
@@ -29,13 +29,13 @@ async fn deferred_host_batches_keep_distinct_producers_and_replace_only_their_ow
     assert!(pending.downcast_ref::<bool>().is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn concurrent_deferred_host_batches_stay_bound_to_their_physical_tool() {
     let registry = LiveToolOutputRegistry::default();
     let first = registry.writer_for("physical-tool").await;
     let second = registry.writer_for("physical-tool").await;
     let unrelated = registry.writer_for("other-tool").await;
-    let (left, right, other) = tokio::join!(
+    let (left, right, other) = nuclei::join!(
         first.record_deferred_writes(DeferredToolWrites::new(7u64)),
         second.record_deferred_writes(DeferredToolWrites::new(String::from("snapshot"))),
         unrelated.record_deferred_writes(DeferredToolWrites::new(false)),
@@ -116,7 +116,7 @@ async fn prepared(
     render(&source, &parts)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn command_layouts_reconstruct_their_exact_text() {
     let stdout = "line \"one\"\nline two\n";
     let stderr = "warn\tthree";
@@ -170,7 +170,7 @@ async fn command_layouts_reconstruct_their_exact_text() {
     assert_eq!(rendered, encoded);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn suffix_channels_select_only_the_retained_tail() {
     let stdout = "head that scrolled away\ntail é kept";
     let start = stdout.find("tail").unwrap();
@@ -274,7 +274,7 @@ fn drained_reads_decode_as_the_whole_stream_does() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn invalid_and_split_bytes_cover_the_lossy_channel() {
     let registry = LiveToolOutputRegistry::default();
     let appender = Arc::new(MemoryAppender::default());
@@ -302,7 +302,7 @@ async fn invalid_and_split_bytes_cover_the_lossy_channel() {
     assert_eq!(*appender.0.lock().unwrap(), raw);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn writer_registration_is_visible_before_first_output_byte() {
     let registry = LiveToolOutputRegistry::default();
     let _writer = registry.writer_for("tool-1").await;

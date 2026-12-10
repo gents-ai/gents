@@ -30,13 +30,14 @@ pub struct StaticEmbedder {
 
 impl StaticEmbedder {
     pub async fn load() -> Result<Self, EmbedError> {
-        tokio::task::spawn_blocking(|| {
+        nuclei::task::spawn_blocking(|| {
             StaticModel::from_bytes(TOKENIZER, WEIGHTS, CONFIG, None)
                 .map(|model| Self {
                     model: Arc::new(Mutex::new(model)),
                 })
                 .map_err(|error| EmbedError::Load(format!("{error:#}")))
         })
+        .join()
         .await
         .map_err(|error| EmbedError::Join(error.to_string()))?
     }
@@ -51,12 +52,13 @@ impl StaticEmbedder {
 
     pub async fn embed(&self, texts: Vec<String>) -> Result<Vec<Vec<f32>>, EmbedError> {
         let model = Arc::clone(&self.model);
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             let model = model
                 .lock()
                 .map_err(|error| EmbedError::Load(error.to_string()))?;
             Ok(model.encode(&texts))
         })
+        .join()
         .await
         .map_err(|error| EmbedError::Join(error.to_string()))?
     }
@@ -64,12 +66,13 @@ impl StaticEmbedder {
     pub async fn embed_one(&self, text: impl Into<String>) -> Result<Vec<f32>, EmbedError> {
         let model = Arc::clone(&self.model);
         let text = text.into();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             let model = model
                 .lock()
                 .map_err(|error| EmbedError::Load(error.to_string()))?;
             Ok(model.encode_single(&text))
         })
+        .join()
         .await
         .map_err(|error| EmbedError::Join(error.to_string()))?
     }
@@ -83,7 +86,7 @@ mod tests {
         vector.iter().map(|value| value * value).sum::<f32>().sqrt()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn bundled_model_embeds_normalized_multilingual_vectors() {
         let embedder = StaticEmbedder::load().await.expect("model loads");
         assert_eq!(embedder.model_id(), MODEL_ID);

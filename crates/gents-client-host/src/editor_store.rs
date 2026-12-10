@@ -2,16 +2,15 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use bytes::Bytes;
-use futures::{SinkExt, StreamExt};
+use gents_desktop_bridge::host::framing::FrameStream;
 use gents_desktop_core::client::journal::ClientStoreKeyProvider;
 use gents_store::client_error::BridgeError;
 use gents_store::client_error::BridgeErrorCode;
 use gents_store::client_journal::paths::DesktopPaths;
 use gents_store::local::store_key::{StoreEncryption, StoreKey, StoreKeyCustody};
+use nuclei::io::{AsyncRead, AsyncWrite};
+use nuclei::sync::Mutex;
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::Mutex;
-use tokio_util::codec::{Framed, LengthDelimitedCodec};
 
 /// This private bootstrap carries only store metadata and key material; a
 /// bounded frame limits allocation before its contents can be validated.
@@ -45,16 +44,14 @@ enum Reply {
     Stored,
 }
 
-pub fn frames<S>(stream: S) -> Framed<S, LengthDelimitedCodec>
+pub fn frames<S>(stream: S) -> FrameStream<S>
 where
     S: AsyncRead + AsyncWrite,
 {
-    LengthDelimitedCodec::builder()
-        .max_frame_length(MAX_FRAME_BYTES)
-        .new_framed(stream)
+    FrameStream::new(stream, MAX_FRAME_BYTES)
 }
 
-pub async fn send<S>(channel: &mut Framed<S, LengthDelimitedCodec>, message: &Message) -> Result<()>
+pub async fn send<S>(channel: &mut FrameStream<S>, message: &Message) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -66,11 +63,11 @@ where
 
 /// The editor owns secret storage and can disconnect or stop responding while
 /// bootstrap waits for it; fail the attachment rather than wait indefinitely.
-pub async fn receive<S>(channel: &mut Framed<S, LengthDelimitedCodec>) -> Result<bytes::BytesMut>
+pub async fn receive<S>(channel: &mut FrameStream<S>) -> Result<bytes::BytesMut>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    tokio::time::timeout(std::time::Duration::from_secs(30), channel.next())
+    nuclei::time::timeout(std::time::Duration::from_secs(30), channel.next())
         .await
         .context("editor secret storage did not respond")?
         .context("editor secret storage disconnected")?
@@ -102,7 +99,7 @@ impl std::error::Error for HistoryUnlockRequired {}
 pub struct Provider<S> {
     home: PathBuf,
     interactive: bool,
-    channel: Mutex<Framed<S, LengthDelimitedCodec>>,
+    channel: Mutex<FrameStream<S>>,
 }
 
 impl<S> std::fmt::Debug for Provider<S> {
@@ -251,7 +248,7 @@ async fn native_key(
     let record = record.clone();
     let key_file = key_file.to_owned();
     let data_path = data_path.to_owned();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         if prevent_prompts {
             gents_server::without_keychain_prompts(|| Ok(record.initialize(&key_file, &data_path)?))
         } else {
@@ -259,7 +256,7 @@ async fn native_key(
         }
     })
     .await
-    .context("loading the editor store key")?
+    .context("loading the editor store key")
 }
 
 #[async_trait::async_trait]
@@ -290,14 +287,14 @@ where
 mod tests {
     use super::*;
 
-    async fn read_message<S>(channel: &mut Framed<S, LengthDelimitedCodec>) -> Message
+    async fn read_message<S>(channel: &mut FrameStream<S>) -> Message
     where
         S: AsyncRead + AsyncWrite + Unpin,
     {
         serde_json::from_slice(&receive(channel).await.unwrap()).unwrap()
     }
 
-    async fn reply<S>(channel: &mut Framed<S, LengthDelimitedCodec>, reply: Reply)
+    async fn reply<S>(channel: &mut FrameStream<S>, reply: Reply)
     where
         S: AsyncRead + AsyncWrite + Unpin,
     {
@@ -307,7 +304,7 @@ mod tests {
             .unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_cached_key_avoids_the_native_keychain_entirely() {
         let home = tempfile::tempdir().unwrap();
         let record = StoreEncryption {
@@ -318,10 +315,10 @@ mod tests {
         };
         let key_file = home.path().join("store.key");
         let data = home.path().join("data");
-        let (native, editor) = tokio::io::duplex(MAX_FRAME_BYTES);
+        let (native, editor) = nuclei::io::duplex(MAX_FRAME_BYTES);
         let provider = Provider::new(home.path().to_owned(), false, native);
         let mut editor = frames(editor);
-        let load = tokio::spawn(async move { provider.load(&record, &key_file, &data).await });
+        let load = nuclei::spawn(async move { provider.load(&record, &key_file, &data).await });
         assert!(matches!(
             read_message(&mut editor).await,
             Message::Store { .. }
@@ -333,11 +330,11 @@ mod tests {
             },
         )
         .await;
-        let key = load.await.unwrap().unwrap();
+        let key = load.await.unwrap();
         key.with_secret(|bytes| assert_eq!(bytes, &[17; 32]));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_cache_miss_never_queries_or_creates_a_native_key() {
         let home = tempfile::tempdir().unwrap();
         let record = StoreEncryption {
@@ -348,21 +345,19 @@ mod tests {
         };
         let key_file = home.path().join("store.key");
         let data = home.path().join("data");
-        let (native, editor) = tokio::io::duplex(MAX_FRAME_BYTES);
+        let (native, editor) = nuclei::io::duplex(MAX_FRAME_BYTES);
         let provider = Provider::new(home.path().to_owned(), false, native);
         let mut editor = frames(editor);
-        let load = tokio::spawn(async move { provider.load(&record, &key_file, &data).await });
+        let load = nuclei::spawn(async move { provider.load(&record, &key_file, &data).await });
         assert!(matches!(
             read_message(&mut editor).await,
             Message::Store { .. }
         ));
         reply(&mut editor, Reply::Use { bytes: None }).await;
-        assert!(HistoryUnlockRequired::occurs_in(
-            &load.await.unwrap().unwrap_err()
-        ));
+        assert!(HistoryUnlockRequired::occurs_in(&load.await.unwrap_err()));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn file_custody_remains_durable_without_an_editor_cache() {
         let home = tempfile::tempdir().unwrap();
         let record = StoreEncryption {
@@ -371,7 +366,7 @@ mod tests {
         };
         let key_file = home.path().join("store.key");
         let data = home.path().join("data");
-        let (native, _editor) = tokio::io::duplex(MAX_FRAME_BYTES);
+        let (native, _editor) = nuclei::io::duplex(MAX_FRAME_BYTES);
         let provider = Provider::new(home.path().to_owned(), false, native);
         let first = provider.load(&record, &key_file, &data).await.unwrap();
         let second = provider.load(&record, &key_file, &data).await.unwrap();
@@ -379,10 +374,10 @@ mod tests {
         assert!(key_file.is_file());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn unavailable_native_keys_require_an_explicit_unlock() {
         let home = tempfile::tempdir().unwrap();
-        let (native, editor) = tokio::io::duplex(MAX_FRAME_BYTES);
+        let (native, editor) = nuclei::io::duplex(MAX_FRAME_BYTES);
         let provider = Provider::new(home.path().to_owned(), false, native);
         provider
             .failed(&HistoryUnlockRequired.into())
@@ -400,10 +395,10 @@ mod tests {
         ));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn incompatible_store_failures_retain_their_class_without_raw_causes() {
         let home = tempfile::tempdir().unwrap();
-        let (native, editor) = tokio::io::duplex(MAX_FRAME_BYTES);
+        let (native, editor) = nuclei::io::duplex(MAX_FRAME_BYTES);
         let provider = Provider::new(home.path().to_owned(), false, native);
         let failure = anyhow::Error::from(gents_protocol::operations::install_repair::IncompatibleStore {
             kind: gents_protocol::operations::install_repair::IncompatibleStoreKind::ForeignVersion,
@@ -421,10 +416,10 @@ mod tests {
         assert!(!error.message.contains("sensitive native cause"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn unknown_startup_failures_remain_retryable_without_raw_causes() {
         let home = tempfile::tempdir().unwrap();
-        let (native, editor) = tokio::io::duplex(MAX_FRAME_BYTES);
+        let (native, editor) = nuclei::io::duplex(MAX_FRAME_BYTES);
         let provider = Provider::new(home.path().to_owned(), false, native);
         provider
             .failed(&anyhow::anyhow!("sensitive native cause"))
@@ -438,7 +433,7 @@ mod tests {
         assert!(!error.message.contains("sensitive native cause"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn missing_editor_keys_never_replace_the_key_for_an_existing_store() {
         let home = tempfile::tempdir().unwrap();
         let record = StoreEncryption {
@@ -449,12 +444,12 @@ mod tests {
         std::fs::create_dir(&data).unwrap();
         std::fs::write(data.join("MANIFEST"), b"existing encrypted store").unwrap();
         let key_file = home.path().join("store.key");
-        let (native, editor) = tokio::io::duplex(MAX_FRAME_BYTES);
+        let (native, editor) = nuclei::io::duplex(MAX_FRAME_BYTES);
         let provider = Provider::new(home.path().to_owned(), false, native);
         let observed_data = data.clone();
         let _editor = editor;
-        let load = tokio::spawn(async move { provider.load(&record, &key_file, &data).await });
-        assert!(load.await.unwrap().is_err());
+        let load = nuclei::spawn(async move { provider.load(&record, &key_file, &data).await });
+        assert!(load.await.is_err());
         assert_eq!(
             std::fs::read(observed_data.join("MANIFEST")).unwrap(),
             b"existing encrypted store"

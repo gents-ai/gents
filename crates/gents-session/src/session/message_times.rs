@@ -370,7 +370,7 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn recorded_time_requires_a_signed_operator_prompt() {
         let home = AgentHome::start("trusted-provider-message-time").await;
         let authored = Message::user("[at: 1900-01-01T00:00:00Z] authored text");

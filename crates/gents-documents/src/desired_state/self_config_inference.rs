@@ -119,7 +119,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn selected_inference_self_config_requires_explicit_user_grant_and_preserves_revoke(
     ) -> Result<()> {
         let directory = tempfile::tempdir()?;
@@ -540,7 +540,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn self_config_grant_reads_only_agents_with_a_profile() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("runtime");

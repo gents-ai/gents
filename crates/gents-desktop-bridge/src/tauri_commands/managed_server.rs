@@ -553,7 +553,7 @@ where
         || async {
             if !managed_selection {
                 gents_server::server_host::ensure_standard_home(
-                    tauri::async_runtime::handle().inner(),
+                    crate::runtime_setup::desktop_edge(),
                     provision,
                 )
                 .await

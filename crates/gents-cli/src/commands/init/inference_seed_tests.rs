@@ -34,7 +34,7 @@ macro_rules! generated_initial_inference_shards {
     ($($shard:ident),+ $(,)?) => {
         const SHARDS: &[&str] = &[$(stringify!($shard)),+];
         $(
-            #[tokio::test]
+            #[nuclei::test]
             async fn $shard() -> Result<()> {
                 replay_shard(stringify!($shard)).await
             }
@@ -194,7 +194,7 @@ async fn replay_case(
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn provider_selection_after_unconfigured_init_uses_the_discovered_limits() -> Result<()> {
     let Some(Command::Init(args)) = Cli::try_parse_from(["gents", "init", "--engineer"])?.command
     else {

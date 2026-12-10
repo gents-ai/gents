@@ -10,8 +10,8 @@ use gents_loop::tool_call_lifecycle::runtime::{
 use gents_protocol::tool_names::CONFIG_TOOL_NAME;
 use gents_store::graphql::escape_graphql_string;
 use gents_toolcalls::test_support::self_config::{config, SelfConfigFixture};
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
-use tokio_util::sync::CancellationToken;
 
 fn config_runtime(
     agent_did: &str,
@@ -131,7 +131,7 @@ fn targets_of(row: &Value) -> Value {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_committed_tools_update_records_one_parented_attempt() {
     let fixture = SelfConfigFixture::new("config-experience-tools").await;
     fixture.grant_selected_configuration().await;
@@ -215,7 +215,7 @@ async fn a_committed_tools_update_records_one_parented_attempt() {
     assert_attempt_parented_to_agent(&fixture, row["_docID"].as_str().expect("attempt doc")).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_cited_problem_receives_the_attempt_under_its_key() {
     let fixture = SelfConfigFixture::new("config-experience-cited").await;
     fixture.grant_selected_configuration().await;
@@ -265,7 +265,7 @@ async fn a_cited_problem_receives_the_attempt_under_its_key() {
     assert_eq!(rows[0]["problem_key"], problem_key);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_preview_records_no_attempt() {
     let fixture = SelfConfigFixture::new("config-experience-preview").await;
     fixture.grant_selected_configuration().await;
@@ -296,7 +296,7 @@ async fn a_preview_records_no_attempt() {
     assert!(attempts(&fixture).await.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn experience_is_refused_on_a_read_or_delete() {
     let fixture = SelfConfigFixture::new("config-experience-read").await;
     fixture.grant_selected_configuration().await;
@@ -329,7 +329,7 @@ async fn experience_is_refused_on_a_read_or_delete() {
     assert!(attempts(&fixture).await.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unknown_problem_refuses_the_whole_write() {
     let fixture = SelfConfigFixture::new("config-experience-unknown").await;
     fixture.grant_selected_configuration().await;
@@ -369,7 +369,7 @@ async fn an_unknown_problem_refuses_the_whole_write() {
     assert!(attempts(&fixture).await.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_batch_records_an_attempt_for_each_item_that_carries_one() {
     let fixture = SelfConfigFixture::new("config-experience-batch").await;
     fixture.grant_selected_configuration().await;
@@ -429,7 +429,7 @@ async fn a_batch_records_an_attempt_for_each_item_that_carries_one() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn experience_is_refused_when_memory_is_disabled() {
     let fixture = SelfConfigFixture::new("config-experience-disabled").await;
     fixture.grant_selected_configuration().await;
@@ -468,7 +468,7 @@ async fn experience_is_refused_when_memory_is_disabled() {
     assert!(attempts(&fixture).await.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_skill_write_records_its_attempt_in_the_same_transaction() {
     let fixture = SelfConfigFixture::new("config-experience-skill").await;
     fixture.grant_selected_configuration().await;
@@ -525,7 +525,7 @@ async fn a_skill_write_records_its_attempt_in_the_same_transaction() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_agent_update_records_its_attempt_against_the_caller() {
     let fixture = SelfConfigFixture::new("config-experience-agent").await;
     fixture.grant_selected_configuration().await;
@@ -580,7 +580,7 @@ async fn an_agent_update_records_its_attempt_against_the_caller() {
         .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_agent_preview_says_the_attempt_was_not_recorded() {
     let fixture = SelfConfigFixture::new("config-experience-agent-preview").await;
     fixture.grant_selected_configuration().await;

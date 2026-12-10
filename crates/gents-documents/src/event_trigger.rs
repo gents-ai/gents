@@ -209,7 +209,7 @@ pub async fn load_trigger_next_run_at_batch(
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
-tokio::task_local! {
+nuclei::task_local! {
     static TRIGGER_CURSOR_BATCH_QUERIES: std::sync::Arc<std::sync::atomic::AtomicUsize>;
 }
 

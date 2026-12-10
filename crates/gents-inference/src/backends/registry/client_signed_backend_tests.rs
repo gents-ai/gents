@@ -2,7 +2,7 @@ use gents_store::node_scope::ContextCalls as _;
 type ProbeKey = (bool, bool, bool);
 type DiscoveryKey = (bool, bool, bool, bool);
 
-#[tokio::test]
+#[nuclei::test]
 async fn user_signed_backend_separates_metadata_and_private_credential() -> anyhow::Result<()> {
     use anyhow::Context;
     use gents_store::identity::NodeIdentity;
@@ -11,7 +11,7 @@ async fn user_signed_backend_separates_metadata_and_private_credential() -> anyh
     let directory = tempfile::tempdir()?;
     let key_dir = directory.path().to_owned();
     let (user, runtime, agent, editor) =
-        tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+        nuclei::task::spawn_blocking(move || -> anyhow::Result<_> {
             Ok((
                 gents_store::identity::KeyIdentity::load_or_create(key_dir.join("user"), None)?,
                 gents_store::identity::KeyIdentity::load_or_create(key_dir.join("runtime"), None)?,
@@ -19,18 +19,17 @@ async fn user_signed_backend_separates_metadata_and_private_credential() -> anyh
                 gents_store::identity::KeyIdentity::load_or_create(key_dir.join("editor"), None)?,
             ))
         })
-        .await??;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await?;
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0")
         .await?
-        .into_std()?;
+        .into_inner();
     let address = listener.local_addr()?;
-    let discovery_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let discovery_address = discovery_listener.local_addr()?;
+    let (discovery_listener, discovery_address) = gents_store::http_server::bind_loopback().await?;
     let discoveries = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let discovered = discoveries.clone();
     let pause = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let waiting = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
+    let waiting = Arc::new(nuclei::sync::Notify::new());
+    let release = Arc::new(nuclei::sync::Notify::new());
     let (pause_server, waiting_server, release_server) =
         (pause.clone(), waiting.clone(), release.clone());
     let app = axum::Router::new().route(
@@ -52,7 +51,7 @@ async fn user_signed_backend_separates_metadata_and_private_credential() -> anyh
             }
         }),
     );
-    let discovery_server = tokio::spawn(async move { axum::serve(discovery_listener, app).await });
+    let discovery_server = gents_store::test_support::spawn_test_router_on(discovery_listener, app);
     let node = Arc::new(
         defra_node::Node::builder()
             .enable_signing()
@@ -382,7 +381,7 @@ async fn user_signed_backend_separates_metadata_and_private_credential() -> anyh
     let reconnect_node = node.clone();
     let reconnect_actor = editor_did.clone();
     let reconnect_node_did = runtime.did().to_owned();
-    let mut reconnecting = tokio::spawn(async move {
+    let mut reconnecting = nuclei::spawn(async move {
         crate::backends::registry::discover_backend_for_actor(
             &reconnect_node,
             &reconnect_actor,
@@ -391,7 +390,7 @@ async fn user_signed_backend_separates_metadata_and_private_credential() -> anyh
         )
         .await
     });
-    tokio::select! {
+    nuclei::select! {
         () = waiting.notified() => {}
         result = &mut reconnecting => panic!("discovery ended before provider request: {result:?}"),
     }
@@ -405,7 +404,7 @@ async fn user_signed_backend_separates_metadata_and_private_credential() -> anyh
     )
     .await?;
     release.notify_one();
-    discovery.push(((true, true, false, true), reconnecting.await?.is_ok()));
+    discovery.push(((true, true, false, true), reconnecting.await.is_ok()));
     pause.store(false, std::sync::atomic::Ordering::SeqCst);
     let rotated = read().await?;
     let catalog_before =
@@ -427,7 +426,7 @@ async fn user_signed_backend_separates_metadata_and_private_credential() -> anyh
     let racing_node = node.clone();
     let racing_actor = editor_did.clone();
     let racing_node_did = runtime.did().to_owned();
-    let mut racing = tokio::spawn(async move {
+    let mut racing = nuclei::spawn(async move {
         crate::backends::registry::discover_backend_for_actor(
             &racing_node,
             &racing_actor,
@@ -436,7 +435,7 @@ async fn user_signed_backend_separates_metadata_and_private_credential() -> anyh
         )
         .await
     });
-    tokio::select! {
+    nuclei::select! {
         () = waiting.notified() => {}
         result = &mut racing => panic!("discovery ended before provider request: {result:?}"),
     }
@@ -449,7 +448,7 @@ async fn user_signed_backend_separates_metadata_and_private_credential() -> anyh
     )
     .await?;
     release.notify_one();
-    discovery.push(((false, true, true, true), racing.await?.is_ok()));
+    discovery.push(((false, true, true, true), racing.await.is_ok()));
     assert_eq!(
         read().await?["data"]["InferenceBackendObservation"][0]["catalogs"],
         catalog_before
@@ -650,7 +649,7 @@ async fn user_signed_backend_separates_metadata_and_private_credential() -> anyh
     let replacing_node = node.clone();
     let replacing_actor = editor_did.clone();
     let replacing_node_did = runtime.did().to_owned();
-    let mut replacing = tokio::spawn(async move {
+    let mut replacing = nuclei::spawn(async move {
         crate::backends::registry::discover_backend_for_actor(
             &replacing_node,
             &replacing_actor,
@@ -659,7 +658,7 @@ async fn user_signed_backend_separates_metadata_and_private_credential() -> anyh
         )
         .await
     });
-    tokio::select! {
+    nuclei::select! {
         () = waiting.notified() => {}
         result = &mut replacing => panic!("discovery ended before provider request: {result:?}"),
     }
@@ -684,7 +683,7 @@ async fn user_signed_backend_separates_metadata_and_private_credential() -> anyh
     .await?;
     assert_ne!(replacement, recreated_doc);
     release.notify_one();
-    discovery.push(((true, false, true, true), replacing.await?.is_ok()));
+    discovery.push(((true, false, true, true), replacing.await.is_ok()));
     for case in gents_lean_vocab::families::household_backend_destination::cases() {
         case.check(moved_published);
     }

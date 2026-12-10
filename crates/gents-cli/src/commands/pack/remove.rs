@@ -107,8 +107,8 @@ fn augment_report(
 #[cfg(test)]
 pub(super) struct RemovalTestPause {
     pub(super) home: std::path::PathBuf,
-    pub(super) reached: tokio::sync::Notify,
-    pub(super) release: tokio::sync::Notify,
+    pub(super) reached: nuclei::sync::Notify,
+    pub(super) release: nuclei::sync::Notify,
 }
 
 #[cfg(test)]
@@ -164,7 +164,7 @@ pub(crate) async fn ensure_home_plugins_unreferenced(
 
 pub(crate) async fn remove_home_install(home: &Path, coordinate: &str) -> Result<Value> {
     let guard = gents_pack::plugin::store::StoreWriter::Offline(home.to_owned())
-        .lock_until(tokio::time::Instant::now() + gents_pack::plugin::store::LEASE_WAIT)
+        .lock_until(nuclei::time::Instant::now() + gents_pack::plugin::store::LEASE_WAIT)
         .await?;
     remove_home_install_with_guard(home, coordinate, guard).await
 }

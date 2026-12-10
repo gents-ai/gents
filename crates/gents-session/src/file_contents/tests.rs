@@ -87,7 +87,7 @@ pub fn edit(tool: &str, before: Option<&[u8]>, after: &[u8]) -> ToolFileChanges 
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "manual equivalent-workload retained-storage measurement"]
 async fn measure_per_observation_file_history_storage() {
     use gents_store::identity::NodeIdentity;
@@ -107,9 +107,7 @@ async fn measure_per_observation_file_history_storage() {
     }
 
     async fn size(path: std::path::PathBuf) -> u64 {
-        tokio::task::spawn_blocking(move || directory_bytes(&path).unwrap())
-            .await
-            .unwrap()
+        nuclei::task::spawn_blocking(move || directory_bytes(&path).unwrap()).await
     }
 
     async fn measure(root: &std::path::Path, text_versions: bool, revisions: &[String]) -> u64 {
@@ -208,10 +206,9 @@ async fn measure_per_observation_file_history_storage() {
         "measurement_scope": "embedded database files after shutdown; same observation metadata, excludes lifecycle writes",
         "source_revision": std::env::var("GENTS_FILE_STORAGE_REVISION").unwrap_or_default(),
     });
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         std::fs::write(output, serde_json::to_vec_pretty(&result).unwrap())
     })
     .await
-    .unwrap()
     .unwrap();
 }

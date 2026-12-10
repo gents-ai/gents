@@ -17,7 +17,7 @@ pub async fn verify(
     author: &str,
 ) -> Result<Value> {
     let ui: Value =
-        serde_json::from_slice(&tokio::fs::read(root.join("editor-workspace-ui.json")).await?)?;
+        serde_json::from_slice(&nuclei::fs::read(root.join("editor-workspace-ui.json")).await?)?;
     let rows = requests(access, node, session).await?;
     ensure!(rows.len() == 2, "workspace input must be admitted once");
     let row = rows
@@ -130,7 +130,7 @@ pub async fn verify(
         "attachment-only submission lost its captured snapshot"
     );
     ensure!(
-        tokio::fs::read_to_string(root.join("second-project/context.rs")).await? == DISK,
+        nuclei::fs::read_to_string(root.join("second-project/context.rs")).await? == DISK,
         "the editor fixture overwrote the unsaved source on disk"
     );
     Ok(json!({

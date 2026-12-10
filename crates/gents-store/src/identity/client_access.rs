@@ -108,14 +108,14 @@ fn retained(response: &serde_json::Value) -> Result<Option<RetainedRequest>, Cli
 pub struct ClientAccessOwner {
     node: Arc<defra_node::Node>,
     identity: Arc<dyn NodeIdentity>,
-    decisions: Arc<tokio::sync::Mutex<()>>,
+    decisions: Arc<nuclei::sync::Mutex<()>>,
 }
 
 impl ClientAccessOwner {
     pub fn new(
         node: Arc<defra_node::Node>,
         identity: Arc<dyn NodeIdentity>,
-        decisions: Arc<tokio::sync::Mutex<()>>,
+        decisions: Arc<nuclei::sync::Mutex<()>>,
     ) -> Self {
         Self {
             node,

@@ -35,11 +35,11 @@ impl DeviceHome {
         let home = root.join(name);
         let data = home.join("data");
         let (lock_home, lock_data) = (home.clone(), data.clone());
-        let lock = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+        let lock = nuclei::task::spawn_blocking(move || -> anyhow::Result<_> {
             std::fs::create_dir_all(&lock_data)?;
             Ok(crate::local::home::lock_store(&lock_home, &lock_data)?)
         })
-        .await??;
+        .await?;
         Ok(Self {
             data,
             lock,
@@ -76,11 +76,9 @@ impl DeviceHome {
         let url = format!("http://{}/api/v0/graphql", listener.local_addr()?);
         let route = crate::config_client::OwnerStagedRoute::new();
         let fence_route = route.clone();
-        let http = defra_node::HttpConfig::with_listener(listener)?
-            .with_authenticated_routes(route.router())
-            .with_router_transform(Arc::new(move |router| {
-                fence_route.wrap_relationship_fence(router)
-            }));
+        let router = route.router();
+        let router_transform: Arc<dyn Fn(axum::Router) -> axum::Router + Send + Sync> =
+            Arc::new(move |router| fence_route.wrap_relationship_fence(router));
         let (node, _admission) = ProtectedBackendStore::open(&self.data, &self.key, &self.lock)
             .await?
             .preflight(&self.key, &self.identity, DocumentAcp::Vera)
@@ -88,7 +86,16 @@ impl DeviceHome {
             .start_node_with_projection(
                 &self.key,
                 self.identity.clone(),
-                move |builder| builder.with_http(http),
+                move |builder| {
+                    let cloned = listener
+                        .try_clone()
+                        .expect("cloning bound loopback listener");
+                    let http = defra_node::HttpConfig::with_listener(cloned)
+                        .expect("building HTTP config from bound listener")
+                        .with_authenticated_routes(router.clone())
+                        .with_router_transform(router_transform.clone());
+                    builder.with_edge(super::test_edge()).with_http(http)
+                },
                 Arc::new(super::NoToolSources),
                 Vec::new(),
                 &crate::node_extension::Extensions::default(),
@@ -169,8 +176,8 @@ pub async fn account_key(
 ) -> anyhow::Result<(ClientSigningCapability, Vec<u8>)> {
     let path = root.join(name);
     let raw =
-        tokio::task::spawn_blocking(move || crate::identity::load_or_create_file_identity(&path))
-            .await??;
+        nuclei::task::spawn_blocking(move || crate::identity::load_or_create_file_identity(&path))
+            .await?;
     let secret = raw.private_key_bytes().to_vec();
     Ok((ClientSigningCapability::from_ed25519_key(&secret)?, secret))
 }
@@ -179,7 +186,7 @@ pub async fn account_key(
 pub async fn node_identity(root: &Path, name: &str) -> anyhow::Result<Arc<dyn NodeIdentity>> {
     let path = root.join(name);
     Ok(Arc::new(
-        tokio::task::spawn_blocking(move || KeyIdentity::load_or_create(path, None)).await??,
+        nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(path, None)).await?,
     ))
 }
 

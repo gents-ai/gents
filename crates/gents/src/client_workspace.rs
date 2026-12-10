@@ -80,7 +80,7 @@ mod tests {
         assert!(classified.message.ends_with("access denied"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_refused_retarget_publishes_nothing_and_a_retry_finishes_a_partial_selection(
     ) -> Result<()> {
         use gents_documents::read_desired_state_record_in_txn;

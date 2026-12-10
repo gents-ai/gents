@@ -145,7 +145,7 @@ async fn notification(h: &JobHarness) -> String {
         {
             return text;
         }
-        tokio::time::timeout(STALL_CEILING, changes.recv())
+        nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .unwrap_or_else(|_| {
                 panic!("no completion notification for {TOOL_CALL}; AgentMessage stalled for {STALL_CEILING:?}")
@@ -153,7 +153,7 @@ async fn notification(h: &JobHarness) -> String {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn job_result_over_4000_bytes_is_truncated_in_the_notification_and_paged_in_full() {
     let (h, row_doc_id) =
         completed_harness("plugin-job-surface-page", json!("x".repeat(5000))).await;

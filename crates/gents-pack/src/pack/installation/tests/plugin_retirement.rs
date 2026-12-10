@@ -359,11 +359,12 @@ fn classify_retirement_error(err: &anyhow::Error) -> PluginRetirementDecision {
     PluginRetirementDecision::RefuseVisible
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_retirement_decision_conforms_to_lean() {
-    let cases = tokio::task::spawn_blocking(|| {
+    let cases = nuclei::task::spawn_blocking(|| {
         gents_lean_vocab::families::contracts_pack_installation_plugin_retirement::cases()
     })
+    .join()
     .await
     .unwrap();
     for case in cases {
@@ -424,11 +425,12 @@ async fn plugin_retirement_decision_conforms_to_lean() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_update_retirement_conforms_to_lean() {
-    let cases = tokio::task::spawn_blocking(|| {
+    let cases = nuclei::task::spawn_blocking(|| {
         gents_lean_vocab::families::contracts_pack_installation_plugin_update_retirement::cases()
     })
+    .join()
     .await
     .unwrap();
     for case in cases {
@@ -612,7 +614,7 @@ async fn plugin_update_retirement_conforms_to_lean() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugins_pack_update_retires_dropped_plugins_or_refuses_when_selected() {
     let fixture = AcpRetirementFixture::setup(&["acme/beta".to_owned()], &[]).await;
     let home = tempfile::tempdir().unwrap();
@@ -878,7 +880,7 @@ async fn install_doc_pack(
     .await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn documents_pack_update_retires_dropped_plugins_or_refuses_when_selected() {
     let fixture = AcpRetirementFixture::setup(&["acme/beta".to_owned()], &[]).await;
     let home = tempfile::tempdir().unwrap();
@@ -947,7 +949,7 @@ async fn documents_pack_update_retires_dropped_plugins_or_refuses_when_selected(
     fixture.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unreadable_agent_with_readable_tools_refuses_without_disclosing_hidden_ids() {
     let fixture = AcpRetirementFixture::setup(&[], &["acme/shared_plug".into()]).await;
 

@@ -29,11 +29,8 @@ pub async fn fetch_local_operator_status(
 ) -> Result<Value> {
     const MAX_STATUS_BYTES: usize = 2 * 1024 * 1024;
     let status_url = runtime_status_url(graphql)?;
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(timeout)
-        .build()
+    let client = gents_protocol::graphql::http_client_builder()
+        .and_then(|builder| builder.no_proxy().no_redirect().timeout(timeout).build())
         .context("building local runtime status client")?;
     let mut response = graphql
         .send_resolving(|graphql| graphql.authorize(client.get(&status_url)))
@@ -59,7 +56,7 @@ pub async fn fetch_local_operator_status(
 }
 
 pub fn runtime_status_url(graphql: &GraphqlEndpoint) -> Result<String> {
-    let mut url = reqwest::Url::parse(graphql.url()).context("parsing GraphQL endpoint URL")?;
+    let mut url = url::Url::parse(graphql.url()).context("parsing GraphQL endpoint URL")?;
     url.set_path("/status");
     url.set_query(None);
     url.set_fragment(None);
@@ -70,7 +67,7 @@ pub fn runtime_status_url(graphql: &GraphqlEndpoint) -> Result<String> {
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn local_operator_status_refuses_redirects_and_oversized_responses() {
         use axum::{routing::get, Router};
         let app = Router::new()
@@ -79,9 +76,7 @@ mod tests {
                 get(|| async { axum::response::Redirect::temporary("/other") }),
             )
             .route("/other", get(|| async { "{}" }));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let (address, server) = gents_store::test_support::spawn_test_router(app).await;
         let endpoint = GraphqlEndpoint::anonymous(format!("http://{address}/api/v0/graphql"));
         assert!(
             fetch_local_operator_status(&endpoint, std::time::Duration::from_secs(2))
@@ -91,9 +86,7 @@ mod tests {
         server.abort();
 
         let app = Router::new().route("/status", get(|| async { "x".repeat(2 * 1024 * 1024 + 1) }));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let (address, server) = gents_store::test_support::spawn_test_router(app).await;
         let endpoint = GraphqlEndpoint::anonymous(format!("http://{address}/api/v0/graphql"));
         assert!(
             fetch_local_operator_status(&endpoint, std::time::Duration::from_secs(2))

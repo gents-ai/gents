@@ -98,7 +98,7 @@ async fn seeded_projection_node(
     (node, access, doc_id)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_edit_receipt_outcome_survives_projection_refresh() {
     use gents_lean_vocab::families::fold_queue_contracts_input_edit_client_observation as observation;
     let (_node, seeded_access, seeded_doc_id) =
@@ -147,7 +147,7 @@ async fn generated_edit_receipt_outcome_survives_projection_refresh() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn incomplete_or_foreign_edit_projection_keeps_store_and_receipt() {
     let node = Arc::new(
         gents_store::test_support::node_builder()

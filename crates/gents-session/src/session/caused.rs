@@ -172,7 +172,7 @@ mod tests {
     use super::*;
     use crate::test_support::lineage_fixtures::{seed_lineage_case, started_node, FIXTURE_DID};
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn generated_plugin_job_lineage_cases_drive_caused_session_readers() {
         let did = FIXTURE_DID;
         for case in gents_lean_vocab::families::plugin_job_lineage_starting::cases() {

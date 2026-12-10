@@ -9,9 +9,10 @@ use anyhow::{Context, Result};
 use base64::Engine;
 use futures::future::BoxFuture;
 use futures::StreamExt;
-use reqwest::header::{HeaderName, HeaderValue};
-use reqwest::{Method, Url};
+use net::http::header::{HeaderName, HeaderValue};
+use net::http::Method;
 use serde_json::{json, Map, Value};
+use url::Url;
 
 /// The host limits guest HTTP fan-out and retained bodies independently of the
 /// guest budget so a single plugin cannot monopolize connections or memory.
@@ -459,7 +460,7 @@ struct SystemLookup;
 impl Lookup for SystemLookup {
     fn lookup(&self, host: String) -> BoxFuture<'static, std::io::Result<Vec<IpAddr>>> {
         Box::pin(async move {
-            Ok(tokio::net::lookup_host((host.as_str(), 0))
+            Ok(nuclei::net::lookup_host((host.as_str(), 0))
                 .await?
                 .map(|addr| addr.ip())
                 .collect())
@@ -472,29 +473,48 @@ impl Lookup for SystemLookup {
 pub(crate) struct InternalAddress(String);
 
 impl InternalAddress {
+    /// External premise: `net::http::Resolve` returns `std::io::Error`, whose
+    /// `Error::source()` omits the custom inner error attached via
+    /// `io::Error::new`, so locating `InternalAddress` checks
+    /// `std::io::Error::get_ref()`.
     pub(crate) fn in_chain<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a Self> {
-        gents_protocol::error_chain::find_source::<Self>(error)
+        gents_protocol::error_chain::find_map_source(error, |cause| {
+            gents_protocol::error_chain::as_owner::<Self>(cause).or_else(|| {
+                cause
+                    .downcast_ref::<std::io::Error>()
+                    .and_then(std::io::Error::get_ref)
+                    .and_then(|inner| gents_protocol::error_chain::as_owner::<Self>(inner))
+            })
+        })
     }
 }
 
 struct Guarded(Arc<dyn Lookup>);
 
-impl reqwest::dns::Resolve for Guarded {
-    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+impl net::http::Resolve for Guarded {
+    type Error = std::io::Error;
+
+    fn resolve(&self, host: String, port: u16) -> net::http::ResolveFuture<Self::Error> {
         let lookup = self.0.clone();
-        let host = name.as_str().to_owned();
         Box::pin(async move {
             // The checked addresses must also be the ones used by this connection, preventing DNS rebinding.
             let addrs = lookup.lookup(host.clone()).await?;
             if let Some(ip) = addrs.iter().find(|ip| !ip_public(ip)) {
-                return Err(Box::new(InternalAddress(internal_refusal(Some(&host), ip))) as _);
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    InternalAddress(internal_refusal(Some(&host), ip)),
+                ));
             }
             if !addresses_allowed(false, &addrs) {
-                return Err(format!("{host} did not resolve").into());
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    format!("{host} did not resolve"),
+                ));
             }
-            let addrs: reqwest::dns::Addrs =
-                Box::new(addrs.into_iter().map(|ip| SocketAddr::new(ip, 0)));
-            Ok(addrs)
+            Ok(addrs
+                .into_iter()
+                .map(|ip| SocketAddr::new(ip, port))
+                .collect())
         })
     }
 }
@@ -643,7 +663,7 @@ impl Refusal {
 pub struct Session {
     coordinate: String,
     grant: NetGrant,
-    client: reqwest::Client,
+    client: net::http::Client,
     request_timeout: Duration,
     requests_sent: usize,
     response_bytes: AtomicUsize,
@@ -672,12 +692,15 @@ impl Session {
             return Ok(None);
         }
         // Do not follow redirects or attach host credentials to plugin requests.
-        let client = reqwest::Client::builder()
-            .connect_timeout(CONNECT_TIMEOUT)
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
-            .dns_resolver(Arc::new(Guarded(lookup)))
-            .build()
+        let client = gents_protocol::graphql::http_client_builder()
+            .and_then(|builder| {
+                builder
+                    .connect_timeout(CONNECT_TIMEOUT)
+                    .no_redirect()
+                    .no_proxy()
+                    .dns_resolver(Arc::new(Guarded(lookup)))
+                    .build()
+            })
             .context("building the plugin HTTP client")?;
         let request_timeout = manifold.http_timeout_ms.map_or(REQUEST_TIMEOUT, |ms| {
             Duration::from_millis(ms).min(REQUEST_TIMEOUT)
@@ -740,9 +763,9 @@ impl Session {
     }
 
     async fn fetch(&self, request: Request, deadline: Instant) -> Result<Value, String> {
-        let wall = tokio::time::Instant::from_std(deadline);
-        let limit = (tokio::time::Instant::now() + self.request_timeout).min(wall);
-        match tokio::time::timeout_at(limit, self.exchange(request)).await {
+        let wall = nuclei::time::Instant::from_std(deadline);
+        let limit = (nuclei::time::Instant::now() + self.request_timeout).min(wall);
+        match nuclei::time::timeout_at(limit, self.exchange(request)).await {
             Ok(result) => result,
             Err(_) => Err("the http request timed out".to_owned()),
         }
@@ -829,7 +852,7 @@ impl Session {
     }
 }
 
-fn send_error(url: &Url, error: &reqwest::Error) -> String {
+fn send_error(url: &Url, error: &net::Error) -> String {
     if let Some(internal) = InternalAddress::in_chain(error) {
         return internal.0.clone();
     }

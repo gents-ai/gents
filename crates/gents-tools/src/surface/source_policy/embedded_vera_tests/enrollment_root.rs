@@ -26,7 +26,7 @@ async fn network_ids(access: &ConfigAccess) -> anyhow::Result<Vec<String>> {
 /// peer networking is not available there.
 /// `a_home_on_the_node_store_enrolls_as_before`: a local home creates its root
 /// once and reloads it on the next start.
-#[tokio::test]
+#[nuclei::test]
 async fn serving_creates_an_enrollment_root_only_on_a_local_home() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     for (name, provider) in [("vera", DocumentAcp::Vera), ("local", DocumentAcp::Local)] {

@@ -113,7 +113,7 @@ pub fn resolve_embedded_collection_name(
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn collection_name_cache_populates_and_discovers_new_collections() {
         let node = gents_store::test_support::node_builder()
             .build()

@@ -2,7 +2,7 @@ use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use tokio::sync::Notify;
+use nuclei::sync::Notify;
 
 use super::STALL_CEILING;
 use crate::config_client::ConfigApplyTxn;
@@ -20,7 +20,7 @@ impl Checkpoint {
     }
 
     pub async fn reached(&self, name: &str) {
-        tokio::time::timeout(STALL_CEILING, self.reached.notified())
+        nuclei::time::timeout(STALL_CEILING, self.reached.notified())
             .await
             .unwrap_or_else(|_| panic!("actor stalled before {name}"));
     }
@@ -50,7 +50,7 @@ pub struct EmbeddedWriteActor {
 
 impl EmbeddedWriteActor {
     pub async fn queued(&self) {
-        tokio::time::timeout(STALL_CEILING, self.queued.notified())
+        nuclei::time::timeout(STALL_CEILING, self.queued.notified())
             .await
             .expect("writer queued at the embedded gate");
         assert!(!self.acquired.load(Ordering::Acquire));

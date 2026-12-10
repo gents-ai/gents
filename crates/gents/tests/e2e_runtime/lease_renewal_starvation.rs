@@ -53,10 +53,10 @@ async fn replay(trace: Trace) {
                 claimed = Some(request);
             }
             "SyncStart" => {
-                load = Some(tokio::spawn(gents_lean_vocab::snapshot()));
+                load = Some(nuclei::spawn(gents_lean_vocab::snapshot()));
             }
             "SyncEnd" => {
-                load.take().unwrap().await.unwrap();
+                load.take().unwrap().await;
             }
             "Tick" => {
                 let Some(now) = clock.as_mut() else { continue };
@@ -116,7 +116,7 @@ async fn replay(trace: Trace) {
     trace.check(if margin { Red::Premise } else { Red::Defect }, &props);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn lease_renewal_starvation_traces() {
     for json in [
         include_str!(

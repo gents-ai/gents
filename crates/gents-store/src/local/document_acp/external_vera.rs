@@ -60,7 +60,7 @@ pub fn parse_rpc_url(raw: &str) -> Result<String, DocumentAcpError> {
             reason: "URL must not be empty".to_owned(),
         });
     }
-    let parsed = reqwest::Url::parse(trimmed).map_err(|error| DocumentAcpError::InvalidRpcUrl {
+    let parsed = url::Url::parse(trimmed).map_err(|error| DocumentAcpError::InvalidRpcUrl {
         url: raw.to_owned(),
         reason: error.to_string(),
     })?;
@@ -236,11 +236,14 @@ pub async fn select_healthy_rpc_url_with_timeout(
     timeout: Duration,
 ) -> Result<SelectedRpcEndpoint, DocumentAcpError> {
     let urls = normalize_rpc_urls(urls)?;
-    let client = reqwest::Client::builder()
-        .timeout(timeout)
-        .connect_timeout(timeout)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
+    let client = gents_protocol::graphql::http_client_builder()
+        .and_then(|builder| {
+            builder
+                .timeout(timeout)
+                .connect_timeout(timeout)
+                .no_redirect()
+                .build()
+        })
         .map_err(|error| DocumentAcpError::ExternalEndpointUnavailable {
             details: format!("failed to construct HTTP client for Vera health probe: {error}"),
         })?;
@@ -298,7 +301,7 @@ enum ProbeOutcome {
 }
 
 async fn probe_endpoint(
-    client: &reqwest::Client,
+    client: &net::http::Client,
     index: usize,
     url: &str,
     expected_chain_id: u64,
@@ -387,7 +390,7 @@ async fn probe_endpoint(
 }
 
 async fn read_bounded_body(
-    mut response: reqwest::Response,
+    mut response: net::http::Response,
     max_bytes: usize,
 ) -> Result<Vec<u8>, String> {
     if response

@@ -161,7 +161,7 @@ mod tests {
         .unwrap()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn writes_manual_request_with_rendered_template_and_manual_lineage() {
         let (db, node_did, agent) = test_node().await;
         let node = db.node.clone();
@@ -216,7 +216,7 @@ mod tests {
         assert!(row["input"].is_null());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn manual_task_template_gets_node_and_ctx_scope() {
         let (db, node_did, agent) = test_node().await;
         let node = db.node.clone();
@@ -256,7 +256,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn writes_manual_request_with_slash_selected_skill_input() {
         let (db, node_did, agent) = test_node().await;
         let node = db.node.clone();
@@ -295,7 +295,7 @@ mod tests {
         assert_eq!(row["input"]["selected_skill_ids"][0], "vuln-scan");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn manual_request_enqueue_matches_lean_model() {
         let (db, node_did, agent) = test_node().await;
         let node = db.node.clone();
@@ -380,7 +380,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn surfaces_template_render_errors() {
         let (db, node_did, agent) = test_node().await;
         let node = db.node.clone();

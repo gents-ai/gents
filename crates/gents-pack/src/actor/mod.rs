@@ -9,9 +9,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gents_store::node_extension;
+use nuclei::sync::CancellationToken;
+use nuclei::Task as JoinHandle;
 use rapidhash::{HashMapExt, RapidHashMap};
-use tokio::task::JoinHandle;
-use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
 use crate::plugin::store::{list_records, read_bytes, InstalledPlugin};
@@ -50,8 +50,8 @@ pub async fn run_pack_actor_supervisor(
     let call_router = node_extension::attached::<PackActorCallRouter>(&node);
 
     let mut running: RapidHashMap<String, RunningActor> = RapidHashMap::new();
-    let mut ticker = tokio::time::interval(RECONCILE_INTERVAL);
-    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut ticker = nuclei::time::interval(RECONCILE_INTERVAL);
+    ticker.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Skip);
 
     loop {
         reconcile_once(
@@ -63,7 +63,7 @@ pub async fn run_pack_actor_supervisor(
             &mut running,
         )
         .await;
-        tokio::select! {
+        nuclei::select! {
             () = cancel.cancelled() => break,
             _ = ticker.tick() => {}
         }
@@ -77,7 +77,7 @@ pub async fn run_pack_actor_supervisor(
         actor.cancel.cancel();
     }
     for (pack_id, actor) in running {
-        if let Err(err) = actor.handle.await {
+        if let Err(err) = actor.handle.join().await {
             warn!(actor = %pack_id, %err, "background WASM pack actor join error on shutdown");
         }
     }
@@ -93,7 +93,10 @@ async fn reconcile_once(
 ) {
     let home = plugin_home.to_path_buf();
     let records: Vec<InstalledPlugin> =
-        match tokio::task::spawn_blocking(move || list_records(&home)).await {
+        match nuclei::task::spawn_blocking(move || list_records(&home))
+            .join()
+            .await
+        {
             Ok(Ok(records)) => records
                 .into_iter()
                 .filter(|r| r.declaration.is_actor())
@@ -143,7 +146,10 @@ async fn reconcile_once(
             .strip_prefix("sha256:")
             .unwrap_or(&rec.digest)
             .to_owned();
-        let bytes = match tokio::task::spawn_blocking(move || read_bytes(&home, &digest)).await {
+        let bytes = match nuclei::task::spawn_blocking(move || read_bytes(&home, &digest))
+            .join()
+            .await
+        {
             Ok(Ok(bytes)) => bytes,
             Ok(Err(err)) => {
                 warn!(actor = %pack_id, %err, "failed reading actor .afb bytes");
@@ -156,7 +162,7 @@ async fn reconcile_once(
         };
         let digest_saved = rec.digest.clone();
         let actor_cancel = parent_cancel.child_token();
-        let handle = tokio::spawn({
+        let handle = nuclei::spawn({
             let node = Arc::clone(node);
             let router = router.cloned();
             let call_router = call_router.cloned();
@@ -236,7 +242,7 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn wasm_actor_persists_kv_and_shuts_down_cleanly() {
         let dir = tempfile::tempdir().expect("tempdir");
         let store = TestStore::open_at(dir.path(), None, Extensions::none())
@@ -324,7 +330,7 @@ mod tests {
         store.node.shutdown().await.expect("shutdown");
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[nuclei::test(threads = 4)]
     async fn two_node_p2p_wasm_actors_exchange_verified_frames_and_persist_kv() {
         use gents_p2p::test_support::transport::{
             test_p2p_config, wait_for_listen_addr, TestP2pAdmission,
@@ -512,7 +518,7 @@ mod tests {
         let router_b_arc = Arc::clone(&router_b);
         let rec_b = make_record();
         let cancel_b_child = cancel_b.clone();
-        let handle_b = tokio::spawn(async move {
+        let handle_b = nuclei::spawn(async move {
             run_actor(
                 node_b_arc,
                 Some(router_b_arc),
@@ -526,7 +532,7 @@ mod tests {
 
         // Wait deterministically for Node B's actor to bind its inbox on router_b (no sleep!).
         while !router_b.has_actor("gents/raft_peer") {
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         }
 
         // Run Node A's actor to send the frame over live QUIC/defra-pinc.
@@ -543,6 +549,7 @@ mod tests {
 
         // Node B's actor exits cleanly as soon as it receives the verified frame and persists KV.
         handle_b
+            .join()
             .await
             .expect("node B actor join")
             .expect("node B actor ran");
@@ -573,7 +580,7 @@ mod tests {
         store_b.node.shutdown().await.expect("shutdown B");
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[nuclei::test(threads = 4)]
     async fn unreachable_peer_does_not_head_of_line_block_live_peer_p2p_send() {
         use gents_p2p::test_support::transport::{
             test_p2p_config, wait_for_listen_addr, TestP2pAdmission,
@@ -705,7 +712,7 @@ mod tests {
 
         let afb_a = build_plugin_afb(&wat_a);
         let cancel_a = CancellationToken::new();
-        tokio::time::timeout(
+        nuclei::time::timeout(
             STALL_CEILING,
             run_actor(
                 Arc::clone(&store_a.node),
@@ -720,7 +727,7 @@ mod tests {
         .expect("actor A must not stall on dead peer send")
         .expect("actor A ran");
 
-        let frame = tokio::time::timeout(STALL_CEILING, inbox_b.recv())
+        let frame = nuclei::time::timeout(STALL_CEILING, inbox_b.recv())
             .await
             .expect("live peer B must receive frame without waiting on dead peer")
             .expect("verified frame");
@@ -733,7 +740,7 @@ mod tests {
         store_b.node.shutdown().await.expect("shutdown B");
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     async fn background_actor_replenishes_fuel_across_host_calls() {
         let dir = tempfile::tempdir().expect("tempdir");
         let store = TestStore::open_at(dir.path(), None, Extensions::none())
@@ -841,7 +848,7 @@ mod tests {
         store.node.shutdown().await.expect("shutdown");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn wasm_actor_handles_sibling_call_and_enforces_pack_isolation() {
         use gents_store::test_support::{STALL_CEILING, UNREACHED_DEADLINE};
 
@@ -916,7 +923,7 @@ mod tests {
             .validate()
             .expect("valid accept_calls-only actor");
 
-        let handle = tokio::spawn({
+        let handle = nuclei::spawn({
             let node = Arc::clone(&store.node);
             let router = Arc::clone(&call_router);
             let afb = build_plugin_afb(&wat);
@@ -933,7 +940,7 @@ mod tests {
             }
         });
 
-        tokio::time::timeout(
+        nuclei::time::timeout(
             STALL_CEILING,
             call_router.wait_for_actor("gents/echo_actor"),
         )
@@ -989,7 +996,7 @@ mod tests {
             .expect("same-pack sibling actor call must succeed");
         assert_eq!(reply, b"pong");
 
-        handle.await.expect("actor join").expect("actor ran");
+        handle.join().await.expect("actor join").expect("actor ran");
 
         let after_exit = call_router
             .call(SiblingActorCall {
@@ -1009,7 +1016,7 @@ mod tests {
         store.node.shutdown().await.expect("shutdown");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn reconcile_once_loads_actor_with_sha256_prefixed_digest() {
         use crate::plugin::store::{content_digest_hex, store_bytes, write_record};
 
@@ -1089,7 +1096,11 @@ mod tests {
         let actor = running
             .remove("gents/supervised_actor")
             .expect("supervisor must spawn actor with sha256:-prefixed digest");
-        actor.handle.await.expect("actor task completed cleanly");
+        actor
+            .handle
+            .join()
+            .await
+            .expect("actor task completed cleanly");
 
         let kv = PackKvStore::for_pack(&store.node, "gents", "supervised_actor").expect("kv");
         assert_eq!(kv.get(b"sup").await.expect("get"), Some(b"ok".to_vec()));

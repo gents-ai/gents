@@ -151,7 +151,7 @@ pub(crate) async fn install_job_fixture(
     let did = db.node_identity.did().to_string();
     let parent_did = fixture.binding.agent_did.clone();
     let child_did = child.agent_did;
-    let archive = tokio::task::spawn_blocking(|| {
+    let archive = nuclei::task::spawn_blocking(|| {
         let source = fixture_dir();
         let staged = tempfile::tempdir().expect("stage the job fixture");
         let bytes = std::fs::read(source.join("manifest.json")).expect("read job manifest");
@@ -181,8 +181,7 @@ pub(crate) async fn install_job_fixture(
         let (bytes, _) = pack_dir(staged.path()).expect("pack the job fixture");
         PackArchive::from_bytes(&bytes).expect("read the job fixture archive")
     })
-    .await
-    .expect("prepare the model-facing job fixture");
+    .await;
     let config = load_pack_config(
         archive.manifest(),
         &PackInstallOptions {
@@ -607,7 +606,7 @@ pub(crate) async fn wait_job(
             Ok(_) | Err(JobReadError::NotYetObservable | JobReadError::NotAJob) => {}
             Err(error) => panic!("job {tool_call_id} is unreadable: {error:?}"),
         }
-        tokio::time::timeout(STALL_CEILING, changes.recv())
+        nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .unwrap_or_else(|_| {
                 panic!("job {tool_call_id} made no progress for {STALL_CEILING:?}; last read: {last:?}")

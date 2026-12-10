@@ -4,7 +4,7 @@
 
 use gents_pack::pack::authoring::{pack_built, scaffold, ScaffoldInput, Template};
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_scaffolded_plugin_builds_and_passes_its_cases_inside_the_sandbox() {
     if !gents_session::workspace::sandbox::workspace_write_sandbox_enforced() {
         return;

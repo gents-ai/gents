@@ -14,7 +14,7 @@ fn provider_tag(turn_index: u32) -> ReplayTag {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn repeated_sources_are_resolved_once_per_selection() {
     let tag = ReplayTag {
         request_doc_id: "request".into(),
@@ -89,7 +89,7 @@ fn headers_of(rows: &[ReplayEvidenceRow]) -> Vec<&str> {
         .collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn seeded_lookup_resolves_only_uncovered_tags_once_and_filters_subsets() {
     let tag0 = provider_tag(0);
     let tag1 = provider_tag(1);
@@ -197,7 +197,7 @@ fn request_ids_and_raw_tool_text(
     (request_ids, raw)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn assembled_history_keeps_the_request_ids_and_raw_tool_text() {
     let config = replay_assembly_config();
     let history = vec![
@@ -247,7 +247,7 @@ async fn assembled_history_keeps_the_request_ids_and_raw_tool_text() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cross_provider_tool_identity_reaches_dispatch_and_rebuilt_history() {
     use crate::backend_provider::BackendProviderKind;
     use crate::provider_input::tool_call_identity_tests::{
@@ -391,7 +391,7 @@ fn replay_assembly_history(tag: &ReplayTag) -> Vec<TaggedMessage> {
     ]
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_seeded_dispatch_assembles_the_same_request_as_a_fresh_resolution() {
     let tag = provider_tag(0);
     let config = replay_assembly_config();
@@ -474,7 +474,7 @@ async fn a_seeded_dispatch_assembles_the_same_request_as_a_fresh_resolution() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn reasoning_identity_matches_the_lean_model() {
     for case in
         gents_lean_vocab::families::request_assembly_reasoning_identity::cases::<String, String>()
@@ -614,7 +614,7 @@ fn stripping_all_reasoning_keeps_ordinary_blocks_and_their_indices() {
     assert_eq!(rows[1].message, Message::user("next"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unpaired_tool_call_with_reasoning_leaves_no_ghost_assistant_on_openai_wire() {
     use crate::backend_provider::BackendProviderKind;
     use crate::openai_wire::OpenAiWireApi;
@@ -748,7 +748,7 @@ async fn unpaired_tool_call_with_reasoning_leaves_no_ghost_assistant_on_openai_w
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stripped_reasoning_only_assistant_leaves_no_ghost_on_responses_wire() {
     use crate::backend_provider::BackendProviderKind;
     use crate::claude_messages_body::ReplayWire;
@@ -825,7 +825,7 @@ async fn stripped_reasoning_only_assistant_leaves_no_ghost_on_responses_wire() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn repair_and_rebuild_drops_reasoning_only_assistants_and_keeps_prompt() {
     use crate::backend_provider::BackendProviderKind;
     use crate::openai_wire::OpenAiWireApi;
@@ -954,7 +954,7 @@ async fn sized_user_text(config: &LoopConfig, raw: usize, fill: char, prompt: &s
     text
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn turn_rebuild_matches_the_lean_model() {
     for case in gents_lean_vocab::families::request_assembly_turn_rebuild::cases::<String>() {
         let i = &case.input;
@@ -1071,7 +1071,7 @@ async fn turn_rebuild_matches_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn every_provider_assembly_rechecks_configuration_before_reading_input() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let calls = Arc::new(AtomicUsize::new(0));
@@ -1110,7 +1110,7 @@ async fn every_provider_assembly_rechecks_configuration_before_reading_input() {
 
 /// A dispatch reports the stubs of the rows it sends: once a turn reduction
 /// drops the stubbed row, the rebuilt request reports none.
-#[tokio::test]
+#[nuclei::test]
 async fn a_reduction_that_drops_a_stubbed_row_drops_its_stub_from_the_dispatch() {
     use gents_protocol::message::{ToolResult, ToolResultContent};
     let mut config = replay_assembly_config();
@@ -1171,7 +1171,7 @@ async fn a_reduction_that_drops_a_stubbed_row_drops_its_stub_from_the_dispatch()
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hidden_tools_stay_out_of_the_provider_request_through_request_binding() {
     use crate::test_support::fixed_tool::FixedTool;
 
@@ -1212,7 +1212,7 @@ async fn hidden_tools_stay_out_of_the_provider_request_through_request_binding()
     assert!(tools[1].hidden());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn responses_reasoning_returns_only_to_its_issuer_whatever_the_prefix_became() {
     use crate::backend_provider::BackendProviderKind;
     use crate::claude_messages_body::ReplayWire;

@@ -8,7 +8,7 @@ use gents_desktop_bridge::{
 use gents_store::client_journal::paths::DesktopPaths;
 use tempfile::tempdir;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn fixed_root_homes_do_not_collide() {
     let tmp = tempdir().expect("tempdir");
     let bridge_root = tmp.path().join("bridge-home");

@@ -214,7 +214,7 @@ pub struct Observer {
     node: Arc<defra_node::Node>,
     client: String,
     bindings: Vec<(String, String)>,
-    active: tokio::sync::Mutex<Vec<Record>>,
+    active: nuclei::sync::Mutex<Vec<Record>>,
 }
 
 impl Observer {
@@ -227,7 +227,7 @@ impl Observer {
             node,
             client,
             bindings,
-            active: tokio::sync::Mutex::new(Vec::new()),
+            active: nuclei::sync::Mutex::new(Vec::new()),
         })
     }
 

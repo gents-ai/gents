@@ -88,7 +88,7 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
     };
     let node_did = resolve_node_did(args.home.as_deref(), args.node_did.as_deref())?;
 
-    let (schema_checks, bundle_result, runtime_row, readiness_row, accounts) = tokio::join!(
+    let (schema_checks, bundle_result, runtime_row, readiness_row, accounts) = nuclei::join!(
         diagnose_schema_presence(&access),
         build_config_export_bundle(&access, &node_did),
         load_runtime_row(&access, &node_did),
@@ -272,7 +272,7 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
             gents_inference::auth::credential::AccountPick::ProviderDefault,
         )
     };
-    let (chatgpt_credential, xai_credential, claude_credential) = tokio::join!(
+    let (chatgpt_credential, xai_credential, claude_credential) = nuclei::join!(
         credential(chatgpt_provider),
         credential(xai_provider),
         credential(claude_provider),

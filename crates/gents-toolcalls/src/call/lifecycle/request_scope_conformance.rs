@@ -55,7 +55,7 @@ async fn queue_snapshot(
     (pending, coalesced)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_background_completion_queue_case_uses_accepted_session_messages() {
     for case in gents_lean_vocab::families::contracts_queue_deadline_completion_delivery::cases() {
         let input = &case.input;

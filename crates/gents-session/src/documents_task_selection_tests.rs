@@ -11,11 +11,11 @@ use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::NodeIdentity;
 
-#[tokio::test]
+#[nuclei::test]
 async fn task_and_agent_target_visibility_follows_modeled_native_selection() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let key_dir = dir.path().to_owned();
-    let (user, runtime, a, b, listener) = tokio::task::spawn_blocking(move || -> Result<_> {
+    let (user, runtime, a, b, listener) = nuclei::task::spawn_blocking(move || -> Result<_> {
         Ok((
             gents_store::identity::KeyIdentity::load_or_create(key_dir.join("user"), None)?,
             gents_store::identity::KeyIdentity::load_or_create(key_dir.join("runtime"), None)?,
@@ -24,10 +24,11 @@ async fn task_and_agent_target_visibility_follows_modeled_native_selection() -> 
             std::net::TcpListener::bind("127.0.0.1:0")?,
         ))
     })
-    .await??;
+    .await?;
     let address = listener.local_addr()?;
     let node = Arc::new(
         defra_node::Node::builder()
+            .with_edge(gents_store::test_support::test_edge())
             .with_node_identity_did(runtime.did())
             .with_node_acp_owner(user.did().to_owned())
             .with_http(defra_node::HttpConfig::with_listener(listener)?)

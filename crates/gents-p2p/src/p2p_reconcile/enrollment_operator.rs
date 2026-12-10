@@ -236,7 +236,7 @@ mod tests {
         DEFAULT_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
     };
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn operator_command_requires_the_live_admin_identity_and_exact_signature() {
         let temp = tempfile::tempdir().unwrap();
         let identity =
@@ -323,7 +323,7 @@ mod tests {
         node
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn operator_nonce_is_atomic_across_concurrency_and_node_restart() {
         let temp = tempfile::tempdir().unwrap();
         let node_path = temp.path().join("node");
@@ -332,7 +332,7 @@ mod tests {
             .parse::<chrono::DateTime<Utc>>()
             .unwrap();
 
-        let (first, second) = tokio::join!(
+        let (first, second) = nuclei::join!(
             consume_operator_nonce(&node, "did:key:admin", "nonce-concurrent", now),
             consume_operator_nonce(&node, "did:key:admin", "nonce-concurrent", now),
         );
@@ -349,7 +349,7 @@ mod tests {
         assert!(replay.to_string().contains("already consumed"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn operator_nonce_retention_deletes_expired_rows_before_consuming_new_nonce() {
         let temp = tempfile::tempdir().unwrap();
         let node = nonce_test_node(&temp.path().join("node")).await;

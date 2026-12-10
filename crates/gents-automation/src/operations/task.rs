@@ -202,14 +202,14 @@ pub async fn wait_command_run(
     timeout_secs: u64,
     poll_secs: u64,
 ) -> Result<CommandTaskRunRecord> {
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
+    let deadline = nuclei::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
     let period = std::time::Duration::from_secs(poll_secs.max(1));
-    let mut poll = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
-    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut poll = nuclei::time::interval_at(nuclei::time::Instant::now() + period, period);
+    poll.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
     let mut last_state = String::from("missing");
     loop {
         let loaded =
-            match tokio::time::timeout_at(deadline, load_command_run(access, node_did, run_id))
+            match nuclei::time::timeout_at(deadline, load_command_run(access, node_did, run_id))
                 .await
             {
                 Ok(result) => result?,
@@ -227,7 +227,7 @@ pub async fn wait_command_run(
             }
             last_state = record.state;
         }
-        if tokio::time::timeout_at(deadline, poll.tick())
+        if nuclei::time::timeout_at(deadline, poll.tick())
             .await
             .is_err()
         {

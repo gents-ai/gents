@@ -7,7 +7,7 @@ use gents_protocol::tool_call::AwaitMode;
 
 /// A completed turn must not read as assignment evidence: only a
 /// complete assignment is the reasonless success form.
-#[tokio::test]
+#[nuclei::test]
 async fn folded_session_message_waits_for_exact_head_and_replays_once() {
     let PublishedSessionMessage {
         admission,
@@ -235,7 +235,7 @@ async fn folded_session_message_waits_for_exact_head_and_replays_once() {
     std::fs::remove_dir_all(&admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn managed_parent_receives_child_completion_without_unrelated_reader_access() {
     let PublishedSessionMessage {
         admission,
@@ -362,7 +362,7 @@ async fn managed_parent_receives_child_completion_without_unrelated_reader_acces
 /// result, then settles with the answer of the wake that delivered it. The
 /// wake is answered before its notice is written, so the notice need not be a
 /// canonical transcript message.
-#[tokio::test]
+#[nuclei::test]
 async fn nested_delegation_answers_from_the_retried_wake() {
     use gents_protocol::request_admission::{
         AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,

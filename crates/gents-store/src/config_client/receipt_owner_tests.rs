@@ -13,11 +13,11 @@ type TestResult<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Sen
 #[derive(Debug, thiserror::Error)]
 enum ReceiptProbeError {
     #[error("reading stable-id receipt")]
-    Read(#[source] reqwest::Error),
+    Read(#[source] net::Error),
     #[error("stable-id receipt status")]
-    Status(#[source] reqwest::Error),
+    Status(#[source] net::Error),
     #[error("decoding stable-id receipt")]
-    Decode(#[source] reqwest::Error),
+    Decode(#[source] net::Error),
     #[error("stable-id receipt query")]
     GraphqlErrors(#[source] gents_protocol::database_error::GraphqlFailure),
 }
@@ -99,20 +99,16 @@ async fn scripted_graphql(
     }
 }
 
-async fn start_server(state: ScriptedWrite) -> TestResult<(String, tokio::task::JoinHandle<()>)> {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let address = listener.local_addr()?;
+async fn start_server(state: ScriptedWrite) -> TestResult<(String, nuclei::Task<()>)> {
     let router = Router::new()
         .route("/api/v0/graphql", post(scripted_graphql))
         .with_state(state);
-    let server = tokio::spawn(async move {
-        let _ = axum::serve(listener, router).await;
-    });
+    let (address, server) = crate::test_support::spawn_test_router(router).await;
     Ok((format!("http://{address}/api/v0/graphql"), server))
 }
 
 async fn receipt_once(endpoint: &str) -> Result<bool, ReceiptProbeError> {
-    let response = reqwest::Client::new()
+    let response = net::http::Client::new(crate::test_support::test_edge())
         .post(endpoint)
         .json(&json!({"query": "{ ReceiptFact { stable_id } }"}))
         .send()
@@ -137,10 +133,10 @@ async fn receipt_once(endpoint: &str) -> Result<bool, ReceiptProbeError> {
 const MUTATION: &str =
     r#"mutation { create_ReceiptFact(input: {stable_id: "stable-id"}) { _docID } }"#;
 
-#[tokio::test]
+#[nuclei::test]
 async fn receipt_recovery_matches_the_lean_model() -> TestResult {
     use gents_lean_vocab::families::receipt_recovery_http as family;
-    let cases = tokio::task::spawn_blocking(family::cases::<Outcome, Post, Read>).await?;
+    let cases = nuclei::task::spawn_blocking(family::cases::<Outcome, Post, Read>).await;
     let observed = futures::future::join_all(cases.iter().map(|case| async {
         let state = ScriptedWrite {
             posts: Arc::new(case.input.posts.clone()),
@@ -172,7 +168,7 @@ async fn receipt_recovery_matches_the_lean_model() -> TestResult {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn delegated_bearer_remains_caller_owned_and_is_redacted() {
     let secret = "Bearer caller-signed-sensitive-token";
     let endpoint = super::GraphqlEndpoint::with_delegated_authorization(

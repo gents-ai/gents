@@ -7,9 +7,9 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::process::Stdio;
 
-use tokio::process::{Child, Command};
+use nuclei::process::{Child, Command};
 
-use super::super::native_spawn::spawn_tokio;
+use super::super::native_spawn::spawn_nuclei;
 use crate::workspace::sandbox::LinuxSandboxConfig;
 
 #[cfg(test)]
@@ -49,8 +49,8 @@ pub(super) fn spawn_child(
             })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .process_group(0);
+            .kill_on_drop(true);
+        command.as_std_mut().process_group(0);
         command.as_std_mut().arg0(program);
         if let Some(environment) = environment {
             command.env_clear().envs(environment);
@@ -65,7 +65,7 @@ pub(super) fn spawn_child(
                     .pre_exec(move || sandbox.apply_in_child());
             }
         }
-        spawn_tokio(&mut command)
+        spawn_nuclei(&mut command)
     };
     #[cfg(target_os = "macos")]
     if let Some(result) = spawn_supplied_path(program, cwd, environment, &spawn) {

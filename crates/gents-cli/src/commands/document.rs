@@ -84,7 +84,7 @@ fn contains_empty_array(value: &Value) -> bool {
 
 async fn create(args: DocumentCreateArgs) -> Result<()> {
     let fields = parse_fields(&args.collection, &args.json)?;
-    let authored_schema = tokio::fs::read_to_string(&args.schema)
+    let authored_schema = nuclei::fs::read_to_string(&args.schema)
         .await
         .with_context(|| format!("reading authored SDL {}", args.schema.display()))?;
     let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;

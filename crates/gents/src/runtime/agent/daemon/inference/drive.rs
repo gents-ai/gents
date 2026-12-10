@@ -1,6 +1,6 @@
 use anyhow::{anyhow, Context, Result};
 use futures::{Stream, StreamExt};
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use super::super::{HandleRequestOutcome, ShutdownDrainFailure};
 use super::{
@@ -31,7 +31,7 @@ pub(super) struct StreamDrive<'a> {
     pub(super) request_id: &'a String,
     pub(super) session_id: &'a String,
     pub(super) request_deadline: RequestDeadline,
-    pub(super) driven_deadline: Option<&'a tokio::sync::Notify>,
+    pub(super) driven_deadline: Option<&'a nuclei::sync::Notify>,
     pub(super) terminal_failure_reason: &'a std::sync::Arc<std::sync::Mutex<Option<String>>>,
     pub(super) max_turns_provenance: MaxTurnsProvenance,
     pub(super) capture:
@@ -42,8 +42,8 @@ pub(super) async fn drive_inference_stream<S>(
     drive: StreamDrive<'_>,
     mut stream: S,
     lifecycle: &mut RequestLifecycle,
-    shutdown: &mut tokio::sync::watch::Receiver<bool>,
-    interrupt_rx: &mut tokio::sync::watch::Receiver<
+    shutdown: &mut nuclei::sync::watch::Receiver<bool>,
+    interrupt_rx: &mut nuclei::sync::watch::Receiver<
         Option<gents_session::request::interrupt::InterruptIntent>,
     >,
 ) -> Result<HandleRequestOutcome>
@@ -82,7 +82,7 @@ where
     loop {
         let mut flush_failure = None;
         let flush_deadline = processor.next_flush_deadline().await;
-        let item = match tokio::select! {
+        let item = match nuclei::select! {
             biased;
             _ = shutdown.changed() => {
                 drop(stream);
@@ -90,7 +90,7 @@ where
                 let request_id = &request_id;
                 let session_id = &session_id;
                 return box_stream_branch(move || async move {
-                    match tokio::time::timeout(
+                    match nuclei::time::timeout(
                         gents_store::config_client::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT,
                         async {
                             match processor.validate_execution().await.map_err(RuntimeSeamError::into_inner) {
@@ -123,7 +123,7 @@ where
                 }).await;
             }
             _ = async {
-                tokio::select! {
+                nuclei::select! {
                     _ = request_token.cancelled() => {},
                     _ = interrupt_rx.changed() => {},
                 }
@@ -152,7 +152,7 @@ where
             }
             _ = async {
                 match flush_deadline {
-                    Some(deadline) => tokio::time::sleep_until(deadline).await,
+                    Some(deadline) => nuclei::time::sleep_until(deadline).await,
                     None => std::future::pending::<()>().await,
                 }
             } => {

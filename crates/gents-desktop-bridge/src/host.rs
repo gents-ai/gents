@@ -1,6 +1,7 @@
 mod actions;
 mod approvals;
 mod connection;
+pub mod framing;
 #[cfg(any(unix, windows))]
 pub mod local;
 pub mod permissions;
@@ -15,10 +16,10 @@ pub use service::ClientHostService;
 use std::sync::Arc;
 
 use crate::client_runtime::ClientRuntime;
+use nuclei::io::{AsyncRead, AsyncWrite};
+use nuclei::sync::CancellationToken;
 use serde::Serialize;
 use serde_json::Value;
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio_util::sync::CancellationToken;
 
 use crate::config::{AppMeta, BootstrapPolicy, ManagedServerPolicy, ResolvedBridgePolicy};
 use crate::snapshot::projection::SnapshotGrants;

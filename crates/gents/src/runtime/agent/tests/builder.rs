@@ -2,7 +2,7 @@ use super::super::*;
 use super::support::*;
 use gents_tools::surface::ToolCeiling;
 
-#[tokio::test]
+#[nuclei::test]
 async fn builder_includes_custom_tools_in_resolved_tool_surface() {
     let (db, _owner_identity, owner) = test_node("builder-custom-tools").await;
     let node = db.node.clone();
@@ -60,7 +60,7 @@ async fn builder_includes_custom_tools_in_resolved_tool_surface() {
         .contains(&"echo_value".to_string()));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn builder_requires_resolvable_backend_documents() {
     let (db, _owner_identity, _owner) = test_node("builder-missing-backend").await;
     let node = db.node.clone();
@@ -85,7 +85,7 @@ async fn builder_requires_resolvable_backend_documents() {
         .contains("agent 'policy-ops' references missing backend missing-backend"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn builder_rejects_backend_vetoed_by_measured_health() {
     let (db, _owner_identity, owner) = test_node("builder-measured-unhealthy").await;
     let node = db.node.clone();

@@ -7,7 +7,7 @@ use crate::cli::{PackRunArgs, PackTestArgs};
 
 pub(crate) type PluginCases = gents_toolcalls::plugin::authoring_test::PluginCases;
 
-pub(crate) async fn test(args: PackTestArgs) -> Result<()> {
+pub(crate) async fn test(args: PackTestArgs, edge: edge::Edge) -> Result<()> {
     let dir = args.dir.unwrap_or_else(|| PathBuf::from("."));
     let check = super::check::check_dir(&dir).await;
     anyhow::ensure!(
@@ -27,7 +27,7 @@ pub(crate) async fn test(args: PackTestArgs) -> Result<()> {
         );
         let run =
             <ScenarioRun as clap::Parser>::try_parse_from(["scenario", &dir.to_string_lossy()])?;
-        super::scenario::run(run.args).await?;
+        super::scenario::run(run.args, edge).await?;
         "passed"
     } else {
         "not run; pass --scenario"
@@ -57,7 +57,7 @@ pub(crate) async fn run_plugin_cases(dir: &Path) -> Result<Vec<PluginCases>> {
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_scaffolded_plugin_passes_its_case_and_a_wrong_expectation_fails() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("format_check");
@@ -98,7 +98,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_case_fetches_through_the_host_from_a_granted_host() {
         let port = crate::commands::plugin::testing::hello_server().await;
         let dir = crate::commands::plugin::testing::http_plugin_pack(port);
@@ -106,7 +106,7 @@ mod tests {
         assert_eq!(results[0].passed, 1, "{:?}", results[0].failures);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_bind_case_binds_its_fixture_directory() {
         let dir = crate::commands::plugin::testing::build_bind_plugin_fixture();
         let results = run_plugin_cases(dir.path()).await.unwrap();

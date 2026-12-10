@@ -10,7 +10,7 @@ use gents_toolcalls::call::lifecycle::admission_fixture::{
 };
 use gents_toolcalls::call::lifecycle::ToolCallLifecycle;
 
-#[tokio::test]
+#[nuclei::test]
 async fn completed_turn_with_live_goal_hands_off_a_non_complete_reason() {
     let PublishedSessionMessage {
         admission,
@@ -117,7 +117,7 @@ async fn completed_turn_with_live_goal_hands_off_a_non_complete_reason() {
 
 /// No-goal and complete-goal sessions are unmistakably distinguished from
 /// each other and from a live assignment.
-#[tokio::test]
+#[nuclei::test]
 async fn completed_turn_without_a_goal_hands_off_assignment_absent() {
     let PublishedSessionMessage {
         admission,
@@ -186,7 +186,7 @@ async fn completed_turn_without_a_goal_hands_off_assignment_absent() {
     std::fs::remove_dir_all(&admission.path).expect("remove fixture");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn completed_turn_with_complete_goal_is_the_reasonless_success_form() {
     let PublishedSessionMessage {
         admission,
@@ -276,7 +276,7 @@ async fn completed_turn_with_complete_goal_is_the_reasonless_success_form() {
 /// the suffix byte-identically and advances the row to `completed`. The
 /// replayed reason is invariant across a Goal status change between
 /// settlement and redrive (the source snapshot never changes on replay).
-#[tokio::test]
+#[nuclei::test]
 async fn crash_before_notice_redrive_renders_the_persisted_assignment_reason() {
     let PublishedSessionMessage {
         admission,

@@ -57,33 +57,36 @@ pub(crate) fn retry_delay(attempt: u32) -> Duration {
 async fn read_devices(data: &Path) -> Result<Vec<HomeDevice>> {
     let data = data.to_path_buf();
     let path = data.join(super::DEPLOYMENT_RECORD);
-    tokio::task::spawn_blocking(move || DeviceList::of(&data).read())
+    nuclei::task::spawn_blocking(move || DeviceList::of(&data).read())
+        .join()
         .await
         .map_err(|source| super::DocumentAcpError::Inspect {
             path,
-            source: std::io::Error::other(source),
+            source: std::io::Error::other(source.to_string()),
         })?
 }
 
 async fn replace_device(data: &Path, device: HomeDevice) -> Result<Option<HomeDevice>> {
     let data = data.to_path_buf();
     let path = data.join(super::DEPLOYMENT_RECORD);
-    tokio::task::spawn_blocking(move || DeviceList::of(&data).replace(device))
+    nuclei::task::spawn_blocking(move || DeviceList::of(&data).replace(device))
+        .join()
         .await
         .map_err(|source| super::DocumentAcpError::Inspect {
             path,
-            source: std::io::Error::other(source),
+            source: std::io::Error::other(source.to_string()),
         })?
 }
 
 async fn restore_device(data: &Path, key: String, previous: Option<HomeDevice>) -> Result<()> {
     let data = data.to_path_buf();
     let path = data.join(super::DEPLOYMENT_RECORD);
-    tokio::task::spawn_blocking(move || DeviceList::of(&data).restore(&key, previous))
+    nuclei::task::spawn_blocking(move || DeviceList::of(&data).restore(&key, previous))
+        .join()
         .await
         .map_err(|source| super::DocumentAcpError::Inspect {
             path,
-            source: std::io::Error::other(source),
+            source: std::io::Error::other(source.to_string()),
         })?
 }
 
@@ -113,7 +116,7 @@ where
                     attempt,
                     "the home's node did not take its device list in time; asking again"
                 );
-                tokio::time::sleep(retry_delay(attempt)).await;
+                nuclei::time::sleep(retry_delay(attempt)).await;
                 attempt = attempt.saturating_add(1);
             }
             Next::Withdraw => return Err(embedded_vera::devices_refused(refused)),

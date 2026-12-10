@@ -8,8 +8,8 @@ use crate::clients::openai_chat::OpenAiChatClient;
 use crate::clients::openai_responses::OpenAiResponsesClient;
 use crate::clients::provider_http::ProviderHttpClient;
 
-async fn complete(endpoint: String, marker: &'static str) -> reqwest::Response {
-    reqwest::Client::new()
+async fn complete(endpoint: String, marker: &'static str) -> net::http::Response {
+    net::http::Client::new(gents_store::test_support::test_edge())
         .post(format!("{endpoint}/chat/completions"))
         .header(header::CONTENT_TYPE, "application/json")
         .body(
@@ -90,7 +90,7 @@ async fn responses(backend: &ScriptedBackend, tool: bool) -> Result<Streamed, St
     stream(client.completion_model("model"), tool).await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_held_call_ends_as_the_test_ends_it() {
     let backend = ScriptedBackend::builder("model")
         .without_usage()
@@ -98,19 +98,19 @@ async fn a_held_call_ends_as_the_test_ends_it() {
         .unwrap();
 
     let released = backend.hold("released-call");
-    let call = tokio::spawn(complete(backend.endpoint().to_owned(), "released-call"));
+    let call = nuclei::spawn(complete(backend.endpoint().to_owned(), "released-call"));
     released.entered().await;
     released.release();
-    let body = call.await.unwrap().text().await.unwrap();
+    let body = call.join().await.unwrap().text().await.unwrap();
     assert!(body.contains(DEFAULT_REPLY), "{body}");
     assert!(body.contains("[DONE]"), "{body}");
     assert!(!body.contains("prompt_tokens"), "usage is off: {body}");
 
     let failed = backend.hold("failed-call");
-    let call = tokio::spawn(complete(backend.endpoint().to_owned(), "failed-call"));
+    let call = nuclei::spawn(complete(backend.endpoint().to_owned(), "failed-call"));
     failed.entered().await;
     failed.fail(503, "provider unavailable");
-    let response = call.await.unwrap();
+    let response = call.join().await.unwrap();
     assert_eq!(response.status().as_u16(), 503);
     assert!(response
         .text()
@@ -119,17 +119,17 @@ async fn a_held_call_ends_as_the_test_ends_it() {
         .contains("provider unavailable"));
 
     let closed = backend.hold("closed-call");
-    let call = tokio::spawn(complete(backend.endpoint().to_owned(), "closed-call"));
+    let call = nuclei::spawn(complete(backend.endpoint().to_owned(), "closed-call"));
     closed.entered().await;
     closed.close();
-    let body = call.await.unwrap().text().await.unwrap();
+    let body = call.join().await.unwrap().text().await.unwrap();
     assert!(
         !body.contains("[DONE]"),
         "a closed stream has no terminal event: {body}"
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn usage_is_reported_unless_turned_off() {
     let backend = ScriptedBackend::start("model", Vec::new()).unwrap();
     let body = complete(backend.endpoint().to_owned(), "any")
@@ -140,7 +140,7 @@ async fn usage_is_reported_unless_turned_off() {
     assert!(body.contains("prompt_tokens"), "{body}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_chat_completions_client_reads_scripted_replies_and_calls() {
     let backend = ScriptedBackend::builder("model")
         .respond(|body| {
@@ -165,7 +165,7 @@ async fn the_chat_completions_client_reads_scripted_replies_and_calls() {
     assert_eq!(backend.observed_completion_requests(), 2);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_responses_client_reads_a_reasoning_tool_turn() {
     let backend = ScriptedBackend::builder("model")
         .unscripted(Unscripted::ReasoningToolTurn)
@@ -184,7 +184,7 @@ async fn the_responses_client_reads_a_reasoning_tool_turn() {
         .all(|request| request.path == "/v1/responses"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_gated_reply_streams_its_chunks_around_the_release() {
     let backend = ScriptedBackend::builder("model")
         .respond(|_| {
@@ -196,12 +196,12 @@ async fn a_gated_reply_streams_its_chunks_around_the_release() {
         .unwrap();
     let call = {
         let endpoint = backend.endpoint().to_owned();
-        tokio::spawn(async move { complete(endpoint, "any").await.text().await.unwrap() })
+        nuclei::spawn(async move { complete(endpoint, "any").await.text().await.unwrap() })
     };
     backend.wait_for_chunks("gate", 1).await;
     assert_eq!(backend.observed_chunks("gate"), 1);
     backend.release("gate");
-    let body = call.await.unwrap();
+    let body = call.join().await.unwrap();
     assert!(body.contains("first") && body.contains(" rest"), "{body}");
 
     let held = ScriptedBackend::start_with_plans(
@@ -212,21 +212,33 @@ async fn a_gated_reply_streams_its_chunks_around_the_release() {
         )],
     )
     .unwrap();
-    let call = tokio::spawn(complete(held.endpoint().to_owned(), "gated"));
+    let call = nuclei::spawn(complete(held.endpoint().to_owned(), "gated"));
     held.wait_for_request("gated").await;
     assert!(!call.is_finished());
     held.release("open");
-    assert!(call.await.unwrap().text().await.unwrap().contains("later"));
+    assert!(call
+        .join()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap()
+        .contains("later"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_models_endpoint_lists_every_model_and_can_be_held() {
     let backend = ScriptedBackend::builder("first")
         .models(&["second"])
         .start()
         .unwrap();
     let models = format!("{}/models", backend.endpoint());
-    let listed = reqwest::get(&models).await.unwrap().text().await.unwrap();
+    let listed = net::http::get(&models, gents_store::test_support::test_edge())
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&listed).unwrap(),
         json!({
@@ -239,20 +251,23 @@ async fn the_models_endpoint_lists_every_model_and_can_be_held() {
     );
 
     let held = backend.hold_models();
-    let probe = tokio::spawn(reqwest::get(models.clone()));
+    let probe = nuclei::spawn(net::http::get(
+        models.clone(),
+        gents_store::test_support::test_edge(),
+    ));
     held.entered().await;
     assert!(!probe.is_finished());
     held.release();
-    assert!(probe.await.unwrap().unwrap().status().is_success());
+    assert!(probe.await.unwrap().status().is_success());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_disconnect_ends_the_request_without_a_response() {
     let backend = ScriptedBackend::builder("model")
         .respond(|_| Some(StreamResponse::Disconnect))
         .start()
         .unwrap();
-    let error = reqwest::Client::new()
+    let error = net::http::Client::new(gents_store::test_support::test_edge())
         .post(format!("{}/chat/completions", backend.endpoint()))
         .body(r#"{"stream":true,"messages":[]}"#)
         .send()

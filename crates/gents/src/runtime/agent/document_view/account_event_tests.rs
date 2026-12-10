@@ -20,7 +20,7 @@ fn claude_sign_in(did: &str, who: &str) -> gents_inference::auth::credential::OA
     )
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn account_events_never_repoint_a_profile() -> Result<()> {
     use gents_inference::auth::credential::{
         resolve_oauth_credential, set_account_enabled, store_sign_in, AccountPick,

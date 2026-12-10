@@ -137,7 +137,7 @@ impl StoreSizeCache {
             state.refreshing = true;
             state.last_attempt = Some(Instant::now());
             let cache = self.clone();
-            tokio::task::spawn_blocking(move || {
+            nuclei::task::spawn_blocking(move || {
                 let measured = directory_size(&dir);
                 if let Ok(mut state) = cache.state.lock() {
                     state.refreshing = false;
@@ -154,7 +154,8 @@ impl StoreSizeCache {
                         ),
                     }
                 }
-            });
+            })
+            .detach();
         }
         state.last
     }
@@ -316,7 +317,7 @@ mod tests {
         assert!(directory_size(&dir.path().join("missing")).is_err());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn store_size_cache_measures_once_per_refresh_window() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("sst"), vec![0u8; 64]).unwrap();
@@ -326,7 +327,7 @@ mod tests {
             if let Some(size) = cache.state.lock().unwrap().last {
                 break size;
             }
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         };
         assert_eq!(measured.bytes, 64);
         std::fs::write(dir.path().join("sst2"), vec![0u8; 64]).unwrap();

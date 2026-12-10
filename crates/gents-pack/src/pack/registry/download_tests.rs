@@ -1,9 +1,9 @@
 use super::*;
 use futures::FutureExt;
+use nuclei::sync::{Mutex, Notify};
 use std::sync::Arc;
-use tokio::sync::{Mutex, Notify};
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn stalled_headers_release_the_turn_without_charging_the_next_download() {
     let reached = Arc::new(Notify::new());
     let entered = reached.clone();
@@ -19,14 +19,13 @@ async fn stalled_headers_release_the_turn_without_charging_the_next_download() {
             }),
         )
         .route("/healthy", axum::routing::get(|| async { "healthy pack" }));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (addr, server) = gents_store::test_support::spawn_test_router(app).await;
+    let base = format!("http://{addr}");
     let client = Arc::new(RegistryClient::new(base.clone()));
     let turn = Arc::new(Mutex::new(()));
     let stalled_client = client.clone();
     let stalled_turn = turn.clone();
-    let mut stalled = tokio::spawn(async move {
+    let mut stalled = nuclei::spawn(async move {
         stalled_client
             .download_headers(format!("{base}/stall").parse().unwrap(), &stalled_turn)
             .await
@@ -36,16 +35,15 @@ async fn stalled_headers_release_the_turn_without_charging_the_next_download() {
         format!("{}/healthy", client.base_url).parse().unwrap(),
         &turn,
     );
-    tokio::pin!(healthy);
+    let mut healthy = std::pin::pin!(healthy);
     assert!(healthy.as_mut().now_or_never().is_none());
-    tokio::time::pause();
-    tokio::time::advance(DOWNLOAD_HEADER_BOUND * 2).await;
-    tokio::time::resume();
-    let result = tokio::time::timeout(Duration::from_secs(5), &mut stalled).await;
+    nuclei::time::pause();
+    nuclei::time::advance(DOWNLOAD_HEADER_BOUND * 2).await;
+    nuclei::time::resume();
+    let result = nuclei::time::timeout(Duration::from_secs(5), &mut stalled).await;
     stalled.abort();
     let error = result
         .expect("stalled headers must release the turn")
-        .unwrap()
         .unwrap_err();
     assert!(
         matches!(
@@ -60,10 +58,10 @@ async fn stalled_headers_release_the_turn_without_charging_the_next_download() {
         .expect("queue time is not the next download's header budget");
     assert_eq!(response.text().await.unwrap(), "healthy pack");
     server.abort();
-    let _ = server.await;
+    let _ = server.join().await;
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn receiving_headers_releases_the_turn_before_the_body_finishes() {
     let body_ready = Arc::new(Notify::new());
     let body_gate = body_ready.clone();
@@ -81,9 +79,8 @@ async fn receiving_headers_releases_the_turn_before_the_body_finishes() {
             }),
         )
         .route("/healthy", axum::routing::get(|| async { "next pack" }));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (addr, server) = gents_store::test_support::spawn_test_router(app).await;
+    let base = format!("http://{addr}");
     let client = RegistryClient::new(base.clone());
     let turn = Mutex::new(());
     let response = client
@@ -95,11 +92,11 @@ async fn receiving_headers_releases_the_turn_before_the_body_finishes() {
         .await
         .unwrap();
     assert_eq!(next.text().await.unwrap(), "next pack");
-    tokio::time::pause();
-    tokio::time::advance(DOWNLOAD_HEADER_BOUND * 2).await;
-    tokio::time::resume();
+    nuclei::time::pause();
+    nuclei::time::advance(DOWNLOAD_HEADER_BOUND * 2).await;
+    nuclei::time::resume();
     body_ready.notify_one();
     assert_eq!(response.text().await.unwrap(), "slow body");
     server.abort();
-    let _ = server.await;
+    let _ = server.join().await;
 }

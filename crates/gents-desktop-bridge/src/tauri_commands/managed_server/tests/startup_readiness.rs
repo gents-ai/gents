@@ -2,9 +2,9 @@ use super::*;
 
 #[tokio::test]
 async fn managed_readiness_reads_status_as_the_user_and_never_the_node_key() {
+    use crate::client_test_support::mock_server::matchers::{method, path};
+    use crate::client_test_support::mock_server::{Mock, MockServer, Request, ResponseTemplate};
     use identity::Identity as _;
-    use wiremock::matchers::{header_regex, method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path().join("node");
     let root = temp.path().join("workspace");
@@ -15,7 +15,7 @@ async fn managed_readiness_reads_status_as_the_user_and_never_the_node_key() {
     let did = identity.did().unwrap().to_string();
     assert!(!gents_store::identity::can_mint_defradb_bearer(&did));
     let server = MockServer::start().await;
-    let endpoint = reqwest::Url::parse(&server.uri()).unwrap();
+    let endpoint = url::Url::parse(&server.uri()).unwrap();
     let config = gents_service::server_host::ServerConfig {
         home: home.clone(),
         http_addr: "127.0.0.1".parse().unwrap(),
@@ -53,7 +53,13 @@ async fn managed_readiness_reads_status_as_the_user_and_never_the_node_key() {
     private["tool_root"] = root.to_string_lossy().into_owned().into();
     Mock::given(method("GET"))
         .and(path("/status"))
-        .and(header_regex("authorization", "^Bearer .+"))
+        .and(|request: &Request| {
+            request
+                .headers
+                .get("authorization")
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|value| value.starts_with("Bearer ") && value.len() > 7)
+        })
         .respond_with(ResponseTemplate::new(200).set_body_json(private))
         .with_priority(1)
         .mount(&server)
@@ -173,13 +179,13 @@ async fn generated_fresh_startup_preserves_enrollment_authority() {
 
 #[tokio::test]
 async fn managed_readiness_after_desktop_enrollment_reads_the_private_status() {
+    use crate::client_test_support::mock_server::matchers::{method, path};
+    use crate::client_test_support::mock_server::{Mock, MockServer, Request, ResponseTemplate};
     use gents_protocol::runtime_connection::RuntimeConnection;
     use gents_store::client_journal::paths::DesktopPaths;
     use gents_store::client_journal::principal_identity::PrincipalIdentity;
     use gents_store::identity::NodeIdentity as _;
     use identity::Identity as _;
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     let (temp, state) = orchestration_state();
     let home = temp.path().join("agent");
@@ -196,7 +202,7 @@ async fn managed_readiness_after_desktop_enrollment_reads_the_private_status() {
     assert_ne!(admin.did(), enrolled_key.did());
 
     let server = MockServer::start().await;
-    let endpoint = reqwest::Url::parse(&server.uri()).unwrap();
+    let endpoint = url::Url::parse(&server.uri()).unwrap();
     let config = gents_service::server_host::ServerConfig {
         home: home.clone(),
         http_addr: "127.0.0.1".parse().unwrap(),
@@ -245,7 +251,7 @@ async fn managed_readiness_after_desktop_enrollment_reads_the_private_status() {
     let admin_did = admin.did().to_owned();
     Mock::given(method("GET"))
         .and(path("/status"))
-        .and(move |request: &wiremock::Request| {
+        .and(move |request: &Request| {
             request
                 .headers
                 .get("authorization")
@@ -297,9 +303,12 @@ async fn managed_readiness_after_desktop_enrollment_reads_the_private_status() {
     assert!(validate_ready_runtime(&unauthorized, &authority, &home).is_err());
 }
 
-fn signed_public(public: serde_json::Value, key_path: &std::path::Path) -> impl wiremock::Respond {
+fn signed_public(
+    public: serde_json::Value,
+    key_path: &std::path::Path,
+) -> impl crate::client_test_support::mock_server::Respond {
     let key = gents_store::identity::load_file_identity(key_path).unwrap();
-    move |request: &wiremock::Request| {
+    move |request: &crate::client_test_support::mock_server::Request| {
         use identity::FullIdentity as _;
         let did = public["node_did"].as_str().unwrap_or_default().to_owned();
         let mut status = gents_store::test_support::local_home_status_now(
@@ -314,6 +323,6 @@ fn signed_public(public: serde_json::Value, key_path: &std::path::Path) -> impl 
                 .entry(field.clone())
                 .or_insert_with(|| value.clone());
         }
-        wiremock::ResponseTemplate::new(200).set_body_json(status)
+        crate::client_test_support::mock_server::ResponseTemplate::new(200).set_body_json(status)
     }
 }

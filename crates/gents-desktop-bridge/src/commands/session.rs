@@ -174,7 +174,7 @@ pub async fn session_snapshot(
         true,
     );
     let (context, ownership, goal, live) =
-        tokio::join!(context_read, ownership_read, goal_read, live_read);
+        nuclei::join!(context_read, ownership_read, goal_read, live_read);
     let goal = snapshot_goal(&session_id, goal)?;
     let context_store = match context {
         Ok(store) => store,

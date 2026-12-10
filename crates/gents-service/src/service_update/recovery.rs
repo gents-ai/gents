@@ -10,11 +10,11 @@ pub(super) async fn restore_unstarted(
     reservation: &mut Option<gents_store::local::home::RuntimeStartupReservation>,
 ) -> Result<bool> {
     let directory = operation_dir(&plan.home, plan.id);
-    let opened = tokio::fs::try_exists(directory.join("startup-attempted.json")).await?
-        || tokio::fs::try_exists(directory.join("candidate-exposed.json")).await?;
+    let opened = nuclei::fs::try_exists(directory.join("startup-attempted.json")).await?
+        || nuclei::fs::try_exists(directory.join("candidate-exposed.json")).await?;
     // Fail closed for plans staged before the exposure marker existed, too.
     let copy = plan.clone();
-    let published = tokio::task::spawn_blocking(move || -> Result<bool> {
+    let published = nuclei::task::spawn_blocking(move || -> Result<bool> {
         if opened || !copy.intent.executable_update {
             return Ok(false);
         }
@@ -23,7 +23,7 @@ pub(super) async fn restore_unstarted(
         Ok(std::fs::read(path)? == copy.next_definition
             && copy.next_definition != copy.prior_definition)
     })
-    .await??;
+    .await?;
     let opened = opened || published;
     let same_build = !plan.intent.executable_update && plan.intent.digest == plan.prior_build;
     if !phase.can_restore_prior(opened, same_build) {
@@ -34,7 +34,7 @@ pub(super) async fn restore_unstarted(
             return Ok(false);
         }
         *reservation = Some(
-            tokio::time::timeout(
+            nuclei::time::timeout(
                 Duration::from_secs(60),
                 gents_store::local::home::reserve_runtime_startup(&plan.home),
             )
@@ -43,7 +43,7 @@ pub(super) async fn restore_unstarted(
         );
     }
     if opened || phase == Phase::Retired {
-        tokio::time::timeout(
+        nuclei::time::timeout(
             Duration::from_secs(120),
             gents_store::local::home::wait_for_store_release(
                 &plan.home,
@@ -54,7 +54,7 @@ pub(super) async fn restore_unstarted(
         .context("runtime still owns its store; no work was force-stopped")??;
     }
     let copy = plan.clone();
-    tokio::task::spawn_blocking(move || -> Result<()> {
+    nuclei::task::spawn_blocking(move || -> Result<()> {
         let _store = gents_store::local::home::lock_home_store(&copy.home)?;
         let config = service_config(&copy)?;
         let manager = NativeServiceManager::new(config.clone())?;
@@ -94,13 +94,13 @@ pub(super) async fn restore_unstarted(
         std::fs::File::open(&copy.home)?.sync_all()?;
         Ok(())
     })
-    .await??;
+    .await?;
     drop(reservation.take());
     let copy = plan.clone();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         NativeServiceManager::new(service_config(&copy)?)?.start(false)
     })
-    .await??;
+    .await?;
     execute::verify_prior_ready(plan, Duration::from_secs(60)).await?;
     Ok(true)
 }

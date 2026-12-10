@@ -7,7 +7,7 @@ use anyhow::{anyhow, Context, Result};
 use serde_json::Value;
 use uuid::Uuid;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn session_list_and_show_include_request_count() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -227,7 +227,7 @@ fn session_fork_against_a_held_store_refuses_with_the_holder_and_the_graphql_esc
 /// published its runtime state the command is routed to it and answered
 /// there. Its port alone is not that event: between the bind and the
 /// publication the same command is refused (`MCOfflineAccessRoutingPortWait`).
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn session_fork_against_a_ready_server_is_answered_by_that_server() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");

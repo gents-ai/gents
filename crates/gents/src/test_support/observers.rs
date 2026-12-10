@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use gents_automation::triggers::snapshot_observer::RuntimeSnapshotObserver;
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 use crate::runtime::agent::{ProcessLifecycleObserver, ProcessLifecycleState};
 use crate::runtime::startup_readiness::StartupBuildFailureObserver;

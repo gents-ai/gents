@@ -129,9 +129,9 @@ pub(in crate::p2p_reconcile) async fn runtime_http_test_node_with_schema(
     identity: &dyn NodeIdentity,
     initial_schema: Option<&str>,
 ) -> (TestNode, String) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let http = defra_node::HttpConfig::with_listener(listener.into_std().unwrap()).unwrap();
+    let http = defra_node::HttpConfig::with_listener(listener.into_inner()).unwrap();
     let test = p2p_node_with_options(Some(identity.did()), Some(http), None, None).await;
     if let Some(schema) = initial_schema {
         test.node
@@ -170,7 +170,7 @@ pub(super) fn collection_id(node: &EmbeddedNode, name: &str) -> String {
 }
 
 pub(in crate::p2p_reconcile) async fn wait_for_active_peer(admin: &EmbeddedRemoteP2pAdmin) {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(10);
     let mut changes = admin
         .node()
         .subscribe(&[defra_node::EventName::PeerConnection]);
@@ -179,7 +179,7 @@ pub(in crate::p2p_reconcile) async fn wait_for_active_peer(admin: &EmbeddedRemot
         if !peers.is_empty() {
             return;
         }
-        tokio::time::timeout_at(deadline, changes.recv())
+        nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .expect("node never reported an active P2P peer")
             .expect("peer connection subscription closed");

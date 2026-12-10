@@ -1,0 +1,4 @@
+---- MODULE MCSessionSiblingContention ----
+EXTENDS SessionSiblingContention
+
+====

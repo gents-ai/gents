@@ -344,6 +344,7 @@ pub async fn agent_session_list(
         Some(_) => None,
     };
     let mut result = Vec::new();
+    let mut result_scopes = Vec::new();
     let mut next_cursor = None;
     let mut exhausted = false;
     for _ in 0..SCAN_PAGES {
@@ -462,9 +463,12 @@ pub async fn agent_session_list(
                 "stopped_at": session.stopped_at,
                 "request_id": active.as_ref().map(|request| &request.request_id),
                 "lifecycle_state": active.as_ref().and_then(|request| request.lifecycle_state),
+                "latest_request_id": Value::Null,
+                "latest_request_lifecycle_state": Value::Null,
                 "last_activity_at": last_activity(session),
                 "can_message": listed.can_message, "can_interrupt": listed.can_interrupt
             }));
+            result_scopes.push(scope);
             if result.len() == limit {
                 exhausted = index + 1 == rows.len() && rows.len() < PAGE_SIZE;
                 break;
@@ -475,8 +479,150 @@ pub async fn agent_session_list(
             break;
         }
     }
+    populate_latest_requests(&access, &mut result, &result_scopes).await;
     result.splice(0..0, starter);
     Ok(
         json!({"ok": true, "sessions": result, "next_cursor": if exhausted { None } else { next_cursor }}),
     )
+}
+
+/// Batch-populates `latest_request_id` and `latest_request_lifecycle_state` for
+/// every listed session row, grouped by `(node_did, requester_did)` so a page
+/// issues batched reads instead of one query per row.
+async fn populate_latest_requests(
+    access: &ConfigAccess,
+    rows: &mut [Value],
+    scopes: &[SessionScope],
+) {
+    let mut grouped =
+        std::collections::BTreeMap::<(String, Option<String>), Vec<(usize, String)>>::new();
+    for (index, scope) in scopes.iter().enumerate() {
+        grouped
+            .entry((scope.node_did.clone(), scope.requester_did.clone()))
+            .or_default()
+            .push((index, scope.session_id.clone()));
+    }
+    for ((node_did, requester_did), entries) in grouped {
+        let session_ids: Vec<String> = entries.iter().map(|(_, id)| id.clone()).collect();
+        let mut loaded = crate::session::load_latest_requests_per_session(
+            access,
+            &node_did,
+            &session_ids,
+            Some(requester_did.as_deref()),
+        )
+        .await;
+        for (index, session_id) in entries {
+            let outcome = loaded.remove(&session_id).unwrap_or(Ok(None));
+            let (latest_request_id, latest_request_lifecycle_state) =
+                latest_request_fields(&session_id, outcome);
+            if let Some(object) = rows[index].as_object_mut() {
+                object.insert("latest_request_id".into(), latest_request_id);
+                object.insert(
+                    "latest_request_lifecycle_state".into(),
+                    latest_request_lifecycle_state,
+                );
+            }
+        }
+    }
+}
+
+/// The `latest_request_id` and `latest_request_lifecycle_state` values of one
+/// listed row. A loader error for this session leaves both `null` and is
+/// logged with the session id, so one bad session never fails the listing;
+/// `agent read` still reports the same error.
+fn latest_request_fields(
+    session_id: &str,
+    loaded: Result<Option<crate::session::SessionRequestFact>>,
+) -> (Value, Value) {
+    match loaded {
+        Ok(Some(fact)) => (
+            json!(fact.observed.request_id),
+            json!(fact.observed.lifecycle_state),
+        ),
+        Ok(None) => (Value::Null, Value::Null),
+        Err(error) => {
+            tracing::warn!(
+                session_id,
+                error = %format!("{error:#}"),
+                "latest request unavailable for listed session"
+            );
+            (Value::Null, Value::Null)
+        }
+    }
+}
+
+#[cfg(test)]
+mod latest_request_field_tests {
+    use super::*;
+    use gents_protocol::request_lifecycle::RequestLifecycleState;
+    use std::io::Write;
+    use std::sync::Mutex;
+
+    #[derive(Clone, Default)]
+    struct Captured(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Captured {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn fields_with_log(
+        loaded: Result<Option<crate::session::SessionRequestFact>>,
+    ) -> ((Value, Value), String) {
+        let captured = Captured::default();
+        let writer = captured.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .finish();
+        let fields = tracing::subscriber::with_default(subscriber, || {
+            latest_request_fields("listed-session", loaded)
+        });
+        let log = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+        (fields, log)
+    }
+
+    #[test]
+    fn a_loader_error_nulls_both_fields_and_logs_the_session() {
+        let ((id, state), log) = fields_with_log(Err(anyhow::anyhow!(
+            "request-head selection found duplicate logical request roots"
+        )));
+        assert_eq!(id, Value::Null);
+        assert_eq!(state, Value::Null);
+        assert!(log.contains("WARN"), "{log}");
+        assert!(log.contains("listed-session"), "{log}");
+        assert!(log.contains("duplicate logical request roots"), "{log}");
+    }
+
+    #[test]
+    fn a_loaded_request_fills_both_fields_without_a_warning() {
+        let fact = crate::session::SessionRequestFact {
+            node_did: "node".to_owned(),
+            session_id: "listed-session".to_owned(),
+            requester_did: Some("caller".to_owned()),
+            agent_did: "worker".to_owned(),
+            created_at: "2026-12-08T00:00:00Z".to_owned(),
+            terminalized_at: None,
+            hop: 0,
+            observed: gents_protocol::session::SessionRequestObservation {
+                request_doc_id: "doc".to_owned(),
+                request_id: "request-1".to_owned(),
+                lifecycle_state: RequestLifecycleState::Pending,
+            },
+        };
+        let ((id, state), log) = fields_with_log(Ok(Some(fact)));
+        assert_eq!(id, "request-1");
+        assert_eq!(state, json!(RequestLifecycleState::Pending));
+        assert_eq!(state, "pending");
+        assert!(log.is_empty(), "{log}");
+
+        let ((id, state), log) = fields_with_log(Ok(None));
+        assert_eq!((id, state), (Value::Null, Value::Null));
+        assert!(log.is_empty(), "{log}");
+    }
 }

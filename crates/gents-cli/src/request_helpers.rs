@@ -241,7 +241,7 @@ pub(crate) fn write_json_output_file(path: &Path, value: &Value) -> Result<()> {
     Ok(())
 }
 
-tokio::task_local! {
+nuclei::task_local! {
     /// Set while a command runs for an embedding caller (the desktop): its
     /// report is kept here instead of printed. Not request context: it is
     /// where the command's standard output goes, and it names no actor,
@@ -448,7 +448,7 @@ mod capture_report_tests {
     use gents_pack::pack::PackChangeError;
     use serde_json::json;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn capture_report_preserves_captured_output_on_anyhow_error() {
         let error = capture_report::<_, anyhow::Error>(async {
             print_json(&json!({
@@ -473,7 +473,7 @@ mod capture_report_tests {
         assert!(rendered.contains("checksum mismatch"), "{rendered}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn capture_report_preserves_pack_change_other_report_and_typed_refusals() {
         let other = capture_report::<_, PackChangeError>(async {
             print_json(&json!({

@@ -321,12 +321,26 @@ impl ApplicationPolicy {
         Ok(acp::policy_yaml::generate_policy_id(&parsed, 0))
     }
 
+    /// Deterministic Vera policy ID for canonical policy YAML when created by `creator_did`.
+    pub fn predict_vera_policy_id(
+        yaml: &str,
+        nonce: acp::PolicyNonce,
+        creator_did: &str,
+    ) -> Result<String, PolicyIdError> {
+        vera_modules::acp::AcpModule::predict_policy_id(
+            yaml,
+            &vera_modules::acp::types::PolicyMarshalingType::ShortYaml,
+            &vera_modules::acp::types::PolicyNonce(nonce.0),
+            &vera_delegation::did_spelling::wire(creator_did),
+        )
+        .map_err(|err| PolicyIdError::PredictVeraId(err.to_string()))
+    }
+
     /// Deterministic Vera policy ID for this admitted policy when created by `creator_did`.
     pub fn deterministic_vera_policy_id(&self, creator_did: &str) -> Result<String, PolicyIdError> {
         let yaml = self.yaml();
         let nonce = Self::deterministic_policy_nonce(&yaml);
-        vera::vera_rs::predict_policy_id(&yaml, nonce, creator_did)
-            .map_err(|err| PolicyIdError::PredictVeraId(err.to_string()))
+        Self::predict_vera_policy_id(&yaml, nonce, creator_did)
     }
 
     /// Deterministic policy ID for this admitted policy on `provider`.

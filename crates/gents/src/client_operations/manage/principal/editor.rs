@@ -350,7 +350,7 @@ mod tests {
         Ok((runtime, access))
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn config_editor_saves_canonical_fields_and_retains_private_authentication() -> Result<()>
     {
         let (runtime, access) = fixture().await?;
@@ -418,7 +418,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn config_editor_allows_only_one_writer_from_the_same_revision() -> Result<()> {
         let (runtime, access) = fixture().await?;
         let editor = runtime.node_did();
@@ -431,7 +431,7 @@ mod tests {
         .await?;
         let first = original.content.replace("Original", "First editor");
         let second = original.content.replace("Original", "Second editor");
-        let (first, second) = tokio::join!(
+        let (first, second) = nuclei::join!(
             save_config_editor_on(
                 &access,
                 editor,
@@ -466,7 +466,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn config_editor_native_authentication_rejects_stale_edits_and_retains_public_settings(
     ) -> Result<()> {
         let (runtime, access) = fixture().await?;
@@ -528,7 +528,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn backend_rotation_round_trips_and_keeps_the_other_fields() -> Result<()> {
         let (runtime, access) = fixture().await?;
         let editor = runtime.node_did();
@@ -583,7 +583,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn backend_rotation_refuses_a_stale_revision_and_changes_nothing() -> Result<()> {
         let (runtime, access) = fixture().await?;
         let editor = runtime.node_did();
@@ -618,7 +618,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn backend_rotation_refuses_a_backend_that_cannot_rotate() -> Result<()> {
         let (runtime, access) = fixture().await?;
         let editor = runtime.node_did();

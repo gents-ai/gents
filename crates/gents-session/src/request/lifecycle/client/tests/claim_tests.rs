@@ -199,7 +199,7 @@ async fn authorize_directly(
 /// Builds the case's world through the production writers, then replays its
 /// claim against `ClientClaimAdmission::authorize_in_txn` directly (the
 /// decision) and through the claim transaction (the request's effect).
-#[tokio::test]
+#[nuclei::test]
 async fn signed_client_claim_uses_transaction_bound_intent_and_native_permissions() {
     for (index, case) in
         gents_lean_vocab::families::cross_actor_authorization_signed_client_claim::cases()
@@ -715,7 +715,7 @@ async fn assert_claimed_execution(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_tool_control_receipts_require_selected_agent_and_exact_intent() {
     use gents_protocol::process_control::{
         ProcessControlOutcome, ToolControlReceipt, ToolControlReceiptOutcome,
@@ -806,7 +806,7 @@ async fn generated_tool_control_receipts_require_selected_agent_and_exact_intent
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn active_client_steer_rechecks_its_own_author_at_atomic_consumption() {
     let dir = tempfile::tempdir().unwrap();
     let collaborator =

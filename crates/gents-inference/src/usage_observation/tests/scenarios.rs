@@ -73,17 +73,17 @@ fn answer(response: Response, path: &str) -> Option<(u16, &'static str)> {
 }
 
 async fn upstream() -> Upstream {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use nuclei::io::{AsyncReadExt, AsyncWriteExt};
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let requests = Arc::new(AtomicU64::new(0));
     let response = Arc::new(std::sync::Mutex::new(Response::Windows));
     let (count, current) = (requests.clone(), response.clone());
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
             let (count, current) = (count.clone(), current.clone());
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let mut head = Vec::new();
                 let mut chunk = [0u8; 4096];
                 while !head.windows(4).any(|end| end == b"\r\n\r\n") {
@@ -105,9 +105,11 @@ async fn upstream() -> Upstream {
                 );
                 socket.write_all(reply.as_bytes()).await.ok();
                 socket.shutdown().await.ok();
-            });
+            })
+            .detach();
         }
-    });
+    })
+    .detach();
     Upstream {
         origin,
         requests,
@@ -194,7 +196,7 @@ fn entry(accounts: &[family::Account<Provider>], read: AccountUsageRead) -> fami
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_usage_reads_reach_the_modelled_outcomes() {
     use futures::StreamExt;
 

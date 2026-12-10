@@ -6,8 +6,8 @@ use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
 use futures::{Stream, StreamExt};
 use gents_protocol::session_input_edit::SessionInputEdit;
+use nuclei::sync::CancellationToken;
 use serde::Deserialize;
-use tokio_util::sync::CancellationToken;
 
 pub use gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot as SessionCommandAgentSnapshot;
 use gents_store::graphql::escape_graphql_string;
@@ -218,7 +218,7 @@ pub(crate) async fn unanswered_goal_commands(
 pub async fn run_session_command_reconciler(
     node: Arc<EmbeddedNode>,
     identity: Arc<dyn NodeIdentity>,
-    agents: tokio::sync::watch::Receiver<Arc<SessionCommandAgentSnapshot>>,
+    agents: nuclei::sync::watch::Receiver<Arc<SessionCommandAgentSnapshot>>,
     cancel: CancellationToken,
 ) -> Result<()> {
     run_session_command_reconciler_with_agents(
@@ -235,7 +235,7 @@ pub(crate) async fn run_session_command_reconciler_with_agents(
     node: Arc<EmbeddedNode>,
     identity: Arc<dyn NodeIdentity>,
     agents: Option<
-        tokio::sync::watch::Receiver<
+        nuclei::sync::watch::Receiver<
             Arc<gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot>,
         >,
     >,
@@ -254,8 +254,8 @@ pub(crate) async fn run_session_command_reconciler_with_agents(
     let changes = futures::stream::unfold(changes, |mut changes| async move {
         changes.recv().await.map(|batch| (batch, changes))
     });
-    let mut interval = tokio::time::interval(sweep_interval);
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut interval = nuclei::time::interval(sweep_interval);
+    interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
     let ticks = futures::stream::unfold(interval, |mut interval| async move {
         interval.tick().await;
         Some(((), interval))
@@ -271,7 +271,7 @@ pub(crate) async fn run_session_command_reconciler_observing<S, T>(
     mut changes: S,
     mut ticks: T,
     agents: Option<
-        tokio::sync::watch::Receiver<
+        nuclei::sync::watch::Receiver<
             Arc<gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot>,
         >,
     >,
@@ -480,7 +480,7 @@ where
             .values()
             .min()
             .map(|at| (*at - Utc::now()).to_std().unwrap_or_default());
-        sweep = tokio::select! {
+        sweep = nuclei::select! {
             biased;
             _ = cancel.cancelled() => return Ok(()),
             tick = ticks.next() => {
@@ -489,7 +489,7 @@ where
                 ids.append(&mut failed);
                 Some(if subscription_open && !full_sweep_owed { Sweep::Unanswered } else { Sweep::Unverified })
             }
-            _ = tokio::time::sleep(retry.unwrap_or_default()), if retry.is_some() => {
+            _ = nuclei::time::sleep(retry.unwrap_or_default()), if retry.is_some() => {
                 let now = Utc::now();
                 ids.extend(deferred.iter().filter(|(_, at)| **at <= now).map(|(id, _)| id.clone()));
                 None
@@ -530,7 +530,7 @@ mod tests {
     };
     use gents_store::config_client::ConfigAccess;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn generated_session_command_discovery_uses_held_agent_and_native_visibility() {
         let db = gents_store::test_support::TestStore::start(
             "session-command-discovery",

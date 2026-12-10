@@ -1,4 +1,4 @@
-#[tokio::test]
+#[nuclei::test]
 async fn degraded_first_sweep_preserves_startup_replay_without_repeats() {
     let filter = one_filter("AgentRequest", "node_did", "did:key:local-owner");
     let desired = PairingDesired {
@@ -72,7 +72,7 @@ async fn degraded_first_sweep_preserves_startup_replay_without_repeats() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn desired_read_failure_during_reconnect_keeps_replay_pending() {
     let filter = one_filter("AgentRequest", "node_did", "did:key:local-owner");
     let desired = PairingDesired {
@@ -131,7 +131,7 @@ async fn desired_read_failure_during_reconnect_keeps_replay_pending() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_reconnect_ensure_preserves_route_and_retries_next_tick() {
     let filter = one_filter("AgentRequest", "node_did", "did:key:local-owner");
     let store = MockStore::with_desired(Some(PairingDesired {
@@ -189,7 +189,7 @@ async fn failed_reconnect_ensure_preserves_route_and_retries_next_tick() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn reconnect_ensures_converged_agent_target_replicator_without_teardown() {
     let filter = one_filter("AgentRequest", "node_did", "did:key:local-owner");
     let store = MockStore::with_desired(Some(PairingDesired {
@@ -229,7 +229,7 @@ async fn reconnect_ensures_converged_agent_target_replicator_without_teardown() 
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn inbound_reconnect_ensures_without_owner_redial() {
     let filter = one_filter("AgentRequest", "node_did", "did:key:local-owner");
     let store = MockStore::with_desired(Some(PairingDesired {

@@ -123,7 +123,7 @@ pub(crate) fn select_apply_collection_docs(
 
 #[cfg(test)]
 mod tests {
-    #[tokio::test]
+    #[nuclei::test]
     async fn offline_client_access_exports_the_owned_configuration() {
         let node = std::sync::Arc::new(
             gents_host::test_support::fixture_node_builder()

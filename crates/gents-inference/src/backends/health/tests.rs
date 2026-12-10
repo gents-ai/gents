@@ -4,8 +4,8 @@ mod oauth;
 use std::sync::atomic::Ordering;
 
 use axum::{routing::get, Json, Router};
-use tokio::sync::{mpsc, oneshot};
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
+use nuclei::sync::{mpsc, oneshot};
 
 use super::probe::{probe_selected_backends, record_probe_event, ProbeEnv, ProbeSchedule};
 use super::prober::run_scheduled_backend_probe_cycle;
@@ -27,7 +27,7 @@ fn probe_event(event: &str) -> ProbeEvent {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn every_health_measurement_notifies_parked_request_watchers() {
     let health = BackendHealthMap::new();
     let mut observations = health.subscribe_observations();
@@ -38,7 +38,7 @@ async fn every_health_measurement_notifies_parked_request_watchers() {
     health
         .set_for_test("backend", BackendHealthState::Healthy, 0)
         .await;
-    tokio::time::timeout(std::time::Duration::from_secs(1), observations.changed())
+    nuclei::time::timeout(std::time::Duration::from_secs(1), observations.changed())
         .await
         .unwrap()
         .unwrap();

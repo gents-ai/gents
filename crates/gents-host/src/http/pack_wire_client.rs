@@ -70,7 +70,7 @@ pub async fn served_plan(
         .values()
         .flat_map(|approval| approval.subjects.iter().cloned())
         .collect();
-    let mut url = reqwest::Url::parse(endpoint.url())?;
+    let mut url = url::Url::parse(endpoint.url())?;
     let prefix = url
         .path()
         .strip_suffix("/api/v0/graphql")
@@ -80,12 +80,12 @@ pub async fn served_plan(
         "{prefix}{}",
         gents_pack::pack::plugin_wire::PLUGIN_RECORD_PATH
     ));
-    let client = tokio::task::spawn_blocking(|| {
-        reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
+    let client = nuclei::task::spawn_blocking(|| {
+        gents_protocol::graphql::http_client_builder()?
+            .no_redirect()
             .build()
     })
-    .await??;
+    .await?;
     let served: gents_pack::plugin::store::InstalledPlugin =
         crate::http_client::endpoint_get_json(endpoint, |endpoint| {
             endpoint.authorize(

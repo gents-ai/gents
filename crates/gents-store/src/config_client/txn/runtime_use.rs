@@ -65,11 +65,16 @@ impl ConfigApplyTxn<'_> {
         };
         let node = std::sync::Arc::clone(node);
         let nac_enabled = super::native::execute_owned_native(
-            async move { node.nac_manager().is_enabled().await },
+            async move {
+                let nac = std::sync::Arc::clone(node.nac_manager());
+                crate::node_scope::on_pool(&node, move || async move { nac.is_enabled().await })
+                    .await
+            },
             std::sync::Arc::clone(native_operations),
             self.operation,
         )
-        .await?;
+        .await?
+        .map_err(|error| ConfigClientError::Node(Box::new(error)))?;
         Ok(nac_enabled.then_some(runtime))
     }
 

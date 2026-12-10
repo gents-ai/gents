@@ -1,4 +1,4 @@
-#[tokio::test]
+#[nuclei::test]
 async fn loop_terminal_follows_the_lean_model() {
     let preamble = gents_loop::output_obligation::continuation_message(&[]);
     let preamble = preamble.split(": ").next().unwrap().to_owned();
@@ -98,7 +98,7 @@ async fn loop_terminal_follows_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn retry_entry_does_not_publish_recorded_prompt_again() {
     for case in gents_lean_vocab::families::contracts_retry_entry_publish::cases() {
         let model = scripted([vec![

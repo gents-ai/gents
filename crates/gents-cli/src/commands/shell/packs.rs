@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
+use edge::Edge as Handle;
 use gents_observe::client_inference::load_inference_setup_state;
 use gents_pack::pack::{PackChangeError, SlotBindingError};
 use gents_pack::plugin::authority::GrantError;
@@ -10,9 +11,7 @@ use gents_shell::source::{
     EditedChoice, FieldKind, Form, FormError, FormRef, MenuAct, MenuRow, PackAct, Update,
 };
 use gents_store::config_client::ConfigAccess;
-use gents_store::local::storage_backend::drive_unsendable;
 use serde_json::Value;
-use tokio::runtime::Handle;
 
 use super::forms::{field, hinted, items, refused};
 use super::menus::{blocking, row};
@@ -57,7 +56,7 @@ pub(super) async fn read(
     }
     let query_sent = query.to_string();
     let access = work.access();
-    let (installed, slots, account, registry, tags) = tokio::join!(
+    let (installed, slots, account, registry, tags) = nuclei::join!(
         call(runtime, home, |home| crate::packs::installed(home, None)),
         call(runtime, home, crate::packs::plugin_slots),
         call(runtime, home, |home| crate::packs::whoami(home, None)),
@@ -99,7 +98,7 @@ async fn runtime_answers(home: &Path) -> bool {
 async fn guarded<F, Fut>(runtime: Handle, home: PathBuf, pack: F) -> Result<Value, String>
 where
     F: FnOnce(PathBuf) -> Fut + Send + 'static,
-    Fut: Future<Output = anyhow::Result<Value>>,
+    Fut: Future<Output = anyhow::Result<Value>> + 'static,
 {
     if !runtime_answers(&home).await {
         return Err(closed(None));
@@ -111,10 +110,14 @@ where
 async fn call<F, Fut>(runtime: &Handle, home: &Path, pack: F) -> Result<Value, String>
 where
     F: FnOnce(PathBuf) -> Fut + Send + 'static,
-    Fut: Future<Output = anyhow::Result<Value>>,
+    Fut: Future<Output = anyhow::Result<Value>> + 'static,
 {
     let home = home.to_path_buf();
-    match drive_unsendable(runtime, move || pack(home)).await {
+    match runtime
+        .spawn_pinned(move || pack(home))
+        .within(std::time::Duration::MAX)
+        .await
+    {
         Ok(answer) => answer.map_err(|error| format!("{error:#}")),
         // The desktop bridge's words (`tauri_commands/packs.rs:46`).
         Err(stopped) => Err(format!("the pack operation stopped: {stopped}")),
@@ -567,13 +570,15 @@ fn documents(edited: EditedChoice) -> EditedDocuments {
 async fn change<F, Fut>(runtime: &Handle, home: &Path, pack: F) -> Result<Value, PackChangeError>
 where
     F: FnOnce(PathBuf) -> Fut + Send + 'static,
-    Fut: Future<Output = Result<Value, PackChangeError>>,
+    Fut: Future<Output = Result<Value, PackChangeError>> + 'static,
 {
     if !runtime_answers(home).await {
         return Err(PackChangeError::Other(anyhow::Error::msg(closed(None))));
     }
     let home = home.to_path_buf();
-    drive_unsendable(runtime, move || pack(home))
+    runtime
+        .spawn_pinned(move || pack(home))
+        .within(std::time::Duration::MAX)
         .await
         .unwrap_or_else(|stopped| {
             let stopped = format!("the pack operation stopped: {stopped}");

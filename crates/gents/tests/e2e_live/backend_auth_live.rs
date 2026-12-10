@@ -10,7 +10,7 @@ use gents_store::graphql::escape_graphql_string;
 use crate::support::live_inference::{bind_target, live_target, LiveUser};
 use crate::support::trial_store;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn local_live_model_completes_through_configured_openrouter_adapter() -> Result<()> {
     let target = live_target().await;
     let db = trial_store("live-openrouter-local").await;
@@ -56,7 +56,7 @@ async fn local_live_model_completes_through_configured_openrouter_adapter() -> R
         .iter()
         .find(|agent| agent.agent.agent_did == actors.agent_did())
         .context("configured OpenRouter Agent")?;
-    let result = tokio::time::timeout(
+    let result = nuclei::time::timeout(
         Duration::from_secs(120),
         gents::run_openai_oneshot_admitted(
             db.node.clone(),

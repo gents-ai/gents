@@ -89,19 +89,19 @@ where
     #[cfg(test)]
     pub(in crate::runtime::agent) fn with_driven_deadline(
         mut self,
-        cut: Arc<tokio::sync::Notify>,
+        cut: Arc<nuclei::sync::Notify>,
     ) -> Self {
         self.driven_deadline = Some(cut);
         self
     }
 
     #[cfg(test)]
-    pub(in crate::runtime::agent) fn driven_deadline(&self) -> Option<&tokio::sync::Notify> {
+    pub(in crate::runtime::agent) fn driven_deadline(&self) -> Option<&nuclei::sync::Notify> {
         self.driven_deadline.as_deref()
     }
 
     #[cfg(not(test))]
-    pub(in crate::runtime::agent) fn driven_deadline(&self) -> Option<&tokio::sync::Notify> {
+    pub(in crate::runtime::agent) fn driven_deadline(&self) -> Option<&nuclei::sync::Notify> {
         None
     }
 

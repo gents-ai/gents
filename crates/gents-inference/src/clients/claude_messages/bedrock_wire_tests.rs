@@ -289,7 +289,7 @@ fn invoke_target(model: &str) -> String {
     gents_claude::bedrock::invoke_path(model).unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_signed_bedrock_request_is_the_sdk_request_for_a_listed_profile() {
     let _guard = lock_fixtures_for_test().await;
     let sse = crate::clients::claude_messages::sse_fixture_final_text("bedrock hello");
@@ -362,7 +362,7 @@ async fn a_signed_bedrock_request_is_the_sdk_request_for_a_listed_profile() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_bedrock_body_is_the_planned_body_without_model_and_stream() {
     let _guard = lock_fixtures_for_test().await;
     let sse = crate::clients::claude_messages::sse_fixture_final_text("hi");
@@ -441,7 +441,7 @@ fn top_level_keys(text: &str) -> Vec<String> {
     keys
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_event_stream_parses_into_the_events_of_the_sse_path() {
     let _guard = lock_fixtures_for_test().await;
     let sse = crate::clients::claude_messages::sse_fixture_final_text("same events");
@@ -459,7 +459,7 @@ async fn the_event_stream_parses_into_the_events_of_the_sse_path() {
     assert_eq!(text_of(&events), "same events");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_in_stream_exception_surfaces_as_the_stream_error() {
     let _guard = lock_fixtures_for_test().await;
     let sse = crate::clients::claude_messages::sse_fixture_text("partial");
@@ -485,7 +485,7 @@ async fn an_in_stream_exception_surfaces_as_the_stream_error() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_damaged_event_stream_and_a_truncated_one_fail_loud() {
     let _guard = lock_fixtures_for_test().await;
     let sse = crate::clients::claude_messages::sse_fixture_final_text("x");
@@ -514,7 +514,7 @@ async fn a_damaged_event_stream_and_a_truncated_one_fail_loud() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_response_that_is_not_an_event_stream_is_refused() {
     let _guard = lock_fixtures_for_test().await;
     let server = Server::start(vec![
@@ -528,7 +528,7 @@ async fn a_response_that_is_not_an_event_stream_is_refused() {
     assert!(failure.contains("not an event stream"), "{failure}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_region_prefix_rewrites_the_catalog_model_id() {
     let _guard = lock_fixtures_for_test().await;
     for (region, prefix) in [
@@ -555,7 +555,7 @@ async fn the_region_prefix_rewrites_the_catalog_model_id() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discovery_pages_through_the_list_and_is_cached_per_backend() {
     let _guard = lock_fixtures_for_test().await;
     let sse = crate::clients::claude_messages::sse_fixture_final_text("cached");
@@ -604,7 +604,7 @@ async fn discovery_pages_through_the_list_and_is_cached_per_backend() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_listing_that_cannot_be_read_falls_back_to_the_rewritten_id_and_is_not_asked_again() {
     let _guard = lock_fixtures_for_test().await;
     let sse = crate::clients::claude_messages::sse_fixture_final_text("fallback");
@@ -640,7 +640,7 @@ async fn a_listing_that_cannot_be_read_falls_back_to_the_rewritten_id_and_is_not
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_application_inference_profile_arn_is_sent_as_given_without_a_listing() {
     let _guard = lock_fixtures_for_test().await;
     let arn = "arn:aws:bedrock:us-west-2:123456789012:application-inference-profile/abc123";
@@ -671,7 +671,7 @@ async fn an_application_inference_profile_arn_is_sent_as_given_without_a_listing
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_bearer_token_authenticates_bedrock_without_signing() {
     let _guard = lock_fixtures_for_test().await;
     let sse = crate::clients::claude_messages::sse_fixture_final_text("bearer");
@@ -696,7 +696,7 @@ async fn a_bearer_token_authenticates_bedrock_without_signing() {
     assert!(!String::from_utf8_lossy(&wire.body).contains(r#""model":"#));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn bedrock_tool_streaming_matches_the_lean_model() {
     let _guard = lock_fixtures_for_test().await;
     let cases = gents_lean_vocab::families::eager_streaming_bedrock_tool_streaming::cases();
@@ -729,7 +729,7 @@ async fn bedrock_tool_streaming_matches_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn mantle_signs_the_beta_query_with_its_own_service() {
     let _guard = lock_fixtures_for_test().await;
     let sse = crate::clients::claude_messages::sse_fixture_final_text("mantle");
@@ -768,7 +768,7 @@ async fn mantle_signs_the_beta_query_with_its_own_service() {
     assert!(wire.header("x-client-request-id").is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn claude_platform_on_aws_signs_with_its_service_and_leaves_the_request_id_unsigned() {
     let _guard = lock_fixtures_for_test().await;
     let aws = ClaudePlatform {

@@ -10,7 +10,7 @@ use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::NodeIdentity;
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_skill_selection_and_revocation_follow_native_source_edges() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let owner = gents_store::identity::KeyIdentity::load_or_create(dir.path().join("node"), None)?;

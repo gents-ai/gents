@@ -607,7 +607,7 @@ mod pack_schema_tests {
     use std::fs;
     use tempfile::tempdir;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn cli_sdl_apply_checks_contracts_and_reports_reinstall_accurately() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("widget.graphql");

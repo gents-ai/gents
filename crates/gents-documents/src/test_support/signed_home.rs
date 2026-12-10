@@ -76,11 +76,10 @@ impl SignedHome {
 
     pub async fn enroll(store: TestStore, name: &str) -> Self {
         let fixture_name = name.to_owned();
-        let user = tokio::task::spawn_blocking(move || {
+        let user = nuclei::task::spawn_blocking(move || {
             gents_store::test_support::test_identity(&fixture_name)
         })
-        .await
-        .unwrap();
+        .await;
         assert_ne!(store.node_identity.did(), user.did());
         let user_access = store.client_access(&user);
         super::enroll_test_user(

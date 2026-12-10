@@ -133,7 +133,7 @@ fn assert_vertex_request(wire: &Wire, route: &ClaudeRoute) {
     assert!(text.contains("cch=00000;"), "{text}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn vertex_sends_the_predict_request_with_the_minted_token_and_quota_project() {
     let _guard = lock_fixtures_for_test().await;
     let server = Server::start(vec![MINTED, reply("200 OK", sse_body())]).await;
@@ -148,7 +148,7 @@ async fn vertex_sends_the_predict_request_with_the_minted_token_and_quota_projec
     assert_vertex_request(&requests[1], &route);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_rejected_google_token_is_minted_again_and_the_request_resent() {
     let _guard = lock_fixtures_for_test().await;
     let server = Server::start(vec![
@@ -180,7 +180,7 @@ async fn a_rejected_google_token_is_minted_again_and_the_request_resent() {
     assert_vertex_request(&requests[3], &route);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_failed_token_exchange_fails_the_request_with_googles_reason() {
     let _guard = lock_fixtures_for_test().await;
     let server = Server::start(vec![reply(
@@ -199,7 +199,7 @@ async fn a_failed_token_exchange_fails_the_request_with_googles_reason() {
     assert_eq!(server.requests().len(), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn google_cloud_sends_the_first_party_body_under_its_workspace_base() {
     let _guard = lock_fixtures_for_test().await;
     let server = Server::start(vec![MINTED, reply("200 OK", sse_body())]).await;

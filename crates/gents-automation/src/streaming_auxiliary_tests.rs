@@ -273,7 +273,7 @@ fn close_kind(name: &str, outcome: &str) -> canonical::ProviderAttemptClose {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn auxiliary_owned_guards_follow_the_lean_model() {
     for case in gents_lean_vocab::families::auxiliary_output_owned::cases() {
         let input = &case.input;
@@ -545,7 +545,7 @@ async fn auxiliary_owned_guards_follow_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn auxiliary_sink_audit_follows_the_lean_model() {
     for case in gents_lean_vocab::families::auxiliary_output_sink::cases() {
         let input = &case.input;

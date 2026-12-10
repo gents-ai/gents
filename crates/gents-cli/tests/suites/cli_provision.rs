@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 use uuid::Uuid;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn provision_initializes_home_binds_manifest_and_diff_exact() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let target_home_env = tempdir.path().join("target-env");
@@ -75,7 +75,7 @@ async fn provision_initializes_home_binds_manifest_and_diff_exact() -> Result<()
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn provision_rejects_initialized_home_without_loadable_identity() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_env = tempdir.path().join("home-env");
@@ -133,7 +133,7 @@ async fn provision_rejects_initialized_home_without_loadable_identity() -> Resul
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn provision_rejects_uninitialized_home_without_bootstrap_flag() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_env = tempdir.path().join("home-env");

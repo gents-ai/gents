@@ -15,8 +15,8 @@ use gents_loop::provider_call::ProviderCall;
 use rapidhash::{HashSetExt, RapidHashSet};
 
 use gents_loop::provider::http::Transport;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use nuclei::io::{AsyncReadExt, AsyncWriteExt};
+use nuclei::net::TcpListener;
 
 use super::lock_fixtures_for_test;
 use super::send::{stream_messages_at, MessagesAccount, Replay};
@@ -75,7 +75,7 @@ impl Server {
         let port = listener.local_addr().expect("addr").port();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let record = seen.clone();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             for reply in replies {
                 let (mut socket, _) = listener.accept().await.expect("accept");
                 let raw = read_request(&mut socket).await;
@@ -109,7 +109,8 @@ impl Server {
                 socket.write_all(&bytes).await.expect("write");
                 socket.shutdown().await.ok();
             }
-        });
+        })
+        .detach();
         Self { port, seen }
     }
 
@@ -127,7 +128,7 @@ impl Server {
     }
 }
 
-async fn read_request(socket: &mut tokio::net::TcpStream) -> Vec<u8> {
+async fn read_request(socket: &mut nuclei::net::TcpStream) -> Vec<u8> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 8192];
     loop {
@@ -208,7 +209,7 @@ async fn open(
     .map(|_| ())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_main_turn_goes_out_with_bun_s_exact_head() {
     let _guard = lock_fixtures_for_test().await;
     let server = Server::start(vec![reply("200 OK", SSE_DONE)]).await;
@@ -332,7 +333,7 @@ fn armed_capture() -> (ProviderCall, Arc<AtomicUsize>) {
     (call, captured)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_large_first_party_body_goes_gzipped_with_padding_after_capture() {
     let body = big_body(4100);
     let server = Server::start(vec![reply("200 OK", SSE_DONE)]).await;
@@ -369,7 +370,7 @@ async fn a_large_first_party_body_goes_gzipped_with_padding_after_capture() {
     assert!(padding.chars().all(|c| c == ' ' || c == '\t'));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_small_first_party_body_goes_plain() {
     let body = big_body(100);
     let server = Server::start(vec![reply("200 OK", SSE_DONE)]).await;
@@ -383,7 +384,7 @@ async fn a_small_first_party_body_goes_plain() {
     assert_eq!(wire.body, body.as_bytes());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_gzip_rejection_latches_gzip_off_and_resends_plain_once() {
     let body = big_body(4100);
     let server = Server::start(vec![
@@ -419,7 +420,7 @@ async fn a_gzip_rejection_latches_gzip_off_and_resends_plain_once() {
     assert!(third.header("content-encoding").is_none(), "latched off");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_refreshed_token_replays_the_same_body_with_new_credentials() {
     let _guard = lock_fixtures_for_test().await;
     let server = Server::start(vec![UNAUTHORIZED, reply("200 OK", SSE_DONE)]).await;
@@ -454,7 +455,7 @@ async fn a_refreshed_token_replays_the_same_body_with_new_credentials() {
     assert_eq!(bearer.invalidations.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unchanged_token_fails_after_the_refresh_attempts() {
     let _guard = lock_fixtures_for_test().await;
     let server = Server::start(vec![UNAUTHORIZED, UNAUTHORIZED, reply("200 OK", SSE_DONE)]).await;
@@ -475,7 +476,7 @@ async fn an_unchanged_token_fails_after_the_refresh_attempts() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_api_key_401_is_not_replayed() {
     let _guard = lock_fixtures_for_test().await;
     let server = Server::start(vec![UNAUTHORIZED, reply("200 OK", SSE_DONE)]).await;
@@ -492,7 +493,7 @@ async fn an_api_key_401_is_not_replayed() {
     assert_eq!(server.requests().len(), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_refresh_failure_ends_the_request_with_its_error() {
     let _guard = lock_fixtures_for_test().await;
     let server = Server::start(vec![UNAUTHORIZED, reply("200 OK", SSE_DONE)]).await;
@@ -528,7 +529,7 @@ fn replay_is_bounded_by_the_retry_budget_and_the_unchanged_token_count() {
     assert!(replay.refreshed(false, 0.0).is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn usage_headers_are_observed_on_success_and_on_error() {
     use crate::usage_observation::{UsageAccount, UsageCache, UsageReporter};
     use gents_loop::account_usage::UsageSource;

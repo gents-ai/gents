@@ -440,7 +440,7 @@ pub(super) async fn profile_effort_warning(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[tokio::test]
+    #[nuclei::test]
     async fn profile_show_warns_when_an_xai_effort_will_not_be_sent() {
         let (access, owner) = gents_host::test_support::seed_unsent_xai_effort().await;
         let owner = owner.as_str();
@@ -587,7 +587,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn list_and_show_name_each_profiles_account() {
         let (access, _, _) = seeded().await;
         let rows = profile_rows(&access, DID, None).await.unwrap();
@@ -620,7 +620,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_missing_state_reads_the_same_in_accounts_and_profiles() {
         let (access, _, _) = seeded().await;
         let accounts =
@@ -635,7 +635,7 @@ mod tests {
         assert_eq!(profile[0]["account"]["state"], json!(gone.status));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_table_has_an_account_column() {
         let (access, _, _) = seeded().await;
         let table = render_profile_table(&profile_rows(&access, DID, None).await.unwrap());
@@ -678,7 +678,7 @@ mod tests {
         gents_inference::auth::credential::oauth_credential_id(DID, CLAUDE)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn set_with_an_account_uses_its_backend() {
         let (access, b_backend, _) = seeded().await;
         let mut grok = claude_sign_in("g");
@@ -711,7 +711,7 @@ mod tests {
         assert!(stored(&access, "new-q").await.is_none());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn set_with_a_provider_picks_the_default_account_and_says_so() {
         let (access, b_backend, _) = seeded().await;
         let output = set_profile(&access, &file("new-p", None), None, Some(CLAUDE))
@@ -734,7 +734,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn creating_on_an_unavailable_account_is_refused_with_the_enabled_list() {
         let (access, b_backend, _) = seeded().await;
         let error = set_profile(&access, &file("new-p", None), Some("label-c"), Some(CLAUDE))
@@ -773,7 +773,7 @@ mod tests {
         assert_eq!(stored_profiles(&access).await, b, "nothing written");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn other_edits_on_a_disabled_account_are_allowed() {
         let (access, _, c_backend) = seeded().await;
         let mut value: Value = serde_json::from_slice(&file("p-c", Some(&c_backend))).unwrap();
@@ -787,7 +787,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_file_naming_another_backend_conflicts_with_account() {
         let (access, _, _) = seeded().await;
         let error = set_profile(
@@ -803,7 +803,7 @@ mod tests {
         assert!(stored(&access, "new-p").await.is_none());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_account_with_several_backends_is_ambiguous() {
         let (access, _, _) = seeded().await;
         gents_documents::write_inference_backend_document(
@@ -830,7 +830,7 @@ mod tests {
         assert!(stored(&access, "new-p").await.is_none());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn set_account_moves_only_the_backend() {
         let (access, b_backend, _) = seeded().await;
         let before = stored(&access, "p-original").await.unwrap();
@@ -930,7 +930,7 @@ mod tests {
             .unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn set_account_without_an_account_lists_the_candidates() {
         let (access, b_backend, _) = seeded().await;
         with_agents(&access).await;
@@ -980,7 +980,7 @@ mod tests {
         assert_redacted(&output.to_string());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn set_account_moves_the_profile_through_the_switch() {
         let (access, _, _) = seeded().await;
         with_agents(&access).await;
@@ -1011,7 +1011,7 @@ mod tests {
         assert_redacted(&output.to_string());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn set_account_refuses_another_providers_account() {
         let (access, _, _) = seeded().await;
         let mut grok = claude_sign_in("g");
@@ -1044,7 +1044,7 @@ mod tests {
         assert_eq!(stored_profiles(&access).await, before, "nothing written");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn set_account_moves_an_api_key_profile_and_counts_its_plugin_slots() {
         let (access, _, _) = seeded().await;
         gents_documents::write_inference_backend_document(

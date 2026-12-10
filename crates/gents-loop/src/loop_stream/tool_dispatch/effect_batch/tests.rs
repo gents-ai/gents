@@ -20,7 +20,7 @@ fn dispatcher(hook: Hook) -> (EffectDispatcher<Hook>, Events) {
     (dispatcher, events)
 }
 
-fn parent(token: tokio_util::sync::CancellationToken) -> ToolCallEnvelope {
+fn parent(token: nuclei::sync::CancellationToken) -> ToolCallEnvelope {
     ToolScopeEntry::new(None, token).call()
 }
 
@@ -76,10 +76,10 @@ fn effect_width_conforms_to_lean() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn four_one_second_reads_share_one_second_and_keep_ordinals_and_positions() {
     let (dispatcher, events) = dispatcher(Hook::default());
-    let start = tokio::time::Instant::now();
+    let start = nuclei::time::Instant::now();
     let results = run(&dispatcher, calls(4)).await;
     assert_eq!(start.elapsed(), Duration::from_secs(1));
     assert_eq!(texts(results), ["1", "2", "3", "4"]);
@@ -97,10 +97,10 @@ async fn four_one_second_reads_share_one_second_and_keep_ordinals_and_positions(
     assert!(at("approved:4") < at("start:1"));
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn a_fifth_read_waits_for_the_first_four() {
     let (dispatcher, events) = dispatcher(Hook::default());
-    let start = tokio::time::Instant::now();
+    let start = nuclei::time::Instant::now();
     let results = run(&dispatcher, calls(5)).await;
     assert_eq!(start.elapsed(), Duration::from_secs(2));
     assert_eq!(texts(results), ["1", "2", "3", "4", "5"]);
@@ -109,7 +109,7 @@ async fn a_fifth_read_waits_for_the_first_four() {
     assert!(at("end:4") < at("reserve:5"));
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn writers_are_barriers_and_completion_does_not_reorder_results() {
     let (dispatcher, events) = dispatcher(Hook::default());
     let mut requests = calls(4);
@@ -127,19 +127,19 @@ async fn writers_are_barriers_and_completion_does_not_reorder_results() {
     assert!(at("end:3") < at("reserve:4"));
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn duplicate_calls_run_one_after_another() {
     let (dispatcher, events) = dispatcher(Hook::default());
     let mut requests = calls(2);
     requests[1].arguments = requests[0].arguments.clone();
-    let start = tokio::time::Instant::now();
+    let start = nuclei::time::Instant::now();
     assert_eq!(texts(run(&dispatcher, requests).await), ["1", "1"]);
     assert_eq!(start.elapsed(), Duration::from_secs(2));
     let events = events.lock().unwrap();
     assert_eq!(events.iter().filter(|event| *event == "start:1").count(), 2);
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn approvals_do_not_overlap_and_no_body_starts_before_group_approval() {
     let hook = Hook {
         block: true,
@@ -148,13 +148,13 @@ async fn approvals_do_not_overlap_and_no_body_starts_before_group_approval() {
     let (dispatcher, events) = dispatcher(hook);
     let parent = parent(Default::default());
     let work = dispatcher.batch(&parent, calls(2));
-    tokio::pin!(work);
-    assert!(tokio::time::timeout(Duration::from_millis(1), &mut work)
+    let mut work = std::pin::pin!(work);
+    assert!(nuclei::time::timeout(Duration::from_millis(1), &mut work)
         .await
         .is_err());
     assert_eq!(*events.lock().unwrap(), ["reserve:1", "ask:1"]);
     dispatcher.hook.approval.add_permits(1);
-    assert!(tokio::time::timeout(Duration::from_millis(1), &mut work)
+    assert!(nuclei::time::timeout(Duration::from_millis(1), &mut work)
         .await
         .is_err());
     assert_eq!(
@@ -165,7 +165,7 @@ async fn approvals_do_not_overlap_and_no_body_starts_before_group_approval() {
     assert_eq!(work.await.len(), 2);
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn terminating_admission_cancels_earlier_rows_without_starting_bodies() {
     let (dispatcher, events) = dispatcher(Hook {
         terminate: Some(2),
@@ -187,7 +187,7 @@ async fn terminating_admission_cancels_earlier_rows_without_starting_bodies() {
     assert!(!events.contains(&"reserve:3".into()));
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn a_later_fatal_result_cancels_and_settles_earlier_read() {
     let (dispatcher, events) = dispatcher(Hook {
         terminate_result: Some(2),
@@ -204,7 +204,7 @@ async fn a_later_fatal_result_cancels_and_settles_earlier_read() {
     assert!(events.contains(&"finish:1:false".into()));
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn denied_member_never_runs_but_other_approved_reads_do() {
     let (dispatcher, events) = dispatcher(Hook {
         skip: Some(2),
@@ -218,7 +218,7 @@ async fn denied_member_never_runs_but_other_approved_reads_do() {
     assert!(events.contains(&"start:3".into()));
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn unavailable_reservation_preserves_reason_and_full_vector_at_every_position() {
     for ordinal in [1, 2, 5, 6] {
         let (dispatcher, events) = dispatcher(Hook {
@@ -252,14 +252,14 @@ async fn unavailable_reservation_preserves_reason_and_full_vector_at_every_posit
     }
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn cancelling_request_mid_group_drains_all_started_children() {
     let (dispatcher, events) = dispatcher(Hook::default());
-    let token = tokio_util::sync::CancellationToken::new();
+    let token = nuclei::sync::CancellationToken::new();
     let parent = parent(token.clone());
     let work = dispatcher.batch(&parent, calls(4));
-    tokio::pin!(work);
-    assert!(tokio::time::timeout(Duration::from_millis(1), &mut work)
+    let mut work = std::pin::pin!(work);
+    assert!(nuclei::time::timeout(Duration::from_millis(1), &mut work)
         .await
         .is_err());
     let started = events
@@ -284,7 +284,7 @@ async fn cancelling_request_mid_group_drains_all_started_children() {
     }
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn failed_writer_reservation_does_not_block_next_writer() {
     let (dispatcher, events) = dispatcher(Hook {
         fail_reservation: Some(1),
@@ -300,7 +300,7 @@ async fn failed_writer_reservation_does_not_block_next_writer() {
     assert!(events.lock().unwrap().contains(&"start:2".to_owned()));
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn failed_read_group_does_not_block_following_writer() {
     let (dispatcher, events) = dispatcher(Hook {
         fail_reservation: Some(2),
@@ -315,7 +315,7 @@ async fn failed_read_group_does_not_block_following_writer() {
     assert!(events.lock().unwrap().contains(&"start:3".to_owned()));
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn failed_cleanup_is_fatal_and_stops_later_groups() {
     let (dispatcher, _) = dispatcher(Hook {
         fail_reservation: Some(2),
@@ -336,7 +336,7 @@ async fn failed_cleanup_is_fatal_and_stops_later_groups() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_call_without_a_request_scope_is_unavailable() {
     let (dispatcher, events) = dispatcher(Hook::default());
     let results = dispatcher
@@ -349,7 +349,7 @@ async fn a_call_without_a_request_scope_is_unavailable() {
     assert!(events.lock().unwrap().is_empty());
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn replaced_tool_result_reaches_caller_without_fatal_termination() {
     let refusal = ToolOutcome::Failed {
         class: crate::tool_call_lifecycle::FailureClass::ToolReturnedError,

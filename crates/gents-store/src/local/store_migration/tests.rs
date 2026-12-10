@@ -53,24 +53,24 @@ async fn create_fresh_1_0_home(key_seed: u8) -> TestResult<FreshTestHome> {
     let home = dir.path().to_path_buf();
     let data = home.join("data");
     let (lock_home, lock_data) = (home.clone(), data.clone());
-    let lock = tokio::task::spawn_blocking(move || -> TestResult<home::StoreLock> {
+    let lock = nuclei::task::spawn_blocking(move || -> TestResult<home::StoreLock> {
         fs::create_dir_all(&lock_data)?;
         Ok(home::lock_store(&lock_home, &lock_data)?)
     })
-    .await??;
+    .await?;
     let key = StoreKey::from_host(&[key_seed; 32])?;
     let node_key_path = home.join("node.key");
     let node: Arc<dyn NodeIdentity> =
-        tokio::task::spawn_blocking(move || -> TestResult<Arc<dyn NodeIdentity>> {
+        nuclei::task::spawn_blocking(move || -> TestResult<Arc<dyn NodeIdentity>> {
             Ok(Arc::new(KeyIdentity::load_or_create(node_key_path, None)?))
         })
-        .await??;
+        .await?;
     let owner_key_path = home.join("owner.key");
     let owner_identity: Arc<dyn NodeIdentity> =
-        tokio::task::spawn_blocking(move || -> TestResult<Arc<dyn NodeIdentity>> {
+        nuclei::task::spawn_blocking(move || -> TestResult<Arc<dyn NodeIdentity>> {
             Ok(Arc::new(KeyIdentity::load_or_create(owner_key_path, None)?))
         })
-        .await??;
+        .await?;
     let owner = identity::Did::new(owner_identity.did())?;
     FreshBackendStore::observe(&data, &lock)
         .await?
@@ -114,11 +114,11 @@ async fn create_as(
 
 async fn create_actor_did(dir: &Path, name: &str) -> TestResult<identity::Did> {
     let key_path = dir.join(format!("{name}.key"));
-    tokio::task::spawn_blocking(move || -> TestResult<identity::Did> {
+    nuclei::task::spawn_blocking(move || -> TestResult<identity::Did> {
         let key = KeyIdentity::load_or_create(key_path, None)?;
         Ok(identity::Did::new(key.did())?)
     })
-    .await?
+    .await
 }
 
 async fn open_encrypted_node(
@@ -206,7 +206,7 @@ fn store_migration_contract_matches_lean_model() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fresh_1_0_store_writes_typed_manifest_and_refuses_incompatible_homes_byte_identically(
 ) -> TestResult {
     let fixture = create_fresh_1_0_home(11).await?;
@@ -384,7 +384,7 @@ async fn fresh_1_0_store_writes_typed_manifest_and_refuses_incompatible_homes_by
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn synthetic_boot_addition_registers_new_collection_and_index_in_place() -> TestResult {
     assert_eq!(
         change_rule(ChangeKind::NewCollection),
@@ -486,7 +486,7 @@ async fn synthetic_boot_addition_registers_new_collection_and_index_in_place() -
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn synthetic_additive_nullable_schema_migration_preserves_docs_and_adds_field() -> TestResult
 {
     let rule = change_rule(ChangeKind::AdditiveNullableField);
@@ -616,7 +616,7 @@ async fn synthetic_additive_nullable_schema_migration_preserves_docs_and_adds_fi
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn synthetic_policy_id_migration_carries_documents_and_acp_across_policy_change() -> TestResult
 {
     let plan = policy_transition(true, false, false, AcpProvider::Local);
@@ -917,7 +917,7 @@ async fn synthetic_policy_id_migration_carries_documents_and_acp_across_policy_c
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn synthetic_ownership_and_resource_migration_rebinds_collection_and_enforces_new_access(
 ) -> TestResult {
     let plan = policy_transition(false, true, false, AcpProvider::Local);
@@ -1106,7 +1106,7 @@ async fn synthetic_ownership_and_resource_migration_rebinds_collection_and_enfor
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn staged_migration_preserves_source_on_failure_and_resumes_every_crash_boundary(
 ) -> TestResult {
     let fixture = create_fresh_1_0_home(61).await?;

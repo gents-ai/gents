@@ -27,7 +27,7 @@ async fn queue_image(
     .await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_pending_management_cases_bind_to_signed_replacement_owner() {
     for case in gents_lean_vocab::families::fold_queue_contracts_management_replace::cases::<
         String,

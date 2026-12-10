@@ -5,7 +5,7 @@ use rapidhash::RapidHashMap;
 
 async fn metadata(paths: &DesktopPaths) -> Result<Option<NodeIdentityMetadata>> {
     let path = paths.principal_metadata_path().to_owned();
-    tokio::task::spawn_blocking(move || read_metadata(&path)).await?
+    nuclei::task::spawn_blocking(move || read_metadata(&path)).await
 }
 
 async fn replay(trace: &Trace) {
@@ -23,7 +23,7 @@ async fn replay(trace: &Trace) {
             let (checkpoints, mut observe) = BlockingSteps::channel();
             assert!(steps.insert(who, checkpoints).is_none());
             let paths = paths.clone();
-            tasks.push(tokio::task::spawn_blocking(move || {
+            tasks.push(nuclei::task::spawn_blocking(move || {
                 let mut awaiting_read = false;
                 let identity = PrincipalIdentity::load_or_create_at(&paths, |phase| {
                     match phase {
@@ -66,7 +66,7 @@ async fn replay(trace: &Trace) {
     let mut identities = Vec::new();
     let mut all_reread = true;
     for task in tasks {
-        let (result, reread) = task.await.unwrap();
+        let (result, reread) = task.join().await.unwrap();
         all_reread &= reread;
         identities.push(result);
     }
@@ -87,7 +87,7 @@ async fn replay(trace: &Trace) {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn client_identity_metadata_traces() {
     for json in [
         include_str!("../../../../gents/proofs/tla/generated/traces/MCClientIdentityMetadata.sample-1.json"),

@@ -7,8 +7,8 @@ use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use gents_toolcalls::call::lifecycle::ToolCallLifecycle;
 use gents_tools::surface::ToolCeiling;
+use nuclei::io::AsyncWriteExt;
 use serde_json::{json, Value};
-use tokio::io::AsyncWriteExt;
 
 use crate::support::agent_requests::{submit_user_request, RequestActors};
 use crate::support::fixtures::configure_agent_tools_as;
@@ -38,9 +38,8 @@ impl Recovery {
         let target = live_target().await;
         let db = trial_store(name).await;
         let actors = bind_target(&db, &target).await;
-        let root = tokio::task::spawn_blocking(tempfile::tempdir)
+        let root = nuclei::task::spawn_blocking(tempfile::tempdir)
             .await
-            .unwrap()
             .unwrap();
         configure_agent_tools_as(
             &actors.fixture.access,
@@ -110,18 +109,18 @@ impl Recovery {
             .clone()
     }
 
-    async fn held(&self, id: &str) -> (Value, tokio::fs::File) {
+    async fn held(&self, id: &str) -> (Value, nuclei::fs::File) {
         let fifo = self.root.path().join(id);
-        let created = tokio::time::timeout(
+        let created = nuclei::time::timeout(
             WAIT,
-            tokio::process::Command::new("mkfifo").arg(&fifo).status(),
+            nuclei::process::Command::new("mkfifo").arg(&fifo).status(),
         )
         .await
         .unwrap()
         .unwrap();
         assert!(created.success(), "create held recovery process FIFO");
         let gate_path = fifo.clone();
-        let gate = tokio::task::spawn_blocking(move || {
+        let gate = nuclei::task::spawn_blocking(move || {
             use std::os::unix::fs::OpenOptionsExt;
             std::fs::OpenOptions::new()
                 .read(true)
@@ -130,12 +129,11 @@ impl Recovery {
                 .open(gate_path)
         })
         .await
-        .unwrap()
         .unwrap();
-        let gate = tokio::fs::File::from_std(gate);
+        let gate = nuclei::fs::File::new(gate).unwrap();
         self.submit(id, "bash", json!({"command":"sh", "args":["-c", "exec 3< \"$1\"; printf READY; IFS= read -r release <&3; printf FINISHED", "gents-recovery", fifo.display().to_string()]})).await;
         let call = self.call(id, "running").await;
-        let deadline = tokio::time::Instant::now() + WAIT;
+        let deadline = nuclei::time::Instant::now() + WAIT;
         let mut changes = self
             .actors
             .fixture
@@ -154,7 +152,7 @@ impl Recovery {
             if output.contains("READY") {
                 return (call, gate);
             }
-            tokio::time::timeout_at(deadline, changes.recv())
+            nuclei::time::timeout_at(deadline, changes.recv())
                 .await
                 .expect("held process start deadline");
         }
@@ -195,7 +193,7 @@ async fn patch(access: &ConfigAccess, collection: &str, doc: &str, value: Value)
         .unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn recover_all_times_out_expired_running_tool_calls() {
     let mut recovery = Recovery::new("live-recover-expired-tool").await;
     let (call, mut gate) = recovery.held("expired-tool").await;
@@ -225,7 +223,7 @@ async fn recover_all_times_out_expired_running_tool_calls() {
     gate.write_all(b"release\n").await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn recover_all_repairs_terminal_background_tool_notification_once() {
     let mut recovery = Recovery::new("live-recover-notification").await;
     recovery.submit("notification", "process",
@@ -285,7 +283,7 @@ async fn recover_all_repairs_terminal_background_tool_notification_once() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn recover_all_cancels_running_tool_call_for_interrupted_parent_only() {
     let mut recovery = Recovery::new("live-recover-interrupted-parent").await;
     let (interrupted, mut interrupted_gate) = recovery.held("interrupted-tool").await;

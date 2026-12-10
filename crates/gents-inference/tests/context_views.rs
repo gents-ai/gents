@@ -16,7 +16,7 @@ enum Cursor {
     Late,
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn context_view_nullable_keyset_matches_model_on_served_node() -> Result<()> {
     let cases = gents_lean_vocab::families::inference_context_views_page::cases::<Cursor>();
     anyhow::ensure!(!cases.is_empty(), "Lean emitted no context view cases");

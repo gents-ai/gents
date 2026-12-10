@@ -63,7 +63,7 @@ pub(super) fn executable_name(command: &str) -> Option<String> {
 }
 
 pub(super) fn safe_endpoint_origin(value: &str) -> Option<String> {
-    let url = reqwest::Url::parse(value).ok()?;
+    let url = url::Url::parse(value).ok()?;
     let host = url.host_str()?;
     let mut result = format!("{}://{}", url.scheme(), host);
     if let Some(port) = url.port() {

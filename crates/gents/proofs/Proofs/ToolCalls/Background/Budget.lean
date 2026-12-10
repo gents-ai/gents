@@ -1,5 +1,4 @@
 import Proofs.Shared.Basic
-import Proofs.Store.TransactionFence
 
 namespace Background
 
@@ -37,23 +36,39 @@ theorem valid_backgroundLimit_is_configured (configured : Nat)
   simp only [validBackgroundLimit, Bool.and_eq_true, decide_eq_true_eq] at h
   simp [backgroundLimit, Nat.min_eq_left h.2]
 
-/-- The native owner counts running background rows and reserved spawn children,
-excluding accepted calls that have not reserved capacity, against the parent
-Agent's resolved `limit`, and reserves or transitions to running in the same
-transaction. The count is a filtered read the store does not validate; the
-admission also bumps the parent request's `background_admission_sequence`,
-which every admission under that parent writes, so of two concurrent
-admissions the second to commit aborts and counts again
-(`admissions_of_one_parent_are_fenced`, `BackgroundAdmissionContention.tla`). -/
+/-- Admit one more row while the live count is under the limit. The count is a read the
+store does not validate, so admissions of one parent run one at a time (`admitSerially`). -/
 def admitBackground (limit liveCount : Nat) : Option Nat :=
   if liveCount < limit then some (liveCount + 1) else none
 
-/-- Two admissions under one parent both write its request document. -/
-theorem admissions_of_one_parent_are_fenced (a b : TransactionFence.Footprint)
-    (parent : TransactionFence.Doc) (ha : a.writes.contains parent = true)
-    (hb : b.writes.contains parent = true) :
-    TransactionFence.fencedAgainst a b = true ∧ TransactionFence.fencedAgainst b a = true :=
-  TransactionFence.a_common_write_fences_both_orders a b parent ha hb
+/-- `n` admissions in sequence, each counting what the last committed. -/
+def admitSerially (limit : Nat) : Nat → Nat → Nat
+  | live, 0 => live
+  | live, n + 1 =>
+      admitSerially limit
+        (match admitBackground limit live with
+          | some admitted => admitted
+          | none => live) n
+
+/-- However many arrive together, they fill the room and no more. -/
+theorem admit_serially_fills_exactly_the_room (limit n : Nat) :
+    ∀ live, live ≤ limit → admitSerially limit live n = min (live + n) limit := by
+  induction n with
+  | zero => intro live h; simp [admitSerially]; omega
+  | succ n ih =>
+      intro live h
+      by_cases hl : live < limit
+      · have := ih (live + 1) (by omega)
+        simp [admitSerially, admitBackground, hl, this]; omega
+      · have hle : live = limit := by omega
+        have := ih live h
+        simp [admitSerially, admitBackground, hl] at *
+        omega
+
+theorem admit_serially_never_exceeds_limit (limit live n : Nat) (h : live ≤ limit) :
+    admitSerially limit live n ≤ limit := by
+  rw [admit_serially_fills_exactly_the_room limit n live h]
+  exact Nat.min_le_right _ _
 
 /-- Recovery transfers an already-running physical invocation into the background
 owner. It creates no execution; the transferred row continues to count when
@@ -166,19 +181,24 @@ theorem receipt_commits_after_bounded_conflicts (conflicts : Nat) :
 /-- Attempts for a transaction that contends with the request's siblings. The
 owned loop admits a turn's calls one at a time (a non-read call is dispatched
 alone, and a read batch awaits each call's admission and receipt before the
-next), so while one call's admission or receipt is in flight the only
-concurrent writers of its request and session documents are its running
-children, at most `maxBackgroundedPerParent` whatever the Agent configures
-(`admitted_background_within_ceiling`), and the request's execution
-lease renewal. Renewals of one lease are at least half its duration apart
-(`RequestExecutionLease.consecutive_renewals_obey_cadence`), longer than this
-attempt series for any lease of at least a few seconds, so at most one renewal
-lands in it. Two more attempts outlast them; the second is the renewal's
-(`tla/BackgroundAdmissionContention` `RenewalBudget`). Admitting sibling calls concurrently is outside this bound: each then contends
-with every sibling commit and can exhaust it
-(`tla/BackgroundAdmissionContention`, #3592). This is not a guarantee under
-unbounded external writes. -/
-def receiptContentionAttempts : Nat := maxBackgroundedPerParent + 2
+next), so while a session-scoped transaction (`admit_spawned_background`,
+`complete_delivery`, `enqueue_background_completion`, `publish_provider_turn`,
+or output segment append) is in flight, the concurrent writers of its request
+and session documents are its running children — at most
+`maxBackgroundedPerParent` whatever the Agent configures
+(`admitted_background_within_ceiling`), each committing two session-scoped
+transactions (`complete_delivery` updating `AgentSession.observation` and
+`enqueue_background_completion` writing `AgentSession` / `AgentMessage`) —
+plus the request's execution lease renewal. Renewals of one lease are at least
+half its duration apart (`RequestExecutionLease.consecutive_renewals_obey_cadence`),
+longer than this attempt series for any lease of at least a few seconds, so at
+most one renewal lands in it. Two more attempts outlast them: one for the
+renewal (`tla/BackgroundAdmissionContention` `RenewalBudget`) and one final
+uncontested commit (`tla/SessionSiblingContention`). Admitting sibling calls
+concurrently is outside this bound: each then contends with every sibling commit
+and can exhaust it (`tla/BackgroundAdmissionContention`, #3592). This is not a
+guarantee under unbounded external writes. -/
+def receiptContentionAttempts : Nat := 2 * maxBackgroundedPerParent + 2
 
 theorem admission_cohort_receipt_commits :
     receiptCommits (List.replicate (receiptContentionAttempts - 1) false ++ [true])

@@ -166,7 +166,7 @@ mod tests {
         serve_fake_pack, FAKE_PASSWORD, FAKE_TOKEN, FAKE_USERNAME,
     };
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn login_exchanges_a_password_for_a_token_the_fake_registry_issued() {
         let (base_url, _state) =
             serve_fake_pack("plain_pack", "1.0.0", Vec::new(), String::new()).await;
@@ -179,7 +179,7 @@ mod tests {
         assert!(wrong.is_err());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn login_whoami_and_logout_round_trip_against_the_fake_registry() {
         let (base_url, _state) =
             serve_fake_pack("plain_pack", "1.0.0", Vec::new(), String::new()).await;
@@ -216,7 +216,7 @@ mod tests {
         assert_eq!(credentials::get(home.path(), &base_url).unwrap(), None);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn yank_and_undo_reach_the_fake_registry_with_the_bearer_token() {
         let (base_url, state) =
             serve_fake_pack("plain_pack", "1.0.0", Vec::new(), String::new()).await;
@@ -251,7 +251,7 @@ mod tests {
         assert!(state.last_yank.lock().unwrap().as_ref().unwrap().3);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_owner_transfer_without_yes_is_refused_naming_the_package_and_recipient() {
         let (base_url, state) =
             serve_fake_pack("plain_pack", "1.0.0", Vec::new(), String::new()).await;
@@ -273,7 +273,7 @@ mod tests {
         assert!(state.last_owner_transfer.lock().unwrap().is_none());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_owner_transfer_with_yes_reaches_the_fake_registry_with_the_bearer_token() {
         let (base_url, state) =
             serve_fake_pack("plain_pack", "1.0.0", Vec::new(), String::new()).await;

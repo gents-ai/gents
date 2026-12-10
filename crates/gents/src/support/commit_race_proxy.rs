@@ -22,19 +22,13 @@ pub type ProxyHook = Arc<dyn Fn(WriteCheckpoint) -> BoxFuture<'static, ()> + Sen
 pub struct CommitRaceProxy {
     /// The proxy's GraphQL URL, in the upstream's `/api/v0/graphql` form.
     pub graphql: String,
-    server: tokio::task::JoinHandle<()>,
-}
-
-impl Drop for CommitRaceProxy {
-    fn drop(&mut self) {
-        self.server.abort();
-    }
+    _server: nuclei::Task<()>,
 }
 
 struct ProxyState {
     upstream: String,
     hook: ProxyHook,
-    client: reqwest::Client,
+    client: net::http::Client,
     writes: Mutex<RapidHashSet<u64>>,
 }
 
@@ -47,21 +41,16 @@ impl CommitRaceProxy {
         let state = Arc::new(ProxyState {
             upstream,
             hook,
-            client: reqwest::Client::new(),
+            client: net::http::Client::new(gents_store::test_support::test_edge()),
             writes: Mutex::default(),
         });
         let router = axum::Router::new().fallback(forward).with_state(state);
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind commit race proxy");
-        let graphql = format!(
-            "http://{}/api/v0/graphql",
-            listener.local_addr().expect("proxy address")
-        );
-        let server = tokio::spawn(async move {
-            let _ = axum::serve(listener, router).await;
-        });
-        Self { graphql, server }
+        let (address, server) = gents_store::test_support::spawn_test_router(router).await;
+        let graphql = format!("http://{address}/api/v0/graphql");
+        Self {
+            graphql,
+            _server: server,
+        }
     }
 
     /// The User's client-signed access through this proxy.
@@ -111,7 +100,7 @@ async fn forward(
         .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"websocket"))
     {
         use axum::extract::FromRequestParts as _;
-        let upgrade = axum::extract::ws::WebSocketUpgrade::from_request_parts(&mut parts, &())
+        let upgrade = gents_store::ws::WsUpgrade::from_request_parts(&mut parts, &())
             .await
             .expect("websocket upgrade");
         let upstream = state.upstream.replacen("http://", "ws://", 1);
@@ -129,7 +118,7 @@ async fn forward(
     if let Some(step) = checkpoint {
         (state.hook)(step).await;
     }
-    let method = reqwest::Method::from_bytes(parts.method.as_str().as_bytes())
+    let method = net::http::Method::from_bytes(parts.method.as_str().as_bytes())
         .expect("proxied request method");
     let mut outbound = state
         .client
@@ -151,7 +140,8 @@ async fn forward(
         axum::http::StatusCode::from_u16(response.status().as_u16()).expect("upstream status");
     let mut headers = axum::http::HeaderMap::new();
     for (name, value) in response.headers() {
-        if name != reqwest::header::CONTENT_LENGTH && name != reqwest::header::TRANSFER_ENCODING {
+        if name != net::http::header::CONTENT_LENGTH && name != net::http::header::TRANSFER_ENCODING
+        {
             if let (Ok(name), Ok(value)) = (
                 axum::http::HeaderName::from_bytes(name.as_str().as_bytes()),
                 axum::http::HeaderValue::from_bytes(value.as_bytes()),
@@ -174,13 +164,13 @@ async fn forward(
 }
 
 async fn pipe_websocket(
-    client: axum::extract::ws::WebSocket,
+    client: gents_store::ws::ServerWebSocket,
     upstream: String,
     parts: axum::http::request::Parts,
 ) {
-    use axum::extract::ws::Message as Client;
-    use futures::{SinkExt as _, StreamExt as _};
-    use tokio_tungstenite::tungstenite::{client::IntoClientRequest as _, Message as Node};
+    use async_tungstenite::tungstenite::client::IntoClientRequest as _;
+    use futures::StreamExt as _;
+    use gents_store::ws::Message;
 
     let path = parts
         .uri
@@ -196,17 +186,13 @@ async fn pipe_websocket(
             && !matches!(name, "connection" | "upgrade" | "content-length")
         {
             request.headers_mut().insert(
-                tokio_tungstenite::tungstenite::http::HeaderName::from_bytes(name.as_bytes())
-                    .expect("header name"),
-                tokio_tungstenite::tungstenite::http::HeaderValue::from_bytes(value.as_bytes())
-                    .expect("header value"),
+                axum::http::HeaderName::from_bytes(name.as_bytes()).expect("header name"),
+                axum::http::HeaderValue::from_bytes(value.as_bytes()).expect("header value"),
             );
         }
     }
     let config = defra_http::client_signed::websocket_config();
-    let Ok((node, _)) =
-        tokio_tungstenite::connect_async_with_config(request, Some(config), false).await
-    else {
+    let Ok((node, _)) = gents_store::ws::connect_with_config(request, Some(config)).await else {
         return;
     };
     let (mut node_tx, mut node_rx) = node.split();
@@ -215,32 +201,24 @@ async fn pipe_websocket(
     // drops its side, so only the client's own close ends the pipe.
     let to_node = async {
         while let Some(Ok(message)) = client_rx.next().await {
-            let message = match message {
-                Client::Text(text) => Node::text(text.as_str()),
-                Client::Binary(bytes) => Node::binary(bytes),
-                Client::Ping(bytes) => Node::Ping(bytes),
-                Client::Pong(bytes) => Node::Pong(bytes),
-                Client::Close(_) => break,
-            };
+            if matches!(message, Message::Close(_) | Message::Frame(_)) {
+                break;
+            }
             if node_tx.send(message).await.is_err() {
                 break;
             }
         }
-        let _ = node_tx.close().await;
+        let _ = node_tx.close(None).await;
     };
     let to_client = async {
         while let Some(Ok(message)) = node_rx.next().await {
-            let message = match message {
-                Node::Text(text) => Client::text(text.as_str()),
-                Node::Binary(bytes) => Client::Binary(bytes),
-                Node::Ping(bytes) => Client::Ping(bytes),
-                Node::Pong(bytes) => Client::Pong(bytes),
-                Node::Close(_) | Node::Frame(_) => break,
-            };
+            if matches!(message, Message::Close(_) | Message::Frame(_)) {
+                break;
+            }
             if client_tx.send(message).await.is_err() {
                 break;
             }
         }
     };
-    tokio::join!(to_node, to_client);
+    nuclei::join!(to_node, to_client);
 }

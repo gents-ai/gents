@@ -200,8 +200,23 @@ pub async fn drive(
     drive_with_clock(calls, input, budget, round, Instant::now).await
 }
 
+#[cfg(test)]
 /// Clock observations must be monotonic; the production caller supplies `Instant::now`.
 pub async fn drive_with_clock<C>(
+    calls: HostCalls,
+    input: Value,
+    budget: PluginBudget,
+    round: Round,
+    now: C,
+) -> Result<PluginOutcome>
+where
+    C: Fn() -> Instant + Send + Sync,
+{
+    drive_with_clock_on(None, calls, input, budget, round, now).await
+}
+
+pub async fn drive_with_clock_on<C>(
+    edge: Option<&edge::Edge>,
     mut calls: HostCalls,
     input: Value,
     budget: PluginBudget,
@@ -248,7 +263,7 @@ where
             ..budget
         };
         let run = round.clone();
-        let outcome = tokio::task::spawn_blocking(move || run(next, budget))
+        let outcome = super::executor::run_plugin_blocking(edge, move || run(next, budget))
             .await
             .context("the plugin stopped unexpectedly")??;
         fuel = fuel.saturating_add(outcome.fuel_used);
@@ -398,7 +413,7 @@ mod tests {
     /// A job step's `state` is the host's stored guest state: the first call
     /// sees it, a round answer whose request named no state sees it again, and
     /// a request's own `job_calls.state` wins.
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_job_step_keeps_its_stored_state_across_rounds() {
         let node_db = gents_store::test_support::TestStore::start(
             "a-job-step-keeps-its-stored-state-across",

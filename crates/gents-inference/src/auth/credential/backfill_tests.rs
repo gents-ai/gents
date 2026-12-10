@@ -86,7 +86,7 @@ async fn refresh_once(
     )
     .with_token_url(url);
     let refreshed = bearer.current_bearer().await;
-    handle.await.expect("server");
+    handle.join().await.expect("server");
     refreshed.expect("refresh");
     lookup_oauth_credential_by_id(node, &credential_id)
         .await
@@ -99,8 +99,8 @@ where
     F: std::future::Future<Output = ()>,
 {
     let body = token_response(json!({ "principal_type": "user", "principal_id": "principal-1" }));
-    let (received_tx, received) = tokio::sync::oneshot::channel();
-    let (release, release_rx) = tokio::sync::oneshot::channel();
+    let (received_tx, received) = nuclei::sync::oneshot::channel();
+    let (release, release_rx) = nuclei::sync::oneshot::channel();
     let (url, handle) =
         super::test_support::gated_token_server(200, body, Some((received_tx, release_rx))).await;
     let bearer = DbCredentialBearer::new(
@@ -113,12 +113,12 @@ where
         XAI_OAUTH_PRODUCT,
     )
     .with_token_url(url);
-    let (refreshed, ()) = tokio::join!(bearer.current_bearer(), async {
+    let (refreshed, ()) = nuclei::join!(bearer.current_bearer(), async {
         received.await.expect("the owner asked for a refresh");
         change.await;
         release.send(()).expect("server waits");
     });
-    handle.await.expect("server");
+    handle.join().await.expect("server");
     refreshed.expect("the owner still serves its refreshed token");
     bearer
 }
@@ -158,7 +158,7 @@ async fn seed_upgraded_row(
     }).await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn credential_refresh_backfill_and_race_scenarios() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "credential-refresh",
@@ -263,7 +263,7 @@ async fn credential_refresh_backfill_and_race_scenarios() {
     let bearer = bearer.with_token_url(url);
     bearer.invalidate().await;
     let refreshed = bearer.current_bearer().await;
-    let request = handle.await.expect("server");
+    let request = handle.join().await.expect("server");
     refreshed.expect("second refresh");
     assert!(request.contains("refresh-signed-in"), "{request}");
 
@@ -323,7 +323,7 @@ async fn credential_refresh_backfill_and_race_scenarios() {
     .with_cache_seed(removed)
     .with_token_url(url);
     let refreshed = bearer.current_bearer().await;
-    let request = handle.await.expect("server");
+    let request = handle.join().await.expect("server");
     refreshed.expect("refresh");
     assert!(request.contains("refresh-TEST"), "{request}");
 
@@ -398,7 +398,7 @@ async fn credential_refresh_backfill_and_race_scenarios() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn secret_creation_follows_the_lean_publication_model() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "secret-publication",

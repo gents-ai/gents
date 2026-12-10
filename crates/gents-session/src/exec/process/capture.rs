@@ -2,8 +2,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures::FutureExt;
-use tokio::io::{AsyncRead, AsyncReadExt};
-use tokio::sync::Notify;
+use nuclei::io::{AsyncRead, AsyncReadExt};
+use nuclei::sync::Notify;
 
 use gents_loop::live_output::{LiveOutputStream, LiveToolOutputWriter};
 
@@ -19,7 +19,7 @@ pub(super) struct OutputCapture {
 }
 
 pub(super) struct CaptureTask {
-    handle: tokio::task::JoinHandle<()>,
+    handle: nuclei::Task<()>,
     output: Arc<Mutex<OutputCapture>>,
     child_exited: Arc<std::sync::atomic::AtomicBool>,
     exit_notify: Arc<Notify>,
@@ -94,7 +94,7 @@ where
     let exit_notify = Arc::new(Notify::new());
     let task_exited = Arc::clone(&child_exited);
     let task_notify = Arc::clone(&exit_notify);
-    let handle = tokio::spawn(async move {
+    let handle = nuclei::spawn(async move {
         let Some(reader) = reader else {
             return;
         };
@@ -118,60 +118,15 @@ where
 }
 
 #[cfg(unix)]
-struct NativePipe<R>(R);
-
-#[cfg(unix)]
-impl<R> AsyncRead for NativePipe<R>
-where
-    R: AsyncRead + Unpin + std::os::fd::AsRawFd,
-{
-    fn poll_read(
-        mut self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-        buf: &mut tokio::io::ReadBuf<'_>,
-    ) -> std::task::Poll<std::io::Result<()>> {
-        let permit = std::task::ready!(tokio::task::coop::poll_proceed(cx));
-        let available = buf.initialize_unfilled();
-        // Tokio child pipes are nonblocking. Probe the owned descriptor because
-        // reactor readiness can lag an already-exited child under scheduler load.
-        let read = unsafe {
-            libc::read(
-                self.0.as_raw_fd(),
-                available.as_mut_ptr().cast(),
-                available.len(),
-            )
-        };
-        if read >= 0 {
-            permit.made_progress();
-            buf.advance(read as usize);
-            return std::task::Poll::Ready(Ok(()));
-        }
-        let error = std::io::Error::last_os_error();
-        if !matches!(
-            error.kind(),
-            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
-        ) {
-            return std::task::Poll::Ready(Err(error));
-        }
-        let result = std::pin::Pin::new(&mut self.0).poll_read(cx, buf);
-        if result.is_ready() {
-            permit.made_progress();
-        }
-        result
-    }
-}
-
-/// The reader must be a Tokio child pipe, whose descriptor is nonblocking.
-#[cfg(unix)]
 pub(super) fn spawn_native_capped<R>(
     reader: Option<R>,
     max_bytes: usize,
     live_output: Option<(LiveToolOutputWriter, LiveOutputStream)>,
 ) -> CaptureTask
 where
-    R: AsyncRead + Unpin + Send + std::os::fd::AsRawFd + 'static,
+    R: AsyncRead + Unpin + Send + 'static,
 {
-    spawn_optional_capped(reader.map(NativePipe), max_bytes, live_output)
+    spawn_optional_capped(reader, max_bytes, live_output)
 }
 
 /// Tokio's cooperative budget can yield even when a pipe has data or EOF ready.
@@ -194,7 +149,7 @@ async fn read_capped<R>(
         let exited_before_read = child_exited.load(std::sync::atomic::Ordering::Acquire);
         let read_started = clock.mark();
         let next = if exited_before_read {
-            match tokio::task::unconstrained(read_retry_interrupted(&mut reader, &mut buf))
+            match nuclei::task::coop::unconstrained(read_retry_interrupted(&mut reader, &mut buf))
                 .now_or_never()
             {
                 Some(result) => result,
@@ -204,7 +159,7 @@ async fn read_capped<R>(
                         lock_output(&output).truncated = true;
                         break;
                     }
-                    match tokio::time::timeout(
+                    match nuclei::time::timeout(
                         remaining,
                         read_retry_interrupted(&mut reader, &mut buf),
                     )
@@ -213,7 +168,7 @@ async fn read_capped<R>(
                         Ok(result) => result,
                         Err(_) => {
                             post_exit_read_time = POST_EXIT_DRAIN_READ_BUDGET;
-                            match tokio::task::unconstrained(read_retry_interrupted(
+                            match nuclei::task::coop::unconstrained(read_retry_interrupted(
                                 &mut reader,
                                 &mut buf,
                             ))
@@ -230,7 +185,7 @@ async fn read_capped<R>(
                 }
             }
         } else {
-            tokio::select! {
+            nuclei::select! {
                 biased;
                 _ = exit_notify.notified() => continue,
                 result = read_retry_interrupted(&mut reader, &mut buf) => result,
@@ -281,7 +236,7 @@ where
     loop {
         match reader.read(buf).await {
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {
-                tokio::task::yield_now().await;
+                nuclei::task::yield_now().await;
             }
             result => return result,
         }
@@ -298,7 +253,7 @@ pub(super) async fn join_capture_after_child_exit(task: CaptureTask) -> OutputCa
     task.child_exited
         .store(true, std::sync::atomic::Ordering::Release);
     task.exit_notify.notify_one();
-    let result = task.handle.await;
+    let result = task.handle.join().await;
     let mut output = lock_output(&task.output).clone();
     if result.is_err() {
         output.truncated = true;
@@ -310,9 +265,9 @@ pub(super) async fn join_capture_after_child_exit(task: CaptureTask) -> OutputCa
 mod tests {
     use super::*;
     use std::collections::VecDeque;
+    use std::future::Future;
     use std::pin::Pin;
     use std::task::{Context, Poll};
-    use tokio::io::ReadBuf;
 
     struct ReadSteps(VecDeque<Result<&'static [u8], std::io::ErrorKind>>);
 
@@ -320,19 +275,20 @@ mod tests {
         fn poll_read(
             mut self: Pin<&mut Self>,
             _: &mut Context<'_>,
-            buf: &mut ReadBuf<'_>,
-        ) -> Poll<std::io::Result<()>> {
+            buf: &mut [u8],
+        ) -> Poll<std::io::Result<usize>> {
             match self.0.pop_front().unwrap_or(Ok(b"")) {
                 Ok(bytes) => {
-                    buf.put_slice(bytes);
-                    Poll::Ready(Ok(()))
+                    let n = bytes.len().min(buf.len());
+                    buf[..n].copy_from_slice(&bytes[..n]);
+                    Poll::Ready(Ok(n))
                 }
                 Err(kind) => Poll::Ready(Err(kind.into())),
             }
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn interrupted_pipe_reads_preserve_output_and_eof() {
         for exited in [false, true] {
             let output = Arc::new(Mutex::new(OutputCapture {
@@ -366,32 +322,32 @@ mod tests {
         fn poll_read(
             self: Pin<&mut Self>,
             _: &mut Context<'_>,
-            _: &mut ReadBuf<'_>,
-        ) -> Poll<std::io::Result<()>> {
+            _: &mut [u8],
+        ) -> Poll<std::io::Result<usize>> {
             self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Poll::Ready(Err(std::io::ErrorKind::Interrupted.into()))
         }
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn repeated_interruptions_do_not_extend_the_post_exit_deadline() {
         let polls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let task = spawn_optional_capped(Some(InterruptedForever(Arc::clone(&polls))), 1024, None);
-        let output = tokio::spawn(join_capture_after_child_exit(task));
+        let output = nuclei::spawn(join_capture_after_child_exit(task));
         while polls.load(std::sync::atomic::Ordering::Relaxed) < 2 {
             assert!(
                 !output.is_finished(),
                 "capture stopped before retrying the interrupted read"
             );
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         }
-        tokio::time::advance(POST_EXIT_DRAIN_READ_BUDGET).await;
-        let output = output.await.unwrap();
+        nuclei::time::advance(POST_EXIT_DRAIN_READ_BUDGET).await;
+        let output = output.join().await.unwrap();
         assert!(output.bytes.is_empty());
         assert!(output.truncated);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_io_failure_after_output_keeps_the_capture_incomplete() {
         let task = spawn_optional_capped(
             Some(ReadSteps(VecDeque::from([
@@ -407,13 +363,12 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
+    #[nuclei::test]
     async fn native_eof_is_visible_before_the_reactor_observes_exit() {
         let (reader, writer) = std::os::unix::net::UnixStream::pair().unwrap();
         reader.set_nonblocking(true).unwrap();
-        let reader = tokio::net::UnixStream::from_std(reader).unwrap();
+        let mut reader = nuclei::net::UnixStream::new(reader).unwrap();
         writer.shutdown(std::net::Shutdown::Write).unwrap();
-        let mut reader = NativePipe(reader);
         let mut bytes = [0; 1];
         let read = reader.read(&mut bytes).now_or_never();
         assert!(matches!(read, Some(Ok(0))), "{read:?}");
@@ -428,21 +383,22 @@ mod tests {
         fn poll_read(
             mut self: Pin<&mut Self>,
             _: &mut Context<'_>,
-            buf: &mut ReadBuf<'_>,
-        ) -> Poll<std::io::Result<()>> {
+            buf: &mut [u8],
+        ) -> Poll<std::io::Result<usize>> {
             if !self.done {
                 self.done = true;
                 let overrun = u64::try_from((POST_EXIT_DRAIN_READ_BUDGET * 2).as_nanos())
                     .expect("drain budget fits in u64 nanos");
                 self.clock_nanos
                     .fetch_add(overrun, std::sync::atomic::Ordering::AcqRel);
-                buf.put_slice(b"x");
+                buf[0] = b'x';
+                return Poll::Ready(Ok(1));
             }
-            Poll::Ready(Ok(()))
+            Poll::Ready(Ok(0))
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn ready_eof_after_a_scheduling_stall_is_complete() {
         let clock_nanos = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let task = spawn_optional_capped_with_clock(
@@ -468,28 +424,30 @@ mod tests {
         fn poll_read(
             mut self: Pin<&mut Self>,
             cx: &mut Context<'_>,
-            buf: &mut ReadBuf<'_>,
-        ) -> Poll<std::io::Result<()>> {
-            let permit = std::task::ready!(tokio::task::coop::poll_proceed(cx));
-            permit.made_progress();
+            buf: &mut [u8],
+        ) -> Poll<std::io::Result<usize>> {
+            if !nuclei::task::coop::has_budget_remaining() {
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
             if !self.done {
                 self.done = true;
                 for _ in 0..128 {
-                    if let Poll::Ready(permit) = tokio::task::coop::poll_proceed(cx) {
-                        permit.made_progress();
-                    }
+                    let mut consume = std::pin::pin!(nuclei::task::coop::consume_budget());
+                    let _ = consume.as_mut().poll(cx);
                 }
                 let overrun = u64::try_from((POST_EXIT_DRAIN_READ_BUDGET * 2).as_nanos())
                     .expect("drain budget fits in u64 nanos");
                 self.clock_nanos
                     .fetch_add(overrun, std::sync::atomic::Ordering::AcqRel);
-                buf.put_slice(b"x");
+                buf[0] = b'x';
+                return Poll::Ready(Ok(1));
             }
-            Poll::Ready(Ok(()))
+            Poll::Ready(Ok(0))
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn ready_eof_with_exhausted_cooperative_budget_is_complete() {
         let clock_nanos = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let task = spawn_optional_capped_with_clock(
@@ -506,18 +464,18 @@ mod tests {
         assert!(!output.truncated);
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn a_descendant_held_pipe_without_eof_is_truncated() {
-        let (reader, _writer) = tokio::io::duplex(64);
+        let (reader, _writer) = nuclei::io::duplex(64);
         let task = spawn_optional_capped(Some(reader), 1024, None);
         let output = join_capture_after_child_exit(task).await;
         assert!(output.bytes.is_empty());
         assert!(output.truncated);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_continuously_ready_pipe_still_has_a_bounded_drain() {
-        let task = spawn_optional_capped(Some(tokio::io::repeat(b'x')), 1024, None);
+        let task = spawn_optional_capped(Some(nuclei::io::repeat(b'x')), 1024, None);
         let output = join_capture_after_child_exit(task).await;
         assert_eq!(output.bytes, vec![b'x'; 1024]);
         assert!(output.truncated);
@@ -525,7 +483,7 @@ mod tests {
 
     struct EofAfterReadiness {
         polls: Arc<std::sync::atomic::AtomicUsize>,
-        ready_at: tokio::time::Instant,
+        ready_at: nuclei::time::Instant,
         ready: bool,
         data: Option<&'static [u8]>,
     }
@@ -534,42 +492,45 @@ mod tests {
         fn poll_read(
             mut self: Pin<&mut Self>,
             cx: &mut Context<'_>,
-            buf: &mut ReadBuf<'_>,
-        ) -> Poll<std::io::Result<()>> {
+            buf: &mut [u8],
+        ) -> Poll<std::io::Result<usize>> {
             self.polls
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             // Readiness arrives while the expiration poll checks the pipe:
             // that poll must return Pending, then wake the task so the next
             // nonblocking read observes EOF.
-            if !self.ready && tokio::time::Instant::now() >= self.ready_at {
+            if !self.ready && nuclei::time::Instant::now() >= self.ready_at {
                 self.ready = true;
-                while let Poll::Ready(permit) = tokio::task::coop::poll_proceed(cx) {
-                    // Model a reader that consumed the task's cooperative
-                    // budget while processing ready I/O before it can yield.
-                    permit.made_progress();
+                while nuclei::task::coop::has_budget_remaining() {
+                    let mut consume = std::pin::pin!(nuclei::task::coop::consume_budget());
+                    if consume.as_mut().poll(cx).is_pending() {
+                        break;
+                    }
                 }
                 cx.waker().wake_by_ref();
                 return Poll::Pending;
             }
             if self.ready {
                 if let Some(data) = self.data.take() {
-                    buf.put_slice(data);
+                    let n = data.len().min(buf.len());
+                    buf[..n].copy_from_slice(&data[..n]);
+                    return Poll::Ready(Ok(n));
                 }
-                Poll::Ready(Ok(()))
+                Poll::Ready(Ok(0))
             } else {
                 Poll::Pending
             }
         }
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn delayed_capture_accepts_eof_ready_after_its_drain_deadline_expires() {
         let output = delayed_capture(None).await;
         assert!(output.bytes.is_empty());
         assert!(!output.truncated);
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn delayed_capture_drains_data_and_eof_ready_after_its_deadline() {
         let output = delayed_capture(Some(b"tree-hash\n")).await;
         assert_eq!(output.bytes, b"tree-hash\n");
@@ -577,14 +538,14 @@ mod tests {
     }
 
     async fn delayed_capture(data: Option<&'static [u8]>) -> OutputCapture {
-        let keepalive = tokio::spawn(async {
+        let keepalive = nuclei::spawn(async {
             loop {
-                tokio::task::yield_now().await;
+                nuclei::task::yield_now().await;
             }
         });
         let polls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let ready_at =
-            tokio::time::Instant::now() + POST_EXIT_DRAIN_READ_BUDGET + Duration::from_millis(1);
+            nuclei::time::Instant::now() + POST_EXIT_DRAIN_READ_BUDGET + Duration::from_millis(1);
         let task = spawn_optional_capped(
             Some(EofAfterReadiness {
                 polls: Arc::clone(&polls),
@@ -600,9 +561,9 @@ mod tests {
         task.exit_notify.notify_one();
 
         while polls.load(std::sync::atomic::Ordering::Relaxed) < 2 {
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         }
-        tokio::time::advance(POST_EXIT_DRAIN_READ_BUDGET + Duration::from_millis(1)).await;
+        nuclei::time::advance(POST_EXIT_DRAIN_READ_BUDGET + Duration::from_millis(1)).await;
 
         let output = join_capture_after_child_exit(task).await;
         keepalive.abort();

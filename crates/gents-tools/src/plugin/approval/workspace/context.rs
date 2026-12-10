@@ -27,7 +27,7 @@ pub struct Context {
     workspace: WorkspaceKey,
     session_id: Option<String>,
     review_history: Arc<Mutex<History>>,
-    review_gate: Arc<tokio::sync::Mutex<()>>,
+    review_gate: Arc<nuclei::sync::Mutex<()>>,
     reviewer: Option<Reviewer>,
 }
 
@@ -207,7 +207,7 @@ mod review_tests;
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_request_context_moved_into_a_spawned_task_is_the_same_request() -> Result<()> {
         let home = tempfile::tempdir()?;
         let first = tempfile::tempdir()?;
@@ -222,7 +222,7 @@ mod tests {
         )?
         .unwrap();
         let moved = context.clone();
-        let observed = tokio::spawn(async move { moved }).await?;
+        let observed = nuclei::spawn(async move { moved }).await;
         assert_eq!(observed.home, context.home);
         assert_eq!(observed.workspace, context.workspace);
         assert_eq!(observed.session_id, context.session_id);
@@ -270,7 +270,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn review_history_is_shared_with_background_calls_but_not_a_new_request() -> Result<()> {
         use super::super::{BindingAction, Grant, Input, Mode, Review, Route, Scope};
 
@@ -317,12 +317,12 @@ mod tests {
             );
         }
         let background = first.clone();
-        let inherited = tokio::spawn({
+        let inherited = nuclei::spawn({
             let input = input.clone();
             let grant = grant.clone();
             async move { review_route(Some(&background), &input, Review::Allow, &grant) }
         })
-        .await?;
+        .await;
         assert_eq!(inherited, Route::Ask);
         assert_eq!(
             review_route(Some(&second), &input, Review::Allow, &grant),
@@ -356,7 +356,7 @@ mod tests {
     /// The binding's stored entry is the workspace's own preference; the
     /// request's governing settings are its session's, so the two answers are
     /// told apart by the key the returned settings carry.
-    #[tokio::test]
+    #[nuclei::test]
     async fn governing_settings_conform_to_lean() -> Result<()> {
         use gents_lean_vocab::families::tool_policy_workspace_permissions_governing_settings as family;
 
@@ -387,7 +387,7 @@ mod tests {
             let check = move || governing_settings(context.as_ref(), &home, &key);
             let settings = match case.input.site {
                 CheckSite::RequestTask => check(),
-                CheckSite::BlockingThread => tokio::task::spawn_blocking(check).await?,
+                CheckSite::BlockingThread => nuclei::task::spawn_blocking(check).await,
             }
             .map_err(super::super::BindingError::into_anyhow)?
             .expect("both settings are stored");

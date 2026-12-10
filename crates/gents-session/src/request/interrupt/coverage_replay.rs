@@ -140,7 +140,7 @@ async fn queued(trace: &Trace) {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn interrupt_coverage_traces() {
     for json in [
         include_str!("../../../../gents/proofs/tla/generated/traces/MCInterruptCoverage.sample-1.json"),

@@ -71,7 +71,7 @@ pub async fn wait_for_source_blocked(
     );
     let mut goals_changed = access.subscribe_changes("Goal").await;
     let mut requests_changed = access.subscribe_changes("AgentRequest").await;
-    tokio::time::timeout(Duration::from_secs(30), async {
+    nuclei::time::timeout(Duration::from_secs(30), async {
         loop {
             let value = access.execute(&query).await?;
             let settled = value["data"]["Goal"].as_array().is_some_and(|goals| {
@@ -89,7 +89,7 @@ pub async fn wait_for_source_blocked(
             if settled {
                 return Ok::<_, anyhow::Error>(value);
             }
-            tokio::select! {
+            nuclei::select! {
                 _ = goals_changed.recv() => {}
                 _ = requests_changed.recv() => {}
             }
@@ -119,7 +119,7 @@ pub async fn verify(
     );
     let mut goals_changed = access.subscribe_changes("Goal").await;
     let mut requests_changed = access.subscribe_changes("AgentRequest").await;
-    let value = tokio::time::timeout(Duration::from_secs(30), async {
+    let value = nuclei::time::timeout(Duration::from_secs(30), async {
         loop {
             let value = access.execute(&query).await?;
             let settled = value["data"]["Goal"]
@@ -138,7 +138,7 @@ pub async fn verify(
             if settled {
                 return Ok::<_, anyhow::Error>(value);
             }
-            tokio::select! {
+            nuclei::select! {
                 _ = goals_changed.recv() => {}
                 _ = requests_changed.recv() => {}
             }

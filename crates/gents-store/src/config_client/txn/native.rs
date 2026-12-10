@@ -9,7 +9,7 @@ use super::fault_injection::SUCCESSFUL_MUTATION_FAULT;
 use super::{retry, ConfigClientError, Result, EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT};
 use crate::config_client::write_telemetry::{record_slow_native_phase, WriteOperation};
 
-tokio::task_local! {
+nuclei::task_local! {
     /// The operation whose embedded transaction callback is running on this
     /// task. Not request context: the callback is handed its transaction
     /// explicitly, and this exists to refuse a canonical write that ignores
@@ -28,8 +28,8 @@ pub(super) struct NativeOperationState {
 #[derive(Default)]
 pub(super) struct NativeOperationTracker {
     pub(super) state: StdMutex<NativeOperationState>,
-    idle: tokio::sync::Notify,
-    abandoned: tokio::sync::Notify,
+    idle: nuclei::sync::Notify,
+    abandoned: nuclei::sync::Notify,
 }
 
 impl NativeOperationTracker {
@@ -71,7 +71,7 @@ impl NativeOperationTracker {
     pub(super) async fn wait_abandoned(&self) {
         loop {
             let notified = self.abandoned.notified();
-            tokio::pin!(notified);
+            let mut notified = std::pin::pin!(notified);
             notified.as_mut().enable();
             if self.is_abandoned() {
                 return;
@@ -83,7 +83,7 @@ impl NativeOperationTracker {
     pub(super) async fn wait_idle(&self) {
         loop {
             let notified = self.idle.notified();
-            tokio::pin!(notified);
+            let mut notified = std::pin::pin!(notified);
             notified.as_mut().enable();
             let idle = self
                 .state
@@ -167,7 +167,7 @@ where
     let mut caller = CallerOperationGuard::new(Arc::clone(&tracker));
     let dispatcher = tracing::dispatcher::get_default(Clone::clone);
     let span = tracing::Span::current();
-    let (send, receive) = tokio::sync::oneshot::channel();
+    let (send, receive) = nuclei::sync::oneshot::channel();
     #[cfg(any(test, feature = "test-fixtures"))]
     let native_pause = SUCCESSFUL_MUTATION_FAULT
         .try_with(|fault| fault.native_pause.clone())
@@ -181,7 +181,7 @@ where
         observation.publish(&tracker);
     }
     let dispatched_at = Instant::now();
-    tokio::spawn(
+    nuclei::spawn(
         async move {
             record_slow_native_phase(operation, "execute-dispatch", dispatched_at.elapsed());
             #[cfg(any(test, feature = "test-fixtures"))]
@@ -200,8 +200,9 @@ where
         }
         .with_subscriber(dispatcher)
         .instrument(span),
-    );
-    let result = tokio::time::timeout(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT, receive)
+    )
+    .detach();
+    let result = nuclei::time::timeout(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT, receive)
         .await
         .map_err(|_| native_operation_abandoned(ConfigClientError::ExecuteCallerTimeout))?
         .map_err(|_| native_operation_abandoned(ConfigClientError::ExecutionTaskEnded))?;

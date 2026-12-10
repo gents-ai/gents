@@ -6,7 +6,7 @@ use gents_toolcalls::call::hook::fixtures::*;
 
 use gents_loop::SessionHook;
 use gents_toolcalls::test_support::script_composition::*;
-#[tokio::test]
+#[nuclei::test]
 async fn goal_tool_uses_its_owner_when_composed() {
     let fixture = gents_toolcalls::test_support::background_hook::budget_hook_fixture(
         "script-goal",
@@ -59,7 +59,7 @@ async fn goal_tool_uses_its_owner_when_composed() {
     fixture.db.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_stopped_invocation_times_out_the_child_it_left_running() {
     let fixture = gents_toolcalls::test_support::background_hook::budget_hook_fixture(
         "script-timeout-child",

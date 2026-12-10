@@ -111,12 +111,12 @@ async fn reset(
         Some(path)
     };
     let service = NativeServiceManager::new(config)?;
-    let still_running = tokio::task::spawn_blocking(move || -> Result<bool> {
+    let still_running = nuclei::task::spawn_blocking(move || -> Result<bool> {
         service.stop(true)?;
         Ok(service.status()?.is_active_or_transitioning())
     })
     .await
-    .context("stopping the managed service")??;
+    .context("stopping the managed service")?;
     if still_running {
         bail!("The managed service is still running; quit Gents and stop it before resetting.");
     }
@@ -458,7 +458,7 @@ mod tests {
         assert!(home.join("init.json").is_file());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn browser_clearing_failure_advertises_a_retry_that_reviews_the_same_state() {
         let temp = tempfile::tempdir().unwrap();
         let user = temp.path().canonicalize().unwrap();

@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gents::test_support::tools::HeldTool;
-use tokio::sync::{watch, Notify};
+use nuclei::sync::{watch, Notify};
 
 use crate::support::agent_requests::{submit_user_request, RequestActors};
 use crate::support::interrupt::{spawn_runtime, BootedAgent};
@@ -18,7 +18,7 @@ pub(crate) struct HeldTurn {
 }
 impl HeldTurn {
     pub(crate) async fn wait(&self) {
-        tokio::time::timeout(Duration::from_secs(120), self.entered.notified())
+        nuclei::time::timeout(Duration::from_secs(120), self.entered.notified())
             .await
             .expect("live model did not reach the held tool");
     }
@@ -75,7 +75,7 @@ pub(crate) async fn boot_held_turn(
     (runtime, HeldTurn { entered, release })
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn messages_queued_behind_a_busy_turn_run_as_separate_turns_in_order() {
     let target = live_target().await;
     let db = trial_store("live-queued-user-messages").await;

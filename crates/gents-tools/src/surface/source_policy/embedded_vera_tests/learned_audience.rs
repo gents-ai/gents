@@ -28,7 +28,7 @@ fn desktop_client(
         ))
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_client_that_learns_its_audience_from_the_status_writes_as_its_user() -> anyhow::Result<()>
 {
     let directory = tempfile::tempdir()?;

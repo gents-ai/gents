@@ -4,7 +4,7 @@ use gents_session::request::lifecycle::ExecutionOrigin;
 use gents_session::test_support::AgentHome;
 use gents_store::identity::NodeIdentity;
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_returned_result_is_admitted_into_a_paired_client_session() {
     let db = AgentHome::start("paired-client-completion").await;
     let session_id = "desktop-owned-session";

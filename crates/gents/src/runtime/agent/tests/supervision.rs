@@ -2,12 +2,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 use super::super::supervision::supervise_behaviors_with_runner;
 use super::super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn supervision_restarts_panicking_behavior_while_sibling_continues() {
     let panic_attempts = Arc::new(AtomicUsize::new(0));
     let sibling_ticks = Arc::new(AtomicUsize::new(0));
@@ -50,12 +50,12 @@ async fn supervision_restarts_panicking_behavior_while_sibling_continues() {
                     }
                 }
 
-                let mut ticks_interval = tokio::time::interval(Duration::from_millis(25));
-                ticks_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                let mut ticks_interval = nuclei::time::interval(Duration::from_millis(25));
+                ticks_interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
                 loop {
                     let ticks = sibling_ticks.fetch_add(1, Ordering::SeqCst) + 1;
                     sibling_tick_tx.send_replace(ticks);
-                    tokio::select! {
+                    nuclei::select! {
                         _ = shutdown.changed() => return Ok(()),
                         _ = ticks_interval.tick() => {}
                     }
@@ -64,7 +64,7 @@ async fn supervision_restarts_panicking_behavior_while_sibling_continues() {
         }
     };
 
-    let task = tokio::spawn(supervise_behaviors_with_runner(
+    let task = nuclei::spawn(supervise_behaviors_with_runner(
         agents,
         shutdown_rx,
         crate::runtime::agent::retry::RetryPolicy {
@@ -75,7 +75,7 @@ async fn supervision_restarts_panicking_behavior_while_sibling_continues() {
         runner,
     ));
 
-    tokio::time::timeout(Duration::from_secs(30), async {
+    nuclei::time::timeout(Duration::from_secs(30), async {
         panic_attempt_rx
             .wait_for(|attempts| *attempts >= 3)
             .await
@@ -91,5 +91,5 @@ async fn supervision_restarts_panicking_behavior_while_sibling_continues() {
     assert!(sibling_ticks.load(Ordering::SeqCst) > 3);
 
     let _ = shutdown_tx.send(true);
-    task.await.unwrap().unwrap();
+    task.await.unwrap();
 }

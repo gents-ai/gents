@@ -27,7 +27,7 @@ fn native_unauthorized_error_keeps_its_pairing_class() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn protocol_allowlist_rejects_local_data_before_transport() {
     let node = Arc::new(
         gents_store::test_support::node_builder()

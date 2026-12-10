@@ -56,7 +56,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use futures::StreamExt;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use crate::checks::CheckRegistry;
 use crate::runner::freeze::thaw;
@@ -138,16 +138,16 @@ pub fn trial_ceiling(requested: usize, isolation: Isolation) -> usize {
 }
 
 #[derive(Clone, Debug)]
-pub struct TrialBudget(Arc<tokio::sync::Semaphore>);
+pub struct TrialBudget(Arc<nuclei::sync::Semaphore>);
 
 impl TrialBudget {
     pub fn new(limit: usize) -> Result<Self> {
         anyhow::ensure!(
-            limit > 0 && limit <= tokio::sync::Semaphore::MAX_PERMITS,
+            limit > 0 && limit <= nuclei::sync::Semaphore::MAX_PERMITS,
             "trial concurrency must be between 1 and {}",
-            tokio::sync::Semaphore::MAX_PERMITS
+            nuclei::sync::Semaphore::MAX_PERMITS
         );
-        Ok(Self(Arc::new(tokio::sync::Semaphore::new(limit))))
+        Ok(Self(Arc::new(nuclei::sync::Semaphore::new(limit))))
     }
 }
 
@@ -304,11 +304,11 @@ pub(crate) async fn execute_frozen(
             .buffer_unordered(concurrency);
 
             let mut observed_cancel = false;
-            let mut watch = tokio::time::interval(marker_poll(options));
-            watch.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut watch = nuclei::time::interval(marker_poll(options));
+            watch.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
             loop {
                 let next = if observed_cancel {
-                    tokio::select! {
+                    nuclei::select! {
                         _ = watch.tick() => {
                             progress.heartbeat(heartbeat_gap);
                             continue;
@@ -316,7 +316,7 @@ pub(crate) async fn execute_frozen(
                         next = running.next() => next,
                     }
                 } else {
-                    tokio::select! {
+                    nuclei::select! {
                         biased;
                         _ = cancel.cancelled() => {
                             observed_cancel = true;
@@ -419,11 +419,11 @@ pub(crate) async fn execute_frozen(
                 backoff = ?backoff,
                 "eval run waits before planning the slots that produced no evidence again"
             );
-            let wait = tokio::time::sleep(backoff);
-            tokio::pin!(wait);
-            let mut watch = tokio::time::interval(marker_poll(options));
+            let wait = nuclei::time::sleep(backoff);
+            let mut wait = std::pin::pin!(wait);
+            let mut watch = nuclei::time::interval(marker_poll(options));
             loop {
-                tokio::select! {
+                nuclei::select! {
                     _ = cancel.cancelled() => break,
                     _ = watch.tick() => {
                         progress.heartbeat(heartbeat_gap);

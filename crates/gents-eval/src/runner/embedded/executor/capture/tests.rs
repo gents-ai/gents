@@ -10,7 +10,7 @@ use gents_store::{collection::Collection, config_client::ConfigAccess};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-#[tokio::test]
+#[nuclei::test]
 async fn schema_capture_reads_active_indexes_and_records_absent_collections() {
     let node_db = gents_store::test_support::TestStore::start(
         "schema-capture-reads-active-indexes-and-",
@@ -53,7 +53,7 @@ async fn schema_capture_reads_active_indexes_and_records_absent_collections() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn delegation_case_capture_excludes_session_title_requests() {
     let home = EmbeddedHome::create_temp("eval-normal-request-capture")
         .await
@@ -119,7 +119,7 @@ async fn delegation_case_capture_excludes_session_title_requests() {
     home.node.shutdown().await.expect("shutdown node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn document_capture_excludes_other_sessions_with_the_same_sequence() {
     let node_db = gents_store::test_support::TestStore::start(
         "document-capture-excludes-other-sessions",
@@ -246,7 +246,7 @@ fn generated_document_capture_cases_match_lean() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn l1_backend_capture_grades_metadata_without_retaining_auth() {
     let mut home = EmbeddedHome::create_temp("eval-backend-metadata")
         .await
@@ -795,7 +795,7 @@ fn capture_filters_bind_only_the_selected_subject() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn retained_capture_uses_the_evaluator_actor_for_document_access() {
     use gents_store::config_client::NodePermission;
     use gents_store::identity::{KeyIdentity, NodeIdentity};
@@ -935,7 +935,7 @@ fn capture_request_binding_requires_the_current_stage_request() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn logical_backend_capture_and_live_counts_use_held_user_metadata() {
     use crate::runner::embedded::executor::install::install;
     use crate::runner::embedded::executor::tests::{
@@ -1043,7 +1043,7 @@ async fn logical_backend_capture_and_live_counts_use_held_user_metadata() {
     home.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_schema_capture_carries_the_policy_a_collection_is_bound_to() {
     use crate::checks::{schema_matches::SchemaMatches, Check};
 
@@ -1112,7 +1112,7 @@ async fn a_schema_capture_carries_the_policy_a_collection_is_bound_to() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_documents_capture_names_each_rows_signers_and_keeps_one_signers_rows() {
     use crate::runner::subject_binding::SubjectAgent;
 

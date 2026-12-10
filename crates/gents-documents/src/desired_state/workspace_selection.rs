@@ -182,7 +182,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn selected_callback_agents_follow_native_visibility() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let user = gents_store::identity::KeyIdentity::load_or_create(

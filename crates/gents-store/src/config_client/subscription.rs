@@ -3,15 +3,14 @@ use std::time::Duration;
 
 use eventsource_stream::{Event, EventStreamError, Eventsource};
 use futures::{Stream, StreamExt};
+use nuclei::time::Instant;
 use serde_json::Value;
-use tokio::time::Instant;
 
 use super::{ConfigAccess, ConfigClientError};
 
 type Result<T> = std::result::Result<T, ConfigClientError>;
-type Events = Pin<
-    Box<dyn Stream<Item = std::result::Result<Event, EventStreamError<reqwest::Error>>> + Send>,
->;
+type Events =
+    Pin<Box<dyn Stream<Item = std::result::Result<Event, EventStreamError<net::Error>>> + Send>>;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -75,8 +74,8 @@ impl GraphqlSubscription {
             return Ok(None);
         };
         let event = match self.renew_at {
-            Some(deadline) => tokio::select! {
-                _ = tokio::time::sleep_until(deadline) => {
+            Some(deadline) => nuclei::select! {
+                _ = nuclei::time::sleep_until(deadline) => {
                     self.events = None;
                     self.ended = Some(SubscriptionEnd::RenewalDue);
                     return Ok(None);
@@ -94,7 +93,7 @@ impl GraphqlSubscription {
             Ok(event) => event,
             Err(error) => {
                 self.events = None;
-                return Err(ConfigClientError::SubscriptionStream(error));
+                return Err(ConfigClientError::SubscriptionStream(Box::new(error)));
             }
         };
         match event.event.as_str() {
@@ -156,16 +155,16 @@ impl ConfigAccess {
         let handshake = endpoint.send_resolving(|endpoint| {
             Ok(endpoint
                 .authorize_subscription(client.post(endpoint.url()))?
-                .header(reqwest::header::ACCEPT, "text/event-stream")
+                .header(net::http::header::ACCEPT, "text/event-stream")
                 .json(&serde_json::json!({"query": query})))
         });
-        let response = tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake)
+        let response = nuclei::time::timeout(HANDSHAKE_TIMEOUT, handshake)
             .await
             .map_err(ConfigClientError::SubscriptionHandshake)???
             .error_for_status()?;
         let content_type = response
             .headers()
-            .get(reqwest::header::CONTENT_TYPE)
+            .get(net::http::header::CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
         if !content_type.as_deref().is_some_and(|value| {
@@ -189,17 +188,18 @@ impl ConfigAccess {
     }
 }
 
-async fn subscription_client() -> Result<&'static reqwest::Client> {
-    static CLIENT: tokio::sync::OnceCell<reqwest::Client> = tokio::sync::OnceCell::const_new();
+async fn subscription_client() -> Result<&'static net::http::Client> {
+    static CLIENT: nuclei::sync::OnceCell<net::http::Client> = nuclei::sync::OnceCell::const_new();
     CLIENT
         .get_or_try_init(|| async {
-            tokio::task::spawn_blocking(|| {
+            nuclei::task::spawn_blocking(|| {
                 gents_protocol::graphql::store_http_client_builder()
-                    .build()
-                    .map_err(ConfigClientError::HttpClientBuild)
+                    .and_then(net::http::ClientBuilder::build)
+                    .map_err(|source| ConfigClientError::HttpClientBuild(Box::new(source)))
             })
+            .join()
             .await
-            .map_err(ConfigClientError::HttpClientJoin)?
+            .map_err(|error| ConfigClientError::HttpClientJoin(error.to_string()))?
         })
         .await
 }

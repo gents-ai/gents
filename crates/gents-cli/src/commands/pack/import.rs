@@ -19,9 +19,9 @@ pub(crate) async fn import(args: PackImportArgs) -> Result<()> {
         checkout = tempfile::tempdir().context("creating a checkout directory")?;
         let url = args.source.clone();
         let into = checkout.path().to_path_buf();
-        let pin = tokio::task::spawn_blocking(move || clone(&url, &into))
+        let pin = nuclei::task::spawn_blocking(move || clone(&url, &into))
             .await
-            .context("git clone task failed")??;
+            .context("git clone task failed")?;
         (checkout.path().to_path_buf(), Some(pin))
     } else {
         (PathBuf::from(&args.source), None)
@@ -518,7 +518,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_claude_code_plugin_becomes_a_pack_that_passes_the_check() {
         let source = tempfile::tempdir().unwrap();
         let root = source.path();
@@ -586,7 +586,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_single_agent_skill_becomes_a_pack() {
         let source = tempfile::tempdir().unwrap();
         let root = source.path().join("pdf-tools");
@@ -601,7 +601,7 @@ mod tests {
             .contains("License: Apache-2.0"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_unrecognized_directory_asks_for_its_kind() {
         let source = tempfile::tempdir().unwrap();
         let out = tempfile::tempdir().unwrap();

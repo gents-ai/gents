@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::output::TerminalOutput;
 use gents_protocol::request_admission::RequestPurpose;
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 use super::{AgentDaemon, ShutdownDrainFailure};
 use gents_loop::provider_call::admission::{AdmissionCallContext, CallKind};
@@ -102,7 +102,7 @@ where
         else {
             return;
         };
-        tokio::spawn(Box::pin(async move {
+        nuclei::spawn(Box::pin(async move {
             let _service_work = service_work;
             let result: Result<()> = async {
                 let access = gents_store::config_client::ConfigAccess::local_managed_agent(
@@ -154,7 +154,8 @@ where
                     "failed to create owned conversation title request"
                 );
             }
-        }));
+        }))
+        .detach();
     }
 
     pub(super) fn spawn_auxiliary_request(
@@ -227,7 +228,7 @@ where
         let cancellation = execution.cancellation.child_token();
         let guard = cancellation.clone().drop_guard();
         execution.cancellation = cancellation;
-        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        let (reply_tx, reply_rx) = nuclei::sync::oneshot::channel();
         tasks.spawn(async move {
             let result = self
                 .run_owned(request, shutdown, Some(execution))
@@ -313,14 +314,12 @@ where
         )?;
         let title_request = lifecycle.request().clone();
         let (interrupt_tx, interrupt_rx) = watch::channel(None);
-        let _observer = tokio_util::task::AbortOnDropHandle::new(
-            gents_session::request::interrupt::spawn_request_interrupt_observer(
-                self.node.clone(),
-                lifecycle.access()?,
-                lifecycle.request(),
-                interrupt_tx,
-                shutdown.clone(),
-            ),
+        let _observer = gents_session::request::interrupt::spawn_request_interrupt_observer(
+            self.node.clone(),
+            lifecycle.access()?,
+            lifecycle.request(),
+            interrupt_tx,
+            shutdown.clone(),
         );
         let result = self
             .execute(
@@ -612,7 +611,7 @@ where
                 Arc::new(Vec::new()),
                 attempt_config,
             ));
-            let result = tokio::select! {
+            let result = nuclei::select! {
                 biased;
                 _ = async {
                     let _ = shutdown.wait_for(|value| *value).await;
@@ -622,7 +621,7 @@ where
                 }
                 result = super::request::prepare_unless_interrupted(
                     interrupt_rx,
-                    tokio::time::timeout(self.agent_config.title_timeout, run),
+                    nuclei::time::timeout(self.agent_config.title_timeout, run),
                 ) => match result {
                     Some(result) => result,
                     None => {

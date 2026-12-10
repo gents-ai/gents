@@ -86,7 +86,7 @@ type ActionRequest {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn bundled_workspace_owned_files_remain_immutable_on_fresh_install_and_upgrade() -> Result<()>
 {
     let bundled = [

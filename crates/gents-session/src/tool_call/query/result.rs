@@ -1407,7 +1407,7 @@ fn verify_exact_call_identity(
 mod missing_parent_test {
     use gents_store::identity::NodeIdentity;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn missing_parent_document_fails_closed() {
         let signed_home = gents_documents::test_support::SignedHome::start(
             "missing-effect-parent",

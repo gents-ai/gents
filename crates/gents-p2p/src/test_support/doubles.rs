@@ -20,7 +20,7 @@ use crate::p2p_reconcile::{
 };
 
 pub(crate) struct FailingStore {
-    pub(crate) entries: tokio::sync::Mutex<BTreeMap<String, DirectoryEntry>>,
+    pub(crate) entries: nuclei::sync::Mutex<BTreeMap<String, DirectoryEntry>>,
     pub(crate) deleted: BTreeSet<String>,
 }
 
@@ -111,13 +111,13 @@ pub(crate) struct MockAdmin {
     pub(crate) deleted_replicator_collections: Mutex<Vec<Vec<String>>>,
     pub(crate) active: Mutex<Vec<String>>,
     pub(crate) fail_active_peers: bool,
-    pub(crate) active_peers_started: Option<Arc<tokio::sync::Notify>>,
-    pub(crate) active_peers_release: Option<Arc<tokio::sync::Notify>>,
+    pub(crate) active_peers_started: Option<Arc<nuclei::sync::Notify>>,
+    pub(crate) active_peers_release: Option<Arc<nuclei::sync::Notify>>,
     pub(crate) fail_connect: bool,
     pub(crate) blocked_connect_address: Option<String>,
-    pub(crate) blocked_connect_started: Option<Arc<tokio::sync::Notify>>,
-    pub(crate) blocked_connect_release: Option<Arc<tokio::sync::Notify>>,
-    pub(crate) replicator_installed: Option<Arc<tokio::sync::Notify>>,
+    pub(crate) blocked_connect_started: Option<Arc<nuclei::sync::Notify>>,
+    pub(crate) blocked_connect_release: Option<Arc<nuclei::sync::Notify>>,
+    pub(crate) replicator_installed: Option<Arc<nuclei::sync::Notify>>,
     pub(crate) fail_add_replicator_attempts: Mutex<usize>,
     pub(crate) active_peers_calls: Mutex<usize>,
     pub(crate) list_replicators_calls: Mutex<usize>,
@@ -257,9 +257,9 @@ pub(crate) struct MockStore {
     pub(crate) deleted: Mutex<usize>,
     pub(crate) list_peer_ids_failures: Mutex<usize>,
     pub(crate) list_peer_ids_calls: Mutex<usize>,
-    pub(crate) list_peer_ids_retry_started: Option<Arc<tokio::sync::Notify>>,
-    pub(crate) list_peer_ids_retry_release: Option<Arc<tokio::sync::Notify>>,
-    pub(crate) persist_applied_completed: Option<Arc<tokio::sync::Notify>>,
+    pub(crate) list_peer_ids_retry_started: Option<Arc<nuclei::sync::Notify>>,
+    pub(crate) list_peer_ids_retry_release: Option<Arc<nuclei::sync::Notify>>,
+    pub(crate) persist_applied_completed: Option<Arc<nuclei::sync::Notify>>,
 }
 
 impl Default for MockStore {
@@ -412,8 +412,8 @@ pub(crate) struct CountingScopedStore {
     pub(crate) doc_peers: Mutex<RapidHashMap<String, String>>,
     pub(crate) data_plane_doc_peers: Mutex<Option<RapidHashMap<String, String>>>,
     pub(crate) completed_sweeps: Mutex<usize>,
-    pub(crate) sweep_completed: Option<Arc<tokio::sync::Notify>>,
-    pub(crate) persist_applied_notified: Option<Arc<tokio::sync::Notify>>,
+    pub(crate) sweep_completed: Option<Arc<nuclei::sync::Notify>>,
+    pub(crate) persist_applied_notified: Option<Arc<nuclei::sync::Notify>>,
 }
 
 #[async_trait]

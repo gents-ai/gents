@@ -4,7 +4,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use tokio::sync::Notify;
+use nuclei::sync::Notify;
 
 use super::STALL_CEILING;
 use crate::config_client::ConfigApplyTxn;
@@ -22,7 +22,7 @@ struct Signals {
     operation: Mutex<Option<TransactionCheckpoint>>,
 }
 
-tokio::task_local! {
+nuclei::task_local! {
     static ATTEMPTS: (&'static [&'static str], Arc<Signals>);
 }
 
@@ -114,8 +114,8 @@ impl<'a, T> PausedTransaction<'a, T> {
             self.signals.release.notify_one();
             self.held = false;
         }
-        tokio::time::timeout(STALL_CEILING, async {
-            tokio::select! {
+        nuclei::time::timeout(STALL_CEILING, async {
+            nuclei::select! {
                 () = self.signals.reached.notified() => self.held = true,
                 result = &mut self.operation => self.settled = Some(result),
             }

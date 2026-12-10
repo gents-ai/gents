@@ -135,7 +135,7 @@ impl Fixture {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fork_via_http_uses_same_header_contract() {
     let f = Fixture::new("fork-http").await;
     let parent = f.source("parent-http").await;

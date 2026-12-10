@@ -1,0 +1,3 @@
+---- MODULE MCPostponedDeviceGroupActiveDropGuard ----
+EXTENDS PostponedDeviceGroup
+====

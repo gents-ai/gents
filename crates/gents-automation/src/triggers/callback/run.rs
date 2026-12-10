@@ -828,7 +828,7 @@ async fn execute_running_invocation(
         let repository_for_reservation = repository.clone();
         let ceiling_for_reservation = ceiling.map(Path::to_path_buf);
         let provenance = provenance.clone();
-        let reservation = tokio::task::spawn_blocking(move || {
+        let reservation = nuclei::task::spawn_blocking(move || {
             gents_session::workspace::prepare_workspace_reservation(
                 &action_for_reservation,
                 &repository_for_reservation,
@@ -836,8 +836,9 @@ async fn execute_running_invocation(
                 &provenance,
             )
         })
+        .join()
         .await
-        .context("joining workspace reservation preparation")??;
+        .map_err(|error| anyhow::anyhow!("joining workspace reservation preparation: {error}"))??;
         let mut reserved = MemoryWorkspaceDocuments::default();
         reserved.write_isolated_workspace(reservation)?;
         flush_workspace_docs(access, &reserved, &invocation.agent_did, &action).await?;
@@ -950,9 +951,12 @@ async fn emit_new_plan(
     if module.is_some() {
         let callback = callback.clone();
         let source = source.clone();
-        tokio::task::spawn_blocking(move || plan_from_callback(&callback, &source, module.as_ref()))
-            .await
-            .map_err(|error| format!("callback planner task failed: {error}"))?
+        nuclei::task::spawn_blocking(move || {
+            plan_from_callback(&callback, &source, module.as_ref())
+        })
+        .join()
+        .await
+        .map_err(|error| format!("callback planner task failed: {error}"))?
     } else {
         plan_from_callback(callback, source, None)
     }

@@ -12,10 +12,10 @@ use crate::config_writes::ConfigAccess;
 use crate::{parse_duration_suffix, print_json, resolve_config_access};
 use gents_host::http_client::normalize_optional_string;
 
-pub(crate) async fn dispatch(command: McpCommand) -> Result<()> {
+pub(crate) async fn dispatch(command: McpCommand, edge: edge::Edge) -> Result<()> {
     match command {
         McpCommand::Register(args) => mcp_register(args).await,
-        McpCommand::Probe(args) => mcp_probe(args).await,
+        McpCommand::Probe(args) => mcp_probe(args, edge).await,
     }
 }
 
@@ -72,7 +72,7 @@ async fn mcp_register(args: McpRegisterArgs) -> Result<()> {
     Ok(())
 }
 
-async fn mcp_probe(args: McpProbeArgs) -> Result<()> {
+async fn mcp_probe(args: McpProbeArgs, edge: edge::Edge) -> Result<()> {
     let target = ProbeTarget::from_args(&args)?;
     let timeout = parse_duration_suffix(&args.timeout)?;
     if timeout.is_zero() {
@@ -98,8 +98,16 @@ async fn mcp_probe(args: McpProbeArgs) -> Result<()> {
     let local_hostname = hostname::get()
         .map(|host| host.to_string_lossy().to_string())
         .unwrap_or_else(|_| "unknown".to_string());
-    let snapshots =
-        probe_services(&access, &node_did, services, timeout, &local_hostname, None).await;
+    let snapshots = probe_services(
+        &access,
+        &node_did,
+        services,
+        timeout,
+        &local_hostname,
+        None,
+        edge,
+    )
+    .await;
     let report = McpProbeReport {
         generated_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
         timeout_ms: duration_ms(timeout),
@@ -127,6 +135,7 @@ async fn probe_services(
     timeout: Duration,
     local_hostname: &str,
     local_subnet: Option<&str>,
+    edge: edge::Edge,
 ) -> Vec<McpProbeSnapshot> {
     let Some(actor) = access.actor_did() else {
         return services
@@ -139,7 +148,7 @@ async fn probe_services(
             })
             .collect();
     };
-    let pool = McpPool::new();
+    let pool = McpPool::with_edge(edge);
     let probes = services.iter().map(|service| {
         gents_tools::mcp::probe::probe(
             access,

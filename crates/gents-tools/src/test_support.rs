@@ -151,7 +151,7 @@ pub async fn watch_path_until<T>(
     use notify::Watcher as _;
     let parent = path.parent().expect("watched path has a parent directory");
     std::fs::create_dir_all(parent).expect("create watched parent directory");
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let (tx, mut rx) = nuclei::sync::mpsc::unbounded_channel();
     let mut watcher = notify::recommended_watcher(move |event| {
         let _ = tx.send(event);
     })
@@ -159,7 +159,7 @@ pub async fn watch_path_until<T>(
     watcher
         .watch(parent, notify::RecursiveMode::NonRecursive)
         .expect("watch parent directory");
-    tokio::time::timeout(timeout, async {
+    nuclei::time::timeout(timeout, async {
         loop {
             if let Some(value) = read(path) {
                 return value;

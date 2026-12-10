@@ -108,7 +108,7 @@ async fn grant(provider: DocumentAcp) -> anyhow::Result<Granted> {
 /// (`staged_owner_is_runtime_or_its_agent`): the User's command is decided,
 /// its replay fence persists, and the grant takes effect on either kind of
 /// home.
-#[tokio::test]
+#[nuclei::test]
 async fn a_users_owner_staged_grant_takes_effect() -> anyhow::Result<()> {
     for provider in PROVIDERS {
         assert_eq!(

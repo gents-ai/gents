@@ -31,9 +31,13 @@ pub async fn desktop_mailbox_observe(
     request: MailboxItemObservationRequest,
     state: State<'_, DesktopAppState>,
 ) -> Result<Option<MailboxItemObservation>, BridgeError> {
-    observe_mailbox_item(running_core(&state)?.as_ref(), &request)
-        .await
-        .map_err(|error| BridgeError::untyped(error.to_string()))
+    let core = running_core(&state)?;
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        observe_mailbox_item(core.as_ref(), &request)
+            .await
+            .map_err(|error| BridgeError::untyped(error.to_string()))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -60,7 +64,11 @@ where
     R: Runtime,
 {
     let node_did = item_node(&state, window.label(), &request)?;
-    dismiss_mailbox(running_core(&state)?.as_ref(), &node_did, &request.item_id)
-        .await
-        .map_err(BridgeError::classify_transport_error)
+    let core = running_core(&state)?;
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        dismiss_mailbox(core.as_ref(), &node_did, &request.item_id)
+            .await
+            .map_err(BridgeError::classify_transport_error)
+    })
+    .await
 }

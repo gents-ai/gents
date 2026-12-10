@@ -832,12 +832,13 @@ pub async fn backend_endpoint_answers(backend: &InferenceBackend) -> bool {
     let connect_timeout =
         std::time::Duration::from_secs(backend.effective_connect_timeout_secs() as u64)
             .min(discovery_timeout);
-    let Ok(client) = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(connect_timeout)
-        .timeout(discovery_timeout)
-        .build()
-    else {
+    let Ok(client) = gents_protocol::graphql::http_client_builder().and_then(|builder| {
+        builder
+            .no_redirect()
+            .connect_timeout(connect_timeout)
+            .timeout(discovery_timeout)
+            .build()
+    }) else {
         return false;
     };
     match crate::backends::provider::discover_models(
@@ -890,8 +891,8 @@ pub async fn discover_runtime_backend_models(
     let connect_timeout =
         std::time::Duration::from_secs(backend.effective_connect_timeout_secs() as u64)
             .min(discovery_timeout);
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+    let client = gents_protocol::graphql::http_client_builder()?
+        .no_redirect()
         .connect_timeout(connect_timeout)
         .timeout(discovery_timeout)
         .build()?;

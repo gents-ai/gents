@@ -218,7 +218,7 @@ pub(super) async fn admit_plugins(pack: LoadedPack, isolation: Isolation) -> Res
         return Ok(pack);
     }
     refuse_plugin_host_reach(&pack.manifest, isolation)?;
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let variables = plugin_variables(&pack.manifest);
         for plugin in &pack.manifest.metadata.plugins {
             let artifact = pack
@@ -236,7 +236,7 @@ pub(super) async fn admit_plugins(pack: LoadedPack, isolation: Isolation) -> Res
         }
         Ok(pack)
     })
-    .await?
+    .await
 }
 
 /// Under [`Isolation::Embedded`] the only host bash mode a pack may grant is

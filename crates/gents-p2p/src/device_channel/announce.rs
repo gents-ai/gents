@@ -2,8 +2,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gents_store::local::document_acp::HomeDesk;
+use nuclei::sync::watch;
 use rapidhash::RapidHashSet;
-use tokio::sync::watch;
 
 use super::desk::same_peer;
 use super::{Answer, Ask, RemoteDevice};
@@ -18,7 +18,7 @@ pub async fn announce_peer_address(
     desk: &Arc<HomeDesk>,
     mut shutdown: watch::Receiver<bool>,
 ) {
-    tokio::select! {
+    nuclei::select! {
         biased;
         _ = shutdown.wait_for(|stopping| *stopping) => {}
         () = announce(node, desk) => {}
@@ -29,8 +29,8 @@ async fn announce(node: &Arc<defra_node::Node>, desk: &Arc<HomeDesk>) {
     let Some(transport) = crate::node_access::operations(node) else {
         return;
     };
-    let mut interval = tokio::time::interval(Duration::from_secs(5));
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut interval = nuclei::time::interval(Duration::from_secs(5));
+    interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Skip);
     let mut current = None;
     let mut confirmed = RapidHashSet::default();
     let mut ticks = 0_u32;
@@ -41,7 +41,7 @@ async fn announce(node: &Arc<defra_node::Node>, desk: &Arc<HomeDesk>) {
             confirmed.clear();
         }
         let Ok(Ok(Some(address))) =
-            tokio::time::timeout(Duration::from_secs(5), transport.shareable_address()).await
+            nuclei::time::timeout(Duration::from_secs(5), transport.shareable_address()).await
         else {
             continue;
         };
@@ -64,7 +64,7 @@ async fn announce(node: &Arc<defra_node::Node>, desk: &Arc<HomeDesk>) {
                 vera_address,
             };
             Some(async move {
-                let answer = tokio::time::timeout(Duration::from_secs(3), remote.ask(ask)).await;
+                let answer = nuclei::time::timeout(Duration::from_secs(3), remote.ask(ask)).await;
                 let Ok(Ok(Answer::RefreshedAddress { book })) = answer else {
                     return None;
                 };

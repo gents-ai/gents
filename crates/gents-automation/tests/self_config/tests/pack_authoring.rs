@@ -64,7 +64,7 @@ async fn config_sized(
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{argv:?}: {error}: {text}"))
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_shell_less_agent_takes_a_data_pack_from_scaffold_to_installed() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -136,7 +136,7 @@ async fn a_shell_less_agent_takes_a_data_pack_from_scaffold_to_installed() {
 
 /// The Engineer installs a pack it wrote, page included, and the page reads
 /// exactly as an operator install's does.
-#[tokio::test]
+#[nuclei::test]
 async fn a_shell_less_agent_installs_a_pack_with_a_page() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -184,7 +184,7 @@ async fn a_shell_less_agent_installs_a_pack_with_a_page() {
 
 /// With the grant, an install gives a plugin the authority it declares and
 /// the receipt says what was granted; without it the blockers stand.
-#[tokio::test]
+#[nuclei::test]
 async fn pack_authority_grants_what_a_plugins_pack_asks_for() {
     for authority in [false, true] {
         let (workspace, _artifact, _) =
@@ -259,7 +259,7 @@ async fn pack_authority_grants_what_a_plugins_pack_asks_for() {
 
 /// An assets pack carries no documents: its page installs through the home
 /// record alone.
-#[tokio::test]
+#[nuclei::test]
 async fn a_shell_less_agent_installs_an_assets_pack_with_a_page() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -318,7 +318,7 @@ async fn a_shell_less_agent_installs_an_assets_pack_with_a_page() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn compiling_plugin_source_needs_the_authority_grant() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -359,7 +359,7 @@ async fn compiling_plugin_source_needs_the_authority_grant() {
 /// The build runs through the command sandbox: a builder that tries to write
 /// outside the tool root is refused, and its report still reaches the caller.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-#[tokio::test]
+#[nuclei::test]
 async fn a_plugin_build_runs_confined_to_the_tool_root() {
     if !gents_session::workspace::sandbox::workspace_write_sandbox_enforced() {
         return;
@@ -468,7 +468,7 @@ async fn a_plugin_build_runs_confined_to_the_tool_root() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn authoring_paths_stay_inside_the_tool_root() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -528,7 +528,7 @@ async fn authoring_paths_stay_inside_the_tool_root() {
     assert!(at_root.contains("outside the tool root"), "{at_root}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn ux_reads_what_the_desktop_would_load() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -572,7 +572,7 @@ async fn ux_reads_what_the_desktop_would_load() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn page_help_discloses_detail_per_command_and_topic() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -672,7 +672,7 @@ async fn page_help_discloses_detail_per_command_and_topic() {
     assert!(run.contains("options: args"), "{run}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pack_export_supports_decoupled_dir_and_version_options() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();

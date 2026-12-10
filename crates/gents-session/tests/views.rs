@@ -3,7 +3,7 @@ use gents_session::views::{SessionCount, SessionList, SessionPage};
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::NodeIdentity;
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_views_match_model_on_served_node() -> anyhow::Result<()> {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "session-views",
@@ -24,10 +24,10 @@ async fn session_views_match_model_on_served_node() -> anyhow::Result<()> {
     )
     .await;
     let key_path = db.data_path().join("view-stranger.key");
-    let stranger = tokio::task::spawn_blocking(move || {
+    let stranger = nuclei::task::spawn_blocking(move || {
         gents_store::identity::KeyIdentity::load_or_create(key_path, None)
     })
-    .await??;
+    .await?;
     gents_store::identity::GrantSet::OperatorUser
         .grant(
             &ConfigAccess::local_as(db.node.clone(), db.node_identity.did().parse()?),
@@ -111,11 +111,11 @@ async fn session_views_match_model_on_served_node() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_ordering_matches_model_on_served_node() -> anyhow::Result<()> {
     use gents_protocol::document_query::{fields::agent_session as session, Input, Update};
     let cases =
-        tokio::task::spawn_blocking(gents_lean_vocab::families::session_ordering::cases).await?;
+        nuclei::task::spawn_blocking(gents_lean_vocab::families::session_ordering::cases).await;
     assert_eq!(cases.len(), 6);
     for (index, case) in cases.into_iter().enumerate() {
         let signed_home = gents_documents::test_support::SignedHome::start(

@@ -1,7 +1,7 @@
 use super::*;
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn unowned_live_process_group_keeps_the_retained_owner_record() {
     use gents_session::exec::ownership::{ProcessIdentity, ProcessObservation, ProcessRecord};
 
@@ -214,7 +214,7 @@ async fn observe_wait_boundary(boundary: &str) -> WaitObservation {
     let wait_id = "observer-wait";
     accept_hook_tool_call(&hook, wait_id, "process", &args, None).await;
     let waiting_hook = hook.clone();
-    let wait = tokio::spawn(async move {
+    let wait = nuclei::spawn(async move {
         waiting_hook
             .on_tool_call(
                 "process",
@@ -226,10 +226,10 @@ async fn observe_wait_boundary(boundary: &str) -> WaitObservation {
             .await
     });
     if boundary == "callerInterrupted" {
-        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        nuclei::time::timeout(std::time::Duration::from_secs(10), async {
             while !hook.in_flight_lifecycles.lock().await.contains_key(wait_id) {
                 assert!(!wait.is_finished(), "wait must register before returning");
-                tokio::task::yield_now().await;
+                nuclei::task::yield_now().await;
             }
         })
         .await
@@ -243,10 +243,9 @@ async fn observe_wait_boundary(boundary: &str) -> WaitObservation {
         .await
         .unwrap();
     }
-    let action = tokio::time::timeout(std::time::Duration::from_secs(30), wait)
+    let action = nuclei::time::timeout(std::time::Duration::from_secs(30), wait)
         .await
-        .expect("observer returns at its boundary")
-        .unwrap();
+        .expect("observer returns at its boundary");
     let row = fetch_tool_call_row(&hook, &session_id, &tool_call_id).await;
     let wait_row = fetch_tool_call_row(&hook, &session_id, wait_id).await;
     let status = match action {
@@ -287,7 +286,7 @@ async fn observe_wait_boundary(boundary: &str) -> WaitObservation {
     )
     .await
     .unwrap();
-    tokio::time::timeout(
+    nuclei::time::timeout(
         std::time::Duration::from_secs(10),
         executions.wait_for_completion(&tool_call_id),
     )
@@ -301,7 +300,7 @@ async fn observe_wait_boundary(boundary: &str) -> WaitObservation {
     observed
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_wait_boundaries_preserve_background_process() {
     for case in gents_lean_vocab::families::contracts_r6_wait_boundary::cases() {
         let observed = observe_wait_boundary(&case.input.boundary).await;
@@ -331,7 +330,7 @@ async fn generated_wait_boundaries_preserve_background_process() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn accepted_cross_agent_process_controls_preserve_the_owners_running_job() {
     let node_db = gents_store::test_support::TestStore::start(
         "accepted-cross-agent-process-controls-pr",
@@ -772,7 +771,7 @@ mod job_control {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
     async fn model_cancel_keeps_running_when_native_stop_is_unverified() {
         for case in gents_lean_vocab::families::process_stop_model_cancel_unverified::cases::<
             gents_session::exec::CancelProcessReply,
@@ -805,13 +804,13 @@ mod job_control {
                 .unwrap()
             };
             let doc = lifecycle.doc_id().unwrap().to_owned();
-            let token = tokio_util::sync::CancellationToken::new();
+            let token = nuclei::sync::CancellationToken::new();
             let reservation = hook
                 .executions
                 .reserve("unverified-native".into(), doc, token.clone())
                 .unwrap();
             let owner = hook.owner.clone();
-            let mut control = tokio::spawn(async move {
+            let mut control = nuclei::spawn(async move {
                 invoke(
                     &owner,
                     "model-unverified",
@@ -820,14 +819,14 @@ mod job_control {
                 )
                 .await
             });
-            tokio::select! {
+            nuclei::select! {
                 result = &mut control => panic!("model control ended before cancellation: {result:?}"),
                 _ = token.cancelled() => {}
             }
-            tokio::time::pause();
-            tokio::time::advance(std::time::Duration::from_secs(10)).await;
-            tokio::time::resume();
-            let result = control.await.unwrap();
+            nuclei::time::pause();
+            nuclei::time::advance(std::time::Duration::from_secs(10)).await;
+            nuclei::time::resume();
+            let result = control.await;
             case.check(
                 gents_lean_vocab::families::process_stop_model_cancel_unverified::ReplyOutput {
                     cancel_reply: serde_json::from_value(result["status"].clone()).unwrap(),
@@ -842,7 +841,7 @@ mod job_control {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn job_control_stop_is_applied_with_killed_children() {
         let hook = JobHook::new().await;
         let row = hook.job_row("job-stop").await;
@@ -870,7 +869,7 @@ mod job_control {
         hook.finish().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn job_control_pause_is_applied_paused() {
         let hook = JobHook::new().await;
         let row = hook.job_row("job-pause").await;
@@ -897,7 +896,7 @@ mod job_control {
         hook.finish().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn job_control_on_a_terminal_row_is_already_terminal() {
         let hook = JobHook::new().await;
         hook.job_row("job-done").await;
@@ -920,7 +919,7 @@ mod job_control {
         hook.finish().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn job_control_on_a_non_job_row_is_not_a_job() {
         let hook = JobHook::new().await;
         let receipt = invoke(
@@ -945,7 +944,7 @@ mod job_control {
         hook.finish().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn job_control_on_a_missing_row_is_not_yet_observable() {
         let hook = JobHook::new().await;
         let outcome = control(
@@ -959,7 +958,7 @@ mod job_control {
         hook.finish().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn job_control_outside_scope_is_not_authorized() {
         let hook = JobHook::new().await;
         hook.job_row("job-scoped").await;
@@ -978,7 +977,7 @@ mod job_control {
         hook.finish().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn job_control_over_graphql_access_is_unavailable_naming_the_in_session_routes() {
         let hook = JobHook::new().await;
         let outcome = control(
@@ -995,7 +994,7 @@ mod job_control {
         hook.finish().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn operator_cancel_on_a_job_row_ends_it_cancelled() {
         let hook = JobHook::new().await;
         let row = hook.job_row("job-operator").await;
@@ -1025,7 +1024,7 @@ mod job_control {
         hook.finish().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn cancel_on_a_settled_job_row_reports_the_lifecycle_spelling() {
         let hook = JobHook::new().await;
         let row = hook.job_row("job-late").await;
@@ -1050,7 +1049,7 @@ mod job_control {
         hook.finish().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn model_cancel_process_on_a_job_row_replies_cancelled() {
         let hook = JobHook::new().await;
         let row = hook.job_row("job-model").await;

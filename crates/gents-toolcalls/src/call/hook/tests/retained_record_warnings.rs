@@ -41,7 +41,7 @@ where
 /// retained record on every sweep; it warns once, then waits at debug until
 /// the group exits and the record is forgotten.
 #[cfg(unix)]
-#[tokio::test(flavor = "current_thread")]
+#[nuclei::test(threads = 0)]
 async fn surviving_group_member_warns_once_until_its_group_exits() {
     use gents_session::exec::ownership::{ProcessIdentity, ProcessObservation, ProcessRecord};
     use std::io::Write as _;

@@ -7,8 +7,8 @@ use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
 use gents_store::graphql::rows;
 use gents_store::identity::NodeIdentity;
+use nuclei::sync::Mutex;
 use serde_json::Value;
-use tokio::sync::Mutex;
 
 mod decision;
 mod delivery;
@@ -100,7 +100,7 @@ impl GraphqlEnrollmentStore {
     /// holds through its commit (Lean `Enrollment.RouteFence`). A home admits
     /// one runtime process, so holding it orders a write against every
     /// revision this node writes.
-    pub(super) async fn decision_guard(&self) -> tokio::sync::MutexGuard<'_, ()> {
+    pub(super) async fn decision_guard(&self) -> nuclei::sync::MutexGuard<'_, ()> {
         self.decision_lock.lock().await
     }
 

@@ -73,7 +73,7 @@ struct TokenErrorBody {
     error: Option<String>,
 }
 
-pub async fn request_device_code(http: &reqwest::Client) -> Result<DeviceCodeChallenge> {
+pub async fn request_device_code(http: &net::http::Client) -> Result<DeviceCodeChallenge> {
     let response = http
         .post(DEVICE_CODE_URL)
         .header("Accept", "application/json")
@@ -109,7 +109,7 @@ pub async fn request_device_code(http: &reqwest::Client) -> Result<DeviceCodeCha
 }
 
 pub async fn poll_device_token(
-    http: &reqwest::Client,
+    http: &net::http::Client,
     challenge: &DeviceCodeChallenge,
     cancel: Option<Arc<AtomicBool>>,
 ) -> Result<XaiLoginTokens> {
@@ -198,7 +198,7 @@ pub async fn poll_device_token(
 /// cancellation flag during that wait without increasing request frequency.
 async fn wait_poll_interval(interval: Duration, cancel: Option<&AtomicBool>) -> Result<()> {
     let Some(cancel) = cancel else {
-        tokio::time::sleep(interval).await;
+        nuclei::time::sleep(interval).await;
         return Ok(());
     };
     let deadline = Instant::now()
@@ -212,12 +212,12 @@ async fn wait_poll_interval(interval: Duration, cancel: Option<&AtomicBool>) -> 
         if remaining.is_zero() {
             return Ok(());
         }
-        tokio::time::sleep(remaining.min(Duration::from_millis(100))).await;
+        nuclei::time::sleep(remaining.min(Duration::from_millis(100))).await;
     }
 }
 
 pub async fn run_device_code_login_with_url_callback<F>(
-    http: &reqwest::Client,
+    http: &net::http::Client,
     cancel: Option<Arc<AtomicBool>>,
     on_url: F,
 ) -> Result<XaiLoginTokens>
@@ -292,14 +292,14 @@ mod tests {
     use super::*;
     use chrono::DateTime;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn cancellation_interrupts_a_long_provider_polling_interval() {
         let cancel = AtomicBool::new(false);
         let wait = wait_poll_interval(Duration::from_secs(3600), Some(&cancel));
-        tokio::pin!(wait);
+        let mut wait = std::pin::pin!(wait);
         assert!(futures::poll!(&mut wait).is_pending());
         cancel.store(true, Ordering::SeqCst);
-        let error = tokio::time::timeout(Duration::from_secs(5), wait)
+        let error = nuclei::time::timeout(Duration::from_secs(5), wait)
             .await
             .expect("cancellation must not wait for another provider poll")
             .unwrap_err();

@@ -151,7 +151,7 @@ async fn reader_sees(access: &ConfigAccess, query: &str, collection: &str) -> bo
         .is_empty()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_usage_auto_resume_deletion_and_concurrent_repair_scenarios() {
     let gh = GoalHome::start("goal-core-scenarios").await;
     let owner = gh.home.node_identity.did();
@@ -485,7 +485,7 @@ async fn goal_usage_auto_resume_deletion_and_concurrent_repair_scenarios() {
     gh.home.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_and_claim_publication_links_match_lean() {
     #[derive(Debug, Clone, Copy)]
     struct LinkObservation {

@@ -1,6 +1,6 @@
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn sessions_get_reports_timeline_tools_usage_and_compactions() {
     let db = seeded_node().await;
     let node = db.node.clone();
@@ -51,7 +51,7 @@ async fn sessions_get_reports_timeline_tools_usage_and_compactions() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn sessions_get_fails_usage_totals_closed_for_partial_rows() {
     let db = seeded_node().await;
     let node = db.node.clone();
@@ -139,7 +139,7 @@ async fn sessions_get_fails_usage_totals_closed_for_partial_rows() {
         }));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn sessions_get_does_not_join_duplicate_logical_request_ids() {
     let db = seeded_node().await;
     let node = db.node.clone();

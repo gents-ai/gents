@@ -3,10 +3,9 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use futures::FutureExt;
-use tokio::sync::{watch, Mutex};
-use tokio::task::JoinSet;
-use tokio_util::sync::CancellationToken;
-use tokio_util::task::AbortOnDropHandle;
+use nuclei::sync::CancellationToken;
+use nuclei::sync::{watch, Mutex};
+use nuclei::task::JoinSet;
 
 use crate::runtime::agent::retry::RetryPolicy;
 use crate::runtime::agent::worker_capacity::WorkerCapacity;
@@ -57,7 +56,7 @@ pub(super) struct AgentSlot {
     pub(super) dispatcher: AgentDispatcher,
     state_tx: watch::Sender<AgentSlotState>,
     retired: CancellationToken,
-    pub(super) handle: AbortOnDropHandle<Result<()>>,
+    pub(super) handle: nuclei::Task<Result<()>>,
     pub(super) agent_fingerprint: String,
     pub(super) tool_surface_fingerprint: String,
     pub(super) executor_capacity: usize,
@@ -189,7 +188,7 @@ async fn park_until_retired(
         if *shutdown.borrow() || *state_rx.borrow() == AgentSlotState::Retiring {
             return;
         }
-        tokio::select! {
+        nuclei::select! {
             changed = shutdown.changed() => {
                 if changed.is_err() {
                     return;
@@ -364,7 +363,7 @@ where
             standing: standing.clone(),
         })
         .collect();
-    let handle = AbortOnDropHandle::new(tokio::spawn(run_slot_workers(
+    let handle = nuclei::spawn(run_slot_workers(
         SlotConfig {
             agent_config,
             tool_surface,
@@ -375,7 +374,7 @@ where
         lanes,
         layout,
         runner,
-    )));
+    ));
 
     AgentSlot {
         dispatcher,
@@ -396,8 +395,8 @@ where
 pub(super) fn retire_slot(slot: AgentSlot) {
     slot.retire();
     drop(slot.dispatcher);
-    tokio::spawn(async move {
-        match slot.handle.await {
+    nuclei::spawn(async move {
+        match slot.handle.join().await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => tracing::error!(error = %error, "retired agent slot failed"),
             Err(error) if !error.is_cancelled() => {
@@ -405,7 +404,8 @@ pub(super) fn retire_slot(slot: AgentSlot) {
             }
             Err(_) => {}
         }
-    });
+    })
+    .detach();
 }
 
 async fn run_slot_loop<F, Fut>(slot: SlotConfig, runtime: SlotRuntime, runner: F) -> Result<()>
@@ -615,7 +615,7 @@ where
                 futures::future::select_all(growing).await.0
             }
         };
-        tokio::select! {
+        nuclei::select! {
             level = saturated => spawn(&mut workers, &mut spawned, level),
             joined = workers.join_next() => {
                 let Some(joined) = joined else {
@@ -640,8 +640,8 @@ async fn wait_for_restart(
     delay: std::time::Duration,
     shutdown: &mut watch::Receiver<bool>,
 ) -> bool {
-    tokio::select! {
-        _ = tokio::time::sleep(delay) => true,
+    nuclei::select! {
+        _ = nuclei::time::sleep(delay) => true,
         _ = shutdown.changed() => false,
     }
 }

@@ -125,7 +125,7 @@ struct ReconstructedScopedMessage {
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
-tokio::task_local! {
+nuclei::task_local! {
     static REQUEST_OUTPUT_SCANS: std::sync::Arc<std::sync::atomic::AtomicUsize>;
     static SOURCE_OUTPUT_QUERIES: std::sync::Arc<std::sync::atomic::AtomicUsize>;
     static SOURCE_ROWS_DECODED: std::sync::Arc<std::sync::atomic::AtomicUsize>;
@@ -187,7 +187,7 @@ where
 }
 
 #[cfg(test)]
-tokio::task_local! {
+nuclei::task_local! {
     static CAPTURE_ROW_QUERIES: std::sync::Arc<std::sync::atomic::AtomicUsize>;
 }
 

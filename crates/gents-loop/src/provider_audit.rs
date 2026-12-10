@@ -1,9 +1,9 @@
+use crate::rt::sync::mpsc;
 use gents_protocol::message::{Message, Reasoning, ToolCall};
 use gents_protocol::rendered_request::CaptureScope;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use tokio::sync::mpsc;
 
 pub type ProviderAuditReceiver = Arc<Mutex<mpsc::Receiver<ProviderAuditObservation>>>;
 /// A Claude SSE dispatch reserves these slots before producing its audit events;
@@ -139,7 +139,7 @@ pub type AuxiliaryNextFlushDeadline = Arc<
             u32,
         ) -> Pin<
             Box<
-                dyn Future<Output = Result<Option<tokio::time::Instant>, AuxiliaryOutputError>>
+                dyn Future<Output = Result<Option<crate::rt::time::Instant>, AuxiliaryOutputError>>
                     + Send,
             >,
         > + Send

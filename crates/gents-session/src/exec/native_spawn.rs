@@ -12,7 +12,7 @@
 //! child retains unrelated pipe writers until it execs. Every spawn therefore
 //! tries posix_spawn first and takes the fork path only after EBADF.
 //! Posix_spawn creates no child when it fails, so the retry cannot duplicate
-//! one. Std's and tokio's `output` and `status` return that spawn error before
+//! one. Std's and nuclei's `output` and `status` return that spawn error before
 //! any child exists; waiting reports ECHILD or EINTR, never EBADF.
 //!
 //! The policy is modelled by `Proofs/Session/NativeSpawn.lean`; its generated cases
@@ -53,19 +53,19 @@ pub fn status_std(command: &mut std::process::Command) -> io::Result<ExitStatus>
     )
 }
 
-/// Spawns a tokio command under the same policy as [`spawn_std`].
-pub fn spawn_tokio(command: &mut tokio::process::Command) -> io::Result<tokio::process::Child> {
+/// Spawns a nuclei command under the same policy as [`spawn_std`].
+pub fn spawn_nuclei(command: &mut nuclei::process::Command) -> io::Result<nuclei::process::Child> {
     spawn_with_fork_fallback(
         command,
-        tokio::process::Command::spawn,
+        nuclei::process::Command::spawn,
         |command| disable_posix_spawn(command.as_std_mut()),
         HOST_PLATFORM,
     )
 }
 
-/// Runs a tokio command to completion with `Command::output` stdio defaults,
+/// Runs a nuclei command to completion with `Command::output` stdio defaults,
 /// under the same policy as [`spawn_std`].
-pub async fn output_tokio(command: &mut tokio::process::Command) -> io::Result<Output> {
+pub async fn output_nuclei(command: &mut nuclei::process::Command) -> io::Result<Output> {
     match command.output().await {
         Err(error) if fork_fallback_applies(HOST_PLATFORM, &error) => {
             disable_posix_spawn(command.as_std_mut());

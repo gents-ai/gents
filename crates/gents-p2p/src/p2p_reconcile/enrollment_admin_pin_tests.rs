@@ -146,7 +146,7 @@ impl PinFixture {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn admin_pinned_follows_the_offer_request_model() -> anyhow::Result<()> {
     use gents_lean_vocab::families::enrollment_auto_renewal_offer_request as family;
     let fixture = PinFixture::new().await?;
@@ -180,7 +180,7 @@ async fn admin_pinned_follows_the_offer_request_model() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn enrollment_listing_lists_only_the_runtime_admin_pins() -> anyhow::Result<()> {
     let fixture = PinFixture::new().await?;
     fixture

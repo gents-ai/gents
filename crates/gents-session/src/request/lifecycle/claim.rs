@@ -1028,6 +1028,7 @@ impl RequestLifecycle {
         self.execution_lease = Some(RequestExecutionLease::new(
             receipt.execution_generation.clone(),
             self.actor_did()?,
+            &self.node,
         ));
         self.renewal_task = Some(super::execution_renewal::RenewalTask::start(
             self.node.clone(),

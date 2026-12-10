@@ -1,6 +1,6 @@
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn run_and_resume_refuse_a_run_held_by_a_live_process() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-held");
@@ -90,7 +90,7 @@ fn request_cancel_refuses_a_missing_run_directory_and_a_path_for_an_id() {
 
 use crate::test_support::doubles::{DrainsSlowly, WatchesHeartbeat};
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_holder_stays_fresh_while_a_cancelled_pass_drains() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-drain");
@@ -122,7 +122,7 @@ async fn the_holder_stays_fresh_while_a_cancelled_pass_drains() {
     assert_eq!(after.holder, None);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_loop_refreshes_in_flight_entries_while_a_trial_runs() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-beat");
@@ -151,7 +151,7 @@ async fn the_loop_refreshes_in_flight_entries_while_a_trial_runs() {
     assert_eq!(marker_poll(&RunOptions::default()), Duration::from_secs(1));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_run_is_finished_when_it_owes_nothing_and_no_live_process_holds_a_slot() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-fin");

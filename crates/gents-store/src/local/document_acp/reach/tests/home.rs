@@ -32,7 +32,7 @@ fn listed(home: &DeviceHome) -> anyhow::Result<Vec<SocketAddr>> {
         .collect())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_shared_home_listens_where_its_first_start_bound() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let home = active_home(directory.path(), 37).await?;
@@ -65,7 +65,7 @@ async fn a_shared_home_listens_where_its_first_start_bound() -> anyhow::Result<(
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_home_whose_port_is_held_takes_another_and_keeps_it() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let home = active_home(directory.path(), 39).await?;
@@ -100,7 +100,7 @@ async fn a_home_whose_port_is_held_takes_another_and_keeps_it() -> anyhow::Resul
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn an_active_device_that_lists_a_backup_waits_for_its_held_port() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let home = active_home(directory.path(), 43).await?;
@@ -160,7 +160,7 @@ async fn an_active_device_that_lists_a_backup_waits_for_its_held_port() -> anyho
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_stated_address_is_announced_and_listed_instead_of_the_listener() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let home = active_home(directory.path(), 41).await?;

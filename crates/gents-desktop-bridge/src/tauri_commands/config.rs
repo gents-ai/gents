@@ -1,9 +1,13 @@
+use std::future::Future;
+use std::sync::Arc;
+
 use gents_protocol::agent_identity::AgentIdentityBinding;
 use tauri::{AppHandle, Runtime, State};
 
 use gents_store::client_error::BridgeError;
 
 use super::emit_config_update_and_snapshot;
+use crate::client_runtime::ClientRuntime;
 use crate::commands::{
     delete_agent_config, delete_backend_config, delete_context_config,
     delete_inference_profile_config, delete_schedule_config, delete_skill_config,
@@ -12,6 +16,7 @@ use crate::commands::{
     save_skill_config, save_tool_service_config, save_tools_config, set_backend_rotation_config,
     set_default_agent, test_tool_service_config,
 };
+use crate::runtime_setup::run_bridge_on_edge;
 use crate::state::{current_core, DesktopAppState};
 use crate::types::{
     AgentDeleteRequest, AgentSaveRequest, BackendDeleteRequest, BackendRotationSetRequest,
@@ -22,6 +27,29 @@ use crate::types::{
     ToolServiceTestResult, ToolsDeleteRequest, ToolsSaveRequest, TriggerDeleteRequest,
 };
 
+async fn mutate_and_snapshot<R, F, Fut>(
+    app: &AppHandle<R>,
+    state: &State<'_, DesktopAppState>,
+    mutate: F,
+) -> Result<DesktopClientSnapshot, BridgeError>
+where
+    R: Runtime,
+    F: FnOnce(Arc<ClientRuntime>) -> Fut + Send + 'static,
+    Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
+{
+    let Some(core) = current_core(state) else {
+        return Err(BridgeError::untyped("desktop client is not running"));
+    };
+    let run_core = Arc::clone(&core);
+    run_bridge_on_edge(async move {
+        mutate(run_core)
+            .await
+            .map_err(BridgeError::classify_transport_error)
+    })
+    .await?;
+    emit_config_update_and_snapshot(app, &core, state).await
+}
+
 #[tauri::command]
 pub async fn desktop_node_config_save<R>(
     app: AppHandle<R>,
@@ -31,14 +59,10 @@ pub async fn desktop_node_config_save<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    save_node_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        save_node_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -50,14 +74,10 @@ pub async fn desktop_default_agent_set<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    set_default_agent(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        set_default_agent(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -69,14 +89,10 @@ pub async fn desktop_agent_save<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    save_agent_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        save_agent_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -88,14 +104,10 @@ pub async fn desktop_skill_save<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    save_skill_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        save_skill_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -107,14 +119,10 @@ pub async fn desktop_skill_delete<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    delete_skill_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        delete_skill_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -126,14 +134,10 @@ pub async fn desktop_backend_save<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    save_backend_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        save_backend_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -145,14 +149,10 @@ pub async fn desktop_backend_rotation_set<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    set_backend_rotation_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        set_backend_rotation_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -164,14 +164,10 @@ pub async fn desktop_inference_profile_save<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    save_inference_profile_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        save_inference_profile_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -183,14 +179,10 @@ pub async fn desktop_tools_save<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    save_tools_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        save_tools_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -202,14 +194,10 @@ pub async fn desktop_tool_service_save<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    save_tool_service_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        save_tool_service_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -219,10 +207,13 @@ pub async fn desktop_tool_service_test(
 ) -> Result<ToolServiceTestResult, BridgeError> {
     let _ = current_core(&state)
         .ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
-
-    test_tool_service_config(request)
-        .await
-        .map_err(BridgeError::classify_transport_error)
+    let edge = crate::runtime_setup::desktop_edge().clone();
+    run_bridge_on_edge(async move {
+        test_tool_service_config(edge, request)
+            .await
+            .map_err(BridgeError::classify_transport_error)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -234,14 +225,10 @@ pub async fn desktop_task_delete<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    delete_task_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        delete_task_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -253,14 +240,10 @@ pub async fn desktop_schedule_delete<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    delete_schedule_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        delete_schedule_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -272,14 +255,10 @@ pub async fn desktop_trigger_delete<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    delete_trigger_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        delete_trigger_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -291,14 +270,10 @@ pub async fn desktop_backend_delete<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    delete_backend_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        delete_backend_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -310,14 +285,10 @@ pub async fn desktop_inference_profile_delete<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    delete_inference_profile_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        delete_inference_profile_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -329,14 +300,10 @@ pub async fn desktop_tools_delete<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    delete_tools_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        delete_tools_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -348,14 +315,10 @@ pub async fn desktop_tool_service_delete<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    delete_tool_service_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        delete_tool_service_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -367,14 +330,10 @@ pub async fn desktop_agent_delete<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    delete_agent_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        delete_agent_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -386,14 +345,10 @@ pub async fn desktop_context_delete<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-
-    delete_context_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        delete_context_config(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -405,13 +360,10 @@ pub async fn desktop_config_components_apply<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-    crate::commands::apply_config_components(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        crate::commands::apply_config_components(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -423,13 +375,10 @@ pub async fn desktop_config_components_patch<R>(
 where
     R: Runtime,
 {
-    let Some(core) = current_core(&state) else {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    };
-    crate::commands::patch_config_components(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
-    emit_config_update_and_snapshot(&app, &core, &state).await
+    mutate_and_snapshot(&app, &state, |core| async move {
+        crate::commands::patch_config_components(core.as_ref(), request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -439,7 +388,10 @@ pub async fn desktop_agent_identity_provision(
 ) -> Result<AgentIdentityBinding, BridgeError> {
     let core = current_core(&state)
         .ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
-    core.provision_agent_identity(&node_did)
-        .await
-        .map_err(BridgeError::classify_transport_error)
+    run_bridge_on_edge(async move {
+        core.provision_agent_identity(&node_did)
+            .await
+            .map_err(BridgeError::classify_transport_error)
+    })
+    .await
 }

@@ -5,8 +5,8 @@ use std::{
 };
 
 use gents_protocol::runtime_connection::RuntimeConnection;
+use nuclei::sync::{watch, Mutex};
 use serde::{Deserialize, Serialize};
-use tokio::sync::{watch, Mutex};
 
 #[derive(Debug, thiserror::Error)]
 pub enum DirectoryError {
@@ -20,8 +20,8 @@ pub enum DirectoryError {
     Io(#[from] std::io::Error),
     #[error("decoding the client runtime directory")]
     Json(#[from] serde_json::Error),
-    #[error("the client runtime directory operation ended unexpectedly")]
-    Task(#[from] tokio::task::JoinError),
+    #[error("the client runtime directory operation ended unexpectedly: {0}")]
+    Task(String),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -45,7 +45,10 @@ pub async fn load_runtime_connections(
     path: &Path,
 ) -> Result<Vec<RuntimeConnection>, DirectoryError> {
     let path = path.to_owned();
-    tokio::task::spawn_blocking(move || read(&path)).await?
+    nuclei::task::spawn_blocking(move || read(&path))
+        .join()
+        .await
+        .map_err(|error| DirectoryError::Task(error.to_string()))?
 }
 
 fn read(path: &Path) -> Result<Vec<RuntimeConnection>, DirectoryError> {
@@ -72,7 +75,7 @@ fn read(path: &Path) -> Result<Vec<RuntimeConnection>, DirectoryError> {
 impl RuntimeDirectory {
     pub async fn open(path: impl AsRef<Path>) -> Result<Self, DirectoryError> {
         let path = path.as_ref().to_owned();
-        let (writer, records) = tokio::task::spawn_blocking(move || {
+        let (writer, records) = nuclei::task::spawn_blocking(move || {
             let parent = path.parent().ok_or(DirectoryError::Binding)?;
             std::fs::create_dir_all(parent)?;
             let lease = OpenOptions::new()
@@ -95,7 +98,9 @@ impl RuntimeDirectory {
                 records,
             ))
         })
-        .await??;
+        .join()
+        .await
+        .map_err(|error| DirectoryError::Task(error.to_string()))??;
         let (current, _) = watch::channel(records);
         Ok(Self {
             writer: Arc::new(Mutex::new(writer)),
@@ -168,7 +173,7 @@ impl RuntimeDirectory {
     {
         let writer = self.writer.clone().lock_owned().await;
         let current = self.current.clone();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             let mut records = current.borrow().clone();
             if !edit(&mut records) {
                 return Ok(false);
@@ -188,6 +193,8 @@ impl RuntimeDirectory {
             File::open(parent)?.sync_all()?;
             Ok::<_, DirectoryError>(true)
         })
-        .await?
+        .join()
+        .await
+        .map_err(|error| DirectoryError::Task(error.to_string()))?
     }
 }

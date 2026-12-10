@@ -143,7 +143,7 @@ fn payload(output: &str) -> Value {
     serde_json::from_str(output).unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn result_settles_completed() {
     let (admission, row) =
         settled("driver-result", Settlement::Result(json!({"findings": 3}))).await;
@@ -155,7 +155,7 @@ async fn result_settles_completed() {
     finish(admission).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fail_settles_failed_with_the_guest_code() {
     let (admission, row) = settled(
         "driver-fail",
@@ -172,7 +172,7 @@ async fn fail_settles_failed_with_the_guest_code() {
     finish(admission).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn suspend_pause_settles_completed_paused_with_pause_reason() {
     let (admission, row) = settled(
         "driver-pause",
@@ -199,7 +199,7 @@ async fn suspend_pause_settles_completed_paused_with_pause_reason() {
     finish(admission).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn await_user_settles_completed_awaiting_user_with_the_question() {
     let (admission, row) = settled(
         "driver-await",
@@ -222,7 +222,7 @@ async fn await_user_settles_completed_awaiting_user_with_the_question() {
     finish(admission).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn host_refusals_settle_failed_with_their_plugin_job_code() {
     for refusal in HOST_REFUSALS {
         let name = format!("driver-refused-{}", refusal.code().unwrap());
@@ -235,7 +235,7 @@ async fn host_refusals_settle_failed_with_their_plugin_job_code() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn max_wall_secs_settles_timed_out() {
     let (admission, row) =
         settled("driver-timed-out", Settlement::Refused(Refusal::TimedOut)).await;
@@ -249,7 +249,7 @@ async fn max_wall_secs_settles_timed_out() {
 
 /// The terminal stamp never fails a host kill: a row whose guest progress
 /// sits just under the cap still settles.
-#[tokio::test]
+#[nuclei::test]
 async fn a_host_kill_settles_a_row_whose_progress_sits_just_under_the_cap() {
     use super::super::records::{write_progress_in_txn, HostProgressFacts};
     use gents_protocol::job::{JobPhase, JobPhaseState, JOB_PROGRESS_MAX_BYTES};
@@ -300,7 +300,7 @@ async fn a_host_kill_settles_a_row_whose_progress_sits_just_under_the_cap() {
     finish(admission).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stop_control_settles_cancelled_and_pause_control_settles_paused_by_user() {
     let (stopped, row) = settled(
         "driver-control-stop",
@@ -338,7 +338,7 @@ fn host_code_payloads_name_their_next_call() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn settled_job_row_holds_exactly_one_receipt() {
     let (admission, row) = settled("driver-receipt", Settlement::Result(json!("done"))).await;
     let stored: PluginExecutionReceipt =
@@ -366,7 +366,7 @@ async fn settled_job_row_holds_exactly_one_receipt() {
     finish(admission).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn non_inline_settlement_appends_one_continuation_completion() {
     let (admission, _) = settled(
         "driver-completion",
@@ -424,7 +424,7 @@ async fn persist_step_state(admission: &PublishedAdmission, evidence: &PluginExe
         .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn settle_of_a_lifecycle_loaded_by_doc_id_publishes_the_persisted_evidence() {
     let admission = bare_job_row("driver-persisted-evidence").await;
     store_running_progress(&admission).await;
@@ -453,7 +453,7 @@ async fn settle_of_a_lifecycle_loaded_by_doc_id_publishes_the_persisted_evidence
     finish(admission).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn staged_evidence_wins_over_the_persisted_one() {
     let mut admission = job_row("driver-staged-wins").await;
     persist_step_state(&admission, &evidence("persisted")).await;
@@ -500,7 +500,7 @@ fn running_progress() -> JobProgress {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_step_row_carries_the_pin_progress_and_derived_children() {
     let live = live_settings(JobPolicy::default());
     let mut job = new_job(Some(&live), None).await;
@@ -571,7 +571,7 @@ async fn read_step_row_carries_the_pin_progress_and_derived_children() {
     job.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_step_row_in_txn_sees_the_transactions_own_writes() {
     let live = live_settings(JobPolicy::default());
     let mut job = new_job(Some(&live), None).await;
@@ -762,7 +762,7 @@ pub(crate) async fn settle_row(job: &Job, row: &str, settlement: Settlement) {
     settle_plugin_job(&mut lifecycle, settlement).await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_step_row_state_follows_the_row_lifecycle_first() {
     let mut job = new_job(Some(&live_settings(JobPolicy::default())), None).await;
     let cases = [
@@ -1042,7 +1042,7 @@ fn stored_receipt(row: &Value) -> PluginExecutionReceipt {
     serde_json::from_value(row["plugin_execution_receipt"].clone()).unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn job_step_runs_without_a_tool_dispatcher() {
     let step = stepper(json!({"result": "done"})).await;
     let live = || {
@@ -1081,7 +1081,7 @@ async fn job_step_runs_without_a_tool_dispatcher() {
     step.close().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_slot_shows_state_failed_while_the_row_keeps_running() {
     let step = stepper(json!({"effects": {}})).await;
     request_as(
@@ -1107,7 +1107,7 @@ async fn failed_slot_shows_state_failed_while_the_row_keeps_running() {
     step.close().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn budget_exceeded_pause_settles_paused() {
     let step = stepper(json!({"suspend": {
         "kind": "pause", "reason": "budget_exceeded", "message": "out of budget"
@@ -1125,7 +1125,7 @@ async fn budget_exceeded_pause_settles_paused() {
     step.close().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn engine_change_fails_the_job_closed() {
     let step = stepper(json!({"result": "done"})).await;
     install_engine(&step.job, &json!({"result": "changed"}));
@@ -1141,7 +1141,7 @@ async fn engine_change_fails_the_job_closed() {
     step.close().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn narrowed_live_ceiling_is_reread_inside_the_step_transaction() {
     let step = stepper(json!({"effects": {"spawn": [{
         "slot": "slot-a", "attempt": 0, "target": "t-a", "prompt": "audit", "title": "Alpha"
@@ -1174,7 +1174,7 @@ async fn narrowed_live_ceiling_is_reread_inside_the_step_transaction() {
     step.close().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stale_step_is_discarded_and_restepped_from_fresh_input() {
     let step = stepper(json!({"result": "done"})).await;
     let (input, revision) = step.input(&step.row).await;
@@ -1196,7 +1196,7 @@ async fn stale_step_is_discarded_and_restepped_from_fresh_input() {
     step.close().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn terminal_with_a_live_child_fails_closed() {
     let step = stepper(json!({"result": "done"})).await;
     request_as(
@@ -1226,7 +1226,7 @@ async fn terminal_with_a_live_child_fails_closed() {
     step.close().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stall_fails_closed() {
     let step = stepper(json!({"effects": {}})).await;
     let (input, _) = step.input(&step.row).await;
@@ -1253,7 +1253,7 @@ async fn stall_fails_closed() {
     step.close().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn result_with_scratch_completes_with_the_file_present() {
     let step = stepper(json!({
         "result": "done",
@@ -1283,7 +1283,7 @@ async fn result_with_scratch_completes_with_the_file_present() {
     step.close().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn committed_step_persists_its_evidence_and_a_stale_step_does_not() {
     let step = stepper(json!({"effects": {"progress": {
         "title": "audit", "state": "running", "phases": [], "active": [], "spawned": 0,
@@ -1330,7 +1330,7 @@ async fn committed_step_persists_its_evidence_and_a_stale_step_does_not() {
     step.close().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn terminal_step_settles_inside_the_step_transaction() {
     let step = stepper(json!({"result": "done"})).await;
     let before = step.progress(&step.row).await.revision;
@@ -1356,7 +1356,7 @@ async fn terminal_step_settles_inside_the_step_transaction() {
 
 /// Waits until `driver` has no row in flight.
 pub(crate) async fn idle(driver: &JobDriver) {
-    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+    nuclei::time::timeout(std::time::Duration::from_secs(60), async {
         loop {
             let notified = driver.idle_notify.notified();
             if driver.in_flight.lock().unwrap().is_empty() {
@@ -1396,7 +1396,7 @@ async fn live_child(step: &Stepper, node_did: &str) -> String {
     doc
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_plugin_job_wake_cases_keep_the_selected_agent() {
     use futures::FutureExt;
 
@@ -1470,7 +1470,7 @@ async fn generated_plugin_job_wake_cases_keep_the_selected_agent() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn two_wakes_during_a_step_produce_exactly_one_rerun() {
     let step = stepper(json!({"effects": {}})).await;
     live_child(&step, "did-owner").await;
@@ -1488,7 +1488,7 @@ async fn two_wakes_during_a_step_produce_exactly_one_rerun() {
     step.close().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn concurrent_steps_are_bounded_by_the_semaphore() {
     let step = stepper(json!({"effects": {}})).await;
     live_child(&step, "did-owner").await;
@@ -1500,7 +1500,7 @@ async fn concurrent_steps_are_bounded_by_the_semaphore() {
         .kick(&step.row, &super::super::input::tests::agent_actor())
         .unwrap();
     waiting.await;
-    tokio::task::yield_now().await;
+    nuclei::task::yield_now().await;
     assert_eq!(
         step.progress(&step.row).await.revision,
         1,
@@ -1513,7 +1513,7 @@ async fn concurrent_steps_are_bounded_by_the_semaphore() {
     step.close().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn three_consecutive_step_failures_settle_step_failed_with_the_next_call() {
     let step = stepper(json!("not a step output")).await;
     let earlier = evidence("earlier");
@@ -1563,7 +1563,7 @@ async fn three_consecutive_step_failures_settle_step_failed_with_the_next_call()
     step.close().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_guest_trap_is_a_step_failure() {
     let step = stepper_wat(
         r#"(module (memory (export "memory") 1) (func (export "_start") unreachable))"#,
@@ -1595,7 +1595,7 @@ fn other_agent() -> identity::Did {
     identity::Did::new(gents_store::identity::NodeIdentity::did(&other)).unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn step_does_not_switch_to_the_job_owner_when_given_another_actor() {
     let step = stepper(json!({"effects": {}})).await;
     let before = step.row_json(&step.row).await;
@@ -1607,7 +1607,7 @@ async fn step_does_not_switch_to_the_job_owner_when_given_another_actor() {
     step.close().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_step_call_error_that_is_not_a_trap_counts_towards_step_failed() {
     let step = stepper_wat(r#"(module (memory (export "memory") 1))"#).await;
     let error = run_step(
@@ -1662,7 +1662,7 @@ fn attempt_of(outcome: &Result<StepOutcome>) -> &'static str {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn publication_attempts_match_the_lean_model() {
     let actor = super::super::input::tests::agent_actor();
     for case in
@@ -1762,7 +1762,7 @@ async fn closed_code(step: &Stepper, row: &str) -> Option<String> {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn guest_state_steps_match_the_lean_model() {
     let actor = super::super::input::tests::agent_actor();
     for case in gents_lean_vocab::families::plugin_job_step_guest_state::cases::<String, String>() {
@@ -1811,7 +1811,7 @@ async fn guest_state_steps_match_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn driver_admission_matches_the_lean_model() {
     use gents_protocol::serve_lifecycle::replacement::RetirementAuthority;
     use gents_store::service::{RetirementError, RuntimeServiceAdmission};

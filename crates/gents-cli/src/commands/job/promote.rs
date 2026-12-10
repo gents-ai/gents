@@ -221,9 +221,7 @@ pub async fn promote(
     // The step-0 fixture runs the script under wasmtime, which blocks.
     let pack = {
         let (dir, name, run) = (dir.clone(), name.clone(), run.clone());
-        tokio::task::spawn_blocking(move || generate_pack(&dir, &name, &run))
-            .await
-            .map_err(anyhow::Error::from)?
+        nuclei::task::spawn_blocking(move || generate_pack(&dir, &name, &run)).await
     }
     .context("promote generate failed")?;
 
@@ -377,7 +375,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn javy_missing_is_the_first_refusal() {
         let home = tempfile::tempdir().unwrap();
         let access =

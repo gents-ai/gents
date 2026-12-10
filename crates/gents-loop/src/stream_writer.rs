@@ -164,7 +164,7 @@ pub trait StreamWriter: Send + Sync {
     fn next_flush_deadline(
         &self,
         doc_id: &str,
-    ) -> impl std::future::Future<Output = Option<tokio::time::Instant>> + Send {
+    ) -> impl std::future::Future<Output = Option<crate::rt::time::Instant>> + Send {
         let _ = doc_id;
         std::future::ready(None)
     }

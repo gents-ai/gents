@@ -8,10 +8,10 @@ use gents_desktop_bridge::client_runtime::{ClientRuntime, ClientRuntimeOptions};
 use gents_store::client_journal::paths::DesktopPaths;
 use gents_store::identity::NodeIdentity;
 use gents_store::test_support::bounded_process::BoundedProcess;
-use serde_json::{json, Value};
 #[cfg(unix)]
-use tokio::process::Child;
-use tokio::process::Command;
+use nuclei::process::Child;
+use nuclei::process::Command;
+use serde_json::{json, Value};
 
 #[path = "support/console_io.rs"]
 mod console_io;
@@ -127,7 +127,7 @@ async fn run_live_editor(scenario: &str, evidence: &str) -> Result<()> {
     windows,
     ignore = "installed reply-loss relay requires a POSIX executable fixture"
 )]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_recovers_goal_commands_after_lost_replies_and_reload() -> Result<()> {
     run_fixture_editor(
         scenario::GOAL_DELIVERY,
@@ -137,7 +137,7 @@ async fn editor_recovers_goal_commands_after_lost_replies_and_reload() -> Result
 }
 
 #[cfg(all(feature = "editor-e2e", unix))]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_recovers_text_goal_commands_after_lost_replies_and_reload() -> Result<()> {
     let temp = tempfile::tempdir()?;
     live_runtime::exercise_editor(temp.path(), "live-goal-delivery")
@@ -153,7 +153,7 @@ async fn editor_recovers_text_goal_commands_after_lost_replies_and_reload() -> R
     windows,
     ignore = "installed reply-loss relay requires a POSIX executable fixture"
 )]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_recovers_the_original_message_after_a_lost_helper_reply() -> Result<()> {
     let temp = tempfile::tempdir()?;
     live_runtime::exercise_editor(temp.path(), "live-delivery")
@@ -163,7 +163,7 @@ async fn editor_recovers_the_original_message_after_a_lost_helper_reply() -> Res
     copy_editor_evidence(temp.path(), "editor-fork-canonical.json")
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 #[ignore = "drives a local model; run through `make live-client`"]
 async fn native_client_submits_signed_input_and_observes_live_and_durable_output() -> Result<()> {
     let temp = tempfile::tempdir()?;
@@ -171,7 +171,7 @@ async fn native_client_submits_signed_input_and_observes_live_and_durable_output
     result.with_context(|| support::fixture_logs(temp.path(), &[]))
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 #[ignore = "drives a local model; run through `make live-client`"]
 async fn managed_runtime_replacement_preserves_running_input_enrollment_and_transcript(
 ) -> Result<()> {
@@ -181,7 +181,7 @@ async fn managed_runtime_replacement_preserves_running_input_enrollment_and_tran
         .with_context(|| support::fixture_logs(temp.path(), &["runtime-replacement.err"]))
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn enrolled_client_resumes_a_durable_goal_and_observes_completion() -> Result<()> {
     let temp = tempfile::tempdir()?;
     exercise(temp.path(), Journey::Goal)
@@ -190,19 +190,19 @@ async fn enrolled_client_resumes_a_durable_goal_and_observes_completion() -> Res
 }
 
 #[cfg(all(feature = "editor-e2e", unix))]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_steers_text_input_into_a_live_request() -> Result<()> {
     run_live_editor("live-steering", "editor-steering-canonical.json").await
 }
 
 #[cfg(all(feature = "editor-e2e", unix))]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_steers_text_input_and_preserves_a_live_goal() -> Result<()> {
     run_live_editor("live-goal-steering", "editor-steering-canonical.json").await
 }
 
 #[cfg(feature = "editor-e2e")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_preserves_live_session_and_draft_across_window_reload() -> Result<()> {
     let temp = tempfile::tempdir()?;
     live_runtime::exercise_editor(temp.path(), "live")
@@ -211,19 +211,19 @@ async fn editor_preserves_live_session_and_draft_across_window_reload() -> Resul
 }
 
 #[cfg(feature = "editor-e2e")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_steers_pending_input_into_the_active_request() -> Result<()> {
     run_fixture_editor(scenario::STEERING, "editor-steering-canonical.json").await
 }
 
 #[cfg(feature = "editor-e2e")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_steers_pending_input_and_continues_the_same_goal() -> Result<()> {
     run_fixture_editor(scenario::GOAL_STEERING, "editor-steering-canonical.json").await
 }
 
 #[cfg(feature = "editor-e2e")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_pages_native_history_without_losing_the_reader_or_draft() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let evidence = editor_history::ProfileEvidence::from_env(temp.path())?;
@@ -245,52 +245,52 @@ async fn editor_pages_native_history_without_losing_the_reader_or_draft() -> Res
 }
 
 #[cfg(feature = "editor-e2e")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_preserves_captured_context_in_a_multi_root_workspace() -> Result<()> {
     run_live_editor("live-workspace", "editor-workspace-canonical.json").await
 }
 
 #[cfg(feature = "editor-e2e")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_preserves_image_bytes_through_submission_and_reload() -> Result<()> {
     run_fixture_editor(scenario::IMAGES, "editor-images-canonical.json").await
 }
 
 #[cfg(feature = "editor-e2e")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_retries_failed_input_without_submitting_the_unsent_draft() -> Result<()> {
     run_live_editor("retry", "editor-retry-canonical.json").await
 }
 
 #[cfg(feature = "editor-e2e")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_reviews_retained_file_images_without_reading_the_working_copy() -> Result<()> {
     run_live_editor("live-review", "editor-review-canonical.json").await
 }
 
 #[cfg(all(feature = "editor-e2e", unix))]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_restores_and_saves_recorded_edits_without_overwriting_later_changes() -> Result<()>
 {
     run_live_editor("live-undo", "editor-undo-canonical.json").await
 }
 
 #[cfg(feature = "editor-e2e")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_pages_real_file_captures_across_reload_and_new_activity() -> Result<()> {
     let temp = tempfile::tempdir()?;
     if let Err(error) = live_runtime::exercise_editor(temp.path(), "live-review-inventory").await {
         return Err(error.context(support::fixture_logs(temp.path(), &[])));
     }
     let root = temp.path().to_path_buf();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         copy_editor_evidence(&root, "editor-inventory-canonical.json")
     })
-    .await?
+    .await
 }
 
 #[cfg(feature = "editor-e2e")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_recovers_blocked_and_limited_goals_without_submitting_the_draft() -> Result<()> {
     run_fixture_editor(scenario::GOALS, "editor-goal-recovery-canonical.json").await
 }
@@ -393,13 +393,13 @@ fn copy_editor_evidence(root: &Path, name: &str) -> Result<()> {
 }
 
 #[cfg(feature = "editor-e2e")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_removes_goals_without_cancelling_current_work_or_queued_input() -> Result<()> {
     run_live_editor("live-goal-removal", "editor-goal-removal-canonical.json").await
 }
 
 #[cfg(feature = "editor-e2e")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_replaces_goals_in_the_same_chat_without_losing_work_or_drafts() -> Result<()> {
     run_live_editor(
         "live-goal-replacement",
@@ -409,19 +409,19 @@ async fn editor_replaces_goals_in_the_same_chat_without_losing_work_or_drafts() 
 }
 
 #[cfg(feature = "editor-e2e")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_answers_a_native_question_and_uses_the_edited_worker_prompt() -> Result<()> {
     run_live_editor("live-questions", "editor-questions-canonical.json").await
 }
 
 #[cfg(feature = "editor-e2e")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_observes_concurrent_related_work_without_losing_the_parent_draft() -> Result<()> {
     run_live_editor("live-related-work", "editor-related-work-canonical.json").await
 }
 
 #[cfg(feature = "editor-e2e")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn editor_observes_related_worker_failure_without_losing_completed_work_or_the_parent_draft(
 ) -> Result<()> {
     run_fixture_editor(
@@ -431,14 +431,14 @@ async fn editor_observes_related_worker_failure_without_losing_completed_work_or
     .await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn enrolled_model_settings_refresh_without_the_runtime_key_file() -> Result<()> {
     let root = tempfile::tempdir()?;
     exercise(root.path(), Journey::PassiveSettings { installed: false }).await
 }
 
 #[cfg(all(target_os = "macos", feature = "editor-e2e"))]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn installed_editor_refreshes_models_and_reconnects_without_the_runtime_key_file(
 ) -> Result<()> {
     let root = tempfile::tempdir()?;
@@ -492,7 +492,7 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
         activity_profile,
     ));
     let provider_related = Arc::clone(&related_provider);
-    let completion_notify = Arc::new(tokio::sync::Notify::new());
+    let completion_notify = Arc::new(nuclei::sync::Notify::new());
     let notify_completions = Arc::clone(&completion_notify);
     let provider = Arc::new(
         ScriptedBackend::builder("editor-fixture")
@@ -549,7 +549,7 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
         ])
         .arg(provider.endpoint());
     let capture = root.to_owned();
-    let output = tokio::task::spawn_blocking(move || {
+    let output = nuclei::task::spawn_blocking(move || {
         BoundedProcess::spawn(
             init.as_std_mut(),
             &capture,
@@ -558,7 +558,7 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
         )?
         .wait(Duration::from_secs(120))
     })
-    .await??;
+    .await?;
     let init_stages = std::fs::read_to_string(root.join("init.stderr"))?;
     ensure!(
         init_stages.contains(r#""embedded_node_drained""#),
@@ -770,7 +770,7 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
         gents_store::graphql::escape_graphql_string(request),
         gents::SIGNED_REQUEST_FIELDS,
     );
-    let rows = tokio::time::timeout(
+    let rows = nuclei::time::timeout(
         Duration::from_secs(30),
         gents_store::test_support::rows_when(&access, "AgentRequest", &signed_query, |data| {
             data["AgentRequest"]
@@ -805,7 +805,7 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
             .delivery
             == gents_protocol::request_input::QueueDelivery::Queue
     );
-    tokio::time::timeout(Duration::from_secs(30), async {
+    nuclei::time::timeout(Duration::from_secs(30), async {
         loop {
             let snapshot = client.snapshot(id).await;
             id += 1;
@@ -828,7 +828,7 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
     .await
     .context("the canonical session header was not observed")??;
     if !matches!(journey, Journey::Goal) {
-        tokio::time::timeout(Duration::from_secs(30), async {
+        nuclei::time::timeout(Duration::from_secs(30), async {
             loop {
                 let projection = read_session(&mut client, &mut id, node_did, session).await?;
                 let live = projection["timelineItems"].as_array().is_some_and(|items| {
@@ -856,7 +856,7 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
         let completion_path = root.join("finish-provider");
         let backend = Arc::clone(&provider);
         let continuation_path = root.join("finish-goal-steer-provider");
-        let _completion = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+        let _completion = nuclei::spawn(async move {
             if support::wait_for_file(&completion_path).await.is_ok() {
                 backend.release(PROVIDER_GATE);
             }
@@ -865,7 +865,7 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
             {
                 backend.release(CONTINUATION_GATE);
             }
-        }));
+        });
         configured_actions::seed_editor_settings(&access, node_did, agent_did).await?;
         client
             .call(id, "client_enroll_local", json!({"nodeHome":node_home}))
@@ -906,10 +906,10 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
     if matches!(journey, Journey::Goal) {
         let mut view = wait_goal(&mut client, &mut id, node_did, session, "active").await?;
         ensure!(view["goal"]["goalId"] == receipt["goalId"]);
-        tokio::time::timeout(Duration::from_secs(30), async {
+        nuclei::time::timeout(Duration::from_secs(30), async {
             loop {
                 let notified = completion_notify.notified();
-                tokio::pin!(notified);
+                let mut notified = std::pin::pin!(notified);
                 notified.as_mut().enable();
                 let captured = provider.observed_completion_bodies();
                 if captured.iter().any(|request| {
@@ -1009,7 +1009,7 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
         "First part and final part."
     };
     let mut last_projection = Value::Null;
-    tokio::time::timeout(Duration::from_secs(30), async {
+    nuclei::time::timeout(Duration::from_secs(30), async {
         loop {
             let projection = read_session(&mut client, &mut id, node_did, session).await?;
             let durable = projection["timelineItems"].as_array().is_some_and(|items| {
@@ -1026,7 +1026,7 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
     })
     .await
     .with_context(|| format!("canonical completed output was not observed: {last_projection}"))??;
-    tokio::time::timeout(Duration::from_secs(30), async {
+    nuclei::time::timeout(Duration::from_secs(30), async {
         loop {
             let output = client
                 .call(
@@ -1181,11 +1181,11 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
         }
         let backend = Arc::clone(&provider);
         let _completion = options.profile.then(|| {
-            tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+            nuclei::spawn(async move {
                 if support::wait_for_file(&completion_path).await.is_ok() {
                     backend.release(HISTORY_GATE);
                 }
-            }))
+            })
         });
 
         run_editor_journey(
@@ -1226,7 +1226,7 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
             .call(id, "client_enroll_local", json!({"nodeHome":node_home}))
             .await;
         id += 1;
-        let result = tokio::try_join!(
+        let result = nuclei::try_join!(
             run_editor_journey(
                 root,
                 &paths,
@@ -1296,11 +1296,11 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
         id += 1;
         let release = root.join("finish-recovered-goal-provider");
         let held = Arc::clone(&provider);
-        let _release = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+        let _release = nuclei::spawn(async move {
             if support::wait_for_file(&release).await.is_ok() {
                 held.release(editor_goal_recovery::GATE);
             }
-        }));
+        });
         let editor_result = run_editor_journey(
             root,
             &paths,
@@ -1340,11 +1340,11 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
         editor_goal_delivery::prepare(root)?;
         let finish = root.join("finish-delivery-goal");
         let held = Arc::clone(&provider);
-        let release = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+        let release = nuclei::spawn(async move {
             if support::wait_for_file(&finish).await.is_ok() {
                 held.release(editor_goal_delivery::GATE);
             }
-        }));
+        });
         run_editor_journey(
             root,
             &paths,
@@ -1415,7 +1415,7 @@ async fn wait_chat_deployment(
     access: &gents_store::config_client::ConfigAccess,
 ) -> Result<Value> {
     let mut last_snapshot = Value::Null;
-    let observed = tokio::time::timeout(Duration::from_secs(30), async {
+    let observed = nuclei::time::timeout(Duration::from_secs(30), async {
         loop {
             let snapshot = client.snapshot(*id).await;
             *id += 1;
@@ -1444,7 +1444,8 @@ async fn wait_chat_deployment(
                 "{{ NodeReadiness(filter: {{node_did: {{_eq: \"{}\"}}}}, limit: 2) {{_docID node_did snapshot_json updated_at}} }}",
                 gents_store::graphql::escape_graphql_string(node_did),
             );
-            let source = tokio::time::timeout(Duration::from_secs(2), access.execute(&query)).await;
+            let source =
+                nuclei::time::timeout(Duration::from_secs(2), access.execute(&query)).await;
             Err(error).with_context(|| {
                 format!(
                     "client did not observe its authorized runtime route; runtime readiness: {source:?}; client snapshot: {last_snapshot}"
@@ -1507,7 +1508,7 @@ async fn discard_successful_reply(
     client
         .send(json!({"kind":"call", "id":id, "command":{"name":name, "args":args}}))
         .await;
-    tokio::time::timeout(Duration::from_secs(30), async {
+    nuclei::time::timeout(Duration::from_secs(30), async {
         loop {
             let response = client.next().await;
             if response["kind"] == "response" && response["id"] == id {
@@ -1576,7 +1577,7 @@ async fn run_editor_journey(
     } else {
         Duration::from_secs(120)
     };
-    let status = tokio::time::timeout(timeout, child).await;
+    let status = nuclei::time::timeout(timeout, child).await;
     let status = status.context("editor journey timed out")??;
     ensure!(status.success(), "editor journey exited with {status}");
     Ok(())
@@ -1588,7 +1589,7 @@ async fn read_session(
     node_did: &str,
     session: &str,
 ) -> Result<Value> {
-    tokio::time::timeout(Duration::from_secs(30), async {
+    nuclei::time::timeout(Duration::from_secs(30), async {
         loop {
             let result = client
                 .try_call(
@@ -1622,7 +1623,7 @@ async fn wait_goal(
     status: &str,
 ) -> Result<Value> {
     let mut last = Value::Null;
-    tokio::time::timeout(Duration::from_secs(30), async {
+    nuclei::time::timeout(Duration::from_secs(30), async {
         loop {
             let view = client
                 .call(
@@ -1732,15 +1733,12 @@ async fn configure_inference(
 }
 
 #[cfg(unix)]
-async fn wait_ready(
-    child: &mut Child,
-    path: &Path,
-) -> Result<(Value, tokio_util::task::AbortOnDropHandle<Result<()>>)> {
-    use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+async fn wait_ready(child: &mut Child, path: &Path) -> Result<(Value, nuclei::Task<Result<()>>)> {
+    use nuclei::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
     let stdout = child.stdout.take().context("runtime stdout")?;
     let mut lines = BufReader::new(stdout).lines();
-    let mut log = tokio::fs::File::create(path).await?;
-    let ready = tokio::time::timeout(Duration::from_secs(30), async {
+    let mut log = nuclei::fs::File::create(path).await?;
+    let ready = nuclei::time::timeout(Duration::from_secs(30), async {
         let mut output = String::new();
         while let Some(line) = lines.next_line().await? {
             log.write_all(line.as_bytes()).await?;
@@ -1762,13 +1760,13 @@ async fn wait_ready(
     })
     .await
     .context("runtime readiness timed out")??;
-    let drain = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+    let drain = nuclei::spawn(async move {
         while let Some(line) = lines.next_line().await? {
             log.write_all(line.as_bytes()).await?;
             log.write_all(b"\n").await?;
         }
         Ok(())
-    }));
+    });
     Ok((ready, drain))
 }
 
@@ -1802,7 +1800,7 @@ async fn read_status(cli: &Path, home: &Path, port: u16) -> Result<Value> {
 #[cfg(windows)]
 async fn wait_for_status(child: &mut Child, cli: &Path, home: &Path, port: u16) -> Result<Value> {
     let graphql = ports::graphql_url(port);
-    tokio::time::timeout(Duration::from_secs(30), async {
+    nuclei::time::timeout(Duration::from_secs(30), async {
         loop {
             ensure!(
                 child.try_wait()?.is_none(),
@@ -1828,7 +1826,7 @@ async fn wait_for_status(child: &mut Child, cli: &Path, home: &Path, port: u16) 
                     return Ok(ready);
                 }
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            nuclei::time::sleep(Duration::from_millis(50)).await;
         }
     })
     .await
@@ -1836,7 +1834,7 @@ async fn wait_for_status(child: &mut Child, cli: &Path, home: &Path, port: u16) 
 }
 
 async fn wait_listener(child: &mut Child, paths: &DesktopPaths) -> Result<()> {
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(30),
         support::wait_for_listener(paths, || {
             ensure!(
@@ -1853,7 +1851,7 @@ async fn wait_listener(child: &mut Child, paths: &DesktopPaths) -> Result<()> {
 async fn stop(child: &mut Child) -> Result<()> {
     #[cfg(unix)]
     {
-        let pid = child.id().context("live fixture child")?;
+        let pid = child.id();
         // SAFETY: the PID belongs to the live child owned by this fixture.
         ensure!(unsafe { libc::kill(pid as libc::pid_t, libc::SIGINT) } == 0);
     }
@@ -1861,17 +1859,17 @@ async fn stop(child: &mut Child) -> Result<()> {
     child.interrupt()?;
     // The runtime's own orderly teardown is longer than any one stage of it,
     // so a deadline picked here cannot tell a slow stop from a stalled one.
-    let deadline = tokio::time::Instant::now() + gents::runtime::shutdown::shutdown_budget();
+    let deadline = nuclei::time::Instant::now() + gents::runtime::shutdown::shutdown_budget();
     #[cfg(unix)]
-    let status = tokio::time::timeout_at(deadline, child.wait())
+    let status = nuclei::time::timeout_at(deadline, child.wait())
         .await
         .context("fixture process did not exit within the runtime's shutdown budget")??;
     #[cfg(windows)]
     let status = {
-        let status = tokio::time::timeout_at(deadline, child.wait_for_exit())
+        let status = nuclei::time::timeout_at(deadline, child.wait_for_exit())
             .await
             .context("fixture process did not exit within the runtime's shutdown budget")??;
-        tokio::time::timeout_at(deadline, child.finish_output())
+        nuclei::time::timeout_at(deadline, child.finish_output())
             .await
             .context("fixture process exited but console output cleanup did not finish")??;
         status

@@ -1,4 +1,4 @@
-#[tokio::test]
+#[nuclei::test]
 async fn invalid_tool_progress_composition_drives_owned_loop() {
     let cases = gents_lean_vocab::families::invalid_tool_progress_contracts_composed::cases::<
         String,

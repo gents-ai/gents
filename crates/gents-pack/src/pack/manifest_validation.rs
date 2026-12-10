@@ -14,7 +14,7 @@ pub fn validate_manifest(name: &str, manifest: &PackManifest) -> Result<()> {
 
 pub fn is_valid_pack_link(link: &str) -> bool {
     !link.chars().any(char::is_control)
-        && reqwest::Url::parse(link).is_ok_and(|url| {
+        && url::Url::parse(link).is_ok_and(|url| {
             url.scheme() == "https"
                 && url.host_str().is_some()
                 && url.username().is_empty()

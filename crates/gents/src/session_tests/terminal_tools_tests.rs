@@ -64,7 +64,7 @@ async fn account_request_tools(
         .await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_plugin_child_request_accounting_matches_execution_owner() {
     for case in gents_lean_vocab::families::plugin_effects_child_accounting::cases() {
         let name = case.input.name.as_str();

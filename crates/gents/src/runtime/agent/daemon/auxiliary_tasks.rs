@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex};
 use std::task::Poll;
 
 use anyhow::Result;
-use tokio::sync::Notify;
-use tokio::task::{JoinError, JoinSet};
+use nuclei::sync::Notify;
+use nuclei::task::{JoinError, JoinSet};
 
 #[derive(Default)]
 struct Tasks {
@@ -53,7 +53,10 @@ impl AuxiliaryTasks {
                 if tasks.jobs.is_empty() {
                     Poll::Ready((None, closed))
                 } else {
-                    tasks.jobs.poll_join_next(cx).map(|joined| (joined, closed))
+                    tasks
+                        .jobs
+                        .poll_join_next(cx)
+                        .map(|joined| (joined.map(|result| result.map(|(_, value)| value)), closed))
                 }
             })
             .await;
@@ -70,7 +73,7 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_active_join_does_not_block_another_callers_audit() {
         let tasks = AuxiliaryTasks::default();
         let pending = Arc::new(Notify::new());
@@ -83,15 +86,14 @@ mod tests {
                 }
             })
             .unwrap();
-        let joined = tokio::spawn({
+        let joined = nuclei::spawn({
             let tasks = tasks.clone();
             async move { tasks.join_next().await }
         });
-        tokio::task::yield_now().await;
+        nuclei::task::yield_now().await;
         tasks.spawn(async { Ok(()) }).unwrap();
-        tokio::time::timeout(Duration::from_secs(5), joined)
+        nuclei::time::timeout(Duration::from_secs(5), joined)
             .await
-            .unwrap()
             .unwrap()
             .unwrap()
             .unwrap()

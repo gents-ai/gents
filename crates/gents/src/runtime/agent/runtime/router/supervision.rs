@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::Result;
+use nuclei::sync::watch;
 use rand::Rng;
-use tokio::sync::watch;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RestartPolicy {
@@ -87,13 +87,13 @@ impl RestartLedger {
 /// route. The stable-run clock starts here, so time spent waiting for startup
 /// readiness or the gate does not count toward a stable run.
 #[derive(Clone, Default)]
-pub(crate) struct ServingMark(Arc<Mutex<Option<tokio::time::Instant>>>);
+pub(crate) struct ServingMark(Arc<Mutex<Option<nuclei::time::Instant>>>);
 
 impl ServingMark {
     pub(crate) fn mark(&self) {
         let mut started = self.0.lock().expect("serving mark lock");
         if started.is_none() {
-            *started = Some(tokio::time::Instant::now());
+            *started = Some(nuclei::time::Instant::now());
         }
     }
 
@@ -167,10 +167,10 @@ where
                     delay_ms = delay.as_millis() as u64,
                     "router task failed; restarting the router after backoff"
                 );
-                tokio::select! {
+                nuclei::select! {
                     biased;
                     _ = shutdown.wait_for(|stopping| *stopping) => return Ok(()),
-                    () = tokio::time::sleep(delay) => {}
+                    () = nuclei::time::sleep(delay) => {}
                 }
                 if *shutdown.borrow() {
                     return Ok(());
@@ -296,18 +296,18 @@ mod tests {
     }
 
     #[derive(Clone, Default)]
-    struct Starts(Arc<StdMutex<Vec<tokio::time::Instant>>>);
+    struct Starts(Arc<StdMutex<Vec<nuclei::time::Instant>>>);
 
     impl Starts {
         fn record(&self) -> usize {
             let mut starts = self.0.lock().unwrap();
-            starts.push(tokio::time::Instant::now());
+            starts.push(nuclei::time::Instant::now());
             starts.len()
         }
         fn count(&self) -> usize {
             self.0.lock().unwrap().len()
         }
-        fn at(&self, index: usize) -> tokio::time::Instant {
+        fn at(&self, index: usize) -> nuclei::time::Instant {
             self.0.lock().unwrap()[index]
         }
     }
@@ -339,22 +339,22 @@ mod tests {
     /// Lets the supervisor run until it waits on the clock again.
     async fn settle() {
         for _ in 0..8 {
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         }
     }
 
     async fn advance_ms(ms: u64) {
-        tokio::time::advance(Duration::from_millis(ms)).await;
+        nuclei::time::advance(Duration::from_millis(ms)).await;
         settle().await;
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn a_failing_router_restarts_with_growing_delays_then_holds_failed_without_exiting() {
         let starts = Starts::default();
         let effects = Effects::default();
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let run_starts = starts.clone();
-        let supervisor = tokio::spawn(supervise_router(
+        let supervisor = nuclei::spawn(supervise_router(
             move |_serving| {
                 run_starts.record();
                 async { Err(anyhow::anyhow!("router boom")) }
@@ -410,17 +410,16 @@ mod tests {
         shutdown_tx.send(true).unwrap();
         supervisor
             .await
-            .unwrap()
             .expect("shutdown ends a Failed router without error");
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn a_shutdown_during_backoff_does_not_restart_the_router() {
         let starts = Starts::default();
         let effects = Effects::default();
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let run_starts = starts.clone();
-        let supervisor = tokio::spawn(supervise_router(
+        let supervisor = nuclei::spawn(supervise_router(
             move |_serving| {
                 run_starts.record();
                 async { Err(anyhow::anyhow!("router boom")) }
@@ -434,7 +433,6 @@ mod tests {
         shutdown_tx.send(true).unwrap();
         supervisor
             .await
-            .unwrap()
             .expect("a shutdown during backoff ends the supervisor cleanly");
         assert_eq!(starts.count(), 1, "the router is not restarted");
         assert_eq!(
@@ -448,7 +446,7 @@ mod tests {
         );
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn an_error_after_shutdown_is_returned_without_report_or_restart() {
         let starts = Starts::default();
         let effects = Effects::default();
@@ -475,13 +473,13 @@ mod tests {
         assert!(effects.reports.lock().unwrap().is_empty());
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn a_clean_router_exit_is_not_restarted() {
         let starts = Starts::default();
         let effects = Effects::default();
         let (_shutdown_tx, shutdown_rx) = watch::channel(false);
         let run_starts = starts.clone();
-        tokio::time::timeout(
+        nuclei::time::timeout(
             Duration::from_secs(1),
             supervise_router(
                 move |_serving| {
@@ -504,19 +502,19 @@ mod tests {
     /// Two quick failures, then a run that served the stable period and failed.
     /// That failure must reset the count, so the next restart waits the base
     /// delay. Without the reset the third step (4 s) would apply.
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn a_stable_run_after_failures_resets_the_next_delay_to_the_base() {
         let starts = Starts::default();
         let effects = Effects::default();
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let run_starts = starts.clone();
-        let supervisor = tokio::spawn(supervise_router(
+        let supervisor = nuclei::spawn(supervise_router(
             move |serving| {
                 let run = run_starts.record();
                 async move {
                     if run == 3 {
                         serving.mark();
-                        tokio::time::advance(POLICY.stable_run).await;
+                        nuclei::time::advance(POLICY.stable_run).await;
                     }
                     Err(anyhow::anyhow!("router boom"))
                 }
@@ -554,24 +552,24 @@ mod tests {
         );
 
         shutdown_tx.send(true).unwrap();
-        supervisor.await.unwrap().unwrap();
+        supervisor.await.unwrap();
     }
 
     /// Time spent waiting before serving is not served time: a run that never
     /// reached serving counts as a fast failure, so the backoff keeps growing.
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn time_waiting_for_the_gate_does_not_count_as_a_stable_run() {
         let starts = Starts::default();
         let effects = Effects::default();
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let run_starts = starts.clone();
-        let supervisor = tokio::spawn(supervise_router(
+        let supervisor = nuclei::spawn(supervise_router(
             move |_serving| {
                 let run = run_starts.record();
                 async move {
                     if run == 3 {
                         // Waits far longer than the stable period, never serving.
-                        tokio::time::advance(Duration::from_secs(600)).await;
+                        nuclei::time::advance(Duration::from_secs(600)).await;
                     }
                     Err(anyhow::anyhow!("router boom"))
                 }
@@ -602,6 +600,6 @@ mod tests {
         assert_eq!(starts.count(), 4);
 
         shutdown_tx.send(true).unwrap();
-        supervisor.await.unwrap().unwrap();
+        supervisor.await.unwrap();
     }
 }

@@ -1409,7 +1409,7 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn policy_check_and_explain_answer_application_permissions_via_native_acp() {
         let home =
             gents_session::test_support::AgentHome::start("policy-check-app-permissions").await;

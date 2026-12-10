@@ -180,7 +180,7 @@ fn tool_surface_omits_lsp_when_disabled() {
     assert!(!surface.tool_names().iter().any(|name| name == "lsp"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn inbound_uri_escape_is_policy_denied() {
     let root = tempfile::tempdir().unwrap();
     let context = ToolContext::new(root.path().to_path_buf(), false).unwrap();
@@ -188,7 +188,7 @@ async fn inbound_uri_escape_is_policy_denied() {
     assert!(err.contains("outside") || err.contains("allowed"), "{err}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn lsp_entries_start_servers_as_the_lean_model() {
     for case in gents_lean_vocab::families::lsp_server_start_entries::cases::<
         String,
@@ -290,7 +290,7 @@ async fn lsp_entries_start_servers_as_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn result_limit_is_parsed_and_rejected_outside_bounds() {
     let root = tempfile::tempdir().unwrap();
     let tool = LspTool::new(
@@ -397,7 +397,7 @@ while True:
         write({"jsonrpc":"2.0","id":mid,"result":None})
 "#;
 
-#[tokio::test]
+#[nuclei::test]
 async fn fixture_hover_definition_and_rename_preview() {
     if std::process::Command::new("python3")
         .arg("-c")
@@ -475,7 +475,7 @@ async fn fixture_hover_definition_and_rename_preview() {
     assert!(!preview.is_empty(), "{preview}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rename_file_allows_a_new_destination() {
     if !python3_available() {
         return;
@@ -550,7 +550,7 @@ fn workspace_edit_rename_allows_a_new_destination() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn workspace_edit_preflights_every_file_before_writing_any_file() {
     if !python3_available() {
         return;
@@ -647,7 +647,7 @@ fn text_edit_rejects_a_mid_codepoint_utf8_position() {
     assert!(error.contains("multibyte"), "{error}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_output_escape_redacts_and_completes() {
     if std::process::Command::new("python3")
         .arg("-c")
@@ -723,7 +723,7 @@ while True:
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn workspace_apply_edit_is_noop() {
     if std::process::Command::new("python3")
         .arg("-c")
@@ -850,7 +850,7 @@ fn read_only_file_surface_uses_file_tool_root_not_cwd() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn execute_command_is_argument_invalid() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("lib.rs"), "fn x() {}\n").unwrap();
@@ -912,7 +912,7 @@ fn fixture_server(args: String) -> CatalogServer {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn simultaneous_first_calls_share_one_process() {
     if !python3_available() {
         return;
@@ -945,8 +945,8 @@ async fn simultaneous_first_calls_share_one_process() {
     let first = pool.get_or_start(&ambient_call_1013, key.clone(), &server, &config);
     let ambient_call_1019 = gents_loop::tool::ToolCallEnvelope::default();
     let second = pool.get_or_start(&ambient_call_1019, key.clone(), &server, &config);
-    let (a, b) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        tokio::join!(first, second)
+    let (a, b) = nuclei::time::timeout(std::time::Duration::from_secs(5), async {
+        nuclei::join!(first, second)
     })
     .await
     .expect("singleflight waiters must not lose the Ready notification");
@@ -956,7 +956,7 @@ async fn simultaneous_first_calls_share_one_process() {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_home_changes_exclude_cached_servers_without_workspace_consent() {
     use crate::runtime_context::ToolWorkspaceScope;
     let directory = tempfile::tempdir().unwrap();
@@ -1044,7 +1044,7 @@ async fn runtime_home_changes_exclude_cached_servers_without_workspace_consent()
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn pooled_server_restarts_when_same_runtime_home_credential_path_changes() {
     use crate::runtime_context::ToolWorkspaceScope;
 
@@ -1149,7 +1149,7 @@ async fn pooled_server_restarts_when_same_runtime_home_credential_path_changes()
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn operator_guard_selection_excludes_cached_unprotected_servers() {
     use crate::plugin::approval::workspace;
 
@@ -1316,7 +1316,7 @@ async fn operator_guard_selection_excludes_cached_unprotected_servers() {
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn operator_guard_selection_is_rechecked_after_server_initialization() {
     use crate::plugin::approval::workspace;
 
@@ -1379,7 +1379,7 @@ async fn operator_guard_selection_is_rechecked_after_server_initialization() {
             std::fs::write(&release, "continue").unwrap();
         };
         let ambient_call_1529 = approval_call.clone();
-        let (started, ()) = tokio::join!(
+        let (started, ()) = nuclei::join!(
             pool.get_or_start(&ambient_call_1529, key.clone(), &server, &config),
             selection_changed
         );
@@ -1409,7 +1409,7 @@ async fn operator_guard_selection_is_rechecked_after_server_initialization() {
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resolved_executable_path_is_subject_to_command_prefix_policy() {
     if !python3_available() {
         return;
@@ -1455,7 +1455,7 @@ async fn resolved_executable_path_is_subject_to_command_prefix_policy() {
     assert!(error.to_ascii_lowercase().contains("forbidden"), "{error}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn semantic_retry_handles_empty_arrays_with_one_total_budget() {
     if !python3_available() {
         return;
@@ -1534,7 +1534,7 @@ while True:
     .expect("empty array should be retried");
     assert_eq!(result[0]["name"], "retried");
 
-    let empty = tokio::time::timeout(
+    let empty = nuclei::time::timeout(
         std::time::Duration::from_secs(10),
         super::actions::request::request_maybe_retry(
             lease.client(),
@@ -1565,7 +1565,7 @@ while True:
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn semantic_retry_waits_for_a_busy_server_to_settle() {
     let Some((result, _)) = busy_fixture_symbols("status", 10).await else {
         return;
@@ -1574,7 +1574,7 @@ async fn semantic_retry_waits_for_a_busy_server_to_settle() {
     assert_eq!(result[0]["name"], "settled");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn semantic_retry_waits_on_progress_when_server_status_is_never_sent() {
     let Some((result, _)) = busy_fixture_symbols("progress", 10).await else {
         return;
@@ -1583,7 +1583,7 @@ async fn semantic_retry_waits_on_progress_when_server_status_is_never_sent() {
     assert_eq!(result[0]["name"], "settled");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn semantic_retry_ignores_progress_once_server_status_is_quiescent() {
     let Some((result, elapsed)) = busy_fixture_symbols("quiescent-progress", 30).await else {
         return;
@@ -1595,7 +1595,7 @@ async fn semantic_retry_ignores_progress_once_server_status_is_quiescent() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn semantic_retry_reports_a_server_that_exits_while_busy() {
     let Some((result, elapsed)) = busy_fixture_symbols("exit", 30).await else {
         return;
@@ -1703,7 +1703,7 @@ async fn busy_fixture_symbols(
     Some((result, started.elapsed()))
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn ensure_open_resyncs_when_disk_text_changes_out_of_band() {
     if !python3_available() {
         return;
@@ -1756,7 +1756,7 @@ async fn ensure_open_resyncs_when_disk_text_changes_out_of_band() {
     assert_eq!(lease.client().tracked_version(&uri).await, Some(2));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn exited_server_is_evicted_and_restarted_on_the_next_action() {
     if !python3_available() {
         return;
@@ -1809,7 +1809,7 @@ while True:
         )
         .await
         .unwrap();
-    tokio::time::timeout(
+    nuclei::time::timeout(
         std::time::Duration::from_secs(2),
         first.client().wait_exited(),
     )
@@ -1829,7 +1829,7 @@ while True:
     assert_eq!(starts.lines().count(), 2, "{starts:?}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rust_analyzer_readiness_waits_for_workspace_and_quiescence() {
     if !python3_available() {
         return;
@@ -1887,7 +1887,7 @@ async fn rust_analyzer_readiness_waits_for_workspace_and_quiescence() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_initialize_wakes_waiters_and_backs_off() {
     if !python3_available() {
         return;
@@ -1936,7 +1936,7 @@ while True:
     let first = pool.get_or_start(&ambient_call_2163, key.clone(), &server, &config);
     let ambient_call_2169 = gents_loop::tool::ToolCallEnvelope::default();
     let second = pool.get_or_start(&ambient_call_2169, key.clone(), &server, &config);
-    let (a, b) = tokio::join!(first, second);
+    let (a, b) = nuclei::join!(first, second);
     assert!(a.is_err(), "first initialize should fail");
     assert!(b.is_err(), "waiter should see initialize failure");
     let during_backoff = pool
@@ -1967,7 +1967,7 @@ while True:
     assert_eq!(starts.matches('x').count(), 2, "{starts}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn idle_sweep_retires_zero_lease_ready_clients() {
     if !python3_available() {
         return;
@@ -2022,7 +2022,7 @@ async fn idle_sweep_retires_zero_lease_ready_clients() {
     assert_eq!(pool.live_count().await, 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn format_on_write_applies_without_starting_or_deadlocking() {
     if !python3_available() {
         return;
@@ -2086,7 +2086,7 @@ while True:
     let writethrough = LspWritethrough::new(pool.clone(), config);
     let lock = super::super::file_tools::file_mutation_lock_for(&path);
     let _guard = lock.lock().await;
-    let note = tokio::time::timeout(
+    let note = nuclei::time::timeout(
         std::time::Duration::from_secs(5),
         writethrough.after_mutation_under_lock(
             &gents_loop::tool::ToolCallEnvelope::default(),
@@ -2112,7 +2112,7 @@ fn glob_match_parser_resolves_paths_from_the_effective_workspace_base() {
     assert_eq!(paths, vec![root.join("sub/a.rs")]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rust_analyzer_starts_and_reports_ready() {
     if !std::process::Command::new("rust-analyzer")
         .arg("--version")
@@ -2208,7 +2208,7 @@ async fn rust_analyzer_starts_and_reports_ready() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "rust-analyzer on the gents crate graph; run with --ignored"]
 async fn rust_analyzer_hover_on_gents_crate() {
     if !std::process::Command::new("rust-analyzer")
@@ -2490,7 +2490,7 @@ fn requested_result_limit_applies_to_diagnostics_symbols_and_references() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn linter_fallback_obeys_its_total_deadline() {
     let workspace = tempfile::tempdir().unwrap();
     let host = tempfile::tempdir().unwrap();
@@ -2527,7 +2527,7 @@ exec sleep 30
         "s-linter-deadline",
         vec![server.clone()],
     );
-    let result = tokio::time::timeout(
+    let result = nuclei::time::timeout(
         std::time::Duration::from_secs(10),
         super::actions::diagnostics::run_linter_diagnostics(
             &gents_loop::tool::ToolCallEnvelope::default(),
@@ -2541,7 +2541,7 @@ exec sleep 30
     .expect("linter deadline did not terminate the process");
     assert!(result.is_none());
 
-    let cancellation = tokio_util::sync::CancellationToken::new();
+    let cancellation = nuclei::sync::CancellationToken::new();
     let trigger = cancellation.clone();
     let started_marker = linter_path.with_extension("started");
     match std::fs::remove_file(&started_marker) {
@@ -2568,8 +2568,8 @@ exec sleep 30
         &source,
         std::time::Duration::from_secs(60),
     );
-    let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        tokio::join!(result, cancel_when_running)
+    let (result, ()) = nuclei::time::timeout(std::time::Duration::from_secs(10), async {
+        nuclei::join!(result, cancel_when_running)
     })
     .await
     .expect("cancellation did not terminate the running linter");
@@ -2644,7 +2644,7 @@ fn readonly_request_validates_bare_and_non_file_uris() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancelled_start_does_not_leave_starting_entry() {
     if !python3_available() {
         return;
@@ -2689,11 +2689,11 @@ while True:
     };
     let ambient_call_2996 = gents_loop::tool::ToolCallEnvelope::default();
     let start = pool.get_or_start(&ambient_call_2996, key.clone(), &server, &config);
-    tokio::select! {
+    nuclei::select! {
         _ = pool.wait_for_live_count(1) => {}
         _ = start => panic!("start should not complete while fixture sleeps"),
     }
-    tokio::time::timeout(
+    nuclei::time::timeout(
         std::time::Duration::from_secs(5),
         pool.wait_for_live_count(0),
     )
@@ -2702,7 +2702,7 @@ while True:
     assert_eq!(pool.live_count().await, 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dropped_hanging_request_sends_cancel_without_killing_server() {
     if !python3_available() {
         return;
@@ -2774,7 +2774,7 @@ while True:
         serde_json::json!({"textDocument":{"uri":"file://x"}}),
         None,
     );
-    tokio::select! {
+    nuclei::select! {
         () = crate::test_support::wait_for_path(
             &received_file,
             std::time::Duration::from_secs(5),
@@ -2819,7 +2819,7 @@ fn unrestricted_lsp_defaults_to_inherited_network() {
     assert_eq!(constraints.network_mode, CommandNetworkMode::Inherit);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn explicit_disabled_under_unrestricted_sandbox_is_unenforceable() {
     let root = tempfile::tempdir().unwrap();
     let constraints = CommandConstraints {
@@ -2884,7 +2884,7 @@ fn missing_host_executable_is_not_detected() {
     assert!(detected.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn reload_retires_current_snapshot_clients() {
     if !python3_available() {
         return;
@@ -2939,7 +2939,7 @@ fn workspace_write_lsp_defaults_to_the_platform_network() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn overlay_read_write_meets_unrestricted_lsp_sandbox_to_workspace_write() {
     let constraints = CommandConstraints {
         allowed_argv_prefixes: Vec::new(),
@@ -2961,7 +2961,7 @@ async fn overlay_read_write_meets_unrestricted_lsp_sandbox_to_workspace_write() 
         },
         gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             None,
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         ),
     );
     let met = async { super::overlay_lsp_constraints(&scope_call, &constraints) }
@@ -2971,7 +2971,7 @@ async fn overlay_read_write_meets_unrestricted_lsp_sandbox_to_workspace_write() 
     assert_eq!(met.sandbox, CommandExecutionMode::WorkspaceWrite);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn start_client_initializes_with_pool_key_workspace() {
     if !python3_available() {
         return;
@@ -3014,7 +3014,7 @@ async fn start_client_initializes_with_pool_key_workspace() {
     assert_ne!(lease.client().workspace(), baked.path());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_artifact_scope_denies_lsp_before_pool_or_linter_dispatch() {
     for case in gents_lean_vocab::families::contracts_artifact_spawn_lsp::cases() {
         assert_eq!(case.input.kind, "persistent_lsp");
@@ -3062,7 +3062,7 @@ async fn assert_artifact_scope_denies_lsp_before_pool_or_linter_dispatch() -> Op
         },
         gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             None,
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         ),
     );
     let spawned = async {
@@ -3205,7 +3205,7 @@ done
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn read_only_package_refuses_language_servers_that_write_and_unsandboxed_packages_start() {
     let root = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(root.path()).unwrap();
@@ -3251,7 +3251,7 @@ async fn read_only_package_refuses_language_servers_that_write_and_unsandboxed_p
             },
             gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             ),
         );
         let refused = tool.call(hover_args(), &read_only_request).await;

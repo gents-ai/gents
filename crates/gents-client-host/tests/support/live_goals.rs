@@ -35,9 +35,9 @@ pub async fn prepare(root: &Path, scenario: &str, gates: &[HeldTool]) -> Result<
             json!({"objectives":objectives,"gates":descriptors}),
         ),
         "live-goal-replacement" => {
-            tokio::fs::create_dir_all(root.join("goal-observer")).await?;
-            tokio::fs::write(root.join("context.rs"), "replacement disk context").await?;
-            tokio::fs::write(
+            nuclei::fs::create_dir_all(root.join("goal-observer")).await?;
+            nuclei::fs::write(root.join("context.rs"), "replacement disk context").await?;
+            nuclei::fs::write(
                 root.join("goal-observer/context.rs"),
                 "observer disk context",
             )
@@ -58,7 +58,7 @@ pub async fn prepare(root: &Path, scenario: &str, gates: &[HeldTool]) -> Result<
             )
         }
         "live-goal-delivery" => {
-            tokio::fs::write(root.join("goal-delivery.rs"), "Original disk contents.\n").await?;
+            nuclei::fs::write(root.join("goal-delivery.rs"), "Original disk contents.\n").await?;
             (
                 "editor-goal-delivery-fixture.json",
                 json!({"objective":format!("Recover this installed Goal without replacing its input. {} When this Goal is later resumed, call goal {{\"argv\":[\"update\"],\"options\":{{\"status\":\"complete\"}}}}.", gates[0].prompt()),
@@ -68,7 +68,7 @@ pub async fn prepare(root: &Path, scenario: &str, gates: &[HeldTool]) -> Result<
         }
         _ => return Ok(()),
     };
-    tokio::fs::write(root.join(name), serde_json::to_vec(&fixture)?).await?;
+    nuclei::fs::write(root.join(name), serde_json::to_vec(&fixture)?).await?;
     Ok(())
 }
 
@@ -87,7 +87,7 @@ pub async fn verify(
     } else {
         format!("editor-{suffix}-ui.json")
     };
-    let ui: Value = serde_json::from_slice(&tokio::fs::read(root.join(name)).await?)?;
+    let ui: Value = serde_json::from_slice(&nuclei::fs::read(root.join(name)).await?)?;
     let observed = access.execute(&format!(
         "{{Goal(filter: {{node_did: {{_eq: \"{}\"}}}}) {{{}}} AgentRequest(filter: {{node_did: {{_eq: \"{}\"}}, purpose: {{_eq: \"normal\"}}}}) {{{} lifecycle_state}}}}",
         escape_graphql_string(node), gents_protocol::goal::GOAL_FIELDS,
@@ -154,7 +154,7 @@ pub async fn verify(
         );
     }
     let evidence = json!({"ui":ui,"goals":goals,"liveModel":true});
-    tokio::fs::write(
+    nuclei::fs::write(
         root.join(format!("editor-{suffix}-canonical.json")),
         serde_json::to_vec(&evidence)?,
     )

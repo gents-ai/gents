@@ -151,12 +151,12 @@ pub fn projection_with_revoked(active: &ActiveEnrollment) -> EnrollmentProjectio
 pub fn spawn_scripted_authority(
     mut owner: EnrollmentAuthorityOwner,
     steps: Vec<ScriptedProjection>,
-) -> tokio::task::JoinHandle<()> {
+) -> nuclei::Task<()> {
     let count = steps.len();
     let script = ScriptedProjectionReader {
         steps: Mutex::new(VecDeque::from(steps)),
     };
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         for _ in 0..count {
             owner.serve_next_command(&script).await;
         }
@@ -175,12 +175,12 @@ fn bs58_sig(signature: &[u8]) -> String {
 
 pub async fn wait_for_peer_identity(node: &EmbeddedNode) -> (String, String) {
     let p2p = crate::node_access::operations(node).expect("p2p enabled");
-    let peer_id = tokio::time::timeout(Duration::from_secs(15), p2p.local_peer_id())
+    let peer_id = nuclei::time::timeout(Duration::from_secs(15), p2p.local_peer_id())
         .await
         .expect("P2P peer id deadline")
         .expect("P2P peer id");
     if let Ok(Some(address)) =
-        tokio::time::timeout(Duration::from_secs(15), p2p.shareable_address())
+        nuclei::time::timeout(Duration::from_secs(15), p2p.shareable_address())
             .await
             .expect("P2P shareable address deadline")
     {
@@ -188,7 +188,7 @@ pub async fn wait_for_peer_identity(node: &EmbeddedNode) -> (String, String) {
             return (peer_id, address);
         }
     }
-    if let Ok(addresses) = tokio::time::timeout(Duration::from_secs(15), p2p.listen_addresses())
+    if let Ok(addresses) = nuclei::time::timeout(Duration::from_secs(15), p2p.listen_addresses())
         .await
         .expect("P2P listen addresses deadline")
     {

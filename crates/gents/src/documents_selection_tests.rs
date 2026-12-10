@@ -47,7 +47,7 @@ mod agent_target_access {
     /// exactly when the model applies it, and the native `invoke` decision
     /// behind `agent` (`new`) and a plugin job's child spawn then matches the model
     /// for every caller and target.
-    #[tokio::test]
+    #[nuclei::test]
     async fn configured_agent_targets_grant_exactly_session_writer() {
         let (db, user, user_access) = gents_documents::test_support::SignedHome::enroll(
             crate::support::trial_store("agent-target-access").await,
@@ -58,11 +58,10 @@ mod agent_target_access {
         let runtime = db.node_identity.clone();
         let node_did = runtime.did().to_owned();
         let user_did = identity::Did::new(user.did()).unwrap();
-        let remote_node = tokio::task::spawn_blocking(|| {
+        let remote_node = nuclei::task::spawn_blocking(|| {
             gents_store::test_support::test_identity("agent-target-access-remote")
         })
-        .await
-        .unwrap();
+        .await;
         let mut bindings = BTreeMap::new();
         for name in ["lead", "reviewer", "other"] {
             let binding = gents_store::identity::provision_agent_identity_authorized(
@@ -234,7 +233,7 @@ mod self_config_inference {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn user_grants_selected_backend_manager_without_backend_write() -> Result<()> {
         let signed_home = gents_documents::test_support::SignedHome::enroll(
             crate::support::trial_store("backend-selection-manager").await,

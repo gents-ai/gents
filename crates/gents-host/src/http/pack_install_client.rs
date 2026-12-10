@@ -1,18 +1,14 @@
 use anyhow::{ensure, Context, Result};
-use futures_util::{SinkExt, StreamExt};
+use async_tungstenite::tungstenite::client::IntoClientRequest;
+use futures_util::StreamExt;
 use gents_store::config_client::{
     prepare_pack_evidence_from_history, prepare_pack_relationship, prepare_pack_schema_approval,
     ClientSigningCapability, GraphqlEndpoint, PackApprovalError, PackApprovalScope, PackMutation,
     PackRelationship, PackReplayTransport,
 };
+use gents_store::ws::{ClientWebSocket, Message};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tokio::net::TcpStream;
-use tokio_tungstenite::{
-    connect_async,
-    tungstenite::{client::IntoClientRequest, protocol::Message},
-    MaybeTlsStream, WebSocketStream,
-};
 
 mod error;
 pub use error::{PackSessionError, ReceiveError, SendError, SessionStep};
@@ -91,7 +87,7 @@ impl ServerMessage {
     }
 }
 
-type InstallSocket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+type InstallSocket = ClientWebSocket;
 
 /// A single runtime-owned transaction, driven by the client's pack interpreter.
 pub struct PackInstallSession {
@@ -319,7 +315,7 @@ impl PackInstallSession {
 }
 
 async fn connect(endpoint: &GraphqlEndpoint) -> Result<InstallSocket> {
-    let mut url = reqwest::Url::parse(endpoint.url())?;
+    let mut url = url::Url::parse(endpoint.url())?;
     ensure!(
         matches!(url.scheme(), "http" | "https")
             && url.username().is_empty()
@@ -341,23 +337,20 @@ async fn connect(endpoint: &GraphqlEndpoint) -> Result<InstallSocket> {
         .runtime_authorization()
         .await?
         .context("client authentication is required")?;
-    let mut authorization =
-        authorization.parse::<tokio_tungstenite::tungstenite::http::HeaderValue>()?;
+    let mut authorization = authorization.parse::<axum::http::HeaderValue>()?;
     authorization.set_sensitive(true);
-    upgrade.headers_mut().insert(
-        tokio_tungstenite::tungstenite::http::header::AUTHORIZATION,
-        authorization,
-    );
-    let (socket, _) = connect_async(upgrade)
+    upgrade
+        .headers_mut()
+        .insert(axum::http::header::AUTHORIZATION, authorization);
+    let (socket, _) = gents_store::ws::connect(upgrade)
         .await
         .context("connecting remote pack install")?;
     Ok(socket)
 }
 
 async fn send(socket: &mut InstallSocket, value: Value) -> Result<(), SendError> {
-    let encoded = tokio::task::spawn_blocking(move || serde_json::to_string(&value))
+    let encoded = nuclei::task::spawn_blocking(move || serde_json::to_string(&value))
         .await
-        .map_err(SendError::Stopped)?
         .map_err(SendError::Encode)?;
     socket
         .send(Message::Text(encoded.into()))
@@ -370,11 +363,10 @@ async fn receive(socket: &mut InstallSocket) -> Result<ServerMessage, ReceiveErr
         match socket.next().await {
             Some(Ok(Message::Text(text))) => {
                 let bytes = text.len();
-                return tokio::task::spawn_blocking(move || {
+                return nuclei::task::spawn_blocking(move || {
                     serde_json::from_str::<ServerMessage>(&text)
                 })
                 .await
-                .map_err(ReceiveError::Decode)?
                 .map_err(|error| ReceiveError::Unreadable {
                     bytes,
                     line: error.line(),
@@ -392,7 +384,7 @@ async fn receive(socket: &mut InstallSocket) -> Result<ServerMessage, ReceiveErr
 
 /// Serializes interpreter requests on the same authenticated session.
 pub struct PackReplaySession {
-    inner: tokio::sync::Mutex<PackReplayState>,
+    inner: nuclei::sync::Mutex<PackReplayState>,
 }
 
 struct PackReplayState {
@@ -415,7 +407,7 @@ impl PackReplayState {
 impl PackReplaySession {
     pub fn new(session: PackInstallSession) -> Self {
         Self {
-            inner: tokio::sync::Mutex::new(PackReplayState {
+            inner: nuclei::sync::Mutex::new(PackReplayState {
                 session: Some(session),
                 result: None,
                 refusal: None,
@@ -593,11 +585,11 @@ pub async fn install_remote(
     let prepared = std::sync::Arc::new(prepared);
     let graph_archive = pack.shared_archive();
     let graph_prepared = prepared.clone();
-    let graph = tokio::task::spawn_blocking(move || {
+    let graph = nuclei::task::spawn_blocking(move || {
         gents_pack::pack::hosted_document_graph(&graph_archive, &graph_prepared, explicit)
     })
     .await
-    .context("reconstructing the reviewed pack graph")??;
+    .context("reconstructing the reviewed pack graph")?;
     let evidence = prepare_pack_schema_approval(&session.actor, &session.scope)
         .await
         .map_err(anyhow::Error::from)?;
@@ -693,15 +685,15 @@ pub async fn preview_remote(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use async_tungstenite::accept_async;
     use gents_store::identity::KeyIdentity;
-    use tokio::net::TcpListener;
-    use tokio_tungstenite::accept_async;
+    use nuclei::net::TcpListener;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refuses_a_graph_that_differs_from_the_interpreter() -> Result<()> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
-        let server = tokio::spawn(async move {
+        let server = nuclei::spawn(async move {
             let (stream, _) = listener.accept().await?;
             let mut socket = accept_async(stream).await?;
             let _ = socket.next().await.context("missing start")??;
@@ -768,14 +760,14 @@ mod tests {
             "{text}"
         );
         drop(session);
-        server.await??;
+        server.await?;
         Ok(())
     }
-    #[tokio::test]
+    #[nuclei::test]
     async fn read_can_pass_a_waiting_runtime_proposal() -> Result<()> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
-        let server = tokio::spawn(async move {
+        let server = nuclei::spawn(async move {
             let (stream, _) = listener.accept().await?;
             let mut socket = accept_async(stream).await?;
             let _ = socket.next().await.context("missing start")??;
@@ -837,7 +829,7 @@ mod tests {
             json!({"data": {}})
         );
         let _ = session.timestamp("document").await?;
-        server.await??;
+        server.await?;
         Ok(())
     }
 
@@ -853,14 +845,10 @@ mod tests {
     /// sent as they are), then waits for the client to close.
     async fn scripted_runtime(
         replies: Vec<String>,
-    ) -> Result<(
-        GraphqlEndpoint,
-        tokio::task::JoinHandle<Result<()>>,
-        tempfile::TempDir,
-    )> {
+    ) -> Result<(GraphqlEndpoint, nuclei::Task<Result<()>>, tempfile::TempDir)> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
-        let server = tokio::spawn(async move {
+        let server = nuclei::spawn(async move {
             let (stream, _) = listener.accept().await?;
             let mut socket = accept_async(stream).await?;
             let _ = socket.next().await.context("missing start")??;
@@ -899,7 +887,7 @@ mod tests {
         .await
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_first_reply_tells_an_unreadable_message_from_a_closed_connection() -> Result<()> {
         let unreadable = "not json sk-live-private".to_owned();
         let bytes = unreadable.len();
@@ -913,7 +901,7 @@ mod tests {
             "{error:#}"
         );
         assert!(!format!("{error:#}").contains("sk-live-private"));
-        server.await??;
+        server.await?;
 
         let (endpoint, server, _key) = scripted_runtime(Vec::new()).await?;
         let error = start(&endpoint).await.err().expect("closed");
@@ -921,11 +909,11 @@ mod tests {
             matches!(error, PackSessionError::Receive(ReceiveError::Closed)),
             "{error:#}"
         );
-        server.await??;
+        server.await?;
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_unexpected_first_message_is_named_by_its_type() -> Result<()> {
         let finished = json!({"type": "finished", "result": {"pack": "early"}}).to_string();
         let (endpoint, server, _key) = scripted_runtime(vec![finished]).await?;
@@ -940,11 +928,11 @@ mod tests {
             ),
             "{error:#}"
         );
-        server.await??;
+        server.await?;
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_relationship_the_client_did_not_plan_is_named_without_values() -> Result<()> {
         let relationship = |did: &str| PackRelationship {
             collection: "Agent".into(),
@@ -983,11 +971,11 @@ mod tests {
             "{text}"
         );
         drop(session);
-        server.await??;
+        server.await?;
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_runtime_refusal_is_its_class_and_next_step() -> Result<()> {
         use gents_protocol::operations::pack::hosted::{
             HostedInstallFailure, HostedInstallOutcome,
@@ -1021,7 +1009,7 @@ mod tests {
             )
         );
         drop(session);
-        server.await??;
+        server.await?;
 
         let quoting = json!({"type": "failed", "class": "apply_rejected",
             "outcome": "not_installed", "detail": "token sk-live-private", "documents": null})
@@ -1032,7 +1020,7 @@ mod tests {
             !format!("{error:#}").contains("sk-live-private"),
             "a class that shows no runtime text never shows it: {error:#}"
         );
-        server.await??;
+        server.await?;
 
         let unset = json!({"type": "failed", "class": "unset_variables",
             "outcome": "not_installed", "detail": "names API_TOKEN", "documents": null})
@@ -1043,7 +1031,7 @@ mod tests {
             format!("{error:#}").ends_with(": names API_TOKEN"),
             "{error:#}"
         );
-        server.await??;
+        server.await?;
         Ok(())
     }
 }

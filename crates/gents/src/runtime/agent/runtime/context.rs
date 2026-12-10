@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use gents_loop::provider::ProviderClient;
-use tokio::sync::{watch, Mutex};
+use nuclei::sync::{watch, Mutex};
 
 use super::slot_tools::{ActiveSnapshots, SlotTools};
 use crate::runtime::agent::daemon::{AgentDaemon, AgentDaemonInit};
@@ -151,7 +151,7 @@ impl RuntimeContext {
             agent_config.completion_client_api_key()?
         };
         let mut cancel = shutdown.clone();
-        let tools = tokio::select! {
+        let tools = nuclei::select! {
             biased;
             _ = cancel.changed() => return Ok(()),
             built = SlotTools::build(&self.tool_runtime, &agent_config, &tool_surface) => built?,
@@ -356,7 +356,7 @@ mod startup_barrier_tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn generated_startup_obligations_release_only_the_selected_generation() {
         for case in family::cases::<String>() {
             let agents = case

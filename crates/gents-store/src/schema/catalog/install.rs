@@ -4,8 +4,8 @@ use std::time::Instant;
 
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
+use nuclei::sync::Mutex;
 use rapidhash::{HashMapExt, RapidHashMap};
-use tokio::sync::Mutex;
 use tracing::{debug, info};
 
 use super::compatibility::{
@@ -184,27 +184,54 @@ async fn register_branchable_identity_collection_owners(
                 .ok_or_else(|| SchemaError::CollectionMissing {
                     collection: (*name).to_owned(),
                 })?;
-        if acp
-            .is_doc_registered(household, resource, &collection.collection_id)
-            .await
-            .map_err(|error| SchemaError::from(defra_node::Error::from(error)))?
+        let claim = OwnerClaim {
+            acp: Arc::clone(&acp),
+            owner: runtime.clone(),
+            policy: household.to_owned(),
+            resource: (*resource).to_owned(),
+            object: collection.collection_id,
+        };
+        if !crate::node_scope::on_pool(node, move || claim.settle())
+            .await?
+            .map_err(defra_node::Error::from)?
         {
-            let owner = acp
-                .get_doc_owner(household, resource, &collection.collection_id)
-                .await
-                .map_err(|error| SchemaError::from(defra_node::Error::from(error)))?;
-            if owner.as_ref() != Some(&runtime) {
-                return Err(SchemaError::ForeignIdentityCollectionOwner {
-                    collection: (*name).to_owned(),
-                });
-            }
-        } else {
-            acp.register_object(&runtime, household, resource, &collection.collection_id)
-                .await
-                .map_err(|error| SchemaError::from(defra_node::Error::from(error)))?;
+            return Err(SchemaError::ForeignIdentityCollectionOwner {
+                collection: (*name).to_owned(),
+            });
         }
     }
     Ok(())
+}
+
+/// A collection object `owner` holds under `policy`.
+struct OwnerClaim {
+    acp: Arc<dyn acp::DocumentACP>,
+    owner: identity::Did,
+    policy: String,
+    resource: String,
+    object: String,
+}
+
+impl OwnerClaim {
+    /// Registers the object to its owner when no one holds it; `false` when
+    /// another actor does.
+    async fn settle(self) -> acp::Result<bool> {
+        if self
+            .acp
+            .is_doc_registered(&self.policy, &self.resource, &self.object)
+            .await?
+        {
+            let holder = self
+                .acp
+                .get_doc_owner(&self.policy, &self.resource, &self.object)
+                .await?;
+            return Ok(holder.as_ref() == Some(&self.owner));
+        }
+        self.acp
+            .register_object(&self.owner, &self.policy, &self.resource, &self.object)
+            .await?;
+        Ok(true)
+    }
 }
 
 /// DefraDB's branchable read guard falls back to the collection object when a
@@ -239,22 +266,18 @@ async fn register_file_image_owner(
         let acp = node.document_acp();
         let policy = ids.id(BuiltInPolicy::ToolFileChange);
         let resource = gents_protocol::schemas::TOOL_FILE_CHANGE_POLICY_RESOURCE;
-        if acp
-            .is_doc_registered(policy, resource, &collection.collection_id)
-            .await
-            .map_err(|error| SchemaError::from(defra_node::Error::from(error)))?
+        let claim = OwnerClaim {
+            acp,
+            owner: owner.clone(),
+            policy: policy.to_owned(),
+            resource: resource.to_owned(),
+            object: collection.collection_id,
+        };
+        if !crate::node_scope::on_pool(node, move || claim.settle())
+            .await?
+            .map_err(defra_node::Error::from)?
         {
-            let existing_owner = acp
-                .get_doc_owner(policy, resource, &collection.collection_id)
-                .await
-                .map_err(|error| SchemaError::from(defra_node::Error::from(error)))?;
-            if existing_owner.as_ref() != Some(&owner) {
-                return Err(SchemaError::ForeignFileImageOwner);
-            }
-        } else {
-            acp.register_object(&owner, policy, resource, &collection.collection_id)
-                .await
-                .map_err(|error| SchemaError::from(defra_node::Error::from(error)))?;
+            return Err(SchemaError::ForeignFileImageOwner);
         }
     }
     Ok(())

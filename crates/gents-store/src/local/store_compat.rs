@@ -228,11 +228,12 @@ pub(crate) async fn check_copy(
     let copied = copy.path().join("data");
     let (from, to) = (data.clone(), copied.clone());
     let skipped = crate::local::document_acp::vera_dir(&data);
-    tokio::task::spawn_blocking(move || copy_tree(&from, &to, &skipped))
+    nuclei::task::spawn_blocking(move || copy_tree(&from, &to, &skipped))
+        .join()
         .await
         .map_err(|source| StoreCompatibilityError::Check {
             path: data.clone(),
-            source: Box::new(source),
+            source: Box::new(std::io::Error::other(source.to_string())),
         })?
         .map_err(io(&data))?;
     crate::local::backend_protection::with_default_pool_held(
@@ -289,11 +290,11 @@ pub(crate) async fn check_copy(
         .boxed(),
         |source| StoreCompatibilityError::Check {
             path: data.clone(),
-            source: Box::new(source),
+            source: Box::new(std::io::Error::other(source.to_string())),
         },
         |source| StoreCompatibilityError::Check {
             path: data.clone(),
-            source: Box::new(source),
+            source: Box::new(std::io::Error::other(source.to_string())),
         },
     )
     .await

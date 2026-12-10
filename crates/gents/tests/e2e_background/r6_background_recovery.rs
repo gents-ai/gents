@@ -6,8 +6,8 @@ use crate::support::interrupt::spawn_runtime;
 use crate::support::live_inference::{bind_target, live_target};
 use crate::support::trial_store_at;
 use gents_store::test_support::rows_when;
+use nuclei::io::{AsyncReadExt, AsyncWriteExt};
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[derive(Debug, Deserialize)]
 struct ToolCallRow {
@@ -35,13 +35,12 @@ const CRASH_WORKER_READY: &str = "GENTS_R6_CRASH_WORKER_READY";
 #[cfg(unix)]
 async fn run_recovery_crash_worker(ready_path: &std::path::Path) {
     let data_parent = ready_path.parent().unwrap().to_owned();
-    let data_dir = tokio::task::spawn_blocking(move || {
+    let data_dir = nuclei::task::spawn_blocking(move || {
         tempfile::Builder::new()
             .prefix("worker-data-")
             .tempdir_in(data_parent)
     })
     .await
-    .unwrap()
     .unwrap();
     let db = trial_store_at(data_dir.path()).await;
     let target = live_target().await;
@@ -97,7 +96,7 @@ async fn run_recovery_crash_worker(ready_path: &std::path::Path) {
         .unwrap()
         .to_owned();
     let record_id = tool_call_id.clone();
-    let process = tokio::task::spawn_blocking(move || {
+    let process = nuclei::task::spawn_blocking(move || {
         executions
             .try_process_record_list()
             .unwrap()
@@ -106,8 +105,7 @@ async fn run_recovery_crash_worker(ready_path: &std::path::Path) {
             .expect("running background process record")
             .identity
     })
-    .await
-    .unwrap();
+    .await;
     let ready = CrashWorkerReady {
         data_path: db.path().to_path_buf(),
         node_did,
@@ -116,7 +114,7 @@ async fn run_recovery_crash_worker(ready_path: &std::path::Path) {
         tool_call_id,
         process,
     };
-    let mut socket = tokio::net::UnixStream::connect(ready_path).await.unwrap();
+    let mut socket = nuclei::net::UnixStream::connect(ready_path).await.unwrap();
     socket
         .write_all(&serde_json::to_vec(&ready).unwrap())
         .await
@@ -221,30 +219,29 @@ async fn load_wakes(
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn recover_all_interrupts_backgrounded_running_tool_with_live_parent() {
     if let Some(ready_path) = std::env::var_os(CRASH_WORKER_READY) {
         run_recovery_crash_worker(std::path::Path::new(&ready_path)).await;
         unreachable!();
     }
-    let handshake = tokio::task::spawn_blocking(|| {
+    let handshake = nuclei::task::spawn_blocking(|| {
         tempfile::Builder::new()
             .prefix("gents-r6-")
             .tempdir_in("/tmp")
     })
     .await
-    .unwrap()
     .unwrap();
     let ready_path = handshake.path().join("ready.sock");
-    let listener = tokio::net::UnixListener::bind(&ready_path).unwrap();
+    let listener = nuclei::net::UnixListener::bind(&ready_path).unwrap();
     let fifo = handshake.path().join("release");
-    assert!(tokio::process::Command::new("mkfifo")
+    assert!(nuclei::process::Command::new("mkfifo")
         .arg(&fifo)
         .status()
         .await
         .unwrap()
         .success());
-    let _gate = tokio::task::spawn_blocking(move || {
+    let _gate = nuclei::task::spawn_blocking(move || {
         use std::os::unix::fs::OpenOptionsExt;
         std::fs::OpenOptions::new()
             .read(true)
@@ -253,17 +250,16 @@ async fn recover_all_interrupts_backgrounded_running_tool_with_live_parent() {
             .open(fifo)
     })
     .await
-    .unwrap()
     .unwrap();
-    let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
+    let mut child = nuclei::process::Command::new(std::env::current_exe().unwrap())
         .arg("--exact")
         .arg("e2e_live::r6_background_recovery::recover_all_interrupts_backgrounded_running_tool_with_live_parent")
         .arg("--nocapture")
         .env(CRASH_WORKER_READY, &ready_path)
         .kill_on_drop(true)
         .spawn().expect("spawn live recovery crash worker");
-    let ready = tokio::time::timeout(Duration::from_secs(240), async {
-        tokio::select! {
+    let ready = nuclei::time::timeout(Duration::from_secs(240), async {
+        nuclei::select! {
             accepted = listener.accept() => {
                 let (mut socket, _) = accepted.unwrap();
                 let mut bytes = Vec::new();
@@ -279,11 +275,10 @@ async fn recover_all_interrupts_backgrounded_running_tool_with_live_parent() {
         .expect("kill and reap live recovery crash worker");
 
     let key_path = ready.data_path.join("node.key");
-    let reopened_identity = tokio::task::spawn_blocking(move || {
+    let reopened_identity = nuclei::task::spawn_blocking(move || {
         gents_store::identity::KeyIdentity::load_or_create(key_path, None)
     })
     .await
-    .unwrap()
     .expect("reload crashed worker signing identity");
     assert_eq!(
         gents_store::identity::NodeIdentity::did(&reopened_identity),
@@ -303,9 +298,7 @@ async fn recover_all_interrupts_backgrounded_running_tool_with_live_parent() {
     let records = ready.data_path.join("background-processes");
     let process = ready.process.clone();
     assert_eq!(
-        tokio::task::spawn_blocking(move || process.observe())
-            .await
-            .unwrap(),
+        nuclei::task::spawn_blocking(move || process.observe()).await,
         gents_session::exec::ownership::ProcessObservation::Running,
         "the spawned process must survive its runtime's crash"
     );
@@ -322,9 +315,7 @@ async fn recover_all_interrupts_backgrounded_running_tool_with_live_parent() {
     .unwrap();
     let process = ready.process.clone();
     assert_eq!(
-        tokio::task::spawn_blocking(move || process.observe())
-            .await
-            .unwrap(),
+        nuclei::task::spawn_blocking(move || process.observe()).await,
         gents_session::exec::ownership::ProcessObservation::Exited,
         "restart recovery must stop the owned orphan"
     );

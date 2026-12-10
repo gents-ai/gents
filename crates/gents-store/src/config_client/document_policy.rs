@@ -73,7 +73,7 @@ impl ConfigAccess {
                 if status.is_success() {
                     return Ok(true);
                 }
-                if status == reqwest::StatusCode::NOT_FOUND {
+                if status == net::http::StatusCode::NOT_FOUND {
                     return Ok(false);
                 }
                 Err(ConfigClientError::HttpOperationStatus {
@@ -155,10 +155,9 @@ impl ConfigAccess {
                         .ok_or(crate::identity::PolicyIdError::VeraCreatorRequired)?;
                     let nonce =
                         crate::identity::ApplicationPolicy::deterministic_policy_nonce(policy);
-                    let expected_id = vera::vera_rs::predict_policy_id(policy, nonce, &node_did)
-                        .map_err(|err| {
-                            crate::identity::PolicyIdError::PredictVeraId(err.to_string())
-                        })?;
+                    let expected_id = crate::identity::ApplicationPolicy::predict_vera_policy_id(
+                        policy, nonce, &node_did,
+                    )?;
                     if self.has_document_policy(&expected_id).await? {
                         return Ok(expected_id);
                     }
@@ -194,12 +193,10 @@ impl ConfigAccess {
                             .ok_or(crate::identity::PolicyIdError::VeraCreatorRequired)?;
                         let nonce =
                             crate::identity::ApplicationPolicy::deterministic_policy_nonce(policy);
-                        let expected_id = vera::vera_rs::predict_policy_id(
-                            policy, nonce, &node_did,
-                        )
-                        .map_err(|err| {
-                            crate::identity::PolicyIdError::PredictVeraId(err.to_string())
-                        })?;
+                        let expected_id =
+                            crate::identity::ApplicationPolicy::predict_vera_policy_id(
+                                policy, nonce, &node_did,
+                            )?;
                         if self.has_document_policy(&expected_id).await? {
                             return Ok(expected_id);
                         }
@@ -275,7 +272,7 @@ mod vera_policy_tests {
         .unwrap()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn embedded_vera_deterministic_policy_registration_and_actor_boundary(
     ) -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;

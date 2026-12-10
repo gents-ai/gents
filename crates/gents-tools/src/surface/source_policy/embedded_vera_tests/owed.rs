@@ -31,7 +31,7 @@ pub(super) fn endpoint_for(
 async fn lapse(lifetime: Duration, minted: SystemTime) {
     let lapsed = minted + lifetime + Duration::from_secs(2);
     while let Ok(wait) = lapsed.duration_since(SystemTime::now()) {
-        tokio::time::sleep(wait + Duration::from_millis(10)).await;
+        nuclei::time::sleep(wait + Duration::from_millis(10)).await;
     }
 }
 
@@ -116,7 +116,7 @@ where
     Ok(created)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_lapsed_delegation_leaves_an_owed_registration_its_client_settles_unasked(
 ) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;

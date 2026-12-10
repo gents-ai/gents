@@ -22,7 +22,7 @@ fn db_verbs_conform_to_lean() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn db_definition_is_slim_and_under_500_bytes() {
     let tool = DbTool::new();
     let def = tool.definition(String::new()).await;
@@ -34,7 +34,7 @@ async fn db_definition_is_slim_and_under_500_bytes() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
     let tool = DbTool::new().with_tools_category(true);
     let env = ToolCallEnvelope::default();
@@ -120,7 +120,7 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schema_dash_help_is_consistent_with_and_without_schema_grant() {
     let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
     let env = ToolCallEnvelope::default();
@@ -151,7 +151,7 @@ async fn schema_dash_help_is_consistent_with_and_without_schema_grant() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn db_help_accepts_empty_and_null_options_but_rejects_non_empty() {
     let tool = DbTool::new();
     let env = ToolCallEnvelope::default();
@@ -183,7 +183,7 @@ async fn db_help_accepts_empty_and_null_options_but_rejects_non_empty() {
     assert!(err.contains("help accepts argv only"), "{err}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn db_help_routes_schema_root_topics_and_collection_get_hints_target() {
     let tool = DbTool::new();
     let env = ToolCallEnvelope::default();

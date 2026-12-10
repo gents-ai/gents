@@ -1,6 +1,6 @@
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn each_accounts_backend_keeps_its_own_models() {
     for product in PRODUCTS {
         let (db, _user, access) = access().await;
@@ -82,7 +82,7 @@ async fn each_accounts_backend_keeps_its_own_models() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unrelated_invalid_profile_does_not_block_an_account_backend() {
     let (db, _user, access) = access().await;
     let did = db.node_identity.did();
@@ -132,7 +132,7 @@ async fn an_unrelated_invalid_profile_does_not_block_an_account_backend() {
         ],
         "changed": [format!("InferenceBackend:{}", backend.backend_id)],
     });
-    let expected = tokio::task::spawn_blocking(move || {
+    let expected = nuclei::task::spawn_blocking(move || {
         use std::io::Write;
         use std::process::{Command, Stdio};
         let proofs = gents_lean_contract::proofs_dir().unwrap();
@@ -154,6 +154,7 @@ async fn an_unrelated_invalid_profile_does_not_block_an_account_backend() {
         assert!(output.status.success(), "Lean affected validation failed");
         serde_json::from_slice::<bool>(&output.stdout).unwrap()
     })
+    .join()
     .await
     .unwrap();
     assert_eq!(

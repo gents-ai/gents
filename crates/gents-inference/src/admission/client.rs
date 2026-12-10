@@ -90,7 +90,7 @@ impl<M> AdmittedCompletionModel<M> {
             .and_then(|context| context.inference_token().cloned())
         {
             Some(token) => {
-                tokio::select! {
+                nuclei::select! {
                     biased;
                     _ = token.cancelled() => {
                         permit.mark_interrupted();

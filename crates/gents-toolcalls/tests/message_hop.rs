@@ -8,7 +8,7 @@ use gents_toolcalls::call::lifecycle::admission_fixture::{
     cause, published_session_message, signer, PublishedAdmissionOptions,
 };
 
-#[tokio::test]
+#[nuclei::test]
 async fn stage_planned_write_in_txn_creates_the_request_and_leaves_the_tool_row() {
     let message = published_session_message(PublishedAdmissionOptions {
         name: "session-message-staging".to_owned(),
@@ -116,7 +116,7 @@ async fn stage_planned_write_in_txn_creates_the_request_and_leaves_the_tool_row(
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stage_planned_write_in_txn_refuses_a_session_that_moved_past_the_planned_hop() {
     let message = published_session_message(PublishedAdmissionOptions {
         name: "session-message-stale-hop".to_owned(),
@@ -226,7 +226,7 @@ async fn stage_planned_write_in_txn_refuses_a_session_that_moved_past_the_planne
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_creation_signs_local_directory_and_omits_remote_directory() {
     let message = published_session_message(PublishedAdmissionOptions {
         name: "agent-new-directory".to_owned(),

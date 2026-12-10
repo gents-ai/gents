@@ -42,26 +42,26 @@ pub enum GraphqlError {
     FilterSyntax { message: &'static str },
     #[cfg(feature = "native")]
     #[error("encoding Authorization header")]
-    AuthorizationHeader(#[source] reqwest::header::InvalidHeaderValue),
+    AuthorizationHeader(#[source] net::http::header::InvalidHeaderValue),
+    #[cfg(feature = "native")]
+    #[error("{0}")]
+    ClientTask(String),
     #[cfg(feature = "native")]
     #[error(transparent)]
-    ClientTask(#[from] tokio::task::JoinError),
-    #[cfg(feature = "native")]
-    #[error(transparent)]
-    ClientBuild(reqwest::Error),
+    ClientBuild(Box<net::Error>),
     #[cfg(feature = "native")]
     #[error("posting GraphQL to {graphql}")]
     Post {
         graphql: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
     },
     #[cfg(feature = "native")]
     #[error("reading GraphQL response from {graphql}")]
     ReadResponse {
         graphql: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
     },
     /// A 401 or 403, with the `code` its body named, so a client can tell
     /// the edge of a Vera home asking for a delegation from any refusal.
@@ -70,7 +70,7 @@ pub enum GraphqlError {
     Refused {
         graphql: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
         code: Option<String>,
     },
     #[cfg(feature = "native")]
@@ -78,7 +78,7 @@ pub enum GraphqlError {
     DecodeBody {
         graphql: String,
         #[source]
-        source: reqwest::Error,
+        source: Box<net::Error>,
     },
     /// A body that read whole but did not inflate or parse as JSON.
     #[cfg(feature = "native")]
@@ -116,7 +116,7 @@ pub enum GraphqlError {
 
 impl GraphqlError {
     #[cfg(feature = "native")]
-    pub fn transport_error(&self) -> Option<&reqwest::Error> {
+    pub fn transport_error(&self) -> Option<&net::Error> {
         match self {
             Self::ClientBuild(source)
             | Self::Post { source, .. }
@@ -128,7 +128,7 @@ impl GraphqlError {
     }
     /// The `code` the body of a 401 or 403 named.
     #[cfg(feature = "native")]
-    pub fn refusal_code(&self) -> Option<(reqwest::StatusCode, &str)> {
+    pub fn refusal_code(&self) -> Option<(net::http::StatusCode, &str)> {
         match self {
             Self::Refused {
                 source,

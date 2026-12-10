@@ -4,7 +4,7 @@ use gents_store::identity::{KeyIdentity, NodeIdentity};
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-#[tokio::test]
+#[nuclei::test]
 async fn signed_scope_reads_use_the_executed_assignment_contract_without_history() {
     let home = tempfile::tempdir().unwrap();
     let identities = [
@@ -62,7 +62,7 @@ async fn signed_scope_reads_use_the_executed_assignment_contract_without_history
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn signed_scope_reads_authenticate_continuation_ancestry_before_skipping_history() {
     let home = tempfile::tempdir().unwrap();
     let identities = [KeyIdentity::load_or_create(home.path().join("one.key"), None).unwrap()];
@@ -116,7 +116,7 @@ async fn signed_scope_reads_authenticate_continuation_ancestry_before_skipping_h
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn signed_scope_reads_preserve_the_historical_fallback_for_untagged_requests() {
     let home = tempfile::tempdir().unwrap();
     let identities = [KeyIdentity::load_or_create(home.path().join("one.key"), None).unwrap()];
@@ -145,7 +145,7 @@ async fn signed_scope_reads_preserve_the_historical_fallback_for_untagged_reques
     assert_eq!(reader.history_reads.load(Ordering::Relaxed), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn signed_scope_is_lazy_and_does_not_read_unselected_history() {
     let home = tempfile::tempdir().unwrap();
     let identities = [KeyIdentity::load_or_create(home.path().join("one.key"), None).unwrap()];
@@ -214,7 +214,7 @@ async fn continuation_row(
     row
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_ancestry_scope_cases_use_the_lean_composition() {
     let home = tempfile::tempdir().unwrap();
     let identities = [KeyIdentity::load_or_create(home.path().join("one.key"), None).unwrap()];

@@ -11,9 +11,9 @@ use chrono::{DateTime, Utc};
 use futures::StreamExt;
 use gents_protocol::message::Message;
 use gents_protocol::plugin::{PluginExecutionReceipt, PluginExecutionVerdict};
+use nuclei::sync::CancellationToken;
+use nuclei::sync::{Mutex as AsyncMutex, Notify, Semaphore};
 use serde_json::{json, Value};
-use tokio::sync::{Mutex as AsyncMutex, Notify, Semaphore};
-use tokio_util::sync::CancellationToken;
 
 use crate::live_output::{CanonicalOutputAppender, DeferredToolWrites, LiveOutputError};
 use crate::loop_stream::{ReboundTools, ToolRebinding};
@@ -570,7 +570,7 @@ impl Transport for ScriptedWire {
             let body = async_stream::stream! {
                 let _dropped = dropped;
                 for (after, data) in attempt.events {
-                    tokio::time::sleep(after).await;
+                    nuclei::time::sleep(after).await;
                     yield Ok::<Bytes, http_client::Error>(Bytes::from(format!("data: {data}\n\n")));
                 }
                 if hang {
@@ -657,7 +657,7 @@ impl ProviderModel for WireModel {
                             .with_call_id("call_1".into()),
                         )),
                         Some("message_stop") => {
-                            tokio::time::sleep(finalize_delay).await;
+                            nuclei::time::sleep(finalize_delay).await;
                             yield Ok(RawStreamingChoice::FinalResponse(StreamEnd::default()));
                         }
                         _ => {}
@@ -703,7 +703,7 @@ impl ToolDyn for EffectBatchProbe {
             let args: Value = serde_json::from_str(&args).unwrap();
             let id = args["id"].as_u64().unwrap();
             self.0.lock().unwrap().push(format!("start:{id}"));
-            tokio::time::sleep(Duration::from_millis(args["ms"].as_u64().unwrap_or(1000))).await;
+            nuclei::time::sleep(Duration::from_millis(args["ms"].as_u64().unwrap_or(1000))).await;
             self.0.lock().unwrap().push(format!("end:{id}"));
             Ok(id.to_string())
         })
@@ -966,7 +966,7 @@ impl SessionHook for EffectHook {
             };
         }
         if self.yield_before {
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         }
         ToolCallHookAction::Skip {
             reason: "specialized side effect".into(),

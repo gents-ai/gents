@@ -4,12 +4,12 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use chrono::Utc;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use super::*;
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn managed_exec_deadline_kills_process_group() {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::OpenOptionsExt;
@@ -31,7 +31,7 @@ async fn managed_exec_deadline_kills_process_group() {
     }
     let _unblock = UnblockFifo(ready.clone());
     let child_ready = ready.clone();
-    let handle = tokio::spawn(async move {
+    let handle = nuclei::spawn(async move {
         run_managed_exec(ManagedExecRequest {
             argv: vec![
                 "/bin/sh".to_string(),
@@ -62,18 +62,17 @@ async fn managed_exec_deadline_kills_process_group() {
         .expect("active executor snapshot must expose RFC3399 started_at");
 
     let ready_reader = ready.clone();
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(30),
-        tokio::task::spawn_blocking(move || std::fs::read_to_string(&ready_reader)),
+        nuclei::task::spawn_blocking(move || std::fs::read_to_string(&ready_reader)),
     )
     .await
     .expect("the command installs its signal handler and writes output before the deadline")
-    .expect("fifo reader task")
     .expect("read ready fifo");
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(60)).await;
-    tokio::time::resume();
-    let outcome = handle.await.expect("managed exec task should join");
+    nuclei::time::pause();
+    nuclei::time::advance(Duration::from_secs(60)).await;
+    nuclei::time::resume();
+    let outcome = handle.await;
 
     match outcome {
         ManagedExecOutcome::TimedOut { stdout, kill, .. } => {
@@ -91,7 +90,7 @@ async fn managed_exec_deadline_kills_process_group() {
         "timed-out native executor snapshot must clear after reap"
     );
 
-    let next = tokio::time::timeout(
+    let next = nuclei::time::timeout(
         Duration::from_secs(30),
         run_managed_exec(ManagedExecRequest {
             argv: vec![
@@ -121,12 +120,12 @@ async fn managed_exec_deadline_kills_process_group() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn managed_exec_cancellation_kills_process_group() {
     let tool_name = "r3-cancel-blocker";
     let token = CancellationToken::new();
     let child_token = token.clone();
-    let handle = tokio::spawn(async move {
+    let handle = nuclei::spawn(async move {
         run_managed_exec(ManagedExecRequest {
             argv: vec![
                 "/bin/sh".to_string(),
@@ -152,7 +151,7 @@ async fn managed_exec_cancellation_kills_process_group() {
     assert_eq!(unsafe { libc::getpgid(snapshot.pid) }, snapshot.pid);
     let snapshot_id = snapshot.id;
     let first_age = snapshot.age_ms;
-    tokio::task::yield_now().await;
+    nuclei::task::yield_now().await;
     let aged_snapshot = crate::exec::status::active_native_executors()
         .into_iter()
         .find(|snapshot| snapshot.id == snapshot_id)
@@ -164,7 +163,7 @@ async fn managed_exec_cancellation_kills_process_group() {
 
     token.cancel();
 
-    match handle.await.expect("managed exec task should join") {
+    match handle.await {
         ManagedExecOutcome::Cancelled { kill, .. } => {
             assert!(kill.term_signal_sent);
             assert!(kill.reaped);
@@ -174,7 +173,7 @@ async fn managed_exec_cancellation_kills_process_group() {
 }
 
 #[cfg(windows)]
-#[tokio::test]
+#[nuclei::test]
 async fn managed_exec_deadline_kills_job_object() {
     let temp = tempfile::tempdir().expect("tempdir");
     let tool_name = "r3-windows-job-deadline";
@@ -183,7 +182,7 @@ async fn managed_exec_deadline_kills_job_object() {
     let writer = registry
         .canonical_writer_for(tool_name.to_string(), appender)
         .await;
-    let handle = tokio::spawn({
+    let handle = nuclei::spawn({
         let cwd = temp.path().to_path_buf();
         let argv = windows_grandchild_argv();
         async move {
@@ -208,7 +207,7 @@ async fn managed_exec_deadline_kills_job_object() {
     assert!(snapshot.pid > 0, "active executor snapshot must expose pid");
     let grandchild_pid = wait_for_windows_grandchild_pid(&mut output_rx).await;
 
-    match handle.await.expect("managed exec task should join") {
+    match handle.await {
         ManagedExecOutcome::TimedOut { kill, .. } => {
             assert!(kill.kill_signal_sent);
             assert!(kill.reaped);
@@ -220,7 +219,7 @@ async fn managed_exec_deadline_kills_job_object() {
 }
 
 #[cfg(windows)]
-#[tokio::test]
+#[nuclei::test]
 async fn managed_exec_cancellation_kills_job_object() {
     let temp = tempfile::tempdir().expect("tempdir");
     let tool_name = "r3-windows-job-cancel";
@@ -231,7 +230,7 @@ async fn managed_exec_cancellation_kills_job_object() {
         .await;
     let token = CancellationToken::new();
     let child_token = token.clone();
-    let handle = tokio::spawn({
+    let handle = nuclei::spawn({
         let cwd = temp.path().to_path_buf();
         let argv = windows_grandchild_argv();
         async move {
@@ -257,7 +256,7 @@ async fn managed_exec_cancellation_kills_job_object() {
     let grandchild_pid = wait_for_windows_grandchild_pid(&mut output_rx).await;
     token.cancel();
 
-    match handle.await.expect("managed exec task should join") {
+    match handle.await {
         ManagedExecOutcome::Cancelled { kill, .. } => {
             assert!(kill.kill_signal_sent);
             assert!(kill.reaped);
@@ -270,10 +269,9 @@ async fn managed_exec_cancellation_kills_job_object() {
 
 #[cfg(any(unix, windows))]
 async fn wait_for_native_executor(tool_name: &str) -> crate::exec::status::NativeExecutorStatus {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(5);
     loop {
-        let notified = super::process::active_executors_notified();
-        tokio::pin!(notified);
+        let mut notified = std::pin::pin!(super::process::active_executors_notified());
         notified.as_mut().enable();
         if let Some(snapshot) = crate::exec::status::active_native_executors()
             .into_iter()
@@ -281,7 +279,7 @@ async fn wait_for_native_executor(tool_name: &str) -> crate::exec::status::Nativ
         {
             return snapshot;
         }
-        if tokio::time::timeout_at(deadline, notified).await.is_err() {
+        if nuclei::time::timeout_at(deadline, notified).await.is_err() {
             panic!("timed out waiting for active native executor snapshot for {tool_name}");
         }
     }
@@ -310,9 +308,9 @@ fn parse_windows_grandchild_pid(output: &str) -> Option<u32> {
 
 #[cfg(windows)]
 async fn wait_for_windows_grandchild_pid(
-    output_rx: &mut tokio::sync::watch::Receiver<String>,
+    output_rx: &mut nuclei::sync::watch::Receiver<String>,
 ) -> u32 {
-    let matched = tokio::time::timeout(
+    let matched = nuclei::time::timeout(
         Duration::from_secs(6),
         output_rx.wait_for(|text| parse_windows_grandchild_pid(text).is_some()),
     )
@@ -331,7 +329,7 @@ async fn assert_windows_process_exited(pid: u32) {
 
     const SYNCHRONIZE: u32 = 0x0010_0000;
 
-    let exited = tokio::task::spawn_blocking(move || {
+    let exited = nuclei::task::spawn_blocking(move || {
         let handle =
             unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, 0, pid) };
         if handle.is_null() {
@@ -348,7 +346,6 @@ async fn assert_windows_process_exited(pid: u32) {
         }
     })
     .await
-    .expect("waiting for Windows process exit should not panic")
     .unwrap_or_else(|error| panic!("checking Windows process {pid} failed: {error}"));
     assert!(
         exited,
@@ -357,7 +354,7 @@ async fn assert_windows_process_exited(pid: u32) {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn managed_exec_delivers_stdin_and_closes_the_pipe() {
     let outcome = run_managed_exec(ManagedExecRequest {
         argv: vec!["/bin/sh".to_string(), "-c".to_string(), "wc -c".to_string()],
@@ -389,7 +386,7 @@ async fn managed_exec_delivers_stdin_and_closes_the_pipe() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn managed_exec_environment_replaces_the_inherited_environment() {
     let outcome = run_managed_exec(ManagedExecRequest {
         argv: vec!["/usr/bin/env".to_string()],
@@ -421,7 +418,7 @@ async fn managed_exec_environment_replaces_the_inherited_environment() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn managed_exec_spawn_outcome_matches_the_lean_model() {
     let cases = gents_lean_vocab::families::managed_exec_spawn_outcome::cases();
     for case in &cases {
@@ -462,7 +459,7 @@ async fn managed_exec_spawn_outcome_matches_the_lean_model() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn managed_exec_bounds_stdout_drain_after_direct_child_exit() {
     assert_bounded_capture_drain("stdout").await;
 }
@@ -473,7 +470,7 @@ async fn managed_exec_bounds_stdout_drain_after_direct_child_exit() {
 async fn assert_bounded_capture_drain(retained_stream: &str) {
     const FIXTURE: &str = "GENTS_MANAGED_EXEC_DRAIN_FIXTURE";
     if std::env::var(FIXTURE).as_deref() != Ok(retained_stream) {
-        let output = tokio::process::Command::new(std::env::current_exe().unwrap())
+        let output = nuclei::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
                 &format!(
@@ -521,7 +518,7 @@ async fn assert_bounded_capture_drain(retained_stream: &str) {
     );
     let tool_name = format!("retained-{retained_stream}-pipe");
 
-    let outcome = tokio::time::timeout(
+    let outcome = nuclei::time::timeout(
         Duration::from_secs(5),
         run_managed_exec(ManagedExecRequest {
             argv: vec![
@@ -582,12 +579,12 @@ async fn assert_bounded_capture_drain(retained_stream: &str) {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn managed_exec_bounds_continuously_writing_descendant_after_direct_child_exit() {
     let temp = tempfile::tempdir().expect("tempdir");
     let pid_file = temp.path().join("continuous-descendant.pid");
     let script = format!("yes x & echo $! > '{}'; exit 7", pid_file.display());
-    let outcome = tokio::time::timeout(
+    let outcome = nuclei::time::timeout(
         Duration::from_secs(2),
         run_managed_exec(ManagedExecRequest {
             argv: vec!["/bin/sh".to_string(), "-c".to_string(), script],
@@ -629,7 +626,7 @@ async fn managed_exec_bounds_continuously_writing_descendant_after_direct_child_
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn owned_process_group_stops_match_lean() {
     use ownership::test_support::OwnedTestProcess;
     use ownership::{CancelProcessReply, ProcessIdentity, ProcessObservation, ProcessStopOutcome};
@@ -705,8 +702,8 @@ fn concurrent_managed_commands_retain_complete_output() {
     let workers: Vec<_> = (0..16)
         .map(|_| {
             std::thread::spawn(|| {
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
+                nuclei::Builder::new()
+                    .worker_threads(0)
                     .build()
                     .unwrap()
                     .block_on(async {
@@ -754,7 +751,7 @@ fn concurrent_managed_commands_retain_complete_output() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn managed_exec_liveness_follows_the_lean_composed_model() {
     for case in gents_lean_vocab::families::contracts_managed_exec_liveness_exec::cases::<String>()
     {
@@ -768,17 +765,18 @@ async fn managed_exec_liveness_follows_the_lean_composed_model() {
             "cancel_requested" => {
                 let token = cancellation_token.clone();
                 let cancel_tool_name = tool_name.clone();
-                tokio::spawn(async move {
+                nuclei::spawn(async move {
                     let _ = wait_for_native_executor(&cancel_tool_name).await;
                     token.cancel();
-                });
+                })
+                .detach();
                 ("sleep 30", None)
             }
             "observe_exit_success" => ("exit 0", None),
             "observe_exit_failure" => ("exit 1", None),
             other => panic!("no managed exec scenario for trigger {other}"),
         };
-        let outcome = tokio::time::timeout(
+        let outcome = nuclei::time::timeout(
             Duration::from_secs(30),
             run_managed_exec(ManagedExecRequest {
                 argv: vec!["/bin/sh".to_string(), "-c".to_string(), script.to_string()],

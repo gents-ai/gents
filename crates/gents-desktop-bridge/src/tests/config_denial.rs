@@ -8,7 +8,7 @@ use gents_store::client_error::BridgeErrorCode;
 struct DenyingRuntime {
     core: std::sync::Arc<ClientRuntime>,
     node_did: String,
-    _server: wiremock::MockServer,
+    _server: crate::client_test_support::mock_server::MockServer,
     _home: tempfile::TempDir,
 }
 
@@ -21,7 +21,7 @@ impl DenyingRuntime {
         )
         .await
         .unwrap();
-        let server = wiremock::MockServer::start().await;
+        let server = crate::client_test_support::mock_server::MockServer::start().await;
         let node_did = core.node_identity().did().to_owned();
         let runtime_home = home.path().join("runtime");
         std::fs::create_dir_all(&runtime_home).unwrap();
@@ -45,10 +45,15 @@ impl DenyingRuntime {
         })
         .await
         .unwrap();
-        wiremock::Mock::given(wiremock::matchers::any())
-            .respond_with(wiremock::ResponseTemplate::new(403).set_body_string("denied"))
-            .mount(&server)
-            .await;
+        crate::client_test_support::mock_server::Mock::given(
+            crate::client_test_support::mock_server::matchers::any(),
+        )
+        .respond_with(
+            crate::client_test_support::mock_server::ResponseTemplate::new(403)
+                .set_body_string("denied"),
+        )
+        .mount(&server)
+        .await;
         Self {
             core: std::sync::Arc::new(core),
             node_did,
@@ -68,7 +73,7 @@ impl DenyingRuntime {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn denied_config_writes_session_reads_and_stops_keep_their_permission_code() {
     let runtime = DenyingRuntime::start().await;
     let (core, node) = (runtime.core.as_ref(), runtime.node_did.as_str());

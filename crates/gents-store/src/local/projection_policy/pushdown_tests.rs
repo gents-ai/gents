@@ -52,7 +52,7 @@ fn did(value: &str) -> Did {
     Did::new(value).expect("test DID should be valid")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn projection_acp_policy_resources_drive_document_decisions() -> anyhow::Result<()> {
     let yaml = projection_policy_yaml();
     let parsed = parse_policy_yaml(&yaml).map_err(anyhow::Error::msg)?;

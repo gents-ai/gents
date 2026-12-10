@@ -41,7 +41,7 @@ pub async fn observe_stage<F>(stage: &'static str, budget: Duration, work: F) ->
 where
     F: Future,
 {
-    let started = tokio::time::Instant::now();
+    let started = nuclei::time::Instant::now();
     let budget_ms = u64::try_from(budget.as_millis()).unwrap_or(u64::MAX);
     tracing::info!(
         target: SHUTDOWN_EVENT_TARGET,
@@ -50,12 +50,12 @@ where
         "server shutdown stage started"
     );
     let mut work = std::pin::pin!(work);
-    let mut observations = tokio::time::interval_at(
+    let mut observations = nuclei::time::interval_at(
         started + STAGE_OBSERVATION_INTERVAL,
         STAGE_OBSERVATION_INTERVAL,
     );
     let output = loop {
-        tokio::select! {
+        nuclei::select! {
             output = &mut work => break output,
             _ = observations.tick() => {
                 let elapsed = started.elapsed();

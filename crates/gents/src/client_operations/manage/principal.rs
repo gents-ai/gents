@@ -361,7 +361,7 @@ mod tests {
     use gents_documents::read_desired_state_record_in_txn;
     use serde_json::json;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn node_replacement_keeps_authored_metadata_and_scoped_default_binding() -> Result<()> {
         let runtime = ServedRuntimeHome::start().await;
         let access = runtime.user_access();
@@ -413,7 +413,7 @@ mod tests {
         runtime.shutdown().await;
         Ok(())
     }
-    #[tokio::test]
+    #[nuclei::test]
     async fn setting_the_default_enables_it_and_recovers_a_stored_disabled_default() -> Result<()> {
         let runtime = ServedRuntimeHome::start().await;
         let access = runtime.user_access();
@@ -498,7 +498,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn component_apply_is_partial_atomic_scoped_and_preserves_node() -> Result<()> {
         let runtime = ServedRuntimeHome::start_unpublished().await;
         let access = runtime.user_access();
@@ -633,7 +633,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn operator_patch_sets_agent_request_workers_with_a_context_edit() -> Result<()> {
         let runtime = ServedRuntimeHome::start_unpublished().await;
         let access = runtime.user_access();
@@ -697,7 +697,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn agent_and_context_save_matches_lean_atomic_publication() -> Result<()> {
         use gents_lean_vocab::families::apply_reconcile_contract_cases_atomic_agent_context as family;
         let cases = family::cases();
@@ -787,7 +787,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn component_patch_preserves_hidden_auth_and_rolls_back_invalid_companion() -> Result<()>
     {
         use gents_documents::patch::SelfConfigTarget;

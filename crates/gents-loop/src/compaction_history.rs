@@ -7,6 +7,7 @@ use gents_protocol::message::{
 use super::summary::dedupe_paths;
 use super::FileActivity;
 use crate::provider_input::ProviderInputProfile;
+use crate::receipt_ids::{receipt_ids, valid_receipt_id};
 
 #[derive(Debug)]
 pub struct SourcedMessage {
@@ -184,6 +185,16 @@ pub struct StubSizes {
 impl StubSizes {
     /// The no-expansion floor (Lean `Compaction.stubEligible`): a stub
     /// replaces a result only when it is strictly smaller.
+    ///
+    /// Dispatch receipts need no exemption from this floor: their stub keeps
+    /// the receipt's `session_id` and `request_id`, so the IDs survive whether
+    /// the receipt stays whole or is stubbed. With a 30-byte call id and
+    /// 36-byte IDs the stub is 266 bytes. The stored compact `agent new`
+    /// receipt is 268 bytes and the `agent message` receipt 287 bytes, so
+    /// both are stubbed, `agent new` by a margin of only 2 bytes. The margins
+    /// move with the call id length; the pinned receipt tests in
+    /// `compaction_history_stub_ids_tests.rs` fail if the stub wording moves
+    /// either receipt across the floor.
     pub fn stub_saves_bytes(self) -> bool {
         self.stub_bytes < self.original_bytes
     }
@@ -702,12 +713,61 @@ const STUB_RECOVERY: &str = "full output: sessions ";
 const STUB_TAIL: &str = "]";
 const STUB_JOIN: &str = " — ";
 const STUB_TRUNCATED: &str = ", truncated";
+const STUB_SESSION_ID: &str = ", session_id: ";
+const STUB_REQUEST_ID: &str = ", request_id: ";
 
 const TRUNCATION_MARKERS: [&str; 4] = crate::truncation::TRUNCATION_NOTICE_PREFIXES;
 
+/// What a stub states about the result it replaced. Rebuilding a stub from
+/// these facts gives the same text, so a second pass leaves it unchanged.
 struct StubFacts {
     byte_count: usize,
     truncated: bool,
+    session_id: Option<String>,
+    request_id: Option<String>,
+}
+
+/// The IDs of a stub, read only from the fields directly after the result's
+/// own `call_id` field. `head` is the stub text before the byte count;
+/// `call_id` is the result's call id, taken from the result and not from the
+/// text.
+///
+/// The anchor is the field `, call_id: {call_id}` (the rightmost one, since
+/// an ID holds no space and so cannot contain it). What follows it must be,
+/// in order and nothing else: an optional `, session_id: ` field, then an
+/// optional `, request_id: ` field, then the end of `head`. Anything else
+/// after the anchor (a longer call id such as `yz` for `y`, or other text)
+/// yields no IDs, so a label inside the tool name, a tool argument such as a
+/// path, or the call id itself yields nothing. Each value is validated on
+/// the way in, so stub-shaped text a tool wrote can carry no more than a
+/// valid ID that was already visible in that text. A `request_id` that fails
+/// validation is dropped without losing the `session_id` before it. Stubs
+/// written before IDs were kept have neither field and parse as before.
+fn stub_ids_after_call_id(head: &str, call_id: &str) -> (Option<String>, Option<String>) {
+    let Some((_, fields)) = head.rsplit_once(&format!(", call_id: {call_id}")) else {
+        return (None, None);
+    };
+    let (session_value, rest) = match fields.strip_prefix(STUB_SESSION_ID) {
+        // A valid ID holds no `,`, so the session value ends at the first one.
+        Some(after) => match after.split_once(',') {
+            Some((value, _)) => (Some(value), &after[value.len()..]),
+            None => (Some(after), ""),
+        },
+        None => (None, fields),
+    };
+    let request_value = if rest.is_empty() {
+        None
+    } else if let Some(value) = rest.strip_prefix(STUB_REQUEST_ID) {
+        Some(value)
+    } else {
+        return (None, None);
+    };
+    let checked = |value: Option<&str>| {
+        value
+            .filter(|value| valid_receipt_id(value))
+            .map(str::to_owned)
+    };
+    (checked(session_value), checked(request_value))
 }
 
 fn parse_stub(tool_result: &ToolResult) -> Option<StubFacts> {
@@ -723,15 +783,14 @@ fn parse_stub(tool_result: &ToolResult) -> Option<StubFacts> {
         Some(head) => (head, true),
         None => (body, false),
     };
-    let byte_count = body
-        .rsplit_once(", ")?
-        .1
-        .strip_suffix(" bytes")?
-        .parse()
-        .ok()?;
+    let (head, count) = body.rsplit_once(", ")?;
+    let byte_count = count.strip_suffix(" bytes")?.parse().ok()?;
+    let (session_id, request_id) = stub_ids_after_call_id(head, &tool_result_key(tool_result));
     Some(StubFacts {
         byte_count,
         truncated,
+        session_id,
+        request_id,
     })
 }
 
@@ -759,6 +818,10 @@ fn stub_candidate(
     let truncated = existing
         .as_ref()
         .map_or_else(|| tool_result_was_truncated(tool_result), |it| it.truncated);
+    let (session_id, request_id) = match existing {
+        Some(facts) => (facts.session_id, facts.request_id),
+        None => single_text(tool_result).map_or((None, None), receipt_ids),
+    };
 
     let call_id = tool_result_key(tool_result);
     let info = tool_calls.get(&call_id);
@@ -768,12 +831,26 @@ fn stub_candidate(
         .map(|path| format!("({path})"))
         .unwrap_or_default();
     let truncated = if truncated { STUB_TRUNCATED } else { "" };
+    let session = session_id
+        .map(|id| format!("{STUB_SESSION_ID}{id}"))
+        .unwrap_or_default();
+    let request = request_id
+        .map(|id| format!("{STUB_REQUEST_ID}{id}"))
+        .unwrap_or_default();
 
     let recovery = serde_json::json!({"argv": ["output"], "options": {"call_id": call_id}});
     format!(
-        "{STUB_HEAD}{tool_name}{argument}, call_id: {call_id}, \
+        "{STUB_HEAD}{tool_name}{argument}, call_id: {call_id}{session}{request}, \
          {byte_count} bytes{truncated}{STUB_JOIN}{STUB_RECOVERY}{recovery}{STUB_TAIL}"
     )
+}
+
+/// The text of a result that is exactly one text block.
+fn single_text(tool_result: &ToolResult) -> Option<&str> {
+    match tool_result.content.as_slice() {
+        [ToolResultContent::Text(text)] => Some(text.text.as_str()),
+        _ => None,
+    }
 }
 
 fn tool_result_byte_count(tool_result: &ToolResult) -> usize {
@@ -894,6 +971,10 @@ impl From<&ToolCall> for ToolCallInfo {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "compaction_history_stub_ids_tests.rs"]
+mod stub_ids_tests;
 
 #[cfg(test)]
 mod tests {

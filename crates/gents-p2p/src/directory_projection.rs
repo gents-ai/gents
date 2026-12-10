@@ -5,9 +5,9 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use chrono::{SecondsFormat, Utc};
 use defra_node::Node as EmbeddedNode;
+use nuclei::sync::CancellationToken;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use tokio_util::sync::CancellationToken;
 
 use gents_store::graphql::{escape_graphql_string, graphql_string_list_literal, rows};
 
@@ -218,12 +218,12 @@ pub async fn run_directory_projection(
         DIRECTORY_SOURCE_COLLECTIONS,
     )?;
     let mut subscription_open = true;
-    let mut interval = tokio::time::interval(intervals.pairing_sweep);
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut interval = nuclei::time::interval(intervals.pairing_sweep);
+    interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
 
     sweep_directory(&store, &source_did).await;
     loop {
-        tokio::select! {
+        nuclei::select! {
             _ = cancel.cancelled() => return Ok(()),
             _ = interval.tick() => sweep_directory(&store, &source_did).await,
             batch = subscription.recv(), if subscription_open => {
@@ -542,7 +542,7 @@ mod tests {
         input: &family::ReconcileInput,
     ) -> family::ReconcileOutput {
         let store = FailingStore {
-            entries: tokio::sync::Mutex::new(
+            entries: nuclei::sync::Mutex::new(
                 input
                     .existing
                     .iter()
@@ -580,7 +580,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn directory_reconciliation_matches_lean_publication_model() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let node = acp_node(dir.path()).await?;
@@ -678,7 +678,7 @@ mod tests {
         assert_eq!(b.runtime_state, "");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn directory_source_subscription_ignores_node_readiness_while_retracting_entries(
     ) -> Result<()> {
         assert_eq!(DIRECTORY_SOURCE_COLLECTIONS, ["Node", "Agent"]);
@@ -713,7 +713,7 @@ mod tests {
                 r#"mutation { create_Node(input: { node_did: "did:key:node-wake" }) { _docID } }"#,
             )
             .await?;
-        let batch = tokio::time::timeout(std::time::Duration::from_secs(5), subscription.recv())
+        let batch = nuclei::time::timeout(std::time::Duration::from_secs(5), subscription.recv())
             .await
             .expect("Node write wakes directory subscription")
             .expect("subscription open");

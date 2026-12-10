@@ -4,7 +4,7 @@ use gents_store::client_error::BridgeErrorCode;
 use std::future::Future;
 use std::sync::Arc;
 
-pub(super) type LifecycleGuard<'a> = tokio::sync::MutexGuard<'a, ()>;
+pub(super) type LifecycleGuard<'a> = nuclei::sync::MutexGuard<'a, ()>;
 
 pub(super) const START_CANCELLED: &str =
     "Starting the local Node was cancelled because the Node was stopped, restarted, or reconfigured.";
@@ -13,7 +13,7 @@ pub(super) const START_SUPERSEDED: &str =
 
 #[derive(Clone, Default)]
 pub struct StartWait {
-    token: tokio_util::sync::CancellationToken,
+    token: nuclei::sync::CancellationToken,
     reason: Arc<std::sync::OnceLock<&'static str>>,
 }
 

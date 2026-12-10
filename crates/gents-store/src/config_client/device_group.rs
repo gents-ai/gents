@@ -247,7 +247,7 @@ pub(crate) async fn registration_evidence(
 ) -> Result<serde_json::Value, ConfigClientError> {
     let input = publisher_input(device);
     let expected = node.to_owned();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let graph = db::block::builder::ClientCreateSignatures::from_input(
             &storage::Crdts::default(),
             &publisher_schema()?,
@@ -260,8 +260,9 @@ pub(crate) async fn registration_evidence(
         }
         Ok(serde_json::to_value(graph.evidence())?)
     })
+    .join()
     .await
-    .map_err(ConfigClientError::ClientAgentGraphJoin)?
+    .map_err(|error| ConfigClientError::ClientAgentGraphJoin(error.to_string()))?
 }
 
 /// `account`'s signed registration of `device`'s Node and the Node
@@ -288,7 +289,7 @@ pub(crate) fn signed_registration(
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn set_shared_device_membership_rejects_wildcard_without_network_call() {
         let access = ConfigAccess::Graphql(super::super::GraphqlEndpoint::anonymous(
             "http://127.0.0.1:1/api/v0/graphql",

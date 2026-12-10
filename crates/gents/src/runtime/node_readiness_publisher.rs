@@ -10,8 +10,8 @@ use gents_protocol::row::{
     NodeReadinessProcessState, NodeReadinessSnapshot,
 };
 
-use tokio::sync::{mpsc, oneshot, watch};
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
+use nuclei::sync::{mpsc, oneshot, watch};
 
 use crate::runtime::agent::ProcessLifecycleState;
 use gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot;
@@ -64,7 +64,7 @@ pub(crate) struct NodeReadinessPublisherOwner {
     commands: mpsc::Sender<Command>,
     cancel: CancellationToken,
     close_timeout: Option<Duration>,
-    task: tokio::task::JoinHandle<Result<()>>,
+    task: nuclei::Task<Result<()>>,
 }
 
 const MAX_PERSIST_ATTEMPTS: usize = 5;
@@ -260,7 +260,7 @@ impl NodeReadinessPublisherHandle {
                 .saturating_mul(MAX_PERSIST_ATTEMPTS as u32)
                 .saturating_add(MIN_PERSIST_ATTEMPT_TIMEOUT)
         });
-        let task = tokio::spawn(run_publisher(
+        let task = nuclei::spawn(run_publisher(
             writer,
             PublisherState {
                 node_did: node_did.into(),
@@ -441,7 +441,7 @@ impl NodeReadinessPublisherHandle {
         }
         let enqueue = async { self.commands.send(command(ack)).await };
         let enqueue_result = match self.command_timeout {
-            Some(timeout) => match tokio::time::timeout(timeout, enqueue).await {
+            Some(timeout) => match nuclei::time::timeout(timeout, enqueue).await {
                 Ok(result) => result,
                 Err(_) => {
                     self.cancel.cancel();
@@ -458,7 +458,7 @@ impl NodeReadinessPublisherHandle {
         }
         let acknowledgement = result;
         let acknowledgement_result = match self.command_timeout {
-            Some(timeout) => match tokio::time::timeout(timeout, acknowledgement).await {
+            Some(timeout) => match nuclei::time::timeout(timeout, acknowledgement).await {
                 Ok(result) => result,
                 Err(_) => {
                     self.cancel.cancel();
@@ -489,7 +489,7 @@ impl NodeReadinessPublisherOwner {
                 .map_err(|_| anyhow!("agent readiness publisher dropped close acknowledgement"))?
         };
         let close_result = match self.close_timeout {
-            Some(timeout) => match tokio::time::timeout(timeout, close).await {
+            Some(timeout) => match nuclei::time::timeout(timeout, close).await {
                 Ok(result) => result,
                 Err(_) => Err(anyhow!("agent readiness publisher close timed out")),
             },
@@ -500,17 +500,20 @@ impl NodeReadinessPublisherOwner {
         }
         let mut task = self.task;
         let joined = match self.close_timeout {
-            Some(timeout) => match tokio::time::timeout(timeout, &mut task).await {
-                Ok(joined) => joined.context("join agent readiness publisher")?,
+            Some(timeout) => match nuclei::time::timeout(timeout, &mut task).await {
+                Ok(joined) => joined,
                 Err(_) => {
                     task.abort();
-                    let _ = task.await;
+                    let _ = task.join().await;
                     return Err(close_result.err().unwrap_or_else(|| {
                         anyhow!("agent readiness publisher task shutdown timed out")
                     }));
                 }
             },
-            None => task.await.context("join agent readiness publisher")?,
+            None => task
+                .join()
+                .await
+                .map_err(|error| anyhow!("join agent readiness publisher: {error}"))?,
         };
         close_result?;
         joined
@@ -528,16 +531,16 @@ async fn run_publisher(
     // When, and after what wait, to write a latched router failure again whose
     // write failed. After a terminal router failure no other readiness write
     // may come, so the publisher retries it itself until it lands.
-    let mut router_failed_retry: Option<(tokio::time::Instant, Duration)> = None;
+    let mut router_failed_retry: Option<(nuclei::time::Instant, Duration)> = None;
     loop {
         if router_failed_unpublished(&state) {
             router_failed_retry
-                .get_or_insert_with(|| (tokio::time::Instant::now() + retry_delay, retry_delay));
+                .get_or_insert_with(|| (nuclei::time::Instant::now() + retry_delay, retry_delay));
         } else {
             router_failed_retry = None;
         }
         let retry_at = router_failed_retry.map(|(at, _)| at);
-        let command = tokio::select! {
+        let command = nuclei::select! {
             biased;
             _ = cancel.cancelled() => return Ok(()),
             command = commands.recv() => match command {
@@ -546,7 +549,7 @@ async fn run_publisher(
                     "agent readiness publisher command channel closed"
                 )),
             },
-            _ = tokio::time::sleep_until(retry_at.unwrap_or_else(tokio::time::Instant::now)),
+            _ = nuclei::time::sleep_until(retry_at.unwrap_or_else(nuclei::time::Instant::now)),
                 if retry_at.is_some() =>
             {
                 let candidate = state.clone();
@@ -573,7 +576,7 @@ async fn run_publisher(
                             "router failure is not yet in the agent readiness row; retrying"
                         );
                     }
-                    router_failed_retry = Some((tokio::time::Instant::now() + wait, wait));
+                    router_failed_retry = Some((nuclei::time::Instant::now() + wait, wait));
                 }
                 continue;
             }
@@ -927,13 +930,13 @@ async fn persist_candidate(
     if state.persisted.as_ref() != Some(&snapshot) {
         state.updated_at = Utc::now().to_rfc3339();
         for attempt in 1..=MAX_PERSIST_ATTEMPTS {
-            let write = tokio::select! {
+            let write = nuclei::select! {
                 _ = cancel.cancelled() => {
                     return Err(anyhow!("agent readiness persistence cancelled"));
                 }
                 result = async {
                     match state.persist_attempt_timeout {
-                        Some(timeout) => tokio::time::timeout(
+                        Some(timeout) => nuclei::time::timeout(
                             timeout,
                             writer.upsert(&state.node_did, &snapshot, &state.updated_at),
                         )
@@ -954,11 +957,11 @@ async fn persist_candidate(
                         error = %error,
                         "agent readiness persistence failed; ordered owner will retry"
                     );
-                    tokio::select! {
+                    nuclei::select! {
                         _ = cancel.cancelled() => {
                             return Err(anyhow!("agent readiness persistence cancelled"));
                         }
-                        _ = tokio::time::sleep(retry_delay) => {}
+                        _ = nuclei::time::sleep(retry_delay) => {}
                     }
                 }
             }
@@ -1207,7 +1210,7 @@ mod candidate_conformance {
     use crate::test_support::readiness::CandidateCommitWriter;
     use gents_lean_vocab::families::runtime_readiness_persistence_commit_candidates as family;
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn generated_readiness_commits_keep_failed_candidates_unpublished() {
         for case in family::cases() {
             let writer = Arc::new(CandidateCommitWriter::default());

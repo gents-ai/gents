@@ -8,8 +8,8 @@ use gents_protocol::row::AgentToolCallRow;
 use gents_protocol::session::SessionScope;
 use gents_session::views::transcript::ToolCallRows;
 use gents_store::config_client::ConfigAccess;
+use nuclei::sync::Mutex;
 use serde_json::Value;
-use tokio::sync::Mutex;
 
 use crate::operation_failure::OperationFailure;
 use crate::request_helpers::wait_for_request;

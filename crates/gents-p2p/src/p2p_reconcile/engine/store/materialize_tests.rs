@@ -112,7 +112,7 @@ async fn rows_for(node: &Arc<defra_node::Node>, peer_id: &str) -> Vec<serde_json
         .collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn materialization_repairs_twins_refuses_conflicts_rolls_back_expiry_and_replaces_cached_generations(
 ) {
     let node = fixture().await;
@@ -310,7 +310,7 @@ async fn materialization_repairs_twins_refuses_conflicts_rolls_back_expiry_and_r
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn client_owned_route_can_name_a_remote_node_without_a_local_node_document() {
     use gents_store::identity::NodeIdentity;
     let mut published = std::collections::BTreeMap::new();

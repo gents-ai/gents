@@ -1,3 +1,5 @@
+pub mod mock_server;
+
 use crate::client_runtime::{ClientRuntime, ClientRuntimeOptions};
 
 pub fn file_journal_options() -> ClientRuntimeOptions {
@@ -33,9 +35,8 @@ pub async fn connect_runtime(
 #[cfg(test)]
 pub async fn runtime_key(name: &str) -> RuntimeKey {
     let name = name.to_owned();
-    let key = tokio::task::spawn_blocking(move || gents_store::test_support::test_identity(&name))
-        .await
-        .unwrap();
+    let key =
+        nuclei::task::spawn_blocking(move || gents_store::test_support::test_identity(&name)).await;
     let did = gents_store::identity::NodeIdentity::did(&key).to_owned();
     RuntimeKey {
         did,
@@ -78,12 +79,12 @@ impl RuntimeKey {
 }
 
 #[cfg(test)]
-pub async fn runtime_metadata(server: &wiremock::MockServer, node: &RuntimeKey) {
+pub async fn runtime_metadata(server: &mock_server::MockServer, node: &RuntimeKey) {
     let node = node.clone();
-    wiremock::Mock::given(wiremock::matchers::method("GET"))
-        .and(wiremock::matchers::path("/status"))
-        .respond_with(move |request: &wiremock::Request| {
-            wiremock::ResponseTemplate::new(200).set_body_json(
+    mock_server::Mock::given(mock_server::matchers::method("GET"))
+        .and(mock_server::matchers::path("/status"))
+        .respond_with(move |request: &mock_server::Request| {
+            mock_server::ResponseTemplate::new(200).set_body_json(
                 gents_store::test_support::local_home_status_now(
                     &node.did,
                     node.sign.as_ref(),

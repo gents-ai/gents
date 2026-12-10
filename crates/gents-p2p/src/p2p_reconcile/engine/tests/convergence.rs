@@ -1,4 +1,4 @@
-#[tokio::test]
+#[nuclei::test]
 async fn owned_teardown_removes_endpoint_despite_collection_drift() {
     let admin = MockAdmin::default();
     let owned_address =

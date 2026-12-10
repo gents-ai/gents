@@ -241,7 +241,7 @@ async fn schedule_request_count(access: &ConfigAccess, owner: &str, trigger_id: 
         .len()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn schedule_insert_and_trigger_disable_bump_active_generation() {
     let db = trial_store("schedule-snapshot-reconcile").await;
     let fixture = managed_agent_fixture(&db).await;
@@ -364,10 +364,10 @@ async fn schedule_insert_and_trigger_disable_bump_active_generation() {
     );
 
     let _ = shutdown_tx.send(true);
-    handle.await.unwrap().unwrap();
+    handle.await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn event_source_trigger_insert_bumps_active_generation() {
     let db = trial_store("event-trigger-snapshot-reconcile").await;
     let fixture = managed_agent_fixture(&db).await;
@@ -441,5 +441,5 @@ async fn event_source_trigger_insert_bumps_active_generation() {
     );
 
     let _ = shutdown_tx.send(true);
-    handle.await.unwrap().unwrap();
+    handle.await.unwrap();
 }

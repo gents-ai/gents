@@ -5,9 +5,9 @@ use anyhow::{bail, Context, Result};
 use chrono::{SecondsFormat, Utc};
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::row::AgentRequestRow;
-use tokio::sync::watch;
-use tokio::time::MissedTickBehavior;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::watch;
+use nuclei::sync::CancellationToken;
+use nuclei::time::MissedTickBehavior;
 
 use crate::goal::blocked_turn::last_failed_call_in_txn;
 use crate::goal::{
@@ -72,7 +72,7 @@ pub struct GoalSource {
     subscription_source: Arc<dyn UpdateSubscriptionSource>,
     subscription: Option<gents_store::subscription_source::ChangeSubscription>,
     cancel: CancellationToken,
-    rescan_tick: tokio::time::Interval,
+    rescan_tick: nuclei::time::Interval,
     next_reset_at: Option<chrono::DateTime<Utc>>,
     runtime_status: Option<Arc<dyn GoalReconcileSettled>>,
 }
@@ -92,7 +92,7 @@ impl GoalSource {
         node: Arc<EmbeddedNode>,
         cancel: CancellationToken,
     ) -> Self {
-        let mut rescan_tick = tokio::time::interval(GOAL_RESCAN_INTERVAL);
+        let mut rescan_tick = nuclei::time::interval(GOAL_RESCAN_INTERVAL);
         rescan_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         Self {
             snapshot_rx,
@@ -118,7 +118,7 @@ impl GoalSource {
         } else {
             interval
         };
-        self.rescan_tick = tokio::time::interval(interval);
+        self.rescan_tick = nuclei::time::interval(interval);
         self.rescan_tick
             .set_missed_tick_behavior(MissedTickBehavior::Delay);
         self
@@ -1657,7 +1657,7 @@ impl TriggerSource for GoalSource {
                 let reset_delay = self
                     .next_reset_at
                     .map(|at| (at - Utc::now()).to_std().unwrap_or_default());
-                let tick = tokio::select! {
+                let tick = nuclei::select! {
                     biased;
                     _ = self.cancel.cancelled() => return None,
                     changed = self.snapshot_rx.changed() => {
@@ -1666,7 +1666,7 @@ impl TriggerSource for GoalSource {
                         }
                         false
                     }
-                    _ = tokio::time::sleep(reset_delay.unwrap_or_default()), if reset_delay.is_some() => {
+                    _ = nuclei::time::sleep(reset_delay.unwrap_or_default()), if reset_delay.is_some() => {
                         self.next_reset_at = None;
                         true
                     }
@@ -1964,7 +1964,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn latest_request_when_session_idle_paginates_past_window_and_activity_uses_shapes() {
         use gents_store::identity::NodeIdentity;
         let f = crate::goal::operator_resume::support::Fixture::new(&serde_json::json!({
@@ -2130,7 +2130,7 @@ mod tests {
         node.shutdown().await.unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn latest_request_when_session_idle_does_not_shadow_out_of_window_wake_with_folded_ancestor(
     ) {
         use gents_protocol::request_admission::{
@@ -2324,7 +2324,7 @@ mod tests {
         node.shutdown().await.unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn latest_request_when_session_idle_keeps_ancestor_when_final_page_already_loaded() {
         use gents_protocol::request_admission::{
             AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,

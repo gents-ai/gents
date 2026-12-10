@@ -57,7 +57,7 @@ mod tests {
     use serde_json::json;
     use std::sync::Arc;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn replacement_is_scoped_clears_context_and_rolls_back_dangling_links() -> Result<()> {
         let node = Arc::new(gents_store::test_support::node_builder().build().await?);
         gents_store::schema::ensure_runtime_schemas(&node).await?;

@@ -262,6 +262,7 @@ impl super::RequestLifecycle {
         self.execution_lease = Some(super::RequestExecutionLease::new(
             generation.clone(),
             self.actor_did()?,
+            &self.node,
         ));
         self.state = super::LocalLifecycleState::Claimed;
         anyhow::ensure!(

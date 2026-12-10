@@ -84,7 +84,7 @@ pub(crate) fn file_content_hash(context: &ToolContext, path: &Path) -> Result<Op
 /// overwritten. External writers are outside the lock — they are caught by
 /// the expected_content_hash check; there is no OS-level file lock.
 static FILE_MUTATION_LOCKS: std::sync::LazyLock<
-    std::sync::Mutex<rapidhash::RapidHashMap<PathBuf, std::sync::Arc<tokio::sync::Mutex<()>>>>,
+    std::sync::Mutex<rapidhash::RapidHashMap<PathBuf, std::sync::Arc<nuclei::sync::Mutex<()>>>>,
 > = std::sync::LazyLock::new(Default::default);
 
 fn canonical_lock_key(path: &Path) -> PathBuf {
@@ -110,7 +110,7 @@ fn canonical_lock_key(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-pub fn file_mutation_lock_for(path: &Path) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+pub fn file_mutation_lock_for(path: &Path) -> std::sync::Arc<nuclei::sync::Mutex<()>> {
     let key = canonical_lock_key(path);
     let mut locks = FILE_MUTATION_LOCKS
         .lock()

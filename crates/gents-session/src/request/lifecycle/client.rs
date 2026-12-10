@@ -1819,7 +1819,7 @@ mod tests {
     #[path = "mailbox_claim_tests.rs"]
     mod mailbox_claim_tests;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn client_signature_binds_modeled_physical_targets() {
         let home = tempfile::tempdir().unwrap();
         let user = KeyIdentity::load_or_create(home.path().join("user.key"), None).unwrap();
@@ -1869,7 +1869,7 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn local_self_materialization_publishes_bound_session_before_claim() {
         let db = gents_store::test_support::TestStore::start(
             "local-self-materialization-publishes-bou",
@@ -1986,7 +1986,7 @@ mod tests {
             .unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn goal_reservation_retains_user_owned_session_after_unconfirmed_commit() {
         for modeled in
             gents_lean_vocab::families::goal_client_start_contracts_reservation::cases::<String>()
@@ -2114,7 +2114,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn client_session_and_request_commit_or_roll_back_together() {
         let home = tempfile::tempdir().unwrap();
         let user = KeyIdentity::load_or_create(home.path().join("user.key"), None).unwrap();
@@ -2360,7 +2360,7 @@ mod tests {
         node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn client_retry_recovers_only_its_authenticated_signed_publication() {
         let home = tempfile::tempdir().unwrap();
         let user = KeyIdentity::load_or_create(home.path().join("user.key"), None).unwrap();
@@ -2559,7 +2559,7 @@ mod tests {
     /// the key, are one request; a raw create cannot add a second request
     /// under a held identity; an identity held in another chat is a named
     /// conflict.
-    #[tokio::test]
+    #[nuclei::test]
     async fn client_send_is_idempotent_on_its_request_identity() {
         let home = tempfile::tempdir().unwrap();
         let user = KeyIdentity::load_or_create(home.path().join("user.key"), None).unwrap();
@@ -2630,7 +2630,7 @@ mod tests {
 
         let left = signed("raced", "2026-11-04T00:01:00Z").await;
         let right = signed("raced", "2026-11-04T00:01:01Z").await;
-        let (left, right) = tokio::join!(
+        let (left, right) = nuclei::join!(
             send_client_request(&access, &left),
             send_client_request(&access, &right)
         );
@@ -2680,7 +2680,7 @@ mod tests {
         node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn delegated_recovery_does_not_grant_a_signed_request_without_its_creation_receipt() {
         for case in gents_lean_vocab::families::delegated_publication_recovery_receipt::cases() {
             let foreign_owner = case
@@ -2845,7 +2845,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn pending_delegated_client_requests_paginates_across_pages() {
         let home = gents_documents::test_support::SignedHome::start(
             "delegated-pages",
@@ -2915,7 +2915,7 @@ mod tests {
         home.store.node.shutdown().await.unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn existing_session_turn_skips_redundant_session_relationship_publish() {
         let home = tempfile::tempdir().unwrap();
         let user = KeyIdentity::load_or_create(home.path().join("user.key"), None).unwrap();

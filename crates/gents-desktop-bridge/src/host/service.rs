@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use crate::client_runtime::ClientRuntime;
-use anyhow::{Context, Result};
-use tokio::task::JoinHandle;
-use tokio_util::sync::CancellationToken;
+use anyhow::Result;
+use nuclei::sync::CancellationToken;
+use nuclei::Task;
 
 use super::{local::LocalListener, ClientHost};
 
@@ -11,13 +11,13 @@ use super::{local::LocalListener, ClientHost};
 /// Dropping a shutdown waiter must not abort submitted writes.
 pub struct ClientHostService {
     stop: CancellationToken,
-    task: Option<JoinHandle<Result<()>>>,
+    task: Option<Task<Result<()>>>,
 }
 
 impl ClientHostService {
     pub fn start(core: Arc<ClientRuntime>, listener: LocalListener) -> Self {
         let stop = CancellationToken::new();
-        let task = tokio::spawn(listener.serve(Arc::new(ClientHost::new(core)), stop.clone()));
+        let task = nuclei::spawn(listener.serve(Arc::new(ClientHost::new(core)), stop.clone()));
         Self {
             stop,
             task: Some(task),
@@ -30,12 +30,14 @@ impl ClientHostService {
             .take()
             .expect("client host shutdown owns its task")
             .await
-            .context("joining the client installation listener")?
     }
 }
 
 impl Drop for ClientHostService {
     fn drop(&mut self) {
         self.stop.cancel();
+        if let Some(task) = self.task.take() {
+            task.detach();
+        }
     }
 }

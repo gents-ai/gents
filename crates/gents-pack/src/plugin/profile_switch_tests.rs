@@ -57,7 +57,7 @@ impl Fixture {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_bound_plugin_slot_counts_and_keeps_serving_after_the_switch() {
     use crate::plugin::model_binding::{AccessModels, ModelBinding, ModelResolver};
     use crate::plugin::store;

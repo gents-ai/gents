@@ -7,7 +7,7 @@ use gents_store::node_scope::ContextCalls as _;
 use std::sync::Arc;
 use std::time::Duration;
 
-#[tokio::test]
+#[nuclei::test]
 async fn workspace_completion_requires_selected_managed_agent() {
     let db = gents_store::test_support::TestStore::start(
         "workspace-completion-selected-agent",
@@ -35,7 +35,7 @@ async fn workspace_completion_requires_selected_managed_agent() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn workspace_completion_reads_keep_selected_agent_visibility() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let runtime = gents_store::identity::KeyIdentity::load_or_create(
@@ -519,17 +519,17 @@ async fn runtime_seal_case(unowned: bool) {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn accepted_domain_verdict_cannot_override_unowned_log_and_failure_is_durable() {
     runtime_seal_case(true).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn owned_untracked_patch_produces_durable_runtime_writer_receipt() {
     runtime_seal_case(false).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn invisible_workspace_request_cannot_release_exclusive_binding() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let runtime = gents_store::identity::KeyIdentity::load_or_create(

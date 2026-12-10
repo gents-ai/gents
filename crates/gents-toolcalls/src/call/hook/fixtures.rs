@@ -19,10 +19,10 @@ pub struct HookExecutionFixture {
 }
 
 pub fn hook_execution_fixtures(
-) -> &'static tokio::sync::Mutex<RapidHashMap<String, HookExecutionFixture>> {
-    static FIXTURES: OnceLock<tokio::sync::Mutex<RapidHashMap<String, HookExecutionFixture>>> =
+) -> &'static nuclei::sync::Mutex<RapidHashMap<String, HookExecutionFixture>> {
+    static FIXTURES: OnceLock<nuclei::sync::Mutex<RapidHashMap<String, HookExecutionFixture>>> =
         OnceLock::new();
-    FIXTURES.get_or_init(|| tokio::sync::Mutex::new(RapidHashMap::new()))
+    FIXTURES.get_or_init(|| nuclei::sync::Mutex::new(RapidHashMap::new()))
 }
 
 pub fn hook_execution_fixture_key(hook: &DefraSessionHook, request_id: &str) -> String {
@@ -329,7 +329,7 @@ pub async fn publish_claimed_authored_input(
             prompt,
             folded: Vec::new(),
             include_time: false,
-            reply: tokio::sync::oneshot::channel().0,
+            reply: nuclei::sync::oneshot::channel().0,
         }))
         .await
         .expect("publish claimed authored input");
