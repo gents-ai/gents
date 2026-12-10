@@ -120,7 +120,7 @@ pub(crate) async fn journal_recovery_proposal(
     Ok(vote)
 }
 
-async fn answer<T>(response: reqwest::Response) -> Result<T, AccountRecoveryError>
+async fn answer<T>(response: net::http::Response) -> Result<T, AccountRecoveryError>
 where
     T: for<'de> Deserialize<'de>,
 {
