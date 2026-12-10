@@ -68,6 +68,7 @@ pub use repeated_tool_failure::{
 pub use request_assembly::dispatch::{
     clamp_request_output_budget, completion_request_input_components, ensure_context_can_dispatch,
 };
+pub use request_assembly::plaintext_replay::retain as retain_plaintext_reasoning;
 pub use request_assembly::repair::repair_provider_input;
 pub use request_assembly::resolve_replay_evidence;
 pub use request_assembly::tagged_history::{

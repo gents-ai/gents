@@ -10,11 +10,13 @@ deriving instance ToJson for Observation
 @[conformance_family]
 def retention : Conformance.Family Observation Bool where
   inputs := [false, true].flatMap fun enabled =>
-    [false, true].flatMap fun current =>
-      [false, true].flatMap fun currentScope =>
-        [false, true].flatMap fun afterInput =>
-          [false, true].flatMap fun tools =>
-            [false, true].map fun text => ⟨enabled, current, currentScope, afterInput, tools, text⟩
+    [false, true].flatMap fun providerTurn =>
+      [false, true].flatMap fun currentRequest =>
+        [false, true].flatMap fun currentScope =>
+          [false, true].flatMap fun covered =>
+            [false, true].flatMap fun visible =>
+              [false, true].map fun text =>
+                ⟨enabled, providerTurn, currentRequest, currentScope, covered, visible, text⟩
   model := keep
 
 structure WireInput where

@@ -6,7 +6,7 @@ use crate::claude_messages_body::{
 use gents_protocol::error_chain::ErrorChain;
 
 pub(super) mod dispatch;
-mod plaintext_replay;
+pub(crate) mod plaintext_replay;
 pub(super) mod repair;
 pub(super) mod tagged_history;
 pub(super) mod turn_budget;

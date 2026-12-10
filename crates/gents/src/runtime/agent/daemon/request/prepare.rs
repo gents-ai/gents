@@ -471,10 +471,10 @@ where
                         &sequenced_history,
                         resume_same_request,
                         &request.doc_id,
-                        prior_effective,
-                        candidate_seq,
+                        (prior_effective, candidate_seq),
                         &protected_call_ids,
                         assembly.message_times,
+                        self.agent_config.replay_plaintext_reasoning,
                     )?;
                     let meets_floor =
                         gents_loop::compaction::prune_cursor::meets_cold_reclaim_floor(
@@ -1041,12 +1041,12 @@ fn measure_prune_reclaim(
     rows: &[session::SequencedMessage],
     resume_same_request: bool,
     current_request_doc_id: &str,
-    prior_effective: Option<u32>,
-    candidate_seq: u32,
+    (prior_effective, candidate_seq): (Option<u32>, u32),
     protected_call_ids: &rapidhash::RapidHashSet<String>,
     message_times: &rapidhash::RapidHashMap<String, gents_protocol::message_time::MessageTime>,
+    replay_plaintext_reasoning: bool,
 ) -> Result<(u32, usize)> {
-    let before = crate::turn::provider_input::replay::project_canonical_history_for_request(
+    let mut before = crate::turn::provider_input::replay::project_canonical_history_for_request(
         rows,
         resume_same_request,
         current_request_doc_id,
@@ -1054,7 +1054,7 @@ fn measure_prune_reclaim(
         protected_call_ids,
         message_times,
     )?;
-    let after = crate::turn::provider_input::replay::project_canonical_history_for_request(
+    let mut after = crate::turn::provider_input::replay::project_canonical_history_for_request(
         rows,
         resume_same_request,
         current_request_doc_id,
@@ -1062,6 +1062,20 @@ fn measure_prune_reclaim(
         protected_call_ids,
         message_times,
     )?;
+    if replay_plaintext_reasoning {
+        gents_loop::loop_stream::retain_plaintext_reasoning(
+            &mut before,
+            Some(current_request_doc_id),
+            None,
+            true,
+        );
+        gents_loop::loop_stream::retain_plaintext_reasoning(
+            &mut after,
+            Some(current_request_doc_id),
+            None,
+            true,
+        );
+    }
     let mut messages_pruned = 0u32;
     let mut bytes_reclaimed = 0usize;
     for ((row, before_row), after_row) in rows.iter().zip(before.iter()).zip(after.iter()) {
