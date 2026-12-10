@@ -322,7 +322,7 @@ pub fn native_fs_runner() -> PathBuf {
             );
             String::from_utf8_lossy(&output.stdout)
                 .lines()
-                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
                 .find_map(|message| {
                     if message["reason"] != "compiler-artifact"
                         || message["target"]["name"] != "gents-fs-runner"
