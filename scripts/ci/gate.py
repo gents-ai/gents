@@ -1285,9 +1285,10 @@ def run_lint(selection):
     # "none" setup, so the check is that the generated hack is current.
     sh(["cargo", "hakari", "generate", "--diff"])
     # The product build: no test targets, so no dev-dependency features.
-    # Running clippy (rather than check) warms clippy-driver artifacts for the
-    # immediately following --all-targets pass instead of compiling twice.
-    sh(["cargo", "clippy", *packages, *profile, "--", "-D", "warnings"])
+    # Running clippy (without -D warnings, matching the old cargo check pass)
+    # warms clippy-driver artifacts for the immediately following --all-targets
+    # pass instead of compiling twice, without failing on test-only helpers.
+    sh(["cargo", "clippy", *packages, *profile])
     sh(["cargo", "clippy", *packages, "--all-targets", *profile, "--", "-D", "warnings"])
 
 
