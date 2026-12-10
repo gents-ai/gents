@@ -46,6 +46,8 @@ import Proofs.Conformance.MessageTime
 import Proofs.Conformance.PostponedDeviceGroup
 import Proofs.Conformance.ReceiptStubIds
 import Proofs.Conformance.AgentReadTarget
+import Proofs.Conformance.Identity.PackIdentity
+import Proofs.Conformance.SandboxDbBudget
 
 namespace Conformance.Contracts
 
