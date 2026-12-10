@@ -11,6 +11,7 @@
         "native-windows",
         "open-links",
         "product-telemetry",
+        "run-on-startup",
         "native-e2e"
       ]
     }

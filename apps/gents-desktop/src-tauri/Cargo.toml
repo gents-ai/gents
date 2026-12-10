@@ -79,7 +79,8 @@ gents-lean-vocab.workspace = true
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 mimalloc.workspace = true
-# 2.5 needs tauri 2.12; move it with the tauri upgrade.
+# Deep link 2.5 and autostart 2.6 need tauri 2.12; move them with the tauri upgrade.
+tauri-plugin-autostart = "~2.5.1"
 tauri-plugin-deep-link = "~2.4.10"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 

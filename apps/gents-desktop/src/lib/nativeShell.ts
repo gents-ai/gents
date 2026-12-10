@@ -260,6 +260,17 @@ export function setMenuBarShown(shown: boolean) {
   return invoke<void>("desktop_set_menu_bar_shown", { shown });
 }
 
+/** Whether Gents starts when the person signs in, read from the system's
+    login entry (`bridge/run_on_startup.rs`); null where this build can't. */
+export function runOnStartup() {
+  return invoke<boolean | null>("desktop_run_on_startup");
+}
+
+/** Makes or removes the login entry at once. */
+export function setRunOnStartup(on: boolean) {
+  return invoke<void>("desktop_set_run_on_startup", { on });
+}
+
 export async function homeFolder(): Promise<string | null> {
   if (!inNativeShell()) return null;
   return homeDir();

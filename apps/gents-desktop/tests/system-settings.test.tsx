@@ -77,17 +77,42 @@ describe("this app's identity", () => {
   });
 });
 
+const startupSwitch = () => screen.getByRole("switch", { name: "Run on startup" });
+
+const startupRead = () =>
+  waitFor(() => expect(startupSwitch()).not.toHaveAttribute("aria-disabled", "true"));
+
+const elsewhereOnTheDesktop = () => {
+  vi.spyOn(shellPlatform, "isMacTauriShell").mockReturnValue(false);
+  vi.spyOn(shellPlatform, "isDesktopTauriShell").mockReturnValue(true);
+};
+
+const systemSwitches = () =>
+  within(
+    screen
+      .getByText("System", { selector: "[data-slot=field-legend]" })
+      .closest("fieldset") as HTMLElement,
+  )
+    .getAllByRole("switch")
+    .map(
+      (control) =>
+        control.closest("[data-slot=field-row]")?.querySelector("label")?.textContent,
+    );
+
 describe("the System settings", () => {
-  it("are not offered outside the macOS app", () => {
+  it("are not offered outside the desktop app", () => {
     const reading = vi.spyOn(nativeShell, "menuBarShown").mockResolvedValue(true);
+    const startup = vi.spyOn(nativeShell, "runOnStartup").mockResolvedValue(true);
     renderIn(withAppDid(), <GeneralPanel />);
     expect(groupTitles()).toEqual(["Nodes", "Sessions", "Privacy"]);
     expect(screen.queryByRole("switch", { name: "Show in menu bar" })).toBeNull();
     expect(reading).not.toHaveBeenCalled();
+    expect(startup).not.toHaveBeenCalled();
   });
 
   it("sit on General after Sessions, with the menu bar icon read from the app and changed at once", async () => {
     onMac();
+    vi.spyOn(nativeShell, "runOnStartup").mockResolvedValue(null);
     vi.spyOn(nativeShell, "menuBarShown").mockResolvedValue(false);
     const save = vi.spyOn(nativeShell, "setMenuBarShown").mockResolvedValue();
     const user = userEvent.setup();
@@ -107,6 +132,7 @@ describe("the System settings", () => {
 
   it("put the switch back and say so when the change fails", async () => {
     onMac();
+    vi.spyOn(nativeShell, "runOnStartup").mockResolvedValue(null);
     vi.spyOn(nativeShell, "menuBarShown").mockResolvedValue(true);
     vi.spyOn(nativeShell, "setMenuBarShown").mockRejectedValue(new Error("denied"));
     const user = userEvent.setup();
@@ -120,11 +146,86 @@ describe("the System settings", () => {
 
   it("say when the setting can't be read, leaving the switch alone", async () => {
     onMac();
+    vi.spyOn(nativeShell, "runOnStartup").mockResolvedValue(null);
     vi.spyOn(nativeShell, "menuBarShown").mockRejectedValue(new Error("denied"));
     const save = vi.spyOn(nativeShell, "setMenuBarShown").mockResolvedValue();
     renderIn(testApp(), <GeneralPanel />);
     expect(await screen.findByText("Couldn't read this setting.")).toBeVisible();
     expect(menuBarSwitch()).toHaveAttribute("aria-disabled", "true");
+    expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe("Run on startup", () => {
+  it("follows the menu bar icon on macOS, read from the login entry and changed at once", async () => {
+    onMac();
+    vi.spyOn(nativeShell, "menuBarShown").mockResolvedValue(true);
+    vi.spyOn(nativeShell, "runOnStartup").mockResolvedValue(false);
+    const save = vi.spyOn(nativeShell, "setRunOnStartup").mockResolvedValue();
+    const user = userEvent.setup();
+    renderIn(testApp(), <GeneralPanel />);
+    await startupRead();
+    expect(systemSwitches()).toEqual(["Show in menu bar", "Run on startup"]);
+    expect(
+      screen.getByText("Start Gents when you sign in to this computer."),
+    ).toBeVisible();
+    expect(startupSwitch()).not.toBeChecked();
+    await user.click(startupSwitch());
+    expect(save).toHaveBeenCalledWith(true);
+    expect(startupSwitch()).toBeChecked();
+  });
+
+  it("is the only System setting elsewhere on the desktop", async () => {
+    elsewhereOnTheDesktop();
+    const menuBar = vi.spyOn(nativeShell, "menuBarShown").mockResolvedValue(true);
+    vi.spyOn(nativeShell, "runOnStartup").mockResolvedValue(true);
+    renderIn(testApp(), <GeneralPanel />);
+    await startupRead();
+    expect(groupTitles()).toEqual(["Nodes", "Sessions", "System", "Privacy"]);
+    expect(systemSwitches()).toEqual(["Run on startup"]);
+    expect(startupSwitch()).toBeChecked();
+    expect(menuBar).not.toHaveBeenCalled();
+  });
+
+  it("is left out of a build that can't start at sign-in, and the group with it when nothing is left", async () => {
+    elsewhereOnTheDesktop();
+    const reading = vi.spyOn(nativeShell, "runOnStartup").mockResolvedValue(null);
+    const { unmount } = renderIn(testApp(), <GeneralPanel />);
+    await waitFor(() => expect(reading).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByRole("switch", { name: "Run on startup" })).toBeNull();
+    expect(groupTitles()).toEqual(["Nodes", "Sessions", "Privacy"]);
+    unmount();
+
+    onMac();
+    vi.spyOn(nativeShell, "menuBarShown").mockResolvedValue(true);
+    renderIn(testApp(), <GeneralPanel />);
+    await read();
+    await act(async () => {});
+    expect(systemSwitches()).toEqual(["Show in menu bar"]);
+  });
+
+  it("puts the switch back and says so when the change fails", async () => {
+    elsewhereOnTheDesktop();
+    vi.spyOn(nativeShell, "runOnStartup").mockResolvedValue(false);
+    vi.spyOn(nativeShell, "setRunOnStartup").mockRejectedValue(new Error("denied"));
+    const user = userEvent.setup();
+    renderIn(testApp(), <GeneralPanel />);
+    await startupRead();
+    await user.click(startupSwitch());
+    const error = await screen.findByText("Couldn't change this setting.");
+    expect(error.closest("[data-slot=field-row]")).toContainElement(startupSwitch());
+    expect(startupSwitch()).not.toBeChecked();
+  });
+
+  it("says when the login entry can't be read, leaving the switch alone", async () => {
+    elsewhereOnTheDesktop();
+    vi.spyOn(nativeShell, "runOnStartup").mockRejectedValue(new Error("denied"));
+    const save = vi.spyOn(nativeShell, "setRunOnStartup").mockResolvedValue();
+    renderIn(testApp(), <GeneralPanel />);
+    const error = await screen.findByText("Couldn't read this setting.");
+    expect(error.closest("[data-slot=field-row]")).toContainElement(startupSwitch());
+    expect(startupSwitch()).toHaveAttribute("aria-disabled", "true");
     expect(save).not.toHaveBeenCalled();
   });
 });

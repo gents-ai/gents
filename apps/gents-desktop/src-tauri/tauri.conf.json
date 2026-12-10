@@ -34,7 +34,8 @@
         "notifications",
         "open-links",
         "plugin-window",
-        "product-telemetry"
+        "product-telemetry",
+        "run-on-startup"
       ]
     }
   },
