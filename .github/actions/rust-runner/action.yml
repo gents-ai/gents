@@ -49,6 +49,13 @@ runs:
         mkdir -p "${RUNNER_TEMP}/tmp"
         echo "TMPDIR=${RUNNER_TEMP}/tmp" >> "${GITHUB_ENV}"
 
+    # Studio runner slots share an account. Use a job-local toolchain so
+    # an interrupted installation in one slot cannot break other jobs.
+    - name: Isolate the macOS Rust toolchain
+      if: runner.os == 'macOS'
+      shell: bash
+      run: echo "RUSTUP_HOME=$(mktemp -d "${RUNNER_TEMP}/rustup.XXXXXX")" >> "${GITHUB_ENV}"
+
     # The callback fixture and pack tests need WASI.
     - name: Install pinned Rust toolchain and WASM targets
       shell: bash
