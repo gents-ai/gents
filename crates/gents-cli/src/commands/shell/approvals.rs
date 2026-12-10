@@ -314,13 +314,23 @@ mod tests {
         let mark = approval::queue_dir(home.path()).join(".listening");
         write_question(home.path(), "abc123");
         queue::read(home.path(), None, true).expect("a question");
-        let stamped = std::fs::metadata(&mark).unwrap().modified().unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        // Pinned to the epoch, so any renewal of the mark shows at once.
+        std::fs::File::options()
+            .write(true)
+            .open(&mark)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
         queue::read(home.path(), None, false);
         assert_eq!(
             std::fs::metadata(&mark).unwrap().modified().unwrap(),
-            stamped,
+            std::time::UNIX_EPOCH,
             "a change-driven read renewed the mark it was answering"
+        );
+        queue::read(home.path(), None, true);
+        assert!(
+            std::fs::metadata(&mark).unwrap().modified().unwrap() > std::time::UNIX_EPOCH,
+            "the heartbeat's read renews the mark"
         );
     }
 
