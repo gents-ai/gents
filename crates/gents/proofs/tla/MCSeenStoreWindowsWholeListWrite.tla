@@ -1,0 +1,4 @@
+---- MODULE MCSeenStoreWindowsWholeListWrite ----
+EXTENDS SeenStoreWindows
+
+====

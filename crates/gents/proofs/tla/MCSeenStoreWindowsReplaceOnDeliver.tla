@@ -1,0 +1,4 @@
+---- MODULE MCSeenStoreWindowsReplaceOnDeliver ----
+EXTENDS SeenStoreWindows
+
+====
