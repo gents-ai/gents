@@ -16,8 +16,9 @@ structure JoinOutput where
   deriving ToJson
 
 /-- A copy and storage apart, overlapping, the same or one empty; a copy
-behind storage or ahead of it; and a cap that cuts storage's tail, what only
-the copy holds, or both, including a join with what was just written back. -/
+behind storage or ahead of it; a cap that cuts storage's tail, what only the
+copy holds, or both, including a join with what was just written back; and a
+copy holding an item twice. -/
 @[conformance_family]
 def openedJoin : Conformance.Family JoinInput JoinOutput where
   inputs := [
@@ -32,7 +33,8 @@ def openedJoin : Conformance.Family JoinInput JoinOutput where
     { cap := 3, own := ["d", "e", "a"], stored := ["b", "a"] },
     { cap := 2, own := ["d", "e"], stored := ["b", "a"] },
     { cap := 3, own := ["a", "b", "c"], stored := ["x", "a", "b"] },
-    { cap := 0, own := ["a"], stored := ["b"] }
+    { cap := 0, own := ["a"], stored := ["b"] },
+    { cap := 5, own := ["c", "a", "c"], stored := ["a"] }
   ]
   model := fun i => { joined := _root_.SeenMerge.openedJoin i.cap i.own i.stored }
 

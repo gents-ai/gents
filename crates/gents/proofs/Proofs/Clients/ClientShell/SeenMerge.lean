@@ -61,6 +61,13 @@ theorem join_of_subset (cap : Nat) (own stored : List String)
     List.filter_eq_nil_iff.mpr fun key mem => by simp [held key mem]
   simp [openedJoin, union, this, List.take_of_length_le fits]
 
+/-- Storage holding the cap or more is never owed anything: the join is
+storage's list cut to the cap, so a window behind on a full list writes
+nothing back, and two windows at the cap never answer each other's saves. -/
+theorem join_of_full (cap : Nat) (own stored : List String) (full : cap ≤ stored.length) :
+    openedJoin cap own stored = stored.take cap := by
+  simp [openedJoin, union, List.take_append_eq_append_take, Nat.sub_eq_zero_of_le full]
+
 /-- Joining a copy with what it just wrote back changes nothing, so two
 windows never pass the same items back and forth, even at the cap. -/
 theorem join_settles (cap : Nat) (own stored : List String) :
