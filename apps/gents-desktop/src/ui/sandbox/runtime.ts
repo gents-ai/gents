@@ -25,8 +25,10 @@ import type {
 } from "./contract";
 import { isGentsUxPlugin } from "./contract";
 import { IMPORT_TIMEOUT_MS, rewriteSpecifiers, unsupportedImports } from "./module";
+import { markReducedMotion } from "../motion";
 import {
   FRAME_RENDERED_AREAS,
+  type Appearance,
   type FrameToHost,
   type HostToFrame,
   type RpcVerb,
@@ -504,10 +506,11 @@ export function createSandboxRuntime(
     };
   };
 
-  const applyTheme = (theme: "light" | "dark") => {
+  const applyAppearance = ({ theme, reduceMotion }: Appearance) => {
     if (!doc) return;
     if (theme === "dark") doc.documentElement.dataset.theme = "dark";
     else delete doc.documentElement.dataset.theme;
+    markReducedMotion(doc, reduceMotion);
   };
 
   const handle = async (message: HostToFrame) => {
@@ -518,7 +521,7 @@ export function createSandboxRuntime(
         dataNodeDid = message.dataNodeDid;
         announcedNode =
           (shell.selectedDeployment as UxDeployment | null)?.nodeDid ?? null;
-        applyTheme(message.theme);
+        applyAppearance(message.appearance);
         if (message.css && doc) {
           const el = doc.createElement("style");
           el.dataset.gentsUx = "plugin";
@@ -635,8 +638,8 @@ export function createSandboxRuntime(
         }
         return;
       }
-      case "theme":
-        applyTheme(message.theme);
+      case "appearance":
+        applyAppearance(message.appearance);
         return;
       case "invoke": {
         const fn = callbacks.get(message.callback);

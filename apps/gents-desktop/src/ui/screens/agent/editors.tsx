@@ -1,5 +1,6 @@
 import { useExclusivePopover } from "@/hooks/useExclusivePopover";
 import { SEARCH_FIELD } from "@/lib/textAssist";
+import { reducedMotion } from "@/motion";
 import {
   useEffect,
   useLayoutEffect,
@@ -181,10 +182,6 @@ export function DraftActions({
     </div>
   );
 }
-
-const reducedMotion = () =>
-  typeof matchMedia !== "undefined" &&
-  matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const blurOnEnter = (e: React.KeyboardEvent<HTMLElement>) => {
   if (e.key === "Enter" && !e.shiftKey) (e.target as HTMLElement).blur();

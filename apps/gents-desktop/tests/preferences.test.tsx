@@ -26,6 +26,20 @@ describe("the viewer's preferences", () => {
     expect(document.documentElement.dataset.theme).toBeUndefined();
   });
 
+  it("reduce motion on the document as the general settings choose it", async () => {
+    const user = userEvent.setup();
+    renderIn(testApp(), <GeneralPanel />);
+    const choice = screen.getByRole("combobox", { name: "Reduce motion" });
+    expect(choice).toHaveTextContent("Match system");
+    expect(document.documentElement.dataset.reduceMotion).toBeUndefined();
+    await user.click(choice);
+    await user.click(await screen.findByRole("option", { name: "Always reduce" }));
+    expect(document.documentElement.dataset.reduceMotion).toBe("");
+    await user.click(choice);
+    await user.click(await screen.findByRole("option", { name: "Match system" }));
+    expect(document.documentElement.dataset.reduceMotion).toBeUndefined();
+  });
+
   it("allows a saved opt-in to be turned off when telemetry is unconfigured", async () => {
     vi.spyOn(nativeShell, "productTelemetryStatus").mockResolvedValue({
       configured: false,

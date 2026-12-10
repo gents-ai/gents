@@ -20,7 +20,7 @@ export const TOKENS = {
    background, or `--diff-view-bg` where it sits on another surface, and
    changed lines take its diff colours in full; this stylesheet layer comes
    after the theme's. Colours that arrive from a worker after the plain text
-   fade in rather than snap. */
+   fade in rather than snap, unless motion is reduced. */
 const LINE_TINTS = `
 :host {
   background-color: var(--diff-view-bg, var(--color-background));
@@ -29,7 +29,7 @@ pre {
   --diffs-bg: var(--diff-view-bg, var(--color-background));
 }
 [data-line] span[style*="--diffs-token"] {
-  animation: diffs-colour-in 150ms ease-out;
+  animation: diffs-colour-in var(--reduced-motion-duration, 150ms) ease-out;
 }
 @keyframes diffs-colour-in {
   from {

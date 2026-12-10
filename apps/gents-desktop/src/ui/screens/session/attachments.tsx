@@ -43,7 +43,7 @@ export function AttachmentTray({
             ) : item.error ? (
               <File className="size-5 shrink-0 text-destructive" />
             ) : !item.content ? (
-              <LoaderCircle className="size-5 shrink-0 animate-spin motion-reduce:animate-none" />
+              <LoaderCircle className="size-5 shrink-0 animate-spin" />
             ) : (
               <File className="size-5 shrink-0 text-muted-foreground" />
             )}

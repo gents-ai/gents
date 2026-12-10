@@ -1,3 +1,4 @@
+import type { ReduceMotionPreference } from "@/motion";
 import type { ThemePreference } from "@/theme";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -9,6 +10,7 @@ import type { FollowUp, SentTurnPlacement, SidebarMode } from "@/preferences";
 import {
   preferences,
   useFollowUp,
+  useReduceMotionPreference,
   useSidebarMode,
   useSentTurnPlacement,
   useThemePreference,
@@ -61,6 +63,7 @@ function ThemeChoice({ value }: { value: ThemePreference }) {
 
 export function GeneralPanel() {
   const theme = useThemePreference();
+  const reduceMotion = useReduceMotionPreference();
   const sidebarShown = useSidebarMode();
   const sentTurn = useSentTurnPlacement();
   const followUp = useFollowUp();
@@ -101,6 +104,17 @@ export function GeneralPanel() {
             Customize…
           </Button>
         </Row>
+        <ChoiceRow
+          id="settings-reduce-motion"
+          label="Reduce motion"
+          description="Cut animations and smooth scrolling, always or when the system asks."
+          value={reduceMotion}
+          onChange={(v) => preferences.setReduceMotion(v as ReduceMotionPreference)}
+          items={[
+            { value: "system", label: "Match system" },
+            { value: "always", label: "Always reduce" },
+          ]}
+        />
       </Group>
       <NodesGroup />
       <Group title="Privacy">

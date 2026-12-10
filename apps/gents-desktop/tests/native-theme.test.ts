@@ -26,8 +26,8 @@ it("applies the saved theme to native macOS chrome on each view's startup", asyn
     JSON.stringify({ state: { theme: "dark" }, version: 1 }),
   );
   vi.resetModules();
-  const { applyChosenTheme, preferences } = await import("../src/ui/preferences");
-  applyChosenTheme();
+  const { applyChosenAppearance, preferences } = await import("../src/ui/preferences");
+  applyChosenAppearance();
   expect(native.setTheme).toHaveBeenCalledWith("dark");
   preferences.setTheme("light");
   expect(native.setTheme).toHaveBeenLastCalledWith("light");
@@ -43,9 +43,9 @@ it("leaves other platforms' native appearance unchanged", () => {
 
 function systemAppearance(dark: boolean) {
   const state = { dark, listeners: [] as (() => void)[] };
-  vi.stubGlobal("matchMedia", () => ({
+  vi.stubGlobal("matchMedia", (query: string) => ({
     get matches() {
-      return state.dark;
+      return query === "(prefers-color-scheme: dark)" && state.dark;
     },
     addEventListener: (_: string, listener: () => void) =>
       state.listeners.push(listener),
@@ -62,8 +62,8 @@ function systemAppearance(dark: boolean) {
 it("follows the system's appearance by default, and as the system changes", async () => {
   const system = systemAppearance(false);
   vi.resetModules();
-  const { applyChosenTheme } = await import("../src/ui/preferences");
-  applyChosenTheme();
+  const { applyChosenAppearance } = await import("../src/ui/preferences");
+  applyChosenAppearance();
   /* the window is left to follow the system too */
   expect(native.setTheme).toHaveBeenLastCalledWith(null);
   expect(document.documentElement.dataset.theme).toBeUndefined();
@@ -80,8 +80,8 @@ it("keeps a chosen theme whatever the system does", async () => {
   );
   const system = systemAppearance(false);
   vi.resetModules();
-  const { applyChosenTheme } = await import("../src/ui/preferences");
-  applyChosenTheme();
+  const { applyChosenAppearance } = await import("../src/ui/preferences");
+  applyChosenAppearance();
   system.turn(true);
   expect(document.documentElement.dataset.theme).toBeUndefined();
   expect(native.setTheme).toHaveBeenLastCalledWith("light");

@@ -10,6 +10,7 @@ import {
 } from "@source-inc/gents-desktop-client";
 import { findAssistantResponseMarker } from "./nativeSimulatorE2eDom";
 import { Markdown } from "../ui/screens/Markdown";
+import { REDUCED_MOTION_QUERY } from "../ui/motion";
 
 export type NativeLocalSetup = {
   endpoint: string;
@@ -38,7 +39,7 @@ export function emulateNativeReducedMotion(
   const matchMedia = target.matchMedia.bind(target);
   target.matchMedia = (query) => {
     const media = matchMedia(query);
-    if (query === "(prefers-reduced-motion: reduce)")
+    if (query === REDUCED_MOTION_QUERY)
       Object.defineProperty(media, "matches", { value: true, configurable: true });
     return media;
   };
