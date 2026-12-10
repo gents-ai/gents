@@ -1,18 +1,27 @@
+#[cfg(feature = "vera")]
 use std::sync::Arc;
+#[cfg(feature = "vera")]
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[cfg(feature = "vera")]
 use axum::response::IntoResponse as _;
+#[cfg(feature = "vera")]
 use defra_node::{EmbeddedVeraActor, EmbeddedVeraConfig, EmbeddedVeraDeployment, Node};
 
+#[cfg(feature = "vera")]
 use gents_protocol::client_authentication::ClientAuthentication;
 
+#[cfg(feature = "vera")]
 use super::runtime_authentication;
-use crate::config_client::{ClientSigningCapability, ConfigAccess};
+use crate::config_client::ClientSigningCapability;
+#[cfg(feature = "vera")]
+use crate::config_client::ConfigAccess;
 
 fn signing_key() -> anyhow::Result<Vec<u8>> {
     Ok(identity::RawIdentity::from_private_key(crypto::generate_ed25519()?)?.private_key_bytes())
 }
 
+#[cfg(feature = "vera")]
 #[nuclei::test]
 async fn client_held_delegations_match_the_native_verifier() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;

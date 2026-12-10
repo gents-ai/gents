@@ -23,12 +23,6 @@ pub enum ConfigClientError {
     RuntimeAuthenticationUnavailable,
     #[error("the home's status could not be authenticated: {0}")]
     HomeStatusUnauthenticated(gents_protocol::home_attestation::HomeStatusRefusal),
-    #[error("preparing the held client key for a runtime delegation")]
-    ClientDelegationSigner(#[source] Box<vera_delegation::SignerError>),
-    #[error("client delegation signing task failed: {0}")]
-    ClientDelegationTask(String),
-    #[error("signing the client delegation for the selected runtime")]
-    ClientDelegation(#[source] Box<vera_delegation::BearerError>),
     #[error("this read adapter does not support GraphQL variables")]
     ReadVariablesUnsupported,
     #[error(transparent)]

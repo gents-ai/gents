@@ -466,10 +466,9 @@ fn ensure_native_fs_runner_for_test() {
             .to_path_buf();
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
         let executable = std::env::current_exe().expect("current native test executable");
-        let profile_dir = executable
-            .parent()
-            .and_then(Path::parent)
-            .expect("native test executable is under a Cargo profile's deps directory");
+        let profile_dir = native_runner::cargo_profile_dir(&executable)
+            .or_else(|| executable.parent().and_then(Path::parent))
+            .expect("native test executable is under a Cargo profile directory");
         let profile = profile_dir
             .file_name()
             .and_then(|name| name.to_str())
@@ -495,18 +494,21 @@ fn ensure_native_fs_runner_for_test() {
 }
 
 fn native_fs_runner_binary_for_current_test() -> Option<PathBuf> {
-    let exe_name = if cfg!(windows) {
-        "gents-fs-runner.exe"
-    } else {
-        "gents-fs-runner"
-    };
+    native_runner::adjacent_runner_binary()
+}
 
-    let current = std::env::current_exe().ok()?;
-    let parent = current.parent()?;
-    [parent.to_path_buf(), parent.parent()?.to_path_buf()]
-        .into_iter()
-        .map(|dir| dir.join(exe_name))
-        .find(|candidate| candidate.is_file())
+#[test]
+fn cargo_profile_dir_handles_legacy_deps_and_cargo_1_100_build_dir() {
+    assert_eq!(
+        native_runner::cargo_profile_dir(Path::new("/tmp/target/ci-native/deps/gents_tools-abc")),
+        Some(Path::new("/tmp/target/ci-native"))
+    );
+    assert_eq!(
+        native_runner::cargo_profile_dir(Path::new(
+            "/tmp/target/ci-native/build/gents-tools/5133b505daa46f29/out/gents_tools-abc"
+        )),
+        Some(Path::new("/tmp/target/ci-native"))
+    );
 }
 
 fn compact_meta(output: &str) -> serde_json::Value {

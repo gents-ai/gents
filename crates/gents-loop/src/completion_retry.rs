@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use rand::Rng;
+use rand::RngExt;
 
 use crate::error::{ClassifiedFailure, ContextOverflow, InferenceError};
 use crate::provider_limit::{ProviderLimit, UsageLimit, LONG_RATE_LIMIT_WAIT};
@@ -578,7 +578,7 @@ fn chrono_duration_from_std(delay: Duration) -> chrono::Duration {
     chrono::Duration::milliseconds(delay.as_millis().min(i64::MAX as u128) as i64)
 }
 
-fn jitter(base_delay: Duration, rng: &mut impl Rng) -> Duration {
+fn jitter(base_delay: Duration, rng: &mut impl RngExt) -> Duration {
     let base_ms = base_delay.as_millis().min(u64::MAX as u128) as u64;
     let jitter_range = base_ms / 4;
     let delta: i64 = if jitter_range > 0 {

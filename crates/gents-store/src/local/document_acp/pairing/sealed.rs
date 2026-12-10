@@ -16,7 +16,7 @@ use gents_protocol::enrollment::{
 use pinc_crypto::{
     provider::KEM_CIPHERTEXT_LEN, software::KemDecapsKey, Provider, Secret, Software,
 };
-use rand::{rngs::OsRng, TryRngCore as _};
+use rand::{rngs::SysRng, TryRng as _};
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 
@@ -60,7 +60,7 @@ impl PairingKey {
 
 fn random_seed() -> Result<Zeroizing<[u8; 32]>> {
     let mut seed = Zeroizing::new([0; 32]);
-    OsRng
+    SysRng
         .try_fill_bytes(seed.as_mut())
         .map_err(|source| DocumentAcpError::KeysNotCreated(Box::new(source)))?;
     Ok(seed)

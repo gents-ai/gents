@@ -12,7 +12,7 @@ use std::thread;
 use gents_claude::oauth::{self, AuthorizeRequest, ClientOverride, ExchangeRequest, Pkce};
 use gents_login_ui::CallbackPage;
 use nuclei::sync::{mpsc, Notify};
-use rand::RngCore;
+use rand::Rng;
 use tiny_http::Server;
 use url::Url;
 

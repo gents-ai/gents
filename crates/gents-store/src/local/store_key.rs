@@ -25,9 +25,9 @@
 
 use std::path::{Path, PathBuf};
 
-use k256::elliptic_curve::zeroize::Zeroizing;
-use rand::TryRngCore;
+use rand::TryRng;
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use crate::local::storage_backend::StorageBackendError;
 use gents_protocol::operations::install_repair::{IncompatibleStore, IncompatibleStoreKind};
@@ -198,7 +198,7 @@ impl std::fmt::Debug for StoreKey {
 impl StoreKey {
     fn generate() -> Self {
         let mut bytes = Zeroizing::new([0_u8; STORE_KEY_LEN]);
-        rand::rngs::OsRng
+        rand::rngs::SysRng
             .try_fill_bytes(bytes.as_mut())
             .expect("OS CSPRNG unavailable");
         Self(bytes, None)
@@ -525,7 +525,7 @@ fn keychain_failure(code: i32, data_path: &Path) -> StoreKeyError {
 
 fn new_keychain_label() -> String {
     let mut bytes = [0_u8; 16];
-    rand::rngs::OsRng
+    rand::rngs::SysRng
         .try_fill_bytes(&mut bytes)
         .expect("OS CSPRNG unavailable");
     let suffix = bytes
@@ -539,7 +539,7 @@ fn new_keychain_label() -> String {
 /// under their own service.
 mod keychain {
     use super::{Result, StoreKeyError};
-    use k256::elliptic_curve::zeroize::Zeroizing;
+    use zeroize::Zeroizing;
 
     #[cfg(target_os = "macos")]
     use super::MACOS_KEYCHAIN_SERVICE as SERVICE;

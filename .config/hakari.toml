@@ -19,6 +19,8 @@ third-party = [
     { name = "hyper-util" },
     { name = "edge", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7032e6100e44463b47c5286e3f776d3e5e221011" },
     { name = "defra-node", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7032e6100e44463b47c5286e3f776d3e5e221011" },
+    { name = "afterburner", git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" },
+    { name = "afterburner-wasi", git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" },
 ]
 
 # The Vera crates behind the opt-in `vera` feature, and vera-modules, which

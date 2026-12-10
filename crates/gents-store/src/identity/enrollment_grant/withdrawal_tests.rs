@@ -1,7 +1,9 @@
 use crate::node_scope::ContextCalls as _;
 use std::sync::Arc;
+#[cfg(feature = "vera")]
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[cfg(feature = "vera")]
 use defra_node::{EmbeddedVeraActor, EmbeddedVeraConfig, EmbeddedVeraDeployment};
 use identity::RawIdentity;
 use serde_json::json;
@@ -11,14 +13,17 @@ use crate::config_client::client_authentication::{runtime_authentication, Client
 use crate::config_client::runtime_endpoints::RuntimeEndpoints;
 use crate::config_client::{ClientSigningCapability, GraphqlEndpoint};
 use crate::identity::NodeIdentity as _;
+#[cfg(feature = "vera")]
 use crate::test_support::doubles::AssignmentTestRuntime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Provider {
     Local,
+    #[cfg(feature = "vera")]
     Vera,
 }
 
+#[cfg(feature = "vera")]
 #[nuclei::test]
 async fn shutdown_cancels_pending_assignment_reads_and_runtime_callbacks(
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -97,16 +102,19 @@ async fn shutdown_cancels_pending_assignment_reads_and_runtime_callbacks(
     Ok(())
 }
 
+#[cfg(feature = "vera")]
 #[nuclei::test]
 async fn an_access_change_wakes_the_assignment_receiver() -> anyhow::Result<()> {
     exercise_assignment_withdrawal(None).await
 }
 
+#[cfg(feature = "vera")]
 #[nuclei::test]
 async fn the_first_observed_height_reconciles_a_withdrawal() -> anyhow::Result<()> {
     exercise_assignment_withdrawal(Some(events::ChannelBus::new())).await
 }
 
+#[cfg(feature = "vera")]
 async fn exercise_assignment_withdrawal(
     observer: Option<events::ChannelBus>,
 ) -> anyhow::Result<()> {
@@ -191,6 +199,7 @@ async fn exercise_assignment_withdrawal(
     Ok(())
 }
 
+#[cfg(feature = "vera")]
 #[nuclei::test]
 async fn a_vera_home_reads_only_its_own_certified_assignments() -> anyhow::Result<()> {
     let home = home_with_storage(Provider::Vera, true).await?;
@@ -395,6 +404,7 @@ async fn a_vera_home_reads_only_its_own_certified_assignments() -> anyhow::Resul
     Ok(())
 }
 
+#[cfg(feature = "vera")]
 #[nuclei::test]
 async fn an_agent_its_owner_places_is_a_certified_assignment_of_its_node() -> anyhow::Result<()> {
     let home = home(Provider::Vera).await?;
@@ -469,6 +479,7 @@ struct Home {
     node: Arc<defra_node::Node>,
     node_doc: String,
     _endpoints: RuntimeEndpoints,
+    #[cfg(feature = "vera")]
     vera_config: Option<EmbeddedVeraConfig>,
 }
 
@@ -478,6 +489,7 @@ fn held_client() -> anyhow::Result<(RawIdentity, ClientSigningCapability)> {
     Ok((key, capability))
 }
 
+#[cfg(feature = "vera")]
 fn vera(
     directory: &std::path::Path,
     runtime: &crate::identity::KeyIdentity,
@@ -599,7 +611,9 @@ async fn home_with_storage(provider: Provider, persistent: bool) -> anyhow::Resu
     if persistent {
         builder = builder.data_path(directory.path().join("db"));
     }
+    #[cfg(feature = "vera")]
     let mut vera_config = None;
+    #[cfg(feature = "vera")]
     if provider == Provider::Vera {
         let config = vera(directory.path(), &runtime)?;
         builder = builder.with_embedded_vera(config.clone());
@@ -669,6 +683,7 @@ async fn home_with_storage(provider: Provider, persistent: bool) -> anyhow::Resu
         node,
         node_doc,
         _endpoints: endpoints,
+        #[cfg(feature = "vera")]
         vera_config,
     })
 }
@@ -965,6 +980,7 @@ async fn a_denial_on_a_local_home_is_owed_until_the_owner_settles() -> anyhow::R
     home.shutdown().await
 }
 
+#[cfg(feature = "vera")]
 #[nuclei::test]
 async fn a_denial_on_a_vera_home_is_owed_until_the_owner_settles() -> anyhow::Result<()> {
     let home = home(Provider::Vera).await?;
@@ -1009,7 +1025,12 @@ async fn a_denial_on_a_vera_home_is_owed_until_the_owner_settles() -> anyhow::Re
 /// anything.
 #[nuclei::test]
 async fn a_receipt_the_runtime_did_not_write_is_not_read() -> anyhow::Result<()> {
-    for provider in [Provider::Local, Provider::Vera] {
+    let providers: &[Provider] = &[
+        Provider::Local,
+        #[cfg(feature = "vera")]
+        Provider::Vera,
+    ];
+    for &provider in providers {
         let home = home(provider).await?;
         let (_member_key, member) = enrolled_client().await?;
         let input = json!({

@@ -16,7 +16,7 @@ pub(crate) use shared_transport::{
 };
 #[cfg(test)]
 mod tests;
-#[cfg(any(test, feature = "vera"))]
+#[cfg(feature = "vera")]
 pub mod vera_seed;
 
 pub use compatibility::{check_lineages, validate_existing_schema};
