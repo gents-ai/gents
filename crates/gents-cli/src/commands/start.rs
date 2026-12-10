@@ -42,7 +42,7 @@ pub(crate) struct StartArgs {
     pub(crate) print: Option<String>,
     pub(crate) steer: bool,
     pub(crate) prompt: Option<String>,
-    pub(crate) continue_session: Option<String>,
+    pub(crate) continue_session: Option<Option<String>>,
     pub(crate) yolo: bool,
 }
 
@@ -69,31 +69,29 @@ pub(crate) async fn run(mut args: StartArgs, runtime: Handle) -> Result<()> {
         RepairOperation::Run,
     )
     .await?;
+    let session = match args.continue_session.take() {
+        Some(None) => Some(latest_session(&graphql, &config.node_did).await?),
+        session => session.flatten(),
+    };
     let Some(message) = args.print.take() else {
         report_ignored_client_setting(&home);
-        let agent = chosen_agent(&config, &graphql, &args).await?;
+        let agent = chosen_agent(&config, &graphql, &args, session.as_deref()).await?;
         wait_for_its_agent(&graphql, &config.node_did, agent.as_deref(), PUBLISH_WAIT).await;
-        let shown = crate::commands::shell::open(
-            &home,
-            agent,
-            args.prompt,
-            args.continue_session,
-            args.yolo,
-            runtime,
-        )
-        .await?;
+        let shown =
+            crate::commands::shell::open(&home, agent, args.prompt, session, args.yolo, runtime)
+                .await?;
         if let Some(hint) = continue_hint(shown.as_deref(), home_flag.as_deref()) {
             eprintln!("{hint}");
         }
         return Ok(());
     };
-    let agent = chosen_agent(&config, &graphql, &args).await?;
+    let agent = chosen_agent(&config, &graphql, &args, session.as_deref()).await?;
     crate::commands::chat::print_reply(crate::commands::chat::PrintReply {
         home: &home,
         graphql: &graphql,
         node_did: &config.node_did,
         agent_did: agent.as_deref(),
-        session: args.continue_session.as_deref(),
+        session: session.as_deref(),
         message: &message,
         steer: args.steer,
         unrestricted_run: args.yolo,
@@ -107,11 +105,12 @@ async fn chosen_agent(
     config: &gents_service::state::StoredInitConfig,
     graphql: &GraphqlEndpoint,
     args: &StartArgs,
+    session: Option<&str>,
 ) -> Result<Option<String>> {
-    if args.continue_session.is_none() && !args.yolo {
+    if session.is_none() && !args.yolo {
         return Ok(args.agent.clone());
     }
-    if let Some(session) = &args.continue_session {
+    if let Some(session) = session {
         return Ok(Some(
             session_agent(graphql, &config.node_did, session).await?,
         ));
@@ -192,6 +191,33 @@ fn refuses_continue_with_a_prompt(args: &StartArgs) -> bool {
 
 fn shell_cannot_continue_with_a_prompt() -> &'static str {
     "The shell opens the session for you to type in. Leave PROMPT out, or send it with `gents --continue SESSION_ID -p MESSAGE`."
+}
+
+/// `--continue` without an id: the session the shell and the desktop list first, the one with the
+/// latest activity.
+async fn latest_session(graphql: &GraphqlEndpoint, node_did: &str) -> Result<String> {
+    let input = gents_protocol::operations::session::SessionListInput {
+        node_did: Some(node_did.to_owned()),
+        ..Default::default()
+    };
+    ConfigAccess::Graphql(graphql.clone())
+        .read_view(&gents_session::views::SessionList { input })
+        .await?
+        .into_iter()
+        .map(|row| row.session)
+        .min_by_key(|session| {
+            gents_protocol::operations::session::session_order_key(
+                session
+                    .observation
+                    .as_ref()
+                    .map(|seen| seen.last_activity_at.as_str()),
+                Some(&session.created_at),
+                &session.session_id,
+                session.requester_did.as_deref(),
+            )
+        })
+        .map(|session| session.session_id)
+        .context("no session on this home to continue; `gents` starts one and `gents sessions list` shows them")
 }
 
 async fn session_agent(graphql: &GraphqlEndpoint, node_did: &str, session: &str) -> Result<String> {
@@ -964,7 +990,7 @@ mod tests {
             print: None,
             steer: false,
             prompt: prompt.then(|| "hello".to_string()),
-            continue_session: continuing.then(|| "s1".to_string()),
+            continue_session: continuing.then(|| Some("s1".to_string())),
             yolo: false,
         };
         assert!(refuses_continue_with_a_prompt(&args(true, true)));

@@ -163,14 +163,15 @@ pub(crate) struct Cli {
     /// Run The Engineer without approvals or command sandboxing for this run.
     #[arg(long, conflicts_with = "agent")]
     pub(crate) yolo: bool,
-    /// Pick SESSION_ID back up with the agent it had. See `gents sessions list`.
+    /// Pick SESSION_ID, or else the session with the latest activity, back up with the agent it had. See `gents sessions list`.
     #[arg(
         long = "continue",
         value_name = "SESSION_ID",
         value_parser = parse_session_id,
+        num_args = 0..=1,
         conflicts_with_all = ["agent", "yolo"]
     )]
-    pub(crate) continue_session: Option<String>,
+    pub(crate) continue_session: Option<Option<String>>,
     /// Open the interface with PROMPT as its first message. A PROMPT that names a command runs it.
     #[arg(value_name = "PROMPT", value_parser = parse_prompt, conflicts_with = "print")]
     pub(crate) prompt: Option<String>,

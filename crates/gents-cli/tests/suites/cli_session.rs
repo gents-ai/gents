@@ -257,3 +257,108 @@ async fn session_fork_against_a_ready_server_is_answered_by_that_server() -> Res
 
     Ok(())
 }
+
+/// The home's sessions as `gents sessions list` reports them.
+fn listed_sessions(home_dir: &std::path::Path) -> Result<Vec<Value>> {
+    let list = run_cli_json(home_dir, &["sessions", "list", "--output", "json"])?;
+    list.get("items")
+        .and_then(Value::as_array)
+        .cloned()
+        .with_context(|| format!("session list has no items: {list}"))
+}
+
+fn request_count(sessions: &[Value], id: &str) -> Result<u64> {
+    sessions
+        .iter()
+        .find(|row| row["session_id"] == id)
+        .and_then(|row| row["request_count"].as_u64())
+        .with_context(|| format!("session {id} is not listed: {sessions:?}"))
+}
+
+/// The session the shell and the desktop list first.
+fn listed_first(sessions: &[Value]) -> Result<String> {
+    sessions
+        .iter()
+        .min_by_key(|row| {
+            gents_protocol::operations::session::session_order_key(
+                row["observation"]["last_activity_at"].as_str(),
+                row["created_at"].as_str(),
+                row["session_id"].as_str().unwrap_or_default(),
+                row["requester_did"].as_str(),
+            )
+        })
+        .and_then(|row| row["session_id"].as_str())
+        .map(str::to_owned)
+        .with_context(|| format!("no session is listed: {sessions:?}"))
+}
+
+#[nuclei::test(threads = 2)]
+async fn continue_without_a_session_id_picks_up_the_latest_session() -> Result<()> {
+    let tempdir = tempfile::tempdir().context("creating tempdir")?;
+    let home_dir = tempdir.path().join("home");
+    fs::create_dir_all(&home_dir)?;
+    let model_name = format!("mock-session-continue-{}", Uuid::new_v4().simple());
+    let model =
+        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
+            .replies("CONTINUED")
+            .start()?;
+    let init = run_init_json(
+        &home_dir,
+        &[
+            "--node-name",
+            &format!("cli-session-continue-{}", Uuid::new_v4().simple()),
+            "--model-name",
+            &model_name,
+            "--inference-url",
+            model.endpoint(),
+        ],
+    )?;
+    node_did_from_init(&init)?;
+    let (_serve, port, _) =
+        spawn_server_with_ready_json_recovering(&home_dir, allocate_port()?, &[], &[])?;
+    wait_for_runtime_state_graphql(
+        &home_dir,
+        &graphql_url(port),
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
+
+    let refused = run_cli_failure_stderr(&home_dir, &["--continue", "-p", "hello"])?;
+    anyhow::ensure!(
+        refused.contains("`gents sessions list`") && refused.contains("`gents`"),
+        "continuing a home without sessions names how to find or start one: {refused}"
+    );
+
+    run_cli_text(&home_dir, &["-p", "open the first session"])?;
+    run_cli_text(&home_dir, &["-p", "open the second session"])?;
+    let opened = listed_sessions(&home_dir)?;
+    anyhow::ensure!(
+        opened.len() == 2,
+        "two prompts open two sessions: {opened:?}"
+    );
+    let latest = listed_first(&opened)?;
+    let other = opened
+        .iter()
+        .filter_map(|row| row["session_id"].as_str())
+        .find(|id| *id != latest)
+        .context("the other session")?
+        .to_owned();
+
+    run_cli_text(&home_dir, &["--continue", &other, "-p", "continue by id"])?;
+    let by_id = listed_sessions(&home_dir)?;
+    anyhow::ensure!(
+        request_count(&by_id, &other)? == request_count(&opened, &other)? + 1
+            && request_count(&by_id, &latest)? == request_count(&opened, &latest)?,
+        "an explicit id continues that session, not the latest one: {by_id:?}"
+    );
+
+    let latest = listed_first(&by_id)?;
+    run_cli_text(&home_dir, &["--continue", "-p", "continue the latest"])?;
+    let continued = listed_sessions(&home_dir)?;
+    anyhow::ensure!(
+        continued.len() == 2
+            && request_count(&continued, &latest)? == request_count(&by_id, &latest)? + 1,
+        "--continue without an id continues {latest}, the session listed first: {continued:?}"
+    );
+    Ok(())
+}
