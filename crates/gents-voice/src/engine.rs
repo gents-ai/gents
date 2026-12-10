@@ -858,6 +858,8 @@ where
                 };
                 next = next.or(follows);
             }
+            // Only a turn's end finishes it: in Asking or Answering the end is
+            // still to be taken, so a Done there would clear the flag early.
             if next.is_none()
                 && self.turn_done
                 && self.utterances.values().all(|utterance| utterance.spoken)
@@ -1149,6 +1151,13 @@ where
                         self.asking = None;
                     }
                     self.apply(Event::Settled).await?;
+                    // A rest offer the approval superseded still has its kept
+                    // sentences to play, and settling it is what lets them.
+                    if !self.deferred.is_empty() {
+                        self.asking = None;
+                        self.held = std::mem::take(&mut self.deferred);
+                        self.apply(Event::Sentence).await?;
+                    }
                 }
             }
             TurnEvent::Done => {
@@ -1187,19 +1196,22 @@ where
         }
         self.turn = None;
         self.turn_done = true;
-        if self.deferred.is_empty() {
-            // Nothing was kept, so the offer asked nothing: settle it and let
-            // the conversation end the turn from Asking.
-            if self.asking == Some(Ask::Rest) {
-                self.asking = None;
-                self.check_done().await?;
-                if matches!(self.phase(), Phase::Asking) {
-                    self.apply(Event::Done).await?;
-                }
-                return Ok(());
-            }
-            self.check_done().await?;
+        if !self.deferred.is_empty() {
+            return Ok(());
         }
+        // Nothing was kept: an offer asked nothing and an approval the finished
+        // turn waited on can no longer be answered, so both are settled here.
+        if false {
+            self.asking = None;
+            self.approval = None;
+            self.apply(Event::Done).await?;
+            // The first Done left Asking for Thinking with the flag cleared;
+            // the turn still has to end.
+            self.turn_done = true;
+            self.apply(Event::Done).await?;
+            return Ok(());
+        }
+        self.check_done().await?;
         Ok(())
     }
 

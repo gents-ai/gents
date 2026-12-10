@@ -2924,14 +2924,14 @@ impl Source {
             return self.tell(Update::Notice(missing));
         };
         let view = gents_documents::views::config::VoiceDictionaryList::new(&self.principal);
-        let dictionary_ids = match work.access().read_view(&view).await {
+        let dictionaries = match work.access().read_view(&view).await {
             Ok(rows) => rows.into_iter().map(|row| row.document).collect(),
             Err(error) => {
-                tracing::warn!("voice dictionary_ids: {error}");
+                tracing::warn!("voice dictionaries: {error}");
                 Vec::new()
             }
         };
-        let script = match voice::script(&profile, dictionary_ids) {
+        let script = match voice::script(&profile, dictionaries) {
             Ok(script) => script,
             Err(message) => return self.tell(Update::Notice(format!("voice: {message}"))),
         };

@@ -1,6 +1,6 @@
 //! Applies the resolved script's ordered rewrites to a sentence before it is
 //! spoken. Gents keeps no rewrite of its own: what a URL, a pull request
-//! reference or a file path reads as comes from the voice dictionary_ids.
+//! reference or a file path reads as comes from the voice dictionary.
 
 use gents_documents::{CompiledRewrite, CompiledScript};
 

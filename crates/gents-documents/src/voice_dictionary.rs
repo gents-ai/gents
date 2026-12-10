@@ -151,7 +151,9 @@ pub struct VoiceSayings {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct VoiceCorrection {
+    /// The transcript text to find, as a case-insensitive regex.
     pub pattern: String,
+    /// What the transcript reads after the correction.
     pub replacement: String,
 }
 
@@ -162,7 +164,9 @@ pub struct VoiceCorrection {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct VoiceRewrite {
+    /// What the sentence is matched on, as a regex.
     pub pattern: String,
+    /// What the match reads, with `$1`-style groups from the pattern.
     pub replacement: String,
     #[serde(
         default,
@@ -171,6 +175,7 @@ pub struct VoiceRewrite {
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
     #[schemars(transform = crate::accepts_null)]
+    /// Patterns that skip this rewrite for a match they also match.
     pub unless: Vec<String>,
 }
 
@@ -526,16 +531,16 @@ impl CompiledScript {
 }
 
 impl VoiceScript {
-    /// Layers `dictionary_ids` in order, fills the numeric defaults, and refuses
+    /// Layers `dictionaries` in order, fills the numeric defaults, and refuses
     /// what a conversation cannot use. Every missing string and list is named
     /// together, so one run lists everything a pack still owes.
-    pub fn resolve(dictionary_ids: &[VoiceDictionary]) -> Result<VoiceScript> {
+    pub fn resolve(dictionaries: &[VoiceDictionary]) -> Result<VoiceScript> {
         let mut say = VoiceSayings::default();
         let mut lists: [Option<Vec<String>>; 4] = [None, None, None, None];
         let mut corrections = Vec::new();
         let mut rewrites = Vec::new();
         let mut numbers = VoiceNumbers::default();
-        for dictionary in dictionary_ids {
+        for dictionary in dictionaries {
             for key in SAY_KEYS {
                 if let Some(value) = dictionary.say.get(key) {
                     say.set(key, value.to_owned());
