@@ -1,8 +1,12 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use gents_documents::VoiceSpeech;
+use gents_protocol::client_media::QUEUE_FULL;
 use tokio::sync::{mpsc, Mutex};
+use tokio::time::Instant;
 
+use crate::log::VoiceLog;
 use crate::media::Media;
 use crate::speech::Services;
 use crate::VoiceError;
@@ -11,6 +15,10 @@ use crate::VoiceError;
 const QUEUED_SENTENCES: usize = 64;
 /// Synthesized pieces waiting to be handed to the media host.
 const QUEUED_PIECES: usize = 16;
+/// Synthesis runs far faster than speech, so a long reply fills the media
+/// host's queue; a piece it refuses as too much is offered again this often,
+/// as what was queued plays.
+const QUEUE_RETRY: Duration = Duration::from_millis(200);
 
 struct Say {
     generation: u64,
@@ -22,8 +30,19 @@ struct Say {
 pub enum Said {
     /// `samples` of `utterance` have reached the media host so far.
     Progress { utterance: String, samples: u64 },
-    /// The utterance will not play: synthesis failed.
-    Failed { utterance: String, error: VoiceError },
+    /// The utterance will not play, or not all of it: synthesis failed or
+    /// the media host refused its audio.
+    Failed {
+        utterance: String,
+        error: VoiceError,
+    },
+}
+
+/// How handing a piece to the media host went.
+enum Handoff {
+    Taken,
+    Hushed,
+    Refused(VoiceError),
 }
 
 /// Speaks sentences one after another. A hush takes the same lock as each
@@ -34,7 +53,12 @@ pub struct Speaker {
 }
 
 impl Speaker {
-    pub fn start(media: Arc<Media>, services: Services, speech: VoiceSpeech) -> (Self, mpsc::UnboundedReceiver<Said>) {
+    pub fn start(
+        media: Arc<Media>,
+        services: Services,
+        speech: VoiceSpeech,
+        log: VoiceLog,
+    ) -> (Self, mpsc::UnboundedReceiver<Said>) {
         let (queue, mut sentences) = mpsc::channel::<Say>(QUEUED_SENTENCES);
         let (said, reports) = mpsc::unbounded_channel();
         let handoff = Arc::new(Mutex::new(0u64));
@@ -44,6 +68,7 @@ impl Speaker {
                 if *generation.lock().await != say.generation {
                     continue;
                 }
+                let asked = Instant::now();
                 let (pieces, mut synthesized) = mpsc::channel(QUEUED_PIECES);
                 let synthesis = {
                     let services = services.clone();
@@ -52,40 +77,65 @@ impl Speaker {
                     tokio::spawn(async move { services.synthesize(&speech, &text, &pieces).await })
                 };
                 let mut samples = 0u64;
-                let mut hushed = false;
+                let mut outcome = Handoff::Taken;
                 while let Some(piece) = synthesized.recv().await {
-                    let current = generation.lock().await;
-                    if *current != say.generation {
-                        hushed = true;
+                    if samples == 0 {
+                        log.line(format_args!(
+                            "speech {}: first audio synthesized after {}ms",
+                            say.utterance,
+                            asked.elapsed().as_millis()
+                        ));
+                    }
+                    outcome = hand_off(&media, &generation, &say, &piece, &log).await;
+                    if !matches!(outcome, Handoff::Taken) {
                         break;
                     }
-                    if media.speak(&say.utterance, &piece, false).await.is_err() {
-                        hushed = true;
-                        break;
-                    }
-                    drop(current);
                     samples += piece.len() as u64;
-                    let _ = said.send(Said::Progress { utterance: say.utterance.clone(), samples });
+                    let _ = said.send(Said::Progress {
+                        utterance: say.utterance.clone(),
+                        samples,
+                    });
                 }
                 synthesis.abort();
-                if hushed {
+                let refused = match outcome {
+                    Handoff::Hushed => continue,
+                    Handoff::Refused(error) => Some(error),
+                    Handoff::Taken => None,
+                };
+                let failed = match synthesis.await {
+                    Ok(Err(error)) if refused.is_none() => Some(error),
+                    _ => refused,
+                };
+                let current = generation.lock().await;
+                if *current != say.generation {
                     continue;
                 }
-                match synthesis.await {
-                    Ok(Ok(())) | Err(_) => {}
-                    Ok(Err(error)) => {
-                        let _ = said.send(Said::Failed { utterance: say.utterance.clone(), error });
+                // An utterance the media host has begun must be ended, even
+                // cut short, or every one after it is refused.
+                if samples > 0 {
+                    if let Err(error) = media.speak(&say.utterance, &[], true).await {
+                        log.line(format_args!(
+                            "speech {}: ending it failed: {error}",
+                            say.utterance
+                        ));
+                        let _ = said.send(Said::Failed {
+                            utterance: say.utterance.clone(),
+                            error,
+                        });
+                        continue;
                     }
                 }
-                let current = generation.lock().await;
-                if *current == say.generation && samples > 0 {
-                    if let Err(error) = media.speak(&say.utterance, &[], true).await {
-                        let _ = said.send(Said::Failed { utterance: say.utterance.clone(), error });
-                    }
-                } else if samples == 0 {
+                drop(current);
+                let failed = failed
+                    .or_else(|| (samples == 0).then(|| VoiceError::Speech("no audio".into())));
+                if let Some(error) = failed {
+                    log.line(format_args!(
+                        "speech {}: failed after {samples} samples: {error}",
+                        say.utterance
+                    ));
                     let _ = said.send(Said::Failed {
                         utterance: say.utterance.clone(),
-                        error: VoiceError::Speech("no audio".into()),
+                        error,
                     });
                 }
             }
@@ -96,15 +146,289 @@ impl Speaker {
     pub async fn say(&self, utterance: String, text: String) -> Result<(), VoiceError> {
         let generation = *self.handoff.lock().await;
         self.queue
-            .send(Say { generation, utterance, text })
+            .send(Say {
+                generation,
+                utterance,
+                text,
+            })
             .await
             .map_err(|_| VoiceError::Speech("The speaker stopped.".into()))
     }
 
     /// Drops every queued sentence and stops playback.
-    pub async fn hush(&self, media: &Media) -> Result<gents_protocol::client_media::MediaHushed, VoiceError> {
+    pub async fn hush(
+        &self,
+        media: &Media,
+    ) -> Result<gents_protocol::client_media::MediaHushed, VoiceError> {
         let mut generation = self.handoff.lock().await;
         *generation += 1;
         media.hush().await
+    }
+}
+
+/// Hands `piece` to the media host, waiting while its queue is full; the lock
+/// is let go between tries, so a hush is never held up.
+async fn hand_off(
+    media: &Media,
+    generation: &Mutex<u64>,
+    say: &Say,
+    piece: &[i16],
+    log: &VoiceLog,
+) -> Handoff {
+    let mut waited: Option<Instant> = None;
+    loop {
+        let current = generation.lock().await;
+        if *current != say.generation {
+            return Handoff::Hushed;
+        }
+        match media.speak(&say.utterance, piece, false).await {
+            Ok(()) => {
+                if let Some(since) = waited {
+                    log.line(format_args!(
+                        "speech {}: queue had room again after {}ms",
+                        say.utterance,
+                        since.elapsed().as_millis()
+                    ));
+                }
+                return Handoff::Taken;
+            }
+            Err(error) if queue_full(&error) => {
+                drop(current);
+                if waited.is_none() {
+                    log.line(format_args!(
+                        "speech {}: media queue full, waiting for it to play",
+                        say.utterance
+                    ));
+                    waited = Some(Instant::now());
+                }
+                tokio::time::sleep(QUEUE_RETRY).await;
+            }
+            Err(error) => {
+                log.line(format_args!(
+                    "speech {}: media host refused audio: {error}",
+                    say.utterance
+                ));
+                return Handoff::Refused(error);
+            }
+        }
+    }
+}
+
+fn queue_full(error: &VoiceError) -> bool {
+    matches!(error, VoiceError::Media(message) if message.contains(QUEUE_FULL))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use serde_json::{json, Value};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    /// A speech service answering every request with `bytes` of PCM.
+    async fn speech_service(bytes: usize) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                tokio::spawn(async move {
+                    let mut buffer = Vec::new();
+                    loop {
+                        let head_end = loop {
+                            if let Some(end) =
+                                buffer.windows(4).position(|window| window == b"\r\n\r\n")
+                            {
+                                break end + 4;
+                            }
+                            let mut chunk = [0; 4096];
+                            match socket.read(&mut chunk).await {
+                                Ok(0) | Err(_) => return,
+                                Ok(read) => buffer.extend_from_slice(&chunk[..read]),
+                            }
+                        };
+                        let head = String::from_utf8_lossy(&buffer[..head_end]).to_lowercase();
+                        let length = head
+                            .lines()
+                            .find_map(|line| line.strip_prefix("content-length:"))
+                            .map_or(0, |value| value.trim().parse::<usize>().unwrap());
+                        while buffer.len() < head_end + length {
+                            let mut chunk = [0; 4096];
+                            match socket.read(&mut chunk).await {
+                                Ok(0) | Err(_) => return,
+                                Ok(read) => buffer.extend_from_slice(&chunk[..read]),
+                            }
+                        }
+                        buffer.drain(..head_end + length);
+                        let reply = format!("HTTP/1.1 200 OK\r\ncontent-length: {bytes}\r\n\r\n");
+                        if socket.write_all(reply.as_bytes()).await.is_err()
+                            || socket.write_all(&vec![1; bytes]).await.is_err()
+                        {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        format!("http://{address}/v1/audio/speech")
+    }
+
+    /// The speak calls a fake media host received: utterance, samples, end.
+    type Calls = Arc<std::sync::Mutex<Vec<(String, usize, bool)>>>;
+
+    /// A media host that refuses the first `full` audio pieces as a full
+    /// queue and, if `broken`, every piece of utterance `broken` with
+    /// another error; it records the speak calls it takes.
+    fn media_host(full: usize, broken: Option<&'static str>) -> (Arc<Media>, Calls) {
+        let (engine_side, host_side) = tokio::io::duplex(1 << 20);
+        let (engine_read, engine_write) = tokio::io::split(engine_side);
+        let (mut host_read, mut host_write) = tokio::io::split(host_side);
+        let calls: Calls = Arc::default();
+        let taken = calls.clone();
+        let refusals = Arc::new(AtomicUsize::new(full));
+        tokio::spawn(async move {
+            loop {
+                let mut header = [0; 4];
+                if host_read.read_exact(&mut header).await.is_err() {
+                    return;
+                }
+                let mut body = vec![0; u32::from_be_bytes(header) as usize];
+                host_read.read_exact(&mut body).await.unwrap();
+                let call: Value = serde_json::from_slice(&body).unwrap();
+                let operation = &call["operation"];
+                let mut error = Value::Null;
+                if operation["command"] == "speak" {
+                    let utterance = operation["utterance"].as_str().unwrap().to_owned();
+                    let pcm = operation["pcm"].as_str().unwrap();
+                    let samples = pcm.len() / 4 * 3 / 2;
+                    let end = operation["end"].as_bool().unwrap();
+                    if samples > 0 && broken == Some(utterance.as_str()) {
+                        error = json!("The device went away.");
+                    } else if samples > 0 && refuse(&refusals) {
+                        error = json!(QUEUE_FULL);
+                    } else {
+                        taken.lock().unwrap().push((utterance, samples, end));
+                    }
+                }
+                let reply = json!({ "id": call["id"], "result": null, "error": error })
+                    .to_string()
+                    .into_bytes();
+                if host_write
+                    .write_all(&(reply.len() as u32).to_be_bytes())
+                    .await
+                    .is_err()
+                    || host_write.write_all(&reply).await.is_err()
+                {
+                    return;
+                }
+            }
+        });
+        let (media, _heard) = Media::connect(engine_read, engine_write);
+        (Arc::new(media), calls)
+    }
+
+    /// Takes one refusal if any are left.
+    fn refuse(left: &AtomicUsize) -> bool {
+        let mut now = left.load(Ordering::SeqCst);
+        while now > 0 {
+            match left.compare_exchange(now, now - 1, Ordering::SeqCst, Ordering::SeqCst) {
+                Ok(_) => return true,
+                Err(actual) => now = actual,
+            }
+        }
+        false
+    }
+
+    fn speech(url: String) -> VoiceSpeech {
+        VoiceSpeech {
+            url,
+            model: "tts".into(),
+            voice: None,
+            sample_rate: 24_000,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_full_queue_is_waited_out_and_nothing_is_lost() {
+        let url = speech_service(9_600).await;
+        let (media, calls) = media_host(3, None);
+        let (speaker, mut said) =
+            Speaker::start(media, Services::default(), speech(url), VoiceLog::off());
+        speaker
+            .say("u1".into(), "First sentence.".into())
+            .await
+            .unwrap();
+        speaker
+            .say("u2".into(), "Second sentence.".into())
+            .await
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, _, end)| *end)
+            .count()
+            < 2
+        {
+            assert!(Instant::now() < deadline, "{:?}", calls.lock().unwrap());
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let calls = calls.lock().unwrap().clone();
+        let audio = |utterance: &str| -> usize {
+            calls
+                .iter()
+                .filter(|(said, _, _)| said == utterance)
+                .map(|(_, samples, _)| samples)
+                .sum()
+        };
+        assert_eq!(audio("u1"), 4_800);
+        assert_eq!(audio("u2"), 4_800);
+        assert_eq!(calls.last().unwrap(), &("u2".to_owned(), 0, true));
+        while let Ok(report) = said.try_recv() {
+            assert!(
+                !matches!(report, Said::Failed { .. }),
+                "a full queue is not a failure"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn refused_audio_is_reported_and_the_next_sentence_still_plays() {
+        let url = speech_service(9_600).await;
+        let (media, calls) = media_host(0, Some("u1"));
+        let (speaker, mut said) =
+            Speaker::start(media, Services::default(), speech(url), VoiceLog::off());
+        speaker
+            .say("u1".into(), "First sentence.".into())
+            .await
+            .unwrap();
+        speaker
+            .say("u2".into(), "Second sentence.".into())
+            .await
+            .unwrap();
+        let failed = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(Said::Failed { utterance, .. }) = said.recv().await {
+                    break utterance;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(failed, "u1");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(said, _, end)| said == "u2" && *end)
+        {
+            assert!(Instant::now() < deadline, "{:?}", calls.lock().unwrap());
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
 }

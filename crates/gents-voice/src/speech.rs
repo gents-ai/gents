@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use futures_util::StreamExt;
 use gents_documents::{VoiceSpeech, VoiceTranscription};
 use serde::Deserialize;
@@ -9,10 +11,26 @@ use crate::VoiceError;
 /// Speech is handed to the media host in pieces of at most this many
 /// samples, so playback starts before synthesis ends.
 const PIECE: usize = 4_800;
+/// A local model server that cannot be reached at once is not running.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// A request that goes this long without a byte has stalled: a reply would
+/// otherwise wait on it forever. Loading a model takes a few seconds at most.
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Services {
     http: reqwest::Client,
+}
+
+impl Default for Services {
+    fn default() -> Self {
+        let http = reqwest::Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .read_timeout(READ_TIMEOUT)
+            .build()
+            .unwrap_or_default();
+        Self { http }
+    }
 }
 
 #[derive(Deserialize)]

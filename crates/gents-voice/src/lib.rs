@@ -6,6 +6,7 @@
 pub mod decide;
 mod engine;
 mod listen;
+mod log;
 mod media;
 mod sentences;
 mod speaker;

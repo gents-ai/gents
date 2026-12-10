@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use anyhow::{ensure, Result};
 
-use gents_protocol::client_media::{MediaHushed, MAX_QUEUED_SECONDS};
+use gents_protocol::client_media::{MediaHushed, MAX_QUEUED_SECONDS, QUEUE_FULL};
 
 /// Utterances queued and not yet spoken.
 const MAX_UTTERANCES: usize = 256;
@@ -181,7 +181,7 @@ impl Speaker {
                 .max(self.discarded);
         ensure!(
             pending + samples.len() as u64 <= self.limit && self.producer.slots() >= samples.len(),
-            "Too much speech is queued. Hush or wait for it to play."
+            "{QUEUE_FULL}"
         );
         if let Ok(mut chunk) = self.producer.write_chunk(samples.len()) {
             let (first, second) = chunk.as_mut_slices();
