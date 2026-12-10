@@ -527,19 +527,23 @@ describe("a click on a notification", () => {
 
   const teller = (platform: NotifyPlatform) => {
     const opened: Route[] = [];
+    const openedIn: (string | undefined)[] = [];
     const offered: { title: string; open: () => void }[] = [];
     let back = () => {};
     const { tell } = createTeller({
       platform,
       now: () => 0,
-      open: (to) => void opened.push(to),
+      open: (to, window) => {
+        opened.push(to);
+        openedIn.push(window);
+      },
       offer: (o, open) => void offered.push({ title: o.title, open }),
       onFocus: (then) => {
         back = then;
         return () => {};
       },
     });
-    return { tell, opened, offered, back: () => back() };
+    return { tell, opened, openedIn, offered, back: () => back() };
   };
 
   it("opens what it is about where the platform reports clicks, offering nothing", async () => {
@@ -575,8 +579,29 @@ describe("a click on a notification", () => {
     expect(t.opened).toEqual([{ name: "plugin", pluginId: "board" }]);
   });
 
+  it("opens what it is about in the view the shell brought forward", async () => {
+    let heard: (click: { id: string; window?: string }) => void = () => {};
+    const router = clickRouter(async (h) => {
+      heard = h;
+    });
+    const t = teller({
+      supported: true,
+      permission: async () => "granted",
+      request: async () => "granted",
+      show: async (n) => {
+        await router.expect(n.onClick, "finished");
+      },
+      reportsClicks: true,
+    });
+    t.tell(notice);
+    await settle();
+    heard({ id: "finished", window: "gents-view-2" });
+    expect(t.opened).toEqual([{ name: "plugin", pluginId: "board" }]);
+    expect(t.openedIn).toEqual(["gents-view-2"]);
+  });
+
   it("routes only the latest click of notices posted in one another's place", async () => {
-    let heard: (id: string) => void = () => {};
+    let heard: (click: { id: string; window?: string }) => void = () => {};
     const router = clickRouter(async (h) => {
       heard = h;
     });
@@ -585,13 +610,13 @@ describe("a click on a notification", () => {
     const a = await router.expect(first, "finished");
     const b = await router.expect(second, "finished");
     expect(b).toBe(a);
-    heard(b);
+    heard({ id: b });
     expect(second).toHaveBeenCalledTimes(1);
     expect(first).not.toHaveBeenCalled();
   });
 
   it("reaches the callback it was posted with once, by the id the shell reports", async () => {
-    let heard: (id: string) => void = () => {};
+    let heard: (click: { id: string; window?: string }) => void = () => {};
     const router = clickRouter(async (h) => {
       heard = h;
     });
@@ -600,13 +625,13 @@ describe("a click on a notification", () => {
     const a = await router.expect(first);
     const b = await router.expect(second);
     expect(a).not.toBe(b);
-    heard(b);
-    heard(b);
-    heard("unknown");
+    heard({ id: b });
+    heard({ id: b });
+    heard({ id: "unknown" });
     expect(second).toHaveBeenCalledTimes(1);
     expect(first).not.toHaveBeenCalled();
     router.forget(a);
-    heard(a);
+    heard({ id: a });
     expect(first).not.toHaveBeenCalled();
   });
 });

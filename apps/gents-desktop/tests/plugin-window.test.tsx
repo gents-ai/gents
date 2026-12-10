@@ -38,6 +38,7 @@ import {
   useClosesWhenPluginGone,
   useNavigationFromPluginWindows,
 } from "@/app/pluginWindow";
+import { useOpenedPlaces } from "@/app/useOpenedPlaces";
 import { buildUxHost, resetUxDoors } from "@/hooks/useUxHost";
 import { href } from "@/lib/router";
 import { PluginPageScreen } from "@/screens/PluginPageScreen";
@@ -384,6 +385,20 @@ describe("a place a windowed page asks to go to", () => {
     renderHook(() => useNavigationFromPluginWindows(go));
     await act(async () => {});
     act(() => shell.tell("desktop://plugin-navigate", { path: "/packs" }));
+    expect(go).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a place another window sends", () => {
+  it("is gone to by whichever view it is sent to", async () => {
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    const go = vi.fn();
+    shell.here.label = "gents-view-2";
+    renderHook(() => useOpenedPlaces(go));
+    await act(async () => {});
+    act(() => shell.tell("desktop://open-place", { path: "/packs/acme%2Ftools" }));
+    expect(go).toHaveBeenLastCalledWith({ name: "packs", item: "acme/tools" });
+    act(() => shell.tell("desktop://open-place", { path: 7 }));
     expect(go).toHaveBeenCalledTimes(1);
   });
 });

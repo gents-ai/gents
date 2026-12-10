@@ -45,6 +45,7 @@ import {
   type PluginWindowStart,
 } from "./ui/app/pluginWindow";
 import { useFirstRun } from "./ui/app/useFirstRun";
+import { useOpenedPlaces } from "./ui/app/useOpenedPlaces";
 import { WindowControls } from "./ui/app/WindowControls";
 import { useDockVisit } from "./ui/app/workspace";
 import { useHomeDid, useStartup } from "./ui/hooks/useClient";
@@ -217,6 +218,7 @@ function AppReactions({ app, bridge }: { app: DesktopApp; bridge: DesktopBridge 
   /* the UX plugin host and its doors: reads the stores, re-renders nothing */
   useUxHost(app, bridge.listenToUpdates);
   useNavigationFromPluginWindows();
+  useOpenedPlaces();
   return <NodeNavigationGuard />;
 }
 

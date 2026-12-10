@@ -2,10 +2,15 @@ import { Bell } from "lucide-react";
 import { toast } from "sonner";
 import { showChoice } from "../../components/ChoiceToast";
 import { notifyOffered, preferences } from "@/preferences";
-import { appInFront, inNativeShell } from "../../../lib/nativeShell";
+import {
+  appInFront,
+  inNativeShell,
+  openPlaceIn,
+  windowLabel,
+} from "../../../lib/nativeShell";
 import { isMobileTauriShell } from "../../../lib/shellPlatform";
 import { errorText } from "../../../lib/errorText";
-import { navigate, type Route } from "../router";
+import { navigate, pathFor, type Route } from "../router";
 import { notifyDue, showNotificationsOn, turnOn, type Due } from "./permission";
 import { notifyPlatform, type Notice, type NotifyPlatform } from "./platform";
 
@@ -52,7 +57,8 @@ export type PaceDeps = {
   /** a window of the app that would show the notice itself is in front,
       this one or another; a plugin's own window counts only with `pages` */
   appInFront: (pages: boolean) => Promise<boolean>;
-  open: (to: Route) => void;
+  /** opens `to` here, or in the view labelled `window` */
+  open: (to: Route, window?: string) => void;
   /** offers to open what a notification was about, in the app */
   offer: (offer: Offer, open: () => void) => void;
   /** calls `then` each time the window comes back to the front */
@@ -103,7 +109,10 @@ export const paceDefaults = (): PaceDeps => ({
     inNativeShell() && !isMobileTauriShell()
       ? appInFront(pages)
       : Promise.resolve(false),
-  open: navigate,
+  open: (to, window) =>
+    window && inNativeShell() && window !== windowLabel()
+      ? void openPlaceIn(window, pathFor(to)).catch(notShown)
+      : navigate(to),
   offer: (offer, open) =>
     void toast(offer.title, { action: { label: offer.action, onClick: open } }),
   onFocus: (then) => {
@@ -285,9 +294,9 @@ export function createTeller(
         title: notice.title,
         body: notice.body,
         replaces: notice.replaces,
-        onClick: () => {
+        onClick: (window) => {
           pending = [];
-          deps.open(notice.to);
+          deps.open(notice.to, window);
         },
       })
       .then((shown) => {
