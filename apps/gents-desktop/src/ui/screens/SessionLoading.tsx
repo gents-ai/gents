@@ -42,7 +42,7 @@ export function SessionLoading() {
     if (STILL) return;
     const t = setInterval(() => setFrame((f) => (f + 1) % FRAMES.length), FRAME_MS);
     return () => clearInterval(t);
-  }, []);
+  }, [STILL]);
   useEffect(() => {
     const t = setTimeout(() => setWaiting(true), STILL_WAITING_MS);
     return () => clearTimeout(t);

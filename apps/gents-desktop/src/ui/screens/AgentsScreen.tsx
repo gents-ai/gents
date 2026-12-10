@@ -1,4 +1,4 @@
-import { memo, useCallback, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { useStore } from "zustand";
 import {
   ChevronDown,
@@ -47,7 +47,7 @@ import { cn } from "@gents/ui/lib/utils";
 import { ScrollArea } from "@gents/ui/components/scroll-area";
 import { configIsRead, inferenceIsConfigured, isLocalNode } from "@/lib/firstRun";
 import { connectionLine } from "@/lib/nodeConnection";
-import { href } from "@/lib/router";
+import { href, replace, type Route } from "@/lib/router";
 import { NodeAvatar, nodeAvatarOf } from "./AgentAvatar";
 import { NodeHoverCard } from "./HoverCards";
 import { StateDot, statusTone } from "./NodeFacts";
@@ -64,7 +64,7 @@ import { supportsLocalManagedServer } from "../../lib/shellPlatform";
 import { SetupScreen } from "./setup/SetupScreen";
 import { activityOf, useFleet } from "@/hooks/useFleet";
 import { fleetNodes } from "@/lib/scope";
-import type { NodeView } from "../../hooks/fleetStore";
+import { nodeOf, type NodeView } from "../../hooks/fleetStore";
 import { useShallow } from "zustand/react/shallow";
 import { errorText } from "../../lib/errorText";
 import { accessFailure, accessStanding } from "../../lib/accessStanding";
@@ -72,7 +72,49 @@ import { useHidden } from "@/lib/hidden";
 import { usePackGroups } from "./agent/ListDetail";
 import { preferences, useOpenOn } from "@/preferences";
 
-export function AgentsScreen() {
+const SETUP_PLACE: Route = { name: "localNodeSetup" };
+const SETTINGS_PLACE: Route = { name: "localNodeSettings" };
+
+/** Whether a node's row asks for its inference to be set up: its
+    configuration is read here, it is connected, and nothing infers. */
+const needsSetup = (d: NodeView, configRead: boolean) =>
+  configRead &&
+  projectRuntimeConnectionStatus(d.runtimeConnection).reason === "connected" &&
+  !inferenceIsConfigured(d);
+
+/** The local node's configuration, where its row's Configure goes, or its
+    inference while its row says setup is needed; the nodes page when this
+    machine has no node. */
+export function LocalNodeSettings() {
+  const { stores } = useApp();
+  const bootstrap = useBootstrap();
+  const nodeDid = bootstrap?.initNodeDid ?? null;
+  const node = useFleet((fleet) => nodeOf(fleet, nodeDid));
+  const configRead = useStore(stores.client, (state) =>
+    state.snapshot && nodeDid ? configIsRead(state.snapshot, nodeDid) : false,
+  );
+  useEffect(() => {
+    if (!bootstrap) return;
+    replace(
+      SETTINGS_PLACE,
+      nodeDid
+        ? {
+            name: "agent",
+            nodeDid,
+            section: node && needsSetup(node, configRead) ? "inference" : "agent",
+          }
+        : { name: "nodes" },
+    );
+  }, [bootstrap, nodeDid, node, configRead]);
+  return null;
+}
+
+/** The nodes page. `setUpLocal` opens it on setting up a node on this
+    machine while none is configured, and keeps setup open while setup
+    itself configures one; closing it comes back to the page. With a local
+    node configured, the place gives way to that node's page, where it is
+    started. */
+export function AgentsScreen({ setUpLocal = false }: { setUpLocal?: boolean } = {}) {
   const {
     actions: { removeRuntime, renameRuntime },
   } = useApp();
@@ -133,14 +175,26 @@ export function AgentsScreen() {
   );
   const groupChoices = usePackGroups("nodes");
   const hiddenOpen = groupChoices.isOpen("hidden", false);
-  if (addingLocal) {
-    return (
-      <SetupScreen
-        localOnly
-        onCancel={() => setAddingLocal(false)}
-        onDone={() => setAddingLocal(false)}
-      />
-    );
+  const offerLocalSetup =
+    bootstrap?.initConfigStatus === "absent" && supportsLocalManagedServer();
+  const localNodeDid = bootstrap?.initNodeDid ?? null;
+  useEffect(() => {
+    if (!setUpLocal || addingLocal || !bootstrap) return;
+    if (offerLocalSetup) setAddingLocal(true);
+    else
+      replace(
+        SETUP_PLACE,
+        localNodeDid
+          ? { name: "agent", nodeDid: localNodeDid, section: "agent" }
+          : { name: "nodes" },
+      );
+  }, [setUpLocal, addingLocal, bootstrap, offerLocalSetup, localNodeDid]);
+  if (addingLocal || (setUpLocal && offerLocalSetup)) {
+    const close = () => {
+      setAddingLocal(false);
+      if (setUpLocal) replace(SETUP_PLACE, { name: "nodes" });
+    };
+    return <SetupScreen localOnly onCancel={close} onDone={close} />;
   }
   /* a request waits among the remote nodes until its node is listed; the
      node's own row then takes its place */
@@ -228,18 +282,16 @@ export function AgentsScreen() {
                     ? "No node runs on this machine; work happens on the remote nodes."
                     : "No remote connections."}
                 </p>
-                {g.key === "local" &&
-                  bootstrap?.initConfigStatus === "absent" &&
-                  supportsLocalManagedServer() && (
-                    <Button
-                      className="mt-3"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => setAddingLocal(true)}
-                    >
-                      Set up local node
-                    </Button>
-                  )}
+                {g.key === "local" && offerLocalSetup && (
+                  <Button
+                    className="mt-3"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setAddingLocal(true)}
+                  >
+                    Set up local node
+                  </Button>
+                )}
               </div>
             )}
             {(g.key !== "hidden" || hiddenOpen) && (
@@ -580,7 +632,7 @@ const AgentRow = memo(function AgentRow({
           )}
         </span>
       </a>
-      {configRead && connection.reason === "connected" && !inferenceIsConfigured(d) && (
+      {needsSetup(d, configRead) && (
         <Button
           size="sm"
           variant="outline"

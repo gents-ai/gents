@@ -103,7 +103,7 @@ test.describe("half-screen window", { tag: OWN_VIEWPORT }, () => {
 
       await page.getByRole("button", { name: "Menu" }).click();
       await page.getByRole("link", { name: "Settings" }).click();
-      await expectInsideViewport(page, page.getByRole("group", { name: "Theme" }));
+      await expectInsideViewport(page, page.getByText("Startup node", { exact: true }));
     });
   }
 

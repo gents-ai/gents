@@ -28,12 +28,16 @@
       "capabilities": [
         "attention",
         "default",
+        "app-in-front",
         "desktop-runtime-admin",
+        "main-window",
+        "menu-bar-setting",
         "native-windows",
         "notifications",
         "open-links",
         "plugin-window",
-        "product-telemetry"
+        "product-telemetry",
+        "run-on-startup"
       ]
     }
   },

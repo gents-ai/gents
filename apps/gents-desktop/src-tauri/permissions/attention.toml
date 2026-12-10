@@ -1,4 +1,4 @@
 [[permission]]
-identifier = "menu-bar-attention"
-description = "Allow the main view to mark the menu bar icon while something waits on the person."
-commands.allow = ["desktop_set_attention"]
+identifier = "menu-bar-status"
+description = "Allow the main view to tell the menu bar icon and its menu how many things wait on the person and how many sessions are working."
+commands.allow = ["desktop_set_menu_bar_status"]

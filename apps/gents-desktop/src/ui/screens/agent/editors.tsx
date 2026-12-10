@@ -1026,10 +1026,17 @@ export function SwitchRow({
   description,
   checked,
   onChange,
+  error,
+  disabled,
 }: Common & { checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <Row label={label} description={description} htmlFor={id}>
-      <Switch id={id} checked={checked} onCheckedChange={onChange} />
+    <Row label={label} description={description} htmlFor={id} error={error}>
+      <Switch
+        id={id}
+        checked={checked}
+        onCheckedChange={onChange}
+        disabled={disabled}
+      />
     </Row>
   );
 }

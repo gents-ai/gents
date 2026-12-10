@@ -95,8 +95,6 @@ export function trayServerFor({
     },
     start: (nodeName) => actions.startLocalServer(nodeName),
     stop: () => actions.stopLocalServer(),
-    restart: (nodeName, authority) => actions.restartLocalServer(nodeName, authority),
-    settle: (status) => actions.settleLocalServer(status),
     offers: actions.localServerOffers,
     watchWait: (listener) =>
       stores.localServer.subscribe((state, prev) => {
