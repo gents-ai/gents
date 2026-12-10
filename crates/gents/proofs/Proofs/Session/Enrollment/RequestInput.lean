@@ -59,6 +59,22 @@ def RequestAttachment.providerKind (a : RequestAttachment) : String :=
   if a.mediaType == "text/plain" then "text"
   else if a.mediaType.startsWith "image/" then "image" else "document"
 
+inductive ClaudeAttachmentBlock where
+  | text
+  | base64 (blockType mediaType data : String)
+  deriving DecidableEq, Repr
+
+/-- Claude's Messages API reads every accepted image format as an `image` block
+and PDFs as a `document` block, so no attachment is dropped or refused there,
+unlike `chatCompletionsSupported`. The base64 source keeps the attachment's media
+type and bytes; Claude takes no image detail. Text attachments are provider text. -/
+def RequestAttachment.claudeBlock (a : RequestAttachment) : ClaudeAttachmentBlock :=
+  if a.providerKind == "text" then .text else .base64 a.providerKind a.mediaType a.data
+
+theorem claude_block_keeps_binary_bytes (a : RequestAttachment) (h : a.providerKind ≠ "text") :
+    a.claudeBlock = .base64 a.providerKind a.mediaType a.data := by
+  simp [RequestAttachment.claudeBlock, h]
+
 /-- The quoted name is supplied by the JSON string codec so filenames cannot
 introduce new header lines. Keep attached file text distinct from authored prose. -/
 def attachmentTextHeader (quotedName : String) : String :=

@@ -34,6 +34,13 @@ private def attachmentProviderJson (a : RequestAttachment) : String :=
       ",\"encoded_text\":" ++ jsonString a.data ++ "}"
   else attachmentNativeJson a false
 
+private def attachmentClaudeJson (a : RequestAttachment) : String :=
+  match a.claudeBlock with
+  | .text => attachmentProviderJson a
+  | .base64 blockType mediaType data =>
+      "{\"type\":" ++ jsonString blockType ++ ",\"source\":{\"type\":\"base64\",\"media_type\":" ++
+        jsonString mediaType ++ ",\"data\":" ++ jsonString data ++ "}}"
+
 private def capturedNativeMessageJson (c : RequestInputCase) : String :=
   let message := PromptAssembly.CapturedContext.authoredMessage c.authoredText c.input.capturedContext
   let blocks := if c.authoredText.isEmpty && !c.input.attachments.isEmpty && c.input.capturedContext.isEmpty then [] else message.blocks.map capturedNativeBlockJson
@@ -257,6 +264,7 @@ structure ProviderParts where
   chatAttachmentsSupported : Bool
   providerParts : List String
   attachmentParts : Json
+  claudeAttachmentParts : Json
   deriving ToJson
 
 /-- The provider boundary converts only inputs whose attachments and captures
@@ -271,7 +279,8 @@ def provider : Family ProviderInput ProviderParts where
       providerParts :=
         if c.authoredText.isEmpty && !c.input.attachments.isEmpty && c.input.capturedContext.isEmpty
         then [] else PromptAssembly.CapturedContext.providerParts c.authoredText c.input.capturedContext
-      attachmentParts := parsed (jsonArray (c.input.attachments.map attachmentProviderJson)) }
+      attachmentParts := parsed (jsonArray (c.input.attachments.map attachmentProviderJson))
+      claudeAttachmentParts := parsed (jsonArray (c.input.attachments.map attachmentClaudeJson)) }
 
 structure ProviderRefused where
   chatAttachmentsSupported : Bool
