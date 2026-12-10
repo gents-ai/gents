@@ -83,6 +83,8 @@ pub const AGENT_OUTPUT_SEGMENT: &str =
     include_str!("../schemas/agent/agent_output_segment.graphql");
 pub const COMPACTION_ENTRY_NAME: &str = "CompactionEntry";
 pub const COMPACTION_ENTRY: &str = include_str!("../schemas/agent/compaction_entry.graphql");
+pub const PRUNE_ENTRY_NAME: &str = "PruneEntry";
+pub const PRUNE_ENTRY: &str = include_str!("../schemas/agent/prune_entry.graphql");
 pub const RENDERED_REQUEST_NAME: &str = "RenderedRequest";
 pub const RENDERED_REQUEST: &str = include_str!("../schemas/agent/rendered_request.graphql");
 pub const RENDERED_REQUEST_BLOCK_NAME: &str = "RenderedRequestBlock";
@@ -315,6 +317,7 @@ pub const ALL: &[&str] = &[
     TOOL_FILE_CONTENT,
     TOOL_FILE_INVENTORY,
     COMPACTION_ENTRY,
+    PRUNE_ENTRY,
     RENDERED_REQUEST,
     RENDERED_REQUEST_BLOCK,
     PROVIDER_CONTEXT_REDUCTION,
@@ -417,6 +420,7 @@ pub const ALL_COLLECTION_NAMES: &[&str] = &[
     TOOL_FILE_CONTENT_NAME,
     TOOL_FILE_INVENTORY_NAME,
     COMPACTION_ENTRY_NAME,
+    PRUNE_ENTRY_NAME,
     RENDERED_REQUEST_NAME,
     RENDERED_REQUEST_BLOCK_NAME,
     PROVIDER_CONTEXT_REDUCTION_NAME,

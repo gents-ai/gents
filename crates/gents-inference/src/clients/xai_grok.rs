@@ -117,11 +117,17 @@ impl crate::auth::http::OAuthHttpPolicy for XaiGrokOAuthPolicy {
 
     fn patch_request_body(
         &self,
-        _call: &gents_loop::provider_call::ProviderCall,
+        call: &gents_loop::provider_call::ProviderCall,
         req: Request<Bytes>,
     ) -> Request<Bytes> {
-        let (parts, body) = req.into_parts();
-        let mut body = body;
+        let (mut parts, mut body) = req.into_parts();
+        if let Some(admission) = &call.admission {
+            if !parts.headers.contains_key("x-grok-conv-id") {
+                if let Ok(value) = HeaderValue::from_str(admission.session_id()) {
+                    parts.headers.insert("x-grok-conv-id", value);
+                }
+            }
+        }
         if parts.uri.path().ends_with("/responses") {
             if let Some(patched) = patch_store_false(&body) {
                 body = patched;
@@ -391,5 +397,39 @@ mod tests {
             &seen[0].request_json,
             "the persisted row and the bytes the network client received must be identical"
         );
+    }
+
+    #[test]
+    fn patch_request_body_sets_x_grok_conv_id_from_session_admission() {
+        use crate::auth::http::OAuthHttpPolicy as _;
+        use gents_loop::provider_call::admission::AdmissionCallContext;
+
+        let policy = XaiGrokOAuthPolicy::default();
+        let mut request = crate::test_support::agent_request("req-grok-conv");
+        request.session_id = "sess-grok-123".to_owned();
+        let admission = AdmissionCallContext::for_request(&request, "agent", "backend");
+        let call = gents_loop::provider_call::ProviderCall {
+            admission: Some(admission),
+            ..Default::default()
+        };
+        for uri in [
+            "https://cli-chat-proxy.grok.com/v1/responses",
+            "https://cli-chat-proxy.grok.com/v1/chat/completions",
+        ] {
+            let req = Request::builder()
+                .method("POST")
+                .uri(uri)
+                .body(Bytes::from_static(br#"{"model":"grok-4.7"}"#))
+                .unwrap();
+            let patched = policy.patch_request_body(&call, req);
+            assert_eq!(
+                patched
+                    .headers()
+                    .get("x-grok-conv-id")
+                    .and_then(|value| value.to_str().ok()),
+                Some("sess-grok-123"),
+                "x-grok-conv-id must be set for {uri}"
+            );
+        }
     }
 }

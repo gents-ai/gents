@@ -40,6 +40,17 @@ pub use publication::{
     publication_guard_until, PLUGIN_PUBLICATION_WAIT_EVENT_TARGET, PUBLICATION_WAIT,
 };
 
+/// Capability-layer policy for tool results that stay verbatim even behind the
+/// sticky pruning cursor (Lean `Compaction.PruneCursor.preserveResultGate`'s
+/// `protectedTool` input). Core stays capability-agnostic; plugin gateways such
+/// as `script` inherit protection from host-observed child `AgentToolCall` rows.
+pub fn is_prune_protected_tool(tool_name: &str) -> bool {
+    matches!(
+        tool_name,
+        "load_skill" | gents_protocol::goal_names::GOAL_TOOL_NAME | MEMORY_TOOL_NAME
+    )
+}
+
 pub(crate) fn configured_node_operation_sources(
     tools: &gents_documents::Tools,
     surfaces: &[gents_documents::DatastoreToolSurfaceDocument],

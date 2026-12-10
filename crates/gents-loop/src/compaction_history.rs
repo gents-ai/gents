@@ -67,6 +67,16 @@ pub fn stubbing_figures<'a>(
     )
 }
 
+/// Per-result target inspected by preservation closures (Lean
+/// `Compaction.preservingSizes`).
+#[derive(Debug, Clone, Copy)]
+pub struct ToolResultPreserveTarget<'a> {
+    pub source_index: usize,
+    pub call_id: &'a str,
+    pub tool_name: Option<&'a str>,
+    pub original_bytes: usize,
+}
+
 pub fn strip_tool_results_sourced(
     messages: Vec<SourcedMessage>,
 ) -> (Vec<SourcedMessage>, FileActivity, Vec<StubReceipt>) {
@@ -78,7 +88,7 @@ pub fn strip_tool_results_sourced_preserving<F>(
     preserve: F,
 ) -> (Vec<SourcedMessage>, FileActivity, Vec<StubReceipt>)
 where
-    F: Fn(usize) -> bool,
+    F: Fn(ToolResultPreserveTarget<'_>) -> bool,
 {
     let mut receipts = Vec::new();
     let file_activity = extract_file_activity_iter(messages.iter().map(|item| &item.message));
@@ -109,12 +119,22 @@ where
                 });
             }
             Message::User { content } => {
-                let keep_verbatim = preserve(source_index);
                 let items: Vec<UserContent> = content
                     .into_iter()
                     .map(|item| match item {
-                        UserContent::ToolResult(tool_result) if !keep_verbatim => {
+                        UserContent::ToolResult(tool_result) => {
                             let result_key = tool_result_key(&tool_result);
+                            let target = ToolResultPreserveTarget {
+                                source_index,
+                                call_id: result_key.as_str(),
+                                tool_name: tool_calls
+                                    .get(&result_key)
+                                    .map(|info| info.name.as_str()),
+                                original_bytes: tool_result_byte_count(&tool_result),
+                            };
+                            if preserve(target) {
+                                return UserContent::ToolResult(tool_result);
+                            }
                             let (result, sizes) = strip_tool_result(tool_result, &tool_calls);
                             if sizes.reported() {
                                 receipts.push(StubReceipt {
@@ -715,6 +735,9 @@ const STUB_JOIN: &str = " — ";
 const STUB_TRUNCATED: &str = ", truncated";
 const STUB_SESSION_ID: &str = ", session_id: ";
 const STUB_REQUEST_ID: &str = ", request_id: ";
+const MAX_STUB_ARG_BYTES: usize = 60;
+const MAX_STUB_ERR_HINT_BYTES: usize = 72;
+const MAX_STUB_DETAIL_BYTES: usize = 120;
 
 const TRUNCATION_MARKERS: [&str; 4] = crate::truncation::TRUNCATION_NOTICE_PREFIXES;
 
@@ -725,6 +748,9 @@ struct StubFacts {
     truncated: bool,
     session_id: Option<String>,
     request_id: Option<String>,
+    /// Text preceding `, call_id: {call_id}` inside `[tool: ...]`; validated
+    /// against the real call's `{tool_name}{argument}` prefix on rebuild.
+    prefix_before_call_id: Option<String>,
 }
 
 /// The IDs of a stub, read only from the fields directly after the result's
@@ -785,13 +811,184 @@ fn parse_stub(tool_result: &ToolResult) -> Option<StubFacts> {
     };
     let (head, count) = body.rsplit_once(", ")?;
     let byte_count = count.strip_suffix(" bytes")?.parse().ok()?;
-    let (session_id, request_id) = stub_ids_after_call_id(head, &tool_result_key(tool_result));
+    let call_id = tool_result_key(tool_result);
+    let (session_id, request_id) = stub_ids_after_call_id(head, &call_id);
+    let prefix_before_call_id = head
+        .rsplit_once(&format!(", call_id: {call_id}"))
+        .map(|(prefix, _)| prefix.to_owned());
     Some(StubFacts {
         byte_count,
         truncated,
         session_id,
         request_id,
+        prefix_before_call_id,
     })
+}
+
+fn sanitize_stub_segment(raw: &str, max_bytes: usize) -> String {
+    let mut cleaned = String::with_capacity(raw.len().min(max_bytes));
+    let mut prev_space = false;
+    for ch in raw.chars() {
+        let mapped = match ch {
+            '\r' | '\n' | '\t' => ' ',
+            c if c.is_control() => ' ',
+            ']' => ')',
+            '"' => '\'',
+            c => c,
+        };
+        if mapped == ' ' {
+            if !prev_space && !cleaned.is_empty() {
+                cleaned.push(' ');
+                prev_space = true;
+            }
+        } else {
+            cleaned.push(mapped);
+            prev_space = false;
+        }
+    }
+    let trimmed = cleaned.trim();
+    // Neutralize any text that could shift the rightmost `, call_id:` anchor
+    // or mimic the recovery sentinel.
+    let safe = trimmed
+        .replace(", call_id:", ", call-id:")
+        .replace(STUB_JOIN, " - ");
+    if safe.len() <= max_bytes {
+        safe
+    } else {
+        let cut = floor_char_boundary(&safe, max_bytes.saturating_sub(3));
+        format!("{}...", safe[..cut].trim_end())
+    }
+}
+
+fn first_nonempty_line(text: &str) -> Option<&str> {
+    text.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && *line != "(empty)")
+}
+
+fn extract_bash_detail(text: &str) -> Option<String> {
+    if let Some(rest) = text.strip_prefix(crate::live_output::COMMAND_OUTPUT_META_PREFIX) {
+        let (meta_line, body) = rest.split_once('\n').unwrap_or((rest, ""));
+        let meta: serde_json::Value = serde_json::from_str(meta_line.trim()).ok()?;
+        let timed_out = meta
+            .get("timed_out")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let ok = meta
+            .get("ok")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true);
+        let status = if timed_out {
+            "timeout".to_owned()
+        } else if let Some(code) = meta.get("exit_code").and_then(serde_json::Value::as_i64) {
+            format!("exit {code}")
+        } else if let Some(s) = meta.get("status").and_then(serde_json::Value::as_str) {
+            sanitize_stub_segment(s, 24)
+        } else if ok {
+            "exit 0".to_owned()
+        } else {
+            "failed".to_owned()
+        };
+        if !ok || timed_out {
+            let err_source = body
+                .split_once("\nstderr:\n")
+                .map(|(_, stderr)| stderr)
+                .and_then(first_nonempty_line)
+                .or_else(|| {
+                    body.split_once("stdout:\n")
+                        .map(|(_, stdout)| {
+                            stdout.split_once("\nstderr:\n").map_or(stdout, |(s, _)| s)
+                        })
+                        .and_then(first_nonempty_line)
+                });
+            if let Some(line) = err_source {
+                let hint = sanitize_stub_segment(line, MAX_STUB_ERR_HINT_BYTES);
+                if !hint.is_empty() {
+                    return Some(format!(", {status}, err \"{hint}\""));
+                }
+            }
+        }
+        return Some(format!(", {status}"));
+    }
+    if text.starts_with("command: ")
+        || text.starts_with("timed out after ")
+        || text.starts_with("command cancelled")
+    {
+        let cancelled = text.starts_with("command cancelled");
+        let timed_out = text.starts_with("timed out after ");
+        let exit_code = text.lines().find_map(|line| {
+            line.strip_prefix("exit_code: ")
+                .and_then(|v| v.trim().parse::<i64>().ok())
+        });
+        let status = if cancelled {
+            "cancelled".to_owned()
+        } else if timed_out {
+            "timeout".to_owned()
+        } else {
+            let code = exit_code?;
+            format!("exit {code}")
+        };
+        if cancelled || timed_out || exit_code.is_some_and(|c| c != 0) {
+            let err_source = text
+                .split_once("\nstderr:\n")
+                .map(|(_, stderr)| stderr)
+                .and_then(first_nonempty_line);
+            if let Some(line) = err_source {
+                let hint = sanitize_stub_segment(line, MAX_STUB_ERR_HINT_BYTES);
+                if !hint.is_empty() {
+                    return Some(format!(", {status}, err \"{hint}\""));
+                }
+            }
+        }
+        return Some(format!(", {status}"));
+    }
+    None
+}
+
+fn extract_script_detail(text: &str) -> Option<String> {
+    if let Some(rest) = text.strip_prefix("plugin gents/script did not return a result:") {
+        let hint = first_nonempty_line(rest)
+            .map(|line| sanitize_stub_segment(line, MAX_STUB_ERR_HINT_BYTES))
+            .filter(|h| !h.is_empty());
+        return match hint {
+            Some(h) => Some(format!(", err \"{h}\"")),
+            None => Some(", failed".to_owned()),
+        };
+    }
+    None
+}
+
+fn extract_result_detail(tool_name: &str, tool_result: &ToolResult) -> Option<String> {
+    let text = single_text(tool_result)?;
+    let detail = if tool_name == "script" {
+        extract_script_detail(text)
+    } else {
+        extract_bash_detail(text)
+    }?;
+    if detail.len() <= MAX_STUB_DETAIL_BYTES {
+        Some(detail)
+    } else {
+        let cut = floor_char_boundary(&detail, MAX_STUB_DETAIL_BYTES.saturating_sub(4));
+        if detail.contains("err \"") {
+            Some(format!("{}...\"", detail[..cut].trim_end()))
+        } else {
+            Some(format!("{}...", detail[..cut].trim_end()))
+        }
+    }
+}
+
+fn validated_existing_detail(prefix_before_call_id: &str, expected_prefix: &str) -> Option<String> {
+    let suffix = prefix_before_call_id.strip_prefix(expected_prefix)?;
+    if suffix.is_empty() || !suffix.starts_with(", ") || suffix.len() > MAX_STUB_DETAIL_BYTES {
+        return None;
+    }
+    if suffix.contains(", call_id:")
+        || suffix.contains(STUB_JOIN)
+        || suffix.chars().any(|c| c.is_control() || c == ']')
+    {
+        return None;
+    }
+    Some(suffix.to_owned())
 }
 
 fn strip_tool_result(
@@ -818,18 +1015,30 @@ fn stub_candidate(
     let truncated = existing
         .as_ref()
         .map_or_else(|| tool_result_was_truncated(tool_result), |it| it.truncated);
-    let (session_id, request_id) = match existing {
-        Some(facts) => (facts.session_id, facts.request_id),
-        None => single_text(tool_result).map_or((None, None), receipt_ids),
-    };
-
     let call_id = tool_result_key(tool_result);
     let info = tool_calls.get(&call_id);
     let tool_name = info.map_or("unknown", |info| info.name.as_str());
     let argument = info
-        .and_then(|info| info.file_path.as_deref())
-        .map(|path| format!("({path})"))
+        .and_then(|info| {
+            info.file_path
+                .as_deref()
+                .or(info.command_summary.as_deref())
+        })
+        .map(|arg| format!("({arg})"))
         .unwrap_or_default();
+    let expected_prefix = format!("{tool_name}{argument}");
+    let detail = match existing.as_ref() {
+        Some(facts) => facts
+            .prefix_before_call_id
+            .as_deref()
+            .and_then(|prefix| validated_existing_detail(prefix, &expected_prefix)),
+        None => extract_result_detail(tool_name, tool_result),
+    }
+    .unwrap_or_default();
+    let (session_id, request_id) = match existing {
+        Some(facts) => (facts.session_id, facts.request_id),
+        None => single_text(tool_result).map_or((None, None), receipt_ids),
+    };
     let truncated = if truncated { STUB_TRUNCATED } else { "" };
     let session = session_id
         .map(|id| format!("{STUB_SESSION_ID}{id}"))
@@ -838,9 +1047,13 @@ fn stub_candidate(
         .map(|id| format!("{STUB_REQUEST_ID}{id}"))
         .unwrap_or_default();
 
-    let recovery = serde_json::json!({"argv": ["output"], "options": {"call_id": call_id}});
+    let recovery_call_id = info
+        .and_then(|info| info.recovery_call_id.as_deref())
+        .unwrap_or(&call_id);
+    let recovery =
+        serde_json::json!({"argv": ["output"], "options": {"call_id": recovery_call_id}});
     format!(
-        "{STUB_HEAD}{tool_name}{argument}, call_id: {call_id}{session}{request}, \
+        "{STUB_HEAD}{expected_prefix}{detail}, call_id: {call_id}{session}{request}, \
          {byte_count} bytes{truncated}{STUB_JOIN}{STUB_RECOVERY}{recovery}{STUB_TAIL}"
     )
 }
@@ -913,8 +1126,59 @@ pub(crate) fn tool_result_key(tool_result: &ToolResult) -> String {
 struct ToolCallInfo {
     name: String,
     file_path: Option<String>,
+    command_summary: Option<String>,
+    recovery_call_id: Option<String>,
     is_read: bool,
     is_write: bool,
+}
+
+fn extract_command_summary(name: &str, arguments: &serde_json::Value) -> Option<String> {
+    if name == "bash" {
+        let cmd = arguments
+            .get("command")
+            .and_then(serde_json::Value::as_str)?;
+        let mut combined = cmd.to_owned();
+        if let Some(args) = arguments.get("args").and_then(serde_json::Value::as_array) {
+            for arg in args.iter().filter_map(serde_json::Value::as_str) {
+                combined.push(' ');
+                combined.push_str(arg);
+            }
+        }
+        let summary = sanitize_stub_segment(&combined, MAX_STUB_ARG_BYTES);
+        return (!summary.is_empty()).then_some(summary);
+    }
+    if name == "script" {
+        if let Some(topic) = arguments.get("help").and_then(serde_json::Value::as_str) {
+            let s = sanitize_stub_segment(&format!("help:{topic}"), MAX_STUB_ARG_BYTES);
+            return (!s.is_empty()).then_some(s);
+        }
+        if let Some(query) = arguments
+            .get("discover")
+            .and_then(serde_json::Value::as_str)
+        {
+            let s = sanitize_stub_segment(&format!("discover:{query}"), MAX_STUB_ARG_BYTES);
+            return (!s.is_empty()).then_some(s);
+        }
+    }
+    None
+}
+
+fn extract_recovery_call_id(name: &str, arguments: &serde_json::Value) -> Option<String> {
+    if name != "sessions" {
+        return None;
+    }
+    let argv = arguments
+        .get("argv")
+        .and_then(serde_json::Value::as_array)?;
+    if argv.first().and_then(serde_json::Value::as_str) != Some("output") {
+        return None;
+    }
+    let raw = arguments
+        .get("options")
+        .and_then(|o| o.get("call_id"))
+        .and_then(serde_json::Value::as_str)
+        .or_else(|| argv.get(1).and_then(serde_json::Value::as_str))?;
+    valid_receipt_id(raw).then(|| raw.to_owned())
 }
 
 pub fn is_read_tool(name: &str) -> bool {
@@ -937,6 +1201,8 @@ impl From<&ToolCall> for ToolCallInfo {
             .and_then(|value| value.as_str())
             .map(ToOwned::to_owned);
         let name = tool_call.function.name.clone();
+        let command_summary = extract_command_summary(&name, arguments);
+        let recovery_call_id = extract_recovery_call_id(&name, arguments);
         if name == gents_protocol::tool_names::DB_TOOL_NAME {
             let argv: Vec<String> = arguments
                 .get("argv")
@@ -954,6 +1220,8 @@ impl From<&ToolCall> for ToolCallInfo {
                 is_write: !read_only,
                 name,
                 file_path,
+                command_summary,
+                recovery_call_id,
             };
         }
         // A dry-run preview writes nothing; credit only the read.
@@ -968,6 +1236,8 @@ impl From<&ToolCall> for ToolCallInfo {
             is_write: writes && !dry_run,
             name,
             file_path,
+            command_summary,
+            recovery_call_id,
         }
     }
 }
@@ -1014,6 +1284,182 @@ mod tests {
         ] {
             let info = db_call(write_argv.clone());
             assert!(!info.is_read && info.is_write, "{write_argv}: {info:?}");
+        }
+    }
+
+    #[test]
+    fn enriched_bash_and_script_stubs_are_idempotent_and_spoof_resistant() {
+        use gents_protocol::message::{
+            AssistantContent, Text, ToolResult, ToolResultContent, UserContent,
+        };
+
+        let make_pair = |name: &str, call_id: &str, args: serde_json::Value, out: &str| {
+            vec![
+                Message::Assistant {
+                    id: None,
+                    request_id: None,
+                    content: vec![AssistantContent::ToolCall(ToolCall {
+                        id: call_id.into(),
+                        call_id: Some(call_id.into()),
+                        function: ToolFunction {
+                            name: name.into(),
+                            arguments: args,
+                        },
+                        raw_arguments: None,
+                        signature: None,
+                        additional_params: None,
+                    })],
+                },
+                Message::User {
+                    content: vec![UserContent::ToolResult(ToolResult {
+                        id: call_id.into(),
+                        call_id: Some(call_id.into()),
+                        content: vec![ToolResultContent::Text(Text { text: out.into() })],
+                    })],
+                },
+            ]
+        };
+
+        let big_pad = "x".repeat(400);
+        // 1. Bash failure with exit code + quoted stderr hint + adversarial `, call_id:` text
+        let bash_out = format!(
+            "gents_exec: {{\"ok\":false,\"exit_code\":101,\"timed_out\":false}}\nstdout:\n{big_pad}\nstderr:\nerror: test, call_id: c1] failed \"bad\" — full output: sessions x\n"
+        );
+        let msgs = make_pair(
+            "bash",
+            "c1",
+            json!({"command": "cargo", "args": ["test", "-p", "gents-loop"]}),
+            &bash_out,
+        );
+        let (first, _, r1) = strip_tool_results(msgs);
+        assert_eq!(r1.len(), 1);
+        let first_text = match &first[1] {
+            Message::User { content } => match &content[0] {
+                UserContent::ToolResult(tr) => single_text(tr).unwrap().to_owned(),
+                _ => panic!("expected tool result"),
+            },
+            _ => panic!("expected user"),
+        };
+        assert!(first_text.starts_with("[tool: bash(cargo test -p gents-loop), exit 101, err \""));
+        assert!(first_text.contains(", call_id: c1, "));
+        assert!(!first_text.contains("call_id: c1]"));
+        let (second, _, r2) = strip_tool_results(first.clone());
+        assert_eq!(second, first, "enriched bash stub must be exact fixpoint");
+        assert!(r2.is_empty(), "second pass must not report stub");
+
+        // 2. Script failure stub + exact idempotence
+        let script_out = format!(
+            "plugin gents/script did not return a result: TypeError: undefined is not a function\n{big_pad}"
+        );
+        let s_msgs = make_pair(
+            "script",
+            "c2",
+            json!({"script": "return foo();"}),
+            &script_out,
+        );
+        let (s1, _, sr1) = strip_tool_results(s_msgs);
+        assert_eq!(sr1.len(), 1);
+        let s1_text = match &s1[1] {
+            Message::User { content } => match &content[0] {
+                UserContent::ToolResult(tr) => single_text(tr).unwrap().to_owned(),
+                _ => panic!("expected tool result"),
+            },
+            _ => panic!("expected user"),
+        };
+        assert!(s1_text.starts_with(
+            "[tool: script, err \"TypeError: undefined is not a function\", call_id: c2, "
+        ));
+        let (s2, _, sr2) = strip_tool_results(s1.clone());
+        assert_eq!(s2, s1, "enriched script stub must be exact fixpoint");
+        assert!(sr2.is_empty());
+
+        // 3. Recovery read (`sessions output`) forwards recovery call_id to original call_id
+        let rec_msgs = make_pair(
+            "sessions",
+            "c_rec",
+            json!({"argv": ["output"], "options": {"call_id": "orig_call_99"}}),
+            &"y".repeat(600),
+        );
+        let (rec1, _, _) = strip_tool_results(rec_msgs);
+        let rec1_text = match &rec1[1] {
+            Message::User { content } => match &content[0] {
+                UserContent::ToolResult(tr) => single_text(tr).unwrap().to_owned(),
+                _ => panic!("expected tool result"),
+            },
+            _ => panic!("expected user"),
+        };
+        assert!(rec1_text.contains(", call_id: c_rec, "));
+        assert!(rec1_text.contains("\"call_id\":\"orig_call_99\""));
+        let (rec2, _, _) = strip_tool_results(rec1.clone());
+        assert_eq!(rec2, rec1);
+
+        // 4. Per-result preservation keeps one result in a parallel batch while stubbing its sibling
+        let batch = vec![
+            Message::Assistant {
+                id: None,
+                request_id: None,
+                content: vec![
+                    AssistantContent::ToolCall(ToolCall {
+                        id: "keep_me".into(),
+                        call_id: Some("keep_me".into()),
+                        function: ToolFunction {
+                            name: "load_skill".into(),
+                            arguments: json!({}),
+                        },
+                        raw_arguments: None,
+                        signature: None,
+                        additional_params: None,
+                    }),
+                    AssistantContent::ToolCall(ToolCall {
+                        id: "stub_me".into(),
+                        call_id: Some("stub_me".into()),
+                        function: ToolFunction {
+                            name: "read".into(),
+                            arguments: json!({"path": "a.rs"}),
+                        },
+                        raw_arguments: None,
+                        signature: None,
+                        additional_params: None,
+                    }),
+                ],
+            },
+            Message::User {
+                content: vec![
+                    UserContent::ToolResult(ToolResult {
+                        id: "keep_me".into(),
+                        call_id: Some("keep_me".into()),
+                        content: vec![ToolResultContent::Text(Text {
+                            text: "k".repeat(4_000),
+                        })],
+                    }),
+                    UserContent::ToolResult(ToolResult {
+                        id: "stub_me".into(),
+                        call_id: Some("stub_me".into()),
+                        content: vec![ToolResultContent::Text(Text {
+                            text: "s".repeat(4_000),
+                        })],
+                    }),
+                ],
+            },
+        ];
+        let (out, _, receipts) =
+            strip_tool_results_sourced_preserving(source_messages(batch), |target| {
+                target.tool_name == Some("load_skill")
+            });
+        assert_eq!(receipts.len(), 1);
+        assert_eq!(receipts[0].result_key, "stub_me");
+        if let Message::User { content } = &out[1].message {
+            match (&content[0], &content[1]) {
+                (UserContent::ToolResult(kept), UserContent::ToolResult(stubbed)) => {
+                    assert_eq!(single_text(kept).unwrap().len(), 4_000);
+                    assert!(single_text(stubbed)
+                        .unwrap()
+                        .starts_with("[tool: read(a.rs), call_id: stub_me"));
+                }
+                _ => panic!("expected two tool results"),
+            }
+        } else {
+            panic!("expected user message");
         }
     }
 }

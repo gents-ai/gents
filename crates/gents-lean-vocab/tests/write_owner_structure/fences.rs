@@ -129,6 +129,11 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "UniqueIndex(CompactionEntry(compaction_key)): the entry is created under its unique key; the ordered message read only bounds the range it summarizes",
     ),
     (
+        "crates/gents-session/src/session/prune_entries.rs::save_prune_entry_with_access::transact_idempotent",
+        1,
+        "UniqueIndex(PruneEntry(prune_key)): the entry is created under its unique key; the ordered message and compaction reads only bound and validate the range it covers",
+    ),
+    (
         "crates/gents-session/src/session/fork.rs::copy_fork_inventory",
         1,
         "Idempotent(the fork copies the inventory it read as a snapshot of the source session; a row the source gains later belongs to the source only)",

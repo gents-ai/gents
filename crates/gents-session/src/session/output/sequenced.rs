@@ -220,11 +220,15 @@ pub async fn load_sequenced_messages_using(
         } else {
             None
         };
+        let is_runtime_context = gents_protocol::output::rows::is_runtime_context_key(
+            &reconstructed.origin.message.message_key,
+        );
         messages.push(SequencedMessage {
             document_id: reconstructed.header.doc_id,
             provider_source,
             canonical_header_doc_id: Some(reconstructed.origin.doc_id),
             request_doc_id: reconstructed.origin.message.request_doc_id,
+            is_runtime_context,
             block_indices,
             sequence,
             message: reconstructed.message,

@@ -9,6 +9,8 @@ type CompactionConfig @policy(id: "$household", resource: "configuration") @inde
     summary_max_output_tokens: Int
     summary_file_list_max: Int
     inference_profile_id: String @index
+    prune_mode: String
+    prune_cache_ttl_seconds: Int
     tags: [String!]
     updated_at: DateTime @index(direction: DESC)
 }

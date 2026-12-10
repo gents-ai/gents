@@ -142,6 +142,8 @@ configuration_view!(
         SUMMARY_MAX_OUTPUT_TOKENS,
         SUMMARY_FILE_LIST_MAX,
         INFERENCE_PROFILE_ID,
+        PRUNE_MODE,
+        PRUNE_CACHE_TTL_SECONDS,
         TAGS,
     ]
 );

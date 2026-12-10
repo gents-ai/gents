@@ -42,6 +42,8 @@ pub fn select_tagged_assistant_blocks(
         block_indices,
         stub_receipts: Vec::new(),
         current_request_context: false,
+        is_runtime_context: false,
+        covered_by_prune_cursor: source.covered_by_prune_cursor,
     })
 }
 
@@ -150,6 +152,8 @@ pub(super) fn tagged_from_sourced(
                         block_indices: Vec::new(),
                         stub_receipts: Vec::new(),
                         current_request_context: false,
+                        is_runtime_context: false,
+                        covered_by_prune_cursor: original.covered_by_prune_cursor,
                     }
                 } else {
                     let original_indices = item
@@ -186,6 +190,8 @@ pub(super) fn tagged_from_sourced(
                     physical_header: original.physical_header.clone(),
                     block_indices: Vec::new(),
                     current_request_context: original.current_request_context,
+                    is_runtime_context: original.is_runtime_context,
+                    covered_by_prune_cursor: original.covered_by_prune_cursor,
                 })
             }
         })
@@ -213,7 +219,7 @@ pub fn provider_view_tagged_preserving<F>(
     preserve: F,
 ) -> Result<Vec<TaggedMessage>, StreamingError>
 where
-    F: Fn(usize) -> bool,
+    F: Fn(crate::compaction::history::ToolResultPreserveTarget<'_>) -> bool,
 {
     let messages = rows.iter().map(|row| row.message.clone()).collect();
     let (sourced, _, receipts) =

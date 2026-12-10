@@ -387,6 +387,8 @@ fn replay_assembly_history(tag: &ReplayTag) -> Vec<TaggedMessage> {
             block_indices: vec![0, 1],
             stub_receipts: Vec::new(),
             current_request_context: false,
+            is_runtime_context: false,
+            covered_by_prune_cursor: false,
         },
     ]
 }
@@ -578,6 +580,8 @@ fn stripping_all_reasoning_keeps_ordinary_blocks_and_their_indices() {
             block_indices: vec![0],
             stub_receipts: Vec::new(),
             current_request_context: false,
+            is_runtime_context: false,
+            covered_by_prune_cursor: false,
         },
         TaggedMessage {
             message_time: None,
@@ -597,6 +601,8 @@ fn stripping_all_reasoning_keeps_ordinary_blocks_and_their_indices() {
             block_indices: vec![0, 1, 2],
             stub_receipts: Vec::new(),
             current_request_context: false,
+            is_runtime_context: false,
+            covered_by_prune_cursor: false,
         },
         TaggedMessage::unassociated(Message::user("next")),
     ];
@@ -647,6 +653,8 @@ async fn unpaired_tool_call_with_reasoning_leaves_no_ghost_assistant_on_openai_w
             block_indices: vec![0, 1],
             stub_receipts: Vec::new(),
             current_request_context: false,
+            is_runtime_context: false,
+            covered_by_prune_cursor: false,
         },
         TaggedMessage {
             message_time: None,
@@ -665,6 +673,8 @@ async fn unpaired_tool_call_with_reasoning_leaves_no_ghost_assistant_on_openai_w
             block_indices: vec![0, 1],
             stub_receipts: Vec::new(),
             current_request_context: false,
+            is_runtime_context: false,
+            covered_by_prune_cursor: false,
         },
         TaggedMessage::unassociated(Message::user("status?")),
     ];
@@ -788,6 +798,8 @@ async fn stripped_reasoning_only_assistant_leaves_no_ghost_on_responses_wire() {
             block_indices: vec![0],
             stub_receipts: Vec::new(),
             current_request_context: false,
+            is_runtime_context: false,
+            covered_by_prune_cursor: false,
         },
         TaggedMessage::unassociated(Message::user("continue")),
     ];
@@ -1280,6 +1292,8 @@ async fn responses_reasoning_returns_only_to_its_issuer_whatever_the_prefix_beca
                     block_indices: vec![0, 1],
                     stub_receipts: Vec::new(),
                     current_request_context: false,
+                    is_runtime_context: false,
+                    covered_by_prune_cursor: false,
                 },
             ];
             let mut new = vec![TaggedMessage::unassociated(Message::user("next"))];
@@ -1437,6 +1451,8 @@ fn source_tagging_matches_the_lean_model() {
                         })
                         .collect(),
                     current_request_context: false,
+                    is_runtime_context: false,
+                    covered_by_prune_cursor: false,
                 }
             })
             .collect::<Vec<_>>();
