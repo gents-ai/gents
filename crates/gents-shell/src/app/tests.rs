@@ -2899,6 +2899,64 @@ fn a_refused_send_stops_working_under_another_clients_turn() {
     );
 }
 
+/// `sent_hi` answered by its turn, then "more" sent while that turn runs and accepted behind it.
+fn more_behind_hi() -> (App, std::sync::mpsc::Receiver<Intent>, String, String) {
+    let (mut app, intents, hi) = sent_hi();
+    app.apply(turn(&hi));
+    type_text(&mut app, "more");
+    press(&mut app, "enter");
+    let more = request_of(&sent(&intents));
+    app.apply(Update::Accepted {
+        session: "s1".to_string(),
+        request: more.clone(),
+    });
+    (app, intents, hi, more)
+}
+
+/// What Stop sends for the turn `turn` of the tab's session.
+fn stop_of(app: &App, turn: &str) -> Intent {
+    Intent::Interrupt {
+        session: "s1".to_string(),
+        agent: app.tabs[0].agent_id.clone(),
+        turn: turn.to_string(),
+    }
+}
+
+#[test]
+fn a_message_accepted_behind_the_running_turn_leaves_stop_and_working_on_it() {
+    let (mut app, intents, hi, _more) = more_behind_hi();
+    assert_eq!(app.tabs[0].turn.as_deref(), Some(hi.as_str()));
+    assert_eq!(app.tabs[0].own_turn.as_deref(), Some(hi.as_str()));
+    assert!(app.tabs[0].following, "the running turn is the tab's");
+    assert!(!app.waiting(), "the accepted message waits on no reply");
+    press(&mut app, "ctrl-c");
+    assert_eq!(intents.try_recv(), Ok(stop_of(&app, &hi)));
+}
+
+#[test]
+fn an_accepted_messages_turn_shows_working_when_it_starts() {
+    let (mut app, intents, hi, more) = more_behind_hi();
+    app.apply(Update::TurnEnded {
+        session: "s1".to_string(),
+        turn: hi,
+    });
+    app.apply(turn(&more));
+    assert!(app.tabs[0].following, "the accepted message is the tab's");
+    assert_eq!(app.tabs[0].own_turn.as_deref(), Some(more.as_str()));
+    press(&mut app, "ctrl-c");
+    assert_eq!(intents.try_recv(), Ok(stop_of(&app, &more)));
+}
+
+#[test]
+fn a_message_accepted_while_the_tab_follows_no_turn_stops_it_working() {
+    let (mut app, _intents, hi) = sent_hi();
+    app.apply(Update::Accepted {
+        session: "s1".to_string(),
+        request: hi,
+    });
+    assert!(!app.tabs[0].following, "the tab follows no turn");
+}
+
 #[test]
 fn an_unsent_line_read_again_with_its_row_is_sent() {
     let (mut app, intents, request) = sent_hi();
