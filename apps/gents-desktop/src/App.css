@@ -8,7 +8,8 @@
 
 /* motion is reduced when the root has data-reduce-motion (the Reduce motion
    setting, or the system's while the setting follows it) or, in documents
-   that never set it (the plugin frame, the preview), when the system asks */
+   that have not set it (the preview page, a plugin frame before its first
+   message), when the system asks */
 @custom-variant motion-reduce {
   &:where([data-reduce-motion] *) {
     @slot;
