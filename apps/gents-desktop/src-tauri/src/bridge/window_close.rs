@@ -34,9 +34,27 @@ pub(super) fn close_action(
     }
 }
 
+/// Whether the Dock icon brings the main view back: when no window shows,
+/// and when the person closed it while another window stays open, since
+/// with the menu bar icon hidden the Dock is the only way back to it.
+/// `main_closed`: hidden by a close, not a native tab that is not selected.
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn reopen_shows_main(any_visible: bool, main_closed: bool) -> bool {
+    !any_visible || main_closed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dock_icon_brings_a_closed_main_view_back_beside_other_windows() {
+        assert!(reopen_shows_main(false, false));
+        assert!(reopen_shows_main(false, true));
+        assert!(reopen_shows_main(true, true));
+        /* a main view in sight, or a tab beside one, keeps its focus */
+        assert!(!reopen_shows_main(true, false));
+    }
 
     #[test]
     fn off_macos_only_the_main_view_hides_for_a_running_runtime() {

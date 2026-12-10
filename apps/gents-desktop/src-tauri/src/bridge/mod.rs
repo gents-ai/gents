@@ -267,11 +267,16 @@ pub fn run() {
         .run(|app, event| {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen {
-                has_visible_windows: false,
+                has_visible_windows,
                 ..
             } = event
             {
-                show_main_window(app);
+                let main_closed = app
+                    .get_webview_window("main")
+                    .is_some_and(|main| main_closed_out_of_sight(app, &main));
+                if window_close::reopen_shows_main(has_visible_windows, main_closed) {
+                    show_main_window(app);
+                }
             }
             #[cfg(not(target_os = "macos"))]
             let _ = (app, event);
