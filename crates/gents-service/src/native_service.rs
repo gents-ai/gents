@@ -32,6 +32,10 @@ pub const SYSTEMD_UNIT: &str = "gents-runtime-native-e2e.service";
 /// supervised runtime logs to the system log. A definition without it still
 /// parses, and its refresh or a managed update renders it.
 pub const SYSTEM_LOG_FLAG: &str = "--system-log";
+/// The `gents server` argument that prevents macOS Keychain access dialogs: a
+/// supervised start waits for the Keychain instead of prompting. A definition
+/// without it still parses.
+pub const NO_KEYCHAIN_PROMPTS_FLAG: &str = "--no-keychain-prompts";
 /// The `gents server` argument a definition renders when the home records a
 /// pack registry.
 pub const REGISTRY_FLAG: &str = "--registry";
@@ -177,12 +181,18 @@ pub struct NativeServiceConfig {
     pub stderr_path: Option<PathBuf>,
 }
 
+/// The signed-in user's home, which holds the service definition, its logs
+/// and the Keychain wait record.
+pub fn user_home() -> Result<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .context("HOME is required to manage a per-user native service")
+}
+
 impl NativeServiceConfig {
     pub fn new(home: PathBuf, executable: PathBuf) -> Result<Self> {
-        let user_home = std::env::var_os("HOME")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .context("HOME is required to manage a per-user native service")?;
+        let user_home = user_home()?;
         let home = normalize_absolute(&home)?;
         if !executable.is_absolute() {
             bail!("native service executable must be an absolute path");
@@ -238,20 +248,36 @@ pub fn runtime_error_log(user_home: &Path) -> PathBuf {
     }
 }
 
+/// Probe with signal 0. A pid that is not a positive `i32` is never probed,
+/// because `kill` would address a process group.
+#[cfg(unix)]
+pub fn process_exists(pid: u32) -> bool {
+    let Some(pid) = i32::try_from(pid).ok().filter(|pid| *pid > 0) else {
+        return false;
+    };
+    // SAFETY: signal 0 only probes for existence.
+    if unsafe { libc::kill(pid, 0) } == 0 {
+        return true;
+    }
+    std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+#[cfg(not(unix))]
+pub fn process_exists(_pid: u32) -> bool {
+    true
+}
+
 /// Waits until `pid` no longer exists; true when it is gone within `timeout`.
 /// A pid that is not a positive `i32` is never waited on, since `kill` would
 /// address a process group.
 #[cfg(unix)]
 pub async fn wait_for_process_exit(pid: u32, timeout: Duration) -> bool {
-    let Some(pid) = i32::try_from(pid).ok().filter(|pid| *pid > 0) else {
+    if i32::try_from(pid).ok().filter(|pid| *pid > 0).is_none() {
         return false;
-    };
+    }
     let deadline = nuclei::time::Instant::now() + timeout;
     loop {
-        // SAFETY: signal 0 only probes for existence.
-        let gone = unsafe { libc::kill(pid, 0) } != 0
-            && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
-        if gone {
+        if !process_exists(pid) {
             return true;
         }
         if nuclei::time::Instant::now() >= deadline {
@@ -1885,8 +1911,18 @@ fn launchd_arguments(plist: &str) -> Result<Vec<String>> {
         || !matches!(
             &values[3..],
             [_] | [_, SYSTEM_LOG_FLAG]
+                | [_, NO_KEYCHAIN_PROMPTS_FLAG]
+                | [_, NO_KEYCHAIN_PROMPTS_FLAG, SYSTEM_LOG_FLAG]
                 | [_, REGISTRY_FLAG, _]
                 | [_, REGISTRY_FLAG, _, SYSTEM_LOG_FLAG]
+                | [_, REGISTRY_FLAG, _, NO_KEYCHAIN_PROMPTS_FLAG]
+                | [
+                    _,
+                    REGISTRY_FLAG,
+                    _,
+                    NO_KEYCHAIN_PROMPTS_FLAG,
+                    SYSTEM_LOG_FLAG
+                ]
         )
     {
         bail!("launchd definition is not a Gents foreground server invocation");

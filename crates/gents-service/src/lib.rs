@@ -8,6 +8,7 @@ pub mod home_state;
 pub mod host_environment;
 pub mod install_link;
 pub mod install_owner;
+pub mod keychain_wait;
 pub mod lifecycle;
 pub mod native_service;
 pub mod network_settings;
