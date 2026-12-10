@@ -226,6 +226,25 @@ mod tests {
             .await
             .context("restart after promotion")?;
         assert_no_legacy_validator_secrets(&paired.backup_home.data);
+        let former = paired
+            .active
+            .embedded_vera()
+            .context("former holder Vera")?;
+        if former.is_active().await {
+            // A successor learned after ACP opens is handled by the server's
+            // demotion watcher. Drive its store operation in this fixture.
+            let certificate =
+                nuclei::time::timeout(crate::test_support::STALL_CEILING, former.demoted())
+                    .await
+                    .context("wait for the former holder to learn the successor")?
+                    .context("the former holder stopped before learning the successor")?;
+            let desk = HomeDesk::open(&paired.active_home.data, &paired.active_home.key)?
+                .context("former holder's home desk")?;
+            desk.attach(&paired.active);
+            desk.follow_demotion(certificate)
+                .await
+                .context("follow the account-approved successor")?;
+        }
         let successor = paired.backup.vera_acp().expect("successor ACP");
         let actor = successor.self_did().expect("successor actor");
         let policy = successor
