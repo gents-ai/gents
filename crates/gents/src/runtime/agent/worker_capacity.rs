@@ -229,10 +229,14 @@ impl WorkerCapacity {
     }
 
     /// Lean `WorkerCapacity.wait`: the request does no work of its own, so it
-    /// gives its worker back for the wait and keeps its ticket.
+    /// gives its worker back for the wait and keeps its ticket. One that was
+    /// queued for a worker gives that claim up too: it waits again, so it holds
+    /// nothing until the wait ends.
     fn wait_ticket(&self, ticket: &WorkerTicket) {
         let mut inner = self.inner();
-        if inner.active.remove(ticket).is_some() {
+        let queued = inner.resuming.iter().any(|(queued, _)| queued == ticket);
+        let held = inner.active.remove(ticket).is_some();
+        if held || queued {
             inner.waiting.insert(ticket.clone());
             inner.resuming.retain(|(queued, _)| queued != ticket);
             self.settle(&mut inner);
@@ -351,6 +355,41 @@ impl WorkerLease {
         tool_name == BASH_TOOL_NAME || tool_name == PROCESS_TOOL_NAME
     }
 
+    /// Lean `WorkerCapacity.beginWait`: counts one more wait in flight and
+    /// reports whether it is the one that gives the worker back.
+    fn begin_wait(&self) -> bool {
+        let mut waits = self.waits.lock().unwrap_or_else(|error| error.into_inner());
+        *waits += 1;
+        *waits == 1
+    }
+
+    /// Lean `WorkerCapacity.endWait`: ends one wait in flight and reports
+    /// whether it was the request's last.
+    fn end_wait(&self) -> bool {
+        let mut waits = self.waits.lock().unwrap_or_else(|error| error.into_inner());
+        if *waits == 0 {
+            return false;
+        }
+        *waits -= 1;
+        *waits == 0
+    }
+
+    /// Lean `WorkerCapacity.wake`: the request queues for a worker behind the
+    /// requests whose wait ended before it.
+    fn wake(&self) {
+        self.capacity.wake_ticket(&self.ticket, self.marker.clone());
+    }
+
+    /// Lean `WorkerCapacity.endWait` then `wake`: ends one wait and, when it was
+    /// the request's last, queues it for a worker. Reports whether it queued.
+    fn finish_wait(&self, wait: WaitGuard) -> bool {
+        if !wait.end() {
+            return false;
+        }
+        self.wake();
+        true
+    }
+
     /// Runs `work` without a worker: the request gives its worker back while
     /// it sits through a tool call on another process and takes one back before
     /// its next work. Re-entering nests under one release, so nested waits keep
@@ -359,28 +398,55 @@ impl WorkerLease {
     where
         F: Future,
     {
-        if !Self::releases_while_waiting(tool_name) {
+        let Some(wait) = WaitGuard::begin(self, tool_name) else {
             return work.await;
-        }
-        let release = {
-            let mut waits = self.waits.lock().unwrap_or_else(|error| error.into_inner());
-            *waits += 1;
-            *waits == 1
         };
-        if release {
-            self.capacity.wait_ticket(&self.ticket);
-        }
         let output = work.await;
-        let reacquire = {
-            let mut waits = self.waits.lock().unwrap_or_else(|error| error.into_inner());
-            *waits -= 1;
-            *waits == 0
-        };
-        if reacquire {
-            self.capacity.wake_ticket(&self.ticket, self.marker.clone());
+        if self.finish_wait(wait) {
             self.capacity.await_worker(&self.ticket).await;
         }
         output
+    }
+}
+
+/// The waits one lease has in flight, as Lean `WorkerCapacity.Wait` counts
+/// them. Dropping it ends its wait, so a wait whose work is dropped mid-flight
+/// leaves the request counting no wait that is over.
+struct WaitGuard {
+    lease: Arc<WorkerLease>,
+    ended: bool,
+}
+
+impl WaitGuard {
+    /// Lean `WorkerCapacity.beginWait`: only the first wait of a lease gives the
+    /// worker back, and a call that works in the request's own process is no
+    /// wait at all.
+    fn begin(lease: &Arc<WorkerLease>, tool_name: &str) -> Option<Self> {
+        if !WorkerLease::releases_while_waiting(tool_name) {
+            return None;
+        }
+        if lease.begin_wait() {
+            lease.capacity.wait_ticket(&lease.ticket);
+        }
+        Some(Self {
+            lease: lease.clone(),
+            ended: false,
+        })
+    }
+
+    /// Lean `WorkerCapacity.endWait`: ends this wait and reports whether it was
+    /// the request's last.
+    fn end(mut self) -> bool {
+        self.ended = true;
+        self.lease.end_wait()
+    }
+}
+
+impl Drop for WaitGuard {
+    fn drop(&mut self) {
+        if !self.ended && self.lease.end_wait() {
+            self.lease.wake();
+        }
     }
 }
 
@@ -543,6 +609,70 @@ mod tests {
         }
     }
 
+    fn poll_once<F: Future + ?Sized>(future: std::pin::Pin<&mut F>) -> std::task::Poll<F::Output> {
+        let waker = futures::task::noop_waker();
+        let mut context = std::task::Context::from_waker(&waker);
+        future.poll(&mut context)
+    }
+
+    /// `count` of the request's waits in flight at once, as Lean
+    /// `WorkerCapacity.Wait` counts them: `inner` runs inside the last one, so
+    /// the request holds no worker while any of them does.
+    fn nested_waits<'a>(
+        lease: &'a Arc<WorkerLease>,
+        tool_name: &'a str,
+        count: usize,
+        inner: std::pin::Pin<Box<dyn Future<Output = StateWire> + 'a>>,
+    ) -> std::pin::Pin<Box<dyn Future<Output = StateWire> + 'a>> {
+        if count == 0 {
+            return inner;
+        }
+        Box::pin(async move {
+            lease
+                .released_while(tool_name, nested_waits(lease, tool_name, count - 1, inner))
+                .await
+        })
+    }
+
+    /// The state Lean's `beginWait s ⟨depth⟩ ticket toolName` reports, where
+    /// `depth` is the waits the request already had in flight.
+    async fn begin_wait_state(
+        capacity: &Arc<WorkerCapacity>,
+        lease: &Arc<WorkerLease>,
+        tool_name: &str,
+        depth: usize,
+    ) -> StateWire {
+        let observed = Arc::new(Mutex::new(None));
+        let inner = {
+            let observed = observed.clone();
+            Box::pin(async move {
+                let state = observe(capacity);
+                *observed.lock().unwrap() = Some(state.clone());
+                state
+            })
+        };
+        let mut waits = nested_waits(lease, tool_name, depth + 1, inner);
+        let _ = poll_once(waits.as_mut());
+        let state = observed.lock().unwrap().clone();
+        state.expect("the last wait of the case ran its work")
+    }
+
+    /// The state Lean's `endWait s ⟨depth⟩ ticket` reports, where `depth` is the
+    /// waits the request had in flight before this one ended. `endWait` carries
+    /// no tool name, so the waits the case drives are the ones that release.
+    async fn end_wait_state(
+        capacity: &Arc<WorkerCapacity>,
+        lease: &Arc<WorkerLease>,
+        depth: usize,
+    ) -> StateWire {
+        let tool_name = gents_protocol::tool_names::BASH_TOOL_NAME;
+        let inner = Box::pin(async move {
+            lease.released_while(tool_name, Box::pin(async {})).await;
+            observe(capacity)
+        });
+        nested_waits(lease, tool_name, depth.saturating_sub(1), inner).await
+    }
+
     #[nuclei::test]
     async fn worker_capacity_transitions_follow_the_lean_model() {
         for case in
@@ -608,8 +738,30 @@ mod tests {
                     let lease = leases
                         .get(&key)
                         .expect("a woken ticket still holds its lease");
-                    capacity.wake_ticket(&key, lease.marker.clone());
+                    lease.wake();
                     Some(observe(&capacity))
+                }
+                "begin_wait" => {
+                    let lease = leases
+                        .get(&key)
+                        .expect("a waiting ticket still holds its lease");
+                    Some(
+                        begin_wait_state(
+                            &capacity,
+                            lease,
+                            &case.input.operation.tool_name,
+                            case.input.operation.depth as usize,
+                        )
+                        .await,
+                    )
+                }
+                "end_wait" => {
+                    let lease = leases
+                        .get(&key)
+                        .expect("a waiting ticket still holds its lease");
+                    Some(
+                        end_wait_state(&capacity, lease, case.input.operation.depth as usize).await,
+                    )
                 }
                 other => panic!("no production operation {other}"),
             };
@@ -713,7 +865,7 @@ mod tests {
     /// A tool call whose work runs inside the request's own process keeps the
     /// request's worker for it, so the level admits no one else meanwhile (Lean
     /// `WorkerCapacity.in_process_calls_keep_the_worker`).
-    #[tokio::test]
+    #[nuclei::test]
     async fn in_process_calls_keep_the_worker() {
         let capacity = WorkerCapacity::new(1);
         let ticket = WorkerTicket::new("doc", "generation");
@@ -740,6 +892,92 @@ mod tests {
                 "{tool_name} works in the request's process, so the request keeps its worker"
             );
         }
+    }
+
+    /// A wait whose work is dropped mid-flight, as a stream dropped in the
+    /// middle of one is, ends that wait: the request takes its worker back and
+    /// its next wait gives it back again, so no wait stays counted (Lean
+    /// `WorkerCapacity.endWait`).
+    #[nuclei::test]
+    async fn a_dropped_wait_leaves_no_wait_counted() {
+        let capacity = WorkerCapacity::new(1);
+        let ticket = WorkerTicket::new("doc", "generation");
+        let lease = holding(&capacity, &ticket).await;
+
+        let (end, ended) = tokio::sync::oneshot::channel::<()>();
+        let mut wait = Box::pin(lease.released_while(
+            gents_protocol::tool_names::BASH_TOOL_NAME,
+            Box::pin(async move {
+                let _ = ended.await;
+            }),
+        ));
+        assert!(
+            poll_once(wait.as_mut()).is_pending(),
+            "the request sits through the wait"
+        );
+        assert!(
+            capacity.is_waiting(&ticket),
+            "the wait gave the worker back"
+        );
+
+        drop(wait);
+        assert!(
+            !capacity.is_waiting(&ticket),
+            "a wait dropped mid-flight is over"
+        );
+        assert!(
+            capacity.holds_a_worker(&ticket),
+            "the request took its worker back when its wait ended"
+        );
+        let _ = end.send(());
+    }
+
+    /// A request that waits again while the worker it asked for is queued gives
+    /// that claim up: it holds nothing until the wait ends, so the level cannot
+    /// admit it twice (Lean `WorkerCapacity.wait`).
+    #[nuclei::test]
+    async fn a_wait_withdraws_a_queued_claim() {
+        let capacity = WorkerCapacity::new(1);
+        let ticket = WorkerTicket::new("doc", "generation");
+        let other = WorkerTicket::new("other", "generation");
+        let lease = holding(&capacity, &ticket).await;
+
+        let (end, ended) = tokio::sync::oneshot::channel::<()>();
+        let mut first = Box::pin(lease.released_while(
+            gents_protocol::tool_names::BASH_TOOL_NAME,
+            Box::pin(async move {
+                let _ = ended.await;
+            }),
+        ));
+        assert!(poll_once(first.as_mut()).is_pending());
+        let other_lease = holding(&capacity, &other).await;
+        end.send(()).unwrap();
+        assert!(
+            poll_once(first.as_mut()).is_pending(),
+            "the level is full, so the request whose wait ended stays queued"
+        );
+        assert_eq!(
+            capacity.snapshot().resuming,
+            vec![ticket.clone()],
+            "the request's ended wait queued it for a worker"
+        );
+        drop(first);
+
+        let mut second = Box::pin(lease.released_while(
+            gents_protocol::tool_names::BASH_TOOL_NAME,
+            Box::pin(std::future::pending::<()>()),
+        ));
+        assert!(poll_once(second.as_mut()).is_pending());
+        assert!(
+            capacity.snapshot().resuming.is_empty(),
+            "a request that waits again gives up the claim its ended wait queued"
+        );
+        assert!(capacity.is_waiting(&ticket));
+        drop(other_lease);
+        assert!(
+            !capacity.holds_a_worker(&ticket),
+            "the level cannot hand the waiting request the worker it gave up"
+        );
     }
 
     /// A daemon handles one request at a time, so a level whose daemons are all

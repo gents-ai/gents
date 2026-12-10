@@ -1,7 +1,7 @@
 ---- MODULE AgentWorkers ----
 \* lean: none
 \* crates: gents, gents-automation, gents-inference, gents-pack, gents-toolcalls
-\* models: CanonicalOutput.Execution.WorkerLevels.level, CanonicalOutput.Execution.WorkerLevels.admit, CanonicalOutput.Execution.WorkerLevels.lane, CanonicalOutput.Execution.WorkerCapacity.wait, CanonicalOutput.Execution.WorkerCapacity.releasesWhileWaiting, Triggers.Durable.observedClaimAllowed
+\* models: CanonicalOutput.Execution.WorkerLevels.level, CanonicalOutput.Execution.WorkerLevels.admit, CanonicalOutput.Execution.WorkerLevels.lane, CanonicalOutput.Execution.WorkerCapacity.wait, CanonicalOutput.Execution.WorkerCapacity.beginWait, CanonicalOutput.Execution.WorkerCapacity.endWait, CanonicalOutput.Execution.WorkerCapacity.releasesWhileWaiting, Triggers.Durable.observedClaimAllowed
 \* Turns of one Agent that each start a delegate of the same Agent and wait
 \* for its result, against the Agent's request workers and its backend's
 \* admission pool (#4191).

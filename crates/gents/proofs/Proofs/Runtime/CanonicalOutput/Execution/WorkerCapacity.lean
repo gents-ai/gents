@@ -107,20 +107,16 @@ worker for them and only its own end gives it back. -/
 def releasesWhileWaiting (toolName : String) : Bool :=
   toolName == "bash" || toolName == "process"
 
-/-- The request gives its worker back for the wait and keeps its ticket. -/
+/-- The request gives its worker back for the wait and keeps its ticket. A
+request already queued for a worker gives up that claim too: it waits again, so
+it must hold nothing until the wait ends. -/
 private def lend (s : State) (ticket : Ticket) : State :=
-  if ticket ∈ s.active then
+  if ticket ∈ s.active ∨ ticket ∈ s.resuming then
     settle { s with
       active := s.active.erase ticket
       waiting := insert ticket s.waiting
       resuming := s.resuming.filter (· ≠ ticket) }
   else s
-
-/-- Decision: a request that sits through a tool call on an external process
-does no work of its own, so it gives its worker back for the wait. A request's
-waits share one lease: it holds no worker while any of them runs. -/
-def wait (s : State) (ticket : Ticket) (toolName : String) : State :=
-  if releasesWhileWaiting toolName then lend s ticket else s
 
 /-- The wait ended: the request queues for a worker behind the requests whose
 wait ended before it. -/
@@ -130,6 +126,36 @@ def wake (s : State) (ticket : Ticket) : State :=
       waiting := s.waiting.erase ticket
       resuming := s.resuming ++ [ticket] }
   else s
+
+/-- Decision: a request that sits through a tool call on an external process
+does no work of its own, so it gives its worker back for the wait. A request's
+waits share one lease: it holds no worker while any of them runs. -/
+def wait (s : State) (ticket : Ticket) (toolName : String) : State :=
+  if releasesWhileWaiting toolName then lend s ticket else s
+
+/-- The waits one lease has in flight. Their number decides which wait gives
+the worker back and which takes it back. -/
+structure Wait where
+  depth : Nat := 0
+  deriving DecidableEq, Repr
+
+/-- Decision: a wait begins. Only the first wait of a lease gives the worker
+back: a request with a wait already in flight holds none, so a nested wait adds
+nothing. A tool call that works inside the request's own process is no wait at
+all and leaves the request's worker where it was. -/
+def beginWait (s : State) (w : Wait) (ticket : Ticket) (toolName : String) : State × Wait :=
+  match w with
+  | ⟨0⟩ => (wait s ticket toolName, if releasesWhileWaiting toolName then ⟨1⟩ else ⟨0⟩)
+  | ⟨n + 1⟩ => if releasesWhileWaiting toolName then (s, ⟨n + 2⟩) else (s, ⟨n + 1⟩)
+
+/-- Decision: the request's wait ends, whether it returned from it or dropped it
+mid-flight. The last wait to end queues the request for a worker; every earlier
+one only lowers the count, so no wait leaves the count stuck. -/
+def endWait (s : State) (w : Wait) (ticket : Ticket) : State × Wait :=
+  match w with
+  | ⟨0⟩ => (s, ⟨0⟩)
+  | ⟨1⟩ => (wake s ticket, ⟨0⟩)
+  | ⟨n + 2⟩ => (s, ⟨n + 1⟩)
 
 /-- Decision: an Agent's worker count changes in place. Growing hands the new
 workers to queued resumers first; shrinking below the busy workers preempts
@@ -205,9 +231,11 @@ theorem wait_activeLimit (s : State) (ticket : Ticket) (toolName : String) :
   · exact lend_activeLimit _ _
   · rfl
 
-/-- A request that waits on an external process holds no worker. -/
+/-- A request that waits on an external process holds no worker, whether it held
+one or was queued for one. -/
 theorem waiting_holds_no_worker (s : State) {ticket : Ticket} (toolName : String)
-    (hrelease : releasesWhileWaiting toolName = true) (h : ticket ∈ s.active) :
+    (hrelease : releasesWhileWaiting toolName = true)
+    (h : ticket ∈ s.active ∨ ticket ∈ s.resuming) :
     ticket ∉ (wait s ticket toolName).active := by
   unfold wait
   rw [if_pos hrelease]
@@ -228,6 +256,39 @@ theorem in_process_calls_keep_the_worker (s : State) (ticket : Ticket) (toolName
     wait s ticket toolName = s := by
   unfold wait
   rw [if_neg (by simp [hkeep])]
+
+/-- The first wait of a lease gives the worker back. -/
+theorem beginWait_gives_the_worker_back {s : State} {ticket : Ticket} (toolName : String)
+    (hrelease : releasesWhileWaiting toolName = true)
+    (h : ticket ∈ s.active ∨ ticket ∈ s.resuming) :
+    ticket ∉ (beginWait s ⟨0⟩ ticket toolName).1.active := by
+  simp only [beginWait, hrelease, if_true, ↓reduceIte]
+  exact waiting_holds_no_worker s toolName hrelease h
+
+/-- A wait that starts while one is already in flight changes nothing: the
+request gave its worker back for the wait in flight. -/
+theorem beginWait_nested_adds_nothing (s : State) (n : Nat) (ticket : Ticket)
+    (toolName : String) (hrelease : releasesWhileWaiting toolName = true) :
+    (beginWait s ⟨n + 1⟩ ticket toolName).1 = s := by
+  simp [beginWait, hrelease]
+
+/-- The last wait to end queues the request for a worker. -/
+theorem endWait_last_queues_for_a_worker (s : State) (ticket : Ticket) :
+    endWait s (⟨1⟩ : Wait) ticket = (wake s ticket, ⟨0⟩) := by
+  simp [endWait]
+
+/-- A wait that ends leaves the count lower by one, so no wait keeps a lease
+counting a wait that is over. -/
+theorem endWait_lowers_the_count (s : State) (ticket : Ticket) (n : Nat) :
+    (endWait s ⟨n + 1⟩ ticket).2.depth = n := by
+  cases n with
+  | zero => simp [endWait]
+  | succ k => simp [endWait]
+
+/-- A wait that never began leaves the count and the state where they were. -/
+theorem endWait_without_a_wait_changes_nothing (s : State) (ticket : Ticket) :
+    endWait s (⟨0⟩ : Wait) ticket = (s, ⟨0⟩) := by
+  simp [endWait]
 
 theorem wake_safe {s : State} (hs : Safe s) (ticket : Ticket) : Safe (wake s ticket) := by
   unfold wake
