@@ -2,6 +2,7 @@ import { within, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { AppearancePanel } from "../src/ui/screens/settings/AppearancePanel";
 import { GeneralPanel } from "../src/ui/screens/settings/GeneralPanel";
 import { renderIn, testApp } from "./app-fixture";
 import * as nativeShell from "../src/lib/nativeShell";
@@ -9,9 +10,9 @@ import * as nativeShell from "../src/lib/nativeShell";
 afterEach(() => vi.restoreAllMocks());
 
 describe("the viewer's preferences", () => {
-  it("apply the theme to the document as the general settings change it", async () => {
+  it("apply the theme to the document as the appearance settings change it", async () => {
     const user = userEvent.setup();
-    renderIn(testApp(), <GeneralPanel />);
+    renderIn(testApp(), <AppearancePanel />);
     const theme = screen.getByRole("group", { name: "Theme" });
     await user.click(within(theme).getByRole("button", { name: "Dark" }));
     expect(document.documentElement.dataset.theme).toBe("dark");
@@ -26,9 +27,9 @@ describe("the viewer's preferences", () => {
     expect(document.documentElement.dataset.theme).toBeUndefined();
   });
 
-  it("reduce motion on the document as the general settings choose it", async () => {
+  it("reduce motion on the document as the appearance settings choose it", async () => {
     const user = userEvent.setup();
-    renderIn(testApp(), <GeneralPanel />);
+    renderIn(testApp(), <AppearancePanel />);
     const choice = screen.getByRole("combobox", { name: "Reduce motion" });
     expect(choice).toHaveTextContent("Match system");
     expect(document.documentElement.dataset.reduceMotion).toBeUndefined();
