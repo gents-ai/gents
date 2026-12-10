@@ -8,13 +8,21 @@ import {
   windowOpen,
 } from "../../../lib/nativeShell";
 import { isPluginSubpath, linkRoute } from "../links";
-import type { Route } from "../router";
-import { systemBlocked, systemBlocks, type Notice } from "./platform";
-import { createTeller, defaultTellerDeps } from "./watch";
+import { navigate, type Route } from "../router";
+import {
+  listed,
+  windowInFront,
+  windowPacer,
+  type Pacer,
+  type Source,
+  type Told,
+} from "./pace";
+import { notifyPlatform, systemBlocked, systemBlocks, type Notice } from "./platform";
 
 export const NOTIFY_TITLE_MAX = 80;
 export const NOTIFY_BODY_MAX = 160;
-/** how many notifications one plugin may raise within `NOTIFY_RATE_WINDOW` */
+/** how many notifications one plugin may show in the app within
+    `NOTIFY_RATE_WINDOW`; the system's are paced instead */
 export const NOTIFY_RATE_COUNT = 5;
 export const NOTIFY_RATE_WINDOW = 60_000;
 
@@ -31,8 +39,8 @@ export type PluginNotifyDeps = {
 
   blocked: () => Promise<boolean>;
   now: () => number;
-  /** through the system, opening `to` when clicked */
-  tell: (notice: Notice & { to: Route }) => Promise<void>;
+  /** this window's teller of system notifications */
+  pacer: Pick<Pacer, "due" | "tell" | "missed">;
   /** in the app, while its window is in front */
   show: (notice: Notice, open: () => void) => void;
   open: (to: Route) => void;
@@ -44,37 +52,33 @@ export type PluginNotifyDeps = {
   ) => void;
 };
 
-const defaults = (): PluginNotifyDeps => {
-  const base = defaultTellerDeps();
-  const teller = createTeller(base);
-  return {
-    enabled: () => flag("notifications") && flag("pack-notifications"),
-    speaks: ({ id }) => !inNativeShell() || speaksHere(id, windowLabel(), windowOpen),
-    switchedOn: pluginNotifyOn,
-    focused: base.focused,
+const defaults = (): PluginNotifyDeps => ({
+  enabled: () => flag("notifications") && flag("pack-notifications"),
+  speaks: ({ id }) => !inNativeShell() || speaksHere(id, windowLabel(), windowOpen),
+  switchedOn: pluginNotifyOn,
+  focused: windowInFront,
 
-    blocked: () => systemBlocks(base.platform).catch(() => false),
-    now: base.now,
-    tell: teller.tell,
-    show: (notice, open) =>
-      void toast(notice.title, {
-        description: notice.body,
-        action: { label: "Open", onClick: open },
-      }),
-    open: base.open,
-    offer: (caller, declared, blocked) => {
-      const { title, description } = turnOnOffer(caller, declared, blocked);
-      void toast(title, {
-        id: `notify-offer:${caller.key}:${declared.kind}`,
-        description,
-        action: {
-          label: "Turn on",
-          onClick: () => preferences.setPluginNotify(caller.key, declared.kind, true),
-        },
-      });
-    },
-  };
-};
+  blocked: () => systemBlocks(notifyPlatform).catch(() => false),
+  now: () => Date.now(),
+  pacer: windowPacer(),
+  show: (notice, open) =>
+    void toast(notice.title, {
+      description: notice.body,
+      action: { label: "Open", onClick: open },
+    }),
+  open: navigate,
+  offer: (caller, declared, blocked) => {
+    const { title, description } = turnOnOffer(caller, declared, blocked);
+    void toast(title, {
+      id: `notify-offer:${caller.key}:${declared.kind}`,
+      description,
+      action: {
+        label: "Turn on",
+        onClick: () => preferences.setPluginNotify(caller.key, declared.kind, true),
+      },
+    });
+  },
+});
 
 export function turnOnOffer(
   caller: UxNotifyCaller,
@@ -110,10 +114,70 @@ const oneLine = (value: string) =>
 
 const sender = (caller: UxNotifyCaller) => oneLine(caller.pack ?? caller.name);
 
+/** A plugin's notice, as the window's pacer holds it. */
+type PackNotice = {
+  /** this notice alone among the plugin's */
+  n: number;
+  /** the plugin's switches' key, its notices' place in the system's list */
+  key: string;
+  pluginId: string;
+  sender: string;
+  line: string;
+  detail: string;
+  to: Route;
+};
+
+/** A plugin's notices go at the window's pace, as the app's own do: the
+    first at once, then what the plugin raised within the pace as one
+    summary that takes the place of its last. */
+function packSource(): Source<PackNotice> {
+  /* the system's notice ids are letters, digits, dashes and underscores */
+  const places = new Map<string, string>();
+  const place = (key: string) => {
+    if (!places.has(key)) places.set(key, `pack-${places.size + 1}`);
+    return places.get(key)!;
+  };
+  return {
+    noticesFor: (notices) => {
+      const byKey = new Map<string, PackNotice[]>();
+      for (const n of notices) byKey.set(n.key, [...(byKey.get(n.key) ?? []), n]);
+      return [...byKey].map(([key, group]): Told => {
+        const { sender, pluginId } = group[0]!;
+        if (group.length === 1) {
+          const { line, detail, to } = group[0]!;
+          const title = `${sender}: ${line}`;
+          return {
+            title,
+            ...(detail ? { body: detail } : {}),
+            said: title,
+            to,
+            many: false,
+            replaces: place(key),
+          };
+        }
+        const title = `${sender}: ${group.length} notifications`;
+        return {
+          title,
+          body: listed(group.map((n) => n.line)),
+          said: title,
+          to: { name: "plugin", pluginId },
+          many: true,
+          replaces: place(key),
+        };
+      });
+    },
+    urgent: () => false,
+    once: (n) => String(n.n),
+    stillDue: () => true,
+  };
+}
+
 export function createPluginNotifier(deps: PluginNotifyDeps = defaults()) {
-  const sent = new Map<string, number[]>();
+  const shown = new Map<string, number[]>();
   /* a kind that's off is offered once while the app runs, not on every try */
   const offered = new Set<string>();
+  const source = packSource();
+  let raised = 0;
   return async (caller: UxNotifyCaller, request: unknown): Promise<UxNotifyOutcome> => {
     const refuse = (why: string): never => {
       throw new Error(`${caller.id}: ctx.notify: ${why}`);
@@ -121,10 +185,6 @@ export function createPluginNotifier(deps: PluginNotifyDeps = defaults()) {
     if (!deps.enabled())
       refuse(
         "notifications from packs are off; the person turns them on under Experimental features",
-      );
-    if (!(await deps.speaks(caller)))
-      refuse(
-        "another window shows this plugin's notifications: its own window while that's open, otherwise the app's main window",
       );
     if (typeof request !== "object" || request === null || Array.isArray(request))
       refuse("pass { kind, title, body?, target? }");
@@ -134,9 +194,10 @@ export function createPluginNotifier(deps: PluginNotifyDeps = defaults()) {
       refuse(
         `kind ${JSON.stringify(kind)} is not declared (declared: ${caller.kinds.map((k) => k.kind).join(", ") || "none"})`,
       );
+    const speaks = await deps.speaks(caller);
     if (!deps.switchedOn(caller.key, declared!.kind)) {
       const once = `${caller.key} ${declared!.kind}`;
-      if (!offered.has(once)) {
+      if (speaks && !offered.has(once)) {
         offered.add(once);
         deps.offer(caller, declared!, await deps.blocked());
       }
@@ -159,28 +220,42 @@ export function createPluginNotifier(deps: PluginNotifyDeps = defaults()) {
       refuse(
         "target must be a place within the plugin's own page, as path segments (`items/42`)",
       );
-    const now = deps.now();
-    const recent = (sent.get(caller.key) ?? []).filter(
-      (at) => now - at < NOTIFY_RATE_WINDOW,
-    );
-    if (recent.length >= NOTIFY_RATE_COUNT)
-      refuse(`at most ${NOTIFY_RATE_COUNT} notifications a minute`);
-    sent.set(caller.key, [...recent, now]);
     const to = linkRoute({
       kind: "plugin",
       pluginId: caller.id,
       ...(typeof target === "string" ? { path: target } : {}),
     });
-    const notice = {
-      title: `${sender(caller)}: ${line}`,
-      ...(detail ? { body: detail } : {}),
+    const notice: PackNotice = {
+      n: (raised += 1),
+      key: caller.key,
+      pluginId: caller.id,
+      sender: sender(caller),
+      line,
+      detail,
+      to,
     };
+    /* in front, the window the person is looking at shows it, whichever
+       speaks for the plugin */
     if (deps.focused()) {
-      deps.show(notice, () => deps.open(to));
+      const now = deps.now();
+      const recent = (shown.get(caller.key) ?? []).filter(
+        (at) => now - at < NOTIFY_RATE_WINDOW,
+      );
+      if (recent.length >= NOTIFY_RATE_COUNT)
+        refuse(`at most ${NOTIFY_RATE_COUNT} notifications a minute`);
+      shown.set(caller.key, [...recent, now]);
+      deps.show(
+        { title: `${notice.sender}: ${line}`, ...(detail ? { body: detail } : {}) },
+        () => deps.open(to),
+      );
       return { status: "sent", via: "app" };
     }
-    if (await deps.blocked()) return { status: "blocked" };
-    await deps.tell({ ...notice, to });
-    return { status: "sent", via: "system" };
+    const due = await deps.pacer.due(speaks);
+    if (due === "tell") {
+      deps.pacer.tell(source, [notice]);
+      return { status: "sent", via: "system" };
+    }
+    if (due === "offer") deps.pacer.missed(source.noticesFor([notice])[0]!);
+    return { status: "blocked" };
   };
 }

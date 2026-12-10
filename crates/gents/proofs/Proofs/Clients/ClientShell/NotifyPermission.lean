@@ -1,7 +1,11 @@
 /-! When the desktop app may tell the person through the system's
 notifications, and when it may ask the system for permission
-(`ui/lib/notify/permission.ts`, used by `ui/lib/notify/watch.ts` and the
-Notifications settings).
+(`ui/lib/notify/permission.ts`, used by `ui/lib/notify/pace.ts` for the app's
+own notices and packs' notices, and by the Notifications settings).
+
+Every window of the desktop app runs the app, so each one sees the same event.
+One window speaks for it, and only while no window of the app is in front: a
+person looking at the app is not told through the system.
 
 A notification falls due while the window is in the background. The system's
 permission request is a prompt the person must understand, so the app never
@@ -29,13 +33,22 @@ inductive Due where
 
 /-- `supported`: the platform can show system notifications at all (not on
 phones or tablets). `offered`: this device already offered to turn them on.
+`speaks`: this window is the one that tells about the event: the main window
+for the app's own events and for a plugin without a window of its own, the
+plugin's own window while it is open, and every browser tab. `appInFront`:
+some window of the app has focus, so the person is looking at the app.
 
 External premise: Not now leaves the system unasked, and a browser whose own
 prompt was dismissed still reports `default`, so the permission alone cannot
 tell an offer the person turned down from one never made; `offered` is what
-keeps either from being offered again. -/
-def notifyDue (supported : Bool) (permission : Permission) (offered : Bool) : Due :=
-  if !supported then .drop
+keeps either from being offered again.
+
+External premise: the desktop shell answers `appInFront` from the focus of
+every window it holds, and a hidden window has none. -/
+def notifyDue (supported : Bool) (permission : Permission) (offered : Bool)
+    (speaks : Bool) (appInFront : Bool) : Due :=
+  if !speaks || appInFront then .drop
+  else if !supported then .drop
   else match permission with
     | .granted => .tell
     | .denied => .drop
@@ -47,24 +60,39 @@ Settings or a notification falling due are not it. -/
 def asksSystem (supported : Bool) (permission : Permission) (turnOn : Bool) : Bool :=
   supported && permission == .default && turnOn
 
-/-- The system is told only with its permission, on a platform that has it. -/
-theorem told_only_when_granted (supported : Bool) (permission : Permission) (offered : Bool) :
-    notifyDue supported permission offered = .tell ↔
-      supported = true ∧ permission = .granted := by
-  cases supported <;> cases permission <;> cases offered <;> simp [notifyDue]
+/-- The system is told only with its permission, on a platform that has it,
+by the window that speaks, while the app is in the background. -/
+theorem told_only_when_granted (supported : Bool) (permission : Permission) (offered : Bool)
+    (speaks appInFront : Bool) :
+    notifyDue supported permission offered speaks appInFront = .tell ↔
+      supported = true ∧ permission = .granted ∧ speaks = true ∧ appInFront = false := by
+  cases supported <;> cases permission <;> cases offered <;> cases speaks <;>
+    cases appInFront <;> simp [notifyDue]
 
-/-- The offer is made exactly when a supported platform was never asked and
-this device never offered. -/
+/-- One event is told once however many windows see it: a window that does not
+speak tells or offers nothing, and nothing is told or offered while any window
+of the app is in front. -/
+theorem told_only_by_the_speaker_in_the_background (supported : Bool)
+    (permission : Permission) (offered speaks appInFront : Bool) :
+    notifyDue supported permission offered speaks appInFront ≠ .drop →
+      speaks = true ∧ appInFront = false := by
+  cases speaks <;> cases appInFront <;> simp [notifyDue]
+
+/-- The offer is made exactly when a supported platform was never asked, this
+device never offered, and the speaking window finds the app in the
+background. -/
 theorem offered_only_before_asking_and_once (supported : Bool) (permission : Permission)
-    (offered : Bool) :
-    notifyDue supported permission offered = .offer ↔
-      supported = true ∧ permission = .default ∧ offered = false := by
-  cases supported <;> cases permission <;> cases offered <;> simp [notifyDue]
+    (offered speaks appInFront : Bool) :
+    notifyDue supported permission offered speaks appInFront = .offer ↔
+      supported = true ∧ permission = .default ∧ offered = false ∧ speaks = true ∧
+        appInFront = false := by
+  cases supported <;> cases permission <;> cases offered <;> cases speaks <;>
+    cases appInFront <;> simp [notifyDue]
 
 /-- A denial is final for the app: nothing is told or offered again. -/
-theorem a_denial_drops_everything (supported offered : Bool) :
-    notifyDue supported .denied offered = .drop := by
-  cases supported <;> rfl
+theorem a_denial_drops_everything (supported offered speaks appInFront : Bool) :
+    notifyDue supported .denied offered speaks appInFront = .drop := by
+  cases supported <;> cases speaks <;> cases appInFront <;> rfl
 
 /-- Without the person's Turn on nothing asks the system: not a notification
 falling due, not the offer being shown, not Settings opening. -/
@@ -80,12 +108,13 @@ theorem turn_on_asks_only_the_unasked (supported : Bool) (permission : Permissio
       supported = true ∧ permission = .default ∧ turnOn = true := by
   cases supported <;> cases permission <;> cases turnOn <;> simp [asksSystem]
 
-/-- Turn on asks only where a device that never offered would offer: a
-platform that tells or drops what falls due has nothing to ask. -/
+/-- Turn on asks only where a device that never offered would offer, in the
+speaking window with the app in the background: a platform that tells or drops
+what falls due has nothing to ask. -/
 theorem asking_happens_only_where_the_offer_is_made (supported : Bool)
     (permission : Permission) :
     asksSystem supported permission true = true →
-      notifyDue supported permission false = .offer := by
+      notifyDue supported permission false true false = .offer := by
   cases supported <;> cases permission <;> simp [asksSystem, notifyDue]
 
 end ClientShell.NotifyPermission

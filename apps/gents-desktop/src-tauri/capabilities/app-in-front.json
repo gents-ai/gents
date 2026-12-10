@@ -1,0 +1,7 @@
+{
+  "identifier": "app-in-front",
+  "description": "The views that tell notifications, the main view for the app and a plugin's own window for its plugin, read whether any window of the app has focus before they tell.",
+  "windows": ["main", "gents-plugin-*"],
+  "platforms": ["macOS", "windows", "linux"],
+  "permissions": ["app-in-front"]
+}

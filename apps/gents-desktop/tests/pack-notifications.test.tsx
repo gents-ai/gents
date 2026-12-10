@@ -30,9 +30,10 @@ import {
   notifyPlatform,
   systemBlocked,
   type Notice,
+  type NotifyPermission,
   type NotifyPlatform,
 } from "@/lib/notify/platform";
-import { createTeller } from "@/lib/notify/watch";
+import { createPacer, createTeller, PACE } from "@/lib/notify/pace";
 import {
   bindNav,
   navigate,
@@ -138,28 +139,63 @@ describe("the owner of plugins' notifications", () => {
   let enabled: boolean;
   let speaks: boolean;
   let focused: boolean;
-  let blocked: boolean;
+  let otherInFront: boolean;
+  let permission: NotifyPermission;
+  let offeredOnce: boolean;
   let switched: Set<string>;
   let now: number;
-  let told: (Notice & { to: Route })[];
+  let told: Notice[];
   let shownInApp: { notice: Notice; open: () => void }[];
   let opened: Route[];
   let offered: string[] = [];
   let offeredBlocked: boolean[] = [];
+  let asked: string[] = [];
+  let back: () => void;
   let deliveryError: Error | null = null;
 
-  const notifier = () =>
-    createPluginNotifier({
+  /* what a told notice says, and where its click leads */
+  const said = () =>
+    told.map((n) => {
+      const before = opened.length;
+      n.onClick?.();
+      const to = opened.splice(before)[0];
+      return { title: n.title, ...(n.body ? { body: n.body } : {}), to };
+    });
+
+  const notifier = () => {
+    const pacer = createPacer({
+      platform: {
+        supported: true,
+        permission: async () => permission,
+        request: async () => permission,
+        show: async (notice) => {
+          if (deliveryError) throw deliveryError;
+          told.push(notice);
+        },
+        reportsClicks: true,
+      },
+      now: () => now,
+      focused: () => focused,
+      appInFront: async () => focused || otherInFront,
+      open: (to) => void opened.push(to),
+      offer: () => {},
+      onFocus: (then) => {
+        back = then;
+        return () => {};
+      },
+      offered: () => offeredOnce,
+      markOffered: () => void (offeredOnce = true),
+      askOffer: (missed) => void asked.push(missed),
+      failed: () => {},
+    });
+    return createPluginNotifier({
       enabled: () => enabled,
       speaks: () => speaks,
       switchedOn: (key, kind) => switched.has(`${key} ${kind}`),
       focused: () => focused,
-      blocked: async () => blocked,
+      blocked: async () => permission === "denied",
       now: () => now,
-      tell: async (notice) => {
-        if (deliveryError) throw deliveryError;
-        told.push(notice);
-      },
+      pacer,
       show: (notice, open) => void shownInApp.push({ notice, open }),
       open: (to) => void opened.push(to),
       offer: (_caller, { kind }, isBlocked) => {
@@ -167,13 +203,17 @@ describe("the owner of plugins' notifications", () => {
         offeredBlocked.push(isBlocked);
       },
     } satisfies PluginNotifyDeps);
+  };
 
   beforeEach(() => {
+    vi.useFakeTimers();
     deliveryError = null;
     enabled = true;
     speaks = true;
     focused = false;
-    blocked = false;
+    otherInFront = false;
+    permission = "granted";
+    offeredOnce = false;
     switched = new Set(["acme/kit/board task-assigned"]);
     now = 0;
     told = [];
@@ -181,30 +221,54 @@ describe("the owner of plugins' notifications", () => {
     opened = [];
     offered = [];
     offeredBlocked = [];
+    asked = [];
+    back = () => {};
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it("tells a switched-on kind, from its pack, with a click that opens the plugin's page", async () => {
-    const notify = notifier();
-    await notify(BOARD, { kind: "task-assigned", title: "Ship the release" });
-    await notify(BOARD, {
+    await notifier()(BOARD, {
       kind: "task-assigned",
       title: "Review\nthe notes",
       body: "Due Friday",
       target: "tasks/42",
     });
-    expect(told).toEqual([
-      {
-        title: "acme/kit: Ship the release",
-        to: { name: "plugin", pluginId: "board" },
-      },
+    await vi.advanceTimersByTimeAsync(0);
+    expect(said()).toEqual([
       {
         title: "acme/kit: Review the notes",
         body: "Due Friday",
         to: { name: "plugin", pluginId: "board", path: "tasks/42" },
       },
     ]);
-    /* a pack's notices stack: none takes another's place */
-    expect(told.map((n) => "replaces" in n)).toEqual([false, false]);
+  });
+
+  it("paces a pack's notices: the first at once, then the rest of the window as one summary in its place", async () => {
+    const notify = notifier();
+    for (const title of ["Ship the release", "Fix the build", "Write the notes"]) {
+      await notify(BOARD, { kind: "task-assigned", title });
+      await vi.advanceTimersByTimeAsync(0);
+      now += 10_000;
+    }
+    expect(told.map((n) => n.title)).toEqual(["acme/kit: Ship the release"]);
+    now = PACE;
+    await vi.advanceTimersByTimeAsync(PACE);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(said()).toEqual([
+      {
+        title: "acme/kit: Ship the release",
+        to: { name: "plugin", pluginId: "board" },
+      },
+      {
+        title: "acme/kit: 2 notifications",
+        body: "Fix the build, Write the notes",
+        to: { name: "plugin", pluginId: "board" },
+      },
+    ]);
+    expect(told.map((n) => n.replaces)).toEqual(["pack-1", "pack-1"]);
   });
 
   it("names a plugin outside a pack by its own name", async () => {
@@ -216,6 +280,7 @@ describe("the owner of plugins' notifications", () => {
     };
     switched.add("home:board task-assigned");
     await notifier()(home, { kind: "task-assigned", title: "x" });
+    await vi.advanceTimersByTimeAsync(0);
     expect(told.map((n) => n.title)).toEqual(["Board: x"]);
   });
 
@@ -226,22 +291,51 @@ describe("the owner of plugins' notifications", () => {
     expect(told).toEqual([]);
   });
 
-  it("refuses while the experimental features are off, and in a window that doesn't speak for the plugin", async () => {
+  it("refuses while the experimental features are off", async () => {
     enabled = false;
     await expect(
       notifier()(BOARD, { kind: "task-assigned", title: "x" }),
     ).rejects.toThrow(/notifications from packs are off/);
-    enabled = true;
-    speaks = false;
-    await expect(
-      notifier()(BOARD, { kind: "task-assigned", title: "x" }),
-    ).rejects.toThrow(/another window shows this plugin's notifications/);
     expect(told).toEqual([]);
   });
 
-  it("refuses a kind the person hasn't turned on, for this pack's plugin only, and offers it once", async () => {
-    switched = new Set();
+  it("tells and offers nothing from a window that doesn't speak for the plugin, or while another window is in front", async () => {
+    speaks = false;
     const notify = notifier();
+    const ask = () => notify(BOARD, { kind: "task-assigned", title: "x" });
+    expect(await ask()).toEqual({ status: "blocked" });
+    permission = "default";
+    expect(await ask()).toEqual({ status: "blocked" });
+    speaks = true;
+    otherInFront = true;
+    expect(await ask()).toEqual({ status: "blocked" });
+    back();
+    await vi.advanceTimersByTimeAsync(0);
+    expect({ told, asked }).toEqual({ told: [], asked: [] });
+  });
+
+  it("before the system was asked, offers to turn notifications on once the person is back", async () => {
+    permission = "default";
+    const notify = notifier();
+    expect(await notify(BOARD, { kind: "task-assigned", title: "x" })).toEqual({
+      status: "blocked",
+    });
+    expect(asked).toEqual([]);
+    back();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked).toEqual(["acme/kit: x"]);
+    expect(told).toEqual([]);
+  });
+
+  it("refuses a kind the person hasn't turned on, for this pack's plugin only, and offers it once from the window that speaks", async () => {
+    switched = new Set();
+    speaks = false;
+    const notify = notifier();
+    await expect(notify(BOARD, { kind: "task-assigned", title: "x" })).rejects.toThrow(
+      /"Task assigned" notifications are off/,
+    );
+    expect(offered).toEqual([]);
+    speaks = true;
     await expect(notify(BOARD, { kind: "task-assigned", title: "x" })).rejects.toThrow(
       /"Task assigned" notifications are off/,
     );
@@ -295,23 +389,25 @@ describe("the owner of plugins' notifications", () => {
     expect(told).toEqual([]);
   });
 
-  it("holds each plugin to its rate, and lets it speak again once a minute has passed", async () => {
+  it("holds each plugin to its rate in the app, and lets it speak again once a minute has passed", async () => {
+    focused = true;
     const notify = notifier();
     const ask = () => notify(BOARD, { kind: "task-assigned", title: "x" });
     for (let i = 0; i < NOTIFY_RATE_COUNT; i += 1) await ask();
     await expect(ask()).rejects.toThrow(/at most 5 notifications a minute/);
-    expect(told).toHaveLength(NOTIFY_RATE_COUNT);
+    expect(shownInApp).toHaveLength(NOTIFY_RATE_COUNT);
     const other = { ...BOARD, key: "acme/kit/other" };
     switched.add("acme/kit/other task-assigned");
     await notify(other, { kind: "task-assigned", title: "y" });
-    expect(told).toHaveLength(NOTIFY_RATE_COUNT + 1);
+    expect(shownInApp).toHaveLength(NOTIFY_RATE_COUNT + 1);
     now += NOTIFY_RATE_WINDOW;
     await ask();
-    expect(told).toHaveLength(NOTIFY_RATE_COUNT + 2);
+    expect(shownInApp).toHaveLength(NOTIFY_RATE_COUNT + 2);
   });
 
-  it("shows it in the app while the window is in front, with Open going to the page", async () => {
+  it("shows it in the app while the window is in front, whichever window speaks, with Open going to the page", async () => {
     focused = true;
+    speaks = false;
     await notifier()(BOARD, { kind: "task-assigned", title: "x", target: "tasks/4" });
     expect(told).toEqual([]);
     expect(shownInApp.map((s) => s.notice)).toEqual([{ title: "acme/kit: x" }]);
@@ -320,15 +416,14 @@ describe("the owner of plugins' notifications", () => {
   });
 
   it("resolves with where it went, and with the system's block instead of telling it", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const notify = notifier();
     const ask = () => notify(BOARD, { kind: "task-assigned", title: "x" });
     expect(await ask()).toEqual({ status: "sent", via: "system" });
-    blocked = true;
+    await vi.advanceTimersByTimeAsync(0);
+    permission = "denied";
     expect(await ask()).toEqual({ status: "blocked" });
     expect(told).toHaveLength(1);
-    blocked = false;
-    deliveryError = new Error("The system refused this notification");
-    await expect(ask()).rejects.toThrow("The system refused this notification");
     /* in front, the app shows it itself, whatever the system says */
     focused = true;
     expect(await ask()).toEqual({ status: "sent", via: "app" });
@@ -337,7 +432,7 @@ describe("the owner of plugins' notifications", () => {
 
   it("says in its offer to turn a kind on when the system blocks notifications too", async () => {
     switched = new Set();
-    blocked = true;
+    permission = "denied";
     await expect(
       notifier()(BOARD, { kind: "task-assigned", title: "x" }),
     ).rejects.toThrow(/are off/);

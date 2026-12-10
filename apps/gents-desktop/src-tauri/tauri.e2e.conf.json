@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "app": {
     "security": {
-      "capabilities": ["attention", "default", "main-window", "menu-bar-setting", "native-windows", "open-links", "product-telemetry", "run-on-startup", "native-e2e"]
+      "capabilities": ["attention", "default", "app-in-front", "main-window", "menu-bar-setting", "native-windows", "open-links", "product-telemetry", "run-on-startup", "native-e2e"]
     }
   }
 }

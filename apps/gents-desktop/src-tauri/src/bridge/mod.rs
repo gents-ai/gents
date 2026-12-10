@@ -3,6 +3,8 @@ mod attention;
 #[cfg(target_os = "macos")]
 mod browser;
 #[cfg(desktop)]
+mod focus;
+#[cfg(desktop)]
 mod links;
 #[cfg(target_os = "macos")]
 mod menu_bar;
@@ -197,6 +199,7 @@ pub fn run() {
         tray::desktop_set_menu_bar_status,
         menu_bar::desktop_menu_bar_shown,
         menu_bar::desktop_set_menu_bar_shown,
+        focus::desktop_app_in_front,
         browser::browser_open,
         browser::browser_select,
         browser::browser_place,
@@ -217,6 +220,7 @@ pub fn run() {
         plugin_window::desktop_open_plugin_window,
         plugin_window::desktop_plugin_window_navigate,
         plugin_window::desktop_plugin_prompt_to_main,
+        focus::desktop_app_in_front,
         run_on_startup::desktop_run_on_startup,
         run_on_startup::desktop_set_run_on_startup,
         desktop_show_main,
