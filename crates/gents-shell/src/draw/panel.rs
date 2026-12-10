@@ -285,7 +285,7 @@ mod tests {
             assert!(find(&s, text).is_some(), "{text}: {s:#?}");
         }
         assert!(
-            find(&s, "change unit").is_none(),
+            find(&s, "1 finished").is_none(),
             "a running row that gives way"
         );
     }

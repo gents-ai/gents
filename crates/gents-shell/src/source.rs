@@ -452,6 +452,15 @@ pub enum MenuAct {
     },
     /// Handled by the shell: opens the Setup layer.
     OpenSetup,
+    /// Handled by the shell: opens subagent `session` beside its parent and settles it.
+    OpenSubagent {
+        session: String,
+        name: String,
+    },
+    /// Handled by the shell: settles failed subagent `session`, which folds its row.
+    DismissSubagent {
+        session: String,
+    },
     /// `label` names the document in the notice.
     Delete {
         doc: Doc,
