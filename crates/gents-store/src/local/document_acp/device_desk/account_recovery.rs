@@ -147,9 +147,20 @@ mod tests {
     #[nuclei::test(threads = 4)]
     async fn a_backup_accepts_only_the_accounts_approval_of_its_current_recovery_proposal(
     ) -> anyhow::Result<()> {
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+            .try_init();
         let paired = Paired::start_with_bulletin(true)
             .await
             .context("pair the bulletin-enabled homes")?;
+        paired
+            .enroll_transport()
+            .await
+            .context("certify both devices' hybrid transport")?;
+        let paired = paired
+            .restart(false)
+            .await
+            .context("load both devices' certified transport keys")?;
         // The running backup already has a verified state. A stopped backup
         // uses the offline recovery flow before it opens ACP.
         paired.active.shutdown().await.context("stop the holder")?;
