@@ -31,7 +31,7 @@ use crate::commands::{Effect, COMMANDS};
 use crate::draw::agent::{slash_area, slash_rows};
 use crate::draw::panel::{self, Panel};
 use crate::draw::theme::Theme;
-use crate::filter::subsequence;
+use crate::filter::{rank, subsequence};
 use crate::keys::{in_line, Action, Dir, KeyCtx, KeySet, Keymap};
 use crate::layout::{
     conversation_area, layout, running_area, sessions_can_dock, sidebar_can_dock,
@@ -1416,9 +1416,10 @@ impl App {
         }
     }
 
-    /// The commands, then the tab agent's skills, that match the box's first word. A skill goes
-    /// by its short name unless a command or another skill has it; then it goes by its full id,
-    /// which it alone matches by prefix, so the shared name never picks one.
+    /// The commands, then the tab agent's skills, that match the box's first word, with an exact
+    /// name or full id first. A skill goes by its short name unless a command or another skill
+    /// has it; then it goes by its full id, which it alone matches by prefix, so the shared name
+    /// never picks one.
     pub fn slash_matches(&self) -> Vec<SlashRow> {
         let tab = &self.tabs[self.active];
         let text = tab.input.text();
@@ -1450,7 +1451,12 @@ impl App {
                 run: SlashRun::Skill(skill.id.clone()),
             })
         });
-        commands.chain(skills).collect()
+        let mut rows: Vec<_> = commands.chain(skills).collect();
+        rows.sort_by_key(|row| match &row.run {
+            SlashRun::Skill(id) => rank(query, &row.name, &[id.as_str()]),
+            SlashRun::Effect(_) => rank(query, &row.name, &[]),
+        });
+        rows
     }
 
     fn selected_slash(&self) -> Option<SlashRow> {
