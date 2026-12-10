@@ -4609,6 +4609,25 @@ fn a_skill_shows_and_takes_its_name_without_its_namespace() {
 }
 
 #[test]
+fn an_exact_name_or_full_id_lists_first() {
+    let skills = [
+        ("gents::dashboard-data", "dashboard-data"),
+        ("gents::data-tables", "data-tables"),
+        ("gents::data", "data"),
+    ];
+    for (typed, matches) in [("Data", 3), ("gents::data", 2)] {
+        let (mut app, intents) = connected();
+        offer(&mut app, &skills);
+        type_text(&mut app, &format!("{typed} fix it"));
+        let rows = skill_rows(&app);
+        assert_eq!(rows.len(), matches, "{typed}: {rows:?}");
+        assert_eq!(rows[0], row("data", "gents::data"), "{typed}");
+        press(&mut app, "enter");
+        assert_eq!(sent(&intents), [skill_sent(&app, "gents::data", "fix it")]);
+    }
+}
+
+#[test]
 fn skills_sharing_a_name_show_their_namespace_and_the_name_runs_neither() {
     let skills = [
         ("acme::Data", "Data"),
