@@ -505,6 +505,7 @@ async fn kill_unclean(mut serve: ServeProcess) -> Result<()> {
 #[nuclei::test(threads = 4)]
 async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_approval(
 ) -> Result<()> {
+    use acp::RemotePolicies as _;
     use gents_protocol::enrollment::{
         derive_decision_id, encode_offer, EnrollmentDecisionKind, EnrollmentDecisionRecord,
         EnrollmentOfferRecord, EnrollmentRequestRecord, ENROLLMENT_PROTOCOL_VERSION,
@@ -513,8 +514,10 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
     use gents_store::identity::{KeyIdentity, NodeIdentity};
     use gents_store::local::backend_protection::{FreshBackendStore, ProtectedBackendStore};
     use gents_store::local::document_acp::{
-        open_pairing, pair_and_seal_device, recorded_devices, DocumentAcp, PairingKey,
+        enroll_voter, open_pairing, pair_and_seal_device, recorded_devices, DocumentAcp, HomeDesk,
+        PairingKey,
     };
+    use gents_store::test_support::{device_peers::HomePeer, found_on_node};
     use std::sync::Arc;
 
     let active_root = tempfile::tempdir()?;
@@ -664,7 +667,7 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
         active_node_id.clone(),
         Some(http),
         None,
-        active_ceiling,
+        active_ceiling.clone(),
         active_home,
     )
     .await?;
@@ -822,6 +825,65 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
         .await?
         .initialize_paired(&backup_key, &backup_node_id, pairing)
         .await?;
+
+    let backup_preflight = ProtectedBackendStore::open(&backup_data, &backup_key, &backup_lock)
+        .await?
+        .preflight(&backup_key, &backup_node_id, DocumentAcp::Vera)
+        .await?;
+    let (temp_backup, _) = gents::runtime::node_start::start_node(
+        backup_preflight,
+        &backup_key,
+        backup_node_id.clone(),
+        None,
+        None,
+        active_ceiling,
+        backup_home,
+    )
+    .await?;
+    let backup_desk = HomeDesk::open(&backup_data, &backup_key)?.context("paired backup desk")?;
+    backup_desk.attach(&temp_backup);
+    enroll_voter(
+        &temp_active,
+        &owner_access,
+        &account_did,
+        &HomePeer::new(backup_desk),
+    )
+    .await?;
+
+    let hosted = temp_active.embedded_vera().context("active Vera node")?;
+    let epoch_length = hosted.home_trust_root()?.epoch_length.get();
+    let provider = temp_active.vera_acp().context("active Vera ACP")?;
+    let owner = provider.self_did().context("active Vera worker")?;
+    let height = || provider.light_client_status().map(|status| status.height);
+    let next_epoch = (height()? / epoch_length + 1) * epoch_length;
+    let policy = r#"name: switch-fixture
+resources:
+  - name: devices
+    permissions:
+      - name: read
+        expr: reader
+    relations:
+      - name: reader
+        types: [actor]
+"#;
+    for _ in 0..=epoch_length {
+        if height()? > next_epoch {
+            break;
+        }
+        provider.add_policy(&owner, policy, None).await?;
+    }
+    let enrolled_height = height()?;
+    anyhow::ensure!(
+        enrolled_height > next_epoch,
+        "active Vera node did not finalize the backup's voter epoch"
+    );
+    found_on_node(&temp_backup, "backup reaches its voter epoch", async || {
+        let status = temp_backup.vera_acp()?.light_client_status().ok()?;
+        (status.height >= enrolled_height).then_some(())
+    })
+    .await;
+    temp_backup.shutdown().await?;
+    drop(temp_backup);
     drop(backup_lock);
 
     temp_active.shutdown().await?;
