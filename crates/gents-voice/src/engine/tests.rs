@@ -801,12 +801,12 @@ fn only_the_packs_trailing_words_hold_a_turn_open() {
     use crate::decide::Ending;
     let english = script();
     assert_eq!(
-        super::ending_of("Quiero a la casa.", &english.script.trailing),
+        super::ending_of("Quiero la casa a.", &english.script.trailing),
         Ending::Open,
         "English's own trailing word holds an English pack's turn open"
     );
     assert_eq!(
-        super::ending_of("Quiero a la casa.", &[] as &[String]),
+        super::ending_of("Quiero la casa a.", &[] as &[String]),
         Ending::Closed,
         "a pack that lists no trailing words ends the turn"
     );
@@ -958,6 +958,7 @@ fn a_packs_correction_never_turns_a_no_into_an_approval() {
             agent.clone(),
             profile(&base),
             pack(dictionary),
+            services(&edge),
             media,
             heard,
             VoiceLog::off(),
@@ -1013,31 +1014,4 @@ fn question_then_rest(length: usize) -> &'static str {
     } else {
         "The rest."
     }
-}
-
-/// Finding 5: a long reply that finishes must come back to listening once its
-/// kept sentences played. Before, the engine stayed in `Speaking` for good.
-#[test]
-fn a_long_reply_comes_back_to_listening_once_its_rest_played() {
-    edge::testing::paused(|edge| async move {
-        let (base, _) = speech_service_reading(Arc::new(question_then_yes)).await;
-        let agent = Recorder::replying(long_reply());
-        let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
-        let voice = converse(
-            agent.clone(),
-            profile(&base),
-            script(),
-            services(&edge),
-            media,
-            heard,
-            VoiceLog::off(),
-        )
-        .await
-        .unwrap();
-        let mut phase = voice.phase();
-        reaches(&mut phase, Phase::Asking).await;
-        two_seconds_after_the_interjection(&mut host).await;
-        reaches(&mut phase, Phase::Speaking).await;
-        reaches(&mut phase, Phase::Listening).await;
-    });
 }

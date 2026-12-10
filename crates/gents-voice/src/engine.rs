@@ -953,13 +953,6 @@ where
             &script.fillers,
             &script.rest,
         );
-        // An approval is answered only once its question was heard. Words said
-        // while it was still queued behind a reply were said to something else.
-        if asked == Ask::Approval && !self.prompt_heard {
-            self.asking = None;
-            self.pending_words = Some(words);
-            return Some(Event::NewTurn);
-        }
         let outcome = decide::answered(asked, verdict);
         if asked == Ask::Approval && verdict != Answer::Other {
             // The approval may have settled while the answer was being heard;
