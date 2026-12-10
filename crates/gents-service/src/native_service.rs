@@ -32,9 +32,9 @@ pub const SYSTEMD_UNIT: &str = "gents-runtime-native-e2e.service";
 /// supervised runtime logs to the system log. A definition without it still
 /// parses, and its refresh or a managed update renders it.
 pub const SYSTEM_LOG_FLAG: &str = "--system-log";
-/// The `gents server` argument that makes a supervised runtime fail instead of
-/// displaying macOS Keychain access dialogs. A definition without it still
-/// parses.
+/// The `gents server` argument that prevents macOS Keychain access dialogs: a
+/// supervised start waits for the Keychain instead of prompting. A definition
+/// without it still parses.
 pub const NO_KEYCHAIN_PROMPTS_FLAG: &str = "--no-keychain-prompts";
 /// The `gents server` argument a definition renders when the home records a
 /// pack registry.
