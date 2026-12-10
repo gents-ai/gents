@@ -19,7 +19,7 @@ agent_did?: string | null,
  */
 language: string, transcription: VoiceTranscription, speech: VoiceSpeech, turn: VoiceTurn,
 /**
- * The dictionaries this conversation's words come from, in order: later ones
- * win, per `VoiceDictionary`.
+ * The dictionaries this conversation's words come from, in order: later
+ * ones win, per `VoiceDictionary`.
  */
-dictionaries?: Array<string> | null, created_at?: string | null, tags?: Array<string> | null, };
+dictionary_ids?: Array<string> | null, created_at?: string | null, tags?: Array<string> | null, };

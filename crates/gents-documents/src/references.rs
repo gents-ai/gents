@@ -860,8 +860,8 @@ pub fn references_of(
             if let Some(id) = doc.agent_did.as_deref() {
                 push(Collection::Agent, id, "agent_did")?;
             }
-            for dictionary in &doc.dictionaries {
-                push(Collection::VoiceDictionary, dictionary, "dictionaries")?;
+            for dictionary in &doc.dictionary_ids {
+                push(Collection::VoiceDictionary, dictionary, "dictionary_ids")?;
             }
         }
         Collection::VoiceDictionary

@@ -188,20 +188,20 @@ pub(super) fn pick(profiles: Vec<VoiceProfile>, agent: &str) -> Option<VoiceProf
     general
 }
 
-/// The profile's dictionaries in the order it lists them, resolved into one
+/// The profile's dictionary_ids in the order it lists them, resolved into one
 /// script. A dictionary it names but the node does not have is reported by
 /// name, so the fix is a pack install and not a guess.
 pub(super) fn script(
     profile: &VoiceProfile,
-    dictionaries: Vec<VoiceDictionary>,
+    dictionary_ids: Vec<VoiceDictionary>,
 ) -> Result<CompiledScript, String> {
     let mut by_id: RapidHashMap<&str, VoiceDictionary> = RapidHashMap::new();
-    for dictionary in &dictionaries {
+    for dictionary in &dictionary_ids {
         by_id.insert(dictionary.dictionary_id.as_str(), dictionary.clone());
     }
-    let mut layered = Vec::with_capacity(profile.dictionaries.len());
+    let mut layered = Vec::with_capacity(profile.dictionary_ids.len());
     let mut missing = Vec::new();
-    for id in profile.dictionaries.iter().map(|id| id.trim()) {
+    for id in profile.dictionary_ids.iter().map(|id| id.trim()) {
         match by_id.get(id) {
             Some(dictionary) => layered.push(dictionary.clone()),
             None => missing.push(id),
@@ -218,7 +218,7 @@ pub(super) fn script(
         ));
     }
     if layered.is_empty() {
-        return Err("the voice profile names no dictionaries".to_owned());
+        return Err("the voice profile names no dictionary_ids".to_owned());
     }
     VoiceScript::resolve(&layered)
         .and_then(|script| script.compile())
@@ -229,14 +229,14 @@ pub(super) fn script(
 mod tests {
     use super::*;
 
-    fn profile(dictionaries: &[&str]) -> VoiceProfile {
+    fn profile(dictionary_ids: &[&str]) -> VoiceProfile {
         serde_json::from_value(serde_json::json!({
             "voice_profile_id": "desk",
             "node_did": "did:key:n",
             "language": "en",
             "transcription": {"url": "http://h/v1/audio/transcriptions", "model": "m"},
             "speech": {"url": "http://h/v1/audio/speech", "model": "m", "sample_rate": 16_000},
-            "dictionaries": dictionaries,
+            "dictionary_ids": dictionary_ids,
         }))
         .expect("the fixture is a profile")
     }
@@ -268,7 +268,7 @@ mod tests {
             &profile(&["base", "mine"]),
             vec![dictionary("base", "Okay."), dictionary("mine", "Right.")],
         )
-        .expect("both dictionaries are there");
+        .expect("both dictionary_ids are there");
         assert_eq!(script.say().approved, "Right.", "the later dictionary wins");
         assert_eq!(script.say().denied, "No.", "a key only the base sets stays");
     }
@@ -279,7 +279,7 @@ mod tests {
             &profile(&[" base ", "mine", "other"]),
             vec![dictionary("base", "Okay.")],
         )
-        .expect_err("two dictionaries are missing");
+        .expect_err("two dictionary_ids are missing");
         assert!(error.contains("\"mine\""), "{error}");
         assert!(error.contains("\"other\""), "{error}");
         assert!(error.contains("voice pack"), "{error}");
@@ -288,6 +288,6 @@ mod tests {
     #[test]
     fn a_profile_with_no_dictionaries_is_refused() {
         let error = script(&profile(&[]), Vec::new()).expect_err("nothing to resolve");
-        assert!(error.contains("no dictionaries"), "{error}");
+        assert!(error.contains("no dictionary_ids"), "{error}");
     }
 }

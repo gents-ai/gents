@@ -39,7 +39,7 @@ pub struct VoiceProfile {
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
     #[schemars(transform = crate::accepts_null)]
-    pub dictionaries: Vec<String>,
+    pub dictionary_ids: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub created_at: Option<String>,
@@ -192,16 +192,16 @@ impl VoiceProfile {
                 Self::MAX_ECHO_GUARD_MILLIS
             ));
         }
-        if self.dictionaries.iter().any(|id| id.trim().is_empty()) {
+        if self.dictionary_ids.iter().any(|id| id.trim().is_empty()) {
             violations.push(format!(
-                "voice profile {id} dictionaries must not carry an empty id"
+                "voice profile {id} dictionary_ids must not carry an empty id"
             ));
         }
         let mut seen = std::collections::BTreeSet::new();
-        for dictionary in &self.dictionaries {
+        for dictionary in &self.dictionary_ids {
             if !seen.insert(dictionary.trim()) {
                 violations.push(format!(
-                    "voice profile {id} dictionaries names {dictionary:?} twice"
+                    "voice profile {id} dictionary_ids names {dictionary:?} twice"
                 ));
             }
         }
@@ -243,7 +243,7 @@ mod tests {
                 "sample_rate": 24000
             },
             "turn": {"pause_millis": 700, "quick_pause_millis": 250, "echo_guard_millis": 250},
-            "dictionaries": ["gents-voice", "fred-voice"],
+            "dictionary_ids": ["gents-voice", "fred-voice"],
             "tags": ["home"]
         })
     }
@@ -340,14 +340,14 @@ mod tests {
                 "turn echo_guard_millis 2001",
             ),
             (
-                vec!["dictionaries"],
+                vec!["dictionary_ids"],
                 json!(["gents-voice", " "]),
-                "dictionaries must not carry an empty id",
+                "dictionary_ids must not carry an empty id",
             ),
             (
-                vec!["dictionaries"],
+                vec!["dictionary_ids"],
                 json!(["gents-voice", "gents-voice"]),
-                "dictionaries names \"gents-voice\" twice",
+                "dictionary_ids names \"gents-voice\" twice",
             ),
         ] {
             let mut value = valid();
@@ -367,7 +367,7 @@ mod tests {
         value["language"] = json!("");
         value["speech"]["sample_rate"] = json!(123);
         value["turn"]["echo_guard_millis"] = json!(9000);
-        value["dictionaries"] = json!(["a", "a", ""]);
+        value["dictionary_ids"] = json!(["a", "a", ""]);
         let violations = profile(value).validation_violations();
         assert_eq!(violations.len(), 5, "{violations:?}");
     }

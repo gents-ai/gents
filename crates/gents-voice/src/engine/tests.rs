@@ -123,7 +123,7 @@ fn profile(base: &str) -> VoiceProfile {
             sample_rate: 24_000,
         },
         turn: VoiceTurn::default(),
-        dictionaries: vec!["test".into()],
+        dictionary_ids: vec!["test".into()],
         created_at: None,
         tags: Vec::new(),
     }

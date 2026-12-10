@@ -401,7 +401,7 @@ fn referenced_collections_matches_references_of_for_every_collection() {
                 "language":"en",
                 "transcription":{"url":"http://h/v1/audio/transcriptions","model":"m"},
                 "speech":{"url":"https://h/v1/audio/speech","model":"m","sample_rate":16000},
-                "dictionaries":["voice-words"]
+                "dictionary_ids":["voice-words"]
             })],
             Collection::Node
             | Collection::InferenceBackend

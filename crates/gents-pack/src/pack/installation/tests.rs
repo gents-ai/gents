@@ -496,7 +496,7 @@ async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
         "language": "en",
         "transcription": {"url": "http://127.0.0.1:8080/v1/audio/transcriptions", "model": "whisper-1"},
         "speech": {"url": "http://127.0.0.1:8081/v1/audio/speech", "model": "tts-1", "sample_rate": 24000},
-        "dictionaries": ["gents-voice", "fred-voice"],
+        "dictionary_ids": ["gents-voice", "fred-voice"],
         "tags": ["gents:pack:acme/demo"]
     }))
     .unwrap()];
@@ -543,7 +543,7 @@ async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
         ]
     );
     let live = access
-        .execute("{ VoiceProfile { voice_profile_id language dictionaries tags } }")
+        .execute("{ VoiceProfile { voice_profile_id language dictionary_ids tags } }")
         .await
         .unwrap();
     assert_eq!(
@@ -551,12 +551,12 @@ async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
         json!([{
             "voice_profile_id": "desk",
             "language": "en",
-            "dictionaries": ["gents-voice", "fred-voice"],
+            "dictionary_ids": ["gents-voice", "fred-voice"],
             "tags": ["gents:pack:acme/demo"]
         }])
     );
     let layered = gents_documents::VoiceScript::resolve(&config.voice_dictionaries)
-        .expect("the shipped dictionaries layer into one script");
+        .expect("the shipped dictionary_ids layer into one script");
     assert_eq!(
         layered.say.approved, "Right.",
         "the later dictionary wins per key"

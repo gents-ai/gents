@@ -289,7 +289,7 @@ configuration_view!(
         TRANSCRIPTION,
         SPEECH,
         TURN,
-        DICTIONARIES,
+        DICTIONARY_IDS,
         CREATED_AT,
         TAGS,
     ]

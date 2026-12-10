@@ -526,16 +526,16 @@ impl CompiledScript {
 }
 
 impl VoiceScript {
-    /// Layers `dictionaries` in order, fills the numeric defaults, and refuses
+    /// Layers `dictionary_ids` in order, fills the numeric defaults, and refuses
     /// what a conversation cannot use. Every missing string and list is named
     /// together, so one run lists everything a pack still owes.
-    pub fn resolve(dictionaries: &[VoiceDictionary]) -> Result<VoiceScript> {
+    pub fn resolve(dictionary_ids: &[VoiceDictionary]) -> Result<VoiceScript> {
         let mut say = VoiceSayings::default();
         let mut lists: [Option<Vec<String>>; 4] = [None, None, None, None];
         let mut corrections = Vec::new();
         let mut rewrites = Vec::new();
         let mut numbers = VoiceNumbers::default();
-        for dictionary in dictionaries {
+        for dictionary in dictionary_ids {
             for key in SAY_KEYS {
                 if let Some(value) = dictionary.say.get(key) {
                     say.set(key, value.to_owned());
