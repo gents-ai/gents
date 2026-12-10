@@ -777,6 +777,7 @@ pub(crate) fn narrow_manifold(declared: &Manifold, ceiling: &Manifold) -> Manifo
 pub mod allowed;
 pub mod authority;
 mod bound;
+pub mod db_budget;
 pub use bound::{BoundDir, InvocationConsent};
 
 pub fn attempts_allowed(max_attempts: Option<u32>) -> u32 {

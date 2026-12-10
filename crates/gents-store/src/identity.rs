@@ -17,6 +17,7 @@ mod file_key;
 pub mod grant_sets;
 pub mod home_status;
 pub(crate) mod macos;
+pub mod pack;
 pub(crate) mod provision_client;
 mod registered;
 pub mod request_receipt;
@@ -59,6 +60,12 @@ pub use grant_sets::{
 pub use macos::{
     load_macos_keychain_identity, load_macos_secure_enclave_identity,
     load_or_create_macos_keychain_identity, load_or_create_macos_secure_enclave_identity,
+};
+pub use pack::{
+    derive_pack_did, is_valid_install_nonce, is_valid_pack_coordinate, is_valid_pack_did,
+    plan_pack_identity_binding, plan_verified_pack_identity_binding, provision_pack_identity,
+    resolve_pack_identity, ManagedPackSigner, PackIdentityBinding, PackIdentityError,
+    PACK_IDENTITY_HKDF_SALT,
 };
 pub use provision_client::{
     observe_admission as observe_agent_admission_remote,
