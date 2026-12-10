@@ -181,12 +181,18 @@ pub struct NativeServiceConfig {
     pub stderr_path: Option<PathBuf>,
 }
 
+/// The signed-in user's home, which holds the service definition, its logs
+/// and the Keychain wait record.
+pub fn user_home() -> Result<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .context("HOME is required to manage a per-user native service")
+}
+
 impl NativeServiceConfig {
     pub fn new(home: PathBuf, executable: PathBuf) -> Result<Self> {
-        let user_home = std::env::var_os("HOME")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .context("HOME is required to manage a per-user native service")?;
+        let user_home = user_home()?;
         let home = normalize_absolute(&home)?;
         if !executable.is_absolute() {
             bail!("native service executable must be an absolute path");

@@ -2,7 +2,6 @@
 //! lock, port or home hold. A service manager restarts every exit, so a
 //! Keychain refusal must be waited out rather than reported by exiting.
 
-use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gents_service::home_state::{default_data_dir, read_init_config, resolve_home_dir};
@@ -49,13 +48,12 @@ pub(crate) async fn wait(args: &ServeArgs) -> anyhow::Result<WaitEnd> {
     else {
         return Ok(WaitEnd::Readable);
     };
-    let Some(user_home) = std::env::var_os("HOME").filter(|value| !value.is_empty()) else {
+    let Ok(user_home) = gents_service::native_service::user_home() else {
         tracing::warn!(
-            "HOME is unset, so the Keychain wait record has nowhere to live; starting without a wait"
+            "the user home is unknown, so the Keychain wait record has nowhere to live; starting without a wait"
         );
         return Ok(WaitEnd::Readable);
     };
-    let user_home = PathBuf::from(user_home);
     let data_dir = args
         .data_dir
         .clone()
