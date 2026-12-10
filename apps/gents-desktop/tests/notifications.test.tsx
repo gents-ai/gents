@@ -11,7 +11,8 @@ import {
   type NotifyPermission,
   type NotifyPlatform,
 } from "../src/ui/lib/notify/platform";
-import { createPacer, FOLLOW_WITHIN, PACE } from "../src/ui/lib/notify/pace";
+import { FOLLOW_WITHIN, PACE, type PaceDeps } from "../src/ui/lib/notify/pace";
+import { createPluginNotifier } from "../src/ui/lib/notify/plugins";
 import {
   BURST_MOST,
   BURST_QUIET,
@@ -182,6 +183,8 @@ describe("the notification owner", () => {
   /* this window speaks for the fleet, and whether another one is in front */
   let speaks = true;
   let otherInFront = false;
+  /* a plugin's own window is in front, which shows one page */
+  let pageInFront = false;
   let supported = true;
   let permission: NotifyPermission = "granted";
   let requested = 0;
@@ -220,6 +223,24 @@ describe("the notification owner", () => {
   const named = (n: Notice) =>
     /^\d+ /.test(n.title) ? n.title : `${n.title}: ${n.body}`;
 
+  const paceDeps = (reportsClicks: boolean, own: (() => void)[]): PaceDeps => ({
+    platform: platform(reportsClicks),
+    now,
+    focused: () => focused,
+    appInFront: async (pages) => focused || otherInFront || (pages && pageInFront),
+    open: (to) => void opened.push(to),
+    offer: (o, open) => void offered.push({ title: o.title, action: o.action, open }),
+    onFocus: (then) => {
+      focusHandlers.push(then);
+      own.push(then);
+      return () => {};
+    },
+    offered: () => offeredOnce,
+    markOffered: () => void (offeredOnce = true),
+    askOffer: (missed, turnOn) => void asked.push({ missed, turnOn }),
+    failed: (message) => void failures.push(message),
+  });
+
   const start = (initial: SessionSummary[], reportsClicks = false) => {
     const fleet = createStore(() => fleetOf(initial) as FleetState);
     const selection = createStore(() => ({
@@ -227,29 +248,11 @@ describe("the notification owner", () => {
       sessionId: null as string | null,
     }));
     const own: (() => void)[] = [];
-    const pacer = createPacer({
-      platform: platform(reportsClicks),
-      now,
-      focused: () => focused,
-      appInFront: async () => focused || otherInFront,
-      open: (to) => void opened.push(to),
-      offer: (o, open) => void offered.push({ title: o.title, action: o.action, open }),
-      onFocus: (then) => {
-        focusHandlers.push(then);
-        own.push(then);
-        return () => {};
-      },
-      offered: () => offeredOnce,
-      markOffered: () => void (offeredOnce = true),
-      askOffer: (missed, turnOn) => void asked.push({ missed, turnOn }),
-      failed: (message) => void failures.push(message),
-    });
+    const pace = paceDeps(reportsClicks, own);
     const stop = watchNotifications(
       { fleet: fleet as never, selection: selection as never },
       {
-        pacer,
-        now,
-        focused: () => focused,
+        ...pace,
         visible: () => visible,
         enabled: () => enabled,
         kinds: () => kinds,
@@ -260,7 +263,7 @@ describe("the notification owner", () => {
       fleet.setState(fleetOf(sessions, items) as FleetState, true);
     /* this window alone comes back to the front */
     const backHere = () => own.forEach((then) => then());
-    return { set, selection, stop, backHere };
+    return { set, selection, stop, backHere, pace };
   };
 
   const pass = async (ms: number) => {
@@ -281,6 +284,7 @@ describe("the notification owner", () => {
     enabled = true;
     speaks = true;
     otherInFront = false;
+    pageInFront = false;
     supported = true;
     permission = "granted";
     requested = 0;
@@ -770,6 +774,55 @@ describe("the notification owner", () => {
     otherInFront = true;
     await pass(PACE);
     expect(shown.map(named)).toEqual(["Session finished: Session b"]);
+  });
+
+  it("tells a question while a plugin's own window is in front, which shows only its page", async () => {
+    pageInFront = true;
+    const { set } = start([session("a", "running")]);
+    set([session("a", "running")], [question("q", "a")]);
+    await pass(BURST_QUIET);
+    expect(shown.map(named)).toEqual(["A session needs your answer: Session a"]);
+  });
+
+  it("keeps its own pace whatever a plugin tells", async () => {
+    const { set, pace } = start([session("a", "running")]);
+    const notify = createPluginNotifier({
+      ...pace,
+      enabled: () => true,
+      speaks: () => true,
+      switchedOn: () => true,
+      blocked: async () => false,
+      show: () => {},
+      offerKind: () => {},
+    });
+    await notify(
+      {
+        id: "board",
+        name: "Board",
+        key: "acme/kit/board",
+        kinds: [{ kind: "task", label: "Task" }],
+        pack: "acme/kit",
+      },
+      { kind: "task", title: "New task" },
+    );
+    await pass(10_000);
+    set([session("a", "completed")]);
+    await pass(BURST_QUIET);
+    expect(shown.map((n) => [n.title, n.at - START])).toEqual([
+      ["acme/kit: New task", 0],
+      ["Session finished", 10_000 + BURST_QUIET],
+    ]);
+  });
+
+  it("tells nothing it held once it stops", async () => {
+    const { set, stop } = start([session("a", "running"), session("b", "running")]);
+    set([session("a", "completed"), session("b", "running")]);
+    await pass(10_000);
+    set([session("a", "completed"), session("b", "completed")]);
+    await pass(BURST_QUIET);
+    stop();
+    await pass(PACE);
+    expect(shown.map(named)).toEqual(["Session finished: Session a"]);
   });
 
   it("neither tells nor offers where the device has no system notifications", async () => {

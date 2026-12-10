@@ -18,8 +18,10 @@ import { PLUGIN_PAGE_AREA } from "@/contrib/types";
 import { parseLink } from "@/lib/links";
 import {
   createPluginNotifier,
+  NOTIFY_HELD_MAX,
   NOTIFY_RATE_COUNT,
   NOTIFY_RATE_WINDOW,
+  packPlace,
   type PluginNotifyDeps,
   speaksHere,
   turnOnOffer,
@@ -33,7 +35,7 @@ import {
   type NotifyPermission,
   type NotifyPlatform,
 } from "@/lib/notify/platform";
-import { createPacer, createTeller, PACE } from "@/lib/notify/pace";
+import { createTeller, PACE } from "@/lib/notify/pace";
 import {
   bindNav,
   navigate,
@@ -152,6 +154,9 @@ describe("the owner of plugins' notifications", () => {
   let asked: string[] = [];
   let back: () => void;
   let deliveryError: Error | null = null;
+  /* while holding, each permission read waits until the test answers it */
+  let holding = false;
+  let reads: (() => void)[] = [];
 
   /* what a told notice says, and where its click leads */
   const said = () =>
@@ -162,11 +167,14 @@ describe("the owner of plugins' notifications", () => {
       return { title: n.title, ...(n.body ? { body: n.body } : {}), to };
     });
 
-  const notifier = () => {
-    const pacer = createPacer({
+  const notifier = () =>
+    createPluginNotifier({
       platform: {
         supported: true,
-        permission: async () => permission,
+        permission: async () => {
+          if (holding) await new Promise<void>((answer) => reads.push(answer));
+          return permission;
+        },
         request: async () => permission,
         show: async (notice) => {
           if (deliveryError) throw deliveryError;
@@ -187,27 +195,22 @@ describe("the owner of plugins' notifications", () => {
       markOffered: () => void (offeredOnce = true),
       askOffer: (missed) => void asked.push(missed),
       failed: () => {},
-    });
-    return createPluginNotifier({
       enabled: () => enabled,
       speaks: () => speaks,
       switchedOn: (key, kind) => switched.has(`${key} ${kind}`),
-      focused: () => focused,
       blocked: async () => permission === "denied",
-      now: () => now,
-      pacer,
       show: (notice, open) => void shownInApp.push({ notice, open }),
-      open: (to) => void opened.push(to),
-      offer: (_caller, { kind }, isBlocked) => {
+      offerKind: (_caller, { kind }, isBlocked) => {
         offered.push(kind);
         offeredBlocked.push(isBlocked);
       },
     } satisfies PluginNotifyDeps);
-  };
 
   beforeEach(() => {
     vi.useFakeTimers();
     deliveryError = null;
+    holding = false;
+    reads = [];
     enabled = true;
     speaks = true;
     focused = false;
@@ -268,7 +271,74 @@ describe("the owner of plugins' notifications", () => {
         to: { name: "plugin", pluginId: "board" },
       },
     ]);
-    expect(told.map((n) => n.replaces)).toEqual(["pack-1", "pack-1"]);
+    expect(told.map((n) => n.replaces)).toEqual([
+      packPlace(BOARD.key),
+      packPlace(BOARD.key),
+    ]);
+  });
+
+  it("puts a plugin's notices in one place in the system's list, the same in every window and after a reload", async () => {
+    const other = { ...BOARD, id: "other", key: "acme/kit/other" };
+    switched.add("acme/kit/other task-assigned");
+    await notifier()(BOARD, { kind: "task-assigned", title: "x" });
+    const here = notifier();
+    await here(other, { kind: "task-assigned", title: "y" });
+    now += PACE;
+    await here(BOARD, { kind: "task-assigned", title: "z" });
+    await vi.advanceTimersByTimeAsync(0);
+    const [first, otherPlace, again] = told.map((n) => n.replaces);
+    expect(again).toBe(first);
+    expect(otherPlace).not.toBe(first);
+    const long = packPlace(`document:did:key:${"z".repeat(200)}/board`);
+    for (const place of [first!, long]) expect(place).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+  });
+
+  it("keeps a plugin's newest held notices, and counts the rest in the summary", async () => {
+    const notify = notifier();
+    for (let i = 0; i <= NOTIFY_HELD_MAX + 10; i += 1) {
+      await notify(BOARD, { kind: "task-assigned", title: `t${i}` });
+      now += 1000;
+    }
+    now = PACE;
+    await vi.advanceTimersByTimeAsync(PACE);
+    expect(told.map((n) => [n.title, n.body])).toEqual([
+      ["acme/kit: t0", undefined],
+      [
+        `acme/kit: ${NOTIFY_HELD_MAX + 10} notifications`,
+        `t11, t12, t13, and ${NOTIFY_HELD_MAX + 7} more`,
+      ],
+    ]);
+  });
+
+  it("shows it in the app when the person came back while the permission was read", async () => {
+    holding = true;
+    const asking = notifier()(BOARD, { kind: "task-assigned", title: "x" });
+    await vi.advanceTimersByTimeAsync(0);
+    focused = true;
+    reads.forEach((answer) => answer());
+    expect(await asking).toEqual({ status: "sent", via: "app" });
+    expect(told).toEqual([]);
+    expect(shownInApp.map((s) => s.notice)).toEqual([{ title: "acme/kit: x" }]);
+  });
+
+  it("says in the app what it held once the person is back", async () => {
+    const notify = notifier();
+    for (const title of ["Ship the release", "Fix the build", "Write the notes"]) {
+      expect(await notify(BOARD, { kind: "task-assigned", title })).toEqual({
+        status: "sent",
+        via: "system",
+      });
+      now += 10_000;
+    }
+    focused = true;
+    back();
+    expect(shownInApp.map((s) => s.notice)).toEqual([
+      { title: "acme/kit: 2 notifications", body: "Fix the build, Write the notes" },
+    ]);
+    shownInApp[0]!.open();
+    expect(opened).toEqual([{ name: "plugin", pluginId: "board" }]);
+    await vi.advanceTimersByTimeAsync(PACE);
+    expect(told.map((n) => n.title)).toEqual(["acme/kit: Ship the release"]);
   });
 
   it("names a plugin outside a pack by its own name", async () => {

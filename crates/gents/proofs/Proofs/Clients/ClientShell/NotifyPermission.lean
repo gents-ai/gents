@@ -4,8 +4,11 @@ notifications, and when it may ask the system for permission
 own notices and packs' notices, and by the Notifications settings).
 
 Every window of the desktop app runs the app, so each one sees the same event.
-One window speaks for it, and only while no window of the app is in front: a
-person looking at the app is not told through the system.
+This decision is one window's: it tells or offers only if that window speaks
+for the event and no window that would show the event itself is in front, so a
+person looking at such a window is not told through the system. That one event
+is told once rests on the premise on `notifyDue` that at most one window of an
+app instance speaks for it.
 
 A notification falls due while the window is in the background. The system's
 permission request is a prompt the person must understand, so the app never
@@ -35,8 +38,18 @@ inductive Due where
 phones or tablets). `offered`: this device already offered to turn them on.
 `speaks`: this window is the one that tells about the event: the main window
 for the app's own events and for a plugin without a window of its own, the
-plugin's own window while it is open, and every browser tab. `appInFront`:
-some window of the app has focus, so the person is looking at the app.
+plugin's own window while it is open, and a browser tab for itself.
+`appInFront`: a window of the app that would show the event itself has focus.
+For the app's own events that is the main window or another view of the app;
+a plugin's own window shows one page, never the fleet, so it does not count.
+For a plugin's notice any window of the app counts, since the one in front
+shows the notice in the app.
+
+External premise: at most one window of an app instance speaks for an event.
+The desktop shell names its windows by label, and the speaker is chosen from
+the labels (the main window, or the plugin's own window while the shell
+reports it open). Each browser tab is an app instance of its own, so every
+open tab speaks and tells the event once more.
 
 External premise: Not now leaves the system unasked, and a browser whose own
 prompt was dismissed still reports `default`, so the permission alone cannot
@@ -44,7 +57,8 @@ tell an offer the person turned down from one never made; `offered` is what
 keeps either from being offered again.
 
 External premise: the desktop shell answers `appInFront` from the focus of
-every window it holds, and a hidden window has none. -/
+every window it holds, a hidden window having none, and tells a plugin's own
+window from the app's views by its label. -/
 def notifyDue (supported : Bool) (permission : Permission) (offered : Bool)
     (speaks : Bool) (appInFront : Bool) : Due :=
   if !speaks || appInFront then .drop
@@ -69,9 +83,10 @@ theorem told_only_when_granted (supported : Bool) (permission : Permission) (off
   cases supported <;> cases permission <;> cases offered <;> cases speaks <;>
     cases appInFront <;> simp [notifyDue]
 
-/-- One event is told once however many windows see it: a window that does not
-speak tells or offers nothing, and nothing is told or offered while any window
-of the app is in front. -/
+/-- In one window, nothing is told or offered unless the window speaks for the
+event and no window that would show it itself is in front. With the premise on
+`notifyDue` that at most one window speaks, an event is told at most once per
+app instance. -/
 theorem told_only_by_the_speaker_in_the_background (supported : Bool)
     (permission : Permission) (offered speaks appInFront : Bool) :
     notifyDue supported permission offered speaks appInFront ≠ .drop →

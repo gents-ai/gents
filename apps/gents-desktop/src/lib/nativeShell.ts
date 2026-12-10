@@ -53,10 +53,12 @@ export function bringPluginPromptForward() {
   return invoke<boolean>("desktop_plugin_prompt_to_main");
 }
 
-/** Whether some window of the app has focus (`desktop_app_in_front`); only
-    the main view and a plugin's own window may ask. */
-export function appInFront() {
-  return invoke<boolean>("desktop_app_in_front");
+/** Whether a window of the app that would show a notice itself has focus
+    (`desktop_app_in_front`): a plugin's own window counts only with
+    `pages`, since it shows one page. Only the main view and a plugin's own
+    window may ask. */
+export function appInFront(pages: boolean) {
+  return invoke<boolean>("desktop_app_in_front", { pages });
 }
 
 export function sendAppOpened() {
