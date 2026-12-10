@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use acp::{DocumentPermission, Identity};
+use anyhow::Context as _;
 use defra_node::{Node, QueryRequest};
 use gents_protocol::enrollment::EnrollmentRequestRecord;
 
@@ -93,6 +94,42 @@ pub(in crate::local::document_acp) struct Paired {
     pub(in crate::local::document_acp) active: Arc<Node>,
     pub(in crate::local::document_acp) backup_home: DeviceHome,
     pub(in crate::local::document_acp) backup: Arc<Node>,
+}
+
+pub(in crate::local::document_acp) struct StoppedPair {
+    directory: tempfile::TempDir,
+    owner: ConfigAccess,
+    active_home: DeviceHome,
+    pub(in crate::local::document_acp) backup_home: DeviceHome,
+}
+
+impl StoppedPair {
+    pub(in crate::local::document_acp) async fn open(self, moved: bool) -> anyhow::Result<Paired> {
+        let (active, backup) = if moved {
+            let (backup, _) = self
+                .backup_home
+                .serve()
+                .await
+                .context("open the successor home")?;
+            let (former, _) = self
+                .active_home
+                .serve()
+                .await
+                .context("open the former holder's home")?;
+            (former, backup)
+        } else {
+            let (active, _) = self.active_home.serve().await?;
+            (active, self.backup_home.serve().await?.0)
+        };
+        Ok(Paired {
+            _directory: self.directory,
+            owner: self.owner,
+            active_home: self.active_home,
+            active,
+            backup_home: self.backup_home,
+            backup,
+        })
+    }
 }
 
 impl Paired {
@@ -216,6 +253,48 @@ impl Paired {
         Ok(())
     }
 
+    pub(in crate::local::document_acp) async fn enroll_transport(&self) -> anyhow::Result<()> {
+        use super::super::device_transport::{
+            enroll_local_validator_transport, enroll_validator_transport,
+        };
+        use acp::RemotePolicies as _;
+        let active = super::super::HomeDesk::open(&self.active_home.data, &self.active_home.key)?
+            .expect("a shared home");
+        active.attach(&self.active);
+        let backup = super::super::HomeDesk::open(&self.backup_home.data, &self.backup_home.key)?
+            .expect("a shared home");
+        backup.attach(&self.backup);
+        let account = self.account()?;
+        let enrolled =
+            enroll_local_validator_transport(&self.active, &self.owner, &account, &active).await?;
+        let retried =
+            enroll_local_validator_transport(&self.active, &self.owner, &account, &active).await?;
+        assert_eq!(retried.key_id, enrolled.key_id);
+        enroll_validator_transport(
+            &self.active,
+            &self.owner,
+            &account,
+            &crate::test_support::device_peers::HomePeer::new(backup),
+        )
+        .await?;
+        let height = self
+            .active
+            .vera_acp()
+            .expect("active Vera ACP")
+            .light_client_status()?
+            .height;
+        found_on_node(
+            &self.backup,
+            "the backup reaches the transport enrollment",
+            async || {
+                let status = self.backup.vera_acp()?.light_client_status().ok()?;
+                (status.height >= height).then_some(())
+            },
+        )
+        .await;
+        Ok(())
+    }
+
     /// The transport key the home lists `home`'s device under.
     pub(in crate::local::document_acp) fn key_of(
         &self,
@@ -256,31 +335,17 @@ impl Paired {
     /// now, `backup_home`'s when `moved`, since a backup's open waits for
     /// the blocks of the device it follows.
     pub(in crate::local::document_acp) async fn restart(self, moved: bool) -> anyhow::Result<Self> {
-        let Self {
-            _directory,
-            owner,
-            active_home,
-            active,
-            backup_home,
-            backup,
-        } = self;
-        backup.shutdown().await?;
-        active.shutdown().await?;
-        drop((backup, active));
-        let (active, backup) = if moved {
-            let (backup, _) = backup_home.serve().await?;
-            (active_home.serve().await?.0, backup)
-        } else {
-            let (active, _) = active_home.serve().await?;
-            (active, backup_home.serve().await?.0)
-        };
-        Ok(Self {
-            _directory,
-            owner,
-            active_home,
-            active,
-            backup_home,
-            backup,
+        self.stop_both().await?.open(moved).await
+    }
+
+    pub(in crate::local::document_acp) async fn stop_both(self) -> anyhow::Result<StoppedPair> {
+        self.backup.shutdown().await?;
+        self.active.shutdown().await?;
+        Ok(StoppedPair {
+            directory: self._directory,
+            owner: self.owner,
+            active_home: self.active_home,
+            backup_home: self.backup_home,
         })
     }
 
@@ -627,4 +692,139 @@ fn encoding_holds(pairing: &super::Pairing, secret: &[u8]) -> bool {
         .expect("a pairing encodes")
         .windows(secret.len())
         .any(|window| window == secret)
+}
+
+pub(in crate::local::document_acp) fn assert_no_legacy_validator_secrets(data: &std::path::Path) {
+    let runtime = crate::local::document_acp::node_dir(data);
+    for name in ["validator.key", "secrets.json"] {
+        let error = runtime
+            .join(name)
+            .symlink_metadata()
+            .expect_err("replacement has no historical validator secret");
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    }
+}
+
+pub(in crate::local::document_acp) async fn verify_encrypted_publication(
+    paired: &Paired,
+) -> anyhow::Result<()> {
+    use crate::local::document_acp::sealed_bulletin::{BulletinKeyError, SealedBulletinKeys};
+    use vera::vera_rs::SealedBulletinError;
+
+    let publisher = SealedBulletinKeys::for_home(
+        &paired.backup,
+        &paired.backup_home.data,
+        &paired.backup_home.key,
+    )?;
+    let reader = SealedBulletinKeys::for_home(
+        &paired.active,
+        &paired.active_home.data,
+        &paired.active_home.key,
+    )?;
+    let device: [u8; 32] = hex::decode(paired.key_of(&paired.active_home)?)?
+        .try_into()
+        .expect("32-byte transport public key");
+    let namespace = "recovered-bulletin";
+    let version = std::num::NonZeroU64::MIN;
+    let plaintext = b"bulletin payload after recovery";
+    publisher.register_namespace(namespace).await?;
+    publisher.enable_namespace(namespace).await?;
+    let possession = found_on_node(
+        &paired.active,
+        "the former holder can stage a reader for the new namespace",
+        async || {
+            reader
+                .stage_home_reader(
+                    &paired.active_home.data,
+                    &paired.active_home.key,
+                    namespace,
+                    version,
+                )
+                .await
+                .ok()
+        },
+    )
+    .await;
+    publisher
+        .set_reader_with_fence(namespace, device, Some(&possession))
+        .await?;
+    let publisher_device: [u8; 32] = hex::decode(paired.key_of(&paired.backup_home)?)?
+        .try_into()
+        .expect("32-byte transport public key");
+    let publisher_possession = publisher
+        .stage_home_reader(
+            &paired.backup_home.data,
+            &paired.backup_home.key,
+            namespace,
+            version,
+        )
+        .await?;
+    let fence = publisher
+        .set_reader_with_fence(namespace, publisher_device, Some(&publisher_possession))
+        .await?;
+    let post = publisher
+        .prepare_post_after(namespace, &[device, publisher_device], plaintext, &fence)
+        .await?;
+    assert!(!post
+        .encode()?
+        .windows(plaintext.len())
+        .any(|chunk| chunk == plaintext));
+    let published = publisher.publish_with_revision(&post).await?;
+    assert_eq!(publisher.publish_post(&post).await?, published.id);
+    for (node, keys, recipient, what) in [
+        (
+            &paired.backup,
+            &publisher,
+            &publisher_device,
+            "the successor opens the certified post",
+        ),
+        (
+            &paired.active,
+            &reader,
+            &device,
+            "the former holder opens the certified post",
+        ),
+    ] {
+        let opened = found_on_node(node, what, async || {
+            match keys
+                .open_post_after(
+                    namespace,
+                    &published.id,
+                    recipient,
+                    version,
+                    &published.fence,
+                )
+                .await
+            {
+                Ok(plaintext) => plaintext,
+                Err(error) => {
+                    tracing::debug!(%error, "certified bulletin readback is pending");
+                    None
+                }
+            }
+        })
+        .await;
+        assert_eq!(opened, plaintext, "{what}");
+    }
+
+    let mut wrong_branch = published.fence.clone();
+    wrong_branch.block_hash[0] ^= 1;
+    assert!(matches!(
+        reader.open_post_after(namespace, &published.id, &device, version, &wrong_branch).await,
+        Err(BulletinKeyError::Bulletin(SealedBulletinError::DiscardedFence(revision)))
+            if revision == wrong_branch.revision
+    ));
+
+    let withdrawal = publisher
+        .set_reader_with_fence(namespace, device, None)
+        .await?;
+    assert!(matches!(
+        publisher
+            .prepare_post_after(namespace, &[device], plaintext, &withdrawal)
+            .await,
+        Err(BulletinKeyError::Bulletin(
+            SealedBulletinError::InvalidRecipients
+        ))
+    ));
+    Ok(())
 }

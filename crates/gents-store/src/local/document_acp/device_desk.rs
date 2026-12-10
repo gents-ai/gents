@@ -184,9 +184,61 @@ impl HomeDesk {
         &self.home
     }
 
+    /// The account entitled to approve changes to this shared home.
+    pub fn shared_account(&self) -> Result<identity::Did> {
+        super::recorded_connection(&self.data)?
+            .and_then(|connection| connection.shared_account().cloned())
+            .ok_or(DocumentAcpError::NotShared)
+    }
+
     /// This device's transport key, as the home's state lists it.
     pub fn own_key(&self) -> String {
         embedded_vera::transport_key(&self.device)
+    }
+
+    /// Stage this device's hybrid validator transport key for an enrollment challenge.
+    pub async fn stage_validator_transport(
+        &self,
+        context: vera_embedded::DeviceTransportEnrollmentContext,
+        retained: Option<[u8; 32]>,
+    ) -> anyhow::Result<super::device_transport::StagedDeviceTransport> {
+        let node = self.node()?;
+        let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+        anyhow::ensure!(
+            context.genesis_id == hosted.genesis_id()
+                && context.device.as_slice() == self.device.public_key().as_ref(),
+            "the transport challenge does not name this device and deployment"
+        );
+        let keys = super::device_transport::DeviceTransportKeys::for_home(&self.data, &self.key);
+        Ok(tokio::task::spawn_blocking(move || keys.stage(&context, retained)).await??)
+    }
+
+    /// Keep a locally verified binding for the next host start.
+    pub async fn install_validator_transport(
+        &self,
+        context: vera_embedded::DeviceTransportEnrollmentContext,
+        evidence: vera_embedded::DeviceTransportEvidence,
+    ) -> anyhow::Result<()> {
+        let _switching = self.switching.lock().await;
+        let node = self.node()?;
+        let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+        anyhow::ensure!(
+            context.device.as_slice() == self.device.public_key().as_ref(),
+            "only the named device can install a certified transport binding"
+        );
+        let binding = hosted
+            .verify_device_transport(&context, &evidence, 0)
+            .await?;
+        let key_id = {
+            use sha2::{Digest as _, Sha256};
+            Sha256::digest(binding.public_key).into()
+        };
+        let keys = super::device_transport::DeviceTransportKeys::for_home(&self.data, &self.key);
+        let node_dir = super::node_dir(&self.data);
+        Ok(tokio::task::spawn_blocking(move || {
+            keys.install_verified(&node_dir, &context, &evidence, key_id)
+        })
+        .await??)
     }
 
     /// Where the device channel persists its active replay-protection nonce
@@ -777,6 +829,28 @@ pub trait DevicePeer: super::TermApprover {
         &self,
         expires_at: u64,
     ) -> std::result::Result<vera_embedded::AdministrativeRequest, ApprovalError>;
+
+    /// Request proof of possession of this peer's device-local hybrid transport key.
+    async fn transport_enrollment(
+        &self,
+        _context: vera_embedded::DeviceTransportEnrollmentContext,
+        _retained: Option<[u8; 32]>,
+    ) -> std::result::Result<super::device_transport::StagedDeviceTransport, ApprovalError> {
+        Err(ApprovalError::Refused(
+            "hybrid transport enrollment is unavailable".into(),
+        ))
+    }
+
+    /// Deliver certified transport evidence for this peer to verify and persist.
+    async fn install_transport_binding(
+        &self,
+        _context: vera_embedded::DeviceTransportEnrollmentContext,
+        _evidence: vera_embedded::DeviceTransportEvidence,
+    ) -> std::result::Result<(), ApprovalError> {
+        Err(ApprovalError::Refused(
+            "hybrid transport installation is unavailable".into(),
+        ))
+    }
 
     /// Have the device take the home over under `certificate`, which names
     /// it.

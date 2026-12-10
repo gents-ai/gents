@@ -6935,6 +6935,7 @@ dependencies = [
  "dirs 5.0.1",
  "document",
  "ed25519-dalek 3.0.0",
+ "edge",
  "events",
  "eventsource-stream",
  "futures",

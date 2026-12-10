@@ -136,12 +136,11 @@ impl HomeDesk {
 mod tests {
     use super::*;
     use crate::local::document_acp::embedded_vera;
-    use crate::local::document_acp::pairing::tests::{Paired, POLICY};
-    use crate::local::document_acp::sealed_bulletin::{
-        BulletinKeyError, BulletinSetup, SealedBulletinKeys,
+    use crate::local::document_acp::pairing::tests::{
+        assert_no_legacy_validator_secrets, verify_encrypted_publication, Paired, POLICY,
     };
+    use crate::local::document_acp::sealed_bulletin::BulletinSetup;
     use crate::test_support::found_on_node;
-    use vera::vera_rs::SealedBulletinError;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn a_backup_accepts_only_the_accounts_approval_of_its_current_recovery_proposal(
@@ -242,99 +241,5 @@ mod tests {
 
         verify_encrypted_publication(&paired).await?;
         paired.stop().await
-    }
-
-    fn assert_no_legacy_validator_secrets(data: &std::path::Path) {
-        let runtime = crate::local::document_acp::node_dir(data);
-        for name in ["validator.key", "secrets.json"] {
-            let error = runtime
-                .join(name)
-                .symlink_metadata()
-                .expect_err("replacement has no historical validator secret");
-            assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
-        }
-    }
-
-    async fn verify_encrypted_publication(paired: &Paired) -> anyhow::Result<()> {
-        let publisher = SealedBulletinKeys::for_home(
-            &paired.backup,
-            &paired.backup_home.data,
-            &paired.backup_home.key,
-        )?;
-        let reader = SealedBulletinKeys::for_home(
-            &paired.active,
-            &paired.active_home.data,
-            &paired.active_home.key,
-        )?;
-        let device: [u8; 32] = hex::decode(paired.key_of(&paired.active_home)?)?
-            .try_into()
-            .expect("32-byte transport public key");
-        let namespace = "recovered-bulletin";
-        let version = std::num::NonZeroU64::MIN;
-        let plaintext = b"bulletin payload after recovery";
-        publisher.register_namespace(namespace).await?;
-        publisher.enable_namespace(namespace).await?;
-        let possession = found_on_node(
-            &paired.active,
-            "the former holder can stage a reader for the new namespace",
-            async || {
-                reader
-                    .stage_home_reader(
-                        &paired.active_home.data,
-                        &paired.active_home.key,
-                        namespace,
-                        version,
-                    )
-                    .await
-                    .ok()
-            },
-        )
-        .await;
-        let fence = publisher
-            .set_reader_with_fence(namespace, device, Some(&possession))
-            .await?;
-        let post = publisher
-            .prepare_post_after(namespace, &[device], plaintext, &fence)
-            .await?;
-        assert!(!post
-            .encode()?
-            .windows(plaintext.len())
-            .any(|chunk| chunk == plaintext));
-        let published = publisher.publish_with_revision(&post).await?;
-        assert_eq!(publisher.publish_post(&post).await?, published.id);
-        let opened = found_on_node(
-            &paired.active,
-            "the former holder opens the certified post",
-            async || {
-                reader
-                    .open_post_after(namespace, &published.id, &device, version, &published.fence)
-                    .await
-                    .ok()
-                    .flatten()
-            },
-        )
-        .await;
-        assert_eq!(opened, plaintext);
-
-        let mut wrong_branch = published.fence.clone();
-        wrong_branch.block_hash[0] ^= 1;
-        assert!(matches!(
-            reader.open_post_after(namespace, &published.id, &device, version, &wrong_branch).await,
-            Err(BulletinKeyError::Bulletin(SealedBulletinError::DiscardedFence(revision)))
-                if revision == wrong_branch.revision
-        ));
-
-        let withdrawal = publisher
-            .set_reader_with_fence(namespace, device, None)
-            .await?;
-        assert!(matches!(
-            publisher
-                .prepare_post_after(namespace, &[device], plaintext, &withdrawal)
-                .await,
-            Err(BulletinKeyError::Bulletin(
-                SealedBulletinError::InvalidRecipients
-            ))
-        ));
-        Ok(())
     }
 }

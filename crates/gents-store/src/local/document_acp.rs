@@ -18,6 +18,8 @@ mod device_desk;
 mod device_state;
 #[cfg(feature = "vera")]
 mod device_sync;
+#[cfg(feature = "vera")]
+pub mod device_transport;
 mod devices;
 #[cfg(feature = "vera")]
 mod embedded_vera;
