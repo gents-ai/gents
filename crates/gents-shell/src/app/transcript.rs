@@ -567,6 +567,7 @@ impl Tab {
     pub(super) fn set_running(&mut self, rows: Vec<Running>) {
         let key = self.selected_row().map(|row| row.key());
         self.running = rows;
+        self.forget_unfailed();
         self.reselect(key);
     }
 

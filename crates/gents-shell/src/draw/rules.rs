@@ -140,8 +140,6 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
         app.jobs[1].ended = Some(JobEnd::Done);
         app
     };
-    let (mut folded, _folded) = connected(Regular, w, h);
-    folded.tabs[0].session = Some("s1".to_string());
     let worker = |name: &str, state, session: &str| Running {
         name: name.to_string(),
         job: format!("{name} job"),
@@ -149,15 +147,20 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
         state,
         opens: Opens::Agent(session.to_string()),
     };
-    folded.apply(Update::Running {
-        session: "s1".to_string(),
-        rows: vec![
-            worker("researcher", RunState::Working, "c1"),
-            worker("triage", RunState::Done, "c2"),
-            worker("scout", RunState::Failed, "c3"),
-            worker("auditor", RunState::Done, "c4"),
-        ],
-    });
+    let folded = || {
+        let (mut app, _intents) = connected(Regular, w, h);
+        app.tabs[0].session = Some("s1".to_string());
+        app.apply(Update::Running {
+            session: "s1".to_string(),
+            rows: vec![
+                worker("researcher", RunState::Working, "c1"),
+                worker("triage", RunState::Done, "c2"),
+                worker("scout", RunState::Failed, "c3"),
+                worker("auditor", RunState::Done, "c4"),
+            ],
+        });
+        app
+    };
     let (mut unsent, sends) = connected(Regular, w, h);
     unsent.agents = crate::sample::agents();
     type_text(&mut unsent, "hi");
@@ -228,7 +231,12 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
         ("pasted text in the box", pasted),
         ("unsent message", unsent),
         ("pinned message", pinned),
-        ("finished workers folded in the strip", folded),
+        ("finished workers folded in the strip", folded()),
+        (
+            "a failed worker's menu",
+            pressed(folded(), "ctrl-up up enter"),
+        ),
+        ("the finished menu", pressed(folded(), "ctrl-up enter")),
     ]
     .into_iter()
     .map(|(name, app)| (name.to_string(), app))

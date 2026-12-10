@@ -1,7 +1,9 @@
 //! The running strip as drawn: the rows the source tells, with finished workers folded into one.
 
 use super::transcript::Tab;
-use crate::sample::{Opens, RunState, Running};
+use super::App;
+use crate::sample::{Opens, RunState, Running, Tone, View};
+use crate::source::{MenuAct, MenuRow};
 use rapidhash::RapidHashSet;
 
 /// A row of the strip as drawn, top to bottom.
@@ -72,6 +74,93 @@ impl Tab {
         let clamped = self.running_sel.zip(last).map(|(sel, last)| sel.min(last));
         self.running_sel = kept.or(clamped);
     }
+
+    /// Forgets settled sessions that no longer have a failed row, so one that reruns and fails
+    /// shows again.
+    pub(super) fn forget_unfailed(&mut self) {
+        let failed = |session: &String| {
+            self.running.iter().any(|row| {
+                row.state == RunState::Failed
+                    && matches!(&row.opens, Opens::Agent(failed) if failed == session)
+            })
+        };
+        self.settled.retain(failed);
+    }
+}
+
+impl App {
+    /// Enter or a tap on the selected strip row: a live row opens, an unsettled failure asks open
+    /// or dismiss, and the Finished row lists the folded workers.
+    pub(crate) fn activate_running(&mut self) {
+        let row = match self.tabs[self.active].selected_row() {
+            Some(StripRow::Running(row)) => row.clone(),
+            Some(StripRow::Finished(folded)) => {
+                let rows = folded.into_iter().filter_map(folded_row).collect();
+                return self.ask("Finished".to_string(), rows);
+            }
+            None => return,
+        };
+        match (row.opens, row.state) {
+            (Opens::Agent(session), RunState::Failed) => {
+                let title = match row.job.is_empty() {
+                    true => row.name.clone(),
+                    false => format!("{} · {}", row.name, row.job),
+                };
+                let open = MenuAct::OpenSubagent {
+                    session: session.clone(),
+                    name: row.name,
+                };
+                let dismiss = MenuAct::DismissSubagent { session };
+                let rows = vec![
+                    menu_row(" open", Tone::Plain, open),
+                    menu_row(" dismiss", Tone::Plain, dismiss),
+                ];
+                self.ask(title, rows);
+            }
+            (Opens::Agent(session), _) => self.open_subagent(session, row.name),
+            (Opens::Workflow(address), _) => {
+                self.show_beside(View::Workflows);
+                self.select_job(&address);
+            }
+        }
+    }
+
+    /// Adds `session` to the active tab's `settled` and reselects, so a selected row that folds
+    /// hands the selection to the Finished row.
+    pub(super) fn settle_subagent(&mut self, session: &str) {
+        let tab = &mut self.tabs[self.active];
+        let key = tab.selected_row().map(|row| row.key());
+        tab.settled.insert(session.to_string());
+        tab.forget_unfailed();
+        tab.reselect(key);
+    }
+}
+
+fn menu_row(text: &str, tone: Tone, enter: MenuAct) -> MenuRow {
+    MenuRow {
+        text: text.to_string(),
+        tone,
+        enter: Some(enter),
+        d: None,
+        more: Vec::new(),
+    }
+}
+
+/// A folded worker in the Finished menu: its mark, name, task and status. Enter opens it.
+fn folded_row(row: &Running) -> Option<MenuRow> {
+    let Opens::Agent(session) = &row.opens else {
+        return None;
+    };
+    let (mark, tone) = match row.state {
+        RunState::Failed => ('✗', Tone::Del),
+        _ => ('✓', Tone::Label),
+    };
+    let text = format!(" {mark} {}  {}  {}", row.name, row.job, row.status);
+    let open = MenuAct::OpenSubagent {
+        session: session.clone(),
+        name: row.name.clone(),
+    };
+    Some(menu_row(&text, tone, open))
 }
 
 /// A done subagent, or a failed one in `settled`. Jobs never fold.

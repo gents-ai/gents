@@ -38,7 +38,7 @@ use crate::layout::{
     sidebar_rows_area, Panes, Right, Screen, Wanted, PAD_Y, SHORT_H,
 };
 use crate::sample::{
-    answer, note, MenuId, Opens, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
+    answer, note, MenuId, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
 };
 use crate::source::{
     Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, NodeRef,
@@ -51,7 +51,6 @@ use picks::Picks;
 use pin::PIN_MIN_ROWS;
 use search::Search;
 use setup::Setup;
-use strip::StripRow;
 use transcript::{ChatLine, Tab};
 
 pub(crate) const NOT_WIRED: &str = "not wired yet";
@@ -961,20 +960,6 @@ impl App {
             None => None,
         };
         self.tabs[self.active].running_sel = to;
-    }
-
-    pub(crate) fn activate_running(&mut self) {
-        let row = match self.tabs[self.active].selected_row() {
-            Some(StripRow::Running(row)) => row.clone(),
-            _ => return,
-        };
-        match row.opens {
-            Opens::Agent(session) => self.open_subagent(session, row.name),
-            Opens::Workflow(address) => {
-                self.show_beside(View::Workflows);
-                self.select_job(&address);
-            }
-        }
     }
 
     /// The right pane shows subagent `session` as `name`. A subagent opens on its parent tab's
