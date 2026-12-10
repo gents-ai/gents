@@ -779,7 +779,7 @@ async fn load_by_key(
 
 async fn hydrate_rows<R>(reader: &R, rows: &mut Vec<ProviderContextReduction>) -> Result<()>
 where
-    R: gents_inference::rendered_request::CaptureBaseReader + Sync,
+    R: gents_inference::rendered_request::CaptureBlockReader + Sync,
 {
     let mut cache = gents_inference::rendered_request::CaptureReadCache::default();
     for row in rows {

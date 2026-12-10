@@ -96,9 +96,6 @@ pub async fn load_session_context_details(
     else {
         return Ok(None);
     };
-    if !(1..=gents_protocol::rendered_request::CAPTURE_VERSION).contains(&capture_version) {
-        return Ok(None);
-    }
     let details: Result<Option<SessionContextDetails>> = async {
         let provenance: Value = serde_json::from_str(
             capture["provenance_json"]

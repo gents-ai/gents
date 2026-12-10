@@ -124,14 +124,38 @@ mod tests {
             .expect(expected)
             .mount(server)
             .await;
+        let payload = body.to_string();
         let captures = if present {
+            let stored = gents_inference::rendered_request::encoding::single_block_container(
+                "block-0", "witness", &payload,
+            )
+            .unwrap();
             json!([{
-                "capture_version":1,"source":"openai_chat_completions",
-                "request_json":body.to_string(),"provenance_json":json!({"admission":{"call_id":"call"}}).to_string()
+                "capture_version":gents_protocol::rendered_request::CAPTURE_VERSION,
+                "source":"openai_chat_completions",
+                "request_json":stored,"provenance_json":json!({"admission":{"call_id":"call"}}).to_string()
             }])
         } else {
             json!([])
         };
+        if present {
+            Mock::given(method("POST"))
+                .and(body_string_contains("RenderedRequestBlock("))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data":{
+                    "RenderedRequestBlock":[{"_docID":"block-0","payload":payload,"byte_len":payload.len()}]
+                }})))
+                .expect(1)
+                .mount(server)
+                .await;
+            Mock::given(method("POST"))
+                .and(body_string_contains("_commits("))
+                .respond_with(ResponseTemplate::new(200).set_body_json(
+                    json!({"data":{"w0":[{"cid":"witness","height":1,"fieldName":"payload"}]}}),
+                ))
+                .expect(1)
+                .mount(server)
+                .await;
+        }
         Mock::given(method("POST"))
             .and(body_string_contains("RenderedRequest("))
             .respond_with(
