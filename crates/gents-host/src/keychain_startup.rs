@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use gents_service::home_state::{default_data_dir, read_init_config, resolve_home_dir};
 use gents_service::keychain_wait::{self, Pause, WaitEnd};
 use gents_store::local::home::StoredInitConfig;
-use gents_store::local::store_key::{home_key_file, StoreKeyCustody, StoreKeyError};
+use gents_store::local::store_key::{home_key_file, StoreKeyCustody};
 use nuclei::sync::watch;
 
 use crate::args::ServeArgs;
@@ -31,23 +31,53 @@ fn needs_wait<A, B>(config: &Option<StoredInitConfig<A, B>>) -> bool {
     })
 }
 
-/// Waits until the store key can be read, a shutdown signal arrives, or the
-/// error will not pass on its own. Returns `Readable` for every home the wait
-/// does not apply to, so the normal path still reports its own errors.
+/// The label of the macOS Keychain identity a `gents server` start of this home
+/// would load, which is the only case that reads one there.
+fn keychain_identity_label<A, B>(
+    config: &StoredInitConfig<A, B>,
+    explicit_key_path: bool,
+) -> Option<String> {
+    if explicit_key_path
+        || config
+            .key_path
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|path| !path.is_empty())
+        || config.node_did.trim().is_empty()
+        || config.identity_backend.as_deref().map(str::trim) != Some("macos-keychain")
+    {
+        return None;
+    }
+    config
+        .keychain_label
+        .as_deref()
+        .map(str::trim)
+        .filter(|label| !label.is_empty())
+        .map(str::to_owned)
+}
+
+/// Waits until the store key, the Keychain identity and the signing keys can be
+/// read, a shutdown signal arrives, or the error will not pass on its own.
+/// Returns `Readable` for every home the wait does not apply to, so the normal
+/// path still reports its own errors.
 pub(crate) async fn wait(args: &ServeArgs) -> anyhow::Result<WaitEnd> {
     let home_dir = resolve_home_dir(args.home.as_deref());
     let Ok(config) = read_init_config(&home_dir) else {
         return Ok(WaitEnd::Readable);
     };
-    if !needs_wait(&config) {
+    let store_key = if needs_wait(&config) {
+        config
+            .as_ref()
+            .and_then(|config| config.store_encryption.clone())
+    } else {
+        None
+    };
+    let identity_label = config
+        .as_ref()
+        .and_then(|config| keychain_identity_label(config, args.key_path.is_some()));
+    if store_key.is_none() && identity_label.is_none() {
         return Ok(WaitEnd::Readable);
     }
-    let Some(encryption) = config
-        .as_ref()
-        .and_then(|config| config.store_encryption.clone())
-    else {
-        return Ok(WaitEnd::Readable);
-    };
     let Ok(user_home) = gents_service::native_service::user_home() else {
         tracing::warn!(
             "the user home is unknown, so the Keychain wait record has nowhere to live; starting without a wait"
@@ -69,16 +99,31 @@ pub(crate) async fn wait(args: &ServeArgs) -> anyhow::Result<WaitEnd> {
 
     let key_file = home_key_file(&home_dir);
     let read = move || {
-        let encryption = encryption.clone();
+        let store_key = store_key.clone();
+        let identity_label = identity_label.clone();
         let key_file = key_file.clone();
         let data_dir = data_dir.clone();
         async move {
-            // Loading only reads: it never creates the key, writes the init
-            // config or encrypts a plaintext store, so it needs no store lock.
-            nuclei::task::spawn_blocking(move || {
-                let key = encryption.load(&key_file, &data_dir)?;
-                drop(key);
-                Ok::<(), StoreKeyError>(())
+            // Loading and probing only read: they never create a key, write the
+            // init config or encrypt a plaintext store, so they need no store
+            // lock. A failure the wait cannot outlast is left to the start,
+            // which reports it with the context only that path has.
+            nuclei::task::spawn_blocking(move || -> anyhow::Result<()> {
+                let key = match &store_key {
+                    Some(encryption) => Some(encryption.load(&key_file, &data_dir)?),
+                    None => None,
+                };
+                if let Some(label) = &identity_label {
+                    keychain_wait::waitable_only(
+                        gents_store::identity::probe_macos_keychain_identity(label),
+                    )?;
+                }
+                if let Some(key) = key {
+                    keychain_wait::waitable_only(
+                        gents_store::local::document_acp::probe_held_keys(&data_dir, &key),
+                    )?;
+                }
+                Ok(())
             })
             .await?;
             Ok(())
@@ -106,6 +151,7 @@ pub(crate) async fn wait(args: &ServeArgs) -> anyhow::Result<WaitEnd> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gents_store::local::home::SECURE_ENCLAVE_IDENTITY_BACKEND;
     use gents_store::local::store_key::{StoreEncryption, STORE_ENCRYPTION_VERSION};
 
     fn config(store_encryption: Option<StoreEncryption>) -> StoredInitConfig {
@@ -154,5 +200,73 @@ mod tests {
             StoreKeyCustody::File,
         ))))));
         assert!(needs_wait(&Some(config(Some(in_keychain)))));
+    }
+
+    #[test]
+    fn a_keychain_identity_is_probed_only_when_serve_would_load_it_from_the_keychain() {
+        let keychain = StoredInitConfig {
+            identity_backend: Some("macos-keychain".into()),
+            keychain_label: Some("fixture-identity".into()),
+            ..config(None)
+        };
+        assert_eq!(
+            keychain_identity_label(&keychain, false),
+            Some("fixture-identity".to_owned())
+        );
+        let labelled_with_space = StoredInitConfig {
+            identity_backend: Some(" macos-keychain ".into()),
+            keychain_label: Some(" fixture-identity ".into()),
+            ..keychain.clone()
+        };
+        assert_eq!(
+            keychain_identity_label(&labelled_with_space, false),
+            Some("fixture-identity".to_owned())
+        );
+    }
+
+    #[test]
+    fn no_identity_is_probed_for_a_key_file_an_explicit_key_path_or_another_backend() {
+        let keychain = StoredInitConfig {
+            identity_backend: Some("macos-keychain".into()),
+            keychain_label: Some("fixture-identity".into()),
+            ..config(None)
+        };
+        assert_eq!(keychain_identity_label(&keychain, true), None);
+
+        let key_file = StoredInitConfig {
+            key_path: Some(" /fixture/home/keys/fixture.pem ".into()),
+            ..keychain.clone()
+        };
+        assert_eq!(keychain_identity_label(&key_file, false), None);
+
+        let file_backend = StoredInitConfig {
+            identity_backend: Some("file".into()),
+            ..keychain.clone()
+        };
+        assert_eq!(keychain_identity_label(&file_backend, false), None);
+
+        let secure_enclave = StoredInitConfig {
+            identity_backend: Some(SECURE_ENCLAVE_IDENTITY_BACKEND.into()),
+            ..keychain.clone()
+        };
+        assert_eq!(keychain_identity_label(&secure_enclave, false), None);
+
+        let blank_label = StoredInitConfig {
+            keychain_label: Some("  ".into()),
+            ..keychain.clone()
+        };
+        assert_eq!(keychain_identity_label(&blank_label, false), None);
+
+        let no_label = StoredInitConfig {
+            keychain_label: None,
+            ..keychain.clone()
+        };
+        assert_eq!(keychain_identity_label(&no_label, false), None);
+
+        let blank_did = StoredInitConfig {
+            node_did: "  ".into(),
+            ..keychain.clone()
+        };
+        assert_eq!(keychain_identity_label(&blank_did, false), None);
     }
 }
