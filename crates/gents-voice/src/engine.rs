@@ -199,6 +199,9 @@ fn warm(services: &Services, profile: &VoiceProfile, notices: &mpsc::UnboundedSe
     });
 }
 
+/// A transcript and the listener's run count it covers.
+type Transcribed = (u64, Result<String, VoiceError>);
+
 struct Utterance {
     text: String,
     samples: u64,
@@ -220,10 +223,7 @@ struct Conversation<A> {
     transcribing: Option<u64>,
     /// The open turn's latest transcript, by the run count it covers.
     transcript: Option<(u64, String, Ending)>,
-    transcripts: (
-        mpsc::Sender<(u64, Result<String, VoiceError>)>,
-        mpsc::Receiver<(u64, Result<String, VoiceError>)>,
-    ),
+    transcripts: (mpsc::Sender<Transcribed>, mpsc::Receiver<Transcribed>),
     turn: Option<Turn>,
     reply: Sentences,
     pending_words: Option<String>,

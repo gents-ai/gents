@@ -201,8 +201,10 @@ async fn read(
                         .decode(pcm)
                         .map_err(|error| VoiceError::Media(error.to_string()))?;
                     let samples = bytes
-                        .chunks_exact(2)
-                        .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|pair| i16::from_le_bytes(*pair))
                         .collect();
                     match heard.try_send(Ok(Heard::Frame(samples))) {
                         Err(mpsc::error::TrySendError::Closed(_)) => return Ok(()),

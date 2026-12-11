@@ -15,10 +15,7 @@ impl Sentences {
     pub fn push(&mut self, delta: &str) -> Vec<String> {
         self.pending.push_str(delta);
         let mut sentences = Vec::new();
-        loop {
-            let Some(end) = boundary(&self.pending, MIN_CHARS) else {
-                break;
-            };
+        while let Some(end) = boundary(&self.pending, MIN_CHARS) {
             let sentence: String = self.pending.drain(..end).collect();
             if let Some(spoken) = self.speakable(&sentence) {
                 sentences.push(spoken);
