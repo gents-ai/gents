@@ -480,10 +480,16 @@ pub(super) fn transcript(
                 let held = request.and_then(|request| requests.get(request)).copied();
                 match held.and_then(|held| opening(held, &body, &id)) {
                     Some(opening) => lines.extend(opening),
-                    None => lines.push(ChatLine {
-                        request: held.map(|held| held.request_id.clone()),
-                        ..shown_line(body, Tone::You, id)
-                    }),
+                    None => {
+                        // A voice turn's cut-off note is for the agent only.
+                        let said = gents_protocol::voice_note::without_note(&body);
+                        if !said.trim().is_empty() {
+                            lines.push(ChatLine {
+                                request: held.map(|held| held.request_id.clone()),
+                                ..shown_line(said.to_owned(), Tone::You, id)
+                            });
+                        }
+                    }
                 }
             }
             MessageRole::Assistant => {
@@ -1508,6 +1514,28 @@ mod tests {
             .lines
             .iter()
             .all(|shown| !shown.text.contains("worked for")));
+    }
+
+    #[test]
+    fn a_voice_turn_shows_without_its_cut_off_note() {
+        let mut page = Page::default();
+        let cut = "[voice: you were cut off; the user heard up to \"Sure.\"]\nWhat about Rust?";
+        page.text(0, MessageRole::User, cut);
+        page.text(1, MessageRole::Assistant, "It's a rewrite.");
+        page.text(
+            2,
+            MessageRole::User,
+            "[voice: you were cut off before the user heard any of your reply]",
+        );
+        page.text(3, MessageRole::User, "[voice: on] is just text");
+        let read = page.read(&[], &Edits::new());
+        let said: Vec<&str> = read
+            .lines
+            .iter()
+            .filter(|shown| shown.tone == Tone::You)
+            .map(|shown| shown.text.as_str())
+            .collect();
+        assert_eq!(said, ["What about Rust?", "[voice: on] is just text"]);
     }
 
     #[test]
