@@ -1,0 +1,142 @@
+use std::collections::VecDeque;
+
+/// The listener runs at this rate: earshot's, and what transcription is sent.
+pub const RATE: u32 = 16_000;
+/// earshot scores 16 ms frames.
+const FRAME: usize = 256;
+const FRAME_MILLIS: u32 = 16;
+/// A frame scored at least this is voiced. Measured against Silero on 60
+/// recorded phrases: onset 32 ms later at p50, speech ends 64 ms earlier.
+const VOICED: f32 = 0.7;
+/// Three voiced frames in a row make a run; a single loud frame does not.
+const RUN_FRAMES: u32 = 3;
+/// Audio kept from before a run starts, so its first syllable is transcribed.
+const PREROLL: usize = (RATE as usize) * 3 / 10;
+
+/// Where the microphone is, after the latest frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Observation {
+    /// How long the current voiced run has lasted; zero outside one.
+    pub run_millis: u32,
+    /// How long since the last frame of a voiced run.
+    pub pause_millis: u32,
+}
+
+pub struct Listener {
+    detector: earshot::Detector,
+    leftover: Vec<i16>,
+    run: u32,
+    pause: u32,
+    runs: u64,
+    preroll: VecDeque<i16>,
+    turn: Option<Vec<i16>>,
+}
+
+impl Default for Listener {
+    fn default() -> Self {
+        Self {
+            detector: earshot::Detector::default(),
+            leftover: Vec::with_capacity(FRAME),
+            run: 0,
+            pause: u32::MAX / 2,
+            runs: 0,
+            preroll: VecDeque::with_capacity(PREROLL),
+            turn: None,
+        }
+    }
+}
+
+impl Listener {
+    /// Scores 16 kHz samples and records them into the open turn.
+    pub fn push(&mut self, samples: &[i16]) -> Observation {
+        match &mut self.turn {
+            Some(turn) => turn.extend_from_slice(samples),
+            None => {
+                let overflow = (self.preroll.len() + samples.len()).saturating_sub(PREROLL);
+                self.preroll.drain(..overflow.min(self.preroll.len()));
+                self.preroll
+                    .extend(samples.iter().rev().take(PREROLL).rev());
+            }
+        }
+        let mut rest = samples;
+        while !rest.is_empty() {
+            let take = (FRAME - self.leftover.len()).min(rest.len());
+            self.leftover.extend_from_slice(&rest[..take]);
+            rest = &rest[take..];
+            if self.leftover.len() == FRAME {
+                let voiced = self.detector.predict(self.leftover.as_slice()).as_f32() >= VOICED;
+                self.leftover.clear();
+                self.run = if voiced { self.run + 1 } else { 0 };
+                if self.run == RUN_FRAMES {
+                    self.runs += 1;
+                }
+                self.pause = if self.run >= RUN_FRAMES {
+                    0
+                } else {
+                    self.pause.saturating_add(1)
+                };
+            }
+        }
+        self.observation()
+    }
+
+    pub fn observation(&self) -> Observation {
+        Observation {
+            run_millis: if self.run >= RUN_FRAMES {
+                self.run * FRAME_MILLIS
+            } else {
+                0
+            },
+            pause_millis: self.pause.saturating_mul(FRAME_MILLIS),
+        }
+    }
+
+    /// How many voiced runs have started so far.
+    pub fn runs(&self) -> u64 {
+        self.runs
+    }
+
+    /// Starts recording a turn, from the preroll on.
+    pub fn open_turn(&mut self) {
+        self.turn = Some(self.preroll.drain(..).collect());
+    }
+
+    pub fn turn(&self) -> Option<&[i16]> {
+        self.turn.as_deref()
+    }
+
+    pub fn close_turn(&mut self) {
+        self.turn = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn silence_is_never_a_run_and_the_pause_grows() {
+        let mut listener = Listener::default();
+        let mut observation = Observation::default();
+        for _ in 0..50 {
+            observation = listener.push(&[0; 320]);
+        }
+        assert_eq!(observation.run_millis, 0);
+        assert!(observation.pause_millis >= 1000);
+    }
+
+    #[test]
+    fn an_open_turn_starts_with_the_preroll_and_records_what_follows() {
+        let mut listener = Listener::default();
+        for _ in 0..40 {
+            listener.push(&[1; 320]);
+        }
+        listener.open_turn();
+        listener.push(&[2; 320]);
+        let turn = listener.turn().unwrap();
+        assert_eq!(turn.len(), PREROLL + 320);
+        assert_eq!(&turn[PREROLL..], &[2; 320]);
+        listener.close_turn();
+        assert!(listener.turn().is_none());
+    }
+}
