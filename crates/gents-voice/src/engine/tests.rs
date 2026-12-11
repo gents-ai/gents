@@ -329,3 +329,84 @@ async fn a_short_run_during_playback_does_not_cut_the_reply_off() {
     assert_eq!(*phase.borrow(), Phase::Speaking);
     assert_eq!(host.hushes.load(Ordering::SeqCst), 0);
 }
+
+/// `speech`, then from six seconds on `interjection`.
+fn question_then(interjection: &[i16]) -> Vec<i16> {
+    let mut audio = after_silence(&vowel(24_000));
+    audio.resize(16_000 * 6, 0);
+    audio.extend_from_slice(interjection);
+    audio
+}
+
+async fn two_seconds_after_the_interjection(host: &mut Host) {
+    let heard = tokio::time::timeout(
+        Duration::from_secs(30),
+        host.frames.wait_for(|sent| *sent >= 400),
+    )
+    .await;
+    assert!(
+        heard.is_ok(),
+        "the host sent the interjection and two seconds after it"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_voice_too_quiet_to_be_the_users_is_never_heard() {
+    let (base, transcriptions) = speech_service("Thank you.").await;
+    let agent = Recorder::default();
+    let loud = vowel(24_000);
+    let rms = (loud
+        .iter()
+        .map(|sample| f64::from(*sample).powi(2))
+        .sum::<f64>()
+        / loud.len() as f64)
+        .sqrt();
+    let quiet: Vec<i16> = loud
+        .iter()
+        .map(|sample| (f64::from(*sample) * 150.0 / rms) as i16)
+        .collect();
+    let (media, heard, mut host) = media_host(question_then(&quiet));
+    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
+        .await
+        .unwrap();
+    let phase = voice.phase();
+    two_seconds_after_the_interjection(&mut host).await;
+    assert_eq!(*phase.borrow(), Phase::Listening);
+    assert_eq!(agent.sent.lock().unwrap().len(), 1);
+    assert!(
+        transcriptions.load(Ordering::SeqCst) <= 2,
+        "the warm-up and the question"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn noise_over_the_agents_work_leaves_its_turn_running() {
+    let (base, _) = speech_service("What is two plus two?").await;
+    let agent = Recorder::working();
+    let (media, heard, mut host) = media_host(question_then(&vowel(3_200)));
+    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
+        .await
+        .unwrap();
+    let mut phase = voice.phase();
+    reaches(&mut phase, Phase::Thinking).await;
+    two_seconds_after_the_interjection(&mut host).await;
+    assert_eq!(*phase.borrow(), Phase::Thinking);
+    assert!(agent.interrupted.lock().unwrap().is_empty());
+    assert_eq!(agent.sent.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn words_over_the_agents_work_stop_it_and_are_sent() {
+    let (base, _) = speech_service("What is two plus two?").await;
+    let agent = Recorder::working();
+    let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
+    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
+        .await
+        .unwrap();
+    let mut phase = voice.phase();
+    reaches(&mut phase, Phase::Thinking).await;
+    reaches(&mut phase, Phase::Interjecting).await;
+    two_seconds_after_the_interjection(&mut host).await;
+    assert_eq!(*agent.interrupted.lock().unwrap(), ["turn"]);
+    assert_eq!(agent.sent.lock().unwrap().len(), 2);
+}

@@ -12,6 +12,14 @@ const VOICED: f32 = 0.7;
 const RUN_FRAMES: u32 = 3;
 /// Audio kept from before a run starts, so its first syllable is transcribed.
 const PREROLL: usize = (RATE as usize) * 3 / 10;
+/// A run quieter than this RMS (-36 dBFS) is not the user. Measured through a
+/// voice-processed headset: speech -21 to -29 dBFS; echo residue, breaths and
+/// clicks -42 dBFS and quieter.
+const LOUD_RMS: f64 = 519.0;
+/// Audio quieter than this RMS (-60 dBFS) is silence when trimming a turn.
+const SILENT_RMS: f64 = 33.0;
+/// Silence kept around the speech in a trimmed turn.
+const MARGIN: usize = (RATE as usize) / 10;
 
 /// Where the microphone is, after the latest frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -20,12 +28,16 @@ pub struct Observation {
     pub run_millis: u32,
     /// How long since the last frame of a voiced run.
     pub pause_millis: u32,
+    /// Whether the current run is loud enough to be the user.
+    pub loud: bool,
 }
 
 pub struct Listener {
     detector: earshot::Detector,
     leftover: Vec<i16>,
     run: u32,
+    /// Summed squares of the current run's samples.
+    run_energy: f64,
     pause: u32,
     runs: u64,
     preroll: VecDeque<i16>,
@@ -40,6 +52,7 @@ impl Default for Listener {
             detector: earshot::Detector::default(),
             leftover: Vec::with_capacity(FRAME),
             run: 0,
+            run_energy: 0.0,
             pause: u32::MAX / 2,
             runs: 0,
             preroll: VecDeque::with_capacity(PREROLL),
@@ -68,6 +81,11 @@ impl Listener {
             rest = &rest[take..];
             if self.leftover.len() == FRAME {
                 let voiced = self.detector.predict(self.leftover.as_slice()).as_f32() >= VOICED;
+                self.run_energy = if voiced {
+                    self.run_energy + energy(&self.leftover)
+                } else {
+                    0.0
+                };
                 self.leftover.clear();
                 self.run = if voiced { self.run + 1 } else { 0 };
                 if voiced && self.turn.is_some() {
@@ -94,6 +112,8 @@ impl Listener {
                 0
             },
             pause_millis: self.pause.saturating_mul(FRAME_MILLIS),
+            loud: self.run > 0
+                && self.run_energy / f64::from(self.run * FRAME as u32) >= LOUD_RMS * LOUD_RMS,
         }
     }
 
@@ -122,6 +142,25 @@ impl Listener {
     }
 }
 
+fn energy(samples: &[i16]) -> f64 {
+    samples
+        .iter()
+        .map(|sample| f64::from(*sample).powi(2))
+        .sum()
+}
+
+/// The part of a turn between its first and last sound, with a margin of
+/// silence; `None` when it is all silence. Transcription turns silence into
+/// words nobody said.
+pub fn speech_span(turn: &[i16]) -> Option<&[i16]> {
+    let sounding = |frame: &[i16]| energy(frame) / frame.len() as f64 >= SILENT_RMS * SILENT_RMS;
+    let first = turn.chunks(FRAME).position(sounding)?;
+    let last = turn.chunks(FRAME).rposition(sounding)?;
+    let start = (first * FRAME).saturating_sub(MARGIN);
+    let end = ((last + 1) * FRAME + MARGIN).min(turn.len());
+    Some(&turn[start..end])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,6 +174,20 @@ mod tests {
         }
         assert_eq!(observation.run_millis, 0);
         assert!(observation.pause_millis >= 1000);
+    }
+
+    #[test]
+    fn a_turn_is_trimmed_to_its_sound_and_silence_is_nothing() {
+        assert_eq!(speech_span(&[0; 16_000]), None);
+        let mut turn = vec![0; 16_000];
+        turn[8_000..9_000].fill(3_000);
+        let span = speech_span(&turn).unwrap();
+        assert!(
+            span.len() <= 1_000 + 2 * MARGIN + 2 * FRAME,
+            "{}",
+            span.len()
+        );
+        assert!(span.iter().filter(|sample| **sample != 0).count() == 1_000);
     }
 
     #[test]
