@@ -144,6 +144,16 @@ impl Media {
         .map(drop)
     }
 
+    pub async fn pause(&self) -> Result<(), VoiceError> {
+        self.call::<Value>(MediaOperation::Pause {}).await.map(drop)
+    }
+
+    pub async fn resume(&self) -> Result<(), VoiceError> {
+        self.call::<Value>(MediaOperation::Resume {})
+            .await
+            .map(drop)
+    }
+
     pub async fn hush(&self) -> Result<MediaHushed, VoiceError> {
         self.call(MediaOperation::Hush {}).await
     }

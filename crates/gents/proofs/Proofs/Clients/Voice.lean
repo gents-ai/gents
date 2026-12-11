@@ -1,8 +1,10 @@
 /-! A hands-free voice conversation (gents#4655), owned by `gents-voice`. The
 microphone stays open while the agent speaks. A voiced run becomes the user's
 speech only when it passes the echo gate; a pause ends the user's turn; the
-user talking over the agent hushes the reply, and stops the agent's turn only
-once their words are heard, so a cough leaves the turn running; a tool approval is asked aloud and the user's next words answer it. Audio
+user talking over the agent pauses the reply, and hushes it and stops the
+agent's turn only once their words are heard, so after a cough the reply plays
+on where it paused; a tool approval is asked aloud and the user's next words
+answer it. Audio
 capture, echo cancellation, voice activity detection, transcription and
 speech synthesis are premises: the model sees only their outcomes. -/
 
@@ -105,7 +107,9 @@ inductive Event where
 
 /-- What the engine does. -/
 inductive Action where
-  /-- Stop playback now. What the user heard of a hushed reply goes into the
+  /-- Fade playback out and keep the rest of the reply queued. -/
+  | pause
+  /-- Stop playback now, paused or not. What the user heard of a hushed reply goes into the
   next turn's cut-off note. -/
   | hush
   /-- Stop the agent's turn. -/
@@ -120,8 +124,8 @@ inductive Action where
   | ask
   /-- Keep the sentence until the user's interjection ends. -/
   | hold
-  /-- The interjection was noise: say what was held, ask the approval the turn
-  waits on, or end a turn that finished meanwhile. -/
+  /-- The interjection was noise: play on what was paused, say what was held,
+  ask the approval the turn waits on, or end a turn that finished meanwhile. -/
   | release
   deriving DecidableEq, Repr
 
@@ -130,8 +134,9 @@ structure Transition where
   actions : List Action
   deriving DecidableEq, Repr
 
-/-- One step of the conversation. Speech over the agent's turn hushes it; the
-words of that speech stop the turn and are sent, and noise lets it go on.
+/-- One step of the conversation. Speech over the agent's reply pauses it; the
+words of that speech hush the reply, stop the turn and are sent, and noise
+lets the reply play on.
 Speech over an approval question answers it and leaves the waiting turn
 running. An event a phase does not expect leaves it unchanged. -/
 def step : Phase → Event → Transition
@@ -142,7 +147,7 @@ def step : Phase → Event → Transition
   | .thinking, .sentence => ⟨.speaking, [.say]⟩
   | .thinking, .done => ⟨.listening, []⟩
   | .thinking, .approval => ⟨.asking, [.ask]⟩
-  | .speaking, .speech => ⟨.interjecting, [.hush]⟩
+  | .speaking, .speech => ⟨.interjecting, [.pause]⟩
   | .speaking, .sentence => ⟨.speaking, [.say]⟩
   | .speaking, .done => ⟨.listening, []⟩
   | .speaking, .approval => ⟨.asking, [.ask]⟩
@@ -153,13 +158,21 @@ def step : Phase → Event → Transition
   | .answering, .understood => ⟨.thinking, []⟩
   | .answering, .misheard => ⟨.asking, [.ask]⟩
   | .answering, .settled => ⟨.thinking, []⟩
-  | .interjecting, .words => ⟨.thinking, [.interrupt, .send]⟩
+  | .interjecting, .words => ⟨.thinking, [.hush, .interrupt, .send]⟩
   | .interjecting, .noise => ⟨.thinking, [.release]⟩
   | .interjecting, .sentence => ⟨.interjecting, [.hold]⟩
   | phase, _ => ⟨phase, []⟩
 
-theorem speech_over_a_reply_hushes_it :
-    step .speaking .speech = ⟨.interjecting, [.hush]⟩ := rfl
+theorem speech_over_a_reply_pauses_it :
+    step .speaking .speech = ⟨.interjecting, [.pause]⟩ := rfl
+
+/-- Over an interjection only the user's heard words drop the reply; a sound
+that turns out to be noise never does. -/
+theorem only_words_hush_an_interjection (event : Event)
+    (h : .hush ∈ (step .interjecting event).actions) : event = .words := by
+  cases event <;> simp_all [step]
+
+theorem noise_resumes_the_reply : step .interjecting .noise = ⟨.thinking, [.release]⟩ := rfl
 
 theorem only_words_stop_the_turn (phase : Phase) (event : Event)
     (h : .interrupt ∈ (step phase event).actions) : phase = .interjecting ∧ event = .words := by

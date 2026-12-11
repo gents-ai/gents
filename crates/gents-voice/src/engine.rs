@@ -454,6 +454,7 @@ where
             self.phase.send_replace(transition.phase);
             for action in transition.actions {
                 let follows = match action {
+                    Action::Pause => self.media.pause().await.map(|()| None)?,
                     Action::Hush => self.hush().await.map(|()| None)?,
                     Action::Interrupt => {
                         self.interrupt();
@@ -467,7 +468,7 @@ where
                         self.held.extend(self.pending_sentence.take());
                         None
                     }
-                    Action::Release => self.release(),
+                    Action::Release => self.release().await,
                 };
                 next = next.or(follows);
             }
@@ -532,18 +533,21 @@ where
         self.held.clear();
     }
 
-    /// The turn goes on after noise: what it said meanwhile is said now, unless
-    /// it waits on an approval, which is asked instead.
-    fn release(&mut self) -> Option<Event> {
-        self.note = None;
+    /// The turn goes on after noise: the paused reply plays on and what it
+    /// said meanwhile is said after it, unless it waits on an approval, which
+    /// is asked instead.
+    async fn release(&mut self) -> Option<Event> {
+        if let Err(error) = self.media.resume().await {
+            self.notice(error);
+        }
         if self.approval.is_some() {
             self.held.clear();
             return Some(Event::Approval);
         }
-        if !self.held.is_empty() {
+        let playing = self.utterances.values().any(|utterance| !utterance.spoken);
+        if playing || !self.held.is_empty() {
             return Some(Event::Sentence);
         }
-        let playing = self.utterances.values().any(|utterance| !utterance.spoken);
         (self.turn_done && !playing).then(|| {
             self.turn_done = false;
             self.utterances.clear();
