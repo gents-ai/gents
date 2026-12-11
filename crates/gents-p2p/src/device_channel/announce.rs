@@ -26,7 +26,7 @@ pub async fn announce_peer_address(
 }
 
 async fn announce(node: &Arc<defra_node::Node>, desk: &Arc<HomeDesk>) {
-    let Some(transport) = crate::node_access::operations(node) else {
+    let Some(transport) = gents_store::node_access::operations(node) else {
         return;
     };
     let mut interval = nuclei::time::interval(Duration::from_secs(5));

@@ -12,12 +12,10 @@ const CRATE_LAYERS: &[&[&str]] = &[
     &["gents-schemas"],
     &["gents-protocol"],
     &["gents-lean-vocab"],
-    &["gents-loop"],
-    &["gents-store"],
-    &["gents-documents"],
-    &["gents-inference", "gents-p2p"],
-    &["gents-pack"],
-    &["gents-session"],
+    &["gents-loop", "gents-store"],
+    &["gents-documents", "gents-p2p"],
+    &["gents-inference"],
+    &["gents-pack", "gents-session"],
     &["gents-tools"],
     &["gents-toolcalls"],
     &["gents-automation"],
@@ -146,7 +144,11 @@ fn crate_layer_fence_flags_upward_peer_and_client_references() {
         1
     );
     assert_eq!(
-        check("gents-inference", "[dependencies]\ngents-p2p = \"1\"\n"),
+        check("gents-store", "[dependencies]\ngents-loop = \"1\"\n"),
+        1
+    );
+    assert_eq!(
+        check("gents-documents", "[dependencies]\ngents-p2p = \"1\"\n"),
         1
     );
     assert_eq!(

@@ -214,7 +214,7 @@ async fn registry_heartbeat(
     {
         return Ok(());
     }
-    let Some(p2p) = crate::node_access::operations(&node) else {
+    let Some(p2p) = gents_store::node_access::operations(&node) else {
         tracing::debug!("registry heartbeat idle because embedded node has no P2P transport");
         cancel.cancelled().await;
         return Ok(());

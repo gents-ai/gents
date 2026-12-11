@@ -13,7 +13,7 @@ test-fixtures = ["gents-session/test-fixtures", "gents-service/test-home-guard"]
 [dependencies]
 gents-observe = { workspace = true, features = ["typescript"] }
 gents = { path = "../gents" }
-gents-store = { workspace = true }
+gents-store = { workspace = true, features = ["p2p"] }
 gents-documents = { workspace = true }
 gents-inference = { workspace = true }
 gents-p2p = { workspace = true }

@@ -264,7 +264,7 @@ async fn flush_auxiliary_at_deadline<F, T>(
 where
     F: std::future::Future<Output = Option<T>>,
 {
-    let (flushed, item) = crate::stream_processor::flush_while_polling(
+    let (flushed, item) = gents_protocol::flush_while_polling::flush_while_polling(
         (sink.flush_pending)(identity.0, identity.1, identity.2),
         progress,
     )

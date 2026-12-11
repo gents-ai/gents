@@ -36,7 +36,7 @@ async fn runtime_http_test_node(identity: Arc<KeyIdentity>) -> (TestNode, String
                 )
                 .unwrap(),
             )
-            .with_pinc(gents_p2p::test_support::transport::test_p2p_config(
+            .with_pinc(gents_store::test_support::transport::test_p2p_config(
                 &Default::default(),
                 directory.path(),
             ))
@@ -278,7 +278,7 @@ async fn private_client_journal_obeys_native_policy_and_refuses_exact_peer_pull(
     let source_addresses = vec![source_address];
     let receiver_addresses = vec![receiver_address];
     receiver_admin.connect(&source_addresses).await.unwrap();
-    gents_p2p::test_support::transport::wait_for_connected_peer(receiver).await;
+    gents_store::test_support::transport::wait_for_connected_peer(receiver).await;
     source_admin
         .add_replicator(
             &receiver_addresses,
@@ -287,7 +287,7 @@ async fn private_client_journal_obeys_native_policy_and_refuses_exact_peer_pull(
         )
         .await
         .unwrap();
-    gents_p2p::node_access::operations(receiver)
+    gents_store::node_access::operations(receiver)
         .unwrap()
         .sync_documents(
             "PeerRegistry",
@@ -306,7 +306,7 @@ async fn private_client_journal_obeys_native_policy_and_refuses_exact_peer_pull(
         public_on_receiver["data"]["PeerRegistry"][0]["peer_id"],
         "journal-public-probe"
     );
-    let pull = gents_p2p::node_access::operations(receiver)
+    let pull = gents_store::node_access::operations(receiver)
         .unwrap()
         .sync_documents(
             "PendingChatSubmission",

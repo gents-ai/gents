@@ -1036,7 +1036,7 @@ async fn last_error(config: &NativeServiceConfig) -> Option<String> {
 pub async fn serving_status(graphql: &str) -> Option<serde_json::Value> {
     let payload = nuclei::time::timeout(
         Duration::from_secs(2),
-        gents::client_runtime::fetch_runtime_connection_payload(graphql),
+        gents_store::runtime_status::fetch_runtime_connection_payload(graphql),
     )
     .await
     .ok()?
@@ -1096,7 +1096,7 @@ async fn recorded_node(home: &Path) -> Result<(RecordedNode, Option<String>)> {
     };
     let payload = nuclei::time::timeout(
         Duration::from_secs(2),
-        gents::client_runtime::fetch_runtime_connection_payload(&state.graphql),
+        gents_store::runtime_status::fetch_runtime_connection_payload(&state.graphql),
     )
     .await
     .ok()

@@ -124,7 +124,7 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
     let issuer = crate::p2p_reconcile::EnrollmentOfferIssuer::new(
         admin_node.clone(),
         Arc::new(KeyIdentity::load_or_create(&admin_path, None)?),
-        crate::node_access::operations(admin_node).context("admin P2P unavailable")?,
+        gents_store::node_access::operations(admin_node).context("admin P2P unavailable")?,
         "transport-test".into(),
         admin.did().to_owned(),
         "client".into(),
@@ -134,8 +134,8 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
     let _ = wait_for_peer_info(&candidate_admin).await;
     let addresses = wait_for_peer_info(&receiving_admin).await;
     let offer = issuer.mint().await?;
-    let candidate_p2p =
-        crate::node_access::operations(candidate_node).context("candidate P2P unavailable")?;
+    let candidate_p2p = gents_store::node_access::operations(candidate_node)
+        .context("candidate P2P unavailable")?;
     let candidate_peer = candidate_p2p
         .local_peer_id()
         .await
@@ -258,7 +258,7 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
             &filters,
         )
         .await?;
-    let peer = crate::node_access::operations(admin_node)
+    let peer = gents_store::node_access::operations(admin_node)
         .context("admin has no P2P")?
         .local_peer_id()
         .await
@@ -1281,7 +1281,7 @@ async fn embedded_p2p_refuses_runtime_local_and_app_collections_before_transport
         );
     }
     for node in [&sender, &receiver] {
-        assert!(crate::node_access::operations(node)
+        assert!(gents_store::node_access::operations(node)
             .unwrap()
             .get_collections()
             .await

@@ -13,7 +13,8 @@ use nuclei::sync::{mpsc, oneshot, watch};
 use rapidhash::RapidHashSet;
 use serde::Deserialize;
 
-use gents_store::identity::NodeIdentity;
+use gents_protocol::enrollment::EnrollmentAuthorizationFence;
+use gents_store::identity::{EnrollmentAuthorizationLookup, NodeIdentity};
 
 use super::enrollment_store::{EnrollmentProjection, GraphqlEnrollmentStore};
 use super::intervals::P2pIntervals;
@@ -37,21 +38,6 @@ enum EnrollmentAuthorityState {
 pub struct EnrollmentAuthorityHandle {
     receiver: watch::Receiver<EnrollmentAuthorityState>,
     commands: mpsc::Sender<EnrollmentAuthorityCommand>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EnrollmentAuthorizationFence {
-    pub network_id: String,
-    pub request_id: String,
-    pub admin_did: String,
-    pub member_did: String,
-    pub member_peer: String,
-    pub member_ticket: String,
-    pub owner_node: String,
-    pub profile: String,
-    pub request_digest: String,
-    pub authorization_sequence: u64,
-    pub authorization_expires_at: String,
 }
 
 enum EnrollmentAuthorityCommand {
@@ -197,6 +183,25 @@ impl EnrollmentAuthorityHandle {
         result
             .await
             .context("enrollment authority owner dropped fresh member response")?
+    }
+}
+
+#[async_trait]
+impl EnrollmentAuthorizationLookup for EnrollmentAuthorityHandle {
+    async fn fresh_member_authorization(
+        &self,
+        member_did: &str,
+    ) -> std::result::Result<
+        Option<EnrollmentAuthorizationFence>,
+        gents_store::identity::EnrollmentAuthorityLookupError,
+    > {
+        self.fresh_member_authorization(member_did)
+            .await
+            .map_err(|error| {
+                gents_store::identity::EnrollmentAuthorityLookupError::Unavailable(format!(
+                    "{error:#}"
+                ))
+            })
     }
 }
 

@@ -360,8 +360,7 @@ async fn rehydrates_aggregate_budget_from_durable_inference_calls() {
         let row: gents_protocol::row::AgentRequestRow =
             serde_json::from_value(response["data"]["AgentRequest"][0].clone()).unwrap();
         let parent = row.try_into().unwrap();
-        let (_authority_owner, authority) =
-            gents_p2p::p2p_reconcile::enrollment_authority_channel();
+        let authority = gents_store::test_support::no_enrollment_authority();
         let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
             node.clone(),
             db.node_identity.clone(),

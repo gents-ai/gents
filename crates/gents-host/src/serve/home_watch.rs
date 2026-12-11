@@ -112,7 +112,7 @@ pub(crate) async fn home_gone(home: &Path, identity: HomeIdentity) {
 }
 
 /// Exits at once, so no shutdown flush or `Drop` writes into the path.
-pub(crate) fn exit_home_gone(stderr: gents::runtime::native_logging::Stderr, home: &Path) -> ! {
+pub(crate) fn exit_home_gone(stderr: gents_session::native_logging::Stderr, home: &Path) -> ! {
     stderr.write(&format!(
         "Error: {} was deleted or replaced while the server ran",
         home.display()

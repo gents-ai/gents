@@ -46,8 +46,10 @@ nuclei = { workspace = true, optional = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+async-stream = "0.3"
 axum.workspace = true
 edge = { workspace = true, features = ["testing"] }
+futures = "0.3"
 nuclei.workspace = true
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true

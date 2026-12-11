@@ -123,7 +123,7 @@ async fn claimed(
     let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
         node.clone(),
         runtime,
-        gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
+        gents_store::test_support::no_enrollment_authority(),
     );
     let (request, admission) = verifier
         .verify_fresh_for_claim_with_identity(request, agent)

@@ -699,7 +699,7 @@ async fn embedded() -> (
     };
     let row: gents_protocol::row::AgentRequestRow = serde_json::from_value(row.clone()).unwrap();
     let request: gents_protocol::row::AgentRequest = row.try_into().unwrap();
-    let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+    let authority = gents_store::test_support::no_enrollment_authority();
     let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
         db.node.clone(),
         db.node_identity.clone(),

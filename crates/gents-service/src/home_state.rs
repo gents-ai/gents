@@ -282,7 +282,7 @@ pub async fn resolve_graphql_endpoint(
                 && url.fragment().is_none(),
             "GraphQL endpoint must be an HTTP URL without credentials, query or fragment"
         );
-        let status = gents::client_runtime::fetch_runtime_connection_payload(graphql).await?;
+        let status = gents_store::runtime_status::fetch_runtime_connection_payload(graphql).await?;
         let node_did = status["node_did"]
             .as_str()
             .filter(|did| !did.is_empty())
@@ -359,7 +359,7 @@ fn client_signed_endpoint(
     let capability = gents_store::config_client::ClientSigningCapability::from_ed25519_key(
         identity.private_key_bytes(),
     )?;
-    Ok(gents::runtime::lifecycle_hooks::compose_endpoint(
+    Ok(gents_automation::lifecycle_hooks::compose_endpoint(
         gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(capability)
             .endpoint(node_did, &url)?
             .with_client_signed_agent_creates(),

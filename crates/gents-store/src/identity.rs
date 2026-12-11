@@ -10,6 +10,7 @@ pub mod agent;
 mod application_policy;
 pub mod client_access;
 mod enrollment_approval;
+mod enrollment_authority;
 mod enrollment_gate;
 mod enrollment_grant;
 mod error;
@@ -37,6 +38,7 @@ pub use enrollment_approval::{
     verify_pending_client_request, ApprovalStep, DecisionStep, EnrollmentApproval,
     EnrollmentApprovalError, EnrollmentStanding,
 };
+pub use enrollment_authority::{EnrollmentAuthorityLookupError, EnrollmentAuthorizationLookup};
 pub use enrollment_gate::enrollment_decision_gate;
 #[cfg(all(test, feature = "vera"))]
 pub(crate) use enrollment_grant::NativeTuples;

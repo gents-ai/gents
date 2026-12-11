@@ -19,7 +19,7 @@ pub fn init_tracing_with_config(config: crate::config::TracingConfig) {
             Err(_) => (default_env_filter(), false),
         },
     };
-    let native = gents::runtime::native_logging::layer("desktop");
+    let native = gents_session::native_logging::layer("desktop");
     let console = config.console || explicit_filter || native.is_none();
     let _ = tracing_subscriber::registry()
         .with(env_filter)
@@ -33,7 +33,7 @@ pub fn init_tracing_with_config(config: crate::config::TracingConfig) {
         .try_init();
 
     tracing::info!(
-        diagnostics = gents::runtime::native_logging::diagnostics_hint(),
+        diagnostics = gents_session::native_logging::diagnostics_hint(),
         "desktop logs initialized"
     );
 }
@@ -68,7 +68,7 @@ pub fn append_desktop_error(desktop_root: &Path, operation: &str, detail: &str) 
 pub fn diagnostics_hint(user_home: &Path) -> String {
     format!(
         "{}. Runtime startup errors: {}",
-        gents::runtime::native_logging::diagnostics_hint(),
+        gents_session::native_logging::diagnostics_hint(),
         gents_service::native_service::runtime_error_log(user_home).display()
     )
 }

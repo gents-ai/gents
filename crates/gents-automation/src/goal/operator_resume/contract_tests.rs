@@ -142,8 +142,7 @@ async fn generated_goal_operator_resume_cases_drive_real_transactions() {
                             .find(|r| r.request_id == receipt.request_id)
                             .unwrap();
                         let request = gents_protocol::row::AgentRequest::try_from(row).unwrap();
-                        let (_authority_owner, authority) =
-                            gents_p2p::p2p_reconcile::enrollment_authority_channel();
+                        let authority = gents_store::test_support::no_enrollment_authority();
                         let verifier =
                             gents_session::request::admission::AgentRequestAdmissionVerifier::new(
                                 f.node.clone(),

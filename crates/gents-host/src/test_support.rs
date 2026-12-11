@@ -242,7 +242,7 @@ pub fn user_endpoint(
     graphql: &str,
     user: &dyn gents_store::identity::NodeIdentity,
 ) -> gents_store::config_client::GraphqlEndpoint {
-    gents::runtime::lifecycle_hooks::compose_endpoint(
+    gents_automation::lifecycle_hooks::compose_endpoint(
         gents_store::config_client::GraphqlEndpoint::as_principal(graphql, user.did())
             .with_client_signing_capability(user.client_signing_capability().unwrap())
             .unwrap()

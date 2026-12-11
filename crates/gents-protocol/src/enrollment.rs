@@ -22,6 +22,7 @@ const ENROLLMENT_SCHEMA_DOMAIN: &str = "gents-enrollment-schema-v1";
 mod canonical;
 mod decision;
 mod error;
+mod fence;
 mod lease;
 mod offer;
 mod operator;
@@ -41,6 +42,7 @@ pub use decision::{
     EnrollmentDecisionRefusalCode,
 };
 pub use error::EnrollmentError;
+pub use fence::EnrollmentAuthorizationFence;
 pub use lease::{
     AuthorizationLease, AuthorizationLeaseState, EnrollmentRenewalPolicy,
     ENROLLMENT_RENEWAL_WINDOW_SECONDS,

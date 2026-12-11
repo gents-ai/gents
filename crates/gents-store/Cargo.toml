@@ -8,7 +8,8 @@ description = "DefraDB access, identity and schema owners for Gents"
 
 [features]
 default = ["defra-node/native", "defra-node/http"]
-typescript = ["gents-loop/typescript", "gents-protocol/typescript"]
+p2p = ["defra-node/p2p", "dep:defra-p2p-adapter", "dep:p2p"]
+typescript = ["gents-protocol/typescript"]
 # Carries the single-validator Vera node a home may decide document access
 # through. It runs on a runtime of its own; see AGENTS.md.
 vera = ["defra-node/embedded-vera", "dep:commonware-codec", "dep:vera", "dep:vera-embedded", "dep:vera-node", "dep:pinc-crypto"]
@@ -37,8 +38,9 @@ crypto.workspace = true
 cursor.workspace = true
 defra-core.workspace = true
 defra-http.workspace = true
+defra-p2p-adapter = { workspace = true, optional = true }
+p2p = { workspace = true, optional = true }
 gents-fs-runner = { path = "../gents-fs-runner" }
-gents-loop.workspace = true
 gents-protocol.workspace = true
 gents-schemas.workspace = true
 defra-node.workspace = true

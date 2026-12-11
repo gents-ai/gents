@@ -772,7 +772,7 @@ async fn server_exposes_prometheus_metrics_endpoint() -> Result<()> {
         "expected build metadata in /version body: {version}"
     );
 
-    let bootstrap = gents::client_runtime::fetch_runtime_connection_payload(&format!(
+    let bootstrap = gents_store::runtime_status::fetch_runtime_connection_payload(&format!(
         "http://127.0.0.1:{port}"
     ))
     .await?;

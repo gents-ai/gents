@@ -20,7 +20,7 @@ async fn verified_client_lifecycle(
 ) -> gents_session::request::lifecycle::RequestLifecycle {
     assert_eq!(request.requester_did.as_deref(), Some(fixture.user.did()));
     assert_eq!(request.agent_did, fixture.agent.did());
-    let (_authority_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+    let authority = gents_store::test_support::no_enrollment_authority();
     let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
         fixture.node.clone(),
         fixture.identity.clone(),

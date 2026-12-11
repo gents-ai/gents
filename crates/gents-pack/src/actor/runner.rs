@@ -315,7 +315,7 @@ impl ActorContext {
         use sha2::{Digest as _, Sha256};
 
         let self_did = self.node.node_identity_did().unwrap_or("").to_owned();
-        let listen_addrs = match gents_p2p::node_access::operations(&self.node) {
+        let listen_addrs = match gents_store::node_access::operations(&self.node) {
             Some(p2p) => p2p.listen_addresses().await.unwrap_or_default(),
             None => Vec::new(),
         };

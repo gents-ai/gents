@@ -17,7 +17,7 @@ impl ClientRuntime {
                         .endpoint(&record.node_did, url)
                         .ok()
                         .and_then(|endpoint| {
-                            gents::runtime::lifecycle_hooks::compose_endpoint(
+                            gents_automation::lifecycle_hooks::compose_endpoint(
                                 endpoint.with_client_signed_agent_creates(),
                             )
                             .ok()

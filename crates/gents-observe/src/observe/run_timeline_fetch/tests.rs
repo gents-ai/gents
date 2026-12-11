@@ -345,7 +345,7 @@ async fn accepted_pending_tool_uses_authoritative_lifecycle_state_when_status_is
     let request: gents_protocol::row::AgentRequestRow =
         serde_json::from_value(request_response["data"]["AgentRequest"][0].clone()).unwrap();
     let request = request.try_into().unwrap();
-    let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+    let authority = gents_store::test_support::no_enrollment_authority();
     let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
         node.clone(),
         db.node_identity.clone(),

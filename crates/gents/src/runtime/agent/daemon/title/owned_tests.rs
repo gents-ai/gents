@@ -1316,7 +1316,7 @@ impl TitleFixture {
             verifier: gents_session::request::admission::AgentRequestAdmissionVerifier::new(
                 self.node.clone(),
                 self.identity.clone(),
-                gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
+                gents_store::test_support::no_enrollment_authority(),
             ),
             capture_factory: capture.then(|| {
                 gents_inference::rendered_request::defra_rendered_request_capture_factory_for_agent(
@@ -1410,7 +1410,7 @@ impl TitleFixture {
                 gents_session::request::admission::AgentRequestAdmissionVerifier::new(
                     self.node.clone(),
                     self.identity.clone(),
-                    gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
+                    gents_store::test_support::no_enrollment_authority(),
                 ),
             ..AgentDaemonInit::for_test(&self.node, self.agent_config.clone(), provider)
         })

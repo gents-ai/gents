@@ -475,7 +475,7 @@ pub fn authenticated_graphql_access(
     actor_did: &str,
     capability: &ClientSigningCapability,
 ) -> Result<ConfigAccess, ClusterError> {
-    let endpoint = gents::runtime::lifecycle_hooks::compose_endpoint(
+    let endpoint = gents_automation::lifecycle_hooks::compose_endpoint(
         GraphqlEndpoint::as_principal(url, actor_did)
             .with_client_signing_capability(capability.clone())
             .map_err(|error| ClusterError::Authentication {

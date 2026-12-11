@@ -272,6 +272,7 @@ const PROCESS_STATIC_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-store/src/identity/request_receipt.rs", 1, "the default request input: an immutable value built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-store/src/local/home/lock.rs", 1, "the outstanding release waiter of each data directory this process serves: it outlives the build that abandoned it and is joined, never shared state; stays"),
     ("crates/gents-store/src/node_extension.rs", 1, "the node extension table, the one owner of per-node attachments and per-node state keyed by node address; stays"),
+    ("crates/gents-store/src/runtime_status.rs", 1, "the shared HTTP client, a connection pool built once; stays"),
     ("crates/gents-store/src/schema/catalog.rs", 4, "baseline schemas and the runtime catalog of each set of policy IDs: immutable values built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-store/src/schema/catalog/install.rs", 1, "lock serialising schema ensure across the desktop and runtime paths of one process; stays"),
     ("crates/gents-store/src/schema/journal.rs", 1, "journal baseline collections: an immutable value built once on first use, the same for every node and Agent; stays"),
@@ -282,7 +283,6 @@ const PROCESS_STATIC_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-tools/src/memory/facts.rs", 2, "rate limit of the search failure warning; stays"),
     ("crates/gents-tools/src/memory/mod.rs", 1, "the bundled embedder loaded once per process and shared by the tool and injection: an immutable value built once; stays"),
     ("crates/gents-tools/src/native/command_observability.rs", 2, "process-wide command policy counters for metrics; stay"),
-    ("crates/gents/src/client_runtime/mod.rs", 1, "the shared HTTP client, a connection pool built once; stays"),
 ];
 
 #[test]

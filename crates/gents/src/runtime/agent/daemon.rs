@@ -291,7 +291,7 @@ where
             request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier::new(
                 node.clone(),
                 agent_config.node_identity().clone(),
-                gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
+                gents_store::test_support::no_enrollment_authority(),
             ),
             agent_config,
         }

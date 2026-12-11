@@ -90,7 +90,7 @@ async fn ask_to_join(host: &TestStore, guest: &TestStore) -> Joining {
     let invite = EnrollmentOfferIssuer::new(
         host.node.clone(),
         host.node_identity.clone(),
-        gents_p2p::node_access::operations(&host.node).unwrap(),
+        gents_store::node_access::operations(&host.node).unwrap(),
         NETWORK_ID.to_owned(),
         host.node_identity.did().to_owned(),
         "client".to_owned(),

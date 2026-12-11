@@ -16,6 +16,8 @@ pub mod shared_home;
 pub mod snapshot_reader;
 pub mod template_pool;
 mod test_store;
+#[cfg(feature = "p2p")]
+pub mod transport;
 pub mod wire_database;
 pub mod writer_counter;
 
@@ -643,4 +645,28 @@ pub fn spawn_test_router_on(
     nuclei::spawn(async move {
         let _ = crate::http_server::serve_router_on(listener, router, edge).await;
     })
+}
+
+struct NoEnrollmentAuthority;
+
+#[async_trait::async_trait]
+impl crate::identity::EnrollmentAuthorizationLookup for NoEnrollmentAuthority {
+    async fn fresh_member_authorization(
+        &self,
+        _member_did: &str,
+    ) -> Result<
+        Option<gents_protocol::enrollment::EnrollmentAuthorizationFence>,
+        crate::identity::EnrollmentAuthorityLookupError,
+    > {
+        Err(
+            crate::identity::EnrollmentAuthorityLookupError::Unavailable(
+                "enrollment authority owner stopped".to_owned(),
+            ),
+        )
+    }
+}
+
+pub fn no_enrollment_authority(
+) -> std::sync::Arc<dyn crate::identity::EnrollmentAuthorizationLookup> {
+    std::sync::Arc::new(NoEnrollmentAuthority)
 }

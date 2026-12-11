@@ -290,7 +290,7 @@ async fn generated_absent_requester_process_control_uses_accepted_hook_calls() {
         serde_json::from_value(response["data"]["AgentRequest"][0].clone()).unwrap();
     let request: gents_protocol::row::AgentRequest = row.try_into().unwrap();
     assert!(request.requester_did.is_none());
-    let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+    let authority = gents_store::test_support::no_enrollment_authority();
     let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
         node.clone(),
         runtime.clone(),

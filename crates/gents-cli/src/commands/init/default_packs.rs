@@ -2200,8 +2200,7 @@ pub(crate) mod tests {
             .await
             .unwrap();
         let request = gents_protocol::row::AgentRequest::try_from(rows[0].clone()).unwrap();
-        let (_authority_owner, authority) =
-            gents_p2p::p2p_reconcile::enrollment_authority_channel();
+        let authority = gents_store::test_support::no_enrollment_authority();
         let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
             node, runtime, authority,
         );

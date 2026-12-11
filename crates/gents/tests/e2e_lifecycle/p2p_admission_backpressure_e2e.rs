@@ -5,8 +5,8 @@ use gents::defra_node::Node as EmbeddedNode;
 use gents_store::graphql::escape_graphql_string;
 
 use crate::support::test_p2p_db_with_admission;
-use gents_p2p::test_support::transport::{wait_for_connected_peer, wait_for_listen_addr};
 use gents_store::test_support::snapshot_reader::SnapshotReader;
+use gents_store::test_support::transport::{wait_for_connected_peer, wait_for_listen_addr};
 
 const OWNER_DID: &str = "did:test:admission-p2p-owner";
 
@@ -19,8 +19,8 @@ async fn install_one_way_replicator(
     let sender_addr = wait_for_listen_addr(sender).await;
     let receiver_addr = wait_for_listen_addr(receiver).await;
     // Transport administration runs as each Node's own identity.
-    let sender_p2p = gents_p2p::node_access::operations(sender).expect("sender p2p");
-    let receiver_p2p = gents_p2p::node_access::operations(receiver).expect("receiver p2p");
+    let sender_p2p = gents_store::node_access::operations(sender).expect("sender p2p");
+    let receiver_p2p = gents_store::node_access::operations(receiver).expect("receiver p2p");
 
     sender_p2p
         .connect_peer(&receiver_addr)
@@ -171,7 +171,7 @@ async fn single_push_worker_delivers_multi_wave_updates() {
     }
 }
 
-use gents_p2p::test_support::transport::{LoopbackEndpoint, TestP2pAdmission};
+use gents_store::test_support::transport::{LoopbackEndpoint, TestP2pAdmission};
 
 #[nuclei::test]
 async fn incoming_pushes_ack_only_a_registered_dag() {
@@ -330,7 +330,7 @@ async fn replay_pushes(trace: &gents_lean_vocab::tla::replay::Trace, admission: 
     use gents_store::test_support::STALL_CEILING;
     use p2p::transport::{P2PTransport, TransportEvent};
     let owner = test_p2p_db_with_admission("trace-push-owner", admission.clone()).await;
-    let admin = gents_p2p::node_access::operations(&owner.node).unwrap();
+    let admin = gents_store::node_access::operations(&owner.node).unwrap();
     let mut slow = LoopbackEndpoint::start().await;
     let address = best_shareable_public_addr(
         slow.transport.local_peer_id(),

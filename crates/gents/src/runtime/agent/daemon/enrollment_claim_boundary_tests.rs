@@ -204,7 +204,8 @@ async fn enrollment_authority_reloads_each_generation_and_cross_actor_claims_sta
             ScriptedProjection::Error("injected enrollment projection read failure"),
         ],
     );
-    let verifier = AgentRequestAdmissionVerifier::new(node.clone(), target.clone(), handle.clone());
+    let verifier =
+        AgentRequestAdmissionVerifier::new(node.clone(), target.clone(), Arc::new(handle.clone()));
 
     let first_fence = handle
         .fresh_member_authorization(member.did())

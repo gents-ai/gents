@@ -196,7 +196,7 @@ impl EmbeddedHome {
             .evaluator
             .as_ref()
             .context("evaluation requires the held client signing capability")?;
-        Ok(crate::runtime::lifecycle_hooks::compose_endpoint(
+        Ok(gents_automation::lifecycle_hooks::compose_endpoint(
             gents_store::config_client::GraphqlEndpoint::as_principal(self.graphql_endpoint(), did)
                 .with_client_signing_capability(capability.clone())?
                 .with_client_signed_agent_creates(),

@@ -14,9 +14,12 @@ pub mod graphql;
 pub mod http_server;
 pub mod identity;
 pub mod local;
+#[cfg(feature = "p2p")]
+pub mod node_access;
 pub mod node_extension;
 pub mod node_scope;
 pub mod provenance;
+pub mod runtime_status;
 pub mod schema;
 pub mod service;
 pub mod subscription_source;

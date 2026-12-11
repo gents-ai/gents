@@ -363,7 +363,7 @@ impl ModeledQueue {
             .await
             .unwrap()
             .unwrap();
-            let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+            let authority = gents_store::test_support::no_enrollment_authority();
             let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
                 queue.fixture.node.clone(),
                 queue.fixture.identity.clone(),

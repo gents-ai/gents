@@ -6,7 +6,7 @@
 pub mod device_channel;
 pub mod device_hub;
 pub mod directory_projection;
-pub mod node_access;
+pub use gents_store::node_access;
 pub mod operations;
 pub mod p2p;
 pub mod p2p_reconcile;

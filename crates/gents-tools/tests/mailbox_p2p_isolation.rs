@@ -23,7 +23,7 @@ async fn node(identity: Arc<KeyIdentity>, directory: &std::path::Path) -> Arc<de
                 )
                 .unwrap(),
             )
-            .with_pinc(gents_p2p::test_support::transport::test_p2p_config(
+            .with_pinc(gents_store::test_support::transport::test_p2p_config(
                 &Default::default(),
                 directory,
             ))
@@ -134,7 +134,7 @@ async fn mailbox_recipient_access_and_unrelated_exact_peer_pull() {
     let (_, receiver_address) =
         gents_p2p::test_support::enrollment::wait_for_peer_identity(&receiver).await;
     receiver_admin.connect(&[source_address]).await.unwrap();
-    gents_p2p::test_support::transport::wait_for_connected_peer(&receiver).await;
+    gents_store::test_support::transport::wait_for_connected_peer(&receiver).await;
     source_admin
         .add_replicator(
             &[receiver_address],
@@ -143,7 +143,7 @@ async fn mailbox_recipient_access_and_unrelated_exact_peer_pull() {
         )
         .await
         .unwrap();
-    gents_p2p::node_access::operations(&receiver)
+    gents_store::node_access::operations(&receiver)
         .unwrap()
         .sync_documents(
             "PeerRegistry",
@@ -163,7 +163,7 @@ async fn mailbox_recipient_access_and_unrelated_exact_peer_pull() {
         public_probe["data"]["PeerRegistry"][0]["peer_id"],
         "mailbox-public-probe"
     );
-    let pull = gents_p2p::node_access::operations(&receiver)
+    let pull = gents_store::node_access::operations(&receiver)
         .unwrap()
         .sync_documents(
             "MailboxItem",
