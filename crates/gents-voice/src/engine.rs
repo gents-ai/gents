@@ -3,12 +3,13 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use edge::Edge;
 use gents_documents::VoiceProfile;
+use nuclei::sync::{mpsc, oneshot, watch};
+use nuclei::task::Task;
+use nuclei::time::Instant;
 use rapidhash::RapidHashMap;
 use regex::{Regex, RegexBuilder};
-use tokio::sync::{mpsc, oneshot, watch};
-use tokio::task::JoinHandle;
-use tokio::time::Instant;
 
 use crate::decide::{self, Action, Answer, Ending, Event, Pause, Phase, Playback, Run};
 use crate::listen::{speech_span, Listener, RATE};
@@ -195,7 +196,9 @@ pub struct Voice {
     heard: watch::Receiver<String>,
     notices: Option<mpsc::UnboundedReceiver<String>>,
     stop: Option<oneshot::Sender<()>>,
-    task: JoinHandle<Result<(), VoiceError>>,
+    /// Detached on drop, so the conversation hushes and closes the media
+    /// host after its stop.
+    task: Option<Task<Result<(), VoiceError>>>,
 }
 
 impl Voice {
@@ -214,7 +217,10 @@ impl Voice {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
-        (&mut self.task).await.unwrap_or(Ok(()))
+        match self.task.take() {
+            Some(task) => task.join().await.unwrap_or(Ok(())),
+            None => Ok(()),
+        }
     }
 
     /// What went wrong without ending the conversation, such as a failed
@@ -229,15 +235,19 @@ impl Drop for Voice {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
+        if let Some(task) = self.task.take() {
+            task.detach();
+        }
     }
 }
 
 /// Opens the microphone and speaker through `media_host` and starts
-/// listening.
+/// listening; the speech services are reached over `edge`.
 pub async fn start<A>(
     agent: A,
     profile: VoiceProfile,
     media_host: &Path,
+    edge: Edge,
 ) -> Result<Voice, VoiceError>
 where
     A: Agent,
@@ -254,14 +264,25 @@ where
                 .map_err(|error| VoiceError::Profile(error.to_string()))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let services = Services::new(edge)?;
     let (media, heard) = Media::spawn(media_host).await?;
-    converse(agent, profile, corrections, media, heard, VoiceLog::open()).await
+    converse(
+        agent,
+        profile,
+        corrections,
+        services,
+        media,
+        heard,
+        VoiceLog::open(),
+    )
+    .await
 }
 
 async fn converse<A>(
     agent: A,
     profile: VoiceProfile,
     corrections: Vec<(Regex, String)>,
+    services: Services,
     media: Media,
     heard: HeardQueue,
     log: VoiceLog,
@@ -282,7 +303,6 @@ where
         turn.quick_pause_millis,
         turn.echo_guard_millis
     ));
-    let services = Services::default();
     let (notices, noticed) = mpsc::unbounded_channel();
     warm(&services, &profile, &notices);
     let (speaker, said) = Speaker::start(
@@ -333,13 +353,13 @@ where
         log,
         timing: Timing::default(),
     };
-    let task = tokio::spawn(conversation.run(heard, said, stopped));
+    let task = nuclei::spawn(conversation.run(heard, said, stopped));
     Ok(Voice {
         phase,
         heard: heard_words,
         notices: Some(noticed),
         stop: Some(stop),
-        task,
+        task: Some(task),
     })
 }
 
@@ -353,17 +373,18 @@ fn warm(services: &Services, profile: &VoiceProfile, notices: &mpsc::UnboundedSe
     );
     let language = profile.language.clone();
     let notices = notices.clone();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         let silence = vec![0; RATE as usize / 2];
         let (pieces, _) = mpsc::channel(1);
-        let (heard, said) = tokio::join!(
+        let (heard, said) = nuclei::join!(
             services.transcribe(&transcription, &language, &silence),
             services.synthesize(&speech, "Okay.", &pieces),
         );
         for error in [heard.err(), said.err()].into_iter().flatten() {
             let _ = notices.send(error.to_string());
         }
-    });
+    })
+    .detach();
 }
 
 /// A transcript and the listener's run count it covers.
@@ -470,7 +491,7 @@ where
         mut stopped: oneshot::Receiver<()>,
     ) -> Result<(), VoiceError> {
         let outcome = loop {
-            tokio::select! {
+            nuclei::select! {
                 _ = &mut stopped => break Ok(()),
                 message = heard.recv() => match message {
                     Some(Ok(Heard::Frame(samples))) => self.hear(&samples).await?,
@@ -608,13 +629,14 @@ where
         let service = self.profile.transcription.clone();
         let language = self.profile.language.clone();
         let results = self.transcripts.0.clone();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             let result = match audio {
                 Some(audio) => services.transcribe(&service, &language, &audio).await,
                 None => Ok(String::new()),
             };
             let _ = results.send((runs, result)).await;
-        });
+        })
+        .detach();
     }
 
     /// Transcribes the open turn so far to show it, once `LIVE_EVERY` passed
@@ -648,10 +670,11 @@ where
         let service = self.profile.transcription.clone();
         let language = self.profile.language.clone();
         let results = self.live.results.0.clone();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             let result = services.transcribe(&service, &language, &audio).await;
             let _ = results.send((turns, issue, result)).await;
-        });
+        })
+        .detach();
     }
 
     /// Shows a live transcript unless the turn moved on or a later one shows.
@@ -675,13 +698,13 @@ where
 
     /// Shows what the user said in the open turn, corrected as it is sent.
     fn show(&self, text: String) {
-        let text = self.correct(text);
-        self.heard.send_if_modified(|shown| {
-            if *shown == text {
-                return false;
+        let mut text = Some(self.correct(text));
+        self.heard.send_if_modified(|shown| match text.take() {
+            Some(text) if *shown != text => {
+                *shown = text;
+                true
             }
-            *shown = text;
-            true
+            _ => false,
         });
     }
 
@@ -871,11 +894,12 @@ where
                 self.note = Some(note::cut_off(&[]));
             }
             let (agent, notices) = (self.agent.clone(), self.notices.clone());
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 if let Err(error) = agent.interrupt(turn.id).await {
                     let _ = notices.send(error.to_string());
                 }
-            });
+            })
+            .detach();
         }
         self.reply = Sentences::default();
         self.turn_done = false;

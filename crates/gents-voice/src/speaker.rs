@@ -2,8 +2,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gents_documents::VoiceSpeech;
-use tokio::sync::{mpsc, Mutex};
-use tokio::time::Instant;
+use nuclei::sync::{mpsc, Mutex};
+use nuclei::time::Instant;
 
 use crate::log::VoiceLog;
 use crate::media::Media;
@@ -63,7 +63,7 @@ impl Speaker {
         let (said, reports) = mpsc::unbounded_channel();
         let handoff = Arc::new(Mutex::new(0u64));
         let generation = handoff.clone();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             while let Some(say) = sentences.recv().await {
                 if *generation.lock().await != say.generation {
                     continue;
@@ -74,7 +74,7 @@ impl Speaker {
                     let services = services.clone();
                     let speech = speech.clone();
                     let text = say.text.clone();
-                    tokio::spawn(async move { services.synthesize(&speech, &text, &pieces).await })
+                    nuclei::spawn(async move { services.synthesize(&speech, &text, &pieces).await })
                 };
                 let mut samples = 0u64;
                 let mut outcome = Handoff::Taken;
@@ -96,14 +96,14 @@ impl Speaker {
                         samples,
                     });
                 }
-                synthesis.abort();
+                let synthesized = synthesis.cancel().await;
                 let refused = match outcome {
                     Handoff::Hushed => continue,
                     Handoff::Refused(error) => Some(error),
                     Handoff::Taken => None,
                 };
-                let failed = match synthesis.await {
-                    Ok(Err(error)) if refused.is_none() => Some(error),
+                let failed = match synthesized {
+                    Some(Err(error)) if refused.is_none() => Some(error),
                     _ => refused,
                 };
                 let current = generation.lock().await;
@@ -139,7 +139,8 @@ impl Speaker {
                     });
                 }
             }
-        });
+        })
+        .detach();
         (Self { queue, handoff }, reports)
     }
 
@@ -200,7 +201,7 @@ async fn hand_off(
                     ));
                     waited = Some(Instant::now());
                 }
-                tokio::time::sleep(QUEUE_RETRY).await;
+                nuclei::time::sleep(QUEUE_RETRY).await;
             }
             Err(error) => {
                 log.line(format_args!(
@@ -218,10 +219,10 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use gents_protocol::client_media::QUEUE_FULL;
+    use nuclei::io::{AsyncReadExt, AsyncWriteExt};
+    use nuclei::net::TcpListener;
+    use nuclei::sync::watch;
     use serde_json::{json, Value};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
-    use tokio::sync::watch;
 
     use super::*;
 
@@ -229,10 +230,10 @@ mod tests {
     async fn speech_service(bytes: usize) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             loop {
                 let (mut socket, _) = listener.accept().await.unwrap();
-                tokio::spawn(async move {
+                nuclei::spawn(async move {
                     let mut buffer = Vec::new();
                     loop {
                         let head_end = loop {
@@ -267,9 +268,11 @@ mod tests {
                             return;
                         }
                     }
-                });
+                })
+                .detach();
             }
-        });
+        })
+        .detach();
         format!("http://{address}/v1/audio/speech")
     }
 
@@ -304,14 +307,14 @@ mod tests {
     /// queue and, if `broken`, every piece of utterance `broken` with
     /// another error; it records the speak calls it takes.
     fn media_host(full: usize, broken: Option<&'static str>) -> (Arc<Media>, Host) {
-        let (engine_side, host_side) = tokio::io::duplex(1 << 20);
-        let (engine_read, engine_write) = tokio::io::split(engine_side);
-        let (mut host_read, mut host_write) = tokio::io::split(host_side);
+        let (engine_side, host_side) = nuclei::io::duplex(1 << 20);
+        let (engine_read, engine_write) = nuclei::io::split(engine_side);
+        let (mut host_read, mut host_write) = nuclei::io::split(host_side);
         let calls: Calls = Arc::default();
         let taken = calls.clone();
         let (ticked, ticks) = watch::channel(0u64);
         let refusals = Arc::new(AtomicUsize::new(full));
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             loop {
                 let mut header = [0; 4];
                 if host_read.read_exact(&mut header).await.is_err() {
@@ -352,7 +355,8 @@ mod tests {
                     return;
                 }
             }
-        });
+        })
+        .detach();
         let (media, _heard) = Media::connect(engine_read, engine_write);
         (
             Arc::new(media),
@@ -384,12 +388,16 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_full_queue_is_waited_out_and_nothing_is_lost() {
         let url = speech_service(9_600).await;
         let (media, calls) = media_host(3, None);
-        let (speaker, mut said) =
-            Speaker::start(media, Services::default(), speech(url), VoiceLog::off());
+        let (speaker, mut said) = Speaker::start(
+            media,
+            crate::test_support::services(),
+            speech(url),
+            VoiceLog::off(),
+        );
         speaker
             .say("u1".into(), "First sentence.".into())
             .await
@@ -432,13 +440,17 @@ mod tests {
     /// A long story streamed faster than it could be said: the conversation
     /// must keep handing over sentences, and stay free to hear the
     /// microphone, however far behind the speaker falls.
-    #[tokio::test]
+    #[nuclei::test]
     async fn saying_never_waits_for_the_speaker_to_catch_up() {
         let url = speech_service(9_600).await;
         let (media, _calls) = media_host(usize::MAX, None);
-        let (speaker, _said) =
-            Speaker::start(media, Services::default(), speech(url), VoiceLog::off());
-        tokio::time::timeout(Duration::from_secs(5), async {
+        let (speaker, _said) = Speaker::start(
+            media,
+            crate::test_support::services(),
+            speech(url),
+            VoiceLog::off(),
+        );
+        nuclei::time::timeout(Duration::from_secs(5), async {
             for sentence in 0..200 {
                 speaker
                     .say(format!("u{sentence}"), "A sentence of the story.".into())
@@ -450,12 +462,16 @@ mod tests {
         .expect("saying waited on a speaker that had fallen behind");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refused_audio_is_reported_and_the_next_sentence_still_plays() {
         let url = speech_service(9_600).await;
         let (media, calls) = media_host(0, Some("u1"));
-        let (speaker, mut said) =
-            Speaker::start(media, Services::default(), speech(url), VoiceLog::off());
+        let (speaker, mut said) = Speaker::start(
+            media,
+            crate::test_support::services(),
+            speech(url),
+            VoiceLog::off(),
+        );
         speaker
             .say("u1".into(), "First sentence.".into())
             .await
@@ -464,7 +480,7 @@ mod tests {
             .say("u2".into(), "Second sentence.".into())
             .await
             .unwrap();
-        let failed = tokio::time::timeout(Duration::from_secs(10), async {
+        let failed = nuclei::time::timeout(Duration::from_secs(10), async {
             loop {
                 if let Some(Said::Failed { utterance, .. }) = said.recv().await {
                     break utterance;

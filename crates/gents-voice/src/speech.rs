@@ -1,9 +1,10 @@
+use std::future::Future;
 use std::time::Duration;
 
-use futures_util::StreamExt;
+use edge::Edge;
 use gents_documents::{VoiceSpeech, VoiceTranscription};
+use nuclei::sync::mpsc;
 use serde::Deserialize;
-use tokio::sync::mpsc;
 
 use crate::listen::RATE;
 use crate::VoiceError;
@@ -16,21 +17,14 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// A request that goes this long without a byte has stalled: a reply would
 /// otherwise wait on it forever. Loading a model takes a few seconds at most.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// Separates the parts of a transcription request. None of them can hold
+/// it: the audio is a WAV header and samples, and the fields are a model
+/// name, a language code and a prompt, none of which spell this out.
+const BOUNDARY: &str = "gents-voice-7f3c1a9e5d2b4c6a8e0f";
 
 #[derive(Clone)]
 pub struct Services {
-    http: reqwest::Client,
-}
-
-impl Default for Services {
-    fn default() -> Self {
-        let http = reqwest::Client::builder()
-            .connect_timeout(CONNECT_TIMEOUT)
-            .read_timeout(READ_TIMEOUT)
-            .build()
-            .unwrap_or_default();
-        Self { http }
-    }
+    http: net::http::Client,
 }
 
 #[derive(Deserialize)]
@@ -39,6 +33,15 @@ struct Transcript {
 }
 
 impl Services {
+    /// Speech services reached over `edge`, the caller's network runtime.
+    pub fn new(edge: Edge) -> Result<Self, VoiceError> {
+        let http = net::http::Client::builder(edge)
+            .connect_timeout(CONNECT_TIMEOUT)
+            .build()
+            .map_err(|error| VoiceError::Speech(error.to_string()))?;
+        Ok(Self { http })
+    }
+
     /// Transcribes 16 kHz mono audio through an OpenAI-style
     /// `/v1/audio/transcriptions` endpoint.
     pub async fn transcribe(
@@ -47,29 +50,34 @@ impl Services {
         language: &str,
         samples: &[i16],
     ) -> Result<String, VoiceError> {
-        let file = reqwest::multipart::Part::bytes(wav(samples))
-            .file_name("turn.wav")
-            .mime_str("audio/wav")
-            .map_err(|error| VoiceError::Transcription(error.to_string()))?;
-        let mut form = reqwest::multipart::Form::new()
-            .part("file", file)
-            .text("model", service.model.clone())
-            .text("language", language.to_owned())
-            .text("response_format", "json");
+        let mut fields = vec![
+            ("model", service.model.as_str()),
+            ("language", language),
+            ("response_format", "json"),
+        ];
         if let Some(prompt) = &service.prompt {
-            form = form.text("prompt", prompt.clone());
+            fields.push(("prompt", prompt));
         }
-        let response = self
-            .http
-            .post(&service.url)
-            .multipart(form)
-            .send()
+        let failed = |error: net::Error| VoiceError::Transcription(error.to_string());
+        let response = stalls(
+            self.http
+                .post(service.url.as_str())
+                .header(
+                    "content-type",
+                    format!("multipart/form-data; boundary={BOUNDARY}"),
+                )
+                .body(form(&fields, &wav(samples)))
+                .send(),
+        )
+        .await
+        .ok_or_else(|| VoiceError::Transcription("the transcription service stalled".into()))?
+        .and_then(net::http::Response::error_for_status)
+        .map_err(failed)?;
+        let body = stalls(response.bytes())
             .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(|error| VoiceError::Transcription(error.to_string()))?;
-        let transcript: Transcript = response
-            .json()
-            .await
+            .ok_or_else(|| VoiceError::Transcription("the transcription service stalled".into()))?
+            .map_err(failed)?;
+        let transcript: Transcript = serde_json::from_slice(&body)
             .map_err(|error| VoiceError::Transcription(error.to_string()))?;
         Ok(transcript.text.trim().to_owned())
     }
@@ -90,19 +98,19 @@ impl Services {
         if let Some(voice) = &service.voice {
             body["voice"] = voice.clone().into();
         }
-        let response = self
-            .http
-            .post(&service.url)
-            .json(&body)
-            .send()
+        let stalled = || VoiceError::Speech("the speech service stalled".into());
+        let mut response = stalls(self.http.post(service.url.as_str()).json(&body).send())
             .await
-            .and_then(reqwest::Response::error_for_status)
+            .ok_or_else(stalled)?
+            .and_then(net::http::Response::error_for_status)
             .map_err(|error| VoiceError::Speech(error.to_string()))?;
-        let mut stream = response.bytes_stream();
         let mut odd: Option<u8> = None;
         let mut piece = Vec::with_capacity(PIECE);
-        while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|error| VoiceError::Speech(error.to_string()))?;
+        while let Some(chunk) = stalls(response.chunk())
+            .await
+            .ok_or_else(stalled)?
+            .map_err(|error| VoiceError::Speech(error.to_string()))?
+        {
             let mut bytes = chunk.as_ref();
             if chunk.is_empty() {
                 continue;
@@ -130,6 +138,31 @@ impl Services {
         }
         Ok(())
     }
+}
+
+/// `step`'s output, or `None` once it went `READ_TIMEOUT` without one.
+async fn stalls<T>(step: impl Future<Output = T>) -> Option<T> {
+    nuclei::time::timeout(READ_TIMEOUT, step).await.ok()
+}
+
+/// A `multipart/form-data` body: the text `fields`, then `audio` as the file
+/// `turn.wav`.
+fn form(fields: &[(&str, &str)], audio: &[u8]) -> Vec<u8> {
+    let mut body = Vec::with_capacity(audio.len() + 512);
+    for (name, value) in fields {
+        body.extend_from_slice(
+            format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").as_bytes(),
+        );
+    }
+    body.extend_from_slice(
+        format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"turn.wav\"\r\nContent-Type: audio/wav\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(audio);
+    body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+    body
 }
 
 fn wav(samples: &[i16]) -> Vec<u8> {

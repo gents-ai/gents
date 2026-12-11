@@ -343,7 +343,8 @@ mod tests {
         render(&mut device, 5);
         speaker.pause();
         render(&mut device, 20);
-        let hushed = speaker.hush();
+        let (spoken, hushed) = speaker.hush();
+        assert!(spoken.is_empty());
         assert_eq!(hushed.utterance.as_deref(), Some("a"));
         assert_eq!(hushed.played_millis, 15);
         assert_eq!(render(&mut device, 4), [0.0; 4]);

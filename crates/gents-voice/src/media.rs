@@ -8,11 +8,11 @@ use gents_protocol::client_media::{
     MediaCall, MediaEvent, MediaHushed, MediaMessage, MediaOpened, MediaOperation, MAX_FRAME_BYTES,
     QUEUE_FULL, VERSION,
 };
+use nuclei::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use nuclei::sync::{mpsc, oneshot};
 use rapidhash::RapidHashMap;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::sync::{mpsc, oneshot};
 
 use crate::VoiceError;
 
@@ -46,10 +46,10 @@ type Pending = Arc<Mutex<RapidHashMap<u32, oneshot::Sender<Result<Value, VoiceEr
 
 /// A client of `gents-media-host` over its framed JSON protocol.
 pub struct Media {
-    writer: tokio::sync::Mutex<Box<dyn AsyncWrite + Send + Unpin>>,
+    writer: nuclei::sync::Mutex<Box<dyn AsyncWrite + Send + Unpin>>,
     pending: Pending,
     next: AtomicU32,
-    _child: Option<tokio::process::Child>,
+    _child: Option<nuclei::process::Child>,
 }
 
 /// Microphone frames queued between the media host and the conversation,
@@ -59,7 +59,7 @@ const HEARD_FRAMES: usize = 256;
 
 impl Media {
     pub async fn spawn(program: &Path) -> Result<(Self, HeardQueue), VoiceError> {
-        let mut child = tokio::process::Command::new(program)
+        let mut child = nuclei::process::Command::new(program)
             .arg("--stdio")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -85,10 +85,10 @@ impl Media {
         let pending: Pending = Arc::default();
         let (sender, messages) = mpsc::unbounded_channel();
         let frames = Arc::new(AtomicUsize::new(0));
-        tokio::spawn(read(reader, pending.clone(), sender, frames.clone()));
+        nuclei::spawn(read(reader, pending.clone(), sender, frames.clone())).detach();
         (
             Self {
-                writer: tokio::sync::Mutex::new(Box::new(writer)),
+                writer: nuclei::sync::Mutex::new(Box::new(writer)),
                 pending,
                 next: AtomicU32::new(1),
                 _child: None,
@@ -287,13 +287,13 @@ mod tests {
     /// reading what the media host sent, frames filled the queue, and a
     /// playback report then held the reader, and with it the reply the
     /// speaker was waiting on.
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_reply_reaches_its_caller_while_the_conversation_reads_nothing() {
-        let (engine_side, host_side) = tokio::io::duplex(1 << 22);
-        let (engine_read, engine_write) = tokio::io::split(engine_side);
-        let (mut host_read, mut host_write) = tokio::io::split(host_side);
+        let (engine_side, host_side) = nuclei::io::duplex(1 << 22);
+        let (engine_read, engine_write) = nuclei::io::split(engine_side);
+        let (mut host_read, mut host_write) = nuclei::io::split(host_side);
         let (media, mut heard) = Media::connect(engine_read, engine_write);
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             let mut header = [0; 4];
             host_read.read_exact(&mut header).await.unwrap();
             let mut body = vec![0; u32::from_be_bytes(header) as usize];
@@ -318,8 +318,9 @@ mod tests {
             )
             .await;
             std::future::pending::<()>().await;
-        });
-        tokio::time::timeout(Duration::from_secs(5), media.pause())
+        })
+        .detach();
+        nuclei::time::timeout(Duration::from_secs(5), media.pause())
             .await
             .expect("the reply was held behind messages the conversation had not read")
             .unwrap();

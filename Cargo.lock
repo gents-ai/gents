@@ -7114,22 +7114,21 @@ dependencies = [
 
 [[package]]
 name = "gents-voice"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 dependencies = [
- "base64 0.22.1",
- "bytes",
+ "base64 0.23.1",
  "earshot",
- "futures-util",
+ "edge",
  "gents-documents",
  "gents-lean-vocab",
  "gents-protocol",
+ "net",
+ "nuclei",
  "rapidhash",
  "regex",
- "reqwest 0.12.28",
  "serde",
  "serde_json",
  "thiserror 2.0.18",
- "tokio",
  "tracing",
 ]
 
@@ -13044,7 +13043,6 @@ dependencies = [
  "js-sys",
  "log",
  "mime",
- "mime_guess",
  "native-tls",
  "percent-encoding",
  "pin-project-lite",
