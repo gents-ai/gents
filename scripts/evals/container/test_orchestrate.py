@@ -414,7 +414,10 @@ class HostileRun(unittest.TestCase):
         for key, value in (("name", "a,b"), ("image", "gents eval"), ("suites", ["s1,dst=/"]),
                            ("image_id", "gents-eval:abc"), ("image_id", IMAGE_ID + "a"),
                            ("limits", {"disk": "1g,uid=0", "trial_secs": 60}), ("command_execution", "yes"),
-                           ("cpuset_pool", "4-7 --privileged"), ("cpuset_pool", "7-4"), ("per_trial", 0),
+                           ("cpuset_pool", "4-7 --privileged"), ("cpuset_pool", "7-4"),
+                           ("cpuset_per_slice", 0), ("cpuset_per_slice", -1),
+                           ("cpuset_per_slice", True), ("cpuset_per_slice", "2"),
+                           ("per_trial", 0),
                            ("per_trial", "2"), ("order", "random"), ("export_jsonl", "yes"),
                            ("suites_dir", "suites"), ("suites_dir", 7)):
             write(self.run_dir / "run.json", {**self.config, key: value})
@@ -458,6 +461,7 @@ class HostileRun(unittest.TestCase):
     def test_each_running_attempt_has_its_own_cpu_slice_from_the_pool(self):
         write(self.run_dir / "run.json", {**self.config, "cpuset_pool": "4-13"})
         run = orchestrate.Run(self.run_dir)
+        self.assertEqual(run.cpuset_per_slice, 1)
         self.assertEqual(run.cpuset_slices(), ["4,5,6,7", "8,9,10,11"])
         run.config["cpuset_pool"] = "auto"
         run.docker = lambda *args: "10\n"
@@ -467,6 +471,67 @@ class HostileRun(unittest.TestCase):
             run.cpuset_slices()
         run.config["cpuset_pool"] = "off"
         self.assertIsNone(run.cpuset_slices())
+
+    def test_cpuset_per_slice_tiles_round_robin_and_scales_admission(self):
+        base = {**self.config, "cpuset_pool": "4-5",
+                "limits": {**self.config["limits"], "cpus": "1"}}
+        write(self.run_dir / "run.json", {**base, "cpuset_per_slice": 2})
+        run = orchestrate.Run(self.run_dir)
+        self.assertEqual(run.cpuset_slices(), ["4", "5", "4", "5"])
+        run.config["cpuset_pool"] = "off"
+        self.assertIsNone(run.cpuset_slices())
+
+        for label, extra, expected_at_once, expected_cpusets, expected_log in (
+            ("default-1", {"per_replica": 4, "trials": 4}, 2, ["4", "5"], "cpusets 4 5"),
+            ("tiled-2-full", {"per_replica": 4, "trials": 4, "cpuset_per_slice": 2}, 4,
+             ["4", "4", "5", "5"], "cpusets 4 (2x2: 4 5)"),
+            ("tiled-2-capped", {"per_replica": 4, "trials": 3, "max_running": 3, "cpuset_per_slice": 2}, 3,
+             ["4", "4", "5"], "cpusets 4 (2x2: 4 5)"),
+            ("tiled-2-dedicated-first", {"per_replica": 2, "trials": 2, "cpuset_per_slice": 2}, 2,
+             ["4", "5"], "cpusets 4 (2x2: 4 5)"),
+        ):
+            with self.subTest(case=label):
+                for name in ("slots", "plan.json", "summary.json", "summary.txt"):
+                    path = self.run_dir / name
+                    path.unlink(missing_ok=True) if path.is_file() else orchestrate.shutil.rmtree(path, ignore_errors=True)
+                write(self.run_dir / "run.json", {**base, **extra})
+                run = orchestrate.Run(self.run_dir)
+                barrier = Barrier(expected_at_once, timeout=5)
+                active = 0
+                peak = 0
+                first_wave_cpus = []
+                lock = orchestrate.threading.Lock()
+                logs = []
+
+                def fake_run_slot(slot_id, replica, relays, suite, cpus):
+                    nonlocal active, peak
+                    with lock:
+                        active += 1
+                        peak = max(peak, active)
+                        in_first_wave = len(first_wave_cpus) < expected_at_once
+                        if in_first_wave:
+                            first_wave_cpus.append(cpus)
+                    try:
+                        if in_first_wave:
+                            barrier.wait()
+                    finally:
+                        with lock:
+                            active -= 1
+                    write(run.dir / "slots" / slot_id / "state.json", {"state": "done", "attempt": 1})
+
+                with patch.object(orchestrate.signal, "signal"), \
+                     patch.object(orchestrate.resource, "setrlimit"), \
+                     patch.object(orchestrate, "Relays", return_value=Mock()), \
+                     patch.object(orchestrate, "log", side_effect=logs.append), \
+                     patch.object(run, "docker", return_value=IMAGE_ID), \
+                     patch.object(run, "replica_ready", return_value=True), \
+                     patch.object(run, "run_slot", side_effect=fake_run_slot):
+                    run.execute()
+
+                self.assertEqual(peak, expected_at_once)
+                self.assertEqual(sorted(first_wave_cpus), expected_cpusets)
+                self.assertTrue(any(f"at most {expected_at_once} at once" in line and expected_log in line
+                                    for line in logs), logs)
 
     def test_a_suite_sees_only_its_own_fixtures(self):
         slots, suites = orchestrate.Run(self.run_dir).plan()
@@ -929,6 +994,15 @@ class HostileRun(unittest.TestCase):
         )
         self.assertEqual(bad_order.returncode, 2)
 
+        for bad_cps in ("0", "-1", "two"):
+            with self.subTest(cpuset_per_slice=bad_cps):
+                bad = subprocess.run(
+                    ["bash", str(script), "start", "--name", "bad-cps", "--image", "gents-eval:abc",
+                     "--target", str(target), "--cpuset-per-slice", bad_cps, "--suites-dir", str(self.fixtures)],
+                    env=env, capture_output=True, text=True,
+                )
+                self.assertEqual(bad.returncode, 2)
+
         for arguments, named in (([], {}), (["--suites-dir", str(self.run_dir / "absent")], {}),
                                  ([], {"GENTS_EVAL_SUITES_DIR": str(self.run_dir / "absent")})):
             with self.subTest(arguments=arguments, named=named):
@@ -944,7 +1018,7 @@ class HostileRun(unittest.TestCase):
         started = subprocess.run(
             ["bash", str(script), "start", "--name", "with-flags", "--image", "gents-eval:abc",
              "--target", str(target), "--suite", "workflows", "--order", "lexical", "--export-jsonl", "--agent-memory", "off",
-             "--suites-dir", str(self.fixtures)],
+             "--cpuset-per-slice", "2", "--suites-dir", str(self.fixtures)],
             env={**env, "GENTS_EVAL_SUITES_DIR": str(self.run_dir / "absent")}, capture_output=True, text=True,
         )
         self.assertEqual(started.returncode, 0, started.stderr)
@@ -958,6 +1032,7 @@ class HostileRun(unittest.TestCase):
         self.assertEqual(cfg["order"], "lexical")
         self.assertTrue(cfg["export_jsonl"])
         self.assertEqual(cfg["agent_memory"], "off")
+        self.assertEqual(cfg["cpuset_per_slice"], 2)
 
         defaulted = subprocess.run(
             ["bash", str(script), "start", "--name", "default-flags", "--image", "gents-eval:abc",
@@ -972,6 +1047,7 @@ class HostileRun(unittest.TestCase):
         self.assertEqual(cfg_default["order"], "lpt")
         self.assertFalse(cfg_default["export_jsonl"])
         self.assertEqual(cfg_default["agent_memory"], "default")
+        self.assertEqual(cfg_default["cpuset_per_slice"], 1)
 
     def test_start_records_untracked_suites_as_dirty_and_refuses_a_failed_git_status(self):
         script = pathlib.Path(__file__).resolve().parents[1] / "run-container.sh"

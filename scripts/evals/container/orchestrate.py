@@ -29,11 +29,12 @@ ever written through, followed or used as a host path: it is read with
 O_NOFOLLOW from that export and validated. The model is reached through a
 relay socket opened for the attempt alone, on a replica checked just before.
 The trial makes the run's `per_trial` model calls at once. Unless the run's
-`cpuset_pool` is off, each attempt runs on its own slice of ceil(cpus) CPUs
-from that pool (`auto`: every docker host CPU from RESERVED_CPUS up), because
-gents pins its database threads to fixed CPU numbers and concurrent trials
-sharing the host's CPUs pile onto the same cores; no more attempts run at once
-than the pool has slices.
+`cpuset_pool` is off, each attempt runs on a slice of ceil(cpus) CPUs from
+that pool (`auto`: every docker host CPU from RESERVED_CPUS up), tiled up to
+`cpuset_per_slice` attempts per slice in round-robin order (default 1),
+because gents pins its database threads to fixed CPU numbers and concurrent
+trials sharing the host's CPUs pile onto the same cores; no more attempts run
+at once than the pool has slice slots.
 A slot is done once an attempt exited 0 with a valid result; `run` again
 continues every other slot.
 """
@@ -533,6 +534,10 @@ class Run:
             raise ValueError(f"per_trial {per_trial!r} must be a positive number of calls")
         if self.config["cpuset_pool"] not in ("auto", "off"):
             cpu_list(self.config["cpuset_pool"])
+        cpuset_per_slice = self.config.get("cpuset_per_slice", 1)
+        if not isinstance(cpuset_per_slice, int) or isinstance(cpuset_per_slice, bool) or cpuset_per_slice < 1:
+            raise ValueError(f"cpuset_per_slice {cpuset_per_slice!r} must be a positive integer")
+        self.cpuset_per_slice = cpuset_per_slice
         self.order = self.config.get("order", "lpt")
         if not isinstance(self.order, str) or self.order not in ORDER:
             raise ValueError(f"order must be one of {sorted(ORDER)}")
@@ -862,7 +867,8 @@ class Run:
             return True
 
     def cpuset_slices(self):
-        """The run's CPU slices, one for each attempt running at once, or None when its pool is off."""
+        """The run's CPU slice slots, up to `cpuset_per_slice` per slice in round-robin order,
+        or None when its pool is off."""
         pool = self.config["cpuset_pool"]
         if pool == "off":
             return None
@@ -875,11 +881,11 @@ class Run:
         if not slices:
             raise ValueError(f"cpuset pool {pool} ({len(cpus)} CPUs) has no slice of {width} for one trial; "
                              "start the run with --cpuset-pool off or a CPU list")
-        return slices
+        return slices * self.cpuset_per_slice
 
     @contextlib.contextmanager
     def cpuset(self):
-        """A slice no other attempt holds: admission lets no more attempts run than there are slices."""
+        """A slice from the pool: admission lets no more attempts run than there are slice slots."""
         if self.cpusets is None:
             yield None
             return
@@ -1143,11 +1149,20 @@ class Run:
                 self.cpusets = queue.Queue()
                 for cpus in slices:
                     self.cpusets.put(cpus)
+                base_count = len(slices) // self.cpuset_per_slice
+                base_desc = " ".join(slices[:base_count])
+                cpusets_desc = (
+                    f"{len(slices)} ({base_count}x{self.cpuset_per_slice}: {base_desc})"
+                    if self.cpuset_per_slice > 1
+                    else base_desc
+                )
+            else:
+                cpusets_desc = "off"
             log(f"run {self.name}: {len(slots)} slots, {len(pending)} to run on "
                 f"{', '.join(r.name for r in self.replicas)} x {self.config['per_replica']}, "
                 f"at most {at_once} at once, {self.config['per_trial']} call(s) per trial, "
                 f"order {self.order}, export_jsonl {'on' if self.export_jsonl else 'off'}, "
-                f"cpusets {' '.join(slices) if slices else 'off'}")
+                f"cpusets {cpusets_desc}")
             work = queue.PriorityQueue()
             for index, slot_id in enumerate(pending):
                 work.put((self.slot_priority(slot_id, 0, index), index, slot_id))
