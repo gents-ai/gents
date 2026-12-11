@@ -91,8 +91,8 @@ base64 = "0.23"
 bytes = "1"
 futures-io = "0.3"
 http = "1"
-hyper = { version = "1.9.0", features = ["http1", "http2", "server"] }
-hyper-util = { version = "0.1.20", default-features = false, features = ["server-auto", "service", "http1", "http2"] }
+hyper = { version = "1.9.0", features = ["http1", "server"] }
+hyper-util = { version = "0.1.20", default-features = false, features = ["server-auto", "service", "http1"] }
 nuclei = "0.5.9"
 tower-service = "0.3"
 url = "2"

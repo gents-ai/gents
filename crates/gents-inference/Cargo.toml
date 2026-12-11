@@ -16,7 +16,7 @@ default = ["defra-node/http", "defra-node/p2p", "defra-node/wasmtime-runtime"]
 typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript"]
 live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e"]
 test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard"]
-test-fixtures = ["gents-loop/test-fixtures", "test-home-guard", "gents-store/test-fixtures", "gents-documents/test-fixtures"]
+test-fixtures = ["dep:axum", "dep:hyper-util", "gents-loop/test-fixtures", "test-home-guard", "gents-store/test-fixtures", "gents-documents/test-fixtures"]
 
 [dependencies]
 gents-store.workspace = true
@@ -26,12 +26,11 @@ document.workspace = true
 rapidhash = { workspace = true }
 ts-rs = { version = "10.1", optional = true, default-features = false, features = ["serde-compat", "no-serde-warnings"] }
 anyhow.workspace = true
-axum.workspace = true
+axum = { workspace = true, optional = true }
 edge.workspace = true
 futures-io.workspace = true
 http.workspace = true
-hyper.workspace = true
-hyper-util.workspace = true
+hyper-util = { workspace = true, optional = true }
 net.workspace = true
 nuclei.workspace = true
 tower-service.workspace = true
