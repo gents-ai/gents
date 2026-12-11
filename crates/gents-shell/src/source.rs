@@ -1006,6 +1006,8 @@ pub enum Readiness {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Skill {
     pub id: String,
+    /// The id without its namespace.
+    pub name: String,
     pub about: String,
 }
 

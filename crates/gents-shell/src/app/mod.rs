@@ -31,7 +31,7 @@ use crate::commands::{Effect, COMMANDS};
 use crate::draw::agent::{slash_area, slash_rows};
 use crate::draw::panel::{self, Panel};
 use crate::draw::theme::Theme;
-use crate::filter::subsequence;
+use crate::filter::{rank, subsequence};
 use crate::keys::{in_line, Action, Dir, KeyCtx, KeySet, Keymap};
 use crate::layout::{
     conversation_area, layout, running_area, sessions_can_dock, sidebar_can_dock,
@@ -1424,7 +1424,10 @@ impl App {
         }
     }
 
-    /// The commands, then the tab agent's skills, that match the box's first word.
+    /// The commands, then the tab agent's skills, that match the box's first word, with an exact
+    /// name or full id first. A skill goes by its short name unless a command or another skill
+    /// has it; then it goes by its full id, which it alone matches by prefix, so the shared name
+    /// never picks one.
     pub fn slash_matches(&self) -> Vec<SlashRow> {
         let tab = &self.tabs[self.active];
         let text = tab.input.text();
@@ -1436,19 +1439,32 @@ impl App {
                 run: SlashRun::Effect(command.effect),
             })
         });
+        let commands = commands.filter(|row| subsequence(query, &row.name));
         let (agent, skills) = &self.skills;
-        let skills = skills
-            .iter()
-            .filter(|_| *agent == tab.agent_id)
-            .map(|skill| SlashRow {
-                name: skill.id.clone(),
+        let offered = skills.iter().filter(|_| *agent == tab.agent_id);
+        let names = COMMANDS.iter().filter_map(|command| command.slash);
+        let names = names.chain(offered.clone().map(|skill| skill.name.as_str()));
+        let taken = |name: &str| {
+            let same = |other: &&str| other.eq_ignore_ascii_case(name);
+            names.clone().filter(same).count() > 1
+        };
+        let lowered = query.to_lowercase();
+        let skills = offered.filter_map(|skill| {
+            let shared = taken(&skill.name);
+            let by_id = skill.id.to_lowercase().starts_with(&lowered);
+            let by_name = !shared && subsequence(query, &skill.name);
+            (by_id || by_name).then(|| SlashRow {
+                name: if shared { &skill.id } else { &skill.name }.clone(),
                 about: skill.about.clone(),
                 run: SlashRun::Skill(skill.id.clone()),
-            });
-        commands
-            .chain(skills)
-            .filter(|row| subsequence(query, &row.name))
-            .collect()
+            })
+        });
+        let mut rows: Vec<_> = commands.chain(skills).collect();
+        rows.sort_by_key(|row| match &row.run {
+            SlashRun::Skill(id) => rank(query, &row.name, &[id.as_str()]),
+            SlashRun::Effect(_) => rank(query, &row.name, &[]),
+        });
+        rows
     }
 
     fn selected_slash(&self) -> Option<SlashRow> {
