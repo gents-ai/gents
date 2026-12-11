@@ -56,7 +56,7 @@ export function NewSession() {
     <div
       key={selectedNodeDid ?? "new"}
       data-testid="session-screen"
-      className="mx-auto grid min-h-full max-w-2xl content-center gap-6 px-6 py-16 animate-in fade-in-0 slide-in-from-bottom-2 duration-300 ease-out fill-mode-both motion-reduce:animate-none"
+      className="mx-auto grid min-h-full max-w-2xl content-center gap-6 px-page-gutter py-16 animate-in fade-in-0 slide-in-from-bottom-2 duration-300 ease-out fill-mode-both motion-reduce:animate-none"
     >
       <div className="flex items-start gap-3">
         {deployment ? (

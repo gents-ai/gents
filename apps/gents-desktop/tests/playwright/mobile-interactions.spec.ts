@@ -361,6 +361,29 @@ test("a raw model id is cut short in the chip and held to two lines in its popov
   await expectNoPageHorizontalOverflow(page);
 });
 
+test("a page's column keeps 16px at its sides on a phone and 24px from 640px @own-viewport", async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  await openChat(page);
+  await page.getByRole("textbox", { name: "Message" }).click();
+  await page.keyboard.type("hello");
+  await page.keyboard.press("Enter");
+  const column = page.locator("[data-transcript-content]");
+  await expect(column).toBeVisible();
+  const gutter = () =>
+    column.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return `${style.paddingLeft} ${style.paddingRight}`;
+    });
+  await expect.poll(gutter).toBe("16px 16px");
+  /* the narrowest desktop window */
+  await page.setViewportSize({ width: 640, height: 844 });
+  await expect.poll(gutter).toBe("24px 24px");
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await expect.poll(gutter).toBe("24px 24px");
+});
+
 /* send keeps its size inside the composer, and the action row doesn't
    overflow */
 async function expectRowFits(send: Locator) {

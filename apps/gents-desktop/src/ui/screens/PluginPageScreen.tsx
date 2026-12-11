@@ -101,7 +101,7 @@ function LocalPackPage({
 }) {
   const { actions } = useApp();
   return (
-    <div className="flex h-full items-center justify-center p-6">
+    <div className="flex h-full items-center justify-center px-page-gutter py-6">
       <section className="grid justify-items-center gap-3 text-center">
         <h2 className="font-heading text-lg font-medium text-heading">
           {name} is installed on the local node
@@ -147,7 +147,7 @@ function OpenElsewhere({ pluginId }: { pluginId: string }) {
     );
   return (
     <div
-      className="flex h-full min-h-0 w-full items-center justify-center p-6"
+      className="flex h-full min-h-0 w-full items-center justify-center px-page-gutter py-6"
       data-testid="plugin-page-elsewhere"
     >
       <section
