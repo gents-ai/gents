@@ -1,10 +1,13 @@
-//! The note a voice turn opens with once the user cut the agent off. It tells
-//! the agent where its reply stopped, so it does not take the rest as heard.
-//! It is for the agent only: every transcript shows the turn without it.
+//! The note a voice turn opens with: on a conversation's first turn, that the
+//! user's words are transcribed speech and the names they may say; once the
+//! user cut the agent off, where its reply stopped, so it does not take the
+//! rest as heard. It is for the agent only: every transcript shows the turn
+//! without it.
 
 /// Every note opens with this marker, and only a line opening with it is a
 /// note. It is protocol, never spoken: what the note says past it comes from
-/// the voice dictionary's `note_cut_off`, which must start with it.
+/// the voice dictionary's `note_voice`, `note_cut_off` and
+/// `note_cut_off_early`, which must start with it.
 pub const MARKER: &str = "[voice-note]";
 
 /// A voice turn opened by a note, sent as `{note}\n{words}`.

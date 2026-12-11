@@ -108,6 +108,13 @@ pub fn generation_input(prose: &str, contexts: &[CapturedContext]) -> String {
     }
 }
 
+/// What a request's title is generated from: [`generation_input`] on its
+/// content without the note a voice turn opens with, which is for the agent
+/// and says nothing about what the user asked.
+pub fn request_generation_input(content: &str, contexts: &[CapturedContext]) -> String {
+    generation_input(gents_protocol::voice_note::without_note(content), contexts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,5 +176,13 @@ mod tests {
                 display,
             }
         });
+    }
+
+    #[test]
+    fn a_voice_turn_is_titled_from_its_words_not_its_note() {
+        let content =
+            gents_protocol::voice_note::opening("[voice-note] this is spoken", "Open sagax.");
+        assert_eq!(request_generation_input(&content, &[]), "Open sagax.");
+        assert_eq!(request_generation_input("Open sagax.", &[]), "Open sagax.");
     }
 }

@@ -272,6 +272,7 @@ configuration_view!(
         SOUNDS,
         CORRECTIONS,
         REWRITES,
+        GLOSSARY,
         NUMBERS,
         CREATED_AT,
         TAGS,

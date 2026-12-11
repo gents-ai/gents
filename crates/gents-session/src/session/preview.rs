@@ -51,8 +51,9 @@ pub(crate) async fn request_preview_in_txn<'a>(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request: &'a gents_protocol::row::AgentRequest,
 ) -> Result<&'a str> {
+    // A voice turn's note is for the agent; the session previews the words.
     let Some(parent_id) = request.caused_by_parent_request_doc_id.as_deref() else {
-        return Ok(&request.content);
+        return Ok(gents_protocol::voice_note::without_note(&request.content));
     };
     let row = gents_protocol::row::AgentRequestRow {
         request_id: request.request_id.clone(),
@@ -224,6 +225,16 @@ mod tests {
                     authored.caused_by_parent_tool_call_id = None;
                     authored.request_hop = 0;
                     assert_eq!(request_preview_in_txn(txn, &authored).await?, content);
+                    let mut spoken = authored.clone();
+                    spoken.content = gents_protocol::voice_note::opening(
+                        "[voice-note] this is spoken",
+                        "Open sagax.",
+                    );
+                    assert_eq!(
+                        request_preview_in_txn(txn, &spoken).await?,
+                        "Open sagax.",
+                        "a voice turn previews its words, not its note"
+                    );
                     let mut missing = request.clone();
                     missing.caused_by_parent_request_doc_id = Some("missing-parent".into());
                     assert_eq!(request_preview_in_txn(txn, &missing).await?, content);
