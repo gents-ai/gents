@@ -2,7 +2,7 @@
 """The pull request gate, shared by CI and `make gate`.
 
   gate.py plan [--base REF | --files FILE]   select jobs for a change
-  gate.py run JOB                            run one job (fmt, lint, lint-variants, contract, ts-*,
+  gate.py run JOB                            run one job (fmt, lint, lint-variants[:<variant>], contract, ts-*,
                                              test:<group>, build:<archive>, shard:<archive>[:<index>])
   gate.py all [--base REF]                   plan, then run every selected job
   gate.py packages GROUP...                  list the crates of test groups
@@ -905,12 +905,24 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
     # The `vera` feature checks of the CLI, wherever the Vera tests run, and of
     # the desktop bridge, whose shared-home recovery only that feature builds.
     lint_vera = bool({"gents-cli", "gents-desktop-bridge"} & built)
+    # The builds beside the product's: each variant runs as its own matrix job
+    # so the heavy checks (live-e2e clippy, CLI vera, desktop-bridge vera) run
+    # in parallel rather than serially on one runner.
+    lint_variants = []
+    if live_e2e_lint:
+        lint_variants.append({"variant": "live-e2e", "packages": live_e2e_lint, "unit": "lint-variants:live-e2e"})
+    if lint_vera and "gents-cli" in built:
+        lint_variants.append({"variant": "vera-cli", "unit": "lint-variants:vera-cli"})
+    if lint_vera and "gents-desktop-bridge" in built:
+        lint_variants.append({"variant": "vera-bridge", "unit": "lint-variants:vera-bridge"})
+    if "gents-loop" in built:
+        lint_variants.append({"variant": "wasi", "unit": "lint-variants:wasi"})
+    if "gents-desktop-tauri" in built:
+        lint_variants.append({"variant": "desktop-capabilities", "unit": "lint-variants:desktop-capabilities"})
     jobs = {
         "fmt": rust or "fmt" in tags,
         "lint": rust or lint_config,
-        # The builds beside the product's: the live suites, the Vera feature,
-        # gents-loop for WASI and the desktop app's capability check.
-        "lint-variants": bool(live_e2e_lint) or lint_vera or bool({"gents-loop", "gents-desktop-tauri"} & built),
+        "lint-variants": bool(lint_variants),
         "contract": rust or ts or proofs or "contract" in tags or bool(tla),
         "notary-control": everything or "notary" in tags,
         "ts-packages": reach["ts_packages"],
@@ -997,7 +1009,11 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
                 for index in range(1, count + 1)]
     balance([entry for entry in matrix if entry["role"] == "portable"])
     if only:
+        if "lint-variants" not in only:
+            lint_variants = [entry for entry in lint_variants if entry["unit"] in only]
         jobs = {job: wanted and job in only for job, wanted in jobs.items()}
+        if lint_variants:
+            jobs["lint-variants"] = True
         matrix = [entry for entry in matrix if entry["job"] in only]
     if archives:
         jobs[f"build:{ARCHIVE}"] = True
@@ -1025,6 +1041,7 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
         "archives": archives,
         "shards": shards,
         "desktop_ui": desktop_ui,
+        "lint_variants": lint_variants,
         "contract": {
             # write_owner_structure scans every crate's sources from
             # gents-lean-vocab, which the foundation group runs when selected.
@@ -1303,33 +1320,47 @@ def run_lint(selection):
     sh(["cargo", "clippy", *packages, "--all-targets", *profile, "--", "-D", "warnings"])
 
 
-def run_lint_variants(selection):
-    if not system_preflight():
+LINT_VARIANTS = ("live-e2e", "vera-cli", "vera-bridge", "wasi", "desktop-capabilities")
+
+
+def run_lint_variants(selection, variant=None):
+    if variant is not None and variant not in LINT_VARIANTS:
+        fail(f"unknown lint variant {variant}")
+    entries = selection.get("lint_variants", [])
+    if variant is not None:
+        entries = [entry for entry in entries if entry["variant"] == variant]
+        if not entries:
+            print(f"gate: lint-variants:{variant} is not selected by this plan; nothing to do")
+            return
+    if any(entry["variant"] != "desktop-capabilities" for entry in entries) and not system_preflight():
         return
-    built, profile = set(selection["built"]), profile_flags()
-    # Live suites run after merge; they must still compile and lint clean.
-    # Combine selected packages into one Cargo invocation so the shared runtime
-    # chain is checked once under a unified feature set instead of twice.
-    live_e2e = selection.get("live_e2e_lint", [])
-    if live_e2e:
-        packages = [flag for package in live_e2e for flag in ("-p", package)]
-        features = ",".join(f"{package}/live-e2e" for package in live_e2e)
-        sh(["cargo", "clippy", *packages, "--tests", "--features", features, *profile, "--", "-D", "warnings"],
-           env={**os.environ, **side_tree_env("live-e2e")})
-    if selection.get("lint_vera"):
-        if "gents-cli" in built:
+    profile = profile_flags()
+    for entry in entries:
+        kind = entry["variant"]
+        if kind == "live-e2e":
+            # Live suites run after merge; they must still compile and lint clean.
+            # Combine selected packages into one Cargo invocation so the shared runtime
+            # chain is checked once under a unified feature set instead of twice.
+            live_e2e = entry.get("packages") or selection.get("live_e2e_lint", [])
+            packages = [flag for package in live_e2e for flag in ("-p", package)]
+            features = ",".join(f"{package}/live-e2e" for package in live_e2e)
+            sh(["cargo", "clippy", *packages, "--tests", "--features", features, *profile, "--", "-D", "warnings"],
+               env={**os.environ, **side_tree_env("live-e2e")})
+        elif kind == "vera-cli":
             sh(["cargo", "check", "-p", "gents-cli", "--tests", "--features", "vera", *profile],
                env={**os.environ, **side_tree_env("vera")})
-        if "gents-desktop-bridge" in built:
+        elif kind == "vera-bridge":
             sh(["cargo", "check", "-p", "gents-desktop-bridge", "--no-default-features", "--features", "vera",
                 *profile], env={**os.environ, **side_tree_env("vera-bridge")})
-    if "gents-loop" in built:
-        if not rust_target_installed("wasm32-wasip1"):
-            sh(["rustup", "target", "add", "wasm32-wasip1"])
-        sh(["cargo", "build", "-p", "gents-loop", "--target", "wasm32-wasip1", *profile],
-           env={**os.environ, **side_tree_env("wasm32-wasip1")})
-    if "gents-desktop-tauri" in built:
-        sh(["./scripts/check-desktop-capabilities.sh"])
+        elif kind == "wasi":
+            if not rust_target_installed("wasm32-wasip1"):
+                sh(["rustup", "target", "add", "wasm32-wasip1"])
+            sh(["cargo", "build", "-p", "gents-loop", "--target", "wasm32-wasip1", *profile],
+               env={**os.environ, **side_tree_env("wasm32-wasip1")})
+        elif kind == "desktop-capabilities":
+            sh(["./scripts/check-desktop-capabilities.sh"])
+        else:
+            fail(f"unknown lint variant {kind}")
 
 
 def run_notary_control():
@@ -2343,6 +2374,15 @@ def run(selection, job):
         index = int(raw_index) if raw_index.isdigit() else raw_index
         (run_shard if prefix == "shard" else run_build)(selection, name, index)
         return
+    if job.startswith("lint-variants:"):
+        variant = job.split(":", 1)[1]
+        if variant not in LINT_VARIANTS:
+            fail(f"unknown lint variant {variant}")
+        if "lint-variants" not in selection["jobs"]:
+            print(f"gate: {job} is not selected by this plan; nothing to do")
+            return
+        run_lint_variants(selection, variant)
+        return
     if job not in selection["jobs"]:
         print(f"gate: {job} is not selected by this plan; nothing to do")
         return
@@ -2420,10 +2460,10 @@ def reuse_units(selection):
         lint_all = bool(selection.get("everything") or selection.get("lint_workspace"))
         lint = {"workspace": True} if lint_all else {"built": selection.get("built")}
         units.append({"unit": "lint", "job": "lint", "slice": lint, "closure": "lint", "runs_on": routed("lint")})
-    if "lint-variants" in jobs:
-        variants = {key: selection.get(key) for key in ("built", "live_e2e_lint", "lint_vera")}
-        units.append({"unit": "lint-variants", "job": "lint-variants", "slice": variants, "closure": "lint",
-                      "runs_on": routed("lint-variants")})
+    for entry in selection.get("lint_variants", []):
+        closure = "lint" if entry["variant"] == "live-e2e" else "gated"
+        units.append({"unit": entry["unit"], "job": "lint-variants", "slice": placed(entry),
+                      "closure": closure, "runs_on": routed("lint-variants")})
     if "contract" in jobs:
         units.append({"unit": "contract", "job": "contract", "slice": selection["contract"], "closure": "gated",
                       "runs_on": routed("contract")})
@@ -2502,7 +2542,7 @@ def apply_reuse(selection, members, lookup, repository=None, entries=None):
         info["run"] = found.get(info["key"])
     reused = {unit for unit, info in keys.items() if info["run"]}
     selection["reuse"] = keys
-    for name in ("matrix", "archives", "desktop_ui"):
+    for name in ("matrix", "archives", "desktop_ui", "lint_variants"):
         selection[name] = [entry for entry in selection[name] if entry["unit"] not in reused]
     selection["run"] = sorted(job for job in selection["jobs"] if job not in reused_jobs(selection))
     return selection
@@ -2577,6 +2617,7 @@ def emit(selection):
             handle.write(f"archives={json.dumps({'include': selection['archives']})}\n")
             handle.write(f"shards={json.dumps({'include': selection['shards']})}\n")
             handle.write(f"desktop_ui={json.dumps({'include': selection['desktop_ui']})}\n")
+            handle.write(f"lint_variants={json.dumps({'include': selection['lint_variants']})}\n")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as handle:
@@ -2585,6 +2626,9 @@ def emit(selection):
             if selection["tier"] == "draft":
                 scope += "; draft: tests cover the changed crates, dependents are tested when ready for review"
             handle.write(f"### Gate plan\n\nScope: {scope}\n\nJobs: {', '.join(selection['jobs']) or 'none'}\n\n")
+            for entry in selection.get("lint_variants", []):
+                detail = f": {' '.join(entry['packages'])}" if entry.get("packages") else ""
+                handle.write(f"- `{entry['unit']}`{detail}\n")
             for entry in selection["matrix"]:
                 extra = f"; macOS-only tests of {' '.join(entry['macos_tests'])}" if entry.get("macos_tests") else ""
                 extra += "; the native client journey" if entry.get("journey") else ""
