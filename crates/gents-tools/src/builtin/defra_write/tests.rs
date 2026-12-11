@@ -832,8 +832,14 @@ fn write_grant_guidance_names_the_call_that_keeps_the_callers_datastore_group() 
     );
     let how = held["how"].as_str().unwrap();
     assert!(
-        how.contains("next tool call in this same response") && !how.contains("in your next turn"),
+        how.contains("next top-level tool call") && !how.contains("in your next turn"),
         "{how}"
+    );
+
+    let unknown_group = super::write_grant_guidance(true, None, &names);
+    assert_eq!(
+        unknown_group["next_call"],
+        json!({"tool": "config", "args": {"argv": ["tools", "get"]}})
     );
 
     let unheld = super::write_grant_guidance(false, Some(&group), &names);

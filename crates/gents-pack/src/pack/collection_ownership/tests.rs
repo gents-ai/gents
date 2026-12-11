@@ -1404,3 +1404,82 @@ async fn pack_declared_application_policy_enforces_acp_and_refuses_unsafe_bindin
 
     node.shutdown().await.unwrap();
 }
+
+#[nuclei::test]
+async fn application_collection_users_ignores_built_in_engineer_and_schema_free_home_packs_without_archive(
+) {
+    let (_dir, runtime, node, _access) = super::super::agent_bindings::tests::fixture().await;
+    let owner = runtime.did();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner).unwrap());
+    let home = tempfile::tempdir().unwrap();
+
+    node.add_collection("type ScratchItem { title: String }")
+        .await
+        .unwrap();
+
+    // Seed an installed `gents/engineer` PackInstallation record with null
+    // collections and no `.pack` archive on disk under `home/packs/`.
+    node_access
+        .write(
+            "test.seed_engineer_install",
+            &format!(
+                r#"mutation {{ create_PackInstallation(input: {{ node_did: "{}", coordinate: "gents/engineer", version: "1.0.0", digest: "sha256:missing_engineer", explicit: true, plugin_store: false }}) {{ _docID }} }}"#,
+                gents_store::graphql::escape_graphql_string(owner)
+            ),
+        )
+        .await
+        .unwrap();
+    // Seed a schema-free (`has_documents: false`) home install without archive.
+    crate::pack::write_home_install(
+        home.path(),
+        &crate::pack::HomePackInstall {
+            coordinate: "gents/pack_builder".into(),
+            version: "1.0.0".into(),
+            digest: "sha256:missing_pack_builder".into(),
+            has_documents: false,
+            assets: "packs/pack_builder".into(),
+            plugins: vec![],
+            dependency_assets: Vec::new(),
+            installed_via: None,
+            installed_at: "2026-01-01T00:00:00Z".into(),
+            source: None,
+            source_history: Vec::new(),
+            created_collections: Vec::new(),
+        },
+    )
+    .unwrap();
+
+    let users =
+        application_collection_users(&node_access, Some(home.path()), owner, "ScratchItem", None)
+            .await
+            .unwrap();
+    assert!(
+        users.is_empty(),
+        "built-in engineer / schema-free packs must not block collection removal: {users:?}"
+    );
+
+    // An unknown third-party document pack with missing archive still fails closed.
+    node_access
+        .write(
+            "test.seed_missing_third_party_pack",
+            &format!(
+                r#"mutation {{ create_PackInstallation(input: {{ node_did: "{}", coordinate: "acme/missing_doc_pack", version: "1.0.0", digest: "sha256:missing_third_party", explicit: true, plugin_store: false }}) {{ _docID }} }}"#,
+                gents_store::graphql::escape_graphql_string(owner)
+            ),
+        )
+        .await
+        .unwrap();
+    let users =
+        application_collection_users(&node_access, Some(home.path()), owner, "ScratchItem", None)
+            .await
+            .unwrap();
+    assert_eq!(users.len(), 1, "{users:?}");
+    assert!(
+        users[0].user.contains(
+            "installed pack acme/missing_doc_pack: its declared collections cannot be read"
+        ),
+        "{users:?}"
+    );
+
+    node.shutdown().await.unwrap();
+}

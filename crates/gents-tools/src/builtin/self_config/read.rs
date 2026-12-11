@@ -44,7 +44,7 @@ impl SelfConfigCore {
         preview: bool,
     ) -> Result<Value> {
         let node = self.node_handle();
-        ConfigAccess::transact_local_readonly(
+        let (mut effective, foreign_root_doc) = ConfigAccess::transact_local_readonly(
             &node,
             Some(self.identity()?),
             "self_config.read",
@@ -54,7 +54,45 @@ impl SelfConfigCore {
                 )
             },
         )
-        .await
+        .await?;
+        if let Some(published_doc) = foreign_root_doc {
+            let root_access = match published_doc {
+                Some((doc_id, published_path)) => {
+                    let observed = match (self.access(), identity::Did::new(self.agent_did())) {
+                        (Ok(access), Ok(target)) => access
+                            .observe_actor_relationship("WorkspaceRoot", &doc_id, "reader", &target)
+                            .await
+                            .ok(),
+                        _ => None,
+                    };
+                    match observed {
+                        Some(true) => None,
+                        Some(false) => Some(crate::surface::reader_grant_step_for(
+                            self.agent_did(),
+                            Some(&published_path),
+                            self.node_home(),
+                            crate::surface::RootAccessVisibility::VerifiedMissing,
+                        )),
+                        None => Some(crate::surface::reader_grant_step_for(
+                            self.agent_did(),
+                            Some(&published_path),
+                            self.node_home(),
+                            crate::surface::RootAccessVisibility::Unverified,
+                        )),
+                    }
+                }
+                None => Some(crate::surface::reader_grant_step_for(
+                    self.agent_did(),
+                    None,
+                    self.node_home(),
+                    crate::surface::RootAccessVisibility::Unverified,
+                )),
+            };
+            if let Some(root_access) = root_access {
+                effective["runtime_effective"]["root_access"] = root_access;
+            }
+        }
+        Ok(effective)
     }
 
     async fn read_in_txn(
@@ -63,7 +101,7 @@ impl SelfConfigCore {
         categories: &BTreeSet<String>,
         no_lockout: bool,
         preview: bool,
-    ) -> Result<Value> {
+    ) -> Result<(Value, Option<Option<(String, String)>>)> {
         let anchor = self.load_agent_anchor(txn).await?;
         let mut documents = serde_json::Map::new();
         for (target, field) in [
@@ -132,7 +170,7 @@ impl SelfConfigCore {
         let process_ceiling = self.process_ceiling();
         let effective_file_mode = requested_file_mode.meet(process_ceiling.file_mode);
         let effective_bash_mode = requested_bash_mode.meet(process_ceiling.bash_mode);
-        let mut root_access = Value::Null;
+        let mut foreign_root_doc: Option<Option<(String, String)>> = None;
         let effective_root = if effective_file_mode != gents_documents::FileToolMode::Off
             || effective_bash_mode != gents_documents::BashMode::Off
         {
@@ -143,7 +181,7 @@ impl SelfConfigCore {
             )
             .await?;
             // The root policy is read as the caller; another Agent's own access
-            // to it is a relationship only a User grants and the caller cannot see.
+            // is observed below via native ACP when the caller manages the root.
             let foreign = self.identity()?.as_str() != self.agent_did();
             if let Some(tools) = canonical_tools.as_mut() {
                 let stored_root = tools.host.as_ref().and_then(|host| host.root.clone());
@@ -161,14 +199,9 @@ impl SelfConfigCore {
             )?;
             if let (true, true, Some(root)) = (foreign, policy.configured, effective.as_deref()) {
                 let published =
-                    crate::surface::published_root_covering_in_txn(txn, self.node_did(), root)
+                    crate::surface::published_root_doc_covering_in_txn(txn, self.node_did(), root)
                         .await?;
-                root_access = crate::surface::reader_grant_step(
-                    self.agent_did(),
-                    published.as_deref(),
-                    self.node_home(),
-                    false,
-                );
+                foreign_root_doc = Some(published);
             }
             effective
         } else {
@@ -208,7 +241,7 @@ impl SelfConfigCore {
             "Schedule": inventory.schedules,
             "EventSource": inventory.event_sources,
         });
-        let mut effective = json!({
+        let effective = json!({
             "node_did": self.node_did(), "agent_did": self.agent_did(),
             "agent": anchor.doc, "context": anchor.context, "inference_profile": anchor.profile,
             "documents": documents, "skills": skills, "automation": automation,
@@ -217,7 +250,7 @@ impl SelfConfigCore {
             "tool_grants": {
                 "configured": { "lsp": lsp_selected, "network_mode": configured_network_mode },
                 "confirmed_by": "canonical Tools selection decoded from durable configuration",
-                "activation": "Your own Tools take effect on your next tool call in this same response (keep working, do not end your reply); another agent's apply from its next request. Only a successful call proves a tool works.",
+                "activation": "Your own Tools take effect on your next top-level tool call (not later lines inside the same script call); return from the script and call the tool next without ending your reply. Another agent's apply from its next request. Only a successful call proves a tool works.",
                 "lsp_readiness": "Selection does not prove a language server is installed, started, or indexed. A read-only bash policy runs no language server, so lsp is offered only with an Unrestricted bash mode whose execution_mode is not read_only.",
             },
             "runtime_effective": {
@@ -239,10 +272,7 @@ impl SelfConfigCore {
             },
             "effect_timing": EFFECT_TIMING_NOTE,
         });
-        if !root_access.is_null() {
-            effective["runtime_effective"]["root_access"] = root_access;
-        }
-        Ok(effective)
+        Ok((effective, foreign_root_doc))
     }
 
     pub(crate) async fn task_owned(

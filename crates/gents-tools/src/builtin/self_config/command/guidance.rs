@@ -72,6 +72,7 @@ pub(super) fn agent_failure(
 fn missing_reference_next_step(
     missing: &gents_documents::MissingReference,
     deleting: bool,
+    pack_install: bool,
 ) -> String {
     let target = missing.target.graphql_type();
     let id = &missing.target_id;
@@ -81,7 +82,12 @@ fn missing_reference_next_step(
     if missing.target == gents_store::collection::Collection::Skill {
         return format!("Skill {id:?} does not exist yet; create it with skill create or import it with skill import, then attach its ID with context update set.skill_ids.");
     }
-    format!("{target} {id:?} is not among the documents you can read. Either it does not exist yet (create it with its own resource command first, or reference an existing ID), or another identity created it and you have no read access: a pack the node's User installed with the CLI leaves documents only the User reads, so list what you can read and ask the User to grant access or to let you install the pack yourself with pack install.")
+    let pack_hint = if pack_install {
+        " or to let you install the pack yourself with pack install"
+    } else {
+        ""
+    };
+    format!("{target} {id:?} is not among the documents you can read. Either it does not exist yet (create it with its own resource command first, or reference an existing ID), or another identity created it and you have no read access: a pack the node's User installed with the CLI leaves documents only the User reads, so list what you can read and ask the User to grant access{pack_hint}.")
 }
 
 impl ConfigCommandTool {
@@ -110,12 +116,13 @@ impl ConfigCommandTool {
         deleting: bool,
     ) -> (String, Value) {
         let missing = gents_documents::MissingReference::in_error(error);
+        let pack_install = self.core.held_grants().pack_install;
         let message = missing.map_or_else(
             || format!("{error:#}"),
             |missing| {
                 format!(
                     "{} Cause: {error:#}",
-                    missing_reference_next_step(missing, deleting)
+                    missing_reference_next_step(missing, deleting, pack_install)
                 )
             },
         );
@@ -126,12 +133,15 @@ impl ConfigCommandTool {
             return self.catalog_refusal(message);
         }
         if let Some(schema) = gents_documents::OutcomeSourceSchemaError::in_error(error) {
-            let next = if schema.missing_handoff {
-                json!({"argv":["schema","collection","preview","update",schema.collection],"options":{"patch":[{"op":"add","path":format!("/{}/Fields/-",schema.collection),"value":{"Name":"handoff_id","Kind":"String"}}]}})
-            } else {
-                json!({"argv":["schema","collection","get",schema.collection]})
-            };
-            return (message, json!({"tool":"db","next_call":next}));
+            if self.schema_tool {
+                let next = if schema.missing_handoff {
+                    json!({"argv":["schema","collection","preview","update",schema.collection],"options":{"patch":[{"op":"add","path":format!("/{}/Fields/-",schema.collection),"value":{"Name":"handoff_id","Kind":"String"}}]}})
+                } else {
+                    json!({"argv":["schema","collection","get",schema.collection]})
+                };
+                return (message, json!({"tool":"db","next_call":next}));
+            }
+            return (message, json!({"next_call":{"argv":["help","automation"]}}));
         }
         if let Some(missing) = super::ops::MissingConfigDocument::in_error(error) {
             if let Some((resource, _)) = HELP_INDEX
@@ -164,32 +174,41 @@ impl ConfigCommandTool {
             }
         }
         if argv.first().is_some_and(|word| word == "schema") {
-            return (
-                message,
-                json!({"tool":"db","next_call":{"argv":["help","schema"]}}),
-            );
+            if self.schema_tool {
+                return (
+                    message,
+                    json!({"tool":"db","next_call":{"argv":["help","schema"]}}),
+                );
+            }
+            return (message, json!({"next_call":{"argv":["help"]}}));
         }
         if matches!(argv.first().map(String::as_str), Some("pack"))
             && matches!(argv.get(1).map(String::as_str), Some("install" | "update"))
         {
             if let Some(package) = argv.get(2) {
-                return (
-                    message,
-                    json!({"next_call":{"argv":["pack","preview",argv[1],package]}}),
-                );
+                if self.preview && pack_install {
+                    return (
+                        message,
+                        json!({"next_call":{"argv":["pack","preview",argv[1],package]}}),
+                    );
+                }
             }
         }
         if argv.first().is_some_and(|word| word == "ux")
             && argv.get(1).is_some_and(|word| word == "preview")
         {
+            let has_tools = self.categories.contains("tools");
+            let has_files = self.process_ceiling.file_mode != gents_documents::FileToolMode::Off;
             let next = match argv.get(2).map(String::as_str) {
                 Some(target) => match gents_pack::plugin::ux::page::page_id(target) {
-                    Some(id) => json!({"argv": ["page", "lint"], "target_id": id}),
-                    None if target.ends_with(".js") => json!({"argv": ["ux", "lint", target]}),
-                    None if gents_documents::is_snake_case_name(target) => {
+                    Some(id) if has_tools => json!({"argv": ["page", "lint"], "target_id": id}),
+                    None if target.ends_with(".js") && has_files => {
+                        json!({"argv": ["ux", "lint", target]})
+                    }
+                    None if gents_documents::is_snake_case_name(target) && has_tools => {
                         json!({"argv": ["page", "lint"], "target_id": target})
                     }
-                    None => json!({"argv": ["page", "list"]}),
+                    _ => json!({"argv": ["ux", "list"]}),
                 },
                 None => json!({"argv": ["help", "page"]}),
             };
@@ -200,14 +219,23 @@ impl ConfigCommandTool {
             .iter()
             .any(|name| name.split(' ').next() == Some(resource))
         {
-            let verb = argv.iter().skip(1).find(|word| word.as_str() != "preview");
-            match verb.map(String::as_str) {
-                Some(verb @ ("create" | "update" | "edit"))
-                    if crud::resource_target(resource).is_some() =>
-                {
-                    json!({"argv":[resource,verb,"--help"]})
+            let has_preview = argv.iter().any(|word| word == "preview");
+            if has_preview && !self.preview {
+                json!({"argv":["help",resource]})
+            } else {
+                let verb = argv.iter().skip(1).find(|word| word.as_str() != "preview");
+                match verb.map(String::as_str) {
+                    Some(verb @ ("create" | "update" | "edit"))
+                        if crud::resource_target(resource).is_some()
+                            && !(resource == "agent"
+                                && verb == "create"
+                                && !self.categories.contains("node"))
+                            && !(resource == "page" && !self.categories.contains("tools")) =>
+                    {
+                        json!({"argv":[resource,verb,"--help"]})
+                    }
+                    _ => json!({"argv":["help",resource]}),
                 }
-                _ => json!({"argv":["help",resource]}),
             }
         } else {
             json!({"argv":["help"]})

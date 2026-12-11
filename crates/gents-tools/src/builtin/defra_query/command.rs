@@ -116,7 +116,7 @@ const COMMANDS: [&str; 5] = ["fields", "find", "count", "search", "explain"];
 
 pub fn query_help(command: Option<&str>) -> Result<&'static str> {
     match command {
-        None => Ok("db query reads documents. argv: [query,fields], [query,find], [query,count], [query,search], [query,explain], [help,query,COMMAND]. Supply options.collection. fields lists names/types; find returns a bounded page; count totals matching rows; search ranks by BM25 keywords or vector similarity; explain inspects a native plan without running it (or measures execution with mode:\"execute\"). Configuration uses config; definitions use db schema."),
+        None => Ok("db query reads documents. argv: [query,fields], [query,find], [query,count], [query,search], [query,explain], [help,query,COMMAND]. Pass the collection in options.collection (never in argv). options.fields:[...] is required on find, search, and explain (explicit field names, no \"*\"). fields lists names/types; find returns a bounded page; count totals matching rows; search ranks by BM25 keywords or vector similarity; explain inspects a native plan without running it (or measures execution with mode:\"execute\"). Configuration uses config; definitions use db schema."),
         Some("fields") => Ok("{argv:[\"query\",\"fields\"],options:{collection:\"Shipment\"}}. Returns available field names and types."),
         Some("find") => Ok("{argv:[\"query\",\"find\"],options:{collection:\"Shipment\",fields:[\"reference\",\"status\",\"carrier.name\"],filter:{status:{_eq:\"queued\"}},order:[{priority:\"ASC\"}],offset:0,limit:20}}. Explicit field names are required (no \"*\"; discover with argv:[\"query\",\"fields\"]); relation.field reads a related document's field, one relationship deep. A list relationship shows up to 20 per row; truncated_relations names rows with more. Grants and ACP apply to related documents. Default limit 50, maximum 1000; offset ≤100000. Orders use ASC/DESC; _docID is appended as a tie-breaker. Pagination observes the current datastore, not a retained snapshot. Filters use native DefraDB operators: _eq,_neq,_gt,_geq,_lt,_leq,_in,_nin,_like,_nlike,_ilike,_nilike; compose with _and,_or,_not; cross a relationship as {carrier:{name:{_eq:\"Ada\"}}}. A repeated key keeps only the last, so join conditions on one field with _and. Use search for BM25 keywords or vector similarity. Truncated strings: [\"help\",\"query\",\"field_page\"]. Provenance: [\"help\",\"query\",\"signer\"]."),
         Some("field_page") => Ok("{argv:[\"query\",\"find\"],options:{collection:\"Shipment\",fields:[\"notes\"],field_page:{doc_id:\"DOC_ID\",field:\"notes\",offset_bytes:0}}} reads a truncated string; field_recovery names the call. Later pages require expected_hash from value_hash; offsets are UTF-8 byte boundaries. Changed values require restarting at zero. Empty values and offset at end return a complete empty page. Field must remain in fields; existing filters and authorization apply. Not combinable with offset, order or signer."),
@@ -360,6 +360,46 @@ fn unknown_option_error(
         }
         .into();
     }
+    if command == "count" && matches!(key, "fields" | "limit" | "offset" | "order") {
+        let mut corrected = args.clone();
+        for unsupported in ["fields", "limit", "offset", "order"] {
+            corrected.options.remove(unsupported);
+        }
+        return SelectionRefusal {
+            message: format!(
+                "unknown option {key:?}; count returns total_count across all matching rows using only options.filter (no fields/limit/offset/order). Use find to read field values."
+            ),
+            next_call: json!({"tool": DB_TOOL_NAME, "args": db_query_args(&corrected)}),
+        }
+        .into();
+    }
+    if key == "sort" && allowed.contains(&"order") {
+        let next_call = if !args.options.contains_key("order") {
+            let mut corrected = args.clone();
+            if let Some(val) = corrected.options.remove("sort") {
+                corrected.options.insert("order".into(), val);
+            }
+            json!({"tool": DB_TOOL_NAME, "args": db_query_args(&corrected)})
+        } else {
+            json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query", command]}})
+        };
+        return SelectionRefusal {
+            message: format!(
+                "unknown option \"sort\"; use options.order (e.g. [{{\"field\":\"ASC\"}}]), not \"sort\". Accepted options: {allowed:?}"
+            ),
+            next_call,
+        }
+        .into();
+    }
+    if command == "find" && matches!(key, "pages" | "page") {
+        return SelectionRefusal {
+            message: format!(
+                "unknown option {key:?}; find paginates rows using options.limit and options.offset, and reads a truncated long field with options.field_page:{{doc_id,field,offset_bytes}}. Accepted options: {allowed:?}"
+            ),
+            next_call: json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query", "find"]}}),
+        }
+        .into();
+    }
     anyhow!("unknown option {key:?}; accepted options: {allowed:?}").into()
 }
 
@@ -391,14 +431,35 @@ pub(super) async fn execute_typed_command(
         return Ok(json!({"help":query_help(argv.get(1).copied())?}));
     }
     if let [verb, extra] = argv.as_slice() {
-        if COMMANDS.contains(verb) {
+        if COMMANDS.contains(verb) && !extra.starts_with('-') {
             return Err(positional_collection_refusal(args, verb, extra).into());
+        }
+        if COMMANDS.contains(extra) && !verb.starts_with('-') && args.collection.is_none() {
+            return Err(positional_collection_refusal(args, extra, verb).into());
         }
     }
     if argv.len() != 1 {
-        return Err(anyhow!(
-            "use argv:[fields|find|count|search|explain]; call query with {{\"argv\":[\"help\"]}}"
-        )
+        if let Some(flag) = argv.iter().find(|word| word.starts_with('-')) {
+            return Err(SelectionRefusal {
+                message: format!(
+                    "db query accepts structured JSON options, not CLI flags like {flag:?}; put only [\"query\", VERB] in argv and pass parameters in options (options.collection, options.fields, etc.)"
+                ),
+                next_call: json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query"]}}),
+            }
+            .into());
+        }
+        let detail = if let Some(verb) = argv.first().filter(|verb| COMMANDS.contains(verb)) {
+            format!(
+                "db query argv takes only [\"query\", {verb:?}] (got {} args); pass the collection in options.collection and field list in options.fields, never extra positional tokens in argv",
+                argv.len()
+            )
+        } else {
+            "db query argv takes only [\"query\", VERB] where VERB is fields|find|count|search|explain; pass options.collection and options.fields instead of extra argv tokens".to_owned()
+        };
+        return Err(SelectionRefusal {
+            message: detail,
+            next_call: json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query"]}}),
+        }
         .into());
     }
     let command = argv[0];

@@ -91,6 +91,7 @@ fn argv_options_parameters() -> Value {
 }
 
 pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> String {
+    let can_new = config.agent_new_enabled();
     let targets: Vec<Value> = config
         .targets
         .iter()
@@ -101,32 +102,78 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
             })
         })
         .collect();
+    let valid_verbs = if can_new {
+        "list, new, message, sessions, read, interrupt, stop, resume"
+    } else {
+        "list, message, sessions, read, interrupt, stop, resume"
+    };
     let payload = match topic.map(str::trim) {
-        None | Some("") | Some("help") => json!({
-            "ok": true,
-            "tool": AGENT_TOOL_NAME,
-            "summary": "Delegate to and control agent sessions. new/message run in the background and return a receipt immediately; end your turn so the answer arrives as a message here.",
-            "verbs": {
-                "list": "argv=[\"list\"] — list configured agents you can start.",
-                "new": "argv=[\"new\", \"<agent>\"] options={prompt|message|task, title?} — start a delegated session in the background.",
-                "message": "argv=[\"message\", \"<session_id>\"] options={message|prompt|task, delivery?} — send a message to a reachable session.",
-                "sessions": "argv=[\"sessions\"] options={filter?|agent|status|relationship|..., cursor?, limit?} — list reachable sessions.",
-                "read": "argv=[\"read\", \"<session_id>\"] options={view?, limit?, cursor?, request_id?} — inspect a session (last, recent, status); or argv=[\"read\"] options={request_id, view?} to read a request by its id alone.",
-                "interrupt": "argv=[\"interrupt\", \"<session_id>\"] — interrupt the current turn and pause its Goal.",
-                "stop": "argv=[\"stop\", \"<session_id>\"] — stop a same-node session, drain queued requests, and pause its Goal.",
-                "resume": "argv=[\"resume\", \"<session_id>\"] — clear the stop latch and resume a paused same-node session."
-            },
-            "allowed_targets": targets,
-            "next_call": { "tool": AGENT_TOOL_NAME, "arguments": { "argv": ["help", "new"] } }
-        }),
+        None | Some("") | Some("help") => {
+            let mut verbs = serde_json::Map::from_iter([(
+                "list".to_owned(),
+                json!("argv=[\"list\"] — list configured agents."),
+            )]);
+            if can_new {
+                verbs.insert(
+                    "new".to_owned(),
+                    json!("argv=[\"new\", \"<agent>\"] options={prompt|message|task, title?} — start a delegated session in the background."),
+                );
+            }
+            verbs.insert(
+                "message".to_owned(),
+                json!("argv=[\"message\", \"<session_id>\"] options={message|prompt|task, delivery?} — send a message to a reachable session."),
+            );
+            verbs.insert(
+                "sessions".to_owned(),
+                json!("argv=[\"sessions\"] options={filter?|agent|status|relationship|..., cursor?, limit?} — list reachable sessions."),
+            );
+            verbs.insert(
+                "read".to_owned(),
+                json!("argv=[\"read\", \"<session_id>\"] options={view?, limit?, cursor?, request_id?} — inspect a session (last, recent, status); or argv=[\"read\"] options={request_id, view?} to read a request by its id alone."),
+            );
+            verbs.insert(
+                "interrupt".to_owned(),
+                json!("argv=[\"interrupt\", \"<session_id>\"] — interrupt the current turn and pause its Goal."),
+            );
+            verbs.insert(
+                "stop".to_owned(),
+                json!("argv=[\"stop\", \"<session_id>\"] — stop a same-node session, drain queued requests, and pause its Goal."),
+            );
+            verbs.insert(
+                "resume".to_owned(),
+                json!("argv=[\"resume\", \"<session_id>\"] — clear the stop latch and resume a paused same-node session."),
+            );
+            if can_new {
+                json!({
+                    "ok": true,
+                    "tool": AGENT_TOOL_NAME,
+                    "summary": "Delegate to and control agent sessions. new/message run in the background and return a receipt immediately; end your turn so the answer arrives as a message here.",
+                    "verbs": verbs,
+                    "allowed_targets": targets,
+                    "next_call": { "tool": AGENT_TOOL_NAME, "arguments": { "argv": ["help", "new"] } }
+                })
+            } else {
+                json!({
+                    "ok": true,
+                    "tool": AGENT_TOOL_NAME,
+                    "summary": "Control and inspect agent sessions. message runs in the background and returns a receipt immediately; end your turn so the answer arrives as a message here.",
+                    "verbs": verbs,
+                    "next_call": { "tool": AGENT_TOOL_NAME, "arguments": { "argv": ["help", "message"] } }
+                })
+            }
+        }
         Some("list") => json!({
             "ok": true,
             "verb": "list",
             "usage": { "argv": ["list"] },
-            "description": "List configured agents you can start with agent new, with their names and descriptions.",
+            "description": if can_new {
+                "List configured agents you can start with agent new, with their names and descriptions."
+            } else {
+                "List configured agent delegation targets (none configured for this agent)."
+            },
             "options": {}
         }),
-        Some("new") => json!({
+        Some("new") if can_new => json!({
             "ok": true,
             "verb": "new",
             "usage": { "argv": ["new", "<agent>"], "options": { "prompt": "..." } },
@@ -216,7 +263,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
         Some(other) => json!({
             "ok": false,
             "failure_class": "invalid_tool_arguments",
-            "message": format!("unknown agent help topic '{other}'; valid verbs: list, new, message, sessions, read, interrupt, stop, resume"),
+            "message": format!("unknown agent help topic '{other}'; valid verbs: {valid_verbs}"),
             "next_call": { "tool": AGENT_TOOL_NAME, "arguments": { "argv": ["help"] } }
         }),
     };
@@ -342,7 +389,7 @@ impl Tool for AgentTool {
         _context: &ToolCallEnvelope,
     ) -> Result<Self::Output, Self::Error> {
         let command = args
-            .parse()
+            .parse_for(self.config.agent_new_enabled())
             .map_err(|error| invalid_arguments_error(Self::NAME, error.path, error.message))?;
         match command {
             AgentCommand::Help(topic) => Ok(render_agent_help(topic.as_deref(), &self.config)),
@@ -723,5 +770,126 @@ mod tests {
                 is_read_footprint,
             }
         });
+    }
+
+    #[nuclei::test]
+    async fn agent_advertised_verbs_conform_to_lean() {
+        use gents_lean_vocab::families::tool_policy_advertised_surface_agent_advertised_verbs as family;
+        let cases = family::cases();
+        assert_eq!(cases.len(), 2);
+        let envelope = ToolCallEnvelope::default();
+
+        for case in cases {
+            let targets = if case.input.can_new {
+                vec![AgentTargetDocument {
+                    target_id: "t1".into(),
+                    node_did: "did:node".into(),
+                    name: "engineer".into(),
+                    target_node_did: "did:node".into(),
+                    agent_did: "did:agent".into(),
+                    description: Some("Helps".into()),
+                    tags: Vec::new(),
+                }]
+            } else {
+                Vec::new()
+            };
+            let agent = AgentTool::new(AgentToolConfig {
+                enabled: true,
+                targets,
+            });
+            let def = agent.definition(String::new()).await;
+            let def_json = serde_json::to_string(&def).unwrap();
+            assert!(
+                def_json.len() <= 800,
+                "agent definition must stay <= 800B, got {}B",
+                def_json.len()
+            );
+
+            let help_json: Value = serde_json::from_str(
+                &agent
+                    .call(
+                        AgentToolParams {
+                            argv: vec!["help".into()],
+                            options: Default::default(),
+                        },
+                        &envelope,
+                    )
+                    .await
+                    .unwrap(),
+            )
+            .unwrap();
+            let verbs_map = help_json["verbs"].as_object().unwrap();
+
+            let empty_err = agent
+                .call(
+                    AgentToolParams {
+                        argv: Vec::new(),
+                        options: Default::default(),
+                    },
+                    &envelope,
+                )
+                .await
+                .unwrap_err()
+                .to_string();
+            let unknown_err = agent
+                .call(
+                    AgentToolParams {
+                        argv: vec!["bogus".into()],
+                        options: Default::default(),
+                    },
+                    &envelope,
+                )
+                .await
+                .unwrap_err()
+                .to_string();
+            let new_help: Value = serde_json::from_str(
+                &agent
+                    .call(
+                        AgentToolParams {
+                            argv: vec!["help".into(), "new".into()],
+                            options: Default::default(),
+                        },
+                        &envelope,
+                    )
+                    .await
+                    .unwrap(),
+            )
+            .unwrap();
+
+            if !case.input.can_new {
+                assert!(!def.description.contains("new "), "{}", def.description);
+                assert!(!empty_err.contains(" new,"), "{empty_err}");
+                assert!(!unknown_err.contains(" new,"), "{unknown_err}");
+                assert_eq!(new_help["ok"], false, "{new_help}");
+            } else {
+                assert_eq!(new_help["ok"], true, "{new_help}");
+            }
+
+            let mut advertised = Vec::new();
+            for verb in [
+                "list",
+                "new",
+                "message",
+                "sessions",
+                "read",
+                "interrupt",
+                "stop",
+                "resume",
+            ] {
+                let in_help = verbs_map.contains_key(verb);
+                let in_def = if verb == "new" {
+                    def.description.contains("new <agent>")
+                } else {
+                    def.description.contains(verb)
+                };
+                assert_eq!(in_help, in_def, "{verb}: def={}", def.description);
+                if in_help {
+                    advertised.push(verb.to_owned());
+                }
+            }
+            assert!(def.description.contains("help"));
+            advertised.push("help".to_owned());
+            case.check(advertised);
+        }
     }
 }

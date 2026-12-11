@@ -154,7 +154,7 @@ async fn a_tsx_page_is_checked_built_and_packed_as_one_plain_module() {
     assert_eq!(packed_page_module(&report), built);
     assert!(lint::lint_plugin(&built, None).is_empty());
     assert!(
-        built.contains("_jsx(") && !built.contains("<Group"),
+        built.contains("jsx(") && !built.contains("_jsx(") && !built.contains("<Group"),
         "{built}"
     );
     let separators: std::collections::BTreeSet<&str> = built

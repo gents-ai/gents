@@ -598,7 +598,19 @@ impl ConfigCommandTool {
             ("css".to_owned(), sealed.css.as_ref().map(|css| json!(css))),
             (
                 "display_name".to_owned(),
-                spec.display_name.as_ref().map(|name| json!(name)),
+                spec.display_name
+                    .as_ref()
+                    .or(at.workspace.document.display_name.as_ref())
+                    .map(|name| json!(name)),
+            ),
+            (
+                "description".to_owned(),
+                at.workspace.document.description.as_ref().map(|d| json!(d)),
+            ),
+            (
+                "tags".to_owned(),
+                (!at.workspace.document.tags.is_empty())
+                    .then(|| json!(&at.workspace.document.tags)),
             ),
             (
                 "data".to_owned(),
@@ -960,6 +972,7 @@ impl ConfigCommandTool {
             "receipt_id": attested.document.receipt_id,
             "build_receipt_id": receipt.document.receipt_id,
             "pins_moved": pins.moving(),
+            "selections_moved": pins.moving(),
             "selection": json!({"plugin": coordinate, "digest": sealed.artifact_digest}),
             "next_call": json!({"argv":["pack","preview","wire",coordinate]}),
             "guidance": "Installed is not selected: pack wire selects it on your Tools.",

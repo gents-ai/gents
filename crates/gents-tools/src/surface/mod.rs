@@ -100,8 +100,8 @@ pub use root_admission::{
     ToolRootRefusal,
 };
 pub(crate) use root_admission::{
-    load_workspace_root_policy_in_txn, published_root_covering_in_txn, reader_grant_step,
-    tools_root_reader_in_txn,
+    load_workspace_root_policy_in_txn, published_root_doc_covering_in_txn, reader_grant_step,
+    reader_grant_step_for, tools_root_reader_in_txn, RootAccessVisibility,
 };
 pub(crate) use root_publication::ensure_workspace_root_if_absent_with_readers;
 pub use root_publication::{
@@ -647,13 +647,35 @@ impl ToolSurface {
         } else {
             None
         };
+        let db_caller = runtime
+            .agent_identity
+            .as_ref()
+            .filter(|agent| agent.did() != runtime.node_did)
+            .map(|agent| {
+                Ok::<_, anyhow::Error>((
+                    gents_store::config_client::ConfigAccess::local_managed_agent(
+                        runtime.node.clone(),
+                        identity::Did::new(agent.did())?,
+                        agent.as_ref(),
+                    )?,
+                    runtime.node_did.clone(),
+                    agent.did().to_owned(),
+                ))
+            })
+            .transpose()?;
         let query_delegate = if self.enable_defra_query {
-            Some(build_defra_query_tool(
+            let mut query = build_defra_query_tool(
                 runtime.node.clone(),
                 self.defra_query_scope.clone(),
                 datastore_actor.clone().expect("query actor was validated"),
                 holds_tools,
-            ))
+            )
+            .with_node_did(&runtime.node_did)
+            .with_schema_tool(self.enable_schema_tool);
+            if let Some((access, _, _)) = &db_caller {
+                query = query.with_caller_access(access.clone());
+            }
+            Some(query)
         } else {
             None
         };
@@ -672,6 +694,11 @@ impl ToolSurface {
                         )?,
                         self.application_write_collections.iter().cloned().collect(),
                         datastore_actor.clone(),
+                        crate::plugin_host::DbWriteCapabilities {
+                            has_query: self.enable_defra_query,
+                            has_schema: self.enable_schema_tool,
+                            holds_tools,
+                        },
                     )?,
                 ))
             } else {
@@ -685,6 +712,9 @@ impl ToolSurface {
             let mut db = crate::builtin::db::DbTool::new()
                 .with_tools_category(holds_tools)
                 .with_skill_pointers(skill_pointers.clone());
+            if let Some((access, node_did, agent_did)) = db_caller {
+                db = db.with_caller(access, node_did, agent_did);
+            }
             if let Some(schema) = schema_delegate {
                 db = db.with_schema(schema);
             }

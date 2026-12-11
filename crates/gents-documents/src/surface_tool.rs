@@ -523,11 +523,25 @@ impl<'de> Deserialize<'de> for SurfaceToolDecl {
             .to_owned();
         match kind.as_str() {
             "query" => Ok(Self::Query(
-                serde_json::from_value(value).map_err(serde::de::Error::custom)?,
+                serde_path_to_error::deserialize(value).map_err(serde::de::Error::custom)?,
             )),
             kind @ ("create" | "write" | "upsert") => {
-                let decl: WriteToolDecl =
-                    serde_json::from_value(value).map_err(serde::de::Error::custom)?;
+                let decl: WriteToolDecl = serde_path_to_error::deserialize(value).map_err(|error| {
+                    let path = error.path().to_string();
+                    let detail = error.into_inner().to_string();
+                    let rendered = if path.is_empty() || path == "." {
+                        detail
+                    } else {
+                        format!("{path}: {detail}")
+                    };
+                    if path.contains("key_fields") {
+                        serde::de::Error::custom(format!(
+                            "{rendered}; key_fields must be an array of field name strings like [\"id\"], not objects"
+                        ))
+                    } else {
+                        serde::de::Error::custom(rendered)
+                    }
+                })?;
                 match (kind, decl.key_fields.is_some()) {
                     ("upsert", false) => Err(serde::de::Error::custom(
                         "an upsert entry needs key_fields: the fields that find its document",

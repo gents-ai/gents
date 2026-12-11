@@ -451,6 +451,17 @@ async fn a_created_agent_with_host_tools_names_the_users_root_reader_grant() {
         observed["user_command"], access["user_command"],
         "{inspected}"
     );
+    gents_tools::surface::grant_workspace_root_reader(&fixture.user_access, &root, created)
+        .await
+        .unwrap();
+    let after_grant: Value =
+        serde_json::from_str(&agent_inspect(&ceiled, created).await.unwrap()).unwrap();
+    assert!(
+        after_grant["effective_config"]["runtime_effective"]
+            .get("root_access")
+            .is_none(),
+        "root_access must disappear once reader relationship is granted: {after_grant}"
+    );
     let own: Value =
         serde_json::from_str(&agent_inspect(&ceiled, fixture.agent_did()).await.unwrap()).unwrap();
     assert!(

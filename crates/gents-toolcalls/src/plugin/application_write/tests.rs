@@ -150,7 +150,12 @@ async fn fixture() -> (gents_store::test_support::TestStore, WriteTool) {
         ConfigAccess::local(node.clone()),
         BTreeSet::from(["Parcel".into()]),
         None,
-    );
+    )
+    .with_capabilities(gents_tools::plugin_host::DbWriteCapabilities {
+        has_query: true,
+        has_schema: true,
+        holds_tools: false,
+    });
     (db, tool)
 }
 async fn apply(tool: &WriteTool, preview: WriteParams) -> Result<Value> {
@@ -647,6 +652,125 @@ async fn help_with_collection_and_fields_option_mistake_recover_cleanly() {
         .await
         .unwrap();
     assert_eq!(rows["data"]["Parcel"], json!([]));
+
+    // Alias options doc/values/data and delete doc_id/input rewrite cleanly into valid preview calls.
+    for key in ["doc", "values", "data"] {
+        let err = run_write_tool(
+            &tool,
+            json!({
+                "argv": ["preview", "create"],
+                "collection": "Parcel",
+                "options": {key: {"reference": format!("alias-{key}"), "status": "queued"}}
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            err["error"].as_str().unwrap().contains("use options.input"),
+            "{key}: {err}"
+        );
+        assert_eq!(
+            err["recovery"]["args"]["argv"],
+            json!(["mutate", "preview", "create"])
+        );
+        assert_eq!(
+            err["recovery"]["args"]["options"]["input"]["reference"],
+            json!(format!("alias-{key}"))
+        );
+    }
+
+    let del_doc_id = run_write_tool(
+        &tool,
+        json!({
+            "argv": ["preview", "delete"],
+            "collection": "Parcel",
+            "options": {"doc_id": "bae-123"}
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        del_doc_id["recovery"],
+        json!({
+            "tool": "db",
+            "args": {
+                "argv": ["mutate", "preview", "delete"],
+                "options": {
+                    "collection": "Parcel",
+                    "filter": {"_docID": {"_eq": "bae-123"}},
+                    "max_targets": 1
+                }
+            }
+        })
+    );
+
+    let del_input = run_write_tool(
+        &tool,
+        json!({
+            "argv": ["preview", "delete"],
+            "collection": "Parcel",
+            "options": {"input": {"reference": "S9"}}
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        del_input["recovery"],
+        json!({
+            "tool": "db",
+            "args": {
+                "argv": ["mutate", "preview", "delete"],
+                "options": {
+                    "collection": "Parcel",
+                    "filter": {"reference": {"_eq": "S9"}},
+                    "max_targets": 1
+                }
+            }
+        })
+    );
+
+    // Write-only caller lists available non-internal schema fields on unknown field without
+    // pointing to ungranted query/schema/tools commands.
+    let write_only = WriteTool::new(
+        ConfigAccess::local(node.clone()),
+        BTreeSet::from(["Parcel".into()]),
+        None,
+    );
+    let unknown_field = run_write_tool(
+        &write_only,
+        json!({
+            "argv": ["preview", "create"],
+            "collection": "Parcel",
+            "options": {"input": {"bogus": "x"}}
+        }),
+    )
+    .await
+    .unwrap_err();
+    let msg = unknown_field["error"].as_str().unwrap();
+    assert!(
+        msg.contains("available fields: payload, reference, status, tags"),
+        "{msg}"
+    );
+    assert_eq!(
+        unknown_field["recovery"],
+        json!({"tool": "db", "args": {"argv": ["help", "mutate"]}})
+    );
+
+    let ungranted_col = run_write_tool(
+        &write_only,
+        json!({
+            "argv": ["preview", "create"],
+            "collection": "Other",
+            "options": {"input": {"reference": "x"}}
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        ungranted_col["recovery"],
+        json!({"tool": "db", "args": {"argv": ["help", "mutate"]}})
+    );
+
     node.shutdown().await.expect("node shutdown");
 }
 

@@ -277,28 +277,72 @@ impl ConfigCommandTool {
             SelfConfigTarget::AgentContext => ":context",
             _ => return Ok(None),
         };
-        if !id.starts_with("did:") || id.ends_with(suffix) {
+        let lookup_did = if id == "me" {
+            self.core.agent_did()
+        } else if !id.starts_with("did:") || id.ends_with(suffix) {
             return Ok(None);
+        } else {
+            id
         }
-        let candidate = format!("{id}{suffix}");
+        .to_owned();
         let owner = self.node_did.as_str();
-        let lookup = candidate.as_str();
-        let exists = gents_store::config_client::ConfigAccess::transact_local_readonly(
+        let fallback = format!("{lookup_did}{suffix}");
+        let resolved = gents_store::config_client::ConfigAccess::transact_local_readonly(
             &self.node,
             Some(self.core.identity()?),
             "self_config.bare_did_doc_check",
             |txn| {
+                let lookup_did = lookup_did.clone();
+                let fallback = fallback.clone();
                 Box::pin(async move {
-                    Ok::<_, anyhow::Error>(
-                        ops::read_owned_doc(txn, target, owner, lookup)
+                    if let Some((_, agent)) =
+                        ops::read_owned_doc(txn, SelfConfigTarget::Agent, owner, &lookup_did)
                             .await?
-                            .is_some(),
-                    )
+                    {
+                        if let Some(context_id) = agent
+                            .get("context_id")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                        {
+                            if let Some((_, context)) = ops::read_owned_doc(
+                                txn,
+                                SelfConfigTarget::AgentContext,
+                                owner,
+                                context_id,
+                            )
+                            .await?
+                            {
+                                if target == SelfConfigTarget::AgentContext {
+                                    return Ok::<_, anyhow::Error>(Some(context_id.to_owned()));
+                                }
+                                if let Some(tools_id) = context
+                                    .get("tools_id")
+                                    .and_then(Value::as_str)
+                                    .filter(|s| !s.is_empty())
+                                {
+                                    if ops::read_owned_doc(
+                                        txn,
+                                        SelfConfigTarget::Tools,
+                                        owner,
+                                        tools_id,
+                                    )
+                                    .await?
+                                    .is_some()
+                                    {
+                                        return Ok(Some(tools_id.to_owned()));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Ok(ops::read_owned_doc(txn, target, owner, &fallback)
+                        .await?
+                        .map(|_| fallback))
                 })
             },
         )
         .await?;
-        Ok(exists.then_some(candidate))
+        Ok(resolved)
     }
 
     pub(super) fn bare_agent_did_guidance(

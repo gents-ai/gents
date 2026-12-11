@@ -783,12 +783,28 @@ async fn p2p_help_flags_and_options_validation() {
     );
 
     let pairings_help = call(&tool, json!({"argv":["pairings","apply","--help"]})).await;
+    let pairings_text = pairings_help["outcome"]["help"].as_str().unwrap();
     assert!(
-        pairings_help["outcome"]["help"]
+        pairings_text.contains("pairings") && !pairings_text.contains("pairings apply"),
+        "read-only pairings help must not advertise mutating verbs: {pairings_help}"
+    );
+    let mutating_tool = P2pTool::new(
+        store.node.clone(),
+        Some(store.node_identity.clone()),
+        None,
+        true,
+    );
+    let mutating_pairings_help = call(
+        &mutating_tool,
+        json!({"argv":["pairings","apply","--help"]}),
+    )
+    .await;
+    assert!(
+        mutating_pairings_help["outcome"]["help"]
             .as_str()
             .unwrap()
             .contains("pairings apply"),
-        "{pairings_help}"
+        "{mutating_pairings_help}"
     );
 
     let network_help = call(&tool, json!({"argv":["network","get","--help"]})).await;
@@ -828,4 +844,52 @@ async fn p2p_help_flags_and_options_validation() {
         unknown_topic_err.contains(r#"{"argv":["help","p2p"]}"#),
         "{unknown_topic_err}"
     );
+}
+
+#[nuclei::test]
+async fn db_p2p_help_advertises_mutate_only_as_the_lean_model() {
+    use gents_lean_vocab::families::tool_policy_advertised_surface_db_p2p_advertises_mutate as family;
+    let store = gents_session::test_support::test_p2p_db("p2p-help-lean").await;
+    let cases = family::cases();
+    assert_eq!(cases.len(), 4);
+    for case in cases {
+        let p2p = P2pTool::new(
+            store.node.clone(),
+            Some(store.node_identity.clone()),
+            None,
+            case.input.mutate_enabled,
+        );
+        let db = if case.input.granted {
+            DbTool::for_p2p(p2p)
+        } else {
+            DbTool::new()
+        };
+        let mut combined = String::new();
+        for topic in [
+            json!(["help", "p2p"]),
+            json!(["help", "p2p", "pairings"]),
+            json!(["help", "p2p", "enrollment"]),
+        ] {
+            if let Ok(out) = Tool::call(
+                &db,
+                serde_json::from_value(json!({"argv": topic})).unwrap(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            {
+                let parsed: Value = serde_json::from_str(&out).unwrap();
+                combined.push_str(parsed["outcome"]["help"].as_str().unwrap_or(&out));
+                combined.push('\n');
+            }
+        }
+        let advertises_mutating = combined.contains("pairings\",\"apply")
+            || combined.contains("pairings\",\"preview")
+            || combined.contains("pairings apply")
+            || combined.contains("pairings\",\"revoke")
+            || combined.contains("enrollment\",\"offer")
+            || combined.contains("enrollment\",\"approve")
+            || combined.contains("enrollment\",\"deny")
+            || combined.contains("enrollment\",\"revoke");
+        case.check(advertises_mutating);
+    }
 }

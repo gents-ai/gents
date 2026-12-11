@@ -414,7 +414,7 @@ fn plugin_build_next_step(coordinate: &str, selections_moved: bool) -> (Value, S
         return (
             json!({"argv": ["plugin", "run", coordinate], "options": {"input": {}}}),
             format!(
-                "Rebuilt {coordinate} and moved the pinned digest on every Tools document that already selected it (listed in selections_moved). Try it once with next_call or call it in your next turn. The source and cases are the PluginSource document; build again after editing it."
+                "Rebuilt {coordinate} and moved the pinned digest on every Tools document that already selected it (listed in selections_moved). Try it once with next_call or call it on your next top-level tool call (not later lines inside the same script call); return from the script and call the tool next without ending your reply. The source and cases are the PluginSource document; build again after editing it."
             ),
         );
     }

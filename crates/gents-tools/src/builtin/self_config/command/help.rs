@@ -27,6 +27,11 @@ impl ConfigCommandTool {
         let Some(requested) = resource else {
             return Ok(self.help_index(&enabled, renders));
         };
+        let held = self.core.held_grants();
+        let has_node = self.categories.contains("node");
+        let has_tools = self.categories.contains("tools");
+        let file_mode = self.process_ceiling.file_mode;
+        let plugin_build_granted = has_tools && held.pack_install && held.pack_authority;
         if matches!(requested, "documents" | "document" | "docs" | "doc") {
             bail!(
                 "config manages Gents configuration resources, not application documents. Use the db tool (query, mutate, schema) for application data (or grant them in Tools). Granted config resources: {}. See [\"help\"]",
@@ -90,14 +95,50 @@ impl ConfigCommandTool {
                 enabled.join(", ")
             );
         };
+        if resource == "agent" {
+            if !has_node
+                && command.first().is_some_and(|w| {
+                    matches!(*w, "create" | "clone" | "disable" | "default" | "list")
+                })
+            {
+                bail!(
+                    "agent {} requires the agent catalog grant (category node)",
+                    command[0]
+                );
+            }
+            if !has_node && command.is_empty() {
+                return self.render_own_agent_page();
+            }
+        }
+        if resource == "page" && !has_tools && command.is_empty() {
+            return self.render_ux_only_page(renders);
+        }
+        if resource == "cleanup" && command.is_empty() {
+            return Ok(self.render_cleanup_page());
+        }
+        if matches!(resource, "plugin" | "plugin-source" | "pack") && command.is_empty() {
+            return Ok(self.render_plugin_or_pack_page(
+                resource,
+                plugin_build_granted,
+                has_tools,
+                held.pack_install,
+                held.pack_authority,
+                file_mode,
+            ));
+        }
         if resource == "agent" && command.first() == Some(&"context") {
-            return crud_help(
+            let mut text = crud_help(
                 "context",
                 SelfConfigTarget::AgentContext,
                 &self::page("context").expect("context help"),
                 &command[1..],
                 renders,
-            );
+                self.preview,
+            )?;
+            if !self.preview {
+                text = text.replace("[preview] ", "");
+            }
+            return Ok(text);
         }
         if resource == "page" && command.first() == Some(&"sdk") {
             return super::ux::sdk_help(&command[1..]);
@@ -124,9 +165,32 @@ impl ConfigCommandTool {
             }
         }
         if let Some(target) = crud::resource_target(resource) {
-            return crud_help(resource, target, &page, &command, renders);
+            let mut text = crud_help(resource, target, &page, &command, renders, self.preview)?;
+            if !self.preview {
+                text = text.replace("[preview] ", "");
+            }
+            if resource == "page" && command.is_empty() && !held.pack_install {
+                text = text.replace(
+                    " No file or pack is needed; to ship pages in a pack instead, see pack scaffold (options.page true) and pack add page in [\"help\",\"pack\"].",
+                    "",
+                );
+            }
+            if resource == "page"
+                && command.is_empty()
+                && file_mode == gents_documents::FileToolMode::Off
+            {
+                text = text
+                    .lines()
+                    .filter(|line| !line.trim_start().starts_with("ux lint FILE"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+            }
+            return Ok(text);
         }
-        if let Some(text) = command_help(resource, &page, &command) {
+        if let Some(mut text) = command_help(resource, &page, &command) {
+            if !self.preview {
+                text = text.replace("[preview] ", "");
+            }
             return Ok(text);
         }
         let mut out = format!("{resource}: {}\n", page.what);
@@ -182,6 +246,290 @@ impl ConfigCommandTool {
         Ok(out)
     }
 
+    fn help_grammar(&self, enabled: &[&str]) -> String {
+        let has_node = self.categories.contains("node");
+        let pack = self.core.held_grants().pack_install;
+        let has_any = !enabled.is_empty();
+        let mut out = String::from(
+            "Config resources: list, get, create, update, delete. target_id names the resource; set writes fields, clear removes optional fields. list takes options.limit/cursor. create requires a new ID; update requires an existing ID.",
+        );
+        if has_node {
+            out.push_str(
+                " agent create takes options (including required options.profile) instead of set and allocates its ID and Context/Tools.",
+            );
+        }
+        out.push('\n');
+        if self.preview {
+            out.push_str("Preview: [RESOURCE,preview,VERB]. ");
+        }
+        if has_any {
+            out.push_str(
+                "Delete needs options.digest from preview. batch takes options.operations: ordered config calls; each commits separately, stopping on error. ",
+            );
+        }
+        if pack {
+            out.push_str("Packs use installation workflows. ");
+        }
+        out.push_str("Application data uses db.");
+        out
+    }
+
+    fn render_own_agent_page(&self) -> Result<String> {
+        let preview_part = if self.preview {
+            " | preview update ID"
+        } else {
+            ""
+        };
+        Ok(format!(
+            "agent: inspect or update your own agent role and Context.\n\
+             Verbs: get | update ID{preview_part}. Use context get|update for its selected Context.\n\
+             Fields of Agent: [\"display_name\",\"description\",\"context_id\",\"inference_profile_id\",\"enabled\",\"tags\"]. Append --help to update for shapes.\n\
+             Changing another agent or creating/cloning/disabling roles needs category node.\n\
+             Next: inspect your role with [\"agent\",\"get\"]."
+        ))
+    }
+
+    fn render_ux_only_page(&self, renders: bool) -> Result<String> {
+        let mut lines = vec![
+            "page: inspect desktop UI pages on this node (read/ux grants via pack).".to_owned(),
+            "  ux list  options: limit, cursor; every page on this node with its door, areas and data grants".to_owned(),
+            "  ux module ID  the module the desktop receives for a listed id, source capped at 64 KiB".to_owned(),
+        ];
+        if self.process_ceiling.file_mode != gents_documents::FileToolMode::Off {
+            lines.push(
+                "  ux lint FILE  the static lint on one page file inside the tool root".to_owned(),
+            );
+        }
+        if renders {
+            lines.push("  ux preview PLUGIN  render page/ID, a listed id or a page file in the real sandbox".to_owned());
+        }
+        lines.push("Next: [\"ux\",\"list\"]. Creating or editing Page documents requires the tools category.".to_owned());
+        Ok(lines.join("\n"))
+    }
+
+    fn render_cleanup_page(&self) -> String {
+        let mut out = String::from(
+            "cleanup: remove documents atomically by exact ID, checking every reference.\n",
+        );
+        if self.preview {
+            out.push_str("  cleanup preview  options.target: RESOURCE=ID or a list of them\n");
+        }
+        out.push_str(
+            "  cleanup remove  options.digest from the preview and the same options.target\n",
+        );
+        let mut allowed = Vec::new();
+        if self.categories.contains("node") {
+            allowed.extend(["agent", "context"]);
+        }
+        if self.categories.contains("tools") {
+            allowed.extend([
+                "tools",
+                "datastore",
+                "agent-target",
+                "skill",
+                "page",
+                "plugin-source",
+            ]);
+        }
+        if self.categories.contains("profile") {
+            allowed.extend([
+                "profile",
+                "sampling",
+                "execution",
+                "retry-policy",
+                "compaction",
+            ]);
+        }
+        if self.categories.contains("backend") {
+            allowed.push("backend");
+        }
+        if self.categories.contains("mcp_service") {
+            allowed.push("mcp-service");
+        }
+        if self.categories.contains("automation") {
+            allowed.extend(["task", "schedule", "trigger", "event-source"]);
+        }
+        if allowed.is_empty() {
+            out.push_str("No cleanup resources are granted on this agent.\n");
+        } else {
+            out.push_str(&format!(
+                "RESOURCE: {}. Remove refuses if any target changed since the preview.",
+                allowed.join(", ")
+            ));
+            if self.schema_tool {
+                out.push_str(" Application collections are emptied and removed with the schema tool (collection empty, collection remove) once nothing here names them.");
+            }
+            out.push('\n');
+        }
+        out.push_str("Next: read back to confirm the targets are gone.");
+        out
+    }
+
+    fn render_plugin_or_pack_page(
+        &self,
+        resource: &str,
+        plugin_build_granted: bool,
+        has_tools: bool,
+        pack_install: bool,
+        pack_authority: bool,
+        file_mode: gents_documents::FileToolMode,
+    ) -> String {
+        let full = page(resource).expect("page exists");
+        let timing = "your next top-level tool call (not later lines inside the same script call); return from the script and call the tool next without ending your reply";
+        let mut commands: Vec<&str> = Vec::new();
+        match resource {
+            "plugin" => {
+                if plugin_build_granted {
+                    commands.push(full.commands[0]);
+                }
+                commands.extend(&full.commands[1..]);
+                let mut notes =
+                    String::from("get returns the exact artifact digest and pinned selection.");
+                if plugin_build_granted {
+                    notes.push_str(" For data-reading or data-writing plugins, declare data ({collections, ops: [query|insert|update|delete], stamped?}) in PluginSource (see [\"help\",\"plugin-source\"] for a full example) and rebuild with [\"plugin\",\"build\",NAME]; rebuilds automatically move pins on Tools already selecting node/NAME (selections_moved).");
+                } else if has_tools {
+                    notes.push_str(" Editing PluginSource documents uses plugin-source (compiling/installing with plugin build requires enable_pack_install and enable_pack_authority).");
+                }
+                if pack_install {
+                    notes.push_str(" Installed is not selected: pack wire PACKAGE (or pack wire node/NAME for a source-built plugin) selects its plugins on your Tools in one call without hand-editing integrations.plugins.");
+                } else if has_tools {
+                    notes.push_str(" Read tools get and update integrations.plugins while preserving existing entries.");
+                }
+                notes.push_str(" Never hand-edit ~/.gents/plugin-builds/, afb.toml, manifold.json, or ~/.gents/plugins/installed/. Operator authority is enforced by the plugin store; model input cannot grant it.");
+                let mut out = format!("plugin: {}\n", full.what);
+                for line in commands {
+                    let _ = writeln!(out, "  {line}");
+                }
+                let _ = writeln!(out, "{notes}");
+                if plugin_build_granted {
+                    for (title, steps) in recipes("plugin").into_iter().take(1) {
+                        let _ = writeln!(out, "Recipe: {title}");
+                        for (index, (call, then)) in steps.iter().enumerate() {
+                            let _ = writeln!(out, "  {} {}", index + 1, render_call(call));
+                            if let Some(then) = then {
+                                let _ = writeln!(out, "     then {then}");
+                            }
+                        }
+                    }
+                }
+                let next = if pack_install {
+                    format!("Call pack wire PACKAGE to select the plugin on your Tools, then call it on {timing}.")
+                } else {
+                    format!("Call [\"plugin\",\"list\"] or [\"plugin\",\"run\",\"NAMESPACE/NAME\"] (tools update selects it for {timing}).")
+                };
+                let _ = write!(out, "Next: {next}");
+                out
+            }
+            "plugin-source" => {
+                let mut out = String::new();
+                if plugin_build_granted {
+                    let _ = writeln!(out, "plugin-source: {}", full.what);
+                    let _ = writeln!(out, "Fields of PluginSource: description, language, source, input_schema, data, tests, tags.");
+                    let _ = writeln!(
+                        out,
+                        "Field shapes: append --help to the create or edit command."
+                    );
+                    let _ = writeln!(out, "{}", full.notes);
+                    for (title, steps) in recipes("plugin-source").into_iter().take(1) {
+                        let _ = writeln!(out, "Recipe: {title}");
+                        for (index, (call, then)) in steps.iter().enumerate() {
+                            let _ = writeln!(out, "  {} {}", index + 1, render_call(call));
+                            if let Some(then) = then {
+                                let _ = writeln!(out, "     then {then}");
+                            }
+                        }
+                    }
+                    let _ = write!(out, "Next: {}", full.next);
+                } else {
+                    let _ = writeln!(out, "plugin-source: a plugin's source held on this node as a document (language, source, input_schema, data, tests).");
+                    let _ = writeln!(
+                        out,
+                        "Verbs: list | get ID | create ID | update ID | delete ID."
+                    );
+                    let _ = writeln!(out, "Fields of PluginSource: description, language, source, input_schema, data, tests, tags. Append --help to create/update for shapes.");
+                    let _ = writeln!(out, "{}", full.notes);
+                    let _ = write!(out, "Next: inspect with [\"plugin-source\",\"list\"] (building/installing with plugin build requires enable_pack_install and enable_pack_authority).");
+                }
+                out
+            }
+            "pack" => {
+                for line in full.commands {
+                    if !self.preview && line.starts_with("pack preview ") {
+                        continue;
+                    }
+                    if matches!(file_mode, gents_documents::FileToolMode::Off)
+                        && (line.starts_with("pack scaffold ")
+                            || line.starts_with("pack add ")
+                            || line.starts_with("pack export ")
+                            || line.starts_with("pack check ")
+                            || line.starts_with("pack build ")
+                            || line.starts_with("pack test ")
+                            || line.starts_with("pack verify "))
+                    {
+                        continue;
+                    }
+                    if matches!(file_mode, gents_documents::FileToolMode::ReadOnly)
+                        && (line.starts_with("pack scaffold ")
+                            || line.starts_with("pack add ")
+                            || line.starts_with("pack export ")
+                            || line.starts_with("pack build ")
+                            || line.starts_with("pack test "))
+                    {
+                        continue;
+                    }
+                    if !pack_authority
+                        && (line.starts_with("pack build ") || line.starts_with("pack test "))
+                    {
+                        continue;
+                    }
+                    commands.push(line);
+                }
+                let mut out = format!("pack: {}\n", full.what);
+                for line in commands {
+                    let line = if !self.preview && line.contains("[preview] ") {
+                        line.replace("[preview] ", "")
+                    } else if !self.schema_tool && line.contains(" [--with-collections]") {
+                        line.replace(" [--with-collections]", "")
+                    } else {
+                        line.to_owned()
+                    };
+                    let _ = writeln!(out, "  {line}");
+                }
+                let mut notes = full.notes.replace("your next turn", timing);
+                if !self.schema_tool {
+                    notes = notes.replace(
+                        "; --with-collections removes unreferenced collections (schema grant).",
+                        ".",
+                    );
+                }
+                if !pack_authority {
+                    notes = notes.replace(
+                        "; compiling plugins also needs pack authority (self_config.enable_pack_authority) and runs offline in the command sandbox",
+                        "",
+                    );
+                }
+                let _ = writeln!(out, "{notes}");
+                if self.preview {
+                    for (title, steps) in recipes("pack").into_iter().take(1) {
+                        let _ = writeln!(out, "Recipe: {title}");
+                        for (index, (call, then)) in steps.iter().enumerate() {
+                            let _ = writeln!(out, "  {} {}", index + 1, render_call(call));
+                            if let Some(then) = then {
+                                let _ = writeln!(out, "     then {then}");
+                            }
+                        }
+                    }
+                }
+                let next = full
+                    .next
+                    .replace("in your next turn", &format!("on {timing}"));
+                let _ = write!(out, "Next: {next}");
+                out
+            }
+            _ => unreachable!(),
+        }
+    }
+
     /// A resource's help page ends with the line naming the caller's skill
     /// that covers it; the index names none.
     pub(super) fn pointed_help(&self, resource: Option<&str>, words: Vec<&str>) -> Result<String> {
@@ -225,7 +573,7 @@ impl ConfigCommandTool {
                 let _ = writeln!(out, "  {resource}: {line}");
             }
         }
-        out.push_str(HELP_GRAMMAR);
+        out.push_str(&self.help_grammar(enabled));
         if self.memory_enabled {
             out.push_str("\nExperience: see memory({\"action\":\"help\",\"topic\":\"attempt\"}).");
         }
@@ -236,8 +584,25 @@ impl ConfigCommandTool {
 /// The resource a help call or a command names, by its help page's name.
 pub(super) fn help_resource(word: &str) -> &str {
     match word {
-        "event_source" => "event-source",
-        "ux" => "page",
+        "tool" => "tools",
+        "agents" => "agent",
+        "contexts" => "context",
+        "profiles" => "profile",
+        "backends" => "backend",
+        "executions" => "execution",
+        "datastores" => "datastore",
+        "agent-targets" | "agent_target" | "agent_targets" => "agent-target",
+        "tasks" => "task",
+        "triggers" => "trigger",
+        "schedules" => "schedule",
+        "event_source" | "event-sources" | "event_sources" => "event-source",
+        "skills" => "skill",
+        "pages" | "ux" => "page",
+        "plugins" => "plugin",
+        "plugin_source" | "plugin-sources" | "plugin_sources" => "plugin-source",
+        "packs" => "pack",
+        "policies" => "policy",
+        "mcp_service" | "mcp-services" | "mcp_services" => "mcp-service",
         other => other,
     }
 }
@@ -429,7 +794,7 @@ pub(super) fn page(resource: &str) -> Option<Page> {
                 mailbox_identity_choice!(),
                 " A monitor uses condition identity: {\"argv\":[\"datastore\",\"create\"],\"target_id\":\"monitor-mailbox\",\"options\":{\"mailbox\":{\"identity\":{\"mode\":\"condition\",\"key\":\"host-health\"},\"kind\":\"flag\",\"action\":\"ack\"}}}"
             ),
-            next: "the new tool is active on your next tool call in this response (do not stop to wait for the user); another agent gets it next request.",
+            next: "new tool is active on your next top-level tool call (exit script first, keep replying; another agent gets it next request).",
         },
         "agent-target" => Page {
             what: "a named route to an agent for `agent new` (tools grant). TARGET_ID goes in target_id or argv.",
@@ -501,15 +866,15 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             next: "read back to confirm the targets are gone.",
         },
         "policy" => Page {
-            what: "node permissions, document relationships and permissions, and document access policies, acting as this agent.",
+            what: "node permissions, document relationships and permissions, and document access policies, acting as this agent (policy has no list verb; use policy get, or db schema collection get NAME for collection @policy bindings).",
             commands: &[
                 "policy get  options: subject (self or an agent DID), collection and doc to list a document's relationships",
                 "policy check  options: subject, and permission NAME (a node permission, or a relation or permission of this Node's document such as manage_agents), or collection, doc and relation or permission",
                 "policy explain  same options as check; when denied, names the grant that would allow it",
                 "policy grant | revoke  same options as check; acts as this agent",
-                "policy create  options.definition: {name, resources: [{name, relations: [{name, types, manages}], permissions: [{name, relations, parents: [{relation, permission}]}]}]}",
+                "policy create  options.definition: {name, resources: [{name, relations: [{name, types, manages?}], permissions: [{name, relations, parents?: [{relation, permission}]}]}]}",
             ],
-            notes: "Tools decide which collections an agent may reach; a document @policy and policy grant enforce which documents each identity reads or changes across every tool. Before promising sharing limits, check `db` help `schema collections policy` and `p2p scope`, and verify every restriction with both an allowed and a denied identity.\nDelegation is held-bounded: you can grant or revoke only what you hold, never admin-class permissions (bypass-dac, NAC relation changes, enable/disable/purge) and never a wildcard subject. Reading another identity's node permissions needs NacStatus or admin. Subjects are DIDs; display names are not resolved. You can revoke what you can grant, except a relation of an AgentSession. Receipts give the answer, the access after the change, the call that undoes it, and assumptions.\ncreate: each resource declares read, update and delete; types are actor, a resource, or RESOURCE->RELATION; a parent is an object relation and a name on its target; owner, a document's creator, is implicit.",
+            notes: "Tools decide which collections an agent may reach; a document @policy and policy grant enforce which documents each identity reads or changes across every tool. Before promising sharing limits, check `db` help `schema collections policy` and `p2p scope`, and verify every restriction with both an allowed and a denied identity.\nDelegation is held-bounded: you can grant or revoke only what you hold, never admin-class permissions (bypass-dac, NAC relation changes, enable/disable/purge) and never a wildcard subject. Reading another identity's node permissions needs NacStatus or admin. Subjects are DIDs; display names are not resolved. You can revoke what you can grant, except a relation of an AgentSession. Receipts give the answer, the access after the change, the call that undoes it, and assumptions.\ncreate: each resource declares read, update and delete; types are actor, a resource, or RESOURCE->RELATION; manages? (optional) lists co-relations of the same resource that can grant/revoke it, never permissions; owner (document creator) is implicit, never declare it or put \"owner\" in permissions[].relations.",
             next: "policy get to see what you hold; policy check --permission NAME to test one permission.",
         },
         "page" => Page {
@@ -613,7 +978,7 @@ pub fn recipes(resource: &str) -> Vec<(&'static str, Vec<Step>)> {
                 ),
                 (
                     json!({"argv":["pack","wire","node/log_note"]}),
-                    Some("selects node/log_note on your Tools without hand-editing integrations.plugins; call log_note on your next tool call"),
+                    Some("selects node/log_note on your Tools without hand-editing integrations.plugins; call log_note on your next top-level tool call (not later lines inside the same script call); return from the script and call the tool next without ending your reply"),
                 ),
             ],
         )],
@@ -747,6 +1112,7 @@ fn crud_help(
     page: &Page,
     command: &[&str],
     renders: bool,
+    preview_granted: bool,
 ) -> Result<String> {
     let verb = command.iter().copied().find(|word| *word != "preview");
     if matches!(
@@ -769,7 +1135,7 @@ fn crud_help(
         }
     }
     let Some(mut verb) = verb else {
-        return crud_page(resource, target, page, renders);
+        return crud_page(resource, target, page, renders, preview_granted);
     };
     let names_field = contracts(resource, None)
         .iter()
@@ -782,7 +1148,7 @@ fn crud_help(
     ) {
         return match command_help(resource, page, command) {
             Some(text) => Ok(text),
-            None => crud_page(resource, target, page, renders),
+            None => crud_page(resource, target, page, renders, preview_granted),
         };
     }
     let mut out = format!("{resource} {verb}: ");
@@ -793,7 +1159,11 @@ fn crud_help(
         )?,
         "delete" => writeln!(out, "options.digest: plan_digest from preview delete. Remove references first; changed targets require a new preview.")?,
         "get" => writeln!(out, "returns the saved document.")?,
-        _ => writeln!(out, "set: the fields below; clear: optional field names to remove. {resource} preview {verb} shows the change without committing.")?,
+        _ => if preview_granted {
+            writeln!(out, "set: the fields below; clear: optional field names to remove. {resource} preview {verb} shows the change without committing.")?;
+        } else {
+            writeln!(out, "set: the fields below; clear: optional field names to remove.")?;
+        },
     }
     if matches!(resource, "tools" | "context" | "profile" | "backend")
         && matches!(verb, "get" | "update" | "edit")
@@ -830,9 +1200,17 @@ fn crud_page(
     target: SelfConfigTarget,
     page: &Page,
     renders: bool,
+    preview_granted: bool,
 ) -> Result<String> {
     let mut out = format!("{resource}: {}\n", page.what);
-    writeln!(out, "Verbs: list | get ID | create ID | update ID | delete ID. Preview: {resource} preview create|update|delete ID.")?;
+    if preview_granted {
+        writeln!(out, "Verbs: list | get ID | create ID | update ID | delete ID. Preview: {resource} preview create|update|delete ID.")?;
+    } else {
+        writeln!(
+            out,
+            "Verbs: list | get ID | create ID | update ID | delete ID."
+        )?;
+    }
     if resource == "agent" {
         out = out.replace("create ID", "create (options.display-name, options.profile from [\"profile\",\"list\"], plus system-prompt/preset or context-id; allocates ID)");
         out = out.replace(
@@ -968,12 +1346,12 @@ fn field_shapes(
 /// The one rule a create or update of this resource most often breaks.
 fn verb_rule(resource: &str) -> &'static str {
     match resource {
-        "tools" => "A group in set replaces that whole group: read it with tools get and send back what you keep. Tools apply from your next turn.",
+        "tools" => "A group in set replaces that whole group: read tools get first. Own Tools apply on your next top-level tool call (not mid-script).",
         "task" => "options.agent chooses the owner on create (default: you); it cannot change later.",
         "trigger" => "Create the source and the Task first; the Task decides who handles the event.",
         "event-source" | "schedule" => "A source alone starts no work: add a Task and a Trigger linking them.",
         "agent" => "set.system_prompt replaces the selected Context's prompt; set.enabled false disables the agent. The default agent stays enabled and an agent cannot disable itself.",
-        "datastore" => "Named surface entries are create, upsert or query. An upsert also takes key_fields, which find its document; it updates only a document its writer signed. For general query or create/update/delete: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}. Select the surface in Tools to grant its tools; they exist from your next turn.",
+        "datastore" => "Named surface entries are create, upsert or query (key_fields: strings). Raw access: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}. Surface tools activate on your next top-level tool call (exit script).",
         _ => "",
     }
 }

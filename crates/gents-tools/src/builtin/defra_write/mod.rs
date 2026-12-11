@@ -541,6 +541,28 @@ fn written_document(response: &Value, collection: &str, updated: bool) -> Result
     Ok((doc_id.to_owned(), document.clone()))
 }
 
+pub(crate) async fn load_caller_datastore(
+    access: &ConfigAccess,
+    node_did: &str,
+    agent_did: &str,
+) -> Option<gents_documents::DatastoreTools> {
+    let node_did = node_did.to_owned();
+    let agent_did = agent_did.to_owned();
+    access
+        .transact_readonly("caller.write_grant", move |txn| {
+            let node_did = node_did.clone();
+            let agent_did = agent_did.clone();
+            Box::pin(async move {
+                gents_documents::load_agent_context_and_tools_in_txn(txn, &node_did, &agent_did)
+                    .await
+            })
+        })
+        .await
+        .ok()
+        .and_then(|(_, tools)| tools)
+        .map(|tools| tools.datastore.unwrap_or_default())
+}
+
 /// How an agent comes to write application collection(s) through the `write`
 /// tool, whose grant is the exact names in its Tools'
 /// `datastore.write_collections`. `datastore` is the caller's current
@@ -553,6 +575,11 @@ pub(crate) fn write_grant_guidance(
     collections: &[String],
 ) -> Value {
     let names = collections.join(", ");
+    let target_desc = if collections.is_empty() {
+        "that collection"
+    } else {
+        names.as_str()
+    };
     let granted = |name: &String| {
         datastore
             .and_then(|group| group.write_collections.as_ref())
@@ -567,10 +594,10 @@ pub(crate) fn write_grant_guidance(
     if !holds_tools {
         return json!({
             "writable": false,
-            "how": format!("Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections; {names} is not there and you do not hold the tools category of config, so you cannot add it. The node's User, or an agent that configures your Tools (the Engineer), adds it with config {{\"argv\":[\"tools\",\"update\"],\"options\":{{\"agent\":YOUR_AGENT_DID}},\"set\":{{\"datastore\":{{...}}}}}}."),
+            "how": format!("Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections; {target_desc} is not there and you do not hold the tools category of config, so you cannot add it. The node's User, or an agent that configures your Tools (the Engineer), adds it with config {{\"argv\":[\"tools\",\"update\"],\"options\":{{\"agent\":YOUR_AGENT_DID}},\"set\":{{\"datastore\":{{...}}}}}}."),
         });
     }
-    let how = format!("Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections; {names} is not there yet. Add it with next_call, then call db mutate on your next tool call in this same response (keep working, do not end your reply).");
+    let how = format!("Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections; {target_desc} is not there yet. Add it with next_call, then call db mutate on your next top-level tool call (not later lines inside the same script call); return from the script and call the tool next without ending your reply.");
     match datastore {
         Some(group) => {
             let mut group = group.clone();
@@ -588,8 +615,8 @@ pub(crate) fn write_grant_guidance(
         }
         None => json!({
             "writable": false,
-            "how": format!("{how} A set replaces the whole datastore group: read yours with config [\"tools\",\"get\"] and send it back with write_collections extended."),
-            "next_call": {"tool": "config", "args": {"argv": ["tools", "update"], "set": {"datastore": {"write_collections": collections}}}},
+            "how": format!("{how} First read your current Tools with next_call (config [\"tools\",\"get\"]), because set.datastore replaces the whole datastore group; then call config [\"tools\",\"update\"] preserving existing datastore fields and extending write_collections."),
+            "next_call": {"tool": "config", "args": {"argv": ["tools", "get"]}},
         }),
     }
 }

@@ -7,6 +7,7 @@ import Proofs.Tools.ToolPolicy.OperatorPaths
 import Proofs.Tools.ToolPolicy.PluginCalls
 import Proofs.Tools.ToolPolicy.CallEnvelope
 import Proofs.Tools.ToolPolicy.WorkspacePermissions
+import Proofs.Tools.ToolPolicy.AdvertisedSurface
 import Proofs.Tools.SelfConfig.ToolsSave
 import Proofs.Tools.WorkspaceRootOperations
 import Proofs.Tools.SchemaCollections
@@ -17,6 +18,10 @@ import Proofs.Conformance.Functions.Documents
 namespace Lsp
 deriving instance Lean.ToJson for LspAction
 end Lsp
+
+namespace ToolPolicy
+deriving instance Lean.ToJson for FileCap
+end ToolPolicy
 
 namespace Proofs.MCPHealth
 deriving instance Lean.ToJson for HealthState
@@ -47,6 +52,11 @@ attribute [conformance_function]
   ToolPolicy.PluginCalls.structuredByDefault
   ToolPolicy.WorkspacePermissions.governingSettings
   ToolPolicy.WorkspacePermissions.approvalGateActive
+  ToolPolicy.AdvertisedSurface.dbAdvertisedVerbs
+  ToolPolicy.AdvertisedSurface.dbP2pAdvertisesMutate
+  ToolPolicy.AdvertisedSurface.lspAdvertisedActions
+  ToolPolicy.AdvertisedSurface.agentAdvertisedVerbs
+  ToolPolicy.AdvertisedSurface.goalAdvertisedVerbs
   Proofs.MCPHealth.healthProjection
   SchemaCollections.listed
 

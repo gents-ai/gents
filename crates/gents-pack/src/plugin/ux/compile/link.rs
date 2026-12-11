@@ -309,8 +309,19 @@ impl<'m> Linker<'m> {
         for (index, module) in self.modules.iter().enumerate() {
             for binding in &module.info.imports {
                 let slot = self.required(index, binding.record, &binding.imported)?;
+                let external_specifier = match module.sources[binding.record] {
+                    Source::External(specifier) => Some(specifier),
+                    Source::Module(_) => None,
+                };
+                // Keep oxc's synthetic `_jsx`/`_jsxs`/`_Fragment` aliases unprefixed
+                // when uncollided so compiled `.tsx` emits clean `jsx(...)`/`jsxs(...)`.
+                let synthetic_jsx_alias = external_specifier == Some("react/jsx-runtime")
+                    && matches!(
+                        &binding.imported,
+                        Imported::Named(name) if binding.local.strip_prefix('_') == Some(name.as_str())
+                    );
                 let slot = &mut self.slots[slot];
-                if slot.unnamed {
+                if slot.unnamed && !synthetic_jsx_alias {
                     slot.desired.clone_from(&binding.local);
                     slot.unnamed = false;
                 }

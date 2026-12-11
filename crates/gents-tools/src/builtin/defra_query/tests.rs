@@ -1787,5 +1787,78 @@ async fn find_emits_next_offset_and_limit_note_on_cap_clamps_with_note_and_refus
         "{clamped}"
     );
 
+    // count with fields/limit removes unsupported options in next_call.
+    let count_fields = run_query(
+        &tool,
+        json!({"argv": ["count"], "collection": "PageItem", "options": {"fields": ["label"], "limit": 5, "filter": {"label": {"_eq": "item-0"}}}}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        count_fields["recovery"],
+        json!({
+            "tool": "db",
+            "args": {
+                "argv": ["query", "count"],
+                "options": {
+                    "collection": "PageItem",
+                    "filter": {"label": {"_eq": "item-0"}}
+                }
+            }
+        })
+    );
+    let counted = run_query(&tool, count_fields["recovery"]["args"].clone())
+        .await
+        .unwrap();
+    assert_eq!(counted["total_count"], 1);
+
+    // sort rewrites to order; pages explains limit/offset/field_page.
+    let sort_err = run_query(
+        &tool,
+        json!({"argv": ["find"], "collection": "PageItem", "options": {"fields": ["label"], "sort": [{"label": "DESC"}]}}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        sort_err["recovery"]["args"]["options"]["order"],
+        json!([{"label": "DESC"}])
+    );
+    let sorted = run_query(&tool, sort_err["recovery"]["args"].clone())
+        .await
+        .unwrap();
+    assert_eq!(sorted["results"][0]["label"], "item-4");
+
+    let pages_err = run_query(
+        &tool,
+        json!({"argv": ["find"], "collection": "PageItem", "options": {"fields": ["label"], "pages": 1}}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        pages_err["error"].as_str().unwrap().contains("field_page"),
+        "{pages_err}"
+    );
+
+    // CLI flags or extra argv tokens give actionable guidance; schema-less discovery omits schema command.
+    let flag_err = run_query(
+        &tool,
+        json!({"argv": ["find", "--fields", "label"], "collection": "PageItem"}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        flag_err["error"].as_str().unwrap().contains("options"),
+        "{flag_err}"
+    );
+    let no_schema_tool =
+        DefraQueryTool::new(node.clone(), CollectionScope::all()).with_schema_tool(false);
+    let missing_col = run_query(&no_schema_tool, json!({"argv": ["fields"]}))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        missing_col["recovery"],
+        json!({"tool": "db", "args": {"argv": ["help", "query"]}})
+    );
+
     node.shutdown().await.expect("shut down test node");
 }

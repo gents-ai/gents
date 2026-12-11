@@ -1312,12 +1312,12 @@ impl gents_tools::plugin_host::PluginHost for PluginExecutor {
         access: gents_store::config_client::ConfigAccess,
         collections: std::collections::BTreeSet<String>,
         actor: Option<identity::Did>,
+        capabilities: gents_tools::plugin_host::DbWriteCapabilities,
     ) -> Result<Box<dyn gents_loop::tool::ToolDyn>> {
-        Ok(Box::new(crate::plugin::application_write::WriteTool::new(
-            access,
-            collections,
-            actor,
-        )))
+        Ok(Box::new(
+            crate::plugin::application_write::WriteTool::new(access, collections, actor)
+                .with_capabilities(capabilities),
+        ))
     }
 
     fn plugin_tool(

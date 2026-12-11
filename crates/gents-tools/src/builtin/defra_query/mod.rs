@@ -97,11 +97,14 @@ impl From<anyhow::Error> for DefraQueryError {
 #[derive(Clone)]
 pub struct DefraQueryTool {
     node: Arc<EmbeddedNode>,
+    node_did: Option<String>,
+    caller_access: Option<gents_store::config_client::ConfigAccess>,
     scope: CollectionScope,
     actor: Option<::identity::Did>,
     /// Whether the calling agent holds the `tools` category of `config`,
     /// which decides who a refused write verb is told can grant writes.
     holds_tools: bool,
+    has_schema: bool,
 }
 
 /// Encode `QueryParams` as arguments to the unified `db` tool (`argv: ["query", ...]`).
@@ -124,9 +127,12 @@ impl DefraQueryTool {
     pub fn new(node: Arc<EmbeddedNode>, scope: CollectionScope) -> Self {
         Self {
             node,
+            node_did: None,
+            caller_access: None,
             scope,
             actor: None,
             holds_tools: false,
+            has_schema: true,
         }
     }
     pub fn with_tools_category(mut self, held: bool) -> Self {
@@ -137,6 +143,18 @@ impl DefraQueryTool {
         self.actor = Some(actor);
         self
     }
+    pub fn with_node_did(mut self, node_did: impl Into<String>) -> Self {
+        self.node_did = Some(node_did.into());
+        self
+    }
+    pub fn with_caller_access(mut self, access: gents_store::config_client::ConfigAccess) -> Self {
+        self.caller_access = Some(access);
+        self
+    }
+    pub fn with_schema_tool(mut self, has_schema: bool) -> Self {
+        self.has_schema = has_schema;
+        self
+    }
 
     pub async fn call_query(
         &self,
@@ -144,9 +162,20 @@ impl DefraQueryTool {
         _context: &gents_loop::tool::ToolCallEnvelope,
     ) -> Result<String, DefraQueryError> {
         if let Some(verb) = command::write_verb(&args) {
+            let datastore = match (&self.caller_access, &self.node_did, &self.actor) {
+                (Some(access), Some(node_did), Some(actor)) => {
+                    crate::builtin::defra_write::load_caller_datastore(
+                        access,
+                        node_did,
+                        actor.as_str(),
+                    )
+                    .await
+                }
+                _ => None,
+            };
             return Err(anyhow!("{}", json!({
                 "error": format!("db query only reads; it has no {verb} command. Writes go through db mutate"),
-                "recovery": crate::builtin::defra_write::write_grant_guidance(self.holds_tools, None, args.collection.as_slice()),
+                "recovery": crate::builtin::defra_write::write_grant_guidance(self.holds_tools, datastore.as_ref(), args.collection.as_slice()),
             })).into());
         }
         let result = if let Some(actor) = &self.actor {
@@ -175,8 +204,23 @@ impl DefraQueryTool {
         };
         match result {
             Ok(value) => render_result(value).map_err(Into::into),
-            Err(error @ command::QueryCommandError::Discovery(_)) => Err(anyhow!("{}", json!({"error":format!("{error:#}"),"recovery":{"tool":DB_TOOL_NAME,"args":{"argv":["schema","collection","list"]}}})).into()),
-            Err(command::QueryCommandError::Refused(refusal)) => Err(anyhow!("{}", json!({"error":refusal.message,"recovery":refusal.next_call})).into()),
+            Err(error @ command::QueryCommandError::Discovery(_)) => {
+                let next_argv = if self.has_schema {
+                    json!(["schema", "collection", "list"])
+                } else {
+                    json!(["help", "query"])
+                };
+                Err(anyhow!(
+                    "{}",
+                    json!({"error": format!("{error:#}"), "recovery": {"tool": DB_TOOL_NAME, "args": {"argv": next_argv}}})
+                )
+                .into())
+            }
+            Err(command::QueryCommandError::Refused(refusal)) => Err(anyhow!(
+                "{}",
+                json!({"error":refusal.message,"recovery":refusal.next_call})
+            )
+            .into()),
             Err(error) => {
                 let error = error.erased();
                 let topic = args

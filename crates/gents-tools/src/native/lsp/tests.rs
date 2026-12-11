@@ -3281,3 +3281,121 @@ async fn read_only_package_refuses_language_servers_that_write_and_unsandboxed_p
         }
     }
 }
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize, serde::Serialize,
+)]
+#[serde(rename_all = "snake_case")]
+enum ModeledFileCap {
+    Off,
+    ReadOnly,
+    ReadWrite,
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize, serde::Serialize,
+)]
+#[serde(rename_all = "snake_case")]
+enum ModeledLspAction {
+    Diagnostics,
+    Definition,
+    TypeDefinition,
+    Implementation,
+    References,
+    Hover,
+    Symbols,
+    Status,
+    Capabilities,
+    Reload,
+    Rename,
+    RenameFile,
+    CodeActionsList,
+    CodeActionsApply,
+    RequestRead,
+    RequestWrite,
+}
+
+#[nuclei::test]
+async fn lsp_advertised_actions_conform_to_lean() {
+    use gents_lean_vocab::families::tool_policy_advertised_surface_lsp_advertised_actions as family;
+    let dir = tempfile::tempdir().unwrap();
+    let pool = LspPool::new();
+    let cases = family::cases::<ModeledFileCap, ModeledLspAction>();
+    assert_eq!(cases.len(), 3);
+
+    for case in cases {
+        let (config_mode, envelope) = match case.input.file_cap {
+            ModeledFileCap::Off => (
+                FileToolMode::Off,
+                gents_loop::tool::ToolCallEnvelope::default(),
+            ),
+            ModeledFileCap::ReadOnly => (
+                FileToolMode::ReadWrite,
+                crate::runtime_context::entered_with_workspace_overlay(
+                    &gents_loop::tool::ToolCallEnvelope::default(),
+                    crate::runtime_context::ToolWorkspaceScope {
+                        runtime_home: None,
+                        workspace_cwd: None,
+                        workspace_root: Some(dir.path().to_path_buf()),
+                        workspace_authority: Some(crate::native::WorkspaceAuthority::ReadOnly),
+                        workspace_artifact: None,
+                    },
+                    gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
+                        None,
+                        nuclei::sync::CancellationToken::new(),
+                    ),
+                ),
+            ),
+            ModeledFileCap::ReadWrite => (
+                FileToolMode::ReadWrite,
+                gents_loop::tool::ToolCallEnvelope::default(),
+            ),
+        };
+        let tool = LspTool::new(
+            sample_config(dir.path().to_path_buf(), config_mode, "sess-lean", vec![]),
+            pool.clone(),
+        )
+        .unwrap();
+        let def = tool.definition_for(String::new(), &envelope).await;
+        let props = def.parameters["properties"].as_object().unwrap();
+        let action_enum: Vec<&str> = props["action"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+
+        if case.input.file_cap != ModeledFileCap::ReadWrite {
+            assert!(!props.contains_key("apply"));
+            assert!(!props.contains_key("new_name"));
+            assert!(!def.description.contains("renames"));
+            assert!(!def.description.contains("rename_file"));
+        }
+
+        let has_apply = props.contains_key("apply");
+        let mut advertised = Vec::new();
+        for name in &action_enum {
+            match *name {
+                "status" => advertised.push(ModeledLspAction::Status),
+                "reload" => advertised.push(ModeledLspAction::Reload),
+                "capabilities" => advertised.push(ModeledLspAction::Capabilities),
+                "diagnostics" => advertised.push(ModeledLspAction::Diagnostics),
+                "definition" => advertised.push(ModeledLspAction::Definition),
+                "type_definition" => advertised.push(ModeledLspAction::TypeDefinition),
+                "implementation" => advertised.push(ModeledLspAction::Implementation),
+                "references" => advertised.push(ModeledLspAction::References),
+                "hover" => advertised.push(ModeledLspAction::Hover),
+                "symbols" => advertised.push(ModeledLspAction::Symbols),
+                "code_actions" => advertised.push(ModeledLspAction::CodeActionsList),
+                "request" => advertised.push(ModeledLspAction::RequestRead),
+                "rename" => advertised.push(ModeledLspAction::Rename),
+                "rename_file" => advertised.push(ModeledLspAction::RenameFile),
+                other => panic!("unexpected action in enum: {other}"),
+            }
+        }
+        if has_apply && action_enum.contains(&"code_actions") {
+            advertised.push(ModeledLspAction::CodeActionsApply);
+        }
+        case.check(advertised);
+    }
+}

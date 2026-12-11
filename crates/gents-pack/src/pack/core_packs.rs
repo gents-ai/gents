@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 
 pub use gents_core_packs::{StarterPack, StarterProfile};
 
+pub const ENGINEER_COORDINATE: &str = "gents/engineer";
+
 /// The packs a release carries for the Engineer, in the order init installs
 /// them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -811,20 +811,63 @@ async fn build_registers_gated_family() {
     );
     for core in [
         "native API",
-        "copy the exact agent_did",
-        "Preview writes nothing.",
-        "[\"validate\"] audits saved configuration",
+        "[\"agent\",\"get\"]",
         "[\"help\"] lists granted resources",
     ] {
         assert!(definition.description.contains(core), "missing {core}");
+    }
+    for ungranted in [
+        "Preview writes nothing.",
+        "[\"validate\"]",
+        "agent_did from create",
+    ] {
+        assert!(
+            !definition.description.contains(ungranted),
+            "ungranted hint leaked: {ungranted} in {}",
+            definition.description
+        );
     }
     assert_eq!(definition.parameters["required"], json!(["argv"]));
     let options_desc = definition.parameters["properties"]["options"]["description"]
         .as_str()
         .expect("options description");
     assert!(
-        options_desc.contains("options.profile"),
-        "options description should highlight options.profile: {options_desc}"
+        !options_desc.contains("options.profile"),
+        "options description should omit options.profile without node grant: {options_desc}"
+    );
+
+    let mut full_cfg = config(&["node", "agent", "backend"]);
+    full_cfg.preview = true;
+    let full_tools = build_self_config_tools(
+        std::sync::Arc::default(),
+        db.node.clone(),
+        "did:key:zSelfConfigTest".to_string(),
+        None,
+        &full_cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    );
+    let full_def = full_tools[0].definition(String::new()).await;
+    assert!(
+        full_def.description.len() <= 700,
+        "full config description grew to {} chars",
+        full_def.description.len()
+    );
+    for core in [
+        "native API",
+        "copy the exact agent_did",
+        "Preview writes nothing.",
+        "[\"validate\"] audits saved configuration",
+        "[\"help\"] lists granted resources",
+    ] {
+        assert!(full_def.description.contains(core), "missing {core}");
+    }
+    let full_options_desc = full_def.parameters["properties"]["options"]["description"]
+        .as_str()
+        .expect("options description");
+    assert!(
+        full_options_desc.contains("options.profile"),
+        "options description should highlight options.profile with node grant: {full_options_desc}"
     );
 }
 
@@ -965,8 +1008,8 @@ async fn config_help_and_argument_guidance_cover_standalone_tools_pack_export_an
 #[test]
 fn own_tools_timing_notes_tell_the_model_not_to_end_its_reply() {
     assert!(
-        EFFECT_TIMING_NOTE.contains("next tool call in this same response")
-            && EFFECT_TIMING_NOTE.contains("do not end your reply")
+        EFFECT_TIMING_NOTE.contains("next top-level tool call")
+            && EFFECT_TIMING_NOTE.contains("without ending your reply")
             && !EFFECT_TIMING_NOTE.contains("from your next turn"),
         "{EFFECT_TIMING_NOTE}"
     );
@@ -977,8 +1020,8 @@ fn own_tools_timing_notes_tell_the_model_not_to_end_its_reply() {
     };
     let in_effect = super::rebinding::effect(&rebound).expect("rebound effect");
     assert!(
-        in_effect.contains("next tool call in this same response")
-            && in_effect.contains("do not end your reply")
+        in_effect.contains("next top-level tool call")
+            && in_effect.contains("without ending your reply")
             && !in_effect.contains("your next turn"),
         "{in_effect}"
     );
@@ -992,8 +1035,8 @@ fn own_tools_timing_notes_tell_the_model_not_to_end_its_reply() {
     };
     let waiting_effect = super::rebinding::effect(&waiting).expect("waiting effect");
     assert!(
-        waiting_effect.contains("next tool call in this same response")
-            && waiting_effect.contains("do not end your reply")
+        waiting_effect.contains("next top-level tool call")
+            && waiting_effect.contains("without ending your reply")
             && !waiting_effect.contains("your next turn"),
         "{waiting_effect}"
     );
@@ -2097,4 +2140,160 @@ async fn event_source_create_refuses_protected_collections() {
             "expected protected-collection refusal for {collection}, got: {msg}"
         );
     }
+}
+
+#[nuclei::test]
+async fn tools_get_resolves_semantic_tools_id_for_agent_did_and_warns_on_empty_remote_tool_names() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-semantic-tools-id").await;
+    let owner = agent_home.node_identity.did().to_owned();
+    let clerk_binding =
+        gents_store::identity::provision_agent_identity(agent_home.node_identity.as_ref()).unwrap();
+    let clerk_did = clerk_binding.agent_did.clone();
+    let default_profile = agent_home
+        .user_access
+        .execute("{ InferenceProfile(limit: 1) { profile_id } }")
+        .await
+        .unwrap()["data"]["InferenceProfile"][0]["profile_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let plan = gents_documents::DesiredStateApplyPlan::new(vec![
+        gents_documents::DesiredStateApplyDocument {
+            collection: gents_store::collection::Collection::ToolServiceRegistry,
+            add: json!({
+                "node_did": owner,
+                "service_id": "berthline",
+                "display_name": "Berthline",
+                "endpoint_url": "https://berthline.invalid/mcp",
+                "enabled": true,
+            }),
+            update: json!({
+                "node_did": owner,
+                "service_id": "berthline",
+                "display_name": "Berthline",
+                "endpoint_url": "https://berthline.invalid/mcp",
+                "enabled": true,
+            }),
+        },
+        gents_documents::DesiredStateApplyDocument {
+            collection: gents_store::collection::Collection::Tools,
+            add: json!({"node_did": owner, "tools_id": "clerk-tools", "display_name": "Clerk"}),
+            update: json!({"node_did": owner, "tools_id": "clerk-tools", "display_name": "Clerk"}),
+        },
+        gents_documents::DesiredStateApplyDocument {
+            collection: gents_store::collection::Collection::AgentContext,
+            add: json!({
+                "node_did": owner,
+                "context_id": "clerk-context",
+                "system_prompt": "Handle desk queries.",
+                "tools_id": "clerk-tools",
+            }),
+            update: json!({
+                "node_did": owner,
+                "context_id": "clerk-context",
+                "system_prompt": "Handle desk queries.",
+                "tools_id": "clerk-tools",
+            }),
+        },
+        gents_documents::DesiredStateApplyDocument {
+            collection: gents_store::collection::Collection::Agent,
+            add: json!({
+                "node_did": owner,
+                "agent_did": clerk_did,
+                "creation_nonce": clerk_binding.creation_nonce,
+                "display_name": "Clerk",
+                "context_id": "clerk-context",
+                "inference_profile_id": default_profile,
+                "enabled": true,
+            }),
+            update: json!({
+                "node_did": owner,
+                "agent_did": clerk_did,
+                "creation_nonce": clerk_binding.creation_nonce,
+                "display_name": "Clerk",
+                "context_id": "clerk-context",
+                "inference_profile_id": default_profile,
+                "enabled": true,
+            }),
+        },
+    ])
+    .unwrap();
+    agent_home
+        .user_access
+        .transact_write("test.seed_semantic_clerk", |txn| {
+            let plan = &plan;
+            let node_did = owner.as_str();
+            let admin_agent = agent_home.agent_did();
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await?;
+                gents_documents::grant_node_administration(txn, node_did, admin_agent).await
+            })
+        })
+        .await
+        .unwrap();
+
+    let mut cfg = config(&["tools", "mcp_service"]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    cfg.preview = true;
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build runtime self-config tool");
+    let tool = tools[0].as_ref();
+
+    let err = tool
+        .call(
+            json!({"argv": ["tools", "get", clerk_did]}).to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("\"clerk-tools\"") && err.contains(&clerk_did),
+        "expected semantic tools_id guidance for agent DID: {err}"
+    );
+
+    let warned = tool
+        .call(
+            json!({
+                "argv": ["tools", "preview", "update"],
+                "set": {
+                    "remote": {
+                        "services": [{
+                            "mcp_service_id": "berthline",
+                            "required": true,
+                            "style": "flat",
+                            "tool_names": []
+                        }]
+                    }
+                }
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap();
+    let parsed: Value = serde_json::from_str(&warned).unwrap();
+    let warnings = parsed["warnings"].as_array().expect("warnings array");
+    assert!(
+        warnings.iter().any(|w| w
+            .as_str()
+            .is_some_and(|s| s.contains("empty tool_names") && s.contains("berthline"))),
+        "expected empty tool_names warning: {warned}"
+    );
 }

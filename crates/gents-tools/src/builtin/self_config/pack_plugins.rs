@@ -117,7 +117,7 @@ fn plugins_pack_install_next_step(coordinate: &str, has_plugins: bool) -> (Value
     (
         json!({"argv": ["pack", "preview", "wire", coordinate]}),
         format!(
-            "Installed is not selected: pack wire {coordinate} selects its plugins (and any reviewed job block, agent targets and skills) on your Tools in one call and rebinds your tool surface for the next tool call in this response. Run next_call to preview or [\"pack\",\"wire\",{coordinate:?}] to select them."
+            "Installed is not selected: pack wire {coordinate} selects its plugins (and any reviewed job block, agent targets and skills) on your Tools in one call and rebinds your tool surface for your next top-level tool call (not later lines inside the same script call); return from the script and call the tool next without ending your reply. Run next_call to preview or [\"pack\",\"wire\",{coordinate:?}] to select them."
         ),
     )
 }

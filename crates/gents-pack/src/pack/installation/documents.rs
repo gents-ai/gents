@@ -64,7 +64,23 @@ pub fn declared_collections(
     home: &Path,
     digest: &str,
 ) -> Result<std::collections::BTreeSet<String>> {
-    archive_declared_collections(&crate::pack::store::PackStore::new(home).open(digest)?)
+    match crate::pack::store::PackStore::new(home).open(digest) {
+        Ok(archive) => archive_declared_collections(&archive),
+        Err(store_error) => {
+            for (_, bytes) in gents_core_packs::archives() {
+                if let Ok(header) = crate::pack::archive::peek_header(
+                    *bytes,
+                    crate::pack::archive::Bounds::default(),
+                ) {
+                    if header.digest == digest {
+                        let archive = PackArchive::from_bytes(bytes)?;
+                        return archive_declared_collections(&archive);
+                    }
+                }
+            }
+            Err(store_error)
+        }
+    }
 }
 
 fn archive_declared_collections(

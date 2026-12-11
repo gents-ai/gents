@@ -90,11 +90,26 @@ fn a_tsx_page_calls_the_automatic_jsx_runtime() {
     );
     let module = &page.module;
     assert!(module.contains("from \"react/jsx-runtime\""), "{module}");
+    let has_word_call = |callee: &str| {
+        let needle = format!("{callee}(");
+        module.match_indices(&needle).any(|(idx, _)| {
+            idx == 0
+                || !module.as_bytes()[idx - 1].is_ascii_alphanumeric()
+                    && module.as_bytes()[idx - 1] != b'_'
+        })
+    };
     assert!(
-        module.contains("_jsx(") && module.contains("_jsxs("),
+        has_word_call("jsx") && has_word_call("jsxs"),
+        "compiled TSX should use unprefixed jsx/jsxs calls: {module}"
+    );
+    assert!(
+        !module.contains("_jsx(") && !module.contains("_jsxs("),
         "{module}"
     );
-    assert!(module.contains("_Fragment"), "{module}");
+    assert!(
+        module.contains("Fragment") && !module.contains("_Fragment"),
+        "{module}"
+    );
     assert!(
         !module.contains("<Group") && !module.contains("<Row"),
         "{module}"

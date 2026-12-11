@@ -899,3 +899,28 @@ fn cached_datastore_tool_matches_modeled_selection_and_visibility() {
             .is_ok()
     });
 }
+
+#[test]
+fn surface_tool_key_fields_type_error_preserves_nested_field_path() {
+    let invalid = serde_json::json!({
+        "node_did": "node",
+        "surface_id": "finding-tools",
+        "entries": [{
+            "kind": "upsert",
+            "tool_name": "record_finding",
+            "collection": "Finding",
+            "fields": [{"name": "findingId", "required": true}],
+            "key_fields": [{"name": "findingId"}]
+        }]
+    });
+    let err = config_projection(
+        gents_store::collection::Collection::DatastoreToolSurface,
+        Some(&invalid),
+    )
+    .unwrap_err();
+    let chain = format!("{err:#}");
+    assert!(
+        chain.contains("entries") && chain.contains("[0]") && chain.contains("key_fields[0]"),
+        "expected nested field path in error, got: {chain}"
+    );
+}

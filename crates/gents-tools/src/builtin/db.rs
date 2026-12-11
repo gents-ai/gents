@@ -66,6 +66,7 @@ pub struct DbTool {
     mutate: Option<Arc<dyn ToolDyn>>,
     p2p: Option<P2pTool>,
     holds_tools: bool,
+    caller: Option<(gents_store::config_client::ConfigAccess, String, String)>,
     skill_pointers: Arc<SkillPointers>,
 }
 
@@ -115,6 +116,16 @@ impl DbTool {
         self
     }
 
+    pub fn with_caller(
+        mut self,
+        access: gents_store::config_client::ConfigAccess,
+        node_did: impl Into<String>,
+        agent_did: impl Into<String>,
+    ) -> Self {
+        self.caller = Some((access, node_did.into(), agent_did.into()));
+        self
+    }
+
     pub fn with_skill_pointers(mut self, skill_pointers: Arc<SkillPointers>) -> Self {
         self.skill_pointers = skill_pointers;
         self
@@ -137,6 +148,68 @@ impl DbTool {
         granted
     }
 
+    fn advertised_verbs(&self) -> Vec<&'static str> {
+        let mut verbs = self.granted_subcommands();
+        verbs.push("help");
+        verbs
+    }
+
+    fn advertised_examples(&self) -> Map<String, Value> {
+        let mut map = Map::new();
+        if self.schema.is_some() {
+            map.insert(
+                "schema".to_owned(),
+                json!({"argv": ["schema", "collection", "list"]}),
+            );
+        }
+        if self.query.is_some() {
+            map.insert(
+                "query".to_owned(),
+                json!({"argv": ["query", "find"], "options": {"collection": "Shipment", "fields": ["reference"]}}),
+            );
+        }
+        if self.mutate.is_some() {
+            map.insert(
+                "mutate".to_owned(),
+                json!({"argv": ["mutate", "preview", "create"], "options": {"collection": "Shipment", "input": {"reference": "S1"}}}),
+            );
+        }
+        if self.p2p.is_some() {
+            map.insert("p2p".to_owned(), json!({"argv": ["p2p", "status"]}));
+        }
+        map
+    }
+
+    fn examples_clause(&self) -> String {
+        let examples = self.advertised_examples();
+        if examples.is_empty() {
+            return r#"Example: {"argv":["help"]}"#.to_owned();
+        }
+        let rendered = examples
+            .values()
+            .map(|ex| ex.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("Examples: {rendered}")
+    }
+
+    fn ungranted_domain_message(&self, domain: &str, field: &str) -> String {
+        if self.holds_tools {
+            format!("db {domain} is not granted on this agent; enable {field}")
+        } else {
+            let label = match domain {
+                "schema" => "schema management",
+                "query" => "datastore query",
+                "mutate" => "datastore mutations",
+                "p2p" => "peer/P2P operations",
+                other => other,
+            };
+            format!(
+                "db {domain} is not granted on this agent; ask an operator or Engineer to enable {label} on your agent tools (you do not hold config tools access)"
+            )
+        }
+    }
+
     fn grant_recovery(&self) -> Value {
         if self.holds_tools {
             json!({"tool": "config", "args": {"argv": ["help", "tools"]}})
@@ -147,21 +220,41 @@ impl DbTool {
 
     fn top_level_help(&self) -> Result<String, DbError> {
         let granted = self.granted_subcommands();
+        let mut summaries = Vec::new();
+        if self.schema.is_some() {
+            summaries.push("schema (collections/versions/views/migrations)");
+        }
+        if self.query.is_some() {
+            summaries.push("query (fields|find|count|search|explain)");
+        }
+        if self.mutate.is_some() {
+            summaries.push("mutate (preview then apply create|update|delete)");
+        }
+        if let Some(p2p) = &self.p2p {
+            if p2p.mutates_enabled() {
+                summaries.push("p2p (status|network|pairings|enrollment)");
+            } else {
+                summaries.push("p2p (status|network|pairings|enrollment reads)");
+            }
+        }
+        let help_text = if summaries.is_empty() {
+            "Unified DefraDB tool. No db subcommands are currently granted on this agent."
+                .to_owned()
+        } else {
+            format!(
+                "Unified DefraDB tool. Top-level commands: {}. Call [\"help\", SUB] for details.",
+                summaries.join(", ")
+            )
+        };
+        let topics: Vec<Value> = granted
+            .iter()
+            .map(|domain| json!(["help", domain]))
+            .collect();
         let payload = json!({
-            "help": "Unified DefraDB tool. Top-level commands: schema (collections/versions/views/migrations), query (fields|find|count|search|explain), mutate (preview then apply create|update|delete), p2p (status|network|pairings|enrollment). Call [\"help\", SUB] for details.",
+            "help": help_text,
             "granted": granted,
-            "examples": {
-                "schema": {"argv": ["schema", "collection", "list"]},
-                "query": {"argv": ["query", "find"], "options": {"collection": "Shipment", "fields": ["reference"]}},
-                "mutate": {"argv": ["mutate", "preview", "create"], "options": {"collection": "Shipment", "input": {"reference": "S1"}}},
-                "p2p": {"argv": ["p2p", "status"]}
-            },
-            "topics": [
-                ["help", "schema"],
-                ["help", "query"],
-                ["help", "mutate"],
-                ["help", "p2p"]
-            ]
+            "examples": Value::Object(self.advertised_examples()),
+            "topics": topics
         });
         serde_json::to_string(&payload).map_err(|error| DbError(error.to_string()))
     }
@@ -194,6 +287,15 @@ impl DbTool {
 
         match domain {
             "schema" => {
+                if self.schema.is_none() {
+                    return Err(db_error(
+                        self.ungranted_domain_message(
+                            "schema",
+                            "Tools.built_ins.enable_schema_tool",
+                        ),
+                        self.grant_recovery(),
+                    ));
+                }
                 let mut words: Vec<String> = rest
                     .iter()
                     .filter(|word| !matches!(word.as_str(), "--help" | "-h"))
@@ -223,6 +325,15 @@ impl DbTool {
                     .map_err(|error| DbError(error.to_string()))
             }
             "query" => {
+                if self.query.is_none() {
+                    return Err(db_error(
+                        self.ungranted_domain_message(
+                            "query",
+                            "Tools.datastore.enable_defra_query",
+                        ),
+                        self.grant_recovery(),
+                    ));
+                }
                 let mut topic: Vec<&str> = rest
                     .iter()
                     .map(String::as_str)
@@ -254,6 +365,15 @@ impl DbTool {
                 Ok(json!({"help": page}).to_string())
             }
             "mutate" => {
+                if self.mutate.is_none() {
+                    return Err(db_error(
+                        self.ungranted_domain_message(
+                            "mutate",
+                            "Tools.datastore.write_collections",
+                        ),
+                        self.grant_recovery(),
+                    ));
+                }
                 let mut topic: Vec<&str> = rest
                     .iter()
                     .map(String::as_str)
@@ -288,6 +408,12 @@ impl DbTool {
                 Ok(json!({"help": page}).to_string())
             }
             "p2p" => {
+                let Some(p2p) = &self.p2p else {
+                    return Err(db_error(
+                        self.ungranted_domain_message("p2p", "Tools.built_ins.enable_p2p_tool"),
+                        self.grant_recovery(),
+                    ));
+                };
                 let mut topic: Vec<&str> = rest
                     .iter()
                     .map(String::as_str)
@@ -310,11 +436,8 @@ impl DbTool {
                         json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "p2p"]}}),
                     ));
                 }
-                crate::builtin::p2p::help_reply(
-                    topic.first().copied(),
-                    self.p2p.as_ref().map(P2pTool::mutates_enabled),
-                )
-                .map_err(|error| DbError(error.to_string()))
+                crate::builtin::p2p::help_reply(topic.first().copied(), p2p.mutates_enabled())
+                    .map_err(|error| DbError(error.to_string()))
             }
             topic
                 if !via_domain_prefix
@@ -329,6 +452,15 @@ impl DbTool {
                             | "embeddings"
                     ) =>
             {
+                if self.schema.is_none() {
+                    return Err(db_error(
+                        self.ungranted_domain_message(
+                            "schema",
+                            "Tools.built_ins.enable_schema_tool",
+                        ),
+                        self.grant_recovery(),
+                    ));
+                }
                 let mut words = vec![topic.to_owned()];
                 words.extend(
                     rest.iter()
@@ -346,13 +478,20 @@ impl DbTool {
                 crate::builtin::schema_help::help_page_for_db(&words, &self.skill_pointers)
                     .map_err(|error| DbError(error.to_string()))
             }
-            other => Err(db_error(
-                format!(
-                    "unknown db help topic {other:?}; valid top-level verbs are schema, query, mutate, p2p, help. \
-                     Try {{\"argv\":[\"help\"]}} or {{\"argv\":[\"help\",\"query\"]}}"
-                ),
-                json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help"]}}),
-            )),
+            other => {
+                let verbs = self.advertised_verbs().join(", ");
+                let follow_up = self
+                    .granted_subcommands()
+                    .first()
+                    .map(|domain| format!(" or {{\"argv\":[\"help\",{domain:?}]}}"))
+                    .unwrap_or_default();
+                Err(db_error(
+                    format!(
+                        "unknown db help topic {other:?}; valid top-level verbs are {verbs}. Try {{\"argv\":[\"help\"]}}{follow_up}"
+                    ),
+                    json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help"]}}),
+                ))
+            }
         }
     }
 }
@@ -403,15 +542,16 @@ fn extract_query_params(
     })
 }
 
-fn suggest_domain(word: &str) -> Option<&'static str> {
-    match word {
-        "fields" | "find" | "count" | "search" | "explain" => Some("query"),
+fn suggest_domain(word: &str, granted: &[&str]) -> Option<&'static str> {
+    let candidate = match word {
+        "fields" | "find" | "count" | "search" | "explain" => "query",
         "collection" | "collections" | "version" | "versions" | "view" | "views" | "migration"
-        | "migrations" | "batch" => Some("schema"),
-        "preview" | "create" | "update" | "delete" | "write" => Some("mutate"),
-        "status" | "network" | "pairings" | "enrollment" => Some("p2p"),
-        _ => None,
-    }
+        | "migrations" | "batch" => "schema",
+        "preview" | "create" | "update" | "delete" | "write" => "mutate",
+        "status" | "network" | "pairings" | "enrollment" => "p2p",
+        _ => return None,
+    };
+    granted.contains(&candidate).then_some(candidate)
 }
 
 impl Tool for DbTool {
@@ -421,9 +561,47 @@ impl Tool for DbTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> ToolDefinition {
+        let mut summaries = Vec::new();
+        let mut argv_choices = Vec::new();
+        if self.schema.is_some() {
+            summaries.push("schema (collections/versions/views/migrations)");
+            argv_choices.push(r#""schema""#);
+        }
+        if self.query.is_some() {
+            summaries.push("query (fields|find|count|search|explain)");
+            argv_choices.push(r#""query""#);
+        }
+        if self.mutate.is_some() {
+            summaries.push("mutate (preview then apply create|update|delete)");
+            argv_choices.push(r#""mutate""#);
+        }
+        if let Some(p2p) = &self.p2p {
+            if p2p.mutates_enabled() {
+                summaries.push("p2p (status|network|pairings|enrollment)");
+            } else {
+                summaries.push("p2p (status|network|pairings|enrollment reads)");
+            }
+            argv_choices.push(r#""p2p""#);
+        }
+        let description = if summaries.is_empty() {
+            "Unified DefraDB tool. Call argv:[\"help\"] for syntax.".to_owned()
+        } else {
+            format!(
+                "Unified DefraDB tool: {}. Call argv:[\"help\"] or [\"help\",SUB] for syntax.",
+                summaries.join(", ")
+            )
+        };
+        let argv_desc = if argv_choices.is_empty() {
+            r#"Command path: ["help"]."#.to_owned()
+        } else {
+            format!(
+                "Command path: [{}, ...] or [\"help\", TOPIC?].",
+                argv_choices.join("|")
+            )
+        };
         ToolDefinition {
             name: Self::NAME.into(),
-            description: "Unified DefraDB tool: schema (collections/versions/views/migrations), query (fields|find|count|search|explain), mutate (preview then apply create|update|delete), p2p (status|network|pairings|enrollment). Call argv:[\"help\"] or [\"help\",SUB] for syntax.".into(),
+            description,
             parameters: json!({
                 "type": "object",
                 "required": ["argv"],
@@ -433,7 +611,7 @@ impl Tool for DbTool {
                         "type": "array",
                         "items": {"type": "string"},
                         "minItems": 1,
-                        "description": "Command path: [\"schema\"|\"query\"|\"mutate\"|\"p2p\", ...] or [\"help\", TOPIC?]."
+                        "description": argv_desc
                     },
                     "options": {
                         "type": "object",
@@ -459,12 +637,12 @@ impl Tool for DbTool {
         context: &ToolCallEnvelope,
     ) -> std::result::Result<String, Self::Error> {
         if args.argv.is_empty() {
+            let verbs = self.advertised_verbs().join(", ");
+            let examples = self.examples_clause();
             return Err(db_error(
-                "db requires a command verb in argv. Valid top-level verbs: schema, query, mutate, p2p, help. \
-                 Examples: {\"argv\":[\"schema\",\"collection\",\"list\"]}, \
-                 {\"argv\":[\"query\",\"find\"],\"options\":{\"collection\":\"Shipment\",\"fields\":[\"reference\"]}}, \
-                 {\"argv\":[\"mutate\",\"preview\",\"create\"],\"options\":{\"collection\":\"Shipment\",\"input\":{\"reference\":\"S1\"}}}, \
-                 {\"argv\":[\"p2p\",\"status\"]}",
+                format!(
+                    "db requires a command verb in argv. Valid top-level verbs: {verbs}. {examples}"
+                ),
                 json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help"]}}),
             ));
         }
@@ -480,7 +658,10 @@ impl Tool for DbTool {
             "schema" => {
                 let Some(schema) = &self.schema else {
                     return Err(db_error(
-                        "db schema is not granted on this agent; enable Tools.built_ins.enable_schema_tool",
+                        self.ungranted_domain_message(
+                            "schema",
+                            "Tools.built_ins.enable_schema_tool",
+                        ),
                         self.grant_recovery(),
                     ));
                 };
@@ -500,13 +681,16 @@ impl Tool for DbTool {
             "query" => {
                 let Some(query) = &self.query else {
                     return Err(db_error(
-                        "db query is not granted on this agent; enable Tools.datastore.enable_defra_query",
+                        self.ungranted_domain_message(
+                            "query",
+                            "Tools.datastore.enable_defra_query",
+                        ),
                         self.grant_recovery(),
                     ));
                 };
                 if sub_argv.is_empty() {
                     return Err(db_error(
-                        "db query requires a verb (fields|find|count|search|explain). \
+                        "db query requires a verb (fields|find|count|search|explain) and options.collection (never in argv). \
                          Example: {\"argv\":[\"query\",\"find\"],\"options\":{\"collection\":\"Shipment\",\"fields\":[\"reference\"]}}",
                         json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query"]}}),
                     ));
@@ -525,11 +709,23 @@ impl Tool for DbTool {
                         .and_then(Value::as_str)
                         .map(|name| vec![name.to_owned()])
                         .unwrap_or_default();
+                    let datastore = match &self.caller {
+                        Some((access, node_did, agent_did)) => {
+                            crate::builtin::defra_write::load_caller_datastore(
+                                access, node_did, agent_did,
+                            )
+                            .await
+                        }
+                        None => None,
+                    };
                     return Err(db_error(
-                        "db mutate is not granted on this agent; configure Tools.datastore.write_collections",
+                        self.ungranted_domain_message(
+                            "mutate",
+                            "Tools.datastore.write_collections",
+                        ),
                         crate::builtin::defra_write::write_grant_guidance(
                             self.holds_tools,
-                            None,
+                            datastore.as_ref(),
                             &collections,
                         ),
                     ));
@@ -551,14 +747,20 @@ impl Tool for DbTool {
             "p2p" => {
                 let Some(p2p) = &self.p2p else {
                     return Err(db_error(
-                        "db p2p is not granted on this agent; enable Tools.built_ins.enable_p2p_tool",
+                        self.ungranted_domain_message("p2p", "Tools.built_ins.enable_p2p_tool"),
                         self.grant_recovery(),
                     ));
                 };
                 if sub_argv.is_empty() {
+                    let cmds = if p2p.mutates_enabled() {
+                        "status|network|pairings|enrollment"
+                    } else {
+                        "status|network|pairings list/get|enrollment pending/history"
+                    };
                     return Err(db_error(
-                        "db p2p requires a command (status|network|pairings|enrollment). \
-                         Example: {\"argv\":[\"p2p\",\"status\"]}",
+                        format!(
+                            "db p2p requires a command ({cmds}). Example: {{\"argv\":[\"p2p\",\"status\"]}}"
+                        ),
                         json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "p2p"]}}),
                     ));
                 }
@@ -573,7 +775,8 @@ impl Tool for DbTool {
                 .map_err(|error| DbError(error.to_string()))
             }
             other => {
-                let recovery = if let Some(suggested) = suggest_domain(other) {
+                let granted = self.granted_subcommands();
+                let recovery = if let Some(suggested) = suggest_domain(other, &granted) {
                     let mut fixed_argv = vec![suggested.to_owned()];
                     if other == "write" {
                         fixed_argv.extend(sub_argv);
@@ -588,13 +791,11 @@ impl Tool for DbTool {
                 } else {
                     json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help"]}})
                 };
+                let verbs = self.advertised_verbs().join(", ");
+                let examples = self.examples_clause();
                 Err(db_error(
                     format!(
-                        "unknown db subcommand {other:?}; valid top-level verbs are schema, query, mutate, p2p, help. \
-                         Examples: {{\"argv\":[\"schema\",\"collection\",\"list\"]}}, \
-                         {{\"argv\":[\"query\",\"find\"],\"options\":{{\"collection\":\"Shipment\",\"fields\":[\"reference\"]}}}}, \
-                         {{\"argv\":[\"mutate\",\"preview\",\"create\"],\"options\":{{\"collection\":\"Shipment\",\"input\":{{\"reference\":\"S1\"}}}}}}, \
-                         {{\"argv\":[\"p2p\",\"status\"]}}"
+                        "unknown db subcommand {other:?}; valid top-level verbs are {verbs}. {examples}"
                     ),
                     recovery,
                 ))

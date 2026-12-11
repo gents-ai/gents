@@ -1639,10 +1639,15 @@ async fn schema_definition_names_resources_and_verbs() {
     let tool = DbTool::for_schema(SchemaTool::new(db.node.clone()));
     let def = Tool::definition(&tool, String::new()).await;
     assert_eq!(def.name, DB_TOOL_NAME);
-    for expected in ["schema", "query", "mutate", "p2p"] {
+    assert!(
+        def.description.contains("schema"),
+        "missing \"schema\" in description: {}",
+        def.description
+    );
+    for ungranted in ["query", "mutate", "p2p"] {
         assert!(
-            def.description.contains(expected),
-            "missing {expected:?} in description: {}",
+            !def.description.contains(ungranted),
+            "ungranted {ungranted:?} leaked in schema-only description: {}",
             def.description
         );
     }
@@ -2062,6 +2067,72 @@ async fn schema_read_only_aliases_execute_while_mutations_stay_strict() {
             .unwrap()
             .is_some(),
         "AliasDelivery must not be removed"
+    );
+
+    // view list works read-only and lists active views; plural views list self-corrects cleanly.
+    let _ = apply(
+        &tool,
+        json!({"argv":["view","create"],"options":{"query":"AliasDelivery { reference }","sdl":"type AliasView @materialized(if: false) { reference: String }"}}),
+    )
+    .await;
+    let listed_views = call(&tool, json!({"argv": ["view", "list"]})).await;
+    let views = listed_views["views"].as_array().unwrap();
+    assert!(
+        views
+            .iter()
+            .any(|v| v["Name"] == "AliasView" && v["SourceCollection"] == "AliasDelivery"),
+        "{listed_views}"
+    );
+    let plural_views = refusal(&tool, json!({"argv": ["views", "list"]})).await;
+    assert_eq!(
+        plural_views["recovery"]["args"]["argv"],
+        json!(["schema", "view", "list"]),
+        "{plural_views}"
+    );
+    let recovered_views = call(&tool, plural_views["recovery"]["args"].clone()).await;
+    assert!(
+        recovered_views["views"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["Name"] == "AliasView"),
+        "{recovered_views}"
+    );
+
+    // collection get with scope/sdl does not falsely blame missing positional NAME.
+    for opt in [json!({"scope": "all"}), json!({"sdl": true})] {
+        let refused = refusal(
+            &tool,
+            json!({"argv": ["collection", "get", "AliasDelivery"], "options": opt}),
+        )
+        .await;
+        let msg = refused["error"].as_str().unwrap();
+        assert!(
+            msg.contains("takes no options") && !msg.contains("Pass the target name positionally"),
+            "{opt}: {refused}"
+        );
+    }
+
+    // collection fields preserves options.collection and --flags are corrected cleanly.
+    let fields_refused = refusal(
+        &tool,
+        json!({"argv": ["collection", "fields"], "options": {"collection": "AliasDelivery"}}),
+    )
+    .await;
+    assert_eq!(
+        fields_refused["recovery"]["args"]["argv"],
+        json!(["schema", "collection", "get", "AliasDelivery"]),
+        "{fields_refused}"
+    );
+    let flag_refused = refusal(
+        &tool,
+        json!({"argv": ["collection", "get", "AliasDelivery", "--scope", "all"]}),
+    )
+    .await;
+    assert_eq!(
+        flag_refused["recovery"]["args"]["argv"],
+        json!(["schema", "collection", "get", "AliasDelivery"]),
+        "{flag_refused}"
     );
 
     node.shutdown().await.unwrap();

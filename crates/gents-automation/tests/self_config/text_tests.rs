@@ -841,7 +841,7 @@ async fn datastore_help_says_what_fill_means() {
         "fill: correlation uses the request/trigger correlation ID",
         "Omit fill for caller-supplied values",
         "omitted or empty means none",
-        "active on your next tool call in this response",
+        "active on your next top-level tool call",
         r#"Caller value: {"name":"correlation"}. Runtime ID: {"name":"request_correlation","fill":"correlation"}"#,
     ] {
         assert!(page.contains(line), "{line}\n{page}");
@@ -2213,7 +2213,7 @@ async fn help_pages_stay_within_their_size_ceilings() {
         "{groups}"
     );
     assert!(groups.contains("A group in set replaces that whole group"));
-    assert!(groups.contains("from your next turn"), "{groups}");
+    assert!(groups.contains("next top-level tool call"), "{groups}");
     assert!(
         !groups.contains("clamped to"),
         "the group list carries no shapes: {groups}"
@@ -2266,10 +2266,7 @@ async fn receipts_stay_within_their_size_ceilings() {
         echoed["to"]["chars"].is_u64() && echoed["to"]["sha256"].is_string(),
         "a long value the caller sent is summarized: {created}"
     );
-    assert!(
-        created.contains("next tool call in this same response"),
-        "{created}"
-    );
+    assert!(created.contains("next top-level tool call"), "{created}");
     let read = text(&tools, json!({"argv":["datastore","get","isles"]})).await;
     assert!(
         read.contains("latest_snapshot"),
@@ -2292,7 +2289,7 @@ async fn receipts_stay_within_their_size_ceilings() {
     )
     .await;
     assert!(
-        tools_update.contains("next tool call in this same response"),
+        tools_update.contains("next top-level tool call"),
         "{tools_update}"
     );
     let validate = text(&tools, json!({"argv":["validate"]})).await;

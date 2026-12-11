@@ -282,7 +282,7 @@ where
         match admitted {
             Ok(()) => Ok(()),
             Err(ToolsOperationError::DropsSettings { dropped, groups }) => bail!(
-                "this would drop existing settings from these Tools: {}. Send them back in set (see [\"tools\",\"get\"]), or to drop them on purpose add options.allow-drop = {:?}",
+                "set replaces the whole top-level group, so this would drop existing settings from these Tools: {}. Read current Tools with [\"tools\",\"get\"], merge every existing field you want to keep back into set, and retry — or to drop those fields intentionally pass options={{\"allow-drop\":{:?}}}",
                 dropped.join(", "),
                 groups.join(",")
             ),

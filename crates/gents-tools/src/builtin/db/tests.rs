@@ -62,7 +62,7 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
         );
     }
 
-    // Help always works and reports granted subcommands.
+    // Help overview always works and reports granted subcommands; ungranted domains are refused.
     let help: Value = serde_json::from_str(
         &tool
             .call(
@@ -74,29 +74,32 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
     )
     .unwrap();
     assert_eq!(help["granted"], json!([]));
+    assert_eq!(help["examples"], json!({}));
+    assert_eq!(help["topics"], json!([]));
 
-    // Subcommand help pages work even before a subcommand is granted.
     for topic in ["schema", "query", "mutate", "p2p"] {
-        let out = tool
+        let err = tool
             .call(
                 serde_json::from_value(json!({"argv": ["help", topic]})).unwrap(),
                 &env,
             )
             .await
-            .unwrap_or_else(|e| panic!("help {topic} failed: {e}"));
-        assert!(!out.is_empty());
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("not granted"), "help {topic}: {err}");
     }
-    let enrollment_help = tool
+    let enrollment_err = tool
         .call(
             serde_json::from_value(json!({"argv": ["p2p", "help", "enrollment"]})).unwrap(),
             &env,
         )
         .await
-        .unwrap();
-    assert!(enrollment_help.contains("offer_token"), "{enrollment_help}");
+        .unwrap_err()
+        .to_string();
+    assert!(enrollment_err.contains("not granted"), "{enrollment_err}");
 
-    // Unknown subcommand lists all valid verbs and suggests prefixed recovery for bare subcommands.
-    let bare_err: Value = serde_json::from_str(
+    // Without grants, bare subcommands never suggest ungranted domains or list ungranted verbs.
+    let ungranted_bare_err: Value = serde_json::from_str(
         &tool
             .call(
                 serde_json::from_value(
@@ -110,18 +113,47 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
             .to_string(),
     )
     .unwrap();
+    assert_eq!(
+        ungranted_bare_err["recovery"],
+        json!({"tool": "db", "args": {"argv": ["help"]}})
+    );
+    let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let query_tool = DbTool::for_query(crate::builtin::defra_query::DefraQueryTool::new(
+        node.clone(),
+        crate::builtin::defra_query::CollectionScope::all(),
+    ));
+    let bare_err: Value = serde_json::from_str(
+        &query_tool
+            .call(
+                serde_json::from_value(
+                    json!({"argv": ["find"], "options": {"collection": "Ship"}}),
+                )
+                .unwrap(),
+                &env,
+            )
+            .await
+            .unwrap_err()
+            .to_string(),
+    )
+    .unwrap();
     let message = bare_err["error"].as_str().unwrap();
-    for verb in ["schema", "query", "mutate", "p2p", "help"] {
-        assert!(message.contains(verb), "missing {verb} in {message}");
-    }
+    assert!(
+        message.contains("query") && message.contains("help"),
+        "{message}"
+    );
+    assert!(
+        !message.contains("mutate") && !message.contains("p2p"),
+        "{message}"
+    );
     assert_eq!(
         bare_err["recovery"],
         json!({"tool": "db", "args": {"argv": ["query", "find"], "options": {"collection": "Ship"}}})
     );
+    node.shutdown().await.expect("shut down test node");
 }
 
 #[nuclei::test]
-async fn schema_dash_help_is_consistent_with_and_without_schema_grant() {
+async fn schema_dash_help_requires_schema_grant_and_keeps_consistent_forms() {
     let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
     let env = ToolCallEnvelope::default();
     let without_schema = DbTool::new();
@@ -133,18 +165,24 @@ async fn schema_dash_help_is_consistent_with_and_without_schema_grant() {
         json!(["schema", "collection", "preview", "create", "--help"]),
         json!(["help", "schema", "collection", "create"]),
     ] {
-        let a = without_schema
+        let refused = without_schema
             .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
             .await
-            .unwrap();
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains("not granted"), "{argv}: {refused}");
+        assert!(
+            !refused.contains("Tools."),
+            "caller without tools category must not be told to enable Tools directly: {refused}"
+        );
+
         let b = with_schema
             .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
             .await
             .unwrap();
-        assert_eq!(a, b, "{argv}");
         assert!(
-            a.contains(r#"{"argv":["schema","collection","preview","create"]"#),
-            "{argv}: {a}"
+            b.contains(r#"{"argv":["schema","collection","preview","create"]"#),
+            "{argv}: {b}"
         );
     }
 
@@ -153,7 +191,20 @@ async fn schema_dash_help_is_consistent_with_and_without_schema_grant() {
 
 #[nuclei::test]
 async fn db_help_accepts_empty_and_null_options_but_rejects_non_empty() {
-    let tool = DbTool::new();
+    let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let tool = DbTool::new()
+        .with_schema(crate::builtin::schema_help::SchemaTool::new(node.clone()))
+        .with_query(crate::builtin::defra_query::DefraQueryTool::new(
+            node.clone(),
+            crate::builtin::defra_query::CollectionScope::all(),
+        ))
+        .with_mutate(std::sync::Arc::new(DbTool::new()))
+        .with_p2p(crate::builtin::p2p::P2pTool::new(
+            node.clone(),
+            None,
+            None,
+            false,
+        ));
     let env = ToolCallEnvelope::default();
 
     for payload in [
@@ -181,14 +232,18 @@ async fn db_help_accepts_empty_and_null_options_but_rejects_non_empty() {
         .unwrap_err()
         .to_string();
     assert!(err.contains("help accepts argv only"), "{err}");
+    node.shutdown().await.expect("shut down test node");
 }
 
 #[nuclei::test]
 async fn db_help_routes_schema_root_topics_and_collection_get_hints_target() {
-    let tool = DbTool::new();
+    let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let with_schema =
+        DbTool::for_schema(crate::builtin::schema_help::SchemaTool::new(node.clone()));
+    let with_mutate = DbTool::for_mutate(std::sync::Arc::new(DbTool::new()));
     let env = ToolCallEnvelope::default();
 
-    let collections = tool
+    let collections = with_schema
         .call(
             serde_json::from_value(json!({"argv": ["help", "collections"]})).unwrap(),
             &env,
@@ -201,7 +256,7 @@ async fn db_help_routes_schema_root_topics_and_collection_get_hints_target() {
         "{collections}"
     );
 
-    let nullability = tool
+    let nullability = with_schema
         .call(
             serde_json::from_value(json!({"argv": ["help", "fields", "nullability"]})).unwrap(),
             &env,
@@ -213,7 +268,7 @@ async fn db_help_routes_schema_root_topics_and_collection_get_hints_target() {
         "{nullability}"
     );
 
-    let mutate = tool
+    let mutate = with_mutate
         .call(
             serde_json::from_value(json!({"argv": ["help", "mutate", "create"]})).unwrap(),
             &env,
@@ -222,9 +277,6 @@ async fn db_help_routes_schema_root_topics_and_collection_get_hints_target() {
         .unwrap();
     assert!(mutate.contains("next_call.args"), "{mutate}");
 
-    let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
-    let with_schema =
-        DbTool::for_schema(crate::builtin::schema_help::SchemaTool::new(node.clone()));
     let err: Value = serde_json::from_str(
         &with_schema
             .call(
@@ -246,5 +298,108 @@ async fn db_help_routes_schema_root_topics_and_collection_get_hints_target() {
             && msg.contains(r#"["schema", "collection", "get", NAME]"#),
         "{msg}"
     );
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn db_advertised_verbs_conform_to_lean() {
+    use gents_lean_vocab::families::tool_policy_advertised_surface_db_advertised_verbs as family;
+    let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let env = ToolCallEnvelope::default();
+    let cases = family::cases();
+    assert_eq!(cases.len(), 16);
+
+    for case in cases {
+        let mut tool = DbTool::new();
+        if case.input.has_schema {
+            tool = tool.with_schema(crate::builtin::schema_help::SchemaTool::new(node.clone()));
+        }
+        if case.input.has_query {
+            tool = tool.with_query(crate::builtin::defra_query::DefraQueryTool::new(
+                node.clone(),
+                crate::builtin::defra_query::CollectionScope::all(),
+            ));
+        }
+        if case.input.has_mutate {
+            tool = tool.with_mutate(std::sync::Arc::new(DbTool::new()));
+        }
+        if case.input.has_p2p {
+            tool = tool.with_p2p(crate::builtin::p2p::P2pTool::new(
+                node.clone(),
+                None,
+                None,
+                false,
+            ));
+        }
+
+        let def = tool.definition(String::new()).await;
+        let params_bytes = serde_json::to_vec(&def.parameters).unwrap().len();
+        assert!(
+            params_bytes < 500,
+            "db parameters schema must stay under 500 bytes, got {params_bytes}"
+        );
+        let argv_desc = def.parameters["properties"]["argv"]["description"]
+            .as_str()
+            .unwrap();
+        let top_help: Value = serde_json::from_str(
+            &tool
+                .call(
+                    serde_json::from_value(json!({"argv": ["help"]})).unwrap(),
+                    &env,
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let top_help_text = top_help["help"].as_str().unwrap();
+
+        let mut advertised = Vec::new();
+        for domain in ["schema", "query", "mutate", "p2p"] {
+            let quoted = format!("\"{domain}\"");
+            let in_def = def.description.contains(domain) && argv_desc.contains(&quoted);
+            let in_top_help = top_help["granted"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == domain)
+                && top_help["examples"].get(domain).is_some()
+                && top_help_text.contains(domain);
+            assert_eq!(
+                in_def, in_top_help,
+                "{domain} mismatch for {:?}: def={:?} top={top_help}",
+                case.input, def.description
+            );
+            if in_def {
+                advertised.push(domain.to_owned());
+            } else {
+                // Ungranted domains must also be absent from empty/unknown errors and refused by dispatch_help.
+                let empty_err = tool
+                    .call(serde_json::from_value(json!({"argv": []})).unwrap(), &env)
+                    .await
+                    .unwrap_err()
+                    .to_string();
+                assert!(
+                    !empty_err.contains(domain),
+                    "empty_err leaked {domain}: {empty_err}"
+                );
+                let help_err = tool
+                    .call(
+                        serde_json::from_value(json!({"argv": ["help", domain]})).unwrap(),
+                        &env,
+                    )
+                    .await
+                    .unwrap_err()
+                    .to_string();
+                assert!(
+                    help_err.contains("not granted"),
+                    "help {domain}: {help_err}"
+                );
+            }
+        }
+        assert!(def.description.contains("help") && argv_desc.contains("\"help\""));
+        advertised.push("help".to_owned());
+        case.check(advertised);
+    }
+
     node.shutdown().await.expect("shut down test node");
 }

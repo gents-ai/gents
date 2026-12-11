@@ -19,3 +19,55 @@ fn generated_run_addressing_matches_lean() {
         )
     });
 }
+
+#[nuclei::test]
+async fn watched_collections_resolves_grouped_event_group_state_to_event_source_collection() {
+    let db = gents_store::test_support::TestStore::start(
+        "eval-runs-grouped-source",
+        gents_automation::lifecycle_hooks::composition(),
+    )
+    .await;
+    let owner = db.node_identity.did().to_owned();
+    let access =
+        ConfigAccess::local_as(db.node.clone(), identity::Did::new(owner.as_str()).unwrap());
+    let escaped = escape_graphql_string(&owner);
+
+    access
+        .write(
+            "test.seed_grouped_sources",
+            &format!(
+                r#"mutation {{
+                    create_EventSource(input: {{ node_did: "{escaped}", event_source_id: "ballots-src", source_collection: "BoardBallot", event_kind: "created" }}) {{ _docID }}
+                    create_Trigger(input: {{ node_did: "{escaped}", trigger_id: "quorum-trigger", task_id: "t1", source: {{ kind: "event", event_source_id: "ballots-src" }}, enabled: true }}) {{ _docID }}
+                }}"#,
+            ),
+        )
+        .await
+        .unwrap();
+    access
+        .write(
+            "test.seed_grouped_fires",
+            &format!(
+                r#"mutation {{
+                    create_TriggerFire(input: [
+                        {{ owner_did: "{escaped}", fire_key: "fk-group", fire_sequence: 1, trigger_id: "quorum-trigger", task_id: "t1", source_collection: "EventGroupState", source_doc_id: "grp-1", request_id: "req-group" }},
+                        {{ owner_did: "{escaped}", fire_key: "fk-direct", fire_sequence: 2, trigger_id: "direct-trigger", task_id: "t2", source_collection: "DirectDoc", source_doc_id: "doc-1", request_id: "req-direct" }}
+                    ]) {{ _docID }}
+                }}"#,
+            ),
+        )
+        .await
+        .unwrap();
+
+    let watched = watched_collections(&access, &owner).await.unwrap();
+    assert_eq!(
+        watched.get("req-group").map(String::as_str),
+        Some("BoardBallot")
+    );
+    assert_eq!(
+        watched.get("req-direct").map(String::as_str),
+        Some("DirectDoc")
+    );
+
+    db.node.shutdown().await.unwrap();
+}

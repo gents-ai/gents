@@ -510,24 +510,48 @@ pub(crate) async fn load_workspace_root_policy_in_txn(
     ))
 }
 
-/// The stored path of the enabled WorkspaceRoot, visible to the transaction's
-/// actor, whose resolution contains `root`. Reader grants name a root by this
-/// exact stored path, which can differ from its canonical resolution.
-pub(crate) async fn published_root_covering_in_txn(
+#[derive(Debug, Deserialize)]
+struct WorkspaceRootDocRow {
+    #[serde(rename = "_docID")]
+    doc_id: Option<String>,
+    root_path: Option<String>,
+    enabled: Option<bool>,
+}
+
+/// The `_docID` and stored `root_path` of the enabled WorkspaceRoot visible to
+/// `txn`'s actor whose resolution contains `root`.
+pub(crate) async fn published_root_doc_covering_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     node_did: &str,
     root: &Path,
-) -> Result<Option<String>> {
+) -> Result<Option<(String, String)>> {
     let complete = txn.collection_has_no_document_policy("WorkspaceRoot");
+    let query = if complete {
+        "{ WorkspaceRoot { _docID root_path enabled } }".to_owned()
+    } else {
+        format!(
+            "{{ WorkspaceRoot(filter: {{node_did: {{_eq: \"{}\"}}}}) {{ _docID root_path enabled }} }}",
+            gents_store::graphql::escape_graphql_string(node_did)
+        )
+    };
     let response = txn
-        .execute(&workspace_root_query(complete, node_did))
+        .execute(&query)
         .await
         .context("querying WorkspaceRoot paths in configuration transaction")?;
-    for document in decode_workspace_root_rows(&response)? {
+    let rows = response
+        .get("data")
+        .and_then(|data| data.get("WorkspaceRoot"))
+        .context("WorkspaceRoot policy query omitted rows")?;
+    let documents: Vec<WorkspaceRootDocRow> =
+        serde_json::from_value(rows.clone()).context("decoding WorkspaceRoot policy rows")?;
+    for document in documents {
         let Some(path) = document
             .root_path
             .filter(|_| document.enabled.unwrap_or(false))
         else {
+            continue;
+        };
+        let Some(doc_id) = document.doc_id.filter(|id| !id.is_empty()) else {
             continue;
         };
         let Ok(published) = resolve_configured_tool_root(Path::new(path.trim())) else {
@@ -537,10 +561,23 @@ pub(crate) async fn published_root_covering_in_txn(
             resolve_admitted_tool_root(root, [published.as_path()]),
             Ok(RootAdmission::Admitted(_))
         ) {
-            return Ok(Some(path));
+            return Ok(Some((doc_id, path)));
         }
     }
     Ok(None)
+}
+
+/// The stored path of the enabled WorkspaceRoot, visible to the transaction's
+/// actor, whose resolution contains `root`. Reader grants name a root by this
+/// exact stored path, which can differ from its canonical resolution.
+pub(crate) async fn published_root_covering_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
+    root: &Path,
+) -> Result<Option<String>> {
+    Ok(published_root_doc_covering_in_txn(txn, node_did, root)
+        .await?
+        .map(|(_, path)| path))
 }
 
 /// The stored paths of every enabled WorkspaceRoot, visible to the
@@ -708,18 +745,49 @@ pub async fn agents_tool_root_readers(
 /// another Agent never grants it, even with relationship delegation.
 /// `known_missing` is true for a newly created Agent, which holds no
 /// relationship yet; otherwise the caller cannot see the Agent's relationships.
+/// Verification outcome for a foreign agent's `WorkspaceRoot` reader status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RootAccessVisibility {
+    /// Agent creation: no reader grant can exist yet.
+    KnownMissingOnCreate,
+    /// Observed via native ACP that `agent_did` lacks `reader` on the root.
+    VerifiedMissing,
+    /// Caller lacks standing to verify whether `agent_did` holds `reader`.
+    Unverified,
+}
+
 pub(crate) fn reader_grant_step(
     agent_did: &str,
     published_root: Option<&str>,
     home: Option<&std::path::Path>,
     known_missing: bool,
 ) -> serde_json::Value {
+    let visibility = if known_missing {
+        RootAccessVisibility::KnownMissingOnCreate
+    } else {
+        RootAccessVisibility::Unverified
+    };
+    reader_grant_step_for(agent_did, published_root, home, visibility)
+}
+
+pub(crate) fn reader_grant_step_for(
+    agent_did: &str,
+    published_root: Option<&str>,
+    home: Option<&std::path::Path>,
+    visibility: RootAccessVisibility,
+) -> serde_json::Value {
     let (answer, user_command) = match (published_root, home) {
         (Some(root), Some(home)) => (
-            if known_missing {
-                format!("Saved, but {agent_did} cannot use its host tools yet: a User must grant it reader on the published WorkspaceRoot {root}. Until then the runtime cannot load its tools and reports the agent unavailable.")
-            } else {
-                format!("{agent_did} uses host tools only if a User granted it reader on the published WorkspaceRoot {root}; without that grant the runtime cannot load its tools and the agent is unavailable (`agent new` to it is not offered).")
+            match visibility {
+                RootAccessVisibility::KnownMissingOnCreate => format!(
+                    "Saved, but {agent_did} cannot use its host tools yet: a User must grant it reader on the published WorkspaceRoot {root}. Until then the runtime cannot load its tools and reports the agent unavailable."
+                ),
+                RootAccessVisibility::VerifiedMissing => format!(
+                    "{agent_did} does not hold reader on the published WorkspaceRoot {root}; a User must grant it before its host tools can load."
+                ),
+                RootAccessVisibility::Unverified => format!(
+                    "Cannot verify from this caller's permissions whether {agent_did} holds reader on the published WorkspaceRoot {root}; host tools work if a User already granted reader, otherwise ask a User to run user_command."
+                ),
             },
             gents_protocol::node_readiness::workspace_root_reader_grant(
                 root,
@@ -728,17 +796,30 @@ pub(crate) fn reader_grant_step(
             ),
         ),
         (Some(root), None) => (
-            if known_missing {
-                format!("Saved, but {agent_did} cannot use its host tools yet: a User must grant it reader on the published WorkspaceRoot {root}. Until then the runtime cannot load its tools and reports the agent unavailable.")
-            } else {
-                format!("{agent_did} uses host tools only if a User granted it reader on the published WorkspaceRoot {root}; without that grant the runtime cannot load its tools and the agent is unavailable (`agent new` to it is not offered).")
+            match visibility {
+                RootAccessVisibility::KnownMissingOnCreate => format!(
+                    "Saved, but {agent_did} cannot use its host tools yet: a User must grant it reader on the published WorkspaceRoot {root}. Until then the runtime cannot load its tools and reports the agent unavailable."
+                ),
+                RootAccessVisibility::VerifiedMissing => format!(
+                    "{agent_did} does not hold reader on the published WorkspaceRoot {root}; a User must grant it before its host tools can load."
+                ),
+                RootAccessVisibility::Unverified => format!(
+                    "Cannot verify from this caller's permissions whether {agent_did} holds reader on the published WorkspaceRoot {root}; host tools work if a User already granted reader, otherwise ask a User to run user_command."
+                ),
             },
             format!(
                 "gents config workspace-root grant-reader --path {root} --agent-did {agent_did}"
             ),
         ),
         (None, home) => (
-            format!("{agent_did} uses host tools read through a WorkspaceRoot this node has not published. Until a User publishes one and grants {agent_did} reader on it, the runtime cannot load its tools and the agent is unavailable."),
+            match visibility {
+                RootAccessVisibility::KnownMissingOnCreate | RootAccessVisibility::VerifiedMissing => format!(
+                    "{agent_did} uses host tools read through a WorkspaceRoot this node has not published. Until a User publishes one and grants {agent_did} reader on it, the runtime cannot load its tools and the agent is unavailable."
+                ),
+                RootAccessVisibility::Unverified => format!(
+                    "Cannot verify whether a published WorkspaceRoot covers {agent_did}'s tool root from this caller's permissions; if a User has not granted {agent_did} reader on a covering WorkspaceRoot yet, ask a User to list and grant one."
+                ),
+            },
             match home {
                 Some(home) => gents_protocol::node_readiness::workspace_root_list_call(home),
                 None => "gents config workspace-root list".to_owned(),
@@ -748,9 +829,14 @@ pub(crate) fn reader_grant_step(
     let target_guidance = home
         .is_none()
         .then_some(gents_protocol::node_readiness::TARGET_GUIDANCE);
+    let state = match visibility {
+        RootAccessVisibility::KnownMissingOnCreate => "waiting_for_user",
+        RootAccessVisibility::VerifiedMissing => "requires_user_grant",
+        RootAccessVisibility::Unverified => "unverified",
+    };
     serde_json::json!({
         "target_guidance": target_guidance,
-        "state": if known_missing { "waiting_for_user" } else { "requires_user_grant" },
+        "state": state,
         "published_root": published_root,
         "answer": answer,
         "user_command": user_command,
