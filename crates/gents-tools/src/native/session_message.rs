@@ -33,6 +33,10 @@ impl AgentTool {
         Self { config }
     }
 
+    pub(crate) fn advertised_verbs(&self) -> Vec<&'static str> {
+        gents_session::session::message::agent_advertised_verbs(self.config.agent_new_enabled())
+    }
+
     fn allowed_target_names(&self) -> Vec<String> {
         self.config
             .targets
@@ -92,6 +96,12 @@ fn argv_options_parameters() -> Value {
 
 pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> String {
     let can_new = config.agent_new_enabled();
+    let advertised = gents_session::session::message::agent_advertised_verbs(can_new);
+    let non_help_verbs: Vec<&str> = advertised
+        .iter()
+        .copied()
+        .filter(|verb| *verb != "help")
+        .collect();
     let targets: Vec<Value> = config
         .targets
         .iter()
@@ -102,47 +112,26 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
             })
         })
         .collect();
-    let valid_verbs = if can_new {
-        "list, new, message, sessions, read, interrupt, stop, resume"
-    } else {
-        "list, message, sessions, read, interrupt, stop, resume"
-    };
+    let valid_verbs = non_help_verbs.join(", ");
     let payload = match topic.map(str::trim) {
         None | Some("") | Some("help") => {
-            let mut verbs = serde_json::Map::from_iter([(
-                "list".to_owned(),
-                json!("argv=[\"list\"] — list configured agents."),
-            )]);
-            if can_new {
-                verbs.insert(
-                    "new".to_owned(),
-                    json!("argv=[\"new\", \"<agent>\"] options={prompt|message|task, title?} — start a delegated session in the background."),
-                );
-            }
-            verbs.insert(
-                "message".to_owned(),
-                json!("argv=[\"message\", \"<session_id>\"] options={message|prompt|task, delivery?} — send a message to a reachable session."),
-            );
-            verbs.insert(
-                "sessions".to_owned(),
-                json!("argv=[\"sessions\"] options={filter?|agent|status|relationship|..., cursor?, limit?} — list reachable sessions."),
-            );
-            verbs.insert(
-                "read".to_owned(),
-                json!("argv=[\"read\", \"<session_id>\"] options={view?, limit?, cursor?, request_id?} — inspect a session (last, recent, status); or argv=[\"read\"] options={request_id, view?} to read a request by its id alone."),
-            );
-            verbs.insert(
-                "interrupt".to_owned(),
-                json!("argv=[\"interrupt\", \"<session_id>\"] — interrupt the current turn and pause its Goal."),
-            );
-            verbs.insert(
-                "stop".to_owned(),
-                json!("argv=[\"stop\", \"<session_id>\"] — stop a same-node session, drain queued requests, and pause its Goal."),
-            );
-            verbs.insert(
-                "resume".to_owned(),
-                json!("argv=[\"resume\", \"<session_id>\"] — clear the stop latch and resume a paused same-node session."),
-            );
+            let verb_entries = |verb: &str| -> Option<Value> {
+                Some(match verb {
+                    "list" => json!("argv=[\"list\"] — list configured agents."),
+                    "new" => json!("argv=[\"new\", \"<agent>\"] options={prompt|message|task, title?} — start a delegated session in the background."),
+                    "message" => json!("argv=[\"message\", \"<session_id>\"] options={message|prompt|task, delivery?} — send a message to a reachable session."),
+                    "sessions" => json!("argv=[\"sessions\"] options={filter?|agent|status|relationship|..., cursor?, limit?} — list reachable sessions."),
+                    "read" => json!("argv=[\"read\", \"<session_id>\"] options={view?, limit?, cursor?, request_id?} — inspect a session (last, recent, status); or argv=[\"read\"] options={request_id, view?} to read a request by its id alone."),
+                    "interrupt" => json!("argv=[\"interrupt\", \"<session_id>\"] — interrupt the current turn and pause its Goal."),
+                    "stop" => json!("argv=[\"stop\", \"<session_id>\"] — stop a same-node session, drain queued requests, and pause its Goal."),
+                    "resume" => json!("argv=[\"resume\", \"<session_id>\"] — clear the stop latch and resume a paused same-node session."),
+                    _ => return None,
+                })
+            };
+            let verbs: serde_json::Map<String, Value> = non_help_verbs
+                .iter()
+                .filter_map(|verb| verb_entries(verb).map(|entry| ((*verb).to_owned(), entry)))
+                .collect();
             if can_new {
                 json!({
                     "ok": true,
@@ -367,14 +356,32 @@ impl Tool for AgentTool {
     }
 
     async fn definition(&self, _prompt: String) -> ToolDefinition {
-        let description = if self.config.agent_new_enabled() {
-            let targets = self.allowed_target_names().join(", ");
+        let targets = self.allowed_target_names().join(", ");
+        let can_new = self.config.agent_new_enabled();
+        let verbs: Vec<String> = self
+            .advertised_verbs()
+            .into_iter()
+            .map(|verb| match verb {
+                "new" => format!("new <agent> (targets: {targets})"),
+                "message" => "message <session_id>".to_owned(),
+                "read" => "read <session_id> | read options.request_id".to_owned(),
+                "interrupt" => "interrupt|stop|resume <session_id>".to_owned(),
+                "stop" | "resume" => String::new(),
+                "help" => "help [verb]".to_owned(),
+                other => other.to_owned(),
+            })
+            .filter(|entry| !entry.is_empty())
+            .collect();
+        let description = if can_new {
             format!(
-                "Delegate to and control agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: list, new <agent> (targets: {targets}), message <session_id>, sessions, read <session_id> | read options.request_id, interrupt|stop|resume <session_id>, help [verb]. new/message run in background; end turn for answer."
+                "Delegate to and control agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: {}. new/message run in background; end turn for answer.",
+                verbs.join(", ")
             )
         } else {
-            "Control and inspect agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: list, message <session_id>, sessions, read <session_id> | read options.request_id, interrupt|stop|resume <session_id>, help [verb]. message runs in background; end turn for answer."
-                .to_owned()
+            format!(
+                "Control and inspect agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: {}. message runs in background; end turn for answer.",
+                verbs.join(", ")
+            )
         };
         ToolDefinition {
             name: Self::NAME.to_owned(),
@@ -797,6 +804,9 @@ mod tests {
                 enabled: true,
                 targets,
             });
+            let advertised = agent.advertised_verbs();
+            case.check(advertised.iter().map(|verb| (*verb).to_owned()).collect());
+
             let def = agent.definition(String::new()).await;
             let def_json = serde_json::to_string(&def).unwrap();
             assert!(
@@ -858,38 +868,46 @@ mod tests {
 
             if !case.input.can_new {
                 assert!(!def.description.contains("new "), "{}", def.description);
+                assert!(!verbs_map.contains_key("new"), "{verbs_map:?}");
                 assert!(!empty_err.contains(" new,"), "{empty_err}");
                 assert!(!unknown_err.contains(" new,"), "{unknown_err}");
                 assert_eq!(new_help["ok"], false, "{new_help}");
+
+                // Grant must be checked BEFORE option validation when `new` is disabled.
+                let disabled_new = agent
+                    .call(
+                        AgentToolParams {
+                            argv: vec!["new".into(), "helper".into()],
+                            options: serde_json::Map::from_iter([("bogus".into(), json!(true))]),
+                        },
+                        &envelope,
+                    )
+                    .await
+                    .unwrap_err()
+                    .to_string();
+                assert!(disabled_new.contains("not enabled"), "{disabled_new}");
+                assert!(!disabled_new.contains("unknown option"), "{disabled_new}");
             } else {
+                assert!(
+                    def.description.contains("new <agent>"),
+                    "{}",
+                    def.description
+                );
+                assert!(verbs_map.contains_key("new"), "{verbs_map:?}");
                 assert_eq!(new_help["ok"], true, "{new_help}");
             }
-
-            let mut advertised = Vec::new();
-            for verb in [
-                "list",
-                "new",
-                "message",
-                "sessions",
-                "read",
-                "interrupt",
-                "stop",
-                "resume",
-            ] {
-                let in_help = verbs_map.contains_key(verb);
-                let in_def = if verb == "new" {
-                    def.description.contains("new <agent>")
+            for verb in advertised {
+                if verb == "help" {
+                    assert!(def.description.contains("help"), "{}", def.description);
                 } else {
-                    def.description.contains(verb)
-                };
-                assert_eq!(in_help, in_def, "{verb}: def={}", def.description);
-                if in_help {
-                    advertised.push(verb.to_owned());
+                    assert!(verbs_map.contains_key(verb), "{verb}: {verbs_map:?}");
+                    assert!(
+                        def.description.contains(verb),
+                        "{verb}: {}",
+                        def.description
+                    );
                 }
             }
-            assert!(def.description.contains("help"));
-            advertised.push("help".to_owned());
-            case.check(advertised);
         }
     }
 }

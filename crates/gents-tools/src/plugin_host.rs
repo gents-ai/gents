@@ -18,11 +18,24 @@ use gents_store::config_client::ConfigAccess;
 
 /// Caller capabilities passed to the application-write backend so error
 /// guidance never directs a caller to ungranted `db` or `config` actions.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DbWriteCapabilities {
-    pub has_query: bool,
+    pub query_scope: crate::builtin::defra_query::CollectionScope,
     pub has_schema: bool,
     pub holds_tools: bool,
+}
+
+impl DbWriteCapabilities {
+    pub fn allows_query(&self, collection: &str) -> bool {
+        self.query_scope.ensure_allowed(collection).is_ok()
+    }
+
+    pub fn has_any_query(&self) -> bool {
+        !matches!(
+            self.query_scope,
+            crate::builtin::defra_query::CollectionScope::None
+        )
+    }
 }
 
 /// The agent a plugin run acts for: its node and identities.

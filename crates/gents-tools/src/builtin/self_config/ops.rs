@@ -128,8 +128,12 @@ pub(crate) const PREVIEW_EFFECT: &str =
 pub const EFFECT_TIMING_NOTE: &str =
     "Own Tools change applies on your next top-level tool call (not later lines in the same script); exit the script and call it next without ending your reply. Other docs apply next request.";
 
-fn tools_save_warnings(target: SelfConfigTarget, merged: &Map<String, Value>) -> Vec<String> {
-    if target != SelfConfigTarget::Tools {
+fn tools_save_warnings(
+    target: SelfConfigTarget,
+    patch: &[(String, Option<Value>)],
+    merged: &Map<String, Value>,
+) -> Vec<String> {
+    if target != SelfConfigTarget::Tools || !patch.iter().any(|(field, _)| field == "remote") {
         return Vec::new();
     }
     let Some(remote) = merged.get("remote").filter(|v| !v.is_null()) else {
@@ -138,17 +142,34 @@ fn tools_save_warnings(target: SelfConfigTarget, merged: &Map<String, Value>) ->
     let Ok(remote) = serde_json::from_value::<gents_documents::RemoteTools>(remote.clone()) else {
         return Vec::new();
     };
-    remote
+    let empty_ids: Vec<String> = remote
         .services
         .into_iter()
         .filter(|service| service.tool_names.is_empty())
-        .map(|service| {
-            format!(
-                "remote.services entry {:?} has empty tool_names, so no tools from that service will be exposed; add exact MCP tool names to tool_names (inspect with mcp-service get {:?})",
-                service.mcp_service_id, service.mcp_service_id
-            )
-        })
-        .collect()
+        .map(|service| service.mcp_service_id)
+        .collect();
+    match empty_ids.as_slice() {
+        [] => Vec::new(),
+        [id] => vec![format!(
+            "remote.services entry {id:?} has empty tool_names (0 MCP tools exposed); add exact names (inspect with [\"mcp-service\",\"get\",{id:?}])"
+        )],
+        ids => {
+            let preview = ids
+                .iter()
+                .take(2)
+                .map(|id| format!("{id:?}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let extra = if ids.len() > 2 {
+                format!(" (+{} more)", ids.len() - 2)
+            } else {
+                String::new()
+            };
+            vec![format!(
+                "remote.services entries with empty tool_names (0 MCP tools exposed): {preview}{extra}; add exact names (inspect with [\"mcp-service\",\"get\",\"ID\"])"
+            )]
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -488,6 +509,10 @@ impl SelfConfigCore {
         &self.agent_did
     }
 
+    pub fn is_foreign_target(&self) -> bool {
+        self.lockout_agent_did != self.agent_did
+    }
+
     pub fn node_handle(&self) -> Arc<EmbeddedNode> {
         self.node.clone()
     }
@@ -701,7 +726,7 @@ impl SelfConfigCore {
             }
         };
 
-        let warnings = tools_save_warnings(request.target, &merged);
+        let warnings = tools_save_warnings(request.target, &request.patch, &merged);
         Ok(PatchOutcome {
             collection: request.target.collection_name(),
             agent_did: self.agent_did.clone(),
@@ -899,7 +924,7 @@ impl SelfConfigCore {
         .await?;
         let shared =
             shared_receipt(txn, request.target, &self.node_did, &unique_value, &merged).await?;
-        let warnings = tools_save_warnings(request.target, &merged);
+        let warnings = tools_save_warnings(request.target, &request.patch, &merged);
         Ok(PatchOutcome {
             collection: request.target.collection_name(),
             agent_did: self.agent_did.clone(),

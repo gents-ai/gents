@@ -20,8 +20,8 @@ pub mod target;
 
 pub use body::{load_configured_task, render_body, render_task_body};
 pub use command::{
-    parse_agent_command_str, parse_agent_command_str_for, AgentCommand, AgentCommandError,
-    AgentToolParams,
+    agent_advertised_verbs, parse_agent_command_str, parse_agent_command_str_for, AgentCommand,
+    AgentCommandError, AgentToolParams,
 };
 pub use commit::{
     commit, load_receipt, stage_planned_write_in_txn, CommitError, SessionMessageCall,

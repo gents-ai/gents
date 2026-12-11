@@ -131,7 +131,9 @@ async fn fired_requests(access: &ConfigAccess) -> Result<Vec<Value>> {
 }
 
 /// Each fired request's watched collection: `TriggerFire.source_collection`, or
-/// for grouped triggers (`"EventGroupState"`), the trigger's `EventSource.source_collection`.
+/// for grouped triggers (`"EventGroupState"`), the node trigger's
+/// `EventSource.source_collection` (neither `EventGroupState` nor
+/// `AgentRequest` stores `source_collection` directly).
 async fn watched_collections(
     access: &ConfigAccess,
     trial_did: &str,

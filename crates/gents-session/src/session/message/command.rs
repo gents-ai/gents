@@ -46,16 +46,27 @@ pub enum AgentCommand {
     Resume(AgentInterruptArgs),
 }
 
-const KNOWN_VERBS_WITH_NEW: &str =
-    "list, new, message, sessions, read, interrupt, stop, resume, or help";
-const KNOWN_VERBS_NO_NEW: &str = "list, message, sessions, read, interrupt, stop, resume, or help";
-
-fn known_verbs(can_new: bool) -> &'static str {
+pub fn agent_advertised_verbs(can_new: bool) -> Vec<&'static str> {
+    let mut verbs = vec!["list"];
     if can_new {
-        KNOWN_VERBS_WITH_NEW
-    } else {
-        KNOWN_VERBS_NO_NEW
+        verbs.push("new");
     }
+    verbs.extend([
+        "message",
+        "sessions",
+        "read",
+        "interrupt",
+        "stop",
+        "resume",
+        "help",
+    ]);
+    verbs
+}
+
+fn known_verbs(can_new: bool) -> String {
+    let verbs = agent_advertised_verbs(can_new);
+    let (last, rest) = verbs.split_last().expect("agent verbs include help");
+    format!("{}, or {last}", rest.join(", "))
 }
 
 fn reject_unknown_options(
@@ -248,6 +259,15 @@ impl AgentToolParams {
                 Ok(AgentCommand::List(AgentListArgs {}))
             }
             AgentVerb::New => {
+                if !can_new {
+                    return Err(AgentCommandError::new(
+                        "/argv/0",
+                        format!(
+                            "agent new is not enabled for this agent (no configured targets); expected {}. Call agent with {{\"argv\":[\"help\"]}}.",
+                            known_verbs(can_new)
+                        ),
+                    ));
+                }
                 reject_unknown_options(
                     &self.options,
                     &["agent", "prompt", "message", "task", "title"],

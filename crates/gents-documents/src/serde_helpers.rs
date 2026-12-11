@@ -107,6 +107,7 @@ where
             let mut de = serde_json::Deserializer::from_str(&s);
             let item =
                 serde_path_to_error::deserialize(&mut de).map_err(|error| error.to_string())?;
+            de.end().map_err(|error| error.to_string())?;
             Ok(vec![item])
         }
         Value::Array(items) => {
@@ -115,8 +116,10 @@ where
                 let parsed = match item {
                     Value::String(s) => {
                         let mut de = serde_json::Deserializer::from_str(&s);
-                        serde_path_to_error::deserialize(&mut de)
-                            .map_err(|error| format_item_error(index, error))
+                        let parsed = serde_path_to_error::deserialize(&mut de)
+                            .map_err(|error| format_item_error(index, error))?;
+                        de.end().map_err(|error| format!("[{index}]: {error}"))?;
+                        Ok(parsed)
                     }
                     other => serde_path_to_error::deserialize(other)
                         .map_err(|error| format_item_error(index, error)),

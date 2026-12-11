@@ -924,3 +924,29 @@ fn surface_tool_key_fields_type_error_preserves_nested_field_path() {
         "expected nested field path in error, got: {chain}"
     );
 }
+
+#[test]
+fn deserialize_dual_shape_rejects_trailing_garbage_after_json() {
+    #[derive(Debug, serde::Deserialize)]
+    #[allow(dead_code)]
+    struct Item {
+        name: String,
+    }
+
+    let single = super::serde_helpers::deserialize_dual_shape::<Item>(
+        Some(serde_json::json!(r#"{"name":"ok"} trailing"#)),
+        "expected Item",
+    )
+    .unwrap_err();
+    assert!(single.contains("trailing characters"), "{single}");
+
+    let array = super::serde_helpers::deserialize_dual_shape::<Item>(
+        Some(serde_json::json!([r#"{"name":"ok"} trailing"#])),
+        "expected Item",
+    )
+    .unwrap_err();
+    assert!(
+        array.contains("[0]") && array.contains("trailing characters"),
+        "{array}"
+    );
+}

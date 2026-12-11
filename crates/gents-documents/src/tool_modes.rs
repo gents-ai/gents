@@ -95,3 +95,13 @@ impl BashMode {
         }
     }
 }
+
+#[cfg(test)]
+mod conformance {
+    use super::FileToolMode;
+
+    #[test]
+    fn file_tool_modes_are_the_lean_file_caps() {
+        gents_lean_vocab::families::tool_policy_file_cap_vocabulary::replay(&FileToolMode::ALL);
+    }
+}

@@ -13,7 +13,8 @@ mod writethrough;
 
 pub use admit::admit_command;
 pub use auth::{
-    lsp_action_authorized, lsp_advertised, lsp_apply_authorized, LspAction, LspMutationSource,
+    lsp_action_authorized, lsp_advertised, lsp_advertised_actions, lsp_apply_authorized, LspAction,
+    LspMutationSource,
 };
 pub use catalog::primary_for_file;
 use gents_protocol::tool_names::LSP_TOOL_NAME;
@@ -174,6 +175,22 @@ impl LspTool {
             })
             .unwrap_or(self.config.file)
     }
+
+    /// Effective mode after overlay command-policy and artifact-scope gates,
+    /// matching what [`LspTool::call`] admits.
+    pub(crate) fn advertised_mode(
+        &self,
+        call: &gents_loop::tool::ToolCallEnvelope,
+    ) -> FileToolMode {
+        if !self.config.lsp
+            || artifact_scope_denied(call)
+            || overlay_lsp_constraints(call, &self.config.constraints).is_none()
+        {
+            FileToolMode::Off
+        } else {
+            self.effective_file_mode(call)
+        }
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -215,144 +232,62 @@ impl Tool for LspTool {
         _prompt: String,
         call: &gents_loop::tool::ToolCallEnvelope,
     ) -> ToolDefinition {
-        let effective = if self.config.lsp {
-            self.effective_file_mode(call)
-        } else {
-            FileToolMode::Off
-        };
+        let mode = self.advertised_mode(call);
+        let advertised = lsp_advertised_actions(self.config.lsp, mode);
+        let actions_enum: Vec<&'static str> = advertised
+            .iter()
+            .filter_map(|action| action.wire_verb())
+            .collect();
+        let can_edit = advertised.contains(&LspAction::CodeActionsApply)
+            || advertised.iter().any(|action| action.mutates());
         let mut properties = serde_json::Map::new();
-        let timeout_prop = json!({
-            "type": "integer",
-            "minimum": MIN_REQUESTED_ACTION_TIMEOUT_SECS.min(self.config.action_timeout.maximum.as_secs()),
-            "maximum": self.config.action_timeout.maximum.as_secs(),
-            "description": format!("Request timeout in seconds. This bounds the entire indexing-retry loop; linter fallback is also bounded and cancellable (default {}).", self.config.action_timeout.default.as_secs())
-        });
-        let (description, actions_enum): (String, Vec<&'static str>) = match effective {
-            FileToolMode::Off => {
-                properties.insert("action".into(), json!({ "type": "string", "enum": [] }));
-                (
-                    "Language server intelligence is disabled for this file-tool mode.".to_owned(),
-                    Vec::new(),
-                )
-            }
-            FileToolMode::ReadOnly => {
-                let actions = vec![
-                    "status",
-                    "reload",
-                    "capabilities",
-                    "diagnostics",
-                    "definition",
-                    "type_definition",
-                    "implementation",
-                    "references",
-                    "hover",
-                    "symbols",
-                    "code_actions",
-                    "request",
-                ];
-                properties.insert(
-                    "action".into(),
-                    json!({ "type": "string", "enum": actions }),
-                );
-                properties.insert(
-                    "file".into(),
-                    json!({
-                        "type": "string",
-                        "description": "Path relative to the file-tool root. For diagnostics also a glob; use \"*\" for workspace symbols/diagnostics/reload."
-                    }),
-                );
-                properties.insert(
-                    "line".into(),
-                    json!({
-                        "type": "integer",
-                        "description": "1-indexed line for hover, definition, references, and code_actions. Omit to search the whole file for symbol."
-                    }),
-                );
-                properties.insert(
-                    "symbol".into(),
-                    json!({
-                        "type": "string",
-                        "description": "Substring on that line used to pick the column. Use name#N for the Nth match (1-indexed)."
-                    }),
-                );
-                properties.insert(
-                    "query".into(),
-                    json!({
-                        "type": "string",
-                        "description": "Workspace symbol query; or raw LSP method for action=request."
-                    }),
-                );
-                properties.insert(
-                    "payload".into(),
-                    json!({
-                        "type": "string",
-                        "description": "JSON object for action=request. Only allowlisted read methods; every URI field is validated and non-file schemes are rejected."
-                    }),
-                );
-                properties.insert(
-                    "limit".into(),
-                    json!({
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": actions::MAX_REQUESTED_RESULTS,
-                        "description": "Maximum diagnostics, symbols, or references returned; output may be shortened by the shared tool-result limit."
-                    }),
-                );
-                properties.insert("timeout".into(), timeout_prop);
-                (
-                    "Symbol-aware code intelligence from language servers (read-only). Position actions accept file + 1-indexed line + symbol; when line is omitted, Gents searches the file for symbol. symbols with a file lists qualified document symbols with kind and line; file=\"*\" + query searches the workspace. Prefer lsp over text search for definitions, references, and read-only code actions because it follows shadowing and cross-file callsites. status reports each configured server as starting/indexing, ready, not started, or unavailable and does not start one. reload retires the current snapshot's clients without starting replacements. workspace/executeCommand is never sent.".to_owned(),
-                    actions,
-                )
-            }
-            FileToolMode::ReadWrite => {
-                let actions = vec![
-                    "status",
-                    "reload",
-                    "capabilities",
-                    "diagnostics",
-                    "definition",
-                    "type_definition",
-                    "implementation",
-                    "references",
-                    "hover",
-                    "symbols",
-                    "code_actions",
-                    "request",
-                    "rename",
-                    "rename_file",
-                ];
-                properties.insert(
-                    "action".into(),
-                    json!({ "type": "string", "enum": actions }),
-                );
-                properties.insert(
-                    "file".into(),
-                    json!({
-                        "type": "string",
-                        "description": "Path relative to the file-tool root. For diagnostics also a glob; use \"*\" for workspace symbols/diagnostics/reload."
-                    }),
-                );
-                properties.insert(
-                    "line".into(),
-                    json!({
-                        "type": "integer",
-                        "description": "1-indexed line for hover, definition, references, rename, and code_actions. Omit to search the whole file for symbol."
-                    }),
-                );
-                properties.insert(
-                    "symbol".into(),
-                    json!({
-                        "type": "string",
-                        "description": "Substring on that line used to pick the column. Use name#N for the Nth match (1-indexed)."
-                    }),
-                );
-                properties.insert(
-                    "query".into(),
-                    json!({
-                        "type": "string",
-                        "description": "Workspace symbol query; code-action title substring or 0/1-based index when apply=true; or raw LSP method for action=request."
-                    }),
-                );
+        properties.insert(
+            "action".into(),
+            json!({ "type": "string", "enum": actions_enum }),
+        );
+        let description = if mode == FileToolMode::Off {
+            "Language server intelligence is unavailable for this request policy or file-tool mode."
+                .to_owned()
+        } else {
+            properties.insert(
+                "file".into(),
+                json!({
+                    "type": "string",
+                    "description": "Path relative to the file-tool root. For diagnostics also a glob; use \"*\" for workspace symbols/diagnostics/reload."
+                }),
+            );
+            properties.insert(
+                "line".into(),
+                json!({
+                    "type": "integer",
+                    "description": if can_edit {
+                        "1-indexed line for hover, definition, references, rename, and code_actions. Omit to search the whole file for symbol."
+                    } else {
+                        "1-indexed line for hover, definition, references, and code_actions. Omit to search the whole file for symbol."
+                    }
+                }),
+            );
+            properties.insert(
+                "symbol".into(),
+                json!({
+                    "type": "string",
+                    "description": "Substring on that line used to pick the column. Use name#N for the Nth match (1-indexed)."
+                }),
+            );
+            properties.insert(
+                "query".into(),
+                json!({
+                    "type": "string",
+                    "description": if can_edit {
+                        "Workspace symbol query; code-action title substring or 0/1-based index when apply=true; or raw LSP method for action=request."
+                    } else {
+                        "Workspace symbol query; or raw LSP method for action=request."
+                    }
+                }),
+            );
+            if advertised.contains(&LspAction::Rename)
+                || advertised.contains(&LspAction::RenameFile)
+            {
                 properties.insert(
                     "new_name".into(),
                     json!({
@@ -360,6 +295,8 @@ impl Tool for LspTool {
                         "description": "Required for rename and rename_file."
                     }),
                 );
+            }
+            if can_edit {
                 properties.insert(
                     "apply".into(),
                     json!({
@@ -367,30 +304,38 @@ impl Tool for LspTool {
                         "description": "rename/rename_file apply unless false. code_actions lists unless true."
                     }),
                 );
-                properties.insert(
-                    "payload".into(),
-                    json!({
-                        "type": "string",
-                        "description": "JSON object for action=request. Only allowlisted read methods; every URI field is validated and non-file schemes are rejected."
-                    }),
-                );
-                properties.insert(
-                    "limit".into(),
-                    json!({
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": actions::MAX_REQUESTED_RESULTS,
-                        "description": "Maximum diagnostics, symbols, or references returned; output may be shortened by the shared tool-result limit."
-                    }),
-                );
-                properties.insert("timeout".into(), timeout_prop);
-                (
-                    "Symbol-aware code intelligence from language servers. Position actions accept file + 1-indexed line + symbol; when line is omitted, Gents searches the file for symbol. symbols with a file lists qualified document symbols with kind and line; file=\"*\" + query searches the workspace. Prefer lsp over text search for definitions, references, renames, and code actions because it follows shadowing and cross-file callsites. status reports each configured server as starting/indexing, ready, not started, or unavailable and does not start one. reload retires the current snapshot's clients without starting replacements. workspace/executeCommand is never sent.".to_owned(),
-                    actions,
-                )
+            }
+            properties.insert(
+                "payload".into(),
+                json!({
+                    "type": "string",
+                    "description": "JSON object for action=request. Only allowlisted read methods; every URI field is validated and non-file schemes are rejected."
+                }),
+            );
+            properties.insert(
+                "limit".into(),
+                json!({
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": actions::MAX_REQUESTED_RESULTS,
+                    "description": "Maximum diagnostics, symbols, or references returned; output may be shortened by the shared tool-result limit."
+                }),
+            );
+            properties.insert(
+                "timeout".into(),
+                json!({
+                    "type": "integer",
+                    "minimum": MIN_REQUESTED_ACTION_TIMEOUT_SECS.min(self.config.action_timeout.maximum.as_secs()),
+                    "maximum": self.config.action_timeout.maximum.as_secs(),
+                    "description": format!("Request timeout in seconds. This bounds the entire indexing-retry loop; linter fallback is also bounded and cancellable (default {}).", self.config.action_timeout.default.as_secs())
+                }),
+            );
+            if can_edit {
+                "Symbol-aware code intelligence from language servers. Position actions accept file + 1-indexed line + symbol; when line is omitted, Gents searches the file for symbol. symbols with a file lists qualified document symbols with kind and line; file=\"*\" + query searches the workspace. Prefer lsp over text search for definitions, references, renames, and code actions because it follows shadowing and cross-file callsites. status reports each configured server as starting/indexing, ready, not started, or unavailable and does not start one. reload retires the current snapshot's clients without starting replacements. workspace/executeCommand is never sent.".to_owned()
+            } else {
+                "Symbol-aware code intelligence from language servers (read-only). Position actions accept file + 1-indexed line + symbol; when line is omitted, Gents searches the file for symbol. symbols with a file lists qualified document symbols with kind and line; file=\"*\" + query searches the workspace. Prefer lsp over text search for definitions, references, and read-only code actions because it follows shadowing and cross-file callsites. status reports each configured server as starting/indexing, ready, not started, or unavailable and does not start one. reload retires the current snapshot's clients without starting replacements. workspace/executeCommand is never sent.".to_owned()
             }
         };
-        let _ = actions_enum;
         ToolDefinition {
             name: LSP_TOOL_NAME.to_string(),
             description,

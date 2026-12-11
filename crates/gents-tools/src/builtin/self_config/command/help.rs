@@ -95,10 +95,13 @@ impl ConfigCommandTool {
                 enabled.join(", ")
             );
         };
+        if !self.preview && command.first() == Some(&"preview") {
+            bail!("{resource} preview is not granted for this agent");
+        }
         if resource == "agent" {
             if !has_node
                 && command.first().is_some_and(|w| {
-                    matches!(*w, "create" | "clone" | "disable" | "default" | "list")
+                    matches!(*w, "create" | "clone" | "disable" | "default" | "delete")
                 })
             {
                 bail!(
@@ -110,7 +113,7 @@ impl ConfigCommandTool {
                 return self.render_own_agent_page();
             }
         }
-        if resource == "page" && !has_tools && command.is_empty() {
+        if resource == "page" && command.is_empty() && !has_tools {
             return self.render_ux_only_page(renders);
         }
         if resource == "cleanup" && command.is_empty() {
@@ -126,19 +129,43 @@ impl ConfigCommandTool {
                 file_mode,
             ));
         }
+        if resource == "plugin" && command.first() == Some(&"build") && !plugin_build_granted {
+            bail!(
+                "plugin build requires the tools category plus enable_pack_install and enable_pack_authority"
+            );
+        }
+        if resource == "pack" {
+            ensure_pack_help_command_granted(&command, self.preview, file_mode)?;
+        }
         if resource == "agent" && command.first() == Some(&"context") {
-            let mut text = crud_help(
+            let ctx_cmd = &command[1..];
+            if !has_node
+                && ctx_cmd
+                    .first()
+                    .is_some_and(|w| matches!(*w, "list" | "create" | "delete"))
+            {
+                bail!(
+                    "context {} requires the agent catalog grant (category node)",
+                    ctx_cmd[0]
+                );
+            }
+            let text = crud_help(
                 "context",
                 SelfConfigTarget::AgentContext,
                 &self::page("context").expect("context help"),
-                &command[1..],
-                renders,
-                self.preview,
+                ctx_cmd,
+                CrudHelpContext {
+                    renders,
+                    preview_granted: self.preview,
+                    pack_install: held.pack_install,
+                    file_mode,
+                },
             )?;
-            if !self.preview {
-                text = text.replace("[preview] ", "");
-            }
-            return Ok(text);
+            return Ok(if self.preview {
+                text
+            } else {
+                text.replace("[preview] ", "")
+            });
         }
         if resource == "page" && command.first() == Some(&"sdk") {
             return super::ux::sdk_help(&command[1..]);
@@ -149,6 +176,27 @@ impl ConfigCommandTool {
                 .find(|(topic, _)| command.first() == Some(topic))
             {
                 return Ok((*text).to_owned());
+            }
+            if requested == "ux" && command.first() == Some(&"preview") && !renders {
+                bail!("ux preview requires a build with a page renderer");
+            }
+            if requested == "ux"
+                && command.first() == Some(&"lint")
+                && file_mode == gents_documents::FileToolMode::Off
+            {
+                bail!("ux lint requires file access on this agent");
+            }
+            if !has_tools {
+                let verb = command.first().copied().unwrap_or_default();
+                let allowed_ux = match verb {
+                    "list" | "module" => true,
+                    "lint" => requested == "ux" && file_mode != gents_documents::FileToolMode::Off,
+                    "preview" => requested == "ux" && renders,
+                    _ => false,
+                };
+                if !allowed_ux {
+                    bail!("page {verb} requires the tools category");
+                }
             }
             if requested == "ux" || command.first() == Some(&"lint") {
                 if let Some(text) = command_help(resource, &page, &command) {
@@ -165,31 +213,30 @@ impl ConfigCommandTool {
             }
         }
         if let Some(target) = crud::resource_target(resource) {
-            let mut text = crud_help(resource, target, &page, &command, renders, self.preview)?;
-            if !self.preview {
-                text = text.replace("[preview] ", "");
-            }
-            if resource == "page" && command.is_empty() && !held.pack_install {
-                text = text.replace(
-                    " No file or pack is needed; to ship pages in a pack instead, see pack scaffold (options.page true) and pack add page in [\"help\",\"pack\"].",
-                    "",
-                );
-            }
-            if resource == "page"
-                && command.is_empty()
-                && file_mode == gents_documents::FileToolMode::Off
-            {
-                text = text
-                    .lines()
-                    .filter(|line| !line.trim_start().starts_with("ux lint FILE"))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-            }
-            return Ok(text);
+            let text = crud_help(
+                resource,
+                target,
+                &page,
+                &command,
+                CrudHelpContext {
+                    renders,
+                    preview_granted: self.preview,
+                    pack_install: held.pack_install,
+                    file_mode,
+                },
+            )?;
+            return Ok(if self.preview {
+                text
+            } else {
+                text.replace("[preview] ", "")
+            });
         }
         if let Some(mut text) = command_help(resource, &page, &command) {
             if !self.preview {
                 text = text.replace("[preview] ", "");
+            }
+            if resource == "pack" && !self.schema_tool {
+                text = text.replace(" [--with-collections]", "");
             }
             return Ok(text);
         }
@@ -281,8 +328,8 @@ impl ConfigCommandTool {
             ""
         };
         Ok(format!(
-            "agent: inspect or update your own agent role and Context.\n\
-             Verbs: get | update ID{preview_part}. Use context get|update for its selected Context.\n\
+            "agent: inspect agents or update your own agent role and Context.\n\
+             Verbs: list | get | update ID{preview_part}. Use context get|update for its selected Context.\n\
              Fields of Agent: [\"display_name\",\"description\",\"context_id\",\"inference_profile_id\",\"enabled\",\"tags\"]. Append --help to update for shapes.\n\
              Changing another agent or creating/cloning/disabling roles needs category node.\n\
              Next: inspect your role with [\"agent\",\"get\"]."
@@ -317,38 +364,15 @@ impl ConfigCommandTool {
         out.push_str(
             "  cleanup remove  options.digest from the preview and the same options.target\n",
         );
-        let mut allowed = Vec::new();
-        if self.categories.contains("node") {
-            allowed.extend(["agent", "context"]);
-        }
-        if self.categories.contains("tools") {
-            allowed.extend([
-                "tools",
-                "datastore",
-                "agent-target",
-                "skill",
-                "page",
-                "plugin-source",
-            ]);
-        }
-        if self.categories.contains("profile") {
-            allowed.extend([
-                "profile",
-                "sampling",
-                "execution",
-                "retry-policy",
-                "compaction",
-            ]);
-        }
-        if self.categories.contains("backend") {
-            allowed.push("backend");
-        }
-        if self.categories.contains("mcp_service") {
-            allowed.push("mcp-service");
-        }
-        if self.categories.contains("automation") {
-            allowed.extend(["task", "schedule", "trigger", "event-source"]);
-        }
+        let allowed: Vec<&str> = super::cleanup::CLEANUP_TARGET_NAMES
+            .iter()
+            .copied()
+            .filter(|name| {
+                super::cleanup::cleanup_target(name).is_ok_and(|target| {
+                    super::cleanup::cleanup_target_granted(&self.categories, target)
+                })
+            })
+            .collect();
         if allowed.is_empty() {
             out.push_str("No cleanup resources are granted on this agent.\n");
         } else {
@@ -477,37 +501,20 @@ impl ConfigCommandTool {
                     {
                         continue;
                     }
-                    if !pack_authority
-                        && (line.starts_with("pack build ") || line.starts_with("pack test "))
-                    {
-                        continue;
-                    }
                     commands.push(line);
                 }
                 let mut out = format!("pack: {}\n", full.what);
                 for line in commands {
-                    let line = if !self.preview && line.contains("[preview] ") {
-                        line.replace("[preview] ", "")
-                    } else if !self.schema_tool && line.contains(" [--with-collections]") {
-                        line.replace(" [--with-collections]", "")
-                    } else {
-                        line.to_owned()
-                    };
+                    let mut line = (*line).to_owned();
+                    if !self.preview {
+                        line = line.replace("[preview] ", "");
+                    }
+                    if !self.schema_tool {
+                        line = line.replace(" [--with-collections]", "");
+                    }
                     let _ = writeln!(out, "  {line}");
                 }
-                let mut notes = full.notes.replace("your next turn", timing);
-                if !self.schema_tool {
-                    notes = notes.replace(
-                        "; --with-collections removes unreferenced collections (schema grant).",
-                        ".",
-                    );
-                }
-                if !pack_authority {
-                    notes = notes.replace(
-                        "; compiling plugins also needs pack authority (self_config.enable_pack_authority) and runs offline in the command sandbox",
-                        "",
-                    );
-                }
+                let notes = pack_notes(self.schema_tool, pack_authority, timing);
                 let _ = writeln!(out, "{notes}");
                 if self.preview {
                     for (title, steps) in recipes("pack").into_iter().take(1) {
@@ -520,9 +527,7 @@ impl ConfigCommandTool {
                         }
                     }
                 }
-                let next = full
-                    .next
-                    .replace("in your next turn", &format!("on {timing}"));
+                let next = pack_next(&format!("on {timing}"));
                 let _ = write!(out, "Next: {next}");
                 out
             }
@@ -581,7 +586,63 @@ impl ConfigCommandTool {
     }
 }
 
-/// The resource a help call or a command names, by its help page's name.
+fn ensure_pack_help_command_granted(
+    command: &[&str],
+    preview: bool,
+    file_mode: gents_documents::FileToolMode,
+) -> Result<()> {
+    let Some(&verb) = command.first() else {
+        return Ok(());
+    };
+    let verb = if verb == "preview" {
+        if !preview {
+            bail!("pack preview is not granted for this agent");
+        }
+        command.get(1).copied().unwrap_or(verb)
+    } else {
+        verb
+    };
+    if matches!(verb, "scaffold" | "add" | "export" | "build" | "test")
+        && file_mode != gents_documents::FileToolMode::ReadWrite
+    {
+        bail!("pack {verb} requires readwrite files");
+    }
+    if matches!(verb, "check" | "verify") && file_mode == gents_documents::FileToolMode::Off {
+        bail!("pack {verb} requires file access");
+    }
+    Ok(())
+}
+
+fn pack_notes(schema_tool: bool, pack_authority: bool, timing: &str) -> String {
+    let authority_clause = if pack_authority {
+        "; compiling plugins also needs pack authority (self_config.enable_pack_authority) and runs offline in the command sandbox"
+    } else {
+        ""
+    };
+    let with_collections_clause = if schema_tool {
+        "; --with-collections removes unreferenced collections (schema grant)"
+    } else {
+        ""
+    };
+    format!(
+        "Bind declared inference slots to profiles on account-free or default-account backends. A pack directory must be spelled ./DIR (else looked up by name); local paths stay inside the tool root. Authoring needs pack grant (readwrite files for scaffold/add/build/test, read-only for check/verify){authority_clause}. A directory install refuses plugin source: build first, then preview the .pack. Digests open the home store; names check the home store then registry (bare NAME uses gents/). Pack authority grants plugin permissions (preview: would_grant; receipt: granted_authority); without it permissions and higher limits need operator approval. Inspect installation_blockers; a preview with ready:false supplies no apply call. Installing does not select model tools: pack wire PACKAGE writes integrations.plugins for {timing}. A pack can carry workflow plugins (`job: true` in manifest.json); selecting one exposes a model tool named after the plugin (the name part of its namespace/name) that runs as a background job (job runs are listed only by an operator on the host CLI `gents automation job list`, not by shelling out from an agent). Data-writing plugins declare plugins[].data ({{collections, ops: [query|insert|update|delete], stamped?}}) matching schemas/*.graphql ([\"help\",\"plugin-source\"]). Never hand-edit ~/.gents/plugin-builds/, afb.toml, manifold.json, or ~/.gents/plugins/installed/; rebuild with pack build or plugin build. Remove deletes pack documents and retires unused plugins{with_collections_clause}."
+    )
+}
+
+fn pack_next(when_clause: &str) -> String {
+    format!(
+        "Inspect plugin selection with plugin get, or call an installed workflow plugin by its tool name {when_clause} (operators inspect runs on the host CLI `gents automation job list`)."
+    )
+}
+
+#[derive(Clone, Copy)]
+struct CrudHelpContext {
+    renders: bool,
+    preview_granted: bool,
+    pack_install: bool,
+    file_mode: gents_documents::FileToolMode,
+}
+
 pub(super) fn help_resource(word: &str) -> &str {
     match word {
         "tool" => "tools",
@@ -886,7 +947,7 @@ pub(super) fn page(resource: &str) -> Option<Page> {
                 "ux list  options: limit, cursor; every page on this node with its door, areas and data grants",
                 "ux module ID  the module the desktop receives for a listed id, source capped at 64 KiB",
             ],
-            notes: "Each set replaces the whole field. set.enabled false unloads the page and withdraws its data access. A page document registers nav and plugin.pages only. No file or pack is needed; to ship pages in a pack instead, see pack scaffold (options.page true) and pack add page in [\"help\",\"pack\"].",
+            notes: "Each set replaces the whole field. set.enabled false unloads the page and withdraws its data access. A page document registers nav and plugin.pages only.",
             next: "page lint ID, then ux preview page/ID if this build renders (lint says); fix what the reports name before saying the page works.",
         },
         "source" => Page {
@@ -1111,8 +1172,7 @@ fn crud_help(
     target: SelfConfigTarget,
     page: &Page,
     command: &[&str],
-    renders: bool,
-    preview_granted: bool,
+    context: CrudHelpContext,
 ) -> Result<String> {
     let verb = command.iter().copied().find(|word| *word != "preview");
     if matches!(
@@ -1135,7 +1195,7 @@ fn crud_help(
         }
     }
     let Some(mut verb) = verb else {
-        return crud_page(resource, target, page, renders, preview_granted);
+        return crud_page(resource, target, page, context);
     };
     let names_field = contracts(resource, None)
         .iter()
@@ -1148,7 +1208,7 @@ fn crud_help(
     ) {
         return match command_help(resource, page, command) {
             Some(text) => Ok(text),
-            None => crud_page(resource, target, page, renders, preview_granted),
+            None => crud_page(resource, target, page, context),
         };
     }
     let mut out = format!("{resource} {verb}: ");
@@ -1159,7 +1219,7 @@ fn crud_help(
         )?,
         "delete" => writeln!(out, "options.digest: plan_digest from preview delete. Remove references first; changed targets require a new preview.")?,
         "get" => writeln!(out, "returns the saved document.")?,
-        _ => if preview_granted {
+        _ => if context.preview_granted {
             writeln!(out, "set: the fields below; clear: optional field names to remove. {resource} preview {verb} shows the change without committing.")?;
         } else {
             writeln!(out, "set: the fields below; clear: optional field names to remove.")?;
@@ -1199,11 +1259,10 @@ fn crud_page(
     resource: &str,
     target: SelfConfigTarget,
     page: &Page,
-    renders: bool,
-    preview_granted: bool,
+    context: CrudHelpContext,
 ) -> Result<String> {
     let mut out = format!("{resource}: {}\n", page.what);
-    if preview_granted {
+    if context.preview_granted {
         writeln!(out, "Verbs: list | get ID | create ID | update ID | delete ID. Preview: {resource} preview create|update|delete ID.")?;
     } else {
         writeln!(
@@ -1251,7 +1310,12 @@ fn crud_page(
     if resource == "page" {
         writeln!(out, "Also:")?;
         for line in page.commands {
-            if !renders && line.starts_with("ux preview ") {
+            if !context.renders && line.starts_with("ux preview ") {
+                continue;
+            }
+            if context.file_mode == gents_documents::FileToolMode::Off
+                && line.starts_with("ux lint ")
+            {
                 continue;
             }
             writeln!(out, "  {line}")?;
@@ -1266,12 +1330,20 @@ fn crud_page(
                 .join(", ")
         )?;
     }
-    writeln!(out, "{}", page.notes)?;
+    if resource == "page" && context.pack_install {
+        writeln!(
+            out,
+            "{} No file or pack is needed; to ship pages in a pack instead, see pack scaffold (options.page true) and pack add page in [\"help\",\"pack\"].",
+            page.notes
+        )?;
+    } else {
+        writeln!(out, "{}", page.notes)?;
+    }
     for (title, steps) in recipes(resource).into_iter().take(1) {
         writeln!(out, "Recipe: {title}")?;
         for (call, next) in steps {
             if resource == "page"
-                && !renders
+                && !context.renders
                 && call["argv"].as_array().is_some_and(|argv| {
                     argv.first().and_then(Value::as_str) == Some("ux")
                         && argv.get(1).and_then(Value::as_str) == Some("preview")
@@ -1285,7 +1357,7 @@ fn crud_page(
             }
         }
     }
-    let next = if resource == "page" && !renders {
+    let next = if resource == "page" && !context.renders {
         "page lint ID (this build has no page renderer, so stop after page lint); fix what the report names before saying the page works."
     } else {
         page.next
@@ -1358,33 +1430,30 @@ fn verb_rule(resource: &str) -> &'static str {
 
 #[cfg(test)]
 mod pack_page_tests {
-    use super::page;
+    use super::{pack_next, pack_notes, page};
 
     /// The pack help page names the model-facing workflow tool surface and
     /// where runs are listed; regression for the retrospective discovery gap.
     #[test]
     fn pack_page_mentions_the_workflow_tool_name() {
-        let page = page("pack").expect("pack help page exists");
+        let pack_notes_text = pack_notes(true, true, "your next turn");
         assert!(
-            page.notes.contains("workflow plugins") && page.notes.contains("integrations.plugins"),
-            "pack page should explain workflow plugins and their selection: {}",
-            page.notes
+            pack_notes_text.contains("workflow plugins")
+                && pack_notes_text.contains("integrations.plugins"),
+            "pack page should explain workflow plugins and their selection: {pack_notes_text}"
         );
         // The tool is exposed under the plugin's own name (the name part of
         // its namespace/name); runs are listed only via the operator CLI.
+        let pack_next_text = pack_next("in your next turn");
         assert!(
-            page.notes
-                .contains("named after the plugin (the name part of its namespace/name)")
-                && page.next.contains("gents automation job list"),
-            "pack page should name the job tool surface and run listing: {} | {}",
-            page.notes,
-            page.next
+            pack_notes_text.contains("named after the plugin (the name part of its namespace/name)")
+                && pack_next_text.contains("gents automation job list"),
+            "pack page should name the job tool surface and run listing: {pack_notes_text} | {pack_next_text}"
         );
         // Help text is shown to the model: no internal Rust symbols.
         assert!(
-            !page.notes.contains("::"),
-            "pack page notes should not contain internal symbols: {}",
-            page.notes
+            !pack_notes_text.contains("::"),
+            "pack page notes should not contain internal symbols: {pack_notes_text}"
         );
     }
 
@@ -1442,6 +1511,8 @@ mod pack_page_tests {
         }
 
         let pack = page("pack").expect("pack help page exists");
+        let pack_notes_text = pack_notes(true, true, "your next turn");
+        assert!(!pack.what.is_empty());
         for phrase in [
             "plugins[].data",
             "[\"help\",\"plugin-source\"]",
@@ -1451,9 +1522,8 @@ mod pack_page_tests {
             "~/.gents/plugins/installed/",
         ] {
             assert!(
-                pack.notes.contains(phrase),
-                "pack notes missing {phrase:?}: {}",
-                pack.notes
+                pack_notes_text.contains(phrase),
+                "pack notes missing {phrase:?}: {pack_notes_text}"
             );
         }
     }
@@ -1530,7 +1600,8 @@ mod accepted_command_tests {
             "{event_source_notes}"
         );
         assert!(automation_notes.contains(operators), "{automation_notes}");
-        let find_help = crate::builtin::defra_query::query_help(Some("find")).expect("find help");
+        let find_help =
+            crate::builtin::defra_query::query_help(Some("find"), false, false).expect("find help");
         for op in [
             "_eq", "_neq", "_gt", "_geq", "_lt", "_leq", "_in", "_nin", "_like", "_nlike",
             "_ilike", "_nilike", "_and", "_or", "_not",

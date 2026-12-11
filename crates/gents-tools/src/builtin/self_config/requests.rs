@@ -249,6 +249,7 @@ pub(super) fn refuse_unadmitted_tools_save<F>(
     mut request: ApplyRequest<'static>,
     held: OperatorGrants,
     allow_drop: BTreeSet<String>,
+    qualify_tools_get: bool,
     installed: F,
 ) -> ApplyRequest<'static>
 where
@@ -281,11 +282,21 @@ where
         )?;
         match admitted {
             Ok(()) => Ok(()),
-            Err(ToolsOperationError::DropsSettings { dropped, groups }) => bail!(
-                "set replaces the whole top-level group, so this would drop existing settings from these Tools: {}. Read current Tools with [\"tools\",\"get\"], merge every existing field you want to keep back into set, and retry — or to drop those fields intentionally pass options={{\"allow-drop\":{:?}}}",
-                dropped.join(", "),
-                groups.join(",")
-            ),
+            Err(ToolsOperationError::DropsSettings { dropped, groups }) => {
+                let read_cmd = match stored
+                    .get("tools_id")
+                    .and_then(Value::as_str)
+                    .filter(|_| qualify_tools_get)
+                {
+                    Some(tools_id) => format!(r#"["tools","get",{tools_id:?}]"#),
+                    None => r#"["tools","get"]"#.to_owned(),
+                };
+                bail!(
+                    "set replaces the whole top-level group, so this would drop existing settings from these Tools: {}. Read current Tools with {read_cmd}, merge every existing field you want to keep back into set, and retry — or to drop those fields intentionally pass options={{\"allow-drop\":{:?}}}",
+                    dropped.join(", "),
+                    groups.join(",")
+                )
+            }
             Err(ToolsOperationError::PluginNotInstalled { plugin, reason }) => {
                 Err(command::CommandGuidance {
                     message: format!(

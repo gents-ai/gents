@@ -573,6 +573,7 @@ pub(crate) fn write_grant_guidance(
     holds_tools: bool,
     datastore: Option<&gents_documents::DatastoreTools>,
     collections: &[String],
+    effective_writable: bool,
 ) -> Value {
     let names = collections.join(", ");
     let target_desc = if collections.is_empty() {
@@ -586,9 +587,15 @@ pub(crate) fn write_grant_guidance(
             .is_some_and(|granted| granted.contains(name))
     };
     if !collections.is_empty() && collections.iter().all(granted) {
+        if effective_writable {
+            return json!({
+                "writable": true,
+                "how": format!("Your Tools already grant db mutate for {names}."),
+            });
+        }
         return json!({
-            "writable": true,
-            "how": format!("Your Tools already grant db mutate for {names}."),
+            "writable": false,
+            "how": format!("Your saved Tools already list {names} in datastore.write_collections, so db mutate was granted earlier in this script or is narrowed by the runtime policy for this request. If you updated Tools earlier in this script, return and call db mutate on your next top-level tool call (or inspect config [\"tools\",\"get\"])."),
         });
     }
     if !holds_tools {
@@ -597,7 +604,20 @@ pub(crate) fn write_grant_guidance(
             "how": format!("Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections; {target_desc} is not there and you do not hold the tools category of config, so you cannot add it. The node's User, or an agent that configures your Tools (the Engineer), adds it with config {{\"argv\":[\"tools\",\"update\"],\"options\":{{\"agent\":YOUR_AGENT_DID}},\"set\":{{\"datastore\":{{...}}}}}}."),
         });
     }
-    let how = format!("Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections; {target_desc} is not there yet. Add it with next_call, then call db mutate on your next top-level tool call (not later lines inside the same script call); return from the script and call the tool next without ending your reply.");
+    if collections.is_empty() {
+        return match datastore {
+            Some(_) => json!({
+                "writable": false,
+                "how": "Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections. Pass options.collection, and add that collection name to datastore.write_collections with config [\"tools\",\"update\"] (keeping existing datastore fields because set.datastore replaces the whole group), then return and call db mutate on your next top-level tool call.",
+                "next_call": {"tool": "config", "args": {"argv": ["help", "tools"]}},
+            }),
+            None => json!({
+                "writable": false,
+                "how": "Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections. First read your current Tools with next_call (config [\"tools\",\"get\"]), because set.datastore replaces the whole datastore group; then call config [\"tools\",\"update\"] preserving existing datastore fields and adding the collection name to write_collections before calling db mutate on your next top-level tool call.",
+                "next_call": {"tool": "config", "args": {"argv": ["tools", "get"]}},
+            }),
+        };
+    }
     match datastore {
         Some(group) => {
             let mut group = group.clone();
@@ -609,13 +629,13 @@ pub(crate) fn write_grant_guidance(
             }
             json!({
                 "writable": false,
-                "how": how,
+                "how": format!("Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections; {target_desc} is not there yet. Add it with next_call, then return and call db mutate on your next top-level tool call (not later lines inside the same script call) without ending your reply."),
                 "next_call": {"tool": "config", "args": {"argv": ["tools", "update"], "set": {"datastore": group}}},
             })
         }
         None => json!({
             "writable": false,
-            "how": format!("{how} First read your current Tools with next_call (config [\"tools\",\"get\"]), because set.datastore replaces the whole datastore group; then call config [\"tools\",\"update\"] preserving existing datastore fields and extending write_collections."),
+            "how": format!("Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections; {target_desc} is not there yet. First read your current Tools with next_call (config [\"tools\",\"get\"]), because set.datastore replaces the whole datastore group; then call config [\"tools\",\"update\"] preserving existing datastore fields and adding {target_desc} to write_collections, then return and call db mutate on your next top-level tool call (not later lines inside the same script call) without ending your reply."),
             "next_call": {"tool": "config", "args": {"argv": ["tools", "get"]}},
         }),
     }

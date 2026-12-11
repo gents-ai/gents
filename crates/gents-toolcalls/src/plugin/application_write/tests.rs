@@ -152,7 +152,7 @@ async fn fixture() -> (gents_store::test_support::TestStore, WriteTool) {
         None,
     )
     .with_capabilities(gents_tools::plugin_host::DbWriteCapabilities {
-        has_query: true,
+        query_scope: CollectionScope::all(),
         has_schema: true,
         holds_tools: false,
     });
@@ -532,9 +532,12 @@ async fn definition_documents_options_input_filter_max_targets_and_digest() {
     );
     let all_help = ["create", "update", "delete"]
         .into_iter()
-        .map(|verb| gents_tools::builtin::db::mutate_help(Some(verb)).unwrap())
+        .map(|verb| gents_tools::builtin::db::mutate_help(Some(verb), false, false).unwrap())
         .collect::<Vec<_>>()
         .join("\n");
+    let unprivileged_overview = gents_tools::builtin::db::mutate_help(None, false, false).unwrap();
+    assert!(!unprivileged_overview.contains("config"));
+    assert!(!unprivileged_overview.contains("db schema"));
     for key in ["input", "filter", "max_targets", "digest", "1–100"] {
         assert!(
             all_help.contains(key),
@@ -1171,6 +1174,203 @@ mod plugin {
                 rows,
             });
         }
+        node.shutdown().await.expect("node shutdown");
+    }
+
+    #[nuclei::test]
+    async fn db_advertised_verbs_conform_to_lean_with_real_write_tool() {
+        use gents_lean_vocab::families::tool_policy_advertised_surface_db_advertised_verbs as family;
+        use gents_tools::builtin::db::DbTool;
+
+        let db = gents_store::test_support::TestStore::start(
+            "db-advertised-verbs",
+            gents_session::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let node = db.node.clone();
+        node.add_collection("type Shipment { reference: String status: String }")
+            .await
+            .unwrap();
+        let env = gents_loop::tool::ToolCallEnvelope::default();
+        let cases = family::cases();
+        assert_eq!(cases.len(), 16);
+
+        let write_tool = Arc::new(
+            WriteTool::new(
+                ConfigAccess::local(node.clone()),
+                BTreeSet::from(["Shipment".into()]),
+                None,
+            )
+            .with_capabilities(gents_tools::plugin_host::DbWriteCapabilities {
+                query_scope: CollectionScope::restricted(vec!["Other".into()]),
+                has_schema: false,
+                holds_tools: false,
+            }),
+        );
+
+        // Zero-target and unknown-field write errors never recommend `db query` for a writable
+        // collection excluded from `query_scope`.
+        let scoped_db =
+            DbTool::for_mutate(Arc::clone(&write_tool) as Arc<dyn gents_loop::tool::ToolDyn>);
+        let unknown_field = scoped_db
+            .call(
+                serde_json::from_value(json!({
+                    "argv": ["mutate", "preview", "create"],
+                    "options": {"collection": "Shipment", "input": {"bogus": "x"}}
+                }))
+                .unwrap(),
+                &env,
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            !unknown_field.contains("query"),
+            "must not recommend unqueryable Shipment query: {unknown_field}"
+        );
+        assert!(
+            unknown_field.contains("reference") && unknown_field.contains("status"),
+            "unknown field must list schema fields inline: {unknown_field}"
+        );
+
+        let zero_targets = scoped_db
+            .call(
+                serde_json::from_value(json!({
+                    "argv": ["mutate", "preview", "update"],
+                    "options": {
+                        "collection": "Shipment",
+                        "filter": {"reference": {"_eq": "missing"}},
+                        "max_targets": 1,
+                        "input": {"status": "done"}
+                    }
+                }))
+                .unwrap(),
+                &env,
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            !zero_targets.contains(r#"["query","find"]"#),
+            "must not recommend query find for unqueryable collection: {zero_targets}"
+        );
+
+        for case in cases {
+            let mut tool = DbTool::new();
+            if case.input.has_schema {
+                tool = tool.with_schema(gents_tools::builtin::schema_help::SchemaTool::new(
+                    node.clone(),
+                ));
+            }
+            if case.input.has_query {
+                tool = tool.with_query(gents_tools::builtin::defra_query::DefraQueryTool::new(
+                    node.clone(),
+                    CollectionScope::all(),
+                ));
+            }
+            if case.input.has_mutate {
+                tool =
+                    tool.with_mutate(Arc::clone(&write_tool) as Arc<dyn gents_loop::tool::ToolDyn>);
+            }
+            if case.input.has_p2p {
+                tool = tool.with_p2p(gents_tools::builtin::p2p::P2pTool::new(
+                    node.clone(),
+                    None,
+                    None,
+                    false,
+                ));
+            }
+
+            let advertised = tool.advertised_verbs();
+            case.check(advertised.iter().map(|verb| (*verb).to_owned()).collect());
+
+            let def = tool.definition(String::new()).await;
+            let params_bytes = serde_json::to_vec(&def.parameters).unwrap().len();
+            assert!(
+                params_bytes < 500,
+                "db parameters schema must stay under 500 bytes, got {params_bytes}"
+            );
+            let argv_desc = def.parameters["properties"]["argv"]["description"]
+                .as_str()
+                .unwrap();
+            let top_help: Value = serde_json::from_str(
+                &tool
+                    .call(
+                        serde_json::from_value(json!({"argv": ["help"]})).unwrap(),
+                        &env,
+                    )
+                    .await
+                    .unwrap(),
+            )
+            .unwrap();
+            let top_help_text = top_help["help"].as_str().unwrap();
+
+            for domain in ["schema", "query", "mutate", "p2p"] {
+                let expected = advertised.contains(&domain);
+                let quoted = format!("\"{domain}\"");
+                assert_eq!(
+                    def.description.contains(domain),
+                    expected,
+                    "{domain} description mismatch for {:?}: {}",
+                    case.input,
+                    def.description
+                );
+                assert_eq!(
+                    argv_desc.contains(&quoted),
+                    expected,
+                    "{domain} schema mismatch for {:?}: {argv_desc}",
+                    case.input
+                );
+                assert_eq!(
+                    top_help["granted"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|v| v == domain),
+                    expected,
+                    "{domain} granted array mismatch for {:?}: {top_help}",
+                    case.input
+                );
+                assert_eq!(
+                    top_help["examples"].get(domain).is_some(),
+                    expected,
+                    "{domain} examples mismatch for {:?}: {top_help}",
+                    case.input
+                );
+                assert_eq!(
+                    top_help_text.contains(domain),
+                    expected,
+                    "{domain} top help text mismatch for {:?}: {top_help_text}",
+                    case.input
+                );
+                if !expected {
+                    let empty_err = tool
+                        .call(serde_json::from_value(json!({"argv": []})).unwrap(), &env)
+                        .await
+                        .unwrap_err()
+                        .to_string();
+                    assert!(
+                        !empty_err.contains(domain),
+                        "empty_err leaked {domain}: {empty_err}"
+                    );
+                    let help_err = tool
+                        .call(
+                            serde_json::from_value(json!({"argv": ["help", domain]})).unwrap(),
+                            &env,
+                        )
+                        .await
+                        .unwrap_err()
+                        .to_string();
+                    assert!(
+                        help_err.contains("not granted"),
+                        "help {domain}: {help_err}"
+                    );
+                }
+            }
+            assert!(def.description.contains("help"));
+            assert!(argv_desc.contains("\"help\""));
+        }
+
         node.shutdown().await.expect("node shutdown");
     }
 }

@@ -100,7 +100,7 @@ pub use root_admission::{
     ToolRootRefusal,
 };
 pub(crate) use root_admission::{
-    load_workspace_root_policy_in_txn, published_root_doc_covering_in_txn, reader_grant_step,
+    load_workspace_root_policy_in_txn, published_root_docs_covering_in_txn, reader_grant_step,
     reader_grant_step_for, tools_root_reader_in_txn, RootAccessVisibility,
 };
 pub(crate) use root_publication::ensure_workspace_root_if_absent_with_readers;
@@ -671,7 +671,8 @@ impl ToolSurface {
                 holds_tools,
             )
             .with_node_did(&runtime.node_did)
-            .with_schema_tool(self.enable_schema_tool);
+            .with_schema_tool(self.enable_schema_tool)
+            .with_write_collections(self.application_write_collections.clone());
             if let Some((access, _, _)) = &db_caller {
                 query = query.with_caller_access(access.clone());
             }
@@ -695,7 +696,11 @@ impl ToolSurface {
                         self.application_write_collections.iter().cloned().collect(),
                         datastore_actor.clone(),
                         crate::plugin_host::DbWriteCapabilities {
-                            has_query: self.enable_defra_query,
+                            query_scope: if self.enable_defra_query {
+                                self.defra_query_scope.clone()
+                            } else {
+                                crate::builtin::defra_query::CollectionScope::none()
+                            },
                             has_schema: self.enable_schema_tool,
                             holds_tools,
                         },

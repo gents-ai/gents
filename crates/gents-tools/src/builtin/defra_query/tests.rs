@@ -537,10 +537,13 @@ async fn discovery_respects_collection_scope() {
 #[nuclei::test]
 async fn unknown_collection_reports_does_not_exist() {
     let node = seeded_node().await;
-    let tool = DefraQueryTool::new(node, CollectionScope::all());
+    let unprivileged = DefraQueryTool::new(node.clone(), CollectionScope::all());
+    let privileged = DefraQueryTool::new(node, CollectionScope::all())
+        .with_schema_tool(true)
+        .with_tools_category(true);
 
     let err = DefraQueryTool::call_query(
-        &tool,
+        &unprivileged,
         DefraQueryParams {
             collection: "NoSuchCollection".to_string(),
             filter: None,
@@ -555,9 +558,12 @@ async fn unknown_collection_reports_does_not_exist() {
     let msg = err.to_string();
     assert!(msg.contains("NoSuchCollection"), "{msg}");
     assert!(msg.contains("does not exist"), "{msg}");
+    assert!(!msg.contains("schema collection list"), "{msg}");
+    assert!(!msg.contains("config datastore get"), "{msg}");
+
     for collection in ["NoSuchCollection", "surface-name"] {
         let error = DefraQueryTool::call_query(
-            &tool,
+            &privileged,
             QueryParams {
                 argv: vec!["fields".into()],
                 collection: Some(collection.into()),
@@ -584,7 +590,7 @@ async fn wildcard_mixed_with_fields_is_rejected_with_hint() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
 
-    let find_help = query_help(Some("find")).expect("find help");
+    let find_help = query_help(Some("find"), false, false).expect("find help");
     assert!(
         find_help.contains("\"*\"") && find_help.contains("argv:[\"query\",\"fields\"]"),
         "{find_help}"
@@ -925,7 +931,7 @@ async fn explain_preserves_native_plan_and_requires_explicit_execution() {
 async fn a_write_verb_is_sent_to_the_write_tool_and_its_grant() {
     let node = seeded_node().await;
     for (holds_tools, expected) in [
-        (true, "Add it with next_call"),
+        (true, "First read your current Tools with next_call"),
         (false, "you do not hold the tools category"),
     ] {
         let tool = DefraQueryTool::new(Arc::clone(&node), CollectionScope::all())
@@ -1383,9 +1389,20 @@ async fn definition_documents_verb_only_argv_and_option_properties() {
 
     let all_help = ["find", "search", "explain", "count", "field_page", "signer"]
         .into_iter()
-        .map(|verb| query_help(Some(verb)).unwrap())
+        .map(|verb| query_help(Some(verb), false, false).unwrap())
         .collect::<Vec<_>>()
         .join("\n");
+    let restricted_overview = query_help(None, false, false).unwrap();
+    assert!(!restricted_overview.contains("config"));
+    assert!(!restricted_overview.contains("schema"));
+    assert!(!query_help(Some("search"), false, false)
+        .unwrap()
+        .contains("schema"));
+    let full_overview = query_help(None, true, true).unwrap();
+    assert!(full_overview.contains("config") && full_overview.contains("db schema"));
+    assert!(query_help(Some("search"), true, false)
+        .unwrap()
+        .contains("schema"));
     for key in [
         "fields",
         "filter",
@@ -1850,15 +1867,16 @@ async fn find_emits_next_offset_and_limit_note_on_cap_clamps_with_note_and_refus
         flag_err["error"].as_str().unwrap().contains("options"),
         "{flag_err}"
     );
-    let no_schema_tool =
-        DefraQueryTool::new(node.clone(), CollectionScope::all()).with_schema_tool(false);
-    let missing_col = run_query(&no_schema_tool, json!({"argv": ["fields"]}))
+    let default_tool = DefraQueryTool::new(node.clone(), CollectionScope::all());
+    let missing_col = run_query(&default_tool, json!({"argv": ["fields"]}))
         .await
         .unwrap_err();
     assert_eq!(
         missing_col["recovery"],
         json!({"tool": "db", "args": {"argv": ["help", "query"]}})
     );
+    assert!(!missing_col["error"].as_str().unwrap().contains("schema"));
+    assert!(!missing_col["error"].as_str().unwrap().contains("config"));
 
     node.shutdown().await.expect("shut down test node");
 }

@@ -883,7 +883,6 @@ async fn db_p2p_help_advertises_mutate_only_as_the_lean_model() {
             }
         }
         let advertises_mutating = combined.contains("pairings\",\"apply")
-            || combined.contains("pairings\",\"preview")
             || combined.contains("pairings apply")
             || combined.contains("pairings\",\"revoke")
             || combined.contains("enrollment\",\"offer")

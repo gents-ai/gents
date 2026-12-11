@@ -36,24 +36,36 @@ pub struct DbError(String);
 
 /// Canonical help text for `db mutate` (`argv: ["help", "mutate", COMMAND?]`),
 /// shared by `DbTool` and `WriteTool`.
-pub fn mutate_help(command: Option<&str>) -> Result<&'static str> {
+pub fn mutate_help(command: Option<&str>, has_schema: bool, holds_tools: bool) -> Result<String> {
     match command {
-        None | Some("help") => Ok(
-            "db mutate writes application documents within exact configured collection grants. \
-             Commands: [\"mutate\",\"preview\",\"create\"|\"update\"|\"delete\"]; apply the returned next_call.args (in script: tools.db(preview.next_call.args)) after checking its effect. \
-             Call [\"help\",\"mutate\",\"create\"|\"update\"|\"delete\"] for syntax. Configuration uses config; definitions use db schema.",
-        ),
+        None | Some("help") => {
+            let mut text = String::from(
+                "db mutate writes application documents within granted collections. \
+                 Commands: [\"mutate\",\"preview\",\"create\"|\"update\"|\"delete\"]; apply the returned next_call.args (in script: tools.db(preview.next_call.args)) after checking its effect. \
+                 Call [\"help\",\"mutate\",\"create\"|\"update\"|\"delete\"] for syntax.",
+            );
+            if holds_tools {
+                text.push_str(" Configuration uses config.");
+            }
+            if has_schema {
+                text.push_str(" Definitions use db schema.");
+            }
+            Ok(text)
+        }
         Some("create") => Ok(
             "Preview with {argv:[\"mutate\",\"preview\",\"create\"],options:{collection:\"Shipment\",input:{reference:\"S1\",status:\"queued\"}}}. \
-             Inspect effect and apply next_call.args (in script: tools.db(preview.next_call.args)). Input fields must exist in the native schema. Empty nillable lists become null; JSON scalar arrays remain JSON.",
+             Inspect effect and apply next_call.args (in script: tools.db(preview.next_call.args)). Input fields must exist in the native schema. Empty nillable lists become null; JSON scalar arrays remain JSON."
+                .to_owned(),
         ),
         Some("update") => Ok(
             "Preview with {argv:[\"mutate\",\"preview\",\"update\"],options:{collection:\"Shipment\",filter:{reference:{_eq:\"S1\"}},max_targets:1,input:{status:\"delivered\"}}}. \
-             A nonempty filter and max_targets 1–100 are required. Inspect targets, then apply next_call.args (in script: tools.db(preview.next_call.args)). Its digest binds input, schema and observed document versions; changed state requires a fresh preview.",
+             A nonempty filter and max_targets 1–100 are required. Inspect targets, then apply next_call.args (in script: tools.db(preview.next_call.args)). Its digest binds input, schema and observed document versions; changed state requires a fresh preview."
+                .to_owned(),
         ),
         Some("delete") => Ok(
             "Preview with {argv:[\"mutate\",\"preview\",\"delete\"],options:{collection:\"Shipment\",filter:{reference:{_eq:\"S1\"}},max_targets:1}}. \
-             A nonempty filter and max_targets 1–100 are required. Inspect targets, then apply next_call.args (in script: tools.db(preview.next_call.args)). Zero matches or too many matches are refused. Changed state requires a fresh preview.",
+             A nonempty filter and max_targets 1–100 are required. Inspect targets, then apply next_call.args (in script: tools.db(preview.next_call.args)). Zero matches or too many matches are refused. Changed state requires a fresh preview."
+                .to_owned(),
         ),
         Some(_) => bail!("unknown mutate help command; call db with {{\"argv\":[\"help\",\"mutate\"]}}"),
     }
@@ -148,36 +160,47 @@ impl DbTool {
         granted
     }
 
-    fn advertised_verbs(&self) -> Vec<&'static str> {
+    pub fn advertised_verbs(&self) -> Vec<&'static str> {
         let mut verbs = self.granted_subcommands();
         verbs.push("help");
         verbs
     }
 
+    fn domain_summary(&self, domain: &str) -> Option<&'static str> {
+        Some(match domain {
+            "schema" => "schema (collections/versions/views/migrations)",
+            "query" => "query (fields|find|count|search|explain)",
+            "mutate" => "mutate (preview then apply create|update|delete)",
+            "p2p" => {
+                if self.p2p.as_ref().is_some_and(P2pTool::mutates_enabled) {
+                    "p2p (status|network|pairings|enrollment)"
+                } else {
+                    "p2p (status|network|pairings|enrollment reads)"
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    fn domain_example(domain: &str) -> Option<Value> {
+        Some(match domain {
+            "schema" => json!({"argv": ["schema", "collection", "list"]}),
+            "query" => {
+                json!({"argv": ["query", "find"], "options": {"collection": "Shipment", "fields": ["reference"]}})
+            }
+            "mutate" => {
+                json!({"argv": ["mutate", "preview", "create"], "options": {"collection": "Shipment", "input": {"reference": "S1"}}})
+            }
+            "p2p" => json!({"argv": ["p2p", "status"]}),
+            _ => return None,
+        })
+    }
+
     fn advertised_examples(&self) -> Map<String, Value> {
-        let mut map = Map::new();
-        if self.schema.is_some() {
-            map.insert(
-                "schema".to_owned(),
-                json!({"argv": ["schema", "collection", "list"]}),
-            );
-        }
-        if self.query.is_some() {
-            map.insert(
-                "query".to_owned(),
-                json!({"argv": ["query", "find"], "options": {"collection": "Shipment", "fields": ["reference"]}}),
-            );
-        }
-        if self.mutate.is_some() {
-            map.insert(
-                "mutate".to_owned(),
-                json!({"argv": ["mutate", "preview", "create"], "options": {"collection": "Shipment", "input": {"reference": "S1"}}}),
-            );
-        }
-        if self.p2p.is_some() {
-            map.insert("p2p".to_owned(), json!({"argv": ["p2p", "status"]}));
-        }
-        map
+        self.advertised_verbs()
+            .into_iter()
+            .filter_map(|verb| Self::domain_example(verb).map(|ex| (verb.to_owned(), ex)))
+            .collect()
     }
 
     fn examples_clause(&self) -> String {
@@ -219,24 +242,15 @@ impl DbTool {
     }
 
     fn top_level_help(&self) -> Result<String, DbError> {
-        let granted = self.granted_subcommands();
-        let mut summaries = Vec::new();
-        if self.schema.is_some() {
-            summaries.push("schema (collections/versions/views/migrations)");
-        }
-        if self.query.is_some() {
-            summaries.push("query (fields|find|count|search|explain)");
-        }
-        if self.mutate.is_some() {
-            summaries.push("mutate (preview then apply create|update|delete)");
-        }
-        if let Some(p2p) = &self.p2p {
-            if p2p.mutates_enabled() {
-                summaries.push("p2p (status|network|pairings|enrollment)");
-            } else {
-                summaries.push("p2p (status|network|pairings|enrollment reads)");
-            }
-        }
+        let advertised = self.advertised_verbs();
+        let granted: Vec<&'static str> = advertised
+            .into_iter()
+            .filter(|verb| *verb != "help")
+            .collect();
+        let summaries: Vec<&'static str> = granted
+            .iter()
+            .filter_map(|domain| self.domain_summary(domain))
+            .collect();
         let help_text = if summaries.is_empty() {
             "Unified DefraDB tool. No db subcommands are currently granted on this agent."
                 .to_owned()
@@ -356,7 +370,12 @@ impl DbTool {
                         json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query"]}}),
                     ));
                 }
-                let page = query_help(topic.first().copied()).map_err(|error| {
+                let page = query_help(
+                    topic.first().copied(),
+                    self.schema.is_some(),
+                    self.holds_tools,
+                )
+                .map_err(|error| {
                     db_error(
                         format!("{error:#}"),
                         json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query"]}}),
@@ -399,7 +418,12 @@ impl DbTool {
                         json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "mutate"]}}),
                     ));
                 }
-                let page = mutate_help(topic.first().copied()).map_err(|error| {
+                let page = mutate_help(
+                    topic.first().copied(),
+                    self.schema.is_some(),
+                    self.holds_tools,
+                )
+                .map_err(|error| {
                     db_error(
                         format!("{error:#}"),
                         json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "mutate"]}}),
@@ -452,6 +476,32 @@ impl DbTool {
                             | "embeddings"
                     ) =>
             {
+                let mut words = vec![topic.to_owned()];
+                words.extend(
+                    rest.iter()
+                        .filter(|word| !matches!(word.as_str(), "--help" | "-h"))
+                        .cloned(),
+                );
+                if topic == "fields" && self.schema.is_none() && rest.is_empty() {
+                    if self.query.is_some() {
+                        if !dash_help && !args.options.is_empty() {
+                            return Err(db_error(
+                                "help accepts argv only (omit options)",
+                                json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query", "fields"]}}),
+                            ));
+                        }
+                        let page = query_help(Some("fields"), false, self.holds_tools)
+                            .map_err(|error| DbError(error.to_string()))?;
+                        return Ok(json!({"help": page}).to_string());
+                    }
+                    return Err(db_error(
+                        self.ungranted_domain_message(
+                            "query",
+                            "Tools.datastore.enable_defra_query",
+                        ),
+                        self.grant_recovery(),
+                    ));
+                }
                 if self.schema.is_none() {
                     return Err(db_error(
                         self.ungranted_domain_message(
@@ -461,12 +511,6 @@ impl DbTool {
                         self.grant_recovery(),
                     ));
                 }
-                let mut words = vec![topic.to_owned()];
-                words.extend(
-                    rest.iter()
-                        .filter(|word| !matches!(word.as_str(), "--help" | "-h"))
-                        .cloned(),
-                );
                 if !dash_help && !args.options.is_empty() {
                     let mut help_argv = vec!["help".to_owned(), "schema".to_owned()];
                     help_argv.extend(words);
@@ -542,13 +586,34 @@ fn extract_query_params(
     })
 }
 
-fn suggest_domain(word: &str, granted: &[&str]) -> Option<&'static str> {
-    let candidate = match word {
+fn is_readonly_p2p_argv(argv: &[String]) -> bool {
+    match argv.first().map(String::as_str) {
+        Some("status" | "network") => true,
+        Some("pairings") => matches!(
+            argv.get(1).map(String::as_str),
+            None | Some("list" | "get" | "preview")
+        ),
+        Some("enrollment") => matches!(
+            argv.get(1).map(String::as_str),
+            None | Some("pending" | "history")
+        ),
+        _ => false,
+    }
+}
+
+fn suggest_domain(argv: &[String], granted: &[&str], p2p_mutates: bool) -> Option<&'static str> {
+    let first = argv.first().map(String::as_str)?;
+    let candidate = match first {
         "fields" | "find" | "count" | "search" | "explain" => "query",
         "collection" | "collections" | "version" | "versions" | "view" | "views" | "migration"
         | "migrations" | "batch" => "schema",
         "preview" | "create" | "update" | "delete" | "write" => "mutate",
-        "status" | "network" | "pairings" | "enrollment" => "p2p",
+        "status" | "network" | "pairings" | "enrollment" => {
+            if !p2p_mutates && !is_readonly_p2p_argv(argv) {
+                return None;
+            }
+            "p2p"
+        }
         _ => return None,
     };
     granted.contains(&candidate).then_some(candidate)
@@ -561,28 +626,16 @@ impl Tool for DbTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> ToolDefinition {
-        let mut summaries = Vec::new();
-        let mut argv_choices = Vec::new();
-        if self.schema.is_some() {
-            summaries.push("schema (collections/versions/views/migrations)");
-            argv_choices.push(r#""schema""#);
-        }
-        if self.query.is_some() {
-            summaries.push("query (fields|find|count|search|explain)");
-            argv_choices.push(r#""query""#);
-        }
-        if self.mutate.is_some() {
-            summaries.push("mutate (preview then apply create|update|delete)");
-            argv_choices.push(r#""mutate""#);
-        }
-        if let Some(p2p) = &self.p2p {
-            if p2p.mutates_enabled() {
-                summaries.push("p2p (status|network|pairings|enrollment)");
-            } else {
-                summaries.push("p2p (status|network|pairings|enrollment reads)");
-            }
-            argv_choices.push(r#""p2p""#);
-        }
+        let advertised = self.advertised_verbs();
+        let summaries: Vec<&'static str> = advertised
+            .iter()
+            .filter_map(|verb| self.domain_summary(verb))
+            .collect();
+        let argv_choices: Vec<String> = advertised
+            .iter()
+            .filter(|verb| **verb != "help")
+            .map(|verb| format!("{verb:?}"))
+            .collect();
         let description = if summaries.is_empty() {
             "Unified DefraDB tool. Call argv:[\"help\"] for syntax.".to_owned()
         } else {
@@ -727,6 +780,7 @@ impl Tool for DbTool {
                             self.holds_tools,
                             datastore.as_ref(),
                             &collections,
+                            false,
                         ),
                     ));
                 };
@@ -776,21 +830,23 @@ impl Tool for DbTool {
             }
             other => {
                 let granted = self.granted_subcommands();
-                let recovery = if let Some(suggested) = suggest_domain(other, &granted) {
-                    let mut fixed_argv = vec![suggested.to_owned()];
-                    if other == "write" {
-                        fixed_argv.extend(sub_argv);
+                let p2p_mutates = self.p2p.as_ref().is_some_and(P2pTool::mutates_enabled);
+                let recovery =
+                    if let Some(suggested) = suggest_domain(&args.argv, &granted, p2p_mutates) {
+                        let mut fixed_argv = vec![suggested.to_owned()];
+                        if other == "write" {
+                            fixed_argv.extend(sub_argv);
+                        } else {
+                            fixed_argv.extend(args.argv);
+                        }
+                        let mut fixed = json!({"argv": fixed_argv});
+                        if !args.options.is_empty() {
+                            fixed["options"] = Value::Object(args.options);
+                        }
+                        json!({"tool": DB_TOOL_NAME, "args": fixed})
                     } else {
-                        fixed_argv.extend(args.argv);
-                    }
-                    let mut fixed = json!({"argv": fixed_argv});
-                    if !args.options.is_empty() {
-                        fixed["options"] = Value::Object(args.options);
-                    }
-                    json!({"tool": DB_TOOL_NAME, "args": fixed})
-                } else {
-                    json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help"]}})
-                };
+                        json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help"]}})
+                    };
                 let verbs = self.advertised_verbs().join(", ");
                 let examples = self.examples_clause();
                 Err(db_error(

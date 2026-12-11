@@ -57,7 +57,7 @@ impl ConfigCommandTool {
                 );
                 let patch = parse_patch(&rest, target)?;
                 let mut request = match target {
-                    SelfConfigTarget::Tools => refuse_unadmitted_tools_save(tools_request(&core, patch), core.held_grants().clone(), allow_drop, {
+                    SelfConfigTarget::Tools => refuse_unadmitted_tools_save(tools_request(&core, patch), core.held_grants().clone(), allow_drop, core.is_foreign_target(), {
                         let plugins = self.plugins.clone();
                         move |plugin: &str| plugins.installed_record(plugin).map(|_| ())
                     }),

@@ -379,14 +379,24 @@ impl WriteTool {
                     );
                 }
             };
-            let help = gents_tools::builtin::db::mutate_help(command)?;
+            let help = gents_tools::builtin::db::mutate_help(
+                command,
+                self.capabilities.has_schema,
+                self.capabilities.holds_tools,
+            )?;
             return Ok(json!({"help":help}));
         }
         let preview = args.argv.first().is_some_and(|v| v == "preview");
         let words: Vec<_> = args.argv.iter().map(String::as_str).collect();
         let operation = parse_write_operation(args, &words, preview)?;
         let collection = args.collection.as_deref().ok_or_else(|| {
-            let hint = if self.capabilities.has_query {
+            let can_query_writable = (self.collections.is_empty()
+                && self.capabilities.has_any_query())
+                || self
+                    .collections
+                    .iter()
+                    .any(|c| self.capabilities.allows_query(c));
+            let hint = if can_query_writable {
                 "options.collection is required; discover fields with db argv:[\"query\",\"fields\"]"
                     .to_owned()
             } else if self.capabilities.has_schema {
@@ -467,7 +477,7 @@ impl WriteTool {
         let filter = if operation == "create" {
             None
         } else {
-            let missing_filter = if self.capabilities.has_query {
+            let missing_filter = if self.capabilities.allows_query(collection) {
                 "update/delete require a nonempty filter object; use db query find to choose exact targets"
             } else {
                 "update/delete require a nonempty filter object"
@@ -483,7 +493,7 @@ impl WriteTool {
         let input = if operation == "delete" {
             None
         } else {
-            let missing_input = if self.capabilities.has_query {
+            let missing_input = if self.capabilities.allows_query(collection) {
                 "options.input must be a nonempty object; discover fields with db query fields"
             } else if self.capabilities.has_schema {
                 "options.input must be a nonempty object; inspect fields with db schema collection get"
@@ -588,7 +598,7 @@ impl WriteTool {
                         } else {
                             available_fields.join(", ")
                         };
-                        let next = if self.capabilities.has_query {
+                        let next = if self.capabilities.allows_query(collection) {
                             json!({"argv": ["query", "fields"], "options": {"collection": collection}})
                         } else if self.capabilities.has_schema {
                             json!({"argv": ["schema", "collection", "get", collection]})
@@ -669,7 +679,7 @@ impl WriteTool {
         };
         if !observation.admitted() && (preview || observation.digest_matches) {
             if targets == 0 {
-                if self.capabilities.has_query {
+                if self.capabilities.allows_query(collection) {
                     return Err(recovery(
                         format!(
                             "selected 0 targets in {collection}; no matching records found. Check options.filter or query existing rows in {collection} first before previewing"

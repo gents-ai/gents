@@ -1,4 +1,5 @@
 use super::*;
+use gents_store::identity::NodeIdentity as _;
 
 #[test]
 fn generated_run_addressing_matches_lean() {
@@ -67,6 +68,34 @@ async fn watched_collections_resolves_grouped_event_group_state_to_event_source_
     assert_eq!(
         watched.get("req-direct").map(String::as_str),
         Some("DirectDoc")
+    );
+
+    // Cross-node isolation: a grouped TriggerFire whose owner_did != Trigger.node_did
+    // must not bind to another node's colliding trigger_id/event_source_id.
+    let other_dir = tempfile::tempdir().unwrap();
+    let other_node = gents_store::identity::KeyIdentity::load_or_create(
+        other_dir.path().join("other.key"),
+        None,
+    )
+    .unwrap();
+    let escaped_other = escape_graphql_string(other_node.did());
+    access
+        .write(
+            "test.seed_other_node_trigger",
+            &format!(
+                r#"mutation {{
+                    create_EventSource(input: {{ node_did: "{escaped_other}", event_source_id: "foreign-src", source_collection: "ForeignCollection", event_kind: "created" }}) {{ _docID }}
+                    create_Trigger(input: {{ node_did: "{escaped_other}", trigger_id: "foreign-only-trigger", task_id: "t1", source: {{ kind: "event", event_source_id: "foreign-src" }}, enabled: true }}) {{ _docID }}
+                    create_TriggerFire(input: {{ owner_did: "{escaped}", fire_key: "fk-foreign", fire_sequence: 3, trigger_id: "foreign-only-trigger", task_id: "t1", source_collection: "EventGroupState", source_doc_id: "grp-2", request_id: "req-foreign" }}) {{ _docID }}
+                }}"#,
+            ),
+        )
+        .await
+        .unwrap();
+    let watched = watched_collections(&access, &owner).await.unwrap();
+    assert_eq!(
+        watched.get("req-foreign").map(String::as_str),
+        Some("EventGroupState")
     );
 
     db.node.shutdown().await.unwrap();

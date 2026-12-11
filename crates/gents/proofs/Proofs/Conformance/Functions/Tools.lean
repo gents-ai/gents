@@ -21,6 +21,12 @@ end Lsp
 
 namespace ToolPolicy
 deriving instance Lean.ToJson for FileCap
+
+@[conformance_vocabulary]
+def FileCap.wireName : FileCap → String
+  | .off => "Off"
+  | .readOnly => "ReadOnly"
+  | .readWrite => "ReadWrite"
 end ToolPolicy
 
 namespace Proofs.MCPHealth

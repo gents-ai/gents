@@ -353,6 +353,7 @@ impl SchemaTool {
             *holds_tools,
             datastore.as_ref(),
             collections,
+            true,
         ))
     }
 
@@ -1025,10 +1026,11 @@ impl SchemaTool {
     async fn call_one(&self, mut args: SchemaParams) -> std::result::Result<String, SchemaError> {
         if args
             .argv
-            .last()
-            .is_some_and(|word| matches!(word.as_str(), "--help" | "-h"))
+            .iter()
+            .any(|word| matches!(word.as_str(), "--help" | "-h"))
         {
-            args.argv.pop();
+            args.argv
+                .retain(|word| !matches!(word.as_str(), "--help" | "-h"));
             if args.argv.first().is_some_and(|word| word == "help") {
                 if args.argv.len() >= 4 && args.argv.get(2).is_some_and(|word| word == "preview") {
                     args.argv.remove(2);

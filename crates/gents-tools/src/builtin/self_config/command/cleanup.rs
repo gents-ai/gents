@@ -65,15 +65,15 @@ impl ConfigCommandTool {
                 id.to_owned()
             };
             let id = id.as_str();
-            if matches!(
-                target,
-                SelfConfigTarget::Agent | SelfConfigTarget::AgentContext
-            ) {
-                anyhow::ensure!(
-                    self.categories.contains("node"),
-                    "{resource} cleanup requires the agent catalog grant (category node)"
-                );
-            } else {
+            if !cleanup_target_granted(&self.categories, target) {
+                if matches!(
+                    target,
+                    SelfConfigTarget::Agent | SelfConfigTarget::AgentContext
+                ) {
+                    anyhow::bail!(
+                        "{resource} cleanup requires the agent catalog grant (category node)"
+                    );
+                }
                 self.ensure_resource(match target.category() {
                     "mcp_service" => "mcp-service",
                     category => category,
@@ -248,6 +248,42 @@ fn delete_failure(
     match error {
         DocumentDeleteError::Passthrough(error) => anyhow::anyhow!(error),
         error => delete_guidance(&error, targets).into(),
+    }
+}
+
+pub(super) const CLEANUP_TARGET_NAMES: &[&str] = &[
+    "agent",
+    "context",
+    "tools",
+    "agent-target",
+    "profile",
+    "sampling",
+    "execution",
+    "retry-policy",
+    "compaction",
+    "backend",
+    "mcp-service",
+    "task",
+    "schedule",
+    "trigger",
+    "event-source",
+    "datastore",
+    "skill",
+    "page",
+    "plugin-source",
+];
+
+pub(super) fn cleanup_target_granted(
+    categories: &BTreeSet<String>,
+    target: SelfConfigTarget,
+) -> bool {
+    if matches!(
+        target,
+        SelfConfigTarget::Agent | SelfConfigTarget::AgentContext
+    ) {
+        categories.contains("node")
+    } else {
+        categories.contains(target.category())
     }
 }
 

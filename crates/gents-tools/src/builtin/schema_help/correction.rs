@@ -99,6 +99,13 @@ fn resolve_single_target<'a>(
 }
 
 fn flag_token_correction(args: &SchemaParams) -> Option<(String, SchemaParams)> {
+    if args
+        .argv
+        .iter()
+        .any(|word| matches!(word.as_str(), "--help" | "-h"))
+    {
+        return None;
+    }
     if !args.argv.iter().any(|word| word.starts_with('-')) {
         return None;
     }
@@ -129,13 +136,16 @@ fn flag_token_correction(args: &SchemaParams) -> Option<(String, SchemaParams)> 
                     | "query"
                     | "config"
                     | "patch"
+                    | "migration"
+                    | "sdl"
+                    | "schema"
             );
             let value = if let Some(v) = inline_val {
                 Some(v)
             } else if takes_value {
                 tokens
                     .get(index + 1)
-                    .filter(|next| !next.starts_with('-'))
+                    .filter(|next| !next.starts_with("--"))
                     .map(|next| {
                         skip_next = true;
                         next.as_str()
@@ -149,11 +159,17 @@ fn flag_token_correction(args: &SchemaParams) -> Option<(String, SchemaParams)> 
                         cleaned_target = Some(v.to_owned());
                     }
                 }
-            } else if matches!(name, "scope" | "digest" | "query") {
+            } else if matches!(name, "scope" | "digest" | "query" | "sdl" | "schema") {
                 if let Some(v) = value {
                     cleaned_options
                         .entry(name.to_owned())
                         .or_insert_with(|| Value::String(v.to_owned()));
+                }
+            } else if matches!(name, "patch" | "config" | "migration") {
+                if let Some(v) = value {
+                    let parsed = serde_json::from_str::<Value>(v)
+                        .unwrap_or_else(|_| Value::String(v.to_owned()));
+                    cleaned_options.entry(name.to_owned()).or_insert(parsed);
                 }
             }
             continue;
@@ -184,10 +200,8 @@ fn flag_token_correction(args: &SchemaParams) -> Option<(String, SchemaParams)> 
             .collect::<Vec<_>>();
         match stripped.as_slice() {
             ["collection", "get"] => {
-                if let Some(name) = candidate
-                    .target_id
-                    .as_deref()
-                    .or_else(|| options_target(&candidate.options))
+                if let Some(name) =
+                    resolve_single_target(None, candidate.target_id.as_deref(), &candidate.options)
                 {
                     collection_get_params(name)
                 } else {
@@ -206,12 +220,57 @@ fn flag_token_correction(args: &SchemaParams) -> Option<(String, SchemaParams)> 
                 target_id: candidate.target_id,
                 options: Map::new(),
             },
-            _ => collection_list_params(&Map::new()),
+            ["version", "list", name] => SchemaParams {
+                argv: vec!["version".into(), "list".into(), (*name).to_owned()],
+                target_id: None,
+                options: Map::new(),
+            },
+            ["version", "get"] => match candidate.target_id {
+                Some(id) => SchemaParams {
+                    argv: vec!["version".into(), "get".into(), id],
+                    target_id: None,
+                    options: Map::new(),
+                },
+                None => help_params(&["version", "get"]),
+            },
+            ["version", "get", id] => SchemaParams {
+                argv: vec!["version".into(), "get".into(), (*id).to_owned()],
+                target_id: None,
+                options: Map::new(),
+            },
+            ["collection", "create"] => singular_mutation_next(&candidate, &stripped)
+                .unwrap_or_else(|| help_params(&["collection", "create"])),
+            ["collection", verb @ ("update" | "materialize" | "empty" | "remove")] => {
+                let target =
+                    resolve_single_target(None, candidate.target_id.as_deref(), &candidate.options);
+                build_collection_mutation_next(verb, target, &candidate.options)
+            }
+            ["collection", verb @ ("update" | "materialize" | "empty" | "remove"), name] => {
+                let target = resolve_single_target(
+                    Some(name),
+                    candidate.target_id.as_deref(),
+                    &candidate.options,
+                );
+                build_collection_mutation_next(verb, target, &candidate.options)
+            }
+            ["version", "activate"]
+            | ["version", "activate", _]
+            | ["view", "create"]
+            | ["migration", "set"] => singular_mutation_next(&candidate, &stripped)
+                .unwrap_or_else(|| help_params(&stripped[..2])),
+            _ => help_params(&[]),
         }
+    };
+    let get_note = if next.argv.first().map(String::as_str) == Some("collection")
+        && next.argv.get(1).map(String::as_str) == Some("get")
+    {
+        " (and collection get takes no scope or sdl options)"
+    } else {
+        ""
     };
     Some((
         format!(
-            "db schema does not accept CLI --flags in argv; pass options in options:{{...}} (and collection get takes no scope or sdl options). Review the corrected call; it has not been executed (use {:?})",
+            "db schema does not accept CLI --flags in argv; pass options in options:{{...}}{get_note}. Review the corrected call; it has not been executed (use {:?})",
             db_argv(&next.argv)
         ),
         next,
@@ -534,6 +593,9 @@ fn build_collection_mutation_next(
     if canonical == "update" {
         if let Some(patch) = options.get("patch") {
             kept.insert("patch".into(), patch.clone());
+        }
+        if let Some(migration) = options.get("migration") {
+            kept.insert("migration".into(), migration.clone());
         }
     }
     SchemaParams {

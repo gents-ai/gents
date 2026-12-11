@@ -941,7 +941,6 @@ pub async fn application_collection_users(
 
     if let Some(home) = home {
         let home = home.to_owned();
-        let installed_on_node = installed_digests.clone();
         let fallback_packs: BTreeMap<String, String> = installed_digests
             .into_iter()
             .filter(|(coordinate, _)| !recorded_pack_coordinates.contains(coordinate))
@@ -951,13 +950,11 @@ pub async fn application_collection_users(
         let ignored = ignoring_pack.map(str::to_owned);
         let packs = nuclei::task::spawn_blocking(move || {
             let mut declared_in = fallback_packs;
-            let mut home_has_documents: BTreeMap<String, bool> = BTreeMap::new();
             for record in super::list_readable_home_installs(&home)? {
                 if Some(&record.coordinate) == ignored.as_ref() {
                     continue;
                 }
-                home_has_documents.insert(record.coordinate.clone(), record.has_documents);
-                if record.has_documents && !recorded_already.contains(&record.coordinate) {
+                if !recorded_already.contains(&record.coordinate) {
                     declared_in
                         .entry(record.coordinate)
                         .or_insert(record.digest);
@@ -970,18 +967,7 @@ pub async fn application_collection_users(
                         packs.push((coordinate.clone(), None));
                     }
                     Ok(_) => {}
-                    Err(error) => {
-                        // The built-in Engineer persona pack and home-only packs without
-                        // config documents declare no collections; absent `.pack` archives
-                        // in isolated homes must not block removing application collections.
-                        let known_schema_free = coordinate
-                            == super::core_packs::ENGINEER_COORDINATE
-                            || (!installed_on_node.contains_key(coordinate)
-                                && home_has_documents.get(coordinate) == Some(&false));
-                        if !known_schema_free {
-                            packs.push((coordinate.clone(), Some(format!("{error:#}"))));
-                        }
-                    }
+                    Err(error) => packs.push((coordinate.clone(), Some(format!("{error:#}")))),
                 }
             }
             anyhow::Ok(packs)

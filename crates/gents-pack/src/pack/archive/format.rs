@@ -417,6 +417,27 @@ impl PackFiles for std::collections::BTreeMap<String, Vec<u8>> {
     }
 }
 
+fn ensure_held_files_declared(
+    files: &std::collections::BTreeMap<String, Vec<u8>>,
+    manifest: &PackManifest,
+) -> Result<()> {
+    validate_manifest(&manifest.name, manifest)?;
+    let declared = declared_paths(manifest);
+    if let Some(extra) = files.keys().find(|path| !declared.contains(path)) {
+        anyhow::bail!("the pack holds {extra:?}, which its manifest does not declare");
+    }
+    Ok(())
+}
+
+pub fn write_pack_files(
+    files: &std::collections::BTreeMap<String, Vec<u8>>,
+    out: impl Write,
+) -> Result<PackHeader> {
+    write_pack_validated(files, out, Bounds::default(), None, |manifest| {
+        ensure_held_files_declared(files, manifest)
+    })
+}
+
 /// [`write_built_pack`] from files already held in memory, keyed by their
 /// path in the pack: nothing is read from a directory, so nothing a process
 /// writes while the pack is written reaches it. Every declared file must be
@@ -427,12 +448,7 @@ pub fn write_built_pack_files(
     release: &Release,
 ) -> Result<PackHeader> {
     write_pack_validated(files, out, Bounds::default(), Some(release), |manifest| {
-        validate_manifest(&manifest.name, manifest)?;
-        let declared = declared_paths(manifest);
-        if let Some(extra) = files.keys().find(|path| !declared.contains(path)) {
-            anyhow::bail!("the pack holds {extra:?}, which its manifest does not declare");
-        }
-        Ok(())
+        ensure_held_files_declared(files, manifest)
     })
 }
 

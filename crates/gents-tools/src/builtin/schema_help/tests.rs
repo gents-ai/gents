@@ -2135,5 +2135,71 @@ async fn schema_read_only_aliases_execute_while_mutations_stay_strict() {
         "{flag_refused}"
     );
 
+    // Flag correction preserves --patch and --sdl payloads and never turns failed
+    // preview update calls into collection list.
+    let patch_flag = refusal(
+        &tool,
+        json!({
+            "argv": [
+                "collection",
+                "preview",
+                "update",
+                "AliasDelivery",
+                "--patch",
+                r#"[{"op":"add","path":"/AliasDelivery/Fields/-","value":{"Name":"note","Kind":"String"}}]"#
+            ]
+        }),
+    )
+    .await;
+    assert_eq!(
+        patch_flag["recovery"]["args"]["argv"],
+        json!(["schema", "collection", "preview", "update", "AliasDelivery"]),
+        "{patch_flag}"
+    );
+    assert!(
+        patch_flag["recovery"]["args"]["options"]["patch"].is_array(),
+        "expected preserved JSON patch option: {patch_flag}"
+    );
+
+    let sdl_flag = refusal(
+        &tool,
+        json!({
+            "argv": ["collection", "preview", "create", "--sdl", "type FlagNote { body: String }"]
+        }),
+    )
+    .await;
+    assert_eq!(
+        sdl_flag["recovery"]["args"],
+        json!({
+            "argv": ["schema", "collection", "preview", "create"],
+            "options": {"sdl": "type FlagNote { body: String }"}
+        }),
+        "{sdl_flag}"
+    );
+
+    let missing_patch_flag = refusal(
+        &tool,
+        json!({"argv": ["collection", "preview", "update", "AliasDelivery", "--dry-run"]}),
+    )
+    .await;
+    assert_eq!(
+        missing_patch_flag["recovery"]["args"]["argv"],
+        json!(["help", "schema", "collection", "update"]),
+        "{missing_patch_flag}"
+    );
+
+    // Non-trailing --help and -h return the requested help page directly.
+    for help_argv in [
+        json!(["--help", "collection", "update"]),
+        json!(["collection", "--help", "update"]),
+        json!(["-h", "collection", "update"]),
+    ] {
+        let page = call_raw(&tool, json!({"argv": help_argv})).await.unwrap();
+        assert!(
+            page.starts_with("collection preview update"),
+            "{help_argv}: {page}"
+        );
+    }
+
     node.shutdown().await.unwrap();
 }

@@ -313,8 +313,6 @@ impl<'m> Linker<'m> {
                     Source::External(specifier) => Some(specifier),
                     Source::Module(_) => None,
                 };
-                // Keep oxc's synthetic `_jsx`/`_jsxs`/`_Fragment` aliases unprefixed
-                // when uncollided so compiled `.tsx` emits clean `jsx(...)`/`jsxs(...)`.
                 let synthetic_jsx_alias = external_specifier == Some("react/jsx-runtime")
                     && matches!(
                         &binding.imported,

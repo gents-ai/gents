@@ -36,6 +36,11 @@ pub fn execution_settings(document: Option<&Value>) -> Result<Value> {
     }))
 }
 
+struct ForeignRootAccessCheck {
+    covering_docs: Vec<(String, String)>,
+    node_doc_id: Option<String>,
+}
+
 impl SelfConfigCore {
     pub async fn read_effective_config(
         &self,
@@ -44,7 +49,7 @@ impl SelfConfigCore {
         preview: bool,
     ) -> Result<Value> {
         let node = self.node_handle();
-        let (mut effective, foreign_root_doc) = ConfigAccess::transact_local_readonly(
+        let (mut effective, foreign_root_check) = ConfigAccess::transact_local_readonly(
             &node,
             Some(self.identity()?),
             "self_config.read",
@@ -55,44 +60,72 @@ impl SelfConfigCore {
             },
         )
         .await?;
-        if let Some(published_doc) = foreign_root_doc {
-            let root_access = match published_doc {
-                Some((doc_id, published_path)) => {
-                    let observed = match (self.access(), identity::Did::new(self.agent_did())) {
-                        (Ok(access), Ok(target)) => access
-                            .observe_actor_relationship("WorkspaceRoot", &doc_id, "reader", &target)
-                            .await
-                            .ok(),
-                        _ => None,
-                    };
-                    match observed {
-                        Some(true) => None,
-                        Some(false) => Some(crate::surface::reader_grant_step_for(
-                            self.agent_did(),
-                            Some(&published_path),
-                            self.node_home(),
-                            crate::surface::RootAccessVisibility::VerifiedMissing,
-                        )),
-                        None => Some(crate::surface::reader_grant_step_for(
-                            self.agent_did(),
-                            Some(&published_path),
-                            self.node_home(),
-                            crate::surface::RootAccessVisibility::Unverified,
-                        )),
-                    }
-                }
-                None => Some(crate::surface::reader_grant_step_for(
-                    self.agent_did(),
-                    None,
-                    self.node_home(),
-                    crate::surface::RootAccessVisibility::Unverified,
-                )),
-            };
-            if let Some(root_access) = root_access {
+        if let Some(check) = foreign_root_check {
+            if let Some(root_access) = self.foreign_root_access(&check).await {
                 effective["runtime_effective"]["root_access"] = root_access;
             }
         }
         Ok(effective)
+    }
+
+    async fn foreign_root_access(&self, check: &ForeignRootAccessCheck) -> Option<Value> {
+        let first_path = check.covering_docs.first().map(|(_, path)| path.as_str());
+        let (Ok(access), Ok(target)) = (self.access(), identity::Did::new(self.agent_did())) else {
+            return Some(crate::surface::reader_grant_step_for(
+                self.agent_did(),
+                first_path,
+                self.node_home(),
+                crate::surface::RootAccessVisibility::Unverified,
+            ));
+        };
+        if check.covering_docs.is_empty() {
+            return Some(crate::surface::reader_grant_step_for(
+                self.agent_did(),
+                None,
+                self.node_home(),
+                crate::surface::RootAccessVisibility::Unverified,
+            ));
+        }
+
+        let mut unverified = false;
+        for (doc_id, _) in &check.covering_docs {
+            match access
+                .observe_actor_relationship("WorkspaceRoot", doc_id, "reader", &target)
+                .await
+            {
+                Ok(true) => return None,
+                Ok(false) => {}
+                Err(_) => unverified = true,
+            }
+        }
+
+        // WorkspaceRoot `read` admits `reader + parent->read`, where `parent` is the Node (`administrator + runtime_reader`).
+        if let Some(node_doc_id) = check.node_doc_id.as_deref() {
+            for relation in ["administrator", "runtime_reader"] {
+                match access
+                    .observe_actor_relationship("Node", node_doc_id, relation, &target)
+                    .await
+                {
+                    Ok(true) => return None,
+                    Ok(false) => {}
+                    Err(_) => unverified = true,
+                }
+            }
+        } else {
+            unverified = true;
+        }
+
+        let visibility = if unverified {
+            crate::surface::RootAccessVisibility::Unverified
+        } else {
+            crate::surface::RootAccessVisibility::VerifiedMissing
+        };
+        Some(crate::surface::reader_grant_step_for(
+            self.agent_did(),
+            first_path,
+            self.node_home(),
+            visibility,
+        ))
     }
 
     async fn read_in_txn(
@@ -101,7 +134,7 @@ impl SelfConfigCore {
         categories: &BTreeSet<String>,
         no_lockout: bool,
         preview: bool,
-    ) -> Result<(Value, Option<Option<(String, String)>>)> {
+    ) -> Result<(Value, Option<ForeignRootAccessCheck>)> {
         let anchor = self.load_agent_anchor(txn).await?;
         let mut documents = serde_json::Map::new();
         for (target, field) in [
@@ -170,7 +203,7 @@ impl SelfConfigCore {
         let process_ceiling = self.process_ceiling();
         let effective_file_mode = requested_file_mode.meet(process_ceiling.file_mode);
         let effective_bash_mode = requested_bash_mode.meet(process_ceiling.bash_mode);
-        let mut foreign_root_doc: Option<Option<(String, String)>> = None;
+        let mut foreign_root_check: Option<ForeignRootAccessCheck> = None;
         let effective_root = if effective_file_mode != gents_documents::FileToolMode::Off
             || effective_bash_mode != gents_documents::BashMode::Off
         {
@@ -198,10 +231,30 @@ impl SelfConfigCore {
                 process_ceiling.root.as_deref(),
             )?;
             if let (true, true, Some(root)) = (foreign, policy.configured, effective.as_deref()) {
-                let published =
-                    crate::surface::published_root_doc_covering_in_txn(txn, self.node_did(), root)
-                        .await?;
-                foreign_root_doc = Some(published);
+                let covering_docs = crate::surface::published_root_docs_covering_in_txn(
+                    txn,
+                    self.node_did(),
+                    root,
+                    process_ceiling.root.as_deref(),
+                )
+                .await?;
+                let node_doc_id = txn
+                    .execute(&format!(
+                        "{{ Node(filter: {{node_did: {{_eq: \"{}\"}}}}) {{ _docID }} }}",
+                        gents_store::graphql::escape_graphql_string(self.node_did())
+                    ))
+                    .await
+                    .ok()
+                    .and_then(|resp| {
+                        resp.pointer("/data/Node/0/_docID")
+                            .and_then(Value::as_str)
+                            .filter(|id| !id.is_empty())
+                            .map(str::to_owned)
+                    });
+                foreign_root_check = Some(ForeignRootAccessCheck {
+                    covering_docs,
+                    node_doc_id,
+                });
             }
             effective
         } else {
@@ -272,7 +325,7 @@ impl SelfConfigCore {
             },
             "effect_timing": EFFECT_TIMING_NOTE,
         });
-        Ok((effective, foreign_root_doc))
+        Ok((effective, foreign_root_check))
     }
 
     pub(crate) async fn task_owned(

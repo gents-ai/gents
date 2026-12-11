@@ -94,6 +94,12 @@ impl From<anyhow::Error> for DefraQueryError {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct QueryHelpCapabilities {
+    pub(crate) has_schema: bool,
+    pub(crate) holds_tools: bool,
+}
+
 #[derive(Clone)]
 pub struct DefraQueryTool {
     node: Arc<EmbeddedNode>,
@@ -105,6 +111,7 @@ pub struct DefraQueryTool {
     /// which decides who a refused write verb is told can grant writes.
     holds_tools: bool,
     has_schema: bool,
+    write_collections: std::collections::BTreeSet<String>,
 }
 
 /// Encode `QueryParams` as arguments to the unified `db` tool (`argv: ["query", ...]`).
@@ -132,7 +139,8 @@ impl DefraQueryTool {
             scope,
             actor: None,
             holds_tools: false,
-            has_schema: true,
+            has_schema: false,
+            write_collections: Default::default(),
         }
     }
     pub fn with_tools_category(mut self, held: bool) -> Self {
@@ -155,6 +163,10 @@ impl DefraQueryTool {
         self.has_schema = has_schema;
         self
     }
+    pub fn with_write_collections(mut self, collections: impl IntoIterator<Item = String>) -> Self {
+        self.write_collections = collections.into_iter().collect();
+        self
+    }
 
     pub async fn call_query(
         &self,
@@ -173,11 +185,24 @@ impl DefraQueryTool {
                 }
                 _ => None,
             };
+            let effective_writable = args
+                .collection
+                .as_deref()
+                .is_some_and(|name| !name.is_empty() && self.write_collections.contains(name));
             return Err(anyhow!("{}", json!({
                 "error": format!("db query only reads; it has no {verb} command. Writes go through db mutate"),
-                "recovery": crate::builtin::defra_write::write_grant_guidance(self.holds_tools, datastore.as_ref(), args.collection.as_slice()),
+                "recovery": crate::builtin::defra_write::write_grant_guidance(
+                    self.holds_tools,
+                    datastore.as_ref(),
+                    args.collection.as_slice(),
+                    effective_writable,
+                ),
             })).into());
         }
+        let help_caps = QueryHelpCapabilities {
+            has_schema: self.has_schema,
+            holds_tools: self.holds_tools,
+        };
         let result = if let Some(actor) = &self.actor {
             gents_store::config_client::ConfigAccess::transact_local_readonly(
                 &self.node,
@@ -189,6 +214,7 @@ impl DefraQueryTool {
                         &args,
                         &self.scope,
                         None,
+                        help_caps,
                     ))
                 },
             )
@@ -199,6 +225,7 @@ impl DefraQueryTool {
                 &args,
                 &self.scope,
                 None,
+                help_caps,
             )
             .await
         };
@@ -226,7 +253,9 @@ impl DefraQueryTool {
                 let topic = args
                     .argv
                     .first()
-                    .filter(|command| query_help(Some(command)).is_ok())
+                    .filter(|command| {
+                        query_help(Some(command), self.has_schema, self.holds_tools).is_ok()
+                    })
                     .map(String::as_str)
                     .unwrap_or("find");
                 Err(anyhow!("{}", json!({"error":format!("{error:#}"),"recovery":{"tool":DB_TOOL_NAME,"args":{"argv":["help","query",topic]}}})).into())

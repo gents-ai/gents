@@ -66,7 +66,16 @@ impl From<ResolveError> for QueryCommandError {
     }
 }
 
-pub(super) const COLLECTION_GUIDANCE: &str = "collection names a GraphQL type, not a datastore surface or tool. Discover names with schema collection list; inspect a surface with config datastore get SURFACE_ID";
+pub(super) fn collection_guidance(has_schema: bool, holds_tools: bool) -> String {
+    let mut parts = vec!["collection names a GraphQL type, not a datastore surface or tool"];
+    if has_schema {
+        parts.push("discover names with schema collection list");
+    }
+    if holds_tools {
+        parts.push("inspect a surface with config datastore get SURFACE_ID");
+    }
+    parts.join("; ")
+}
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -114,16 +123,31 @@ pub(super) fn write_verb(args: &QueryParams) -> Option<&str> {
 
 const COMMANDS: [&str; 5] = ["fields", "find", "count", "search", "explain"];
 
-pub fn query_help(command: Option<&str>) -> Result<&'static str> {
+pub fn query_help(command: Option<&str>, has_schema: bool, holds_tools: bool) -> Result<String> {
     match command {
-        None => Ok("db query reads documents. argv: [query,fields], [query,find], [query,count], [query,search], [query,explain], [help,query,COMMAND]. Pass the collection in options.collection (never in argv). options.fields:[...] is required on find, search, and explain (explicit field names, no \"*\"). fields lists names/types; find returns a bounded page; count totals matching rows; search ranks by BM25 keywords or vector similarity; explain inspects a native plan without running it (or measures execution with mode:\"execute\"). Configuration uses config; definitions use db schema."),
-        Some("fields") => Ok("{argv:[\"query\",\"fields\"],options:{collection:\"Shipment\"}}. Returns available field names and types."),
-        Some("find") => Ok("{argv:[\"query\",\"find\"],options:{collection:\"Shipment\",fields:[\"reference\",\"status\",\"carrier.name\"],filter:{status:{_eq:\"queued\"}},order:[{priority:\"ASC\"}],offset:0,limit:20}}. Explicit field names are required (no \"*\"; discover with argv:[\"query\",\"fields\"]); relation.field reads a related document's field, one relationship deep. A list relationship shows up to 20 per row; truncated_relations names rows with more. Grants and ACP apply to related documents. Default limit 50, maximum 1000; offset ≤100000. Orders use ASC/DESC; _docID is appended as a tie-breaker. Pagination observes the current datastore, not a retained snapshot. Filters use native DefraDB operators: _eq,_neq,_gt,_geq,_lt,_leq,_in,_nin,_like,_nlike,_ilike,_nilike; compose with _and,_or,_not; cross a relationship as {carrier:{name:{_eq:\"Ada\"}}}. A repeated key keeps only the last, so join conditions on one field with _and. Use search for BM25 keywords or vector similarity. Truncated strings: [\"help\",\"query\",\"field_page\"]. Provenance: [\"help\",\"query\",\"signer\"]."),
-        Some("field_page") => Ok("{argv:[\"query\",\"find\"],options:{collection:\"Shipment\",fields:[\"notes\"],field_page:{doc_id:\"DOC_ID\",field:\"notes\",offset_bytes:0}}} reads a truncated string; field_recovery names the call. Later pages require expected_hash from value_hash; offsets are UTF-8 byte boundaries. Changed values require restarting at zero. Empty values and offset at end return a complete empty page. Field must remain in fields; existing filters and authorization apply. Not combinable with offset, order or signer."),
-        Some("signer") => Ok("Set options.signer:true on find to add _signer:{created,latest,writers,unsigned}, the document's provenance from its verified version signatures: the DIDs behind its first and newest versions (null when unsigned or ambiguous), every DID that signed any version (an edit in between shows here even when created and latest agree), and unsigned:true when some version cannot be attributed (unsigned, or missing from the readable history). Not combinable with field_page."),
-        Some("search") => Ok("Ranks rows, highest _score first. Keywords: {argv:[\"query\",\"search\"],options:{collection:\"Reports\",fields:[\"duty\"],search_fields:[\"duty\"],text:\"crew duty\",limit:5}} scores BM25 over String fields; zero-score rows may follow matches. Vectors: options:{collection:\"Items\",fields:[\"sku\"],vector_field:\"coordinates\",vector:[0.1,0.2,0.3]} scores by the field's vector index metric. Default limit 10, maximum 1000. fields, filter and order work as in find. Indexes: [\"help\",\"schema\",\"indexes\",\"fulltext\"] | [\"help\",\"schema\",\"indexes\",\"vector\"]."),
-        Some("explain") => Ok("{argv:[\"query\",\"explain\"],options:{collection:\"Shipment\",fields:[\"reference\"],filter:{status:{_eq:\"queued\"}},limit:20,mode:\"simple\"}}. Uses the same fields/filter/order/offset/limit and scope as find. Default simple inspects the native plan without executing the query. Set mode:execute only when the user requests measured execution; this runs the bounded read and returns native execution metrics. Execution metrics describe native work, not a matching-row total; use count for that. No mutations. Index observations are native plan facts; recommendations for other workloads are inferences."),
-        Some("count") => Ok("{argv:[\"query\",\"count\"],options:{collection:\"Shipment\",filter:{status:{_eq:\"queued\"}}}}. Returns total_count from DefraDB COUNT over every matching row; no fields/limit/offset/order."),
+        None => {
+            let mut text = String::from("db query reads documents. argv: [query,fields], [query,find], [query,count], [query,search], [query,explain], [help,query,COMMAND]. Pass the collection in options.collection (never in argv). options.fields:[...] is required on find, search, and explain (explicit field names, no \"*\"). fields lists names/types; find returns a bounded page; count totals matching rows; search ranks by BM25 keywords or vector similarity; explain inspects a native plan without running it (or measures execution with mode:\"execute\").");
+            if holds_tools {
+                text.push_str(" Configuration uses config.");
+            }
+            if has_schema {
+                text.push_str(" Definitions use db schema.");
+            }
+            Ok(text)
+        }
+        Some("fields") => Ok("{argv:[\"query\",\"fields\"],options:{collection:\"Shipment\"}}. Returns available field names and types.".to_owned()),
+        Some("find") => Ok("{argv:[\"query\",\"find\"],options:{collection:\"Shipment\",fields:[\"reference\",\"status\",\"carrier.name\"],filter:{status:{_eq:\"queued\"}},order:[{priority:\"ASC\"}],offset:0,limit:20}}. Explicit field names are required (no \"*\"; discover with argv:[\"query\",\"fields\"]); relation.field reads a related document's field, one relationship deep. A list relationship shows up to 20 per row; truncated_relations names rows with more. Grants and ACP apply to related documents. Default limit 50, maximum 1000; offset ≤100000. Orders use ASC/DESC; _docID is appended as a tie-breaker. Pagination observes the current datastore, not a retained snapshot. Filters use native DefraDB operators: _eq,_neq,_gt,_geq,_lt,_leq,_in,_nin,_like,_nlike,_ilike,_nilike; compose with _and,_or,_not; cross a relationship as {carrier:{name:{_eq:\"Ada\"}}}. A repeated key keeps only the last, so join conditions on one field with _and. Use search for BM25 keywords or vector similarity. Truncated strings: [\"help\",\"query\",\"field_page\"]. Provenance: [\"help\",\"query\",\"signer\"].".to_owned()),
+        Some("field_page") => Ok("{argv:[\"query\",\"find\"],options:{collection:\"Shipment\",fields:[\"notes\"],field_page:{doc_id:\"DOC_ID\",field:\"notes\",offset_bytes:0}}} reads a truncated string; field_recovery names the call. Later pages require expected_hash from value_hash; offsets are UTF-8 byte boundaries. Changed values require restarting at zero. Empty values and offset at end return a complete empty page. Field must remain in fields; existing filters and authorization apply. Not combinable with offset, order or signer.".to_owned()),
+        Some("signer") => Ok("Set options.signer:true on find to add _signer:{created,latest,writers,unsigned}, the document's provenance from its verified version signatures: the DIDs behind its first and newest versions (null when unsigned or ambiguous), every DID that signed any version (an edit in between shows here even when created and latest agree), and unsigned:true when some version cannot be attributed (unsigned, or missing from the readable history). Not combinable with field_page.".to_owned()),
+        Some("search") => {
+            let mut text = String::from("Ranks rows, highest _score first. Keywords: {argv:[\"query\",\"search\"],options:{collection:\"Reports\",fields:[\"duty\"],search_fields:[\"duty\"],text:\"crew duty\",limit:5}} scores BM25 over String fields; zero-score rows may follow matches. Vectors: options:{collection:\"Items\",fields:[\"sku\"],vector_field:\"coordinates\",vector:[0.1,0.2,0.3]} scores by the field's vector index metric. Default limit 10, maximum 1000. fields, filter and order work as in find.");
+            if has_schema {
+                text.push_str(" Indexes: [\"help\",\"schema\",\"indexes\",\"fulltext\"] | [\"help\",\"schema\",\"indexes\",\"vector\"].");
+            }
+            Ok(text)
+        }
+        Some("explain") => Ok("{argv:[\"query\",\"explain\"],options:{collection:\"Shipment\",fields:[\"reference\"],filter:{status:{_eq:\"queued\"}},limit:20,mode:\"simple\"}}. Uses the same fields/filter/order/offset/limit and scope as find. Default simple inspects the native plan without executing the query. Set mode:execute only when the user requests measured execution; this runs the bounded read and returns native execution metrics. Execution metrics describe native work, not a matching-row total; use count for that. No mutations. Index observations are native plan facts; recommendations for other workloads are inferences.".to_owned()),
+        Some("count") => Ok("{argv:[\"query\",\"count\"],options:{collection:\"Shipment\",filter:{status:{_eq:\"queued\"}}}}. Returns total_count from DefraDB COUNT over every matching row; no fields/limit/offset/order.".to_owned()),
         _ => bail!("unknown query command; call db with {{\"argv\":[\"help\",\"query\"]}}"),
     }
 }
@@ -192,9 +216,15 @@ pub async fn execute_command(
     args: &QueryParams,
     scope: &CollectionScope,
 ) -> Result<Value> {
-    execute_typed_command(access, args, scope, None)
-        .await
-        .map_err(QueryCommandError::erased)
+    execute_typed_command(
+        access,
+        args,
+        scope,
+        None,
+        super::QueryHelpCapabilities::default(),
+    )
+    .await
+    .map_err(QueryCommandError::erased)
 }
 
 /// `find` keeping only the rows `signed_by` wrote every version of
@@ -207,9 +237,15 @@ pub(crate) async fn execute_find_signed_by(
     scope: &CollectionScope,
     signed_by: Option<&str>,
 ) -> Result<Value> {
-    execute_typed_command(access, args, scope, signed_by)
-        .await
-        .map_err(QueryCommandError::erased)
+    execute_typed_command(
+        access,
+        args,
+        scope,
+        signed_by,
+        super::QueryHelpCapabilities::default(),
+    )
+    .await
+    .map_err(QueryCommandError::erased)
 }
 
 fn positional_collection_refusal(args: &QueryParams, verb: &str, extra: &str) -> SelectionRefusal {
@@ -408,6 +444,7 @@ pub(super) async fn execute_typed_command(
     args: &QueryParams,
     scope: &CollectionScope,
     signed_by: Option<&str>,
+    capabilities: super::QueryHelpCapabilities,
 ) -> std::result::Result<Value, QueryCommandError> {
     let mut argv = args.argv.iter().map(String::as_str).collect::<Vec<_>>();
     let dash_help = argv.last() == Some(&"--help");
@@ -428,7 +465,9 @@ pub(super) async fn execute_typed_command(
         if argv.len() > 2 {
             return Err(anyhow!("help accepts one command").into());
         }
-        return Ok(json!({"help":query_help(argv.get(1).copied())?}));
+        return Ok(json!({
+            "help": query_help(argv.get(1).copied(), capabilities.has_schema, capabilities.holds_tools)?
+        }));
     }
     if let [verb, extra] = argv.as_slice() {
         if COMMANDS.contains(verb) && !extra.starts_with('-') {
@@ -468,11 +507,13 @@ pub(super) async fn execute_typed_command(
             anyhow!("unknown query command; call query with {{\"argv\":[\"help\"]}}").into(),
         );
     }
-    let collection = args.collection.as_deref().ok_or_else(|| {
-        CollectionDiscoveryError(format!("collection is required; {COLLECTION_GUIDANCE}"))
-    })?;
+    let guidance = collection_guidance(capabilities.has_schema, capabilities.holds_tools);
+    let collection = args
+        .collection
+        .as_deref()
+        .ok_or_else(|| CollectionDiscoveryError(format!("collection is required; {guidance}")))?;
     validate_identifier(collection)
-        .map_err(|error| CollectionDiscoveryError(format!("{error}; {COLLECTION_GUIDANCE}")))?;
+        .map_err(|error| CollectionDiscoveryError(format!("{error}; {guidance}")))?;
     scope.ensure_allowed(collection)?;
     let allowed: &[&str] = match command {
         "fields" => &[],
@@ -506,7 +547,13 @@ pub(super) async fn execute_typed_command(
     }
     let observed = relation::observe(access, collection)
         .await?
-        .ok_or_else(|| CollectionDiscoveryError(super::unknown_collection_message(collection)))?;
+        .ok_or_else(|| {
+            CollectionDiscoveryError(super::schema::unknown_collection_message_for(
+                collection,
+                capabilities.has_schema,
+                capabilities.holds_tools,
+            ))
+        })?;
     if command == "fields" {
         return Ok(discovery_payload(&observed));
     }

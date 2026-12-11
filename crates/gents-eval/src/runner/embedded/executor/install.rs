@@ -51,6 +51,17 @@ pub(super) async fn install(
         spec.pack_digest
     );
     crate::runner::freeze::pack::refuse_plugin_host_reach(&manifest, isolation)?;
+    if gents_pack::pack::validate_manifest(&manifest.name, &manifest).is_ok() {
+        let pack_store = gents_pack::pack::store::PackStore::new(home.path());
+        if !pack_store.contains(&digest)? {
+            let mut packed = Vec::new();
+            gents_pack::pack::archive::write_pack_files(&assets, &mut packed)
+                .context("packing trial subject pack into the node store")?;
+            pack_store
+                .import(packed.as_slice(), Some(&digest))
+                .context("importing trial subject pack into the node store")?;
+        }
+    }
 
     let node_did = home.did().to_string();
     let evaluator = home.evaluator(&spec.evaluator_did)?;
