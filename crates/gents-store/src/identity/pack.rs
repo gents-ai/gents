@@ -43,7 +43,7 @@ pub enum PackIdentityError {
     HomeCustody {
         home: std::path::PathBuf,
         #[source]
-        source: crate::local::home::HomeNodeIdentityError,
+        source: Box<crate::local::home::HomeNodeIdentityError>,
     },
     #[error(transparent)]
     Identity(#[from] Box<IdentityError>),

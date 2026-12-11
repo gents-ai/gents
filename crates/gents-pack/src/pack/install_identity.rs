@@ -62,7 +62,7 @@ pub enum HomeCustody {
 /// The pack's own identity as its installation record stores it. A record
 /// written before pack identities existed reads as `NotApplicable`, which owns
 /// as little as an assets-only pack's record does.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum InstallationIdentity {
     Bound {
@@ -70,13 +70,8 @@ pub enum InstallationIdentity {
         install_nonce: String,
         pack_did: String,
     },
+    #[default]
     NotApplicable,
-}
-
-impl Default for InstallationIdentity {
-    fn default() -> Self {
-        Self::NotApplicable
-    }
 }
 
 impl InstallationIdentity {
@@ -112,7 +107,7 @@ pub fn load_home_custody(home: &Path) -> Result<HomeCustody, PackIdentityError> 
         Err(HomeNodeIdentityError::NoHomeNode { .. }) => Ok(HomeCustody::NoNode),
         Err(source) => Err(PackIdentityError::HomeCustody {
             home: home.to_path_buf(),
-            source,
+            source: Box::new(source),
         }),
     }
 }
@@ -323,7 +318,7 @@ mod tests {
         use gents_lean_vocab::families::pack_identity_installation_identity as family;
 
         let (home, local, key_path) = home_with_key();
-        let foreign = KeyIdentity::load_or_create(&home.path().join("foreign.key"), None).unwrap();
+        let foreign = KeyIdentity::load_or_create(home.path().join("foreign.key"), None).unwrap();
         let nonexportable = RegisteredIdentity::from_registered_did(local.did(), None).unwrap();
 
         family::replay::<InstallationIdentityOutcome, RecordedBindingKind>(|input| {
@@ -490,7 +485,7 @@ mod tests {
     #[test]
     fn a_mismatched_recorded_did_is_refused_by_variant() {
         let (home, local, _key_path) = home_with_key();
-        let other = KeyIdentity::load_or_create(&home.path().join("other.key"), None).unwrap();
+        let other = KeyIdentity::load_or_create(home.path().join("other.key"), None).unwrap();
         let valid = provision_pack_identity(&other, "fixture/notes").unwrap();
         recorded(home.path(), "fixture/notes", valid.clone());
         assert!(matches!(

@@ -35,7 +35,7 @@ pub enum HomeNodeIdentityError {
     LoadKey {
         path: PathBuf,
         #[source]
-        source: IdentityError,
+        source: Box<IdentityError>,
     },
     #[error("initialized home {} uses macos-keychain but has no keychain_label", .home.display())]
     KeychainLabelMissing { home: PathBuf },
@@ -43,7 +43,7 @@ pub enum HomeNodeIdentityError {
     LoadKeychain {
         label: String,
         #[source]
-        source: IdentityError,
+        source: Box<IdentityError>,
     },
     #[error("initialized home {} uses macos-secure-enclave but has no secure_enclave_label", .home.display())]
     SecureEnclaveLabelMissing { home: PathBuf },
@@ -51,7 +51,7 @@ pub enum HomeNodeIdentityError {
     LoadSecureEnclave {
         label: String,
         #[source]
-        source: IdentityError,
+        source: Box<IdentityError>,
     },
     #[error("initialized home {} has no key_path and unsupported identity_backend {backend:?}", .home.display())]
     UnsupportedBackend { home: PathBuf, backend: String },
@@ -80,7 +80,7 @@ pub fn load_home_node_identity(home: &Path) -> Result<Arc<dyn crate::identity::N
                 KeyIdentity::load_existing(&key_path, None).map_err(|source| {
                     HomeNodeIdentityError::LoadKey {
                         path: key_path.clone(),
-                        source,
+                        source: Box::new(source),
                     }
                 })?,
             ))
@@ -134,7 +134,7 @@ pub fn load_recorded_home_identity(
                 KeyIdentity::load_existing(&key_path, None).map_err(|source| {
                     HomeNodeIdentityError::LoadKey {
                         path: key_path.clone(),
-                        source,
+                        source: Box::new(source),
                     }
                 })?,
             )
@@ -154,7 +154,7 @@ pub fn load_recorded_home_identity(
                         crate::identity::load_macos_keychain_identity(label, None).map_err(
                             |source| HomeNodeIdentityError::LoadKeychain {
                                 label: label.to_owned(),
-                                source,
+                                source: Box::new(source),
                             },
                         )?,
                     )
@@ -170,7 +170,7 @@ pub fn load_recorded_home_identity(
                         crate::identity::load_macos_secure_enclave_identity(label, None).map_err(
                             |source| HomeNodeIdentityError::LoadSecureEnclave {
                                 label: label.to_owned(),
-                                source,
+                                source: Box::new(source),
                             },
                         )?,
                     )

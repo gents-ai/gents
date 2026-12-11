@@ -1262,7 +1262,7 @@ fn pack_install_records_a_pack_identity_that_survives_an_upgrade_and_rotates_on_
     };
     let derive = |nonce: &str| -> Result<String> {
         let runtime = gents_store::identity::KeyIdentity::load_existing(
-            &gents_store::local::home::default_key_path(&home, "pack-identity"),
+            gents_store::local::home::default_key_path(&home, "pack-identity"),
             None,
         )?;
         gents_store::identity::derive_pack_did(&runtime, coordinate, nonce)
