@@ -1,7 +1,9 @@
 import { cn } from "@gents/ui/lib/utils";
 import { COMPOSER_FIELD } from "./composerField";
-import { AttachButton, AttachmentTray, useAttachmentDraft } from "./attachments";
-import { useMemo, useRef } from "react";
+import { AttachmentTray, useAttachmentDraft } from "./attachments";
+import { useMemo, useRef, useState } from "react";
+import { composerActions } from "./composerActions";
+import { ComposerActionsMenu } from "./ComposerActionsMenu";
 import { ComposerReasonBox, composerReason } from "./ComposerReason";
 import { ChevronDown } from "lucide-react";
 import { RichComposer } from "@gents/ui/conversation";
@@ -22,6 +24,7 @@ import { NodeHoverCard } from "../HoverCards";
 import { AgentPicker } from "../BehaviorPicker";
 import { agentName } from "../behavior";
 import { SelectedChatFolder } from "../ChatFolderPicker";
+import { canPickDirectory } from "../../../lib/nativeShell";
 import { AccessSentence } from "../parts";
 import { ReplyingTo } from "../ReplyingTo";
 import { useMentionMenu } from "../useMentionMenu";
@@ -172,6 +175,11 @@ function NewSessionComposer() {
     () => ({ ...slash.chipKinds, ...mention.chipKinds }),
     [slash.chipKinds, mention.chipKinds],
   );
+  const [folderOpen, setFolderOpen] = useState(false);
+  const addActions = composerActions({
+    attach: { run: attachments.pick, disabled: sendStatus.kind === "disabled" },
+    folder: canPickDirectory() ? () => setFolderOpen(true) : null,
+  });
   return (
     <div
       data-testid="composer"
@@ -203,11 +211,6 @@ function NewSessionComposer() {
                 : (text) => send(text, undefined, undefined, slash.prepare(text))
             }
             models={[]}
-            trailing={
-              reason ? null : (
-                <ModelChip deployment={deployment} agentDid={choice.agentDid} />
-              )
-            }
             fieldRef={textarea}
             commands={slash.names}
             composerRef={slash.field}
@@ -247,11 +250,9 @@ function NewSessionComposer() {
             leading={
               reason ? null : (
                 <>
-                  <AttachButton
-                    onAttach={attachments.pick}
-                    disabled={sendStatus.kind === "disabled"}
-                  />
+                  <ComposerActionsMenu actions={addActions} />
                   {picker}
+                  <ModelChip deployment={deployment} agentDid={choice.agentDid} />
                 </>
               )
             }
@@ -282,7 +283,7 @@ function NewSessionComposer() {
         </p>
       )}
       <ComposerFooter
-        folder={<SelectedChatFolder />}
+        folder={<SelectedChatFolder open={folderOpen} onOpenChange={setFolderOpen} />}
         status={
           reason ? null : <SessionSubmissionStatus activityStatus={activityStatus} />
         }

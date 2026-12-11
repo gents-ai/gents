@@ -175,13 +175,11 @@ describe("the composer's model chip", () => {
     expect(screen.queryByTestId("composer-model")).toBeNull();
   });
 
-  it("says in its popover that the choice belongs to the agent", async () => {
+  it("shows the model and effort in its popover, with the way to change them", async () => {
     show({ agentEnvironments: environments({ reasoningEffort: "high" }) });
     fireEvent.click(chip());
     const popover = await screen.findByRole("dialog", { name: "Model and effort" });
-    expect(popover).toHaveTextContent("Modelmodel-a");
-    expect(popover).toHaveTextContent("EffortHigh");
-    expect(popover).toHaveTextContent("Applies to every session with Default");
+    expect(popover).toHaveTextContent(/^Modelmodel-aEffortHighConfigure$/);
     expect(within(popover).getByRole("link", { name: "Configure" })).toHaveAttribute(
       "href",
       CONFIGURE,
@@ -197,30 +195,6 @@ describe("the composer's model chip", () => {
     showOpenSession("Read-only. Message the session that started it.");
     expect(screen.getByTestId("composer-reason")).toBeInTheDocument();
     expect(screen.queryByTestId("composer-model")).toBeNull();
-  });
-});
-
-describe("the composer's attach button", () => {
-  const precedes = (a: Element, b: Element) =>
-    Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-
-  function attachesFirst(before: Element) {
-    const attach = screen.getAllByRole("button", { name: "Attach files" });
-    expect(attach).toHaveLength(1);
-    expect(precedes(attach[0]!, before)).toBe(true);
-    const click = vi.spyOn(screen.getByLabelText("Choose attachments"), "click");
-    fireEvent.click(attach[0]!);
-    expect(click).toHaveBeenCalledOnce();
-  }
-
-  it("leads a new chat's action row, before the agent picker, and still attaches", () => {
-    show({});
-    attachesFirst(screen.getByRole("button", { name: "Agent" }));
-  });
-
-  it("leads an open session's action row, and still attaches", () => {
-    showOpenSession(null);
-    attachesFirst(chip());
   });
 });
 

@@ -4,6 +4,7 @@ import ReactDOM from "react-dom/client";
 import "./launchParams";
 import App from "../../src/App";
 import { setTimingForTests } from "../../src/hooks/timing";
+import { setDirectoryDialogForTests } from "../../src/lib/nativeShell";
 import { createDesktopUiHarness } from "./desktopHarness";
 import { createLiveDesktopUiHarness } from "./liveBridgeHarness";
 import { configurePluginWindowPacks } from "./pluginWindowPacks";
@@ -93,6 +94,12 @@ if (backend === "deterministic" && params.get("scenario") === "notices") {
   harness.adapter.getInferenceSetupCatalog = async () => {
     throw new Error("setup catalog: connection refused (os error 61)");
   };
+}
+
+if (params.has("folders")) {
+  /* the folder picker, which only the native shell has, with a dialog that
+     always picks the same folder */
+  setDirectoryDialogForTests(async () => "/home/harness/projects/notes");
 }
 
 document.documentElement.dataset.desktopUiHarnessBackend = backend;

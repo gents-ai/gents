@@ -6,7 +6,6 @@ export type ComposerModel =
   | {
       kind: "model";
       agentDid: string;
-      agentName: string;
       /** the catalog's name for the model, or its id where the catalog has none */
       name: string;
       effort: string | null;
@@ -28,9 +27,10 @@ export function composerModel(
   if (!deployment || !agentDid) return null;
   const env = deployment.agentEnvironments.find((e) => e.agentDid === agentDid);
   if (!env) return null;
-  const agentName = env.displayName;
   if (!env.modelName) {
-    return configReadable ? { kind: "none", agentDid, agentName } : null;
+    return configReadable
+      ? { kind: "none", agentDid, agentName: env.displayName }
+      : null;
   }
   const agent = agentOf(deployment, agentDid);
   const backend = agent ? backendOf(deployment, agent) : null;
@@ -40,7 +40,6 @@ export function composerModel(
   return {
     kind: "model",
     agentDid,
-    agentName,
     name: advertised?.display_name || env.modelName,
     effort: env.reasoningEffort ? effortLabel(env.reasoningEffort) : null,
     provider: backend

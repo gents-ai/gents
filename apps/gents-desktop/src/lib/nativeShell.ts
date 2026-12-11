@@ -178,7 +178,20 @@ export function openPluginWindow(request: {
   return invoke<void>("desktop_open_plugin_window", request);
 }
 
-export const canPickDirectory = inNativeShell;
+type DirectoryDialog = (options: {
+  defaultPath?: string | null;
+  title?: string;
+}) => Promise<string | null>;
+
+/* the browser test harness has no shell, and stands in its own folder dialog */
+let directoryDialogForTests: DirectoryDialog | null = null;
+
+export function setDirectoryDialogForTests(dialog: DirectoryDialog | null) {
+  directoryDialogForTests = dialog;
+}
+
+export const canPickDirectory = () =>
+  inNativeShell() || directoryDialogForTests !== null;
 
 export async function confirmPluginMessage(
   plugin: string,
@@ -198,6 +211,7 @@ export async function pickDirectory(options: {
   defaultPath?: string | null;
   title?: string;
 }): Promise<string | null> {
+  if (directoryDialogForTests) return directoryDialogForTests(options);
   if (!canPickDirectory()) return null;
   const { open } = await import("@tauri-apps/plugin-dialog");
   const picked = await open({
