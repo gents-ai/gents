@@ -3,7 +3,10 @@ import Proofs.Store.Identity.DetachedGrantFence
 import Proofs.Store.Identity.GrantSets
 import Proofs.Store.Identity.EnrollmentGrant
 import Proofs.Store.Identity.RuntimeActorAuthority
+import Proofs.Store.Identity.SchemaMigrationGate
+import Proofs.Store.Identity.SourceWorkspaceAccess
 import Proofs.Store.SchemaInstall
+import Proofs.Store.Scratch
 import Proofs.Store.AccessClassification
 import Proofs.Conformance.Family
 
@@ -67,3 +70,27 @@ deriving instance Lean.ToJson for RuntimePath, RequiredAuthority, ActingPrincipa
 attribute [conformance_function] requiredAuthority actorAdmitted
 
 end Identity.RuntimeActorAuthority
+
+namespace Scratch
+
+deriving instance Lean.ToJson for OwnerLiveness, Disposition
+
+attribute [conformance_function] disposition staysDue
+
+end Scratch
+
+namespace Identity.SourceWorkspaceAccess
+
+deriving instance Lean.ToJson for OwnerRead, ReceiptParent
+
+attribute [conformance_function] attestedByNode nodePassesReceiptGate
+
+end Identity.SourceWorkspaceAccess
+
+namespace Identity.SchemaMigrationGate
+
+deriving instance Lean.ToJson for Call, Permission
+
+attribute [conformance_function] admitted required
+
+end Identity.SchemaMigrationGate

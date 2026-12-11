@@ -1,0 +1,3 @@
+---- MODULE MCScratchLeaseGenerationRace ----
+EXTENDS ScratchLease
+====

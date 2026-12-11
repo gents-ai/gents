@@ -1,0 +1,3 @@
+---- MODULE MCScratchLeaseSweepLive ----
+EXTENDS ScratchLease
+====

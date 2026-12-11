@@ -3,7 +3,9 @@ import Proofs.Pack.CorePacks
 import Proofs.Pack.HostedRefusal
 import Proofs.Pack.CollectionOwnership
 import Proofs.Pack.CollectionPolicy
+import Proofs.Pack.SourceBuild
 import Proofs.Conformance.Pack
+import Proofs.Conformance.Functions.Documents
 import Proofs.Conformance.Family
 
 namespace Pack.Operations
@@ -75,3 +77,19 @@ deriving instance Lean.ToJson for PolicyBindingKind, PolicyBindingOutcome
 attribute [conformance_function] admitCollectionPolicy policyContractMatches
 
 end Pack.CollectionPolicy
+
+namespace Pack.SourceBuild
+
+deriving instance Lean.ToJson for CaseOutcome, CaseSummary, Verdict
+
+attribute [conformance_function] casesRequired verdict
+
+end Pack.SourceBuild
+
+namespace Pack.LensBuild
+
+deriving instance Lean.ToJson for Use
+
+attribute [conformance_function] caseOutcome
+
+end Pack.LensBuild

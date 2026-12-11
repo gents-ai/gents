@@ -1,0 +1,3 @@
+---- MODULE MCScratchLeaseSweepUnknownOwner ----
+EXTENDS ScratchLease
+====

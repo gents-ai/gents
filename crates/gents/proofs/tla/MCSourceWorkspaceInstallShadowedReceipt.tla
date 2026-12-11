@@ -1,0 +1,3 @@
+---- MODULE MCSourceWorkspaceInstallShadowedReceipt ----
+EXTENDS SourceWorkspaceInstall
+====

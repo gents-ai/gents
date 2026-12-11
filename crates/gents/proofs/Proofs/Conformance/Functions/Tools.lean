@@ -10,6 +10,7 @@ import Proofs.Tools.ToolPolicy.WorkspacePermissions
 import Proofs.Tools.SelfConfig.ToolsSave
 import Proofs.Tools.WorkspaceRootOperations
 import Proofs.Tools.SchemaCollections
+import Proofs.Tools.SourceInstall
 import Proofs.Conformance.Family
 import Proofs.Conformance.Functions.Documents
 
@@ -90,3 +91,15 @@ def retargetAllowedCases : Conformance.Family RetargetInput Bool where
   model := fun i => retargetAllowed i.selectingContexts
 
 end WorkspaceRootOperations
+
+namespace SourceInstall
+
+deriving instance Lean.ToJson for
+  WorkspaceRead, ReceiptRead, ArtifactRead, PreviewRead, Step, PinOutcome, Fix, Grant, Chain
+
+deriving instance Lean.ToJson for Pack.SourceBuild.Target
+
+attribute [conformance_function]
+  admission selectStep pinHandoff refusalFix buildGrants installGrants chain
+
+end SourceInstall

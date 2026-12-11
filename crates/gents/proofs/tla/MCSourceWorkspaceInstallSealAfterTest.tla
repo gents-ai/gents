@@ -1,0 +1,3 @@
+---- MODULE MCSourceWorkspaceInstallSealAfterTest ----
+EXTENDS SourceWorkspaceInstall
+====

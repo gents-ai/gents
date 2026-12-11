@@ -49,6 +49,11 @@ import Proofs.Conformance.ReceiptStubIds
 import Proofs.Conformance.AgentReadTarget
 import Proofs.Conformance.Identity.PackIdentity
 import Proofs.Conformance.SandboxDbBudget
+import Proofs.Conformance.SourceWorkspace.DataModel
+import Proofs.Conformance.SourceWorkspace.Plugin
+import Proofs.Conformance.SourceWorkspace.Lens
+import Proofs.Conformance.SourceWorkspace.Page
+import Proofs.Conformance.SourceWorkspace.View
 
 namespace Conformance.Contracts
 

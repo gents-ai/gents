@@ -1,0 +1,3 @@
+---- MODULE MCScratchLeaseRevivalOutsideRegistry ----
+EXTENDS ScratchLease
+====
