@@ -448,7 +448,7 @@ async fn plugin_update_retirement_conforms_to_lean() {
             PluginRetirementObservation::Observed => {
                 let fixture =
                     AcpRetirementFixture::setup(&case.input.visible_references, &[]).await;
-                let home = tempfile::tempdir().unwrap();
+                let home = crate::test_support::initialized_home("node");
                 let writer = crate::plugin::store::StoreWriter::Offline(home.path().to_owned());
                 let prev_specs: Vec<(&str, &[u8])> = case
                     .input
@@ -858,7 +858,7 @@ async fn install_doc_pack(
 #[nuclei::test]
 async fn documents_pack_update_retires_dropped_plugins_or_refuses_when_selected() {
     let fixture = AcpRetirementFixture::setup(&["acme/beta".to_owned()], &[]).await;
-    let home = tempfile::tempdir().unwrap();
+    let home = crate::test_support::initialized_home("node");
     let writer = crate::plugin::store::StoreWriter::Offline(home.path().to_owned());
     let config = json!({
     "tools": [{"tools_id": "pack-tools", "display_name": "Pack tools"}],

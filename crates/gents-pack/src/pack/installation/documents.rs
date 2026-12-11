@@ -1688,18 +1688,13 @@ pub async fn install_prepared_document_pack_with_options(
     // Decided before any collection is published or document committed, so a
     // home that cannot derive the pack's identity is refused with nothing
     // written.
-    let install_identity = match plugin_home {
-        Some(home) => Some(
-            crate::pack::install_identity::decide_install_identity(
-                home,
-                target.runtime,
-                &coordinate,
-                crate::pack::install_identity::PackResources::of(archive),
-            )
-            .map_err(anyhow::Error::new)?,
-        ),
-        None => None,
-    };
+    let install_identity = crate::pack::install_identity::decide_install_identity(
+        plugin_home,
+        target.runtime,
+        &coordinate,
+        crate::pack::install_identity::PackResources::of(archive),
+    )
+    .map_err(anyhow::Error::new)?;
     crate::pack::command_authority::require_command_task_grant(
         access,
         owner,
@@ -1838,7 +1833,7 @@ pub async fn install_prepared_document_pack_with_options(
             .collect(),
     );
     identity.dependencies = dependency_coordinates;
-    if let Some((home, pack_identity)) = plugin_home.zip(install_identity) {
+    if let Some(home) = plugin_home {
         record_home_install(
             home,
             archive.manifest(),
@@ -1847,7 +1842,7 @@ pub async fn install_prepared_document_pack_with_options(
                 assets,
                 dependency_assets,
                 created_collections,
-                pack_identity,
+                pack_identity: install_identity,
             },
             super::super::installer_provenance(installed_via, grant_authority),
             true,

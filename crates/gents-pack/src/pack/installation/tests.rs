@@ -1888,7 +1888,7 @@ async fn operator_installs_document_pack_with_its_data_plugin() {
     let (_guard, root) = crate::test_support::fixture_pack_copy("job_plugin_fixture", &json!({}));
     let (bytes, _) = crate::pack::archive::pack_dir(&root).unwrap();
     let archive = crate::pack::archive::PackArchive::from_bytes(&bytes).unwrap();
-    let home = tempfile::tempdir().unwrap();
+    let home = crate::test_support::initialized_home("node");
     install_prepared_document_pack(
         &crate::pack::InstallTarget {
             access: &access().await,
@@ -1932,7 +1932,7 @@ fn recorded(
 
 #[nuclei::test]
 async fn documents_pack_shipping_workflows_is_materialized_with_no_plugin_installed() {
-    let home = tempfile::tempdir().unwrap();
+    let home = crate::test_support::initialized_home("node");
     let archive = documents_archive_shipping(&[("workflows/hello.rhai", "1")]);
     assert!(archive.manifest().metadata.plugins.is_empty());
     self_config_install(&archive, Some(home.path())).await;
@@ -2035,7 +2035,7 @@ async fn a_prepared_install_ships_a_command_task_only_under_the_grant() {
 
 #[nuclei::test]
 async fn pack_with_no_asset_class_is_not_materialized() {
-    let home = tempfile::tempdir().unwrap();
+    let home = crate::test_support::initialized_home("node");
     let archive = documents_archive_shipping(&[]);
     self_config_install(&archive, Some(home.path())).await;
     let stored = recorded(home.path(), &archive);
@@ -5088,3 +5088,62 @@ mod root_preservation;
 
 #[path = "tests/plugin_retirement.rs"]
 mod plugin_retirement;
+
+/// A runtime whose key cannot be exported (a Secure Enclave or keychain home)
+/// derives no pack identity, so the install is refused before it publishes a
+/// collection or commits a document: the node gains nothing and the home
+/// records nothing.
+#[nuclei::test]
+async fn a_nonexportable_runtime_is_refused_before_the_install_writes() {
+    use gents_store::identity::{NodeIdentity as _, RegisteredIdentity};
+
+    let (_guard, root) = crate::test_support::fixture_pack_copy("job_plugin_fixture", &json!({}));
+    let (bytes, _) = crate::pack::archive::pack_dir(&root).unwrap();
+    let archive = crate::pack::archive::PackArchive::from_bytes(&bytes).unwrap();
+    let home = crate::test_support::initialized_home("node");
+    let key_path = gents_store::local::home::default_key_path(home.path(), "node");
+    let registered = RegisteredIdentity::from_registered_did(
+        gents_store::identity::KeyIdentity::load_existing(&key_path, None)
+            .unwrap()
+            .did(),
+        None,
+    )
+    .unwrap();
+    let access = access().await;
+    let before = access.collection_names().await.unwrap();
+    let failure = install_prepared_document_pack(
+        &crate::pack::InstallTarget {
+            access: &access,
+            owner: OWNER,
+            plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
+                home.path().to_owned(),
+            )),
+            runtime: Some(&registered),
+        },
+        &archive,
+        &[],
+        &prepared(),
+        true,
+        InstalledVia::Operator,
+        crate::pack::DocumentGraphPolicy {
+            drift: DriftPolicy::Refuse,
+            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        },
+    )
+    .await
+    .expect_err("an exportable root is required to bind a pack identity");
+    assert!(
+        matches!(
+            failure.downcast_ref::<gents_store::identity::PackIdentityError>(),
+            Some(gents_store::identity::PackIdentityError::DerivationUnavailable { .. })
+        ),
+        "the install must be refused for want of an exportable root: {failure:#}"
+    );
+    assert_eq!(access.collection_names().await.unwrap(), before);
+    assert!(
+        crate::pack::read_home_install_record(home.path(), "fixture/job_plugin_fixture")
+            .unwrap()
+            .is_none(),
+        "a refused install wrote a home record"
+    );
+}

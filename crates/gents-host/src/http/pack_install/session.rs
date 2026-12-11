@@ -668,17 +668,13 @@ async fn run_inner(
     // Decided before any collection is published or document committed, so a
     // home that cannot derive the pack's identity is refused with nothing
     // written.
-    let pack_identity = if received.request.explicit {
-        gents_pack::pack::install_identity::decide_install_identity(
-            &home,
-            state.node_identity.as_deref(),
-            &root_coordinate,
-            gents_pack::pack::install_identity::PackResources::of(received.root.archive()),
-        )
-        .map_err(SessionFailure::not_installed(Class::PreparationFailed))?
-    } else {
-        gents_pack::pack::install_identity::InstallationIdentity::NotApplicable
-    };
+    let pack_identity = gents_pack::pack::install_identity::decide_install_identity(
+        received.request.explicit.then_some(home.as_path()),
+        state.node_identity.as_deref(),
+        &root_coordinate,
+        gents_pack::pack::install_identity::PackResources::of(received.root.archive()),
+    )
+    .map_err(SessionFailure::not_installed(Class::PreparationFailed))?;
     let applied_schemas = if received.root.manifest().has_documents() {
         gents_pack::pack::apply_pack_graph_schemas_for_prepared(
             &runtime_access,

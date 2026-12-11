@@ -1,6 +1,6 @@
 use super::*;
 use crate::args::{OutputFormat, PackDriftArgs, PackInstallArgs, ScopeArgs};
-use crate::test_support::{assets_pack_dir, fixture_dir};
+use crate::test_support::{assets_pack_dir, fixture_dir, initialized_home};
 use gents_pack::pack::HomePackInstall;
 use serde_json::json;
 
@@ -560,9 +560,6 @@ fn documents_pack_dir() -> tempfile::TempDir {
     dir
 }
 
-async fn initialized_home() -> tempfile::TempDir {
-    crate::test_support::initialized_home().await
-}
 
 async fn demo_tools_rows(home: &Path) -> usize {
     let (access, _) = crate::access::resolve_config_access(Some(home), None)

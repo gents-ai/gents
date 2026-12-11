@@ -722,17 +722,13 @@ pub async fn install_documents_pack_resolved_inner(
     // Decided before any collection is published or document committed, so a
     // home that cannot derive the pack's identity is refused with nothing
     // written.
-    let pack_identity = if record_home {
-        crate::pack::install_identity::decide_install_identity(
-            &home,
-            local.map(|local| local.runtime.as_ref()),
-            &root_coordinate,
-            crate::pack::install_identity::PackResources::of(pack.archive()),
-        )
-        .map_err(anyhow::Error::new)?
-    } else {
-        crate::pack::install_identity::InstallationIdentity::NotApplicable
-    };
+    let pack_identity = crate::pack::install_identity::decide_install_identity(
+        record_home.then_some(home.as_path()),
+        local.map(|local| local.runtime.as_ref()),
+        &root_coordinate,
+        crate::pack::install_identity::PackResources::of(pack.archive()),
+    )
+    .map_err(anyhow::Error::new)?;
     let applied_schemas = crate::pack::apply_pack_graph_schemas_for_prepared(
         schema_access,
         owner,

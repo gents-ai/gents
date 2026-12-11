@@ -1219,6 +1219,103 @@ fn pack_install_preview_reports_the_slots_still_to_bind() -> Result<()> {
     Ok(())
 }
 
+/// Each installed pack has its own identity, derived from the home's node key
+/// and its installation nonce: the install records a DID that key derives, an
+/// install over it keeps that DID, and after `pack remove` forgets the record a
+/// reinstall mints a new nonce and therefore a new DID.
+#[test]
+fn pack_install_records_a_pack_identity_that_survives_an_upgrade_and_rotates_on_reinstall(
+) -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let home = temp.path().join("node");
+    let initialized = run_init_json(
+        temp.path(),
+        &["--node-name", "pack-identity", "--home", dir_arg(&home)],
+    )?;
+    let coordinate = "fixture/documents_fixture";
+    let install = || {
+        run_cli_json(
+            temp.path(),
+            &[
+                "config",
+                "pack",
+                "install",
+                dir_arg(&fixture_pack_dir("documents_fixture")),
+                "--home",
+                dir_arg(&home),
+                "--registry",
+                UNROUTABLE_REGISTRY,
+            ],
+        )
+    };
+    let recorded = || -> Result<gents_pack::pack::HomePackInstall> {
+        gents_pack::pack::read_home_install(&home, coordinate)?
+            .with_context(|| format!("the install wrote no record for {coordinate}"))
+    };
+    let bound = |record: &gents_pack::pack::HomePackInstall| match &record.pack_identity {
+        gents_pack::pack::InstallationIdentity::Bound {
+            install_nonce,
+            pack_did,
+            ..
+        } => (install_nonce.clone(), pack_did.clone()),
+        other => panic!("the install recorded no identity: {other:?}"),
+    };
+    let derive = |nonce: &str| -> Result<String> {
+        let runtime = gents_store::identity::KeyIdentity::load_existing(
+            &gents_store::local::home::default_key_path(&home, "pack-identity"),
+            None,
+        )?;
+        gents_store::identity::derive_pack_did(&runtime, coordinate, nonce)
+            .map_err(anyhow::Error::from)
+    };
+
+    install()?;
+    let first = bound(&recorded()?);
+    anyhow::ensure!(
+        first.0.len() == 64
+            && first
+                .0
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            && first.1 == derive(&first.0)?
+            && first.1 != node_did_from_init(&initialized)?,
+        "the install did not record a DID its own key derives: {first:?}"
+    );
+
+    // A second install over the same home is an upgrade: the identity is kept.
+    install()?;
+    anyhow::ensure!(
+        bound(&recorded()?) == first,
+        "an upgrade rotated the pack identity"
+    );
+
+    // Removal forgets the record, and with it the binding.
+    run_cli_json(
+        temp.path(),
+        &[
+            "config",
+            "pack",
+            "remove",
+            coordinate,
+            "--home",
+            dir_arg(&home),
+        ],
+    )?;
+    anyhow::ensure!(
+        gents_pack::pack::read_home_install(&home, coordinate)?.is_none(),
+        "removal left the pack identity behind"
+    );
+    install()?;
+    let reinstalled = bound(&recorded()?);
+    anyhow::ensure!(
+        reinstalled.0 != first.0
+            && reinstalled.1 != first.1
+            && reinstalled.1 == derive(&reinstalled.0)?,
+        "a reinstall reused the uninstalled pack's identity: {reinstalled:?}"
+    );
+    Ok(())
+}
+
 /// A preview reports the declared collections the node already has, which
 /// the install shares, and none on a node that has none of them.
 #[test]
