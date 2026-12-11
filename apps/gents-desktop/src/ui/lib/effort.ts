@@ -14,3 +14,8 @@ const LABEL: Record<ReasoningEffort, string> = {
 export function effortLabel(effort: ReasoningEffort): string {
   return LABEL[effort];
 }
+
+export function effortPhrase(effort: ReasoningEffort | null): string {
+  if (effort === "none") return LABEL.none;
+  return `${effort ? LABEL[effort] : "Provider default"} effort`;
+}

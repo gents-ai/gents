@@ -96,6 +96,50 @@ if (backend === "deterministic" && params.get("scenario") === "notices") {
   };
 }
 
+if (backend === "deterministic" && params.has("longNames")) {
+  /* the default agent and its model under names long enough to crowd the
+     composer's action row; `longNames=id` leaves the model without a
+     catalog name, so its raw id shows */
+  const rawId = params.get("longNames") === "id";
+  const fetchSnapshot = harness.adapter.fetchDesktopSnapshot;
+  harness.adapter.fetchDesktopSnapshot = async () => {
+    const snapshot = await fetchSnapshot();
+    const model = rawId
+      ? "accounts/acme-cloud/models/open-v3p1-405b-instruct-long-context-preview-2026-12"
+      : "long-context-research-model";
+    const rename = <T extends { agentDid: string; displayName: string }>(row: T) =>
+      row.agentDid === "default" ? { ...row, displayName: "Research assistant" } : row;
+    const deployments = snapshot.client?.deployments.map((d) => ({
+      ...d,
+      agents: d.agents.map(rename),
+      agentEnvironments: d.agentEnvironments.map((env) =>
+        env.agentDid === "default"
+          ? { ...rename(env), modelName: model, reasoningEffort: "xhigh" as const }
+          : env,
+      ),
+      inferenceBackends: d.inferenceBackends.map((b) => ({
+        ...b,
+        advertisedModels: rawId
+          ? b.advertisedModels
+          : [
+              ...b.advertisedModels,
+              {
+                model_name: model,
+                display_name: "Large Context Research Preview",
+                context_window: null,
+                max_context_window: null,
+                max_output_tokens: null,
+                reasoning_efforts: null,
+              },
+            ],
+      })),
+    }));
+    return snapshot.client && deployments
+      ? { ...snapshot, client: { ...snapshot.client, deployments } }
+      : snapshot;
+  };
+}
+
 if (params.has("folders")) {
   /* the folder picker, which only the native shell has, with a dialog that
      always picks the same folder */

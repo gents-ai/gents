@@ -404,7 +404,8 @@ export function OpenSessionComposer({
             key={editing ? `edit ${editing.docId}` : draftKey}
             editorState={editing ? null : field}
             onEditorStateChange={editing ? undefined : setField}
-            className="text-foreground"
+            /* a size container, so a long name can't widen the row past the page */
+            className="@container/composer text-foreground"
             fieldProps={COMPOSER_FIELD}
             value={editing ? editing.text : draft}
             onChange={editing ? edit.setText : setDraft}

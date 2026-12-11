@@ -201,7 +201,8 @@ function NewSessionComposer() {
             key={draftKey}
             editorState={field}
             onEditorStateChange={setField}
-            className="text-foreground"
+            /* a size container, so a long name can't widen the row past the page */
+            className="@container/composer text-foreground"
             fieldProps={COMPOSER_FIELD}
             value={draft}
             onChange={setDraft}

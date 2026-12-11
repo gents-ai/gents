@@ -6,16 +6,15 @@ import { useNodeConfigReadOnly } from "@/hooks/useClient";
 import { useExclusivePopover } from "@/hooks/useExclusivePopover";
 import { href } from "@/lib/router";
 import { ProviderLogo } from "../ProviderLogo";
-import { composerModel } from "./composerModel";
+import { type ComposerModel, composerModel } from "./composerModel";
 
-/* the same size as the agent picker beside it, and quieter: muted at rest,
-   full on hover, focus or while its popover is open */
 const CHIP =
-  "group/chip h-7 gap-1.5 px-1.5 text-xs font-normal text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground aria-expanded:text-foreground";
+  "group/chip h-7 min-w-0 shrink gap-1.5 px-1.5 text-xs font-normal text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground aria-expanded:text-foreground";
 const CHIP_LOGO =
   "size-3.5 opacity-60 transition-opacity group-hover/chip:opacity-100 group-focus-visible/chip:opacity-100 group-aria-expanded/chip:opacity-100";
+const CHIP_NAME = "max-w-60 truncate";
 const CHIP_EFFORT =
-  "text-muted-foreground/60 transition-colors group-hover/chip:text-muted-foreground group-focus-visible/chip:text-muted-foreground group-aria-expanded/chip:text-muted-foreground";
+  "shrink-0 text-muted-foreground/60 transition-colors group-hover/chip:text-muted-foreground group-focus-visible/chip:text-muted-foreground group-aria-expanded/chip:text-muted-foreground";
 
 /** The model and reasoning effort the agent's turns run on, in the
     composer's action row. */
@@ -39,7 +38,6 @@ function MountedModelChip({
   agentDid: string | null;
 }) {
   const readOnly = useNodeConfigReadOnly(deployment);
-  const popover = useExclusivePopover();
   const shown = composerModel(deployment, agentDid, readOnly === null);
   if (!shown) return null;
   const configure = href({
@@ -60,6 +58,21 @@ function MountedModelChip({
       </a>
     );
   }
+  return (
+    <ModelPopover shown={shown} configure={readOnly === null ? configure : null} />
+  );
+}
+
+/* mounted only while there is a model, so a popover open when the model
+   went away doesn't reopen when it comes back */
+function ModelPopover({
+  shown,
+  configure,
+}: {
+  shown: Extract<ComposerModel, { kind: "model" }>;
+  configure: string | null;
+}) {
+  const popover = useExclusivePopover();
   const provider = shown.provider;
   const logo = (className: string) =>
     provider && (
@@ -78,10 +91,12 @@ function MountedModelChip({
       <PopoverTrigger
         render={<Button variant="ghost" size="sm" className={CHIP} />}
         data-testid="composer-model"
-        aria-label={`Model ${shown.name}${shown.effort ? `, effort ${shown.effort}` : ""}`}
+        aria-label={`Model ${shown.name}, ${shown.effortPhrase}`}
       >
         {logo(CHIP_LOGO)}
-        <span>{shown.name}</span>
+        <span className={CHIP_NAME} title={shown.name}>
+          {shown.name}
+        </span>
         {shown.effort && <span className={CHIP_EFFORT}>{shown.effort}</span>}
       </PopoverTrigger>
       <PopoverContent
@@ -91,25 +106,27 @@ function MountedModelChip({
         aria-hidden={popover.open ? undefined : true}
         align="start"
         side="top"
-        className="gap-2 text-xs"
+        className="w-max max-w-80 gap-1 text-xs"
       >
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-          <dt className="text-muted-foreground">Model</dt>
-          <dd className="flex min-w-0 items-center gap-1.5">
-            {logo("size-3.5")}
-            <span className="truncate">{shown.name}</span>
-          </dd>
-          <dt className="text-muted-foreground">Effort</dt>
-          <dd>{shown.effort ?? "Provider default"}</dd>
-        </dl>
-        {readOnly === null && (
-          <a
-            href={configure}
-            className="self-start underline decoration-border underline-offset-4 hover:text-foreground"
+        <div className="flex min-w-0 items-start gap-1.5">
+          {logo("mt-px size-3.5")}
+          <span
+            title={shown.name}
+            className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]"
+            data-testid="composer-model-name"
           >
-            Configure
-          </a>
-        )}
+            {shown.name}
+          </span>
+          {configure && (
+            <a
+              href={configure}
+              className="ms-auto shrink-0 ps-3 whitespace-nowrap underline decoration-border underline-offset-4 hover:text-foreground"
+            >
+              Configure
+            </a>
+          )}
+        </div>
+        <p className="text-muted-foreground">{shown.effortPhrase}</p>
       </PopoverContent>
     </Popover>
   );

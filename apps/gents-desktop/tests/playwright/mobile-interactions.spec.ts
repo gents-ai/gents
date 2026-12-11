@@ -1,5 +1,13 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, gotoHarness, openChat, OWN_VIEWPORT, test } from "./desktopTest";
+import {
+  expect,
+  expectAppShellAtViewport,
+  expectNoPageHorizontalOverflow,
+  gotoHarness,
+  openChat,
+  OWN_VIEWPORT,
+  test,
+} from "./desktopTest";
 
 async function keyboard(page: Page, height = 300, top = 50) {
   await page.evaluate(
@@ -260,3 +268,125 @@ test("the chat composer stays in the visible frame across keyboard resizing @own
     )
     .toBe(844);
 });
+
+test("a phone keeps the chip's effort whole and shortens long names, keeping send @own-viewport", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/tests/ui-harness/harness.html?scenario=default&longNames");
+  await openChat(page);
+  const box = page.getByTestId("composer");
+  const chip = box.getByTestId("composer-model");
+  const send = box.getByRole("button", { name: "Send" });
+  const agent = box.getByRole("button", { name: "Agent" });
+  await expect(agent).toBeVisible();
+  await expectWhole(chip.getByText("Extra high"));
+  await expect(box.getByRole("button", { name: "Add to message" })).toBeVisible();
+  await expectRowFits(send);
+  /* the names give way with an ellipsis rather than pushing anything out */
+  for (const name of [
+    chip.getByText("Large Context Research Preview"),
+    agent.getByText("Research assistant"),
+  ]) {
+    await expect
+      .poll(() => name.evaluate((el) => el.scrollWidth > el.clientWidth))
+      .toBe(true);
+  }
+  await expectNoPageHorizontalOverflow(page);
+
+  /* the open session's row, where only + and the chip share it with send */
+  await page.getByRole("textbox", { name: "Message" }).fill("Hello");
+  await send.click();
+  await expect(agent).toHaveCount(0);
+  await expectWhole(chip.getByText("Extra high"));
+  await expectRowFits(box.getByRole("button", { name: /^(Send|Queue|Steer)/ }));
+  await expectNoPageHorizontalOverflow(page);
+});
+
+test("a raw model id is cut short in the chip and held to two lines in its popover @own-viewport", async ({
+  page,
+}) => {
+  const id =
+    "accounts/acme-cloud/models/open-v3p1-405b-instruct-long-context-preview-2026-12";
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto("/tests/ui-harness/harness.html?scenario=default&longNames=id");
+  await openChat(page);
+  const box = page.getByTestId("composer");
+  const chip = box.getByTestId("composer-model");
+  const name = chip.getByText(id);
+  await expect(name).toHaveAttribute("title", id);
+  await expect
+    .poll(() =>
+      name.evaluate((el) => ({
+        cut: el.scrollWidth > el.clientWidth,
+        capped: el.getBoundingClientRect().width <= 240,
+      })),
+    )
+    .toEqual({ cut: true, capped: true });
+
+  await chip.click();
+  const popover = page.getByRole("dialog", { name: "Model and effort" });
+  const full = popover.getByTestId("composer-model-name");
+  await expect(full).toHaveAttribute("title", id);
+  const configure = popover.getByRole("link", { name: "Configure" });
+  await expect(configure).toBeVisible();
+  /* measured until the popover's opening zoom has settled */
+  const layout = () =>
+    popover.evaluate((panel) => {
+      const shown = panel.querySelector('[data-testid="composer-model-name"]')!;
+      const link = panel.querySelector("a")!.getBoundingClientRect();
+      const text = shown.getBoundingClientRect();
+      const line = parseFloat(getComputedStyle(shown).lineHeight);
+      const edge = panel.getBoundingClientRect();
+      return {
+        lines: Math.round(text.height / line),
+        clamped: shown.scrollHeight > shown.clientHeight,
+        narrow: edge.width <= 320,
+        linkInside: link.right <= edge.right && link.left >= text.right,
+        linkOnFirstLine: Math.abs(link.top - text.top) < line / 2,
+      };
+    });
+  await expect.poll(layout).toEqual({
+    lines: 2,
+    clamped: true,
+    narrow: true,
+    linkInside: true,
+    linkOnFirstLine: true,
+  });
+  await page.keyboard.press("Escape");
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expectAppShellAtViewport(page, { width: 320, height: 640 });
+  await expectRowFits(box.getByRole("button", { name: "Send" }));
+  await expectNoPageHorizontalOverflow(page);
+});
+
+/* send keeps its size inside the composer, and the action row doesn't
+   overflow */
+async function expectRowFits(send: Locator) {
+  await expect(send).toBeVisible();
+  await expect
+    .poll(() =>
+      send.evaluate((button) => {
+        const composer = button
+          .closest('[data-slot="composer"]')!
+          .getBoundingClientRect();
+        const sent = button.getBoundingClientRect();
+        const row = button.parentElement!;
+        return {
+          inside: sent.left >= composer.left && sent.right <= composer.right,
+          sendWidth: Math.round(sent.width),
+          rowOverflow: row.scrollWidth - row.clientWidth,
+        };
+      }),
+    )
+    .toEqual({ inside: true, sendWidth: 28, rowOverflow: 0 });
+}
+
+/* shown in full, not cut short */
+async function expectWhole(text: Locator) {
+  await expect(text).toBeVisible();
+  await expect
+    .poll(() => text.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .toBe(true);
+}

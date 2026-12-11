@@ -2,6 +2,7 @@ import {
   composer,
   enabledButtonsWithoutAccessibleNames,
   expect,
+  expectAppShellAtViewport,
   expectNoPageHorizontalOverflow,
   gotoHarness,
   openChat,
@@ -64,34 +65,6 @@ async function finishDialogObservation(page: Page) {
       overlapping: transition.samples.filter((sample) => sample.count > 1),
     };
   });
-}
-
-async function expectAppShellAtViewport(
-  page: Page,
-  viewport: { width: number; height: number },
-) {
-  await expect
-    .poll(() =>
-      page.getByTestId("app-shell").evaluate((element) => {
-        const bounds = element.getBoundingClientRect();
-        return {
-          viewportWidth: window.innerWidth,
-          viewportHeight: window.innerHeight,
-          left: bounds.left,
-          top: bounds.top,
-          right: bounds.right,
-          bottom: bounds.bottom,
-        };
-      }),
-    )
-    .toEqual({
-      viewportWidth: viewport.width,
-      viewportHeight: viewport.height,
-      left: 0,
-      top: 0,
-      right: viewport.width,
-      bottom: viewport.height,
-    });
 }
 
 test.describe("kit shell", () => {

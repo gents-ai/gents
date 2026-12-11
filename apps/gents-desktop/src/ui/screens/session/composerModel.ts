@@ -1,6 +1,6 @@
 import type { NodeView } from "../../../hooks/fleetStore";
 import { agentOf, backendOf } from "@/lib/agents";
-import { effortLabel } from "@/lib/effort";
+import { effortLabel, effortPhrase } from "@/lib/effort";
 
 export type ComposerModel =
   | {
@@ -8,7 +8,10 @@ export type ComposerModel =
       agentDid: string;
       /** the catalog's name for the model, or its id where the catalog has none */
       name: string;
+      /** the chip's label, null when the provider decides */
       effort: string | null;
+      /** the popover's sentence for it, which also covers the unset case */
+      effortPhrase: string;
       provider: { kind: string | null; endpoint: string | null } | null;
     }
   | { kind: "none"; agentDid: string; agentName: string };
@@ -42,6 +45,7 @@ export function composerModel(
     agentDid,
     name: advertised?.display_name || env.modelName,
     effort: env.reasoningEffort ? effortLabel(env.reasoningEffort) : null,
+    effortPhrase: effortPhrase(env.reasoningEffort),
     provider: backend
       ? { kind: backend.providerKind, endpoint: backend.endpoint }
       : null,

@@ -1,11 +1,22 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryNavProvider } from "@gents/shell";
-import type { DesktopSessionSnapshot } from "@source-inc/gents-desktop-client";
+import type {
+  DesktopClientSnapshot,
+  DesktopSessionSnapshot,
+} from "@source-inc/gents-desktop-client";
 
 import { href } from "../src/ui/lib/router";
 import { SessionScreen } from "../src/ui/screens/SessionScreen";
-import { node, testApp, withApp } from "./app-fixture";
+import { node, publishSnapshot, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 
 beforeEach(() => {
@@ -100,7 +111,7 @@ describe("the composer's model chip", () => {
     expect(chip().querySelector("img")).toHaveAttribute("src", "/logos/claude.svg");
     fireEvent.click(chip());
     const popover = await screen.findByRole("dialog", { name: "Model and effort" });
-    expect(popover).toHaveTextContent("ModelOpus 5.5");
+    expect(popover).toHaveTextContent(/^Opus 5\.5ConfigureExtra high effort$/);
     expect(popover.querySelector("img")).toHaveAttribute("src", "/logos/claude.svg");
   });
 
@@ -152,7 +163,7 @@ describe("the composer's model chip", () => {
     expect(chip()).toHaveTextContent(/^model-a$/);
     fireEvent.click(chip());
     const popover = await screen.findByRole("dialog", { name: "Model and effort" });
-    expect(popover).toHaveTextContent("EffortProvider default");
+    expect(popover).toHaveTextContent(/^model-aProvider default effort$/);
     expect(within(popover).queryByRole("link", { name: "Configure" })).toBeNull();
   });
 
@@ -175,15 +186,55 @@ describe("the composer's model chip", () => {
     expect(screen.queryByTestId("composer-model")).toBeNull();
   });
 
+  it("keeps a raw model id whole in its tooltips, with Configure beside it", async () => {
+    const id = "acme/large-model-5.5:beta";
+    show({ agentEnvironments: environments({ modelName: id }) });
+    expect(within(chip()).getByText(id)).toHaveAttribute("title", id);
+    fireEvent.click(chip());
+    const popover = await screen.findByRole("dialog", { name: "Model and effort" });
+    expect(within(popover).getByText(id)).toHaveAttribute("title", id);
+    expect(within(popover).getByRole("link", { name: "Configure" })).toBeVisible();
+  });
+
   it("shows the model and effort in its popover, with the way to change them", async () => {
     show({ agentEnvironments: environments({ reasoningEffort: "high" }) });
     fireEvent.click(chip());
     const popover = await screen.findByRole("dialog", { name: "Model and effort" });
-    expect(popover).toHaveTextContent(/^Modelmodel-aEffortHighConfigure$/);
+    expect(popover).toHaveTextContent(/^model-aConfigureHigh effort$/);
     expect(within(popover).getByRole("link", { name: "Configure" })).toHaveAttribute(
       "href",
       CONFIGURE,
     );
+  });
+
+  it("leaves its popover closed when the model goes and comes back", async () => {
+    const app = show({ agentEnvironments: environments({ reasoningEffort: "high" }) });
+    fireEvent.click(chip());
+    await screen.findByRole("dialog", { name: "Model and effort" });
+    const republish = (modelName: string | null) =>
+      act(() =>
+        publishSnapshot(app, {
+          bootstrap: {},
+          client: {
+            clientDid: "test-client",
+            operatorConfigAuthoritativeNodeDids: [NODE],
+            deployments: [node({ agentEnvironments: environments({ modelName }) })],
+          },
+        } as unknown as DesktopClientSnapshot),
+      );
+    republish(null);
+    expect(chip()).toHaveTextContent("No model");
+    republish("model-a");
+    expect(chip()).toHaveTextContent(/^model-a/);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Model and effort" })).toBeNull(),
+    );
+    expect(chip()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("names the effort in its accessible name as its popover does", () => {
+    show({ agentEnvironments: environments({ reasoningEffort: "none" }) });
+    expect(chip()).toHaveAccessibleName("Model model-a, No reasoning");
   });
 
   it("shows an open session its own agent's model", () => {
