@@ -1,12 +1,11 @@
 use anyhow::{Context, Result};
 use serde_json::Value;
 
-use super::usage::{home_charge, home_rows, total};
+use super::scope::TrialScope;
+use super::usage::{total, trial_charge, trial_rows};
 use crate::runner::embedded::observe::InferenceCallEvidence;
 use crate::runner::executor::StageEvidence;
 use crate::{Anchor, TrialUsage};
-#[cfg(test)]
-use gents::defra_node::Node as EmbeddedNode;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 
@@ -17,11 +16,13 @@ pub(in crate::runner::embedded) struct SessionRequest {
 
 pub(in crate::runner::embedded) async fn session_requests_with_access(
     access: &ConfigAccess,
+    node_did: &str,
     session_id: &str,
 ) -> Result<Vec<SessionRequest>> {
+    let node_did = escape_graphql_string(node_did);
     let session_id = escape_graphql_string(session_id);
     let scope = gents_session::session::public_request_filter(&format!(
-        r#"session_id: {{ _eq: "{session_id}" }}"#
+        r#"node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }}"#
     ));
     let query = format!(
         r#"{{ AgentRequest(filter: {{ {scope} }}, order: {{ created_at: ASC }}) {{ request_id lifecycle_state }} }}"#
@@ -46,20 +47,11 @@ pub(in crate::runner::embedded) async fn session_requests_with_access(
         .collect())
 }
 
-#[cfg(test)]
-pub(super) async fn home_usage(node: &std::sync::Arc<EmbeddedNode>) -> TrialUsage {
-    home_usage_with_access(&ConfigAccess::local(node.clone()))
-        .await
-        .unwrap_or_else(|error| {
-            tracing::warn!(error = %format!("{error:#}"), "eval trial usage could not be collected");
-            TrialUsage::default()
-        })
-}
-
-pub(in crate::runner::embedded) async fn home_usage_with_access(
+pub(in crate::runner::embedded) async fn trial_usage_with_access(
     access: &ConfigAccess,
+    scope: &TrialScope,
 ) -> Result<TrialUsage> {
-    Ok(home_charge(&home_rows(access).await?).usage)
+    Ok(trial_charge(&trial_rows(access, scope).await?).usage)
 }
 
 pub(in crate::runner::embedded) fn usage_of(calls: &[InferenceCallEvidence]) -> TrialUsage {

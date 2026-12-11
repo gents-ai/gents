@@ -1,5 +1,6 @@
-use super::evidence::home_usage;
+use super::evidence::trial_usage_with_access;
 use super::install::{install, read_pack};
+use super::scope::TrialScope;
 use super::*;
 use crate::runner::executor::{InferenceBinding, StageSpec};
 use crate::OutcomeKind;
@@ -105,7 +106,7 @@ impl<'a> EmbeddedTrial<'a> {
             .iter()
             .map(|(coordinate, bytes)| (coordinate.as_str(), bytes.as_slice()))
             .collect();
-        let agent = install(
+        let installed = install(
             &spec,
             &home,
             &self.directory.join("workspace"),
@@ -114,7 +115,7 @@ impl<'a> EmbeddedTrial<'a> {
         )
         .await
         .unwrap();
-        (home, spec, agent)
+        (home, spec, installed.agent_did)
     }
 }
 
@@ -387,26 +388,82 @@ async fn provision_then_execute_on_a_bad_pack_digest_is_infrastructure() {
 
 #[nuclei::test]
 async fn trial_usage_includes_child_requests_and_preserves_unknown_tokens() {
+    use gents_store::config_client::ConfigAccess;
+    use gents_store::graphql::created_doc_id;
+
     let home = EmbeddedHome::create_temp("trial-total-usage")
         .await
         .unwrap();
-    for (id, input, output) in [("stage-call", 11, 7), ("automation-call", 101, 13)] {
+    let node_did = escape_graphql_string(home.did());
+    let stage_req = ConfigAccess::write_local(
+        &home.node,
+        "eval.test.usage_stage_req",
+        &format!(
+            r#"mutation {{ create_AgentRequest(input: {{ request_id: "stage-req", purpose: "normal", node_did: "{node_did}", requester_did: "{node_did}", agent_did: "trial-agent", session_id: "trial-session", content: "x", execution_origin: "interactive", lifecycle_state: "completed", created_at: "2026-01-01T00:00:00Z" }}) {{ _docID }} }}"#
+        ),
+    )
+    .await
+    .unwrap();
+    let stage_doc = created_doc_id(&stage_req, "AgentRequest").unwrap();
+    let child_req = ConfigAccess::write_local(
+        &home.node,
+        "eval.test.usage_child_req",
+        &format!(
+            r#"mutation {{ create_AgentRequest(input: {{ request_id: "child-req", purpose: "normal", node_did: "{node_did}", requester_did: "trial-agent", agent_did: "clerk-agent", session_id: "delegated-session", caused_by_parent_request_id: "stage-req", caused_by_parent_request_doc_id: "{stage_doc}", content: "y", execution_origin: "interactive", lifecycle_state: "completed", created_at: "2026-01-01T00:00:01Z" }}) {{ _docID }} }}"#
+        ),
+    )
+    .await
+    .unwrap();
+    let child_doc = created_doc_id(&child_req, "AgentRequest").unwrap();
+    let foreign_req = ConfigAccess::write_local(
+        &home.node,
+        "eval.test.usage_foreign_req",
+        &format!(
+            r#"mutation {{ create_AgentRequest(input: {{ request_id: "foreign-req", purpose: "normal", node_did: "{node_did}", requester_did: "did:key:foreign", agent_did: "foreign-agent", session_id: "foreign-session", content: "z", execution_origin: "interactive", lifecycle_state: "completed", created_at: "2026-01-01T00:00:02Z" }}) {{ _docID }} }}"#
+        ),
+    )
+    .await
+    .unwrap();
+    let foreign_doc = created_doc_id(&foreign_req, "AgentRequest").unwrap();
+
+    for (id, req_id, req_doc, input, output) in [
+        ("stage-call", "stage-req", stage_doc.as_str(), 11, 7),
+        ("automation-call", "child-req", child_doc.as_str(), 101, 13),
+        (
+            "foreign-call",
+            "foreign-req",
+            foreign_doc.as_str(),
+            9000,
+            900,
+        ),
+    ] {
         let id = escape_graphql_string(id);
-        gents_store::config_client::ConfigAccess::write_local(
+        let req_id = escape_graphql_string(req_id);
+        let req_doc = escape_graphql_string(req_doc);
+        ConfigAccess::write_local(
             &home.node,
             "eval.test.usage",
-            &format!(r#"mutation {{ create_InferenceCall(input: {{ call_id: "{id}", request_id: "{id}", call_seq: 0, call_state: "completed", prompt_tokens: {input}, completion_tokens: {output} }}) {{ _docID }} }}"#),
-        ).await.unwrap();
+            &format!(r#"mutation {{ create_InferenceCall(input: {{ call_id: "{id}", request_id: "{req_id}", request_doc_id: "{req_doc}", node_did: "{node_did}", call_seq: 0, call_state: "completed", prompt_tokens: {input}, completion_tokens: {output} }}) {{ _docID }} }}"#),
+        )
+        .await
+        .unwrap();
     }
-    let total = home_usage(&home.node).await;
+    let access = ConfigAccess::local(home.node.clone());
+    let mut scope = TrialScope::new(home.did(), "trial-session");
+    scope.stage_request_ids.insert("stage-req".into());
+    let total = trial_usage_with_access(&access, &scope).await.unwrap();
     assert_eq!(total.input_tokens, Some(112));
     assert_eq!(total.output_tokens, Some(20));
-    gents_store::config_client::ConfigAccess::write_local(
+
+    let child_doc_escaped = escape_graphql_string(&child_doc);
+    ConfigAccess::write_local(
         &home.node,
         "eval.test.usage_missing",
-        r#"mutation { create_InferenceCall(input: { call_id: "unreported", request_id: "child", call_seq: 1, call_state: "failed", prompt_tokens: null, completion_tokens: 3 }) { _docID } }"#,
-    ).await.unwrap();
-    let total = home_usage(&home.node).await;
+        &format!(r#"mutation {{ create_InferenceCall(input: {{ call_id: "unreported", request_id: "child-req", request_doc_id: "{child_doc_escaped}", node_did: "{node_did}", call_seq: 1, call_state: "failed", prompt_tokens: null, completion_tokens: 3 }}) {{ _docID }} }}"#),
+    )
+    .await
+    .unwrap();
+    let total = trial_usage_with_access(&access, &scope).await.unwrap();
     assert_eq!(total.input_tokens, None);
     assert_eq!(total.output_tokens, Some(23));
     close(home).await;
@@ -450,7 +507,8 @@ async fn recollect_preserves_missing_terminal_evidence_as_infrastructure() {
     let evaluator = bind_test_evaluator(&mut spec, &mut home);
     let agent_did = install(&spec, &home, &workspace, &[], Isolation::Embedded)
         .await
-        .unwrap();
+        .unwrap()
+        .agent_did;
     let locator = TrialLocator {
         trial_node_did: home.did().to_owned(),
         session_id: "s-1".into(),
@@ -561,6 +619,7 @@ async fn recollect_preserves_missing_terminal_evidence_as_infrastructure() {
             ended_at: None,
             live: None,
             goal: vec![],
+            trial_scope: None,
         },
     )
     .unwrap();
@@ -632,6 +691,7 @@ async fn recollect_refuses_a_home_hint_outside_the_runs_directory() {
             ended_at: None,
             live: None,
             goal: vec![],
+            trial_scope: None,
         },
     )
     .unwrap();

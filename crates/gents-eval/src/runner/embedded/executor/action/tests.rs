@@ -109,9 +109,10 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
     bind_test_evaluator(&mut spec, &mut home);
     let workspace = dir.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    let agent_did = install(&spec, &home, &workspace, &[], Isolation::Embedded)
+    let installed = install(&spec, &home, &workspace, &[], Isolation::Embedded)
         .await
         .unwrap();
+    let agent_did = installed.agent_did.clone();
     let (event_sources_ready, ready) = watch::channel(None);
     let options = DocumentRuntimeOptions {
         runtime_snapshot_observer: Some(Arc::new(EventSourcesReady(event_sources_ready))),
@@ -125,6 +126,9 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
         session_id: "schedule-session".into(),
         home_hint: None,
     };
+    let scope = crate::runner::embedded::executor::scope::TrialScopeHandle::new(
+        TrialScope::from_installed(home.did(), &locator.session_id, &installed),
+    );
     let fixture = FixtureServer::start(
         ServerFixture {
             routes: vec![Route {
@@ -149,6 +153,7 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
         home: &home,
         runtime: &runtime,
         locator: &locator,
+        scope: &scope,
         workspace: &workspace,
         ready: &ready,
         fixture: Some(&fixture),
@@ -224,9 +229,10 @@ async fn a_harness_seed_with_nothing_configured_names_what_is_missing() {
     let dir = tempfile::tempdir().unwrap();
     let (home, spec, _agent) = configured_trial(dir.path(), "harness-unconfigured").await;
     let access = home.client_access(&spec.evaluator_did).unwrap();
+    let scope = TrialScope::new(home.did(), "harness-session");
     let unscheduled = DueSchedule::resolve(
         &access,
-        home.did(),
+        &scope,
         &ScheduleSelector {
             schedule_id: Some("morning-status".into()),
             trigger_id: None,
@@ -326,9 +332,14 @@ async fn a_failed_or_denied_callback_invocation_fails_delivery_observation() {
         DELIVER_CALLBACK,
         json!({"binding_id": "returns-intake", "document": {"order_id": "A-17"}}),
     );
+    let scope = crate::runner::embedded::executor::scope::TrialScopeHandle::new(TrialScope::new(
+        home.did(),
+        "callback-session",
+    ));
     let wait = FireWait {
         home: &home,
         access: &access,
+        scope: &scope,
         runtime: &runtime,
         stage: &stage,
         since: "2026-06-01T00:00:00.000000000Z",

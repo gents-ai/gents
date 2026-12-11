@@ -329,6 +329,22 @@ pub enum FileText {
     OverLimit,
 }
 
+/// Persisted trial ownership roots written beside retained trial evidence so
+/// `recollect` and transcript export evaluate the exact same scope as `run`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrialScopeRecord {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_dids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trigger_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub session_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stage_request_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seed_doc_ids: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrialEvidence {
     pub locator: TrialLocator,
@@ -340,6 +356,10 @@ pub struct TrialEvidence {
     /// is the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject_usage: Option<SubjectUsage>,
+    /// Outside the digest: persisted scope roots for retained recollection and
+    /// transcript export parity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial_scope: Option<TrialScopeRecord>,
 }
 
 impl TrialEvidence {
@@ -390,6 +410,7 @@ impl TrialEvidence {
             anchor,
             evidence_digest,
             subject_usage: None,
+            trial_scope: None,
         }
     }
 

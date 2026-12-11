@@ -13,6 +13,7 @@ use serde_json::Value;
 use super::capture::runs::{fired_since, prior_runs};
 use super::install::{bind_fixture_actors, create_document, resolve_seed_signing_schema};
 use super::outcome::{failed_fires_of_trigger, FailedFires, FireFailure};
+use super::scope::{resolve_trial_triggers, TrialScope};
 use super::stage::StageEnv;
 use super::submit::{
     await_event_sources, await_fire, FireWait, SeedRead, StageSubmission, Watched,
@@ -34,16 +35,19 @@ pub(super) async fn run(
     let wait = FireWait {
         home: env.home,
         access: &access,
+        scope: env.scope,
         runtime: env.runtime,
         stage,
         since: &since,
     };
     match action {
         StageAction::FireSchedule(selector) => {
-            let due = match DueSchedule::resolve(&access, env.home.did(), selector).await? {
+            let current = env.scope.snapshot();
+            let due = match DueSchedule::resolve(&access, &current, selector).await? {
                 Ok(due) => due,
                 Err(detail) => return Ok((None, unconfigured(detail))),
             };
+            env.scope.record_trigger(&due.trigger_id);
             let submission = await_fire(&wait, &mut Watched::Schedule(due)).await?;
             Ok((None, submission))
         }
@@ -53,6 +57,7 @@ pub(super) async fn run(
                 Err(detail) => return Ok((None, unconfigured(detail))),
             };
             let doc_id = sent.doc_id.clone();
+            env.scope.record_seed_doc(&doc_id);
             let submission = await_fire(&wait, &mut Watched::Delivery(sent)).await?;
             Ok((Some(doc_id), submission))
         }
@@ -79,7 +84,7 @@ impl DueSchedule {
     /// not exactly one.
     pub(super) async fn resolve(
         access: &ConfigAccess,
-        node_did: &str,
+        scope: &TrialScope,
         selector: &ScheduleSelector,
     ) -> Result<Result<Self, String>> {
         use fields::trigger;
@@ -90,13 +95,15 @@ impl DueSchedule {
                 .field(trigger::SOURCE)
                 .field(trigger::ENABLED),
         )
-        .filter(Filter::eq(trigger::NODE_DID, node_did))
+        .filter(Filter::eq(trigger::NODE_DID, &scope.node_did))
         .render();
         let response = access.read(&query).await?;
+        let owned = resolve_trial_triggers(access, scope).await?;
         let matching: Vec<&str> = rows(&response, "Trigger")
             .iter()
             .filter(|row| selected(row, selector))
             .filter_map(|row| row["trigger_id"].as_str())
+            .filter(|trigger_id| owned.contains(*trigger_id))
             .collect();
         let [trigger_id] = matching.as_slice() else {
             return Ok(Err(format!(
@@ -121,9 +128,9 @@ impl DueSchedule {
             .await
             .pop()
             .context("the schedule cursor read returned nothing")??;
+        let current = wait.scope.snapshot();
         let fires =
-            failed_fires_of_trigger(&wait.home.node, node_did, wait.since, &self.trigger_id)
-                .await?;
+            failed_fires_of_trigger(wait.access, &current, wait.since, &self.trigger_id).await?;
         let fired = fired_since(wait.access, &self.trigger_id, &self.prior).await?;
         let now = Utc::now();
         if fired.is_none() && fires.failures.is_empty() && !due(cursor.as_deref(), now) {

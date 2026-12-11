@@ -7,6 +7,7 @@ use serde_json::Value;
 use super::action::{Delivery, DueSchedule};
 use super::install::{bind_fixture_actors, create_document};
 use super::outcome::{failed_fires, fire_failure_kind, FailedFires, FireFailure};
+use super::scope::{resolve_trial_triggers, TrialScope, TrialScopeHandle};
 use super::settle::{remaining_of, request_counts, Quiet};
 use super::{Reconciled, POLL};
 use crate::runner::embedded::home::{EmbeddedHome, RunningRuntime, RUNTIME_READY_TIMEOUT};
@@ -188,6 +189,7 @@ pub(super) async fn await_event_sources(ready: &watch::Receiver<Reconciled>) -> 
 pub(super) async fn seed_and_await_fire(
     home: &EmbeddedHome,
     evaluator_did: &str,
+    scope: &TrialScopeHandle,
     ready: &watch::Receiver<Reconciled>,
     runtime: &RunningRuntime,
     stage: &StageSpec,
@@ -209,11 +211,13 @@ pub(super) async fn seed_and_await_fire(
         trusted_schema,
     )
     .await?;
+    scope.record_seed_doc(&doc_id);
     tracing::debug!(collection = %seed.collection, doc_id = %doc_id, "eval seed document written");
     let submission = await_fire(
         &FireWait {
             home,
             access: &access,
+            scope,
             runtime,
             stage,
             since: &since,
@@ -232,6 +236,7 @@ pub(super) async fn seed_and_await_fire(
 pub(super) struct FireWait<'a> {
     pub(super) home: &'a EmbeddedHome,
     pub(super) access: &'a ConfigAccess,
+    pub(super) scope: &'a TrialScopeHandle,
     pub(super) runtime: &'a RunningRuntime,
     pub(super) stage: &'a StageSpec,
     pub(super) since: &'a str,
@@ -252,9 +257,10 @@ impl Watched<'_> {
     async fn observe(&mut self, wait: &FireWait<'_>) -> Result<SeedRead> {
         match self {
             Self::Seed { doc_id, quiet, .. } => {
+                let current = wait.scope.snapshot();
                 observe_seed(
                     wait.access,
-                    wait.home,
+                    &current,
                     wait.since,
                     doc_id,
                     wait.stage.expect_fire,
@@ -331,13 +337,17 @@ pub(super) async fn await_fire(
                     already_quiet: false,
                 }
             }
-            SeedStep::Observe => StageSubmission::Submitted {
-                request_id: seen
+            SeedStep::Observe => {
+                let request_id = seen
                     .and_then(|seen| seen.fired.as_ref())
                     .map(|(request_id, _)| request_id.clone())
-                    .context("an observed seed fired no request")?,
-                remaining: remaining_of(deadline, started),
-            },
+                    .context("an observed seed fired no request")?;
+                wait.scope.record_stage_request(&request_id);
+                StageSubmission::Submitted {
+                    request_id,
+                    remaining: remaining_of(deadline, started),
+                }
+            }
             SeedStep::Pass => StageSubmission::Skipped {
                 already_quiet: true,
             },
@@ -396,15 +406,15 @@ pub(super) struct SeedRead {
 /// is seen and takes precedence.
 async fn observe_seed(
     access: &ConfigAccess,
-    home: &EmbeddedHome,
+    scope: &TrialScope,
     since: &str,
     doc_id: &str,
     expect_fire: bool,
     quiet: &mut Quiet,
 ) -> Result<SeedRead> {
-    let fires = failed_fires(&home.node, home.did(), since, Some(doc_id)).await?;
-    let quiet = !expect_fire && quiet.observe(request_counts(access).await?, Instant::now());
-    let fired = fired_request(access, home.did(), doc_id).await?;
+    let fires = failed_fires(access, scope, since, Some(doc_id)).await?;
+    let quiet = !expect_fire && quiet.observe(request_counts(access, scope).await?, Instant::now());
+    let fired = fired_request(access, scope, doc_id).await?;
     Ok(SeedRead {
         fires,
         quiet,
@@ -412,32 +422,39 @@ async fn observe_seed(
     })
 }
 
-/// The first request the seed caused, and the trigger that fired it.
+/// The first request a trial-owned trigger fired for `doc_id`, and that trigger.
 pub(super) async fn fired_request(
     access: &ConfigAccess,
-    node_did: &str,
+    scope: &TrialScope,
     doc_id: &str,
 ) -> Result<Option<(String, Option<String>)>> {
     let query = format!(
         r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{}" }}, caused_by_source_doc_id: {{ _eq: "{}" }} }}, order: {{ created_at: ASC }}) {{ request_id caused_by_trigger_id }} }}"#,
-        escape_graphql_string(node_did),
+        escape_graphql_string(&scope.node_did),
         escape_graphql_string(doc_id)
     );
     let response = access.execute(&query).await?;
-    Ok(response
+    let rows = response
         .get("data")
         .and_then(|data| data.get("AgentRequest"))
         .and_then(Value::as_array)
-        .context("observing the evaluator-visible triggered requests")?
-        .iter()
-        .find_map(|row| {
-            Some((
-                row.get("request_id")?.as_str()?.to_owned(),
-                row.get("caused_by_trigger_id")
-                    .and_then(Value::as_str)
-                    .map(ToOwned::to_owned),
-            ))
-        }))
+        .context("observing the evaluator-visible triggered requests")?;
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let owned_triggers = resolve_trial_triggers(access, scope).await?;
+    Ok(rows.iter().find_map(|row| {
+        let request_id = row.get("request_id")?.as_str()?.to_owned();
+        let trigger_id = row
+            .get("caused_by_trigger_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .map(ToOwned::to_owned);
+        match trigger_id.as_deref() {
+            Some(id) if owned_triggers.contains(id) => Some((request_id, trigger_id)),
+            _ => None,
+        }
+    }))
 }
 
 #[cfg(test)]
