@@ -95,8 +95,9 @@ export type Pacer<E> = {
   /** tells what fell due through the system, at this owner's pace */
   tell: (events: readonly E[]) => void;
   /** offers to turn notifications on, saying what was missed: at once
-      while the window is in front, otherwise when the person is back */
-  missed: (notice: Told) => void;
+      while the window is in front, otherwise when the person is back, for
+      everything missed until then */
+  missed: (events: readonly E[]) => void;
   stop: () => void;
 };
 
@@ -141,10 +142,22 @@ export const paceDefaults = (node: () => string | null = () => null): PaceDeps =
 export const notShown = (error: unknown) =>
   console.warn("notification not shown", error);
 
+/* what the one offer keeps of what was missed: what needs the person
+   first, then the rest, the newest of each */
+export const MISSED_KEPT = 64;
+
 const latest = <E>(source: Source<E>, events: readonly E[]) => {
   const kept = new Map<string, E>();
   for (const e of events) kept.set(source.once(e), e);
   return [...kept.values()];
+};
+
+/* what needs the person first, each kind in the order it came, cut to
+   `most` keeping the newest of each */
+const urgentFirst = <E>(source: Source<E>, events: readonly E[], most = Infinity) => {
+  const urgent = events.filter(source.urgent).slice(-most);
+  const rest = events.filter((e) => !source.urgent(e));
+  return [...urgent, ...rest.slice(rest.length - (most - urgent.length))];
 };
 
 /** One owner's teller of system notifications in this window, at its own
@@ -152,7 +165,7 @@ const latest = <E>(source: Source<E>, events: readonly E[]) => {
     in the app, when the person comes back, since a permission prompt
     raised from the background is easily missed or refused. */
 export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
-  let missed: Told | null = null;
+  let missed: E[] = [];
   let toldAt: number | null = null;
   let held: E[] = [];
   let paced: ReturnType<typeof setTimeout> | null = null;
@@ -187,18 +200,22 @@ export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
       (error: unknown) =>
         deps.failed(`Couldn't turn on notifications: ${errorText(error)}`),
     );
-  const offer = (notice: Told) => {
+  /* what needs the person first */
+  const offer = (events: readonly E[]) => {
     deps.markOffered();
-    deps.askOffer(notice.said, pressedTurnOn);
+    deps.askOffer(
+      listed(source.noticesFor(urgentFirst(source, events)).map((n) => n.said)),
+      pressedTurnOn,
+    );
   };
   const stopOffering = deps.onFocus(() => {
     const dropped = latest(source, held);
     held = [];
     if (dropped.length > 0) source.back?.(dropped);
-    const notice = missed;
-    missed = null;
-    if (!notice) return;
-    void stillOffered().then((now) => now === "offer" && offer(notice), notShown);
+    const events = missed;
+    missed = [];
+    if (events.length === 0) return;
+    void stillOffered().then((now) => now === "offer" && offer(events), notShown);
   });
 
   const tellAll = (notices: readonly Told[]) =>
@@ -256,9 +273,14 @@ export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
   return {
     due,
     tell,
-    missed: (notice) => {
-      if (deps.focused()) offer(notice);
-      else missed = notice;
+    missed: (events) => {
+      if (deps.focused()) offer(latest(source, events));
+      else
+        missed = urgentFirst(
+          source,
+          latest(source, [...missed, ...events]),
+          MISSED_KEPT,
+        );
     },
     stop: () => {
       teller.stop();

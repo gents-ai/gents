@@ -11,7 +11,12 @@ import {
   type NotifyPermission,
   type NotifyPlatform,
 } from "../src/ui/lib/notify/platform";
-import { FOLLOW_WITHIN, PACE, type PaceDeps } from "../src/ui/lib/notify/pace";
+import {
+  FOLLOW_WITHIN,
+  MISSED_KEPT,
+  PACE,
+  type PaceDeps,
+} from "../src/ui/lib/notify/pace";
 import { createPluginNotifier } from "../src/ui/lib/notify/plugins";
 import {
   BURST_MOST,
@@ -704,6 +709,51 @@ describe("the notification owner", () => {
       ["Session finished", "Session b"],
     ]);
     expect(failures).toEqual([]);
+  });
+
+  it("says everything missed in the one offer, what needs the person first", async () => {
+    permission = "default";
+    const { set } = start([session("a", "running"), session("b", "running")]);
+    set([session("a", "completed"), session("b", "running")]);
+    await pass(BURST_QUIET);
+    set([session("a", "completed"), session("b", "failed")]);
+    await pass(BURST_QUIET);
+    back();
+    await pass(0);
+    expect(asked.map(({ missed }) => missed)).toEqual([
+      "Session b failed, Session a finished",
+    ]);
+  });
+
+  it("names a session once in the offer, however many bursts it finished in", async () => {
+    permission = "default";
+    const { set } = start([session("a", "running")]);
+    set([session("a", "completed")]);
+    await pass(BURST_QUIET);
+    set([session("a", "running", "r2")]);
+    set([session("a", "completed", "r2")]);
+    await pass(BURST_QUIET);
+    back();
+    await pass(0);
+    expect(asked.map(({ missed }) => missed)).toEqual(["Session a finished"]);
+  });
+
+  it("keeps what needs the person first once what was missed passes the cap", async () => {
+    permission = "default";
+    const many = Array.from({ length: MISSED_KEPT }, (_, n) => `s${n}`);
+    const { set } = start([
+      session("x", "running"),
+      ...many.map((id) => session(id, "running")),
+    ]);
+    set([session("x", "failed"), ...many.map((id) => session(id, "running"))]);
+    await pass(BURST_QUIET);
+    set([session("x", "failed"), ...many.map((id) => session(id, "completed"))]);
+    await pass(BURST_QUIET);
+    back();
+    await pass(0);
+    expect(asked.map(({ missed }) => missed)).toEqual([
+      `Session x failed, ${MISSED_KEPT - 1} sessions finished`,
+    ]);
   });
 
   it("says so in the app when Turn on fails", async () => {

@@ -139,7 +139,7 @@ export function watchNotifications(
     queued = [];
     if (deps.focused() || events.length === 0) return;
     void pacer.due(deps.speaks()).then((now) => {
-      if (now === "offer") pacer.missed(noticesFor(events)[0]!);
+      if (now === "offer") pacer.missed(events);
       else if (now === "tell" && !deps.focused()) pacer.tell(events);
     }, notShown);
   };
