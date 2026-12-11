@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Packs and the plugin runner for Gents"
+autotests = false
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
 
 [features]
 default = ["defra-node/http", "defra-node/p2p", "defra-node/wasmtime-runtime"]
@@ -61,6 +66,14 @@ afterburner-afb = { git = "https://github.com/afterburner-sh/afterburner.git", r
 afterburner-core = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" }
 afterburner = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1", default-features = false, features = [
     "afb-run",
+] }
+# The page compiler (src/plugin/ux/compile.rs). Pinned to the oxc Afterburner
+# builds with, so the workspace links one oxc.
+oxc = { version = "=0.127.0", default-features = false, features = [
+    "transformer",
+    "codegen",
+    "semantic",
+    "ast_visit",
 ] }
 nuclei.workspace = true
 wasmtime = { version = "49", default-features = false, features = ["runtime"] }

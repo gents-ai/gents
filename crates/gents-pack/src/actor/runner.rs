@@ -855,6 +855,12 @@ pub async fn run_actor(
         })?;
     let afb = afterburner_afb::Afb::from_bytes(&afb_bytes)
         .map_err(|err| ActorError::Artifact(err.to_string()))?;
+    if crate::plugin::script_engine::is_embedded_js(&afb) {
+        return Err(ActorError::Artifact(format!(
+            "pack actor `{pack_id}` uses embedded JS target `{}`; pack actors require a wasm32-wasip1 module",
+            crate::plugin::script_engine::EMBEDDED_JS_RUNTIME_TARGET
+        )));
+    }
 
     let kv = if actor.local_kv {
         Some(PackKvStore::for_pack(

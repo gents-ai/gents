@@ -254,7 +254,7 @@ const PROCESS_STATIC_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-pack/src/pack/registry.rs", 1, "one registry download at a time per process, an external premise of the registry's throttle; stays"),
     ("crates/gents-pack/src/plugin/allowed.rs", 1, "embedded release digests: an immutable value built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-pack/src/plugin/allowed/protected.rs", 1, "the permission files of every home this process serves: a plugin of any node must mount none of them, so the guard is their union across the process, not one home's; stays"),
-    ("crates/gents-pack/src/plugin/script_engine.rs", 1, "the script engine, compiled once: an immutable value built once on first use, the same for every node and Agent; stays"),
+    ("crates/gents-pack/src/plugin/script_engine.rs", 1, "the script engine, compiled once, with the count of holders of each script registered on it: the engine and its bytecode cache are the process's, the same for every node and Agent; stays"),
     ("crates/gents-pack/src/plugin/ux/lint.rs", 10, "UX lint rules: compiled regular expressions, immutable once built; stay"),
     ("crates/gents-protocol/src/failure_text.rs", 5, "secret redaction patterns: compiled regular expressions, immutable once built; stay"),
     ("crates/gents-protocol/src/graphql/transport.rs", 2, "the process Edge registered once at entry point and the shared HTTP client connection pool built once; stays"),

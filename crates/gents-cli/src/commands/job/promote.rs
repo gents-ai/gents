@@ -23,7 +23,6 @@ use gents_pack::pack::plugin_wire::{wire_in, WireRequest};
 /// A stage of a promotion; `promote` reports each one before it starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromoteStep {
-    Javy,
     Load,
     Generate,
     Build,
@@ -46,34 +45,11 @@ pub struct PromoteReport {
     pub dir: PathBuf,
     /// The installed pack's content digest.
     pub digest: String,
-    /// `javy --version`.
-    pub javy: String,
+    /// Embedded JS runtime target stamped onto the promoted plugin artifact.
+    pub runtime: String,
     pub wire: Value,
     pub record: PromotionRecord,
 }
-
-/// The build compiles the workflow with javy, so promotion refuses up front without it.
-#[derive(Debug)]
-pub struct JavyMissing(pub String);
-
-impl JavyMissing {
-    pub fn code(&self) -> &'static str {
-        "promote_javy_missing"
-    }
-}
-
-impl std::fmt::Display for JavyMissing {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "javy is not runnable ({}); promotion builds the workflow with javy 8.1.1, which \
-             .github/scripts/setup-afterburner-toolchains.sh installs (or pass its path as --javy)",
-            self.0
-        )
-    }
-}
-
-impl std::error::Error for JavyMissing {}
 
 #[derive(Debug, thiserror::Error)]
 pub enum PromotionError {
@@ -81,8 +57,6 @@ pub enum PromotionError {
     Refused(#[from] PromoteRefusal),
     #[error("the run's handle is not a pack name; pass --name: {0}")]
     NameRequired(PromoteRefusal),
-    #[error(transparent)]
-    Javy(#[from] JavyMissing),
     #[error(fmt = gents_protocol::error_chain::held)]
     Operation(#[from] anyhow::Error),
 }
@@ -91,7 +65,6 @@ pub enum PromotionError {
 pub fn refusal_code(error: &PromotionError) -> Option<&'static str> {
     match error {
         PromotionError::Refused(error) | PromotionError::NameRequired(error) => Some(error.code()),
-        PromotionError::Javy(error) => Some(error.code()),
         PromotionError::Operation(_) => None,
     }
 }
@@ -139,21 +112,6 @@ fn reserve_promoted_dir(home: &Path, name: &str) -> Result<PathBuf> {
     Ok(dir)
 }
 
-fn javy_version(javy: &str) -> Result<String, JavyMissing> {
-    match gents_session::exec::native_spawn::output_std(
-        std::process::Command::new(javy).arg("--version"),
-    ) {
-        Ok(output) if output.status.success() => {
-            Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
-        }
-        Ok(output) => Err(JavyMissing(format!(
-            "`{javy} --version` exited with {}",
-            output.status
-        ))),
-        Err(error) => Err(JavyMissing(format!("`{javy}`: {error}"))),
-    }
-}
-
 /// The run to promote and the plugin it becomes.
 #[derive(Clone, Copy)]
 pub struct PromoteRequest<'a> {
@@ -175,7 +133,6 @@ pub async fn promote(
     home: &Path,
     actor: &str,
     request: &PromoteRequest<'_>,
-    javy: &str,
     report: &mut dyn FnMut(PromoteStep),
 ) -> Result<PromoteReport, PromotionError> {
     let PromoteRequest {
@@ -184,8 +141,7 @@ pub async fn promote(
         agent,
         registry,
     } = *request;
-    report(PromoteStep::Javy);
-    let javy = javy_version(javy)?;
+    let runtime = gents_pack::plugin::script_engine::EMBEDDED_JS_RUNTIME_TARGET.to_owned();
 
     report(PromoteStep::Load);
     let view = resolve_job(access, actor, selector, None).await?;
@@ -226,7 +182,10 @@ pub async fn promote(
     .context("promote generate failed")?;
 
     report(PromoteStep::Build);
-    crate::commands::pack::build::build_pack(&dir, None).context("promote build failed")?;
+    let building = dir.clone();
+    nuclei::task::spawn_blocking(move || crate::commands::pack::build::build_pack(&building, None))
+        .await
+        .context("promote build failed")?;
 
     report(PromoteStep::Test);
     let cases = run_plugin_cases(&dir)
@@ -329,7 +288,7 @@ pub async fn promote(
         plugin: pack.plugin,
         dir,
         digest: installed["digest"].as_str().unwrap_or_default().to_owned(),
-        javy,
+        runtime,
         wire,
         record,
     })
@@ -376,7 +335,7 @@ mod tests {
     }
 
     #[nuclei::test]
-    async fn javy_missing_is_the_first_refusal() {
+    async fn promote_starts_at_load_without_external_javy() {
         let home = tempfile::tempdir().unwrap();
         let access =
             ConfigAccess::Graphql(GraphqlEndpoint::anonymous("http://127.0.0.1:9/graphql"));
@@ -391,22 +350,11 @@ mod tests {
                 agent: None,
                 registry: None,
             },
-            "/nonexistent/javy",
             &mut |step| steps.push(step),
         )
         .await;
-        let error = result.expect_err("a missing javy refuses");
-        assert_eq!(refusal_code(&error), Some("promote_javy_missing"));
-        let PromotionError::Javy(missing) = error else {
-            panic!("expected a missing Javy refusal")
-        };
-        let message = missing.to_string();
-        assert!(message.contains("8.1.1"), "{message}");
-        assert!(
-            message.contains(".github/scripts/setup-afterburner-toolchains.sh"),
-            "{message}"
-        );
-        assert_eq!(steps, vec![PromoteStep::Javy]);
+        assert!(result.is_err(), "unreachable endpoint fails at Load");
+        assert_eq!(steps, vec![PromoteStep::Load]);
     }
 
     #[test]

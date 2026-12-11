@@ -442,14 +442,15 @@ pub(super) fn interpolate_values(
     substitute::interpolate_values(value, environment)
 }
 
-pub(super) fn hydrate_sidecar(
-    prompt: &mut String,
+/// The declared asset a `./` sidecar `reference` in the configuration at
+/// `config_path` names; `None` for a value that is not a sidecar reference.
+pub(super) fn sidecar_path(
+    reference: &str,
     config_path: &str,
     manifest: &PackManifest,
-    read_asset: &dyn Fn(&str) -> Result<Vec<u8>>,
-) -> Result<()> {
-    let Some(relative) = prompt.strip_prefix("./") else {
-        return Ok(());
+) -> Result<Option<String>> {
+    let Some(relative) = reference.strip_prefix("./") else {
+        return Ok(None);
     };
     anyhow::ensure!(
         asset_path::is_distributable_asset(relative)
@@ -465,6 +466,18 @@ pub(super) fn hydrate_sidecar(
         manifest.metadata.assets.contains(&path),
         "undeclared pack sidecar: {path}"
     );
+    Ok(Some(path))
+}
+
+pub(super) fn hydrate_sidecar(
+    prompt: &mut String,
+    config_path: &str,
+    manifest: &PackManifest,
+    read_asset: &dyn Fn(&str) -> Result<Vec<u8>>,
+) -> Result<()> {
+    let Some(path) = sidecar_path(prompt, config_path, manifest)? else {
+        return Ok(());
+    };
     let bytes = read_asset(&path).with_context(|| format!("reading pack sidecar {path}"))?;
     *prompt =
         String::from_utf8(bytes).with_context(|| format!("pack sidecar {path} is not UTF-8"))?;

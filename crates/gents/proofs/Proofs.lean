@@ -187,6 +187,7 @@ import Proofs.Pack.HostedRefusal
 import Proofs.Pack.CollectionOwnership
 import Proofs.Pack.CollectionPolicy
 import Proofs.Pack.PluginActor
+import Proofs.Pack.EmbeddedScript
 import Proofs.Pack.SandboxDbBudget
 
 import Proofs.Session.Request.PreclaimBoundary

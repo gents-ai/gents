@@ -35,8 +35,9 @@ const MAX_STDERR_BYTES: usize = 64 * 1024;
 #[derive(Debug, Clone, Copy)]
 pub struct PluginBudget {
     /// Per-VM execution limit. An embedded JS invocation has its own meter;
-    /// Afterburner does not expose its consumed fuel for aggregate accounting.
-    /// The wall-clock limit bounds the whole plugin call across host imports.
+    /// Afterburner does not expose the fuel it consumed, so a run under a
+    /// finite limit reports the whole limit as used (`script_engine`). The
+    /// wall-clock limit bounds the whole plugin call across host imports.
     pub fuel: Option<u64>,
     pub memory_bytes: u64,
     pub wall_clock: std::time::Duration,
@@ -197,6 +198,10 @@ impl PluginOutcome {
 
 pub struct PluginRunner {
     afb_bytes: Vec<u8>,
+    /// The bundle of an artifact targeting
+    /// [`script_engine::EMBEDDED_JS_RUNTIME_TARGET`], compiled at admission
+    /// and held compiled for as long as the runner lives.
+    embedded_js: Option<script_engine::ScriptLease>,
     plugin: PackPlugin,
     pub manifold: Manifold,
 }
@@ -241,6 +246,19 @@ impl PluginRunner {
                 plugin.name
             )
         })?;
+        let embedded_js = if script_engine::is_embedded_js(&afb) {
+            anyhow::ensure!(
+                plugin.host_imports.is_empty(),
+                "plugin {:?} uses the embedded JS runtime and cannot declare WASM host_imports",
+                plugin.name
+            );
+            Some(
+                script_engine::embedded_js_source(&afb)
+                    .with_context(|| format!("loading embedded JS bundle for {:?}", plugin.name))?,
+            )
+        } else {
+            None
+        };
         let declared = authority::resolved_manifold(plugin, variables)?;
         let manifold = narrow_manifold(&declared, ceiling);
         if let Some(reason) = unbounded_dispatch_reason(&afb, &manifold) {
@@ -251,7 +269,7 @@ impl PluginRunner {
             );
         }
         if let Some(binding) = &plugin.bind_dir {
-            let supported = afterburner::afb_run::bounds_for(&afb);
+            let supported = supported_bounds_for(&afb);
             let reads = binding.access == BindAccess::Read || !binding.write_fields.is_empty();
             let writes = binding.access == BindAccess::ReadWrite;
             for (needed, enforced, kind) in [
@@ -268,8 +286,14 @@ impl PluginRunner {
             }
         }
 
+        let embedded_js = embedded_js
+            .map(|script| script_engine::ScriptLease::acquire(script, &plugin.name))
+            .transpose()
+            .with_context(|| format!("admitting the embedded JS bundle of {:?}", plugin.name))?;
+
         Ok(Self {
             afb_bytes: afb_bytes.to_vec(),
+            embedded_js,
             plugin: plugin.clone(),
             manifold,
         })
@@ -399,6 +423,15 @@ impl PluginRunner {
             }
         }
 
+        if let Some(script) = &self.embedded_js {
+            anyhow::ensure!(
+                matches!(manifold.fs, FsAccess::None) && matches!(manifold.env, EnvAccess::None),
+                "embedded JS plugin {:?} cannot run with filesystem or environment grants",
+                self.plugin.name
+            );
+            return Ok(script.run(arguments, budget));
+        }
+
         let stdin =
             serde_json::to_vec(arguments).context("encoding plugin arguments as canonical JSON")?;
         let request = plugin_run_request(stdin, manifold, budget);
@@ -524,8 +557,42 @@ fn plugin_run_request(stdin: Vec<u8>, manifold: Manifold, budget: &PluginBudget)
 /// Native NaN arithmetic is an external observation: payload bits can differ across hosts.
 const PLUGIN_NAN_MODE: NanMode = NanMode::Native;
 
+fn supported_bounds_for(afb: &afterburner_afb::Afb) -> afterburner::afb_run::SupportedBounds {
+    if script_engine::is_embedded_js(afb) {
+        afterburner::afb_run::SupportedBounds {
+            stdin: true,
+            fuel: true,
+            memory_bytes: true,
+            timeout: true,
+            manifold_fs_ro: false,
+            manifold_fs_rw: false,
+            manifold_env: false,
+        }
+    } else {
+        afterburner::afb_run::bounds_for(afb)
+    }
+}
+
+/// Lean owner: `Pack.EmbeddedScript.FsGrant`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Deserialize))]
+#[cfg_attr(test, serde(rename_all = "snake_case"))]
+pub(crate) enum FsGrant {
+    None,
+    ReadOnly,
+    ReadWrite,
+}
+
+fn fs_grant(fs: &FsAccess) -> FsGrant {
+    match fs {
+        FsAccess::ReadOnly(roots) if !roots.is_empty() => FsGrant::ReadOnly,
+        FsAccess::ReadWrite(roots) if !roots.is_empty() => FsGrant::ReadWrite,
+        _ => FsGrant::None,
+    }
+}
+
 fn unbounded_dispatch_reason(afb: &afterburner_afb::Afb, granted: &Manifold) -> Option<String> {
-    let supported = afterburner::afb_run::bounds_for(afb);
+    let supported = supported_bounds_for(afb);
     let mut missing: Vec<String> = Vec::new();
 
     if !supported.stdin {
@@ -541,11 +608,11 @@ fn unbounded_dispatch_reason(afb: &afterburner_afb::Afb, granted: &Manifold) -> 
         missing.push("the wall-clock budget".to_owned());
     }
 
-    match &granted.fs {
-        FsAccess::ReadOnly(paths) if !paths.is_empty() && !supported.manifold_fs_ro => {
+    match fs_grant(&granted.fs) {
+        FsGrant::ReadOnly if !supported.manifold_fs_ro => {
             missing.push("the read-only filesystem grant".to_owned())
         }
-        FsAccess::ReadWrite(paths) if !paths.is_empty() && !supported.manifold_fs_rw => {
+        FsGrant::ReadWrite if !supported.manifold_fs_rw => {
             missing.push("the read-write filesystem grant".to_owned())
         }
         _ => {}
