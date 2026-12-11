@@ -222,7 +222,6 @@ pub(super) async fn install_with_runtime_workspace(
                 access: &home.local_client_access(&spec.evaluator_did)?,
                 owner: &node_did,
                 plugin_home: Some(&StoreWriter::Offline(home.path().to_owned())),
-                runtime: Some(home.node_identity.as_ref()),
             },
             &identity,
             &config,

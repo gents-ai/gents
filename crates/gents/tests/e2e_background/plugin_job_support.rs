@@ -4,8 +4,9 @@ use gents::{DocumentRuntimeOptions, Gents};
 use gents_documents::{AgentTools, IntegrationTools, PluginToolRef, Tools};
 use gents_pack::pack::archive::{pack_dir, PackArchive};
 use gents_pack::pack::{
-    install_prepared_document_pack, load_pack_config, prepare_document_pack_install, DriftPolicy,
-    InstalledVia, PackInferenceBindings, PackInstallOptions,
+    install_prepared_document_pack_with_options, load_pack_config, prepare_document_pack_install,
+    DocumentPackInstallOptions, DriftPolicy, InstalledVia, PackInferenceBindings,
+    PackInstallOptions,
 };
 use gents_store::{config_client::ConfigAccess, identity::NodeIdentity};
 use gents_toolcalls::background::job::job::{
@@ -199,7 +200,6 @@ pub(crate) async fn install_job_fixture(
             plugin_home: Some(&gents_pack::plugin::store::StoreWriter::Offline(
                 plugin_home.to_owned(),
             )),
-            runtime: Some(db.node_identity.as_ref()),
         },
         archive.manifest(),
         &config,
@@ -214,23 +214,26 @@ pub(crate) async fn install_job_fixture(
     )
     .await
     .expect("prepare the job fixture install");
-    install_prepared_document_pack(
+    install_prepared_document_pack_with_options(
         &gents_pack::pack::InstallTarget {
             access,
             owner: &did,
             plugin_home: Some(&gents_pack::plugin::store::StoreWriter::Offline(
                 plugin_home.to_owned(),
             )),
-            runtime: Some(db.node_identity.as_ref()),
         },
         &archive,
         &[],
         &prepared,
-        false,
-        InstalledVia::Operator,
-        gents_pack::pack::DocumentGraphPolicy {
-            drift: DriftPolicy::Refuse,
-            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        DocumentPackInstallOptions {
+            grant_authority: false,
+            installed_via: InstalledVia::Operator,
+            policy: gents_pack::pack::DocumentGraphPolicy {
+                drift: DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+            guard: None,
+            held: Some(db.node_identity.as_ref()),
         },
     )
     .await

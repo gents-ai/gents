@@ -481,7 +481,6 @@ pub async fn install_documents_pack_resolved_inner(
                 access,
                 owner,
                 plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(home.clone())),
-                runtime: Some(local.runtime.as_ref()),
             },
             pack.archive(),
             &graph,
@@ -495,7 +494,6 @@ pub async fn install_documents_pack_resolved_inner(
                 owner,
                 plugin_home: (!args.remote)
                     .then_some(&crate::plugin::store::StoreWriter::Offline(home.clone())),
-                runtime: local.map(|local| local.runtime.as_ref()),
             },
             pack.archive(),
             &graph,
@@ -719,9 +717,6 @@ pub async fn install_documents_pack_resolved_inner(
         pack.manifest().metadata.namespace,
         pack.manifest().name
     );
-    // Decided before any collection is published or document committed, so a
-    // home that cannot derive the pack's identity is refused with nothing
-    // written.
     let pack_identity = crate::pack::install_identity::decide_install_identity(
         record_home.then_some(home.as_path()),
         local.map(|local| local.runtime.as_ref()),
@@ -745,7 +740,6 @@ pub async fn install_documents_pack_resolved_inner(
             owner,
             plugin_home: (!args.remote)
                 .then_some(&crate::plugin::store::StoreWriter::Offline(home.clone())),
-            runtime: local.map(|local| local.runtime.as_ref()),
         },
         pack.archive(),
         &prepared,

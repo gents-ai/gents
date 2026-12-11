@@ -53,8 +53,8 @@ impl PackResources {
 }
 
 /// The node custody a home offers a pack identity derivation: the node key it
-/// records, or none at all. Loading it once serves every record of a listing.
-pub enum HomeCustody {
+/// records, or none at all.
+pub(crate) enum HomeCustody {
     Node(Arc<dyn NodeIdentity>),
     NoNode,
 }
@@ -101,7 +101,7 @@ impl InstallationIdentity {
 
 /// [`load_home_node_identity`], with a home that holds no node as a value
 /// rather than a failure: an assets-only pack installs into such a home.
-pub fn load_home_custody(home: &Path) -> Result<HomeCustody, PackIdentityError> {
+pub(crate) fn load_home_custody(home: &Path) -> Result<HomeCustody, PackIdentityError> {
     match load_home_node_identity(home) {
         Ok(node) => Ok(HomeCustody::Node(node)),
         Err(HomeNodeIdentityError::NoHomeNode { .. }) => Ok(HomeCustody::NoNode),
@@ -115,7 +115,7 @@ pub fn load_home_custody(home: &Path) -> Result<HomeCustody, PackIdentityError> 
 /// Re-derives a persisted binding against `custody`, refusing a record whose
 /// DID another key derives. A home that holds no node wrote no binding to
 /// verify, so a record there keeps what it says.
-pub fn verify_binding(
+pub(crate) fn verify_binding(
     custody: &HomeCustody,
     binding: &PackIdentityBinding,
 ) -> Result<PackIdentityBinding, PackIdentityError> {
@@ -134,11 +134,12 @@ pub fn verify_binding(
 /// home, and anything else binds a fresh nonce or is refused for want of an
 /// exportable root.
 ///
-/// This is the only site that decides an installation identity: the document
-/// install, the install flow and the hosted session all call it, and the
-/// hosted session calls it before it publishes the graph's schemas. `home` is
-/// the home the install would write its record in, and `None` when it writes
-/// none, which records nothing.
+/// This is the only site that decides an installation identity. It loads the
+/// home's custody only when `held` is `None`; a caller that holds the runtime
+/// passes it, so re-applying an installed pack never reads the key.
+///
+/// `home` is the home the install would write its record in, and `None` when
+/// it writes none, which records nothing.
 pub fn decide_install_identity(
     home: Option<&Path>,
     held: Option<&dyn NodeIdentity>,
@@ -188,38 +189,16 @@ mod tests {
         derive_pack_did, provision_pack_identity, KeyIdentity, RegisteredIdentity,
     };
 
-    /// A home as `gents init` leaves it, whose recorded key this returns, so a
+    /// A home as `gents init` leaves it, with the key it records, so a
     /// decision that loads custody and one handed the same runtime agree.
-    fn home_with_key() -> (tempfile::TempDir, Arc<KeyIdentity>, std::path::PathBuf) {
+    fn home_with_key() -> (tempfile::TempDir, Arc<KeyIdentity>) {
         let home = crate::test_support::initialized_home("node");
-        let key_path = gents_store::local::home::default_key_path(home.path(), "node");
-        let key = KeyIdentity::load_existing(&key_path, None).unwrap();
-        (home, Arc::new(key), key_path)
-    }
-
-    /// Gives `home` the custody `key_path` names, so a decision that loads
-    /// custody finds the same node a held runtime is.
-    fn record_custody(home: &Path, node_did: &str, key_path: &Path) {
-        gents_store::local::home::write_init_config(
-            home,
-            &gents_store::local::home::StoredInitConfig::<String, String> {
-                home: home.display().to_string(),
-                node_name: "node".into(),
-                node_did: node_did.to_owned(),
-                key_path: Some(key_path.display().to_string()),
-                identity_backend: Some("file".into()),
-                keychain_label: None,
-                secure_enclave_label: None,
-                tool_package: None,
-                tool_ceiling: "readonly".into(),
-                tool_root: None,
-                store_encryption: None,
-                document_acp: Default::default(),
-                client_identity: None,
-                registry: None,
-            },
+        let key = KeyIdentity::load_existing(
+            gents_store::local::home::default_key_path(home.path(), "node"),
+            None,
         )
         .unwrap();
+        (home, Arc::new(key))
     }
 
     /// An install record whose identity is `binding`, stored under
@@ -244,14 +223,6 @@ mod tests {
             },
         )
         .unwrap();
-    }
-
-    fn bound(binding: PackIdentityBinding) -> PackIdentityBinding {
-        PackIdentityBinding {
-            coordinate: binding.coordinate,
-            install_nonce: binding.install_nonce,
-            pack_did: binding.pack_did,
-        }
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -317,7 +288,7 @@ mod tests {
     fn installation_identity_matches_lean_cases() {
         use gents_lean_vocab::families::pack_identity_installation_identity as family;
 
-        let (home, local, key_path) = home_with_key();
+        let (home, local) = home_with_key();
         let foreign = KeyIdentity::load_or_create(home.path().join("foreign.key"), None).unwrap();
         let nonexportable = RegisteredIdentity::from_registered_did(local.did(), None).unwrap();
 
@@ -353,11 +324,12 @@ mod tests {
                     })
                 }
             };
-            let directory = tempfile::tempdir().unwrap();
-            record_custody(directory.path(), local.did(), &key_path);
+            // Each case starts with no record, so the home's custody is the
+            // only identity the decision can find.
+            let _ = crate::pack::forget_home_install(home.path(), &input.coordinate);
             if let Some(prior) = &prior {
                 if gents_store::identity::is_valid_pack_coordinate(&input.coordinate) {
-                    recorded(directory.path(), &input.coordinate, bound(prior.clone()));
+                    recorded(home.path(), &input.coordinate, prior.clone());
                 }
             }
             let resources = PackResources {
@@ -370,7 +342,7 @@ mod tests {
                 &nonexportable
             });
             let with_held = outcome(
-                directory.path(),
+                home.path(),
                 held,
                 &input.coordinate,
                 resources,
@@ -379,7 +351,7 @@ mod tests {
             if input.has_exportable_root {
                 // The same decision, from the home's own custody.
                 let from_home = outcome(
-                    directory.path(),
+                    home.path(),
                     None,
                     &input.coordinate,
                     resources,
@@ -399,7 +371,7 @@ mod tests {
     /// in one without: there is nothing for an identity to own.
     #[test]
     fn a_pack_without_defradb_resources_records_none() {
-        let (home, local, _key_path) = home_with_key();
+        let (home, local) = home_with_key();
         let bare = tempfile::tempdir().unwrap();
         for (directory, held) in [
             (home.path(), Some(local.as_ref() as &dyn NodeIdentity)),
@@ -425,7 +397,7 @@ mod tests {
     /// collection, and a second install over the same home keeps that binding.
     #[test]
     fn a_schema_only_pack_binds_and_keeps_its_binding() {
-        let (home, local, _key_path) = home_with_key();
+        let (home, local) = home_with_key();
         let resources = PackResources {
             has_documents: false,
             has_collections: true,
@@ -482,33 +454,53 @@ mod tests {
         );
     }
 
+    /// A pack that acts on DefraDB cannot bind in a home holding no node, and
+    /// the refusal names the home rather than reading as "records none".
     #[test]
-    fn a_mismatched_recorded_did_is_refused_by_variant() {
-        let (home, local, _key_path) = home_with_key();
-        let other = KeyIdentity::load_or_create(home.path().join("other.key"), None).unwrap();
-        let valid = provision_pack_identity(&other, "fixture/notes").unwrap();
-        recorded(home.path(), "fixture/notes", valid.clone());
-        assert!(matches!(
-            decide_install_identity(
-                Some(home.path()),
-                Some(local.as_ref()),
-                "fixture/notes",
-                PackResources {
-                    has_documents: true,
-                    has_collections: true,
-                },
+    fn a_documents_pack_in_a_home_without_a_node_is_refused() {
+        let bare = tempfile::tempdir().unwrap();
+        let error = decide_install_identity(
+            Some(bare.path()),
+            None,
+            "fixture/notes",
+            PackResources {
+                has_documents: true,
+                has_collections: true,
+            },
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                InstallIdentityError::Identity(PackIdentityError::HomeHoldsNoNode { .. })
             ),
-            Err(InstallIdentityError::Identity(
-                PackIdentityError::IdentityMismatch { .. }
-            ))
-        ));
+            "a home with no node must refuse a documents pack: {error:?}"
+        );
     }
 
-    /// A recorded binding re-derives from the home's custody, and every
-    /// custody failure is an error rather than an unverified record.
+    /// The verifying read re-derives the DID the record binds: a record whose
+    /// DID the home's own key does not derive fails the read, where a read that
+    /// returned it unchecked would pass.
+    #[test]
+    fn read_home_install_refuses_a_record_the_home_does_not_derive() {
+        let (home, _local) = home_with_key();
+        let other = KeyIdentity::load_or_create(home.path().join("other.key"), None).unwrap();
+        let foreign = provision_pack_identity(&other, "fixture/notes").unwrap();
+        recorded(home.path(), "fixture/notes", foreign);
+        let error = crate::pack::read_home_install(home.path(), "fixture/notes").unwrap_err();
+        assert!(
+            matches!(
+                error.downcast_ref::<PackIdentityError>(),
+                Some(PackIdentityError::IdentityMismatch { .. })
+            ),
+            "the read must re-derive the recorded DID: {error:#}"
+        );
+    }
+
+    /// Every custody failure is an error rather than an unverified record.
     #[test]
     fn read_home_install_fails_when_the_home_custody_does_not_load() {
-        let (home, local, _key_path) = home_with_key();
+        let (home, local) = home_with_key();
         let binding = provision_pack_identity(local.as_ref(), "fixture/notes").unwrap();
         recorded(home.path(), "fixture/notes", binding.clone());
         assert_eq!(
@@ -529,8 +521,6 @@ mod tests {
             ),
             "an unreadable custody must fail the read: {error:#}"
         );
-        // The record itself is untouched: the read refused it, it did not
-        // rewrite it.
         assert_eq!(
             crate::pack::read_home_install_record(home.path(), "fixture/notes")
                 .unwrap()

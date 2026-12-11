@@ -1217,7 +1217,6 @@ async fn install_dependee(
             access: &local,
             owner: runtime.did(),
             plugin_home: None,
-            runtime: None,
         },
         &archive,
         &crate::pack::PackGraphInputs {
@@ -1235,7 +1234,6 @@ async fn install_dependee(
             access,
             owner: runtime.did(),
             plugin_home: None,
-            runtime: None,
         },
         &archive,
         &prepared,
@@ -1840,23 +1838,26 @@ fn operator_record(archive: &crate::pack::archive::PackArchive) -> crate::pack::
 }
 
 async fn self_config_install(archive: &crate::pack::archive::PackArchive, home: Option<&Path>) {
-    install_prepared_document_pack(
+    install_prepared_document_pack_with_options(
         &crate::pack::InstallTarget {
             access: &access().await,
             owner: OWNER,
             plugin_home: home
                 .map(|home| crate::plugin::store::StoreWriter::Offline(home.to_owned()))
                 .as_ref(),
-            runtime: None,
         },
         archive,
         &[],
         &prepared(),
-        false,
-        crate::pack::InstalledVia::SelfConfig,
-        crate::pack::DocumentGraphPolicy {
-            drift: DriftPolicy::Refuse,
-            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        DocumentPackInstallOptions {
+            grant_authority: false,
+            installed_via: crate::pack::InstalledVia::SelfConfig,
+            policy: crate::pack::DocumentGraphPolicy {
+                drift: DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+            guard: None,
+            held: None,
         },
     )
     .await
@@ -1889,23 +1890,26 @@ async fn operator_installs_document_pack_with_its_data_plugin() {
     let (bytes, _) = crate::pack::archive::pack_dir(&root).unwrap();
     let archive = crate::pack::archive::PackArchive::from_bytes(&bytes).unwrap();
     let home = crate::test_support::initialized_home("node");
-    install_prepared_document_pack(
+    install_prepared_document_pack_with_options(
         &crate::pack::InstallTarget {
             access: &access().await,
             owner: OWNER,
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
-            runtime: None,
         },
         &archive,
         &[],
         &prepared(),
-        true,
-        InstalledVia::Operator,
-        crate::pack::DocumentGraphPolicy {
-            drift: DriftPolicy::Refuse,
-            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        DocumentPackInstallOptions {
+            grant_authority: true,
+            installed_via: InstalledVia::Operator,
+            policy: crate::pack::DocumentGraphPolicy {
+                drift: DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+            guard: None,
+            held: None,
         },
     )
     .await
@@ -1967,19 +1971,22 @@ async fn a_prepared_install_ships_a_command_task_only_under_the_grant() {
         access: &access,
         owner: OWNER,
         plugin_home: None,
-        runtime: None,
     };
     let install = |grant_authority: bool| {
-        install_prepared_document_pack(
+        install_prepared_document_pack_with_options(
             &target,
             &archive,
             &[],
             &prepared,
-            grant_authority,
-            InstalledVia::SelfConfig,
-            crate::pack::DocumentGraphPolicy {
-                drift: DriftPolicy::Refuse,
-                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            DocumentPackInstallOptions {
+                grant_authority: grant_authority,
+                installed_via: InstalledVia::SelfConfig,
+                policy: crate::pack::DocumentGraphPolicy {
+                    drift: DriftPolicy::Refuse,
+                    profiles: &gents_inference::resolved::ProviderProfilePolicy,
+                },
+                guard: None,
+                held: None,
             },
         )
     };
@@ -2010,16 +2017,20 @@ async fn a_prepared_install_ships_a_command_task_only_under_the_grant() {
     prepared.config.tasks[0].command = serde_json::from_value(json!({"argv": ["false"]})).unwrap();
     let refusal = format!(
         "{:#}",
-        install_prepared_document_pack(
+        install_prepared_document_pack_with_options(
             &target,
             &archive,
             &[],
             &prepared,
-            false,
-            InstalledVia::SelfConfig,
-            crate::pack::DocumentGraphPolicy {
-                drift: DriftPolicy::Refuse,
-                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            DocumentPackInstallOptions {
+                grant_authority: false,
+                installed_via: InstalledVia::SelfConfig,
+                policy: crate::pack::DocumentGraphPolicy {
+                    drift: DriftPolicy::Refuse,
+                    profiles: &gents_inference::resolved::ProviderProfilePolicy,
+                },
+                guard: None,
+                held: None,
             },
         )
         .await
@@ -2117,7 +2128,6 @@ async fn a_prepared_graph_refuses_privileged_tools_without_consent() {
             access: &access().await,
             owner: OWNER,
             plugin_home: None,
-            runtime: None,
         },
         &archive,
         &prepared,
@@ -2164,7 +2174,6 @@ async fn prepare_returns_the_slot_it_cannot_pick_a_model_for() {
             access: &access,
             owner: OWNER,
             plugin_home: None,
-            runtime: None,
         },
         &manifest,
         &config(&[]),
@@ -2470,7 +2479,6 @@ async fn prepare_graph(
             plugin_home: plugin_home
                 .map(|home| crate::plugin::store::StoreWriter::Offline(home.to_owned()))
                 .as_ref(),
-            runtime: None,
         },
         root,
         &crate::pack::PackGraphInputs {
@@ -2512,7 +2520,6 @@ async fn install_prepared_graph(
             plugin_home: plugin_home
                 .map(|home| crate::plugin::store::StoreWriter::Offline(home.to_owned()))
                 .as_ref(),
-            runtime: None,
         },
         root,
         prepared,
@@ -2945,7 +2952,6 @@ async fn refused_dependency(dependee_plugin: bool, change: &dyn Fn(&mut Value)) 
             access: &local,
             owner: gents_store::identity::NodeIdentity::did(&runtime),
             plugin_home: None,
-            runtime: None,
         },
         &dependent,
         &crate::pack::PackGraphInputs {
@@ -3051,7 +3057,6 @@ async fn prepare_naming_plugin(
             plugin_home: plugin_home
                 .map(|home| crate::plugin::store::StoreWriter::Offline(home.to_owned()))
                 .as_ref(),
-            runtime: None,
         },
         manifest,
         &config_naming_plugin("acme/web_search"),
@@ -3122,7 +3127,6 @@ async fn remote_install_refuses_unverifiable_plugin_before_writes_and_installs_p
                 access,
                 owner,
                 plugin_home: None,
-                runtime: None,
             },
             archive.manifest(),
             config,
@@ -3162,21 +3166,24 @@ async fn remote_install_refuses_unverifiable_plugin_before_writes_and_installs_p
     let prepared = prepare_remote(&access, identity.did(), &archive, &config(None))
         .await
         .unwrap();
-    install_prepared_document_pack(
+    install_prepared_document_pack_with_options(
         &crate::pack::InstallTarget {
             access: &access,
             owner: identity.did(),
             plugin_home: None,
-            runtime: None,
         },
         &archive,
         &[],
         &prepared,
-        false,
-        crate::pack::InstalledVia::Operator,
-        crate::pack::DocumentGraphPolicy {
-            drift: DriftPolicy::Refuse,
-            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        DocumentPackInstallOptions {
+            grant_authority: false,
+            installed_via: crate::pack::InstalledVia::Operator,
+            policy: crate::pack::DocumentGraphPolicy {
+                drift: DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+            guard: None,
+            held: None,
         },
     )
     .await
@@ -3527,7 +3534,6 @@ async fn pinned_plugin_references_match_executable_model_before_install_or_updat
                     plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                         home.path().to_owned(),
                     )),
-                    runtime: None,
                 },
                 archive.manifest(),
                 &config,
@@ -3577,7 +3583,6 @@ async fn failed_transaction_begin_restores_the_previous_plugin_record() {
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
-            runtime: None,
         },
         &manifest,
         &format!("sha256:{}", "1".repeat(64)),
@@ -3597,7 +3602,6 @@ async fn failed_transaction_begin_restores_the_previous_plugin_record() {
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
-            runtime: None,
         },
         &manifest,
         &format!("sha256:{}", "2".repeat(64)),
@@ -3649,7 +3653,6 @@ async fn plugin_update_rolls_back_files_when_surviving_pin_rejects_and_accepts_u
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
-            runtime: None,
         },
         &manifest,
         &format!("sha256:{}", "1".repeat(64)),
@@ -3684,7 +3687,6 @@ async fn plugin_update_rolls_back_files_when_surviving_pin_rejects_and_accepts_u
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
-            runtime: None,
         },
         &manifest,
         &format!("sha256:{}", "2".repeat(64)),
@@ -3717,7 +3719,6 @@ async fn plugin_update_rolls_back_files_when_surviving_pin_rejects_and_accepts_u
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
-            runtime: None,
         },
         &manifest,
         &format!("sha256:{}", "2".repeat(64)),
@@ -3770,7 +3771,6 @@ async fn cancelling_pack_install_caller_does_not_cancel_owned_commit() {
                 plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                     home_path.to_owned(),
                 )),
-                runtime: None,
             },
             &manifest,
             &format!("sha256:{}", "3".repeat(64)),
@@ -3837,7 +3837,6 @@ async fn cancelling_pack_documents_caller_does_not_restore_owned_plugin_commit()
                 access: &child_access,
                 owner: OWNER,
                 plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(home_path)),
-                runtime: None,
             },
             &pack,
             &config,
@@ -4121,7 +4120,6 @@ async fn installed_plugin_pin_is_rechecked_at_graph_commit() {
                 plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                     home.path().to_owned(),
                 )),
-                runtime: None,
             },
             &manifest,
             &format!("sha256:{}", "4".repeat(64)),
@@ -4198,7 +4196,6 @@ async fn installed_plugin_pin_stays_locked_through_document_commit() {
                 plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                     home_for_install.to_owned(),
                 )),
-                runtime: None,
             },
             &manifest,
             &format!("sha256:{}", "3".repeat(64)),
@@ -4479,7 +4476,6 @@ async fn definitive_document_drift_rejection_restores_previously_pinned_plugin()
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
-            runtime: None,
         },
         &manifest,
         &format!("sha256:{}", "1".repeat(64)),
@@ -4500,7 +4496,6 @@ async fn definitive_document_drift_rejection_restores_previously_pinned_plugin()
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
-            runtime: None,
         },
         &manifest,
         &format!("sha256:{}", "2".repeat(64)),
@@ -4777,7 +4772,6 @@ async fn hosted_plugin_root_preserves_existing_pack_documents() -> Result<()> {
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
-            runtime: None,
         },
         &archive,
         &crate::pack::PackGraphInputs {
@@ -4968,7 +4962,6 @@ async fn plugin_port_variable_installs_retains_on_reinstall_and_reconfigures_sam
         access: &access,
         owner: runtime.did(),
         plugin_home: Some(&writer),
-        runtime: None,
     };
     let policy = DocumentGraphPolicy {
         drift: DriftPolicy::Refuse,
@@ -5111,23 +5104,26 @@ async fn a_nonexportable_runtime_is_refused_before_the_install_writes() {
     .unwrap();
     let access = access().await;
     let before = access.collection_names().await.unwrap();
-    let failure = install_prepared_document_pack(
+    let failure = install_prepared_document_pack_with_options(
         &crate::pack::InstallTarget {
             access: &access,
             owner: OWNER,
             plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(
                 home.path().to_owned(),
             )),
-            runtime: Some(&registered),
         },
         &archive,
         &[],
         &prepared(),
-        true,
-        InstalledVia::Operator,
-        crate::pack::DocumentGraphPolicy {
-            drift: DriftPolicy::Refuse,
-            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        DocumentPackInstallOptions {
+            grant_authority: true,
+            installed_via: InstalledVia::Operator,
+            policy: crate::pack::DocumentGraphPolicy {
+                drift: DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+            guard: None,
+            held: Some(&registered),
         },
     )
     .await

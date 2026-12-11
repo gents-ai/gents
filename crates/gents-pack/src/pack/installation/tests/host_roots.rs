@@ -60,7 +60,6 @@ async fn apply_pack(
             access,
             owner,
             plugin_home: None,
-            runtime: None,
         },
         archive,
         prepared,

@@ -217,8 +217,9 @@ pub fn write_home_install(home: &Path, record: &HomePackInstall) -> Result<()> {
 }
 
 /// Reads one install record as written, without verifying the identity it
-/// binds: the read an install makes of its own prior record before it decides
-/// what to write.
+/// binds: the read of every caller that needs only the record's presence, its
+/// digest, its provenance or the plugins it pins, and of an install reading its
+/// own prior record before it decides what to write.
 pub fn read_home_install_record(home: &Path, coordinate: &str) -> Result<Option<HomePackInstall>> {
     let path = record_path(home, coordinate)?;
     match std::fs::read(&path) {

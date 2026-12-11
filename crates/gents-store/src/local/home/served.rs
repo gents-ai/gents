@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
-use super::{acquire_store, HomeError, StoreLock, STORE_RELEASE_WAIT};
+use super::{acquire_store, HomeError, StoreLock, HOME_NODE_KEY_FILE_NAME, STORE_RELEASE_WAIT};
 use crate::identity::{IdentityError, KeyIdentity, NodeIdentity};
 use crate::local::backend_protection::{
     BackendAdmission, BackendProtectionError, FreshBackendStore, ProtectedBackendStore,
@@ -120,7 +120,7 @@ impl ServedHome {
             return Err(ServedHomeError::LegacyStore);
         }
         let retained = nuclei::fs::try_exists(path.join("data").join("MANIFEST")).await?;
-        let identity_path = path.join("node.key");
+        let identity_path = path.join(HOME_NODE_KEY_FILE_NAME);
         let identity: Arc<dyn NodeIdentity> = Arc::new(
             nuclei::task::spawn_blocking(move || {
                 if retained {

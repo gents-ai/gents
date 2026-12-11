@@ -1909,7 +1909,6 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
             access: &home.access,
             owner: &owner,
             plugin_home: Some(&writer),
-            runtime: Some(identity.as_ref()),
         },
         &archive,
         &gents_pack::pack::PackGraphInputs {
@@ -1922,21 +1921,24 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
     )
     .await
     .unwrap();
-    gents_pack::pack::install_prepared_document_pack(
+    gents_pack::pack::install_prepared_document_pack_with_options(
         &gents_pack::pack::InstallTarget {
             access: &home.access,
             owner: &owner,
             plugin_home: Some(&writer),
-            runtime: Some(identity.as_ref()),
         },
         &archive,
         &[],
         &prepared,
-        false,
-        gents_pack::pack::InstalledVia::Operator,
-        gents_pack::pack::DocumentGraphPolicy {
-            drift: gents_pack::pack::DriftPolicy::Refuse,
-            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        gents_pack::pack::DocumentPackInstallOptions {
+            grant_authority: false,
+            installed_via: gents_pack::pack::InstalledVia::Operator,
+            policy: gents_pack::pack::DocumentGraphPolicy {
+                drift: gents_pack::pack::DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+            guard: None,
+            held: Some(identity.as_ref()),
         },
     )
     .await

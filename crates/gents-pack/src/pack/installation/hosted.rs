@@ -453,7 +453,6 @@ mod tests {
                         access: &runtime_access,
                         owner: runtime.did(),
                         plugin_home: Some(&writer),
-                        runtime: None,
                     },
                     &archive,
                     &crate::pack::PackGraphInputs {

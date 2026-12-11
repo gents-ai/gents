@@ -510,15 +510,13 @@ pub(super) fn installed_dependency_bindings(
 }
 
 /// The node a pack installs on: its configuration store `access`, its DID
-/// `owner`, the writer of its local home `plugin_home` (absent when the install
-/// has none to read plugins from, as on a remote or hosted node), and the
-/// runtime identity the install already holds, which derives the pack's own.
+/// `owner`, and the writer of its local home `plugin_home` (absent when the
+/// install has none to read plugins from, as on a remote or hosted node).
 #[derive(Clone, Copy)]
 pub struct InstallTarget<'a> {
     pub access: &'a ConfigAccess,
     pub owner: &'a str,
     pub plugin_home: Option<&'a crate::plugin::store::StoreWriter>,
-    pub runtime: Option<&'a dyn gents_store::identity::NodeIdentity>,
 }
 
 /// The pack graph an install prepares beside its root, and the installer's
@@ -708,7 +706,6 @@ pub async fn prepare_hosted_document_pack_archive(
             access,
             owner,
             plugin_home: None,
-            runtime: None,
         },
         archive,
         graph,
@@ -1629,35 +1626,14 @@ pub trait DocumentGraphGuard: Send + Sync {
 }
 
 /// Options controlling an install of a prepared document pack graph.
-pub struct DocumentPackInstallOptions {
+pub struct DocumentPackInstallOptions<'a> {
     pub grant_authority: bool,
     pub installed_via: InstalledVia,
     pub policy: DocumentGraphPolicy,
     pub guard: Option<std::sync::Arc<dyn DocumentGraphGuard>>,
-}
-
-pub async fn install_prepared_document_pack(
-    target: &InstallTarget<'_>,
-    archive: &PackArchive,
-    dependency_archives: &[&PackArchive],
-    prepared: &PreparedDocumentPackInstall,
-    grant_authority: bool,
-    installed_via: InstalledVia,
-    policy: DocumentGraphPolicy,
-) -> Result<InstallReport> {
-    install_prepared_document_pack_with_options(
-        target,
-        archive,
-        dependency_archives,
-        prepared,
-        DocumentPackInstallOptions {
-            grant_authority,
-            installed_via,
-            policy,
-            guard: None,
-        },
-    )
-    .await
+    /// The runtime whose key decides the pack's identity; `None` reads the
+    /// home's custody instead.
+    pub held: Option<&'a dyn gents_store::identity::NodeIdentity>,
 }
 
 pub async fn install_prepared_document_pack_with_options(
@@ -1665,13 +1641,14 @@ pub async fn install_prepared_document_pack_with_options(
     archive: &PackArchive,
     dependency_archives: &[&PackArchive],
     prepared: &PreparedDocumentPackInstall,
-    options: DocumentPackInstallOptions,
+    options: DocumentPackInstallOptions<'_>,
 ) -> Result<InstallReport> {
     let DocumentPackInstallOptions {
         grant_authority,
         installed_via,
         policy,
         guard,
+        held,
     } = options;
     let InstallTarget {
         access,
@@ -1685,12 +1662,9 @@ pub async fn install_prepared_document_pack_with_options(
         archive.manifest().metadata.namespace,
         archive.manifest().name
     );
-    // Decided before any collection is published or document committed, so a
-    // home that cannot derive the pack's identity is refused with nothing
-    // written.
     let install_identity = crate::pack::install_identity::decide_install_identity(
         plugin_home,
-        target.runtime,
+        held,
         &coordinate,
         crate::pack::install_identity::PackResources::of(archive),
     )
@@ -2450,7 +2424,6 @@ pub(super) async fn install_document_graph(
             access,
             owner,
             plugin_home: home,
-            runtime: None,
         },
         stages,
         policy,

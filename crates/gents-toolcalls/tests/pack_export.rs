@@ -6,8 +6,8 @@ use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_pack::pack::archive::{pack_dir, PackArchive};
 use gents_pack::pack::authoring::export::{export_pack, ExportSelection};
 use gents_pack::pack::{
-    install_prepared_document_pack, prepare_document_pack_archive_with_runtime, DriftPolicy,
-    InstallReport, InstalledVia,
+    install_prepared_document_pack_with_options, prepare_document_pack_archive_with_runtime,
+    DocumentPackInstallOptions, DriftPolicy, InstallReport, InstalledVia,
 };
 use gents_store::config_client::ConfigAccess;
 use gents_store::{collection::Collection, identity::NodeIdentity as _};
@@ -58,7 +58,6 @@ async fn install_in(
             plugin_home: plugin_home
                 .map(|home| gents_pack::plugin::store::StoreWriter::Offline(home.to_owned()))
                 .as_ref(),
-            runtime: None,
         },
         archive,
         &gents_pack::pack::PackGraphInputs {
@@ -70,23 +69,26 @@ async fn install_in(
         runtime.as_ref(),
     )
     .await?;
-    install_prepared_document_pack(
+    install_prepared_document_pack_with_options(
         &gents_pack::pack::InstallTarget {
             access,
             owner: runtime.did(),
             plugin_home: plugin_home
                 .map(|home| gents_pack::plugin::store::StoreWriter::Offline(home.to_owned()))
                 .as_ref(),
-            runtime: None,
         },
         archive,
         &[],
         &prepared,
-        false,
-        InstalledVia::Operator,
-        gents_pack::pack::DocumentGraphPolicy {
-            drift: DriftPolicy::Refuse,
-            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        DocumentPackInstallOptions {
+            grant_authority: false,
+            installed_via: InstalledVia::Operator,
+            policy: gents_pack::pack::DocumentGraphPolicy {
+                drift: DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+            guard: None,
+            held: Some(runtime.as_ref()),
         },
     )
     .await

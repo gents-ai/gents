@@ -188,7 +188,7 @@ mod legacy_backend_tests {
                 nuclei::fs::write(data.join("stray"), b"not fresh").await?;
             }
             let key = crate::local::store_key::StoreKey::from_host(&[5; 32])?;
-            let identity_path = home.join("node.key");
+            let identity_path = home.join(crate::local::home::HOME_NODE_KEY_FILE_NAME);
             let runtime = nuclei::task::spawn_blocking(
                 move || -> anyhow::Result<std::sync::Arc<dyn NodeIdentity>> {
                     Ok(std::sync::Arc::new(

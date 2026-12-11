@@ -242,6 +242,13 @@ where
     let digest = archive.digest().to_owned();
     let coordinate = format!("{}/{}", manifest.metadata.namespace, manifest.name);
     let home = writer.home();
+    let pack_identity = super::install_identity::decide_install_identity(
+        Some(home),
+        None,
+        &coordinate,
+        super::install_identity::PackResources::of(archive),
+    )
+    .map_err(anyhow::Error::new)?;
     let (root, cache_lease) = super::materialize::cached(home, archive)?;
     let relative_root = root
         .strip_prefix(home)
@@ -303,7 +310,7 @@ where
                 source: Some(source),
                 source_history: Vec::new(),
                 created_collections: Vec::new(),
-                pack_identity: Default::default(),
+                pack_identity,
             };
             let publish_home = home.clone();
             let mut publish_record = record.clone();
@@ -678,6 +685,61 @@ pub mod tests {
         assert_eq!(
             super::super::read_home_install(home.path(), &installed.coordinate).unwrap(),
             Some(installed)
+        );
+    }
+
+    /// An upgrade never rotates a pack's identity: a plugins-only version of a
+    /// pack installed with documents keeps the binding the documents install
+    /// recorded.
+    #[nuclei::test]
+    async fn a_plugins_only_version_keeps_the_binding_of_a_documents_install() {
+        let home = crate::test_support::initialized_home("node");
+        let runtime = gents_store::identity::KeyIdentity::load_existing(
+            &gents_store::local::home::default_key_path(home.path(), "node"),
+            None,
+        )
+        .unwrap();
+        let coordinate = "fixture/native_echo_pack";
+        let binding = gents_store::identity::provision_pack_identity(&runtime, coordinate).unwrap();
+        super::super::write_home_install(
+            home.path(),
+            &HomePackInstall {
+                coordinate: coordinate.to_owned(),
+                version: "1.0.0".into(),
+                digest: format!("sha256:{}", "a".repeat(64)),
+                has_documents: true,
+                assets: String::new(),
+                dependency_assets: Vec::new(),
+                plugins: Vec::new(),
+                installed_at: "2026-01-01T00:00:00Z".into(),
+                installed_via: Some(InstalledVia::Operator),
+                source: None,
+                source_history: Vec::new(),
+                created_collections: Vec::new(),
+                pack_identity: super::super::InstallationIdentity::of_binding(binding.clone()),
+            },
+        )
+        .unwrap();
+
+        let (_source, _, archive) = fixture("2.0.0", false);
+        let (record, _) = install(
+            home.path(),
+            &archive,
+            false,
+            PluginSlotBindings {
+                owner: None,
+                bindings: &BTreeMap::new(),
+            },
+            InstalledVia::Operator,
+            super::super::PackSource::Local { file_name: None },
+            |_, _| async { Ok(()) },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            record.pack_identity,
+            super::super::InstallationIdentity::of_binding(binding),
+            "a plugins-only upgrade dropped the recorded binding"
         );
     }
 

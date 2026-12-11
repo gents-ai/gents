@@ -586,7 +586,6 @@ impl<'a> NodePacks<'a> {
                 access: self.access,
                 owner: self.node_did,
                 plugin_home: self.store,
-                runtime: self.runtime,
             },
             distribution.archive(),
             &crate::pack::PackGraphInputs {
@@ -687,7 +686,6 @@ impl<'a> NodePacks<'a> {
                 access: self.access,
                 owner: self.node_did,
                 plugin_home: self.store,
-                runtime: self.runtime,
             },
             distribution.archive(),
             &dependencies
@@ -703,6 +701,7 @@ impl<'a> NodePacks<'a> {
                     profiles: profile_policy,
                 },
                 guard,
+                held: self.runtime,
             },
         )
         .await?;

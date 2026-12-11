@@ -124,7 +124,7 @@ pub fn initialized_home(node_name: &str) -> tempfile::TempDir {
             node_name: node_name.to_owned(),
             node_did: key.did().to_owned(),
             key_path: Some(key_path.display().to_string()),
-            identity_backend: Some("file".into()),
+            identity_backend: None,
             keychain_label: None,
             secure_enclave_label: None,
             tool_package: None,

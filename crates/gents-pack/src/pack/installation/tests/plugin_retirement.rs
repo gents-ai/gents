@@ -823,7 +823,6 @@ async fn install_doc_pack(
             access: user_access,
             owner,
             plugin_home: Some(writer),
-            runtime: None,
         },
         archive,
         &crate::pack::PackGraphInputs {
@@ -835,21 +834,24 @@ async fn install_doc_pack(
         InstalledVia::Operator,
     )
     .await?;
-    crate::pack::install_prepared_document_pack(
+    crate::pack::install_prepared_document_pack_with_options(
         &crate::pack::InstallTarget {
             access: user_access,
             owner,
             plugin_home: Some(writer),
-            runtime: None,
         },
         archive,
         &[],
         &prepared,
-        false,
-        InstalledVia::Operator,
-        crate::pack::DocumentGraphPolicy {
-            drift: DriftPolicy::Refuse,
-            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        DocumentPackInstallOptions {
+            grant_authority: false,
+            installed_via: InstalledVia::Operator,
+            policy: crate::pack::DocumentGraphPolicy {
+                drift: DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+            guard: None,
+            held: None,
         },
     )
     .await

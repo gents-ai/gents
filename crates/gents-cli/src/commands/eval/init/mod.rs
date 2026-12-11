@@ -400,7 +400,6 @@ pub(crate) async fn install_pack_slot(
             access,
             owner,
             plugin_home: None,
-            runtime: None,
         },
         pack.archive(),
         &gents_pack::pack::PackGraphInputs {
@@ -418,7 +417,6 @@ pub(crate) async fn install_pack_slot(
             access,
             owner,
             plugin_home: None,
-            runtime: None,
         },
         pack.archive(),
         &prepared,

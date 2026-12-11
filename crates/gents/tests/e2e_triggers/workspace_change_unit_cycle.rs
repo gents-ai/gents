@@ -9,8 +9,8 @@ use gents_documents::{
 };
 use gents_pack::pack::archive::{pack_dir, PackArchive};
 use gents_pack::pack::{
-    install_prepared_document_pack, prepare_document_pack_archive, DriftPolicy, InstalledVia,
-    PackAgentBindings,
+    install_prepared_document_pack_with_options, prepare_document_pack_archive,
+    DocumentPackInstallOptions, DriftPolicy, InstalledVia, PackAgentBindings,
 };
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
@@ -849,7 +849,6 @@ async fn install_pack(access: &ConfigAccess, owner: &str, repo: &Path) -> PackAg
             access,
             owner,
             plugin_home: None,
-            runtime: None,
         },
         &archive,
         &gents_pack::pack::PackGraphInputs {
@@ -876,21 +875,24 @@ async fn install_pack(access: &ConfigAccess, owner: &str, repo: &Path) -> PackAg
             "the pack loader must resolve {id} from GENTS_CHANGE_UNIT_ROOT"
         );
     }
-    install_prepared_document_pack(
+    install_prepared_document_pack_with_options(
         &gents_pack::pack::InstallTarget {
             access,
             owner,
             plugin_home: None,
-            runtime: None,
         },
         &archive,
         &[],
         &prepared,
-        false,
-        InstalledVia::Operator,
-        gents_pack::pack::DocumentGraphPolicy {
-            drift: DriftPolicy::Refuse,
-            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        DocumentPackInstallOptions {
+            grant_authority: false,
+            installed_via: InstalledVia::Operator,
+            policy: gents_pack::pack::DocumentGraphPolicy {
+                drift: DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+            guard: None,
+            held: None,
         },
     )
     .await

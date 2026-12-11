@@ -5,8 +5,8 @@ use serde_json::{json, Value};
 use crate::pack::archive::{pack_dir, PackArchive};
 use crate::pack::authoring::export::{export_pack, ExportSelection};
 use crate::pack::{
-    install_prepared_document_pack, prepare_document_pack_archive_with_runtime, remove_pack,
-    DriftPolicy, InstallReport, InstalledVia,
+    install_prepared_document_pack_with_options, prepare_document_pack_archive_with_runtime,
+    remove_pack, DocumentPackInstallOptions, DriftPolicy, InstallReport, InstalledVia,
 };
 use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_store::config_client::ConfigAccess;
@@ -70,7 +70,6 @@ async fn install_in(
             plugin_home: plugin_home
                 .map(|home| crate::plugin::store::StoreWriter::Offline(home.to_owned()))
                 .as_ref(),
-            runtime: None,
         },
         archive,
         &crate::pack::PackGraphInputs {
@@ -82,23 +81,26 @@ async fn install_in(
         runtime.as_ref(),
     )
     .await?;
-    install_prepared_document_pack(
+    install_prepared_document_pack_with_options(
         &crate::pack::InstallTarget {
             access,
             owner: runtime.did(),
             plugin_home: plugin_home
                 .map(|home| crate::plugin::store::StoreWriter::Offline(home.to_owned()))
                 .as_ref(),
-            runtime: None,
         },
         archive,
         &[],
         &prepared,
-        false,
-        InstalledVia::Operator,
-        crate::pack::DocumentGraphPolicy {
-            drift: DriftPolicy::Refuse,
-            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        DocumentPackInstallOptions {
+            grant_authority: false,
+            installed_via: InstalledVia::Operator,
+            policy: crate::pack::DocumentGraphPolicy {
+                drift: DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+            guard: None,
+            held: None,
         },
     )
     .await
@@ -390,7 +392,6 @@ async fn a_live_app_exports_installs_on_a_second_node_and_is_adopted_where_it_ca
             access: &local,
             owner: origin.node_identity.did(),
             plugin_home: None,
-            runtime: None,
         },
         &archive,
         &crate::pack::PackGraphInputs {
