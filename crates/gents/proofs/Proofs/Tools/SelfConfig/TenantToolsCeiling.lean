@@ -1165,9 +1165,12 @@ theorem tenant_projection_matches_configuration_owner_and_grants_no_schema_chang
     · intro p hp hIn
       have hMem : p ∈ nativePermissionsForSurface eff := mem_of_mem_dedupStrings hIn
       have hSix := hInAllowed p hMem
-      simp only [Identity.GrantSets.schemaChangePermissions, List.mem_cons,
-        List.not_mem_nil, or_false] at hp
-      rcases hp with rfl | rfl | rfl | rfl <;> simp at hSix
+      have hDisj :
+          ∀ q ∈ Identity.GrantSets.schemaChangePermissions,
+            q ∉ ["get-collection", "read-document", "update-document",
+                 "add-dac-relation", "delete-dac-relation", "delete-document"] := by
+        decide
+      exact hDisj p hp hSix
     · intro hIn
       have hSix := hInAllowed "bypass-dac" (mem_of_mem_dedupStrings hIn)
       simp at hSix
