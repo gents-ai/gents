@@ -313,6 +313,9 @@ pub enum Update {
     Branch(String),
     /// Where the hands-free conversation is; `None` once it stopped.
     Voice(Option<VoiceState>),
+    /// What the user has said in the turn they are speaking, as transcribed so far; empty
+    /// once it is sent or turned out to be noise.
+    VoiceHeard(String),
     /// The node the next run is on, told before that run starts.
     Node(NodeRef),
     Agents(Vec<Agent>),
