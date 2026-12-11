@@ -11,6 +11,16 @@ pub(crate) struct EvalScopeArgs {
     pub(crate) graphql: Option<String>,
 }
 
+/// Execution backend for `gents utils eval run|batch|resume`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub(crate) enum EvalExecutorArg {
+    /// Default: each trial node runs in its own `gents runtime server` child process.
+    #[default]
+    ChildProcess,
+    /// In-process embedded runtime for fast conformance runs (capped by `EMBEDDED_TRIAL_CEILING`).
+    InProcess,
+}
+
 /// The process-wide switch for host bash; a batch plan's entries use the
 /// batch's.
 #[derive(clap::Args, Clone, Debug, Default)]
@@ -28,6 +38,22 @@ pub(crate) struct EvalHostBashArgs {
     /// remain isolated under their trial directory.
     #[arg(long, env = "GENTS_EVAL_TRIAL_WORKSPACE")]
     pub(crate) trial_workspace: Option<PathBuf>,
+
+    /// Optional JSON file describing the `--network none` Docker container
+    /// used to isolate each child `gents runtime server` when running host-bash
+    /// trials from a host-driven grader.
+    #[arg(long, env = "GENTS_EVAL_CONTAINER_SPEC")]
+    pub(crate) container_spec: Option<PathBuf>,
+
+    /// Execution backend for trial nodes: `child-process` (default served
+    /// `gents runtime server`) or `in-process` (embedded conformance mode).
+    #[arg(
+        long,
+        value_enum,
+        env = "GENTS_EVAL_EXECUTOR",
+        default_value_t = EvalExecutorArg::ChildProcess
+    )]
+    pub(crate) executor: EvalExecutorArg,
 }
 
 /// An empty value leaves a switch off, as an unset one does.
@@ -135,6 +161,25 @@ impl EvalCommand {
             _ => None,
         };
         configured.filter(|path| !path.as_os_str().is_empty())
+    }
+
+    pub(crate) fn container_spec(&self) -> Option<&std::path::Path> {
+        let configured = match self {
+            Self::Run(args) => args.host_bash.container_spec.as_deref(),
+            Self::Batch(args) => args.host_bash.container_spec.as_deref(),
+            Self::Resume(args) => args.host_bash.container_spec.as_deref(),
+            _ => None,
+        };
+        configured.filter(|path| !path.as_os_str().is_empty())
+    }
+
+    pub(crate) fn executor_mode(&self) -> EvalExecutorArg {
+        match self {
+            Self::Run(args) => args.host_bash.executor,
+            Self::Batch(args) => args.host_bash.executor,
+            Self::Resume(args) => args.host_bash.executor,
+            _ => EvalExecutorArg::ChildProcess,
+        }
     }
 
     pub(crate) fn scope(&self) -> &EvalScopeArgs {

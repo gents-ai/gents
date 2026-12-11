@@ -153,6 +153,7 @@ async fn export_slot(
         &ctx.runs_dir(),
         &TrialLocator {
             trial_node_did: latest.trial_node_did.clone(),
+            peer_node_dids: Vec::new(),
             session_id: latest.session_id.clone(),
             home_hint: latest.home_hint.clone(),
         },

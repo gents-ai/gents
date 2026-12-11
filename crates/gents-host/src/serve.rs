@@ -687,6 +687,29 @@ async fn serve_foreground(
     };
     let mut tool_ceiling =
         host_tool_ceiling(effective_tool_ceiling, effective_tool_root.as_deref())?;
+    if let Some(bash_mode) = args.bash_mode {
+        let clamped_bash = match (tool_ceiling.bash(), bash_mode) {
+            (gents_documents::BashMode::Off, _) | (_, crate::args::BashModeArg::Off) => {
+                (gents_documents::BashMode::Off, None)
+            }
+            (_, crate::args::BashModeArg::WorkspaceWrite) => (
+                gents_documents::BashMode::Unrestricted,
+                Some(gents_tools::native::CommandExecutionMode::WorkspaceWrite),
+            ),
+            (existing, crate::args::BashModeArg::Unrestricted) => (existing, None),
+        };
+        let mut policy = gents_tools::surface::ToolPolicySurface::ceiling_with_host_modes(
+            tool_ceiling.file_tools(),
+            clamped_bash.0,
+        );
+        if let Some(exec_mode) = clamped_bash.1 {
+            policy.bash.execution_mode = exec_mode;
+        }
+        tool_ceiling = tool_ceiling.with_policy(policy);
+    }
+    if !args.deny_read_paths.is_empty() {
+        tool_ceiling = tool_ceiling.with_denied_read_paths(args.deny_read_paths.iter().cloned());
+    }
     tool_ceiling = tool_ceiling.with_command_timeout_secs(args.command_timeout_secs);
     if let Some(max_secs) = args.command_timeout_max_secs {
         tool_ceiling = tool_ceiling.with_command_timeout_max_secs(max_secs);

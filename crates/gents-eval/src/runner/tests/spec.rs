@@ -137,6 +137,7 @@ fn a_stage_captures_what_it_declares_and_otherwise_what_the_run_requested() {
         fields: Vec::new(),
         signer: false,
         signed_by: None,
+        node: None,
     }];
 
     let stages = stage_specs(&case, &fallback);
@@ -156,11 +157,13 @@ fn a_stage_captures_what_it_declares_and_otherwise_what_the_run_requested() {
                 fields: vec!["title".into(), "status".into()],
                 signer: false,
                 signed_by: None,
+                node: None,
             },
             Capture::File {
                 name: "notes".into(),
                 glob: "**/*.txt".into(),
                 text_paths: Default::default(),
+                node: None,
             },
         ]
     );
@@ -223,6 +226,7 @@ fn a_file_capture_keeps_text_only_for_the_paths_its_stage_checks_read() {
         name: "notes".into(),
         glob: "*.txt".into(),
         text_paths: Default::default(),
+        node: None,
     }];
 
     let stages = stage_specs(&case, &fallback);
@@ -264,6 +268,7 @@ fn a_file_capture_keeps_text_only_for_the_paths_its_stage_checks_read() {
             name: "notes".into(),
             glob: "*.txt".into(),
             text_paths: Default::default(),
+            node: None,
         }],
         "the run's own captures are not changed"
     );

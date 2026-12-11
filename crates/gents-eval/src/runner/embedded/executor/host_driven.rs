@@ -1,0 +1,731 @@
+use rapidhash::{HashMapExt, RapidHashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use anyhow::{Context, Result};
+use gents::DocumentRuntimeOptions;
+use gents_store::config_client::{ClientSigningCapability, GraphqlEndpoint};
+use gents_store::identity::NodeIdentity;
+use nuclei::sync::{watch, CancellationToken, Semaphore};
+
+use super::evidence::anchor;
+use super::install::{install, InstalledTrial};
+use super::scope::{TrialScope, TrialScopeHandle};
+use super::stage::{run_stages, StageEnv};
+use super::usage::{subject_usage, trial_charge, trial_rows};
+use super::{
+    close, harnessed, infrastructure, observed_live, opened, recollect_retained,
+    trial_denied_read_paths, trial_tool_ceiling, unprovisioned,
+};
+use crate::runner::cluster::in_process::EventSourcesReadyObserver;
+use crate::runner::cluster::{
+    prepare_home_for_server, prepare_home_for_server_with_mount_paths, ChildBashMode,
+    ChildProcessConfig, ChildProcessNodeControl, ClusterError, ContainerSpec, EvalCluster,
+    InProcessNodeControl, InProcessNodeSpec, NodeControl as _, NodeHandle, Placement, Scope,
+    StageBindingStore, TenantHandle,
+};
+use crate::runner::embedded::home::{boot_runtime, EmbeddedHome};
+use crate::runner::executor::{
+    Capture, Isolation, TrialEvidence, TrialExecutor, TrialLocator, TrialSpec,
+};
+use crate::runner::harness::server::FixtureServer;
+use crate::runner::EMBEDDED_TRIAL_CEILING;
+
+const INSTALL_CONCURRENCY: usize = 2;
+
+pub type ClusterReadyHook = Arc<dyn Fn(&str, &EvalCluster) + Send + Sync>;
+
+#[derive(Clone)]
+pub enum NodeBackend {
+    ChildProcess {
+        binary: PathBuf,
+    },
+    InProcess {
+        runtime_options: DocumentRuntimeOptions,
+    },
+}
+
+enum ProvisionedNodes {
+    ChildProcess {
+        home_dirs: Vec<PathBuf>,
+        node_dids: Vec<String>,
+        primary_installed: InstalledTrial,
+        fixture: Option<FixtureServer>,
+        bound_spec: TrialSpec,
+    },
+    InProcess {
+        homes: Vec<EmbeddedHome>,
+        primary_installed: InstalledTrial,
+        fixture: Option<FixtureServer>,
+        bound_spec: TrialSpec,
+    },
+}
+
+struct ProvisionedCluster {
+    nodes: ProvisionedNodes,
+    locator: TrialLocator,
+    workspace: PathBuf,
+}
+
+/// Unified host-driven [`TrialExecutor`] supporting [`NodeBackend::ChildProcess`]
+/// (default) and [`NodeBackend::InProcess`] (fast conformance, `K <= 4`), over
+/// authenticated client-signed `ConfigAccess::Graphql` for `Dedicated` `K=1` and `K>=2`.
+pub struct HostDrivenExecutor {
+    placement: Placement,
+    backend: NodeBackend,
+    runs_dir: PathBuf,
+    edge: edge::Edge,
+    install_gate: Arc<Semaphore>,
+    provisioned: Mutex<RapidHashMap<String, ProvisionedCluster>>,
+    trial_workspace: Option<PathBuf>,
+    claimed_workspace_override: Mutex<Option<String>>,
+    evaluator: Option<(Arc<dyn NodeIdentity>, ClientSigningCapability)>,
+    core_pack_archives: gents::core_packs::Archives<'static>,
+    isolation: Isolation,
+    container_spec: Option<ContainerSpec>,
+    on_cluster_ready: Option<ClusterReadyHook>,
+}
+
+impl HostDrivenExecutor {
+    pub fn child_process(
+        binary: PathBuf,
+        placement: Placement,
+        runs_dir: PathBuf,
+        edge: edge::Edge,
+    ) -> Result<Self, ClusterError> {
+        placement.validate()?;
+        Ok(Self {
+            placement,
+            backend: NodeBackend::ChildProcess { binary },
+            runs_dir,
+            edge,
+            install_gate: Arc::new(Semaphore::new(INSTALL_CONCURRENCY)),
+            provisioned: Mutex::new(RapidHashMap::new()),
+            trial_workspace: None,
+            claimed_workspace_override: Mutex::new(None),
+            evaluator: None,
+            core_pack_archives: gents_core_packs::archives(),
+            isolation: Isolation::Process,
+            container_spec: None,
+            on_cluster_ready: None,
+        })
+    }
+
+    pub fn in_process(
+        runtime_options: DocumentRuntimeOptions,
+        placement: Placement,
+        runs_dir: PathBuf,
+        edge: edge::Edge,
+    ) -> Result<Self, ClusterError> {
+        placement.validate()?;
+        if placement.node_count() > EMBEDDED_TRIAL_CEILING {
+            return Err(ClusterError::InProcessNodeLimitExceeded {
+                requested: placement.node_count(),
+                ceiling: EMBEDDED_TRIAL_CEILING,
+            });
+        }
+        Ok(Self {
+            placement,
+            backend: NodeBackend::InProcess { runtime_options },
+            runs_dir,
+            edge,
+            install_gate: Arc::new(Semaphore::new(INSTALL_CONCURRENCY)),
+            provisioned: Mutex::new(RapidHashMap::new()),
+            trial_workspace: None,
+            claimed_workspace_override: Mutex::new(None),
+            evaluator: None,
+            core_pack_archives: gents_core_packs::archives(),
+            isolation: Isolation::Embedded,
+            container_spec: None,
+            on_cluster_ready: None,
+        })
+    }
+
+    pub fn placement(&self) -> Placement {
+        self.placement
+    }
+
+    pub fn with_core_pack_archives(
+        mut self,
+        archives: gents::core_packs::Archives<'static>,
+    ) -> Self {
+        self.core_pack_archives = archives;
+        self
+    }
+
+    pub fn contained(mut self) -> Self {
+        self.isolation = Isolation::Contained;
+        self
+    }
+
+    pub fn with_container_spec(mut self, spec: ContainerSpec) -> Self {
+        self.isolation = Isolation::Contained;
+        self.container_spec = Some(spec);
+        self
+    }
+
+    pub fn with_trial_workspace(mut self, path: PathBuf) -> Self {
+        if !path.as_os_str().is_empty() {
+            self.trial_workspace = Some(path);
+        }
+        self
+    }
+
+    pub fn with_evaluator_identity(
+        mut self,
+        identity: Arc<dyn NodeIdentity>,
+        capability: ClientSigningCapability,
+    ) -> Self {
+        self.evaluator = Some((identity, capability));
+        self
+    }
+
+    pub fn with_on_cluster_ready(mut self, hook: ClusterReadyHook) -> Self {
+        self.on_cluster_ready = Some(hook);
+        self
+    }
+
+    fn provisioned(&self) -> std::sync::MutexGuard<'_, RapidHashMap<String, ProvisionedCluster>> {
+        self.provisioned
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn workspace_dir_for_trial(&self, trial_id: &str, trial_dir: &Path) -> PathBuf {
+        if let Some(override_dir) = &self.trial_workspace {
+            let mut claimed = self
+                .claimed_workspace_override
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match claimed.as_deref() {
+                None => {
+                    *claimed = Some(trial_id.to_owned());
+                    return override_dir.clone();
+                }
+                Some(owner) if owner == trial_id => return override_dir.clone(),
+                Some(owner) => {
+                    tracing::warn!(
+                        trial_id,
+                        claimed_by = owner,
+                        "trial workspace override already claimed; isolating this trial under its trial directory"
+                    );
+                }
+            }
+        }
+        trial_dir.join("workspace")
+    }
+
+    fn node_home_dir(trial_dir: &Path, index: usize) -> PathBuf {
+        if index == 0 {
+            trial_dir.join("home")
+        } else {
+            trial_dir.join("peers").join(format!("node-{index}"))
+        }
+    }
+
+    fn bash_mode_for(&self, host_bash: bool) -> ChildBashMode {
+        if !host_bash {
+            ChildBashMode::Off
+        } else if self.isolation == Isolation::Contained {
+            ChildBashMode::Unrestricted
+        } else {
+            ChildBashMode::WorkspaceWrite
+        }
+    }
+
+    async fn provision_cluster(&self, spec: &TrialSpec) -> Result<TrialLocator> {
+        let (evaluator, capability) = self
+            .evaluator
+            .as_ref()
+            .context("host-driven eval requires a held evaluator signing identity")?;
+        let workspace = self.workspace_dir_for_trial(&spec.trial_id, &spec.trial_dir);
+        std::fs::create_dir_all(&workspace)
+            .with_context(|| format!("creating {}", workspace.display()))?;
+        let (bound_spec, fixture) = harnessed(spec).await?;
+        let node_count = self.placement.node_count();
+        let _permit = self
+            .install_gate
+            .acquire()
+            .await
+            .context("install gate closed")?;
+
+        let mut node_dids = Vec::with_capacity(node_count);
+        let mut home_dirs = Vec::with_capacity(node_count);
+        let mut retained_homes = Vec::new();
+        let mut primary_installed = None;
+
+        for index in 0..node_count {
+            let dir = Self::node_home_dir(&spec.trial_dir, index);
+            let mut home = opened(&self.edge, {
+                let dir = dir.clone();
+                move || async move { EmbeddedHome::create_retained(&dir).await }
+            })
+            .await?;
+            home.set_evaluator(evaluator.clone(), capability.clone());
+            let installed = match install(
+                &bound_spec,
+                &home,
+                &workspace,
+                self.core_pack_archives,
+                self.isolation,
+            )
+            .await
+            {
+                Ok(installed) => installed,
+                Err(error) => {
+                    close(home).await;
+                    for prev in retained_homes {
+                        close(prev).await;
+                    }
+                    return Err(error);
+                }
+            };
+            let did = home.did().to_owned();
+            if index == 0 {
+                primary_installed = Some(installed);
+            }
+            node_dids.push(did.clone());
+            home_dirs.push(dir.clone());
+            match &self.backend {
+                NodeBackend::ChildProcess { .. } => {
+                    close(home).await;
+                    gents_store::local::home::wait_for_store_release(&dir, &dir.join("data"))
+                        .await
+                        .context("waiting for trial home store lock release before spawning child server")?;
+                    if self.container_spec.is_some() {
+                        prepare_home_for_server_with_mount_paths(
+                            &dir,
+                            &did,
+                            Path::new("/eval/home"),
+                            Path::new("/workspace"),
+                        )?;
+                    } else {
+                        prepare_home_for_server(&dir, &did, &workspace)?;
+                    }
+                }
+                NodeBackend::InProcess { .. } => {
+                    retained_homes.push(home);
+                }
+            }
+        }
+
+        let primary_installed =
+            primary_installed.context("provisioned cluster has no primary node")?;
+        let locator = TrialLocator {
+            trial_node_did: node_dids[0].clone(),
+            peer_node_dids: node_dids[1..].to_vec(),
+            session_id: uuid::Uuid::new_v4().to_string(),
+            home_hint: spec
+                .trial_dir
+                .strip_prefix(&self.runs_dir)
+                .ok()
+                .and_then(Path::to_str)
+                .map(ToOwned::to_owned),
+        };
+
+        let nodes = match &self.backend {
+            NodeBackend::ChildProcess { .. } => ProvisionedNodes::ChildProcess {
+                home_dirs,
+                node_dids,
+                primary_installed,
+                fixture,
+                bound_spec,
+            },
+            NodeBackend::InProcess { .. } => ProvisionedNodes::InProcess {
+                homes: retained_homes,
+                primary_installed,
+                fixture,
+                bound_spec,
+            },
+        };
+
+        let replaced = self.provisioned().insert(
+            spec.trial_id.clone(),
+            ProvisionedCluster {
+                nodes,
+                locator: locator.clone(),
+                workspace,
+            },
+        );
+        if let Some(replaced) = replaced {
+            tracing::warn!(
+                trial_id = %spec.trial_id,
+                "eval trial cluster was provisioned twice; replacing the older one"
+            );
+            close_provisioned(replaced.nodes).await;
+        }
+        Ok(locator)
+    }
+
+    async fn run_provisioned(
+        &self,
+        spec: &TrialSpec,
+        cancel: CancellationToken,
+        provisioned: ProvisionedCluster,
+    ) -> TrialEvidence {
+        let Some((evaluator, capability)) = self.evaluator.as_ref() else {
+            close_provisioned(provisioned.nodes).await;
+            return infrastructure(
+                &spec.trial_id,
+                provisioned.locator,
+                &anyhow::anyhow!("evaluator signing identity is unavailable"),
+            );
+        };
+        let ProvisionedCluster {
+            nodes,
+            locator,
+            workspace,
+        } = provisioned;
+        let (bound_spec, fixture, primary_installed, cluster) = match nodes {
+            ProvisionedNodes::ChildProcess {
+                home_dirs,
+                node_dids,
+                primary_installed,
+                fixture,
+                bound_spec,
+            } => {
+                let NodeBackend::ChildProcess { binary } = &self.backend else {
+                    return infrastructure(
+                        &spec.trial_id,
+                        locator,
+                        &anyhow::anyhow!("backend mismatch for child-process cluster"),
+                    );
+                };
+                let p2p_enabled = home_dirs.len() >= 2;
+                let denied_read_paths = trial_denied_read_paths(&self.runs_dir, &spec.trial_dir);
+                let bash_mode = self.bash_mode_for(bound_spec.host_bash);
+                let mut handles = Vec::with_capacity(home_dirs.len());
+                for (dir, did) in home_dirs.into_iter().zip(node_dids.into_iter()) {
+                    let mut config = ChildProcessConfig::new(
+                        binary.clone(),
+                        dir,
+                        workspace.clone(),
+                        did,
+                        bash_mode,
+                    );
+                    config.denied_read_paths = denied_read_paths.clone();
+                    config.p2p_enabled = p2p_enabled;
+                    config.container = self.container_spec.clone();
+                    match ChildProcessNodeControl::spawn(config).await {
+                        Ok(control) => {
+                            let endpoint = GraphqlEndpoint::anonymous(control.graphql_url());
+                            handles.push(NodeHandle::new(endpoint, Box::new(control)));
+                        }
+                        Err(error) => {
+                            for handle in handles {
+                                let _ = handle.shutdown().await;
+                            }
+                            return infrastructure(&spec.trial_id, locator, &error.into());
+                        }
+                    }
+                }
+                let cluster = match EvalCluster::new(handles, self.placement.scope) {
+                    Ok(cluster) => cluster,
+                    Err(error) => return infrastructure(&spec.trial_id, locator, &error.into()),
+                };
+                (bound_spec, fixture, primary_installed, cluster)
+            }
+            ProvisionedNodes::InProcess {
+                homes,
+                primary_installed,
+                fixture,
+                bound_spec,
+            } => {
+                let NodeBackend::InProcess { runtime_options } = &self.backend else {
+                    for home in homes {
+                        close(home).await;
+                    }
+                    return infrastructure(
+                        &spec.trial_id,
+                        locator,
+                        &anyhow::anyhow!("backend mismatch for in-process cluster"),
+                    );
+                };
+                let mut handles = Vec::with_capacity(homes.len());
+                let mut remaining = homes.into_iter();
+                while let Some(home) = remaining.next() {
+                    let (ready_tx, ready_rx) = watch::channel(None);
+                    let mut options = runtime_options.clone();
+                    options.plugin_home = Some(home.path().to_path_buf());
+                    options.runtime_snapshot_observer =
+                        Some(Arc::new(EventSourcesReadyObserver(ready_tx)));
+                    options.tool_ceiling = trial_tool_ceiling(
+                        &workspace,
+                        &self.runs_dir,
+                        &spec.trial_dir,
+                        bound_spec.host_bash,
+                        self.isolation,
+                    );
+                    let restart_spec = InProcessNodeSpec {
+                        home_dir: home.path().to_path_buf(),
+                        runtime_options: options.clone(),
+                    };
+                    match boot_runtime(&home, home.node_identity.clone(), options).await {
+                        Ok((runtime, _)) => {
+                            let control = InProcessNodeControl::from_booted(
+                                home,
+                                runtime,
+                                ready_rx,
+                                Some(restart_spec),
+                            );
+                            let endpoint = GraphqlEndpoint::anonymous(control.graphql_url());
+                            handles.push(NodeHandle::new(endpoint, Box::new(control)));
+                        }
+                        Err(error) => {
+                            close(home).await;
+                            for rest in remaining {
+                                close(rest).await;
+                            }
+                            for handle in handles {
+                                let _ = handle.shutdown().await;
+                            }
+                            return infrastructure(&spec.trial_id, locator, &error);
+                        }
+                    }
+                }
+                let cluster = match EvalCluster::new(handles, self.placement.scope) {
+                    Ok(cluster) => cluster,
+                    Err(error) => return infrastructure(&spec.trial_id, locator, &error.into()),
+                };
+                (bound_spec, fixture, primary_installed, cluster)
+            }
+        };
+
+        if let Some(hook) = &self.on_cluster_ready {
+            hook(&spec.trial_id, &cluster);
+        }
+
+        let tenant = match TenantHandle::from_cluster(
+            &cluster,
+            evaluator.clone(),
+            capability.clone(),
+            workspace,
+        ) {
+            Ok(tenant) => tenant,
+            Err(error) => {
+                cluster.shutdown().await;
+                return infrastructure(&spec.trial_id, locator, &error.into());
+            }
+        };
+
+        let scope = TrialScopeHandle::new(TrialScope::from_installed(
+            &locator.trial_node_did,
+            &locator.session_id,
+            &primary_installed,
+        ));
+        let bindings = StageBindingStore::new(
+            &spec.trial_dir,
+            &spec.trial_id,
+            &locator.trial_node_did,
+            locator.peer_node_dids.clone(),
+            &locator.session_id,
+        );
+        let env = StageEnv {
+            agent_did: &primary_installed.agent_did,
+            cancel: &cancel,
+            cluster: &cluster,
+            tenant: &tenant,
+            locator: &locator,
+            scope: &scope,
+            fixture: fixture.as_ref(),
+            bindings: Some(&bindings),
+        };
+        let stages = observed_live(
+            &bound_spec,
+            tenant.primary_access(),
+            &locator,
+            &scope,
+            run_stages(&bound_spec, &env),
+        )
+        .await;
+
+        let stage_requests: Vec<&str> = stages
+            .iter()
+            .filter_map(|stage| stage.request_id.as_deref())
+            .collect();
+        for request_id in &stage_requests {
+            scope.record_stage_request(request_id);
+        }
+        let final_scope = scope.snapshot();
+        let rows = if cluster.primary().is_running() {
+            Some(trial_rows(tenant.primary_access(), &final_scope).await)
+        } else {
+            None
+        };
+        cluster.shutdown().await;
+
+        let (usage, subject_usage) = match rows {
+            Some(Ok(rows)) => (
+                trial_charge(&rows).usage,
+                subject_usage(&rows, &locator.session_id, &stage_requests),
+            ),
+            Some(Err(error)) => {
+                tracing::warn!(
+                    trial_id = %spec.trial_id,
+                    error = %format!("{error:#}"),
+                    "eval trial usage could not be read after stage execution; preserving stage evidence"
+                );
+                (crate::TrialUsage::default(), None)
+            }
+            None => (crate::TrialUsage::default(), None),
+        };
+        let anchor = anchor(&stages);
+        let mut evidence = TrialEvidence::new(locator, stages, usage, anchor);
+        evidence.subject_usage = subject_usage;
+        evidence.trial_scope = Some(final_scope.to_record());
+        evidence
+    }
+}
+
+async fn close_provisioned(nodes: ProvisionedNodes) {
+    if let ProvisionedNodes::InProcess { homes, .. } = nodes {
+        for home in homes {
+            close(home).await;
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl TrialExecutor for HostDrivenExecutor {
+    fn isolation(&self) -> Isolation {
+        self.isolation
+    }
+
+    async fn provider_answers(&self, spec: &TrialSpec) -> bool {
+        match serde_json::from_value(spec.inference.backend.clone()) {
+            Ok(backend) => {
+                gents_inference::backends::registry::backend_endpoint_answers(&backend).await
+            }
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    trial_id = %spec.trial_id,
+                    "eval trial backend document is invalid; its provider cannot be asked"
+                );
+                true
+            }
+        }
+    }
+
+    async fn provision(&self, spec: &TrialSpec) -> TrialLocator {
+        match self.provision_cluster(spec).await {
+            Ok(locator) => locator,
+            Err(error) => {
+                tracing::warn!(
+                    error = %format!("{error:#}"),
+                    trial_id = %spec.trial_id,
+                    "eval trial cluster could not be provisioned"
+                );
+                unprovisioned()
+            }
+        }
+    }
+
+    async fn discard(&self, trial_id: &str) {
+        let discarded = self.provisioned().remove(trial_id);
+        if let Some(discarded) = discarded {
+            tracing::warn!(trial_id = %trial_id, "eval trial cluster discarded unrun");
+            close_provisioned(discarded.nodes).await;
+        }
+    }
+
+    async fn execute(&self, spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
+        let taken = self.provisioned().remove(&spec.trial_id);
+        let Some(provisioned) = taken else {
+            tracing::warn!(
+                trial_id = %spec.trial_id,
+                "eval trial was never provisioned; no cluster to run it in"
+            );
+            return TrialEvidence::infrastructure(unprovisioned());
+        };
+        self.run_provisioned(spec, cancel, provisioned).await
+    }
+
+    async fn recollect(&self, at: &TrialLocator, captures: &[Capture]) -> Option<TrialEvidence> {
+        recollect_retained(
+            &self.runs_dir,
+            &self.edge,
+            self.evaluator.as_ref(),
+            at,
+            captures,
+        )
+        .await
+    }
+}
+
+/// Boots a `K`-node dedicated child-process cluster with loopback PINC enabled
+/// (`K >= 2`), installing `spec` on every peer through the canonical [`install`]
+/// owner and returning the live [`EvalCluster`], authenticated [`TenantHandle`],
+/// and [`TrialLocator`] for direct host-driven fault-injection and multi-node capture.
+pub async fn boot_dedicated_child_cluster(
+    binary: &Path,
+    base_dir: &Path,
+    node_count: usize,
+    spec: &TrialSpec,
+    core_pack_archives: gents::core_packs::Archives<'_>,
+    evaluator: Arc<dyn NodeIdentity>,
+    capability: ClientSigningCapability,
+    edge: &edge::Edge,
+) -> Result<(EvalCluster, TenantHandle, TrialLocator)> {
+    Placement::dedicated_cluster(node_count).validate()?;
+    let workspace = base_dir.join("workspace");
+    std::fs::create_dir_all(&workspace)?;
+    let mut handles = Vec::with_capacity(node_count);
+    let mut node_dids = Vec::with_capacity(node_count);
+
+    for index in 0..node_count {
+        let home_dir = base_dir.join(format!("node-{index}"));
+        let mut home = opened(edge, {
+            let home_dir = home_dir.clone();
+            move || async move { EmbeddedHome::create_retained(&home_dir).await }
+        })
+        .await?;
+        let did = home.did().to_owned();
+        home.set_evaluator(evaluator.clone(), capability.clone());
+        install(
+            spec,
+            &home,
+            &workspace,
+            core_pack_archives,
+            Isolation::Process,
+        )
+        .await?;
+        close(home).await;
+        gents_store::local::home::wait_for_store_release(&home_dir, &home_dir.join("data"))
+            .await
+            .context("waiting for trial home store lock release before spawning child server")?;
+        prepare_home_for_server(&home_dir, &did, &workspace)?;
+
+        let mut config = ChildProcessConfig::new(
+            binary.to_path_buf(),
+            home_dir,
+            workspace.clone(),
+            did.clone(),
+            ChildBashMode::Off,
+        );
+        config.p2p_enabled = true;
+        match ChildProcessNodeControl::spawn(config).await {
+            Ok(control) => {
+                let endpoint = GraphqlEndpoint::anonymous(control.graphql_url());
+                handles.push(NodeHandle::new(endpoint, Box::new(control)));
+                node_dids.push(did);
+            }
+            Err(error) => {
+                for handle in handles {
+                    let _ = handle.shutdown().await;
+                }
+                return Err(error.into());
+            }
+        }
+    }
+
+    let cluster = EvalCluster::new(handles, Scope::Dedicated)?;
+    let tenant = TenantHandle::from_cluster(&cluster, evaluator, capability, workspace)?;
+    let locator = TrialLocator {
+        trial_node_did: node_dids[0].clone(),
+        peer_node_dids: node_dids[1..].to_vec(),
+        session_id: uuid::Uuid::new_v4().to_string(),
+        home_hint: None,
+    };
+    Ok((cluster, tenant, locator))
+}

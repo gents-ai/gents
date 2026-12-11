@@ -1,6 +1,7 @@
 mod action;
 pub(super) mod capture;
 pub(super) mod evidence;
+pub mod host_driven;
 pub(crate) mod install;
 pub(super) mod outcome;
 mod root_grants;
@@ -21,8 +22,11 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 use nuclei::sync::watch;
 use nuclei::sync::CancellationToken;
 
-use self::capture::{run_captures_with_access, CaptureBindings};
+use self::capture::{run_captures_on_cluster, run_captures_with_access, CaptureBindings};
 use self::evidence::{anchor, session_requests_with_access, trial_usage_with_access};
+pub use self::host_driven::{
+    boot_dedicated_child_cluster, ClusterReadyHook, HostDrivenExecutor, NodeBackend,
+};
 use self::install::install;
 use self::outcome::{
     outcome_kind, stage_outcome, stated_provider_reason, targets_harness_inference,
@@ -31,6 +35,11 @@ use self::outcome::{
 use self::scope::{TrialScope, TrialScopeHandle};
 use self::stage::{run_stages, StageEnv};
 use self::usage::{subject_usage, trial_charge, trial_rows};
+use crate::runner::cluster::in_process::EventSourcesReadyObserver;
+use crate::runner::cluster::{
+    EvalCluster, InProcessNodeControl, InProcessNodeSpec, NodeControl as _, NodeHandle, Scope,
+    StageBindingStore, TenantHandle,
+};
 use crate::runner::embedded::home::{boot_runtime, EmbeddedHome};
 use crate::runner::embedded::live::LiveObserver;
 use crate::runner::embedded::observe::{
@@ -41,8 +50,9 @@ use crate::runner::executor::{
 };
 use crate::runner::harness::{self, server::FixtureServer};
 use gents::DocumentRuntimeOptions;
-use gents_automation::triggers::snapshot_observer::RuntimeSnapshotObserver;
 use gents_documents::{BashMode, FileToolMode};
+use gents_store::config_client::{ClientSigningCapability, ConfigAccess, GraphqlEndpoint};
+use gents_store::identity::NodeIdentity;
 use gents_tools::native::CommandExecutionMode;
 use gents_tools::surface::{ToolCeiling, ToolPolicySurface};
 
@@ -141,6 +151,7 @@ impl EmbeddedExecutor {
         }
         let locator = TrialLocator {
             trial_node_did: home.did().to_string(),
+            peer_node_dids: Vec::new(),
             session_id: uuid::Uuid::new_v4().to_string(),
             home_hint: spec
                 .trial_dir
@@ -226,7 +237,8 @@ impl EmbeddedExecutor {
         let (event_sources_ready, ready) = watch::channel(None);
         let mut options = self.runtime_options.clone();
         options.plugin_home = Some(home.path().to_path_buf());
-        options.runtime_snapshot_observer = Some(Arc::new(EventSourcesReady(event_sources_ready)));
+        options.runtime_snapshot_observer =
+            Some(Arc::new(EventSourcesReadyObserver(event_sources_ready)));
         options.tool_ceiling = trial_tool_ceiling(
             &workspace,
             &self.runs_dir,
@@ -234,41 +246,73 @@ impl EmbeddedExecutor {
             spec.host_bash,
             self.isolation,
         );
+        let restart_spec = InProcessNodeSpec {
+            home_dir: home.path().to_path_buf(),
+            runtime_options: options.clone(),
+        };
         let runtime = match boot_runtime(&home, home.node_identity.clone(), options).await {
-            Ok((runtime, _agent)) => runtime,
+            Ok((runtime, _)) => runtime,
             Err(error) => {
                 close(home).await;
                 return infrastructure(&spec.trial_id, locator, &error);
             }
         };
-
+        let Some((evaluator, capability)) = self.evaluator.as_ref() else {
+            let _ = runtime.shutdown().await;
+            close(home).await;
+            return infrastructure(
+                &spec.trial_id,
+                locator,
+                &anyhow::anyhow!("evaluation requires the held client signing identity"),
+            );
+        };
+        let control = InProcessNodeControl::from_booted(home, runtime, ready, Some(restart_spec));
+        let endpoint = GraphqlEndpoint::anonymous(control.graphql_url());
+        let cluster = match EvalCluster::new(
+            vec![NodeHandle::new(endpoint, Box::new(control))],
+            Scope::Dedicated,
+        ) {
+            Ok(cluster) => cluster,
+            Err(error) => return infrastructure(&spec.trial_id, locator, &error.into()),
+        };
+        let tenant = match TenantHandle::from_cluster(
+            &cluster,
+            evaluator.clone(),
+            capability.clone(),
+            workspace,
+        ) {
+            Ok(tenant) => tenant,
+            Err(error) => {
+                cluster.shutdown().await;
+                return infrastructure(&spec.trial_id, locator, &error.into());
+            }
+        };
+        let bindings = StageBindingStore::new(
+            &spec.trial_dir,
+            &spec.trial_id,
+            &locator.trial_node_did,
+            locator.peer_node_dids.clone(),
+            &locator.session_id,
+        );
         let environment = StageEnv {
             agent_did: &agent_did,
             cancel: &cancel,
-            home: &home,
-            runtime: &runtime,
+            cluster: &cluster,
+            tenant: &tenant,
             locator: &locator,
             scope: &scope,
-            workspace: &workspace,
-            ready: &ready,
             fixture: fixture.as_ref(),
+            bindings: Some(&bindings),
         };
         let stages = observed_live(
             spec,
-            &home,
+            tenant.primary_access(),
             &locator,
             &scope,
             run_stages(spec, &environment),
         )
         .await;
 
-        if let Err(error) = runtime.shutdown().await {
-            tracing::warn!(
-                error = %format!("{error:#}"),
-                trial_id = %spec.trial_id,
-                "eval trial runtime did not shut down cleanly"
-            );
-        }
         let stage_requests: Vec<&str> = stages
             .iter()
             .filter_map(|stage| stage.request_id.as_deref())
@@ -277,22 +321,48 @@ impl EmbeddedExecutor {
             scope.record_stage_request(request_id);
         }
         let final_scope = scope.snapshot();
-        let rows = match home.client_access(&spec.evaluator_did) {
-            Ok(access) => trial_rows(&access, &final_scope).await,
-            Err(error) => Err(error),
+        let rows = if cluster.primary().is_running() {
+            Some(trial_rows(tenant.primary_access(), &final_scope).await)
+        } else {
+            None
         };
-        close(home).await;
-        let rows = match rows {
-            Ok(rows) => rows,
-            Err(error) => return infrastructure(&spec.trial_id, locator, &error),
+        cluster.shutdown().await;
+        let (usage, subject_usage) = match rows {
+            Some(Ok(rows)) => (
+                trial_charge(&rows).usage,
+                subject_usage(&rows, &locator.session_id, &stage_requests),
+            ),
+            Some(Err(error)) => return infrastructure(&spec.trial_id, locator, &error),
+            None => (crate::TrialUsage::default(), None),
         };
-        let subject_usage = subject_usage(&rows, &locator.session_id, &stage_requests);
         let anchor = anchor(&stages);
-        let mut evidence = TrialEvidence::new(locator, stages, trial_charge(&rows).usage, anchor);
+        let mut evidence = TrialEvidence::new(locator, stages, usage, anchor);
         evidence.subject_usage = subject_usage;
         evidence.trial_scope = Some(final_scope.to_record());
         evidence
     }
+}
+
+/// Evaluates `captures` across an [`EvalCluster`] using `tenant`'s authenticated
+/// per-node `ConfigAccess::Graphql` handles.
+pub async fn capture_on_cluster(
+    cluster: &EvalCluster,
+    tenant: &TenantHandle,
+    session_id: &str,
+    captures: &[Capture],
+) -> std::collections::BTreeMap<String, crate::runner::executor::CaptureResult> {
+    run_captures_on_cluster(
+        cluster,
+        tenant,
+        0,
+        session_id,
+        captures,
+        CaptureBindings {
+            evaluator_did: Some(tenant.user_did()),
+            ..Default::default()
+        },
+    )
+    .await
 }
 
 /// `spec` as its trial runs it, beside the fixture server it declares.
@@ -481,9 +551,9 @@ fn trial_tool_ceiling(
         .with_denied_read_paths(trial_denied_read_paths(runs_dir, trial_dir))
 }
 
-async fn observed_live<Stages>(
+pub(super) async fn observed_live<Stages>(
     spec: &TrialSpec,
-    home: &EmbeddedHome,
+    access: &ConfigAccess,
     locator: &TrialLocator,
     scope: &TrialScopeHandle,
     stages: Stages,
@@ -494,14 +564,7 @@ where
     if !spec.progress.attached() {
         return stages.await;
     }
-    let access = match home.client_access(&spec.evaluator_did) {
-        Ok(access) => access,
-        Err(error) => {
-            tracing::warn!(%error, "eval observer has an invalid evaluator identity");
-            return stages.await;
-        }
-    };
-    let observer = LiveObserver::new(&access, &locator.trial_node_did, scope, &spec.stages).await;
+    let observer = LiveObserver::new(access, &locator.trial_node_did, scope, &spec.stages).await;
     let report = || async {
         match observer.snapshot().await {
             Ok(snapshot) => spec.progress.live(snapshot),
@@ -533,20 +596,6 @@ where
     let (stages, ()) = nuclei::join!(stages, observe);
     report().await;
     stages
-}
-
-type Reconciled = Option<Result<(), String>>;
-
-struct EventSourcesReady(watch::Sender<Reconciled>);
-
-impl RuntimeSnapshotObserver for EventSourcesReady {
-    fn on_generation_published(&self, _: u64, _: &str, _: &[String]) {}
-
-    fn on_event_sources_reconciled(&self, generation: u64, _: &str, result: Result<(), &str>) {
-        if generation >= 1 && self.0.borrow().is_none() {
-            let _ = self.0.send(Some(result.map_err(str::to_owned)));
-        }
-    }
 }
 
 #[async_trait::async_trait]
@@ -607,161 +656,178 @@ impl TrialExecutor for EmbeddedExecutor {
     }
 
     async fn recollect(&self, at: &TrialLocator, captures: &[Capture]) -> Option<TrialEvidence> {
-        let hint = at.home_hint.as_deref()?;
-        let trial_dir = match super::inspect::retained_trial_dir(&self.runs_dir, hint) {
-            Ok(dir) => dir,
-            Err(error) => {
-                tracing::warn!(home_hint = hint, %error, "eval trial home hint is invalid");
-                return None;
-            }
-        };
-        let dir = trial_dir.join("home");
-        let workspace = trial_dir.join("workspace");
-        let mut home = match opened(&self.edge, move || async move {
-            EmbeddedHome::open_retained(&dir).await
-        })
+        recollect_retained(
+            &self.runs_dir,
+            &self.edge,
+            self.evaluator.as_ref(),
+            at,
+            captures,
+        )
         .await
-        {
-            Ok(home) => home,
+    }
+}
+
+pub(super) async fn recollect_retained(
+    runs_dir: &Path,
+    edge: &edge::Edge,
+    evaluator: Option<&(Arc<dyn NodeIdentity>, ClientSigningCapability)>,
+    at: &TrialLocator,
+    captures: &[Capture],
+) -> Option<TrialEvidence> {
+    let hint = at.home_hint.as_deref()?;
+    let trial_dir = match super::inspect::retained_trial_dir(runs_dir, hint) {
+        Ok(dir) => dir,
+        Err(error) => {
+            tracing::warn!(home_hint = hint, %error, "eval trial home hint is invalid");
+            return None;
+        }
+    };
+    let dir = trial_dir.join("home");
+    let workspace = trial_dir.join("workspace");
+    let mut home = match opened(edge, move || async move {
+        EmbeddedHome::open_retained(&dir).await
+    })
+    .await
+    {
+        Ok(home) => home,
+        Err(error) => {
+            tracing::warn!(
+                error = %format!("{error:#}"),
+                home = %trial_dir.display(),
+                "eval trial home is no longer readable"
+            );
+            return None;
+        }
+    };
+    let record = nuclei::task::spawn_blocking({
+        let trial_dir = trial_dir.clone();
+        move || crate::runner::read_evidence_record(&trial_dir)
+    })
+    .await;
+    let Some(record) = record else {
+        tracing::warn!(home = %trial_dir.display(), "eval trial evidence record is unavailable");
+        close(home).await;
+        return None;
+    };
+    let Some(evaluator_did) = record.evaluator_did.as_deref() else {
+        tracing::warn!(home = %trial_dir.display(), "eval trial evaluator is unavailable");
+        close(home).await;
+        return None;
+    };
+    let Some((evaluator, capability)) = evaluator else {
+        tracing::warn!(home = %trial_dir.display(), "eval trial evaluator signing identity is unavailable");
+        close(home).await;
+        return None;
+    };
+    home.set_evaluator(evaluator.clone(), capability.clone());
+    let access = match home.client_access(evaluator_did) {
+        Ok(access) => access,
+        Err(error) => {
+            tracing::warn!(error = %format!("{error:#}"), "eval trial evaluator is unavailable");
+            close(home).await;
+            return None;
+        }
+    };
+    let requests =
+        match session_requests_with_access(&access, &at.trial_node_did, &at.session_id).await {
+            Ok(requests) => requests,
             Err(error) => {
                 tracing::warn!(
                     error = %format!("{error:#}"),
-                    home = %trial_dir.display(),
-                    "eval trial home is no longer readable"
+                    session_id = %at.session_id,
+                    "eval trial session could not be read back"
                 );
-                return None;
-            }
-        };
-        let record = nuclei::task::spawn_blocking({
-            let trial_dir = trial_dir.clone();
-            move || crate::runner::read_evidence_record(&trial_dir)
-        })
-        .await;
-        let Some(record) = record else {
-            tracing::warn!(home = %trial_dir.display(), "eval trial evidence record is unavailable");
-            close(home).await;
-            return None;
-        };
-        let Some(evaluator_did) = record.evaluator_did.as_deref() else {
-            tracing::warn!(home = %trial_dir.display(), "eval trial evaluator is unavailable");
-            close(home).await;
-            return None;
-        };
-        let Some((evaluator, capability)) = self.evaluator.as_ref() else {
-            tracing::warn!(home = %trial_dir.display(), "eval trial evaluator signing identity is unavailable");
-            close(home).await;
-            return None;
-        };
-        home.set_evaluator(evaluator.clone(), capability.clone());
-        let access = match home.client_access(evaluator_did) {
-            Ok(access) => access,
-            Err(error) => {
-                tracing::warn!(error = %format!("{error:#}"), "eval trial evaluator is unavailable");
                 close(home).await;
                 return None;
             }
         };
-        let requests =
-            match session_requests_with_access(&access, &at.trial_node_did, &at.session_id).await {
-                Ok(requests) => requests,
+
+    let subject = record.subject_agent.clone();
+    let mut stages = Vec::new();
+    for (index, request) in requests.into_iter().enumerate() {
+        let evidence =
+            match collect_request_evidence_with_access(&access, &request.request_id).await {
+                Ok(evidence) => evidence,
                 Err(error) => {
                     tracing::warn!(
                         error = %format!("{error:#}"),
-                        session_id = %at.session_id,
-                        "eval trial session could not be read back"
+                        request_id = %request.request_id,
+                        "eval trial request evidence could not be collected"
                     );
                     close(home).await;
                     return None;
                 }
             };
-
-        let subject = record.subject_agent.clone();
-        let mut stages = Vec::new();
-        for (index, request) in requests.into_iter().enumerate() {
-            let evidence =
-                match collect_request_evidence_with_access(&access, &request.request_id).await {
-                    Ok(evidence) => evidence,
-                    Err(error) => {
-                        tracing::warn!(
-                            error = %format!("{error:#}"),
-                            request_id = %request.request_id,
-                            "eval trial request evidence could not be collected"
-                        );
-                        close(home).await;
-                        return None;
-                    }
-                };
-            let terminal_state = RequestLifecycleState::parse(&request.lifecycle_state)
-                .ok()
-                .filter(|state| state.is_terminal());
-            let stated = stated_provider_reason(&evidence);
-            let snapshot = StageInferenceSnapshot::from_evidence(&evidence);
-            let harness_backend = record.harness_backend_id.as_deref().is_none_or(|id| {
-                targets_harness_inference(id, record.harness_profile_id.as_deref(), &snapshot)
-            });
-            let outcome = stage_outcome(
-                harness_backend,
-                stated.is_some_and(|stated| stated.ended_by_backend),
-                classify_request_outcome(terminal_state, false, &evidence).map(outcome_kind),
-                stated.map(|stated| stated.reason),
-                Some(&[]),
-            );
-            stages.push(StageEvidence {
-                subject_agent: subject.clone(),
-                prods: 0,
-                stage_id: index.to_string(),
-                request_id: Some(request.request_id.clone()),
-                terminal_state,
-                provider_reason: outcome.and_then(|(_, reason)| reason),
-                failure_kind: outcome.map(|(kind, _)| kind),
-                failure_detail: None,
-                seed_drifted: false,
-                messages: evidence.messages,
-                tool_calls: evidence.tool_calls,
-                inference_calls: evidence.inference_calls,
-                captures: run_captures_with_access(
-                    &access,
-                    &at.trial_node_did,
-                    &at.session_id,
-                    &workspace,
-                    captures,
-                    CaptureBindings {
-                        subject: subject.as_ref(),
-                        evaluator_did: Some(evaluator_did),
-                        request_id: Some(&request.request_id),
-                        ..Default::default()
-                    },
-                )
-                .await,
-            });
-        }
-        let mut recollect_scope = TrialScope::from_record(
-            &at.trial_node_did,
-            &at.session_id,
-            record.trial_scope.as_ref(),
+        let terminal_state = RequestLifecycleState::parse(&request.lifecycle_state)
+            .ok()
+            .filter(|state| state.is_terminal());
+        let stated = stated_provider_reason(&evidence);
+        let snapshot = StageInferenceSnapshot::from_evidence(&evidence);
+        let harness_backend = record.harness_backend_id.as_deref().is_none_or(|id| {
+            targets_harness_inference(id, record.harness_profile_id.as_deref(), &snapshot)
+        });
+        let outcome = stage_outcome(
+            harness_backend,
+            stated.is_some_and(|stated| stated.ended_by_backend),
+            classify_request_outcome(terminal_state, false, &evidence).map(outcome_kind),
+            stated.map(|stated| stated.reason),
+            Some(&[]),
         );
-        if let Some(subject) = &subject {
-            recollect_scope.agent_dids.insert(subject.agent_did.clone());
-        }
-        for stage in &stages {
-            if let Some(request_id) = &stage.request_id {
-                recollect_scope.stage_request_ids.insert(request_id.clone());
-            }
-        }
-        let usage = trial_usage_with_access(&access, &recollect_scope).await;
-        close(home).await;
-        let usage = match usage {
-            Ok(usage) => usage,
-            Err(error) => {
-                tracing::warn!(error = %format!("{error:#}"), "eval trial usage could not be collected");
-                return None;
-            }
-        };
-        let anchor = anchor(&stages);
-        let mut evidence = TrialEvidence::new(at.clone(), stages, usage, anchor);
-        evidence.trial_scope = Some(recollect_scope.to_record());
-        Some(evidence)
+        stages.push(StageEvidence {
+            subject_agent: subject.clone(),
+            prods: 0,
+            stage_id: index.to_string(),
+            request_id: Some(request.request_id.clone()),
+            terminal_state,
+            provider_reason: outcome.and_then(|(_, reason)| reason),
+            failure_kind: outcome.map(|(kind, _)| kind),
+            failure_detail: None,
+            seed_drifted: false,
+            messages: evidence.messages,
+            tool_calls: evidence.tool_calls,
+            inference_calls: evidence.inference_calls,
+            captures: run_captures_with_access(
+                &access,
+                &at.trial_node_did,
+                &at.session_id,
+                &workspace,
+                captures,
+                CaptureBindings {
+                    subject: subject.as_ref(),
+                    evaluator_did: Some(evaluator_did),
+                    request_id: Some(&request.request_id),
+                    ..Default::default()
+                },
+            )
+            .await,
+        });
     }
+    let mut recollect_scope = TrialScope::from_record(
+        &at.trial_node_did,
+        &at.session_id,
+        record.trial_scope.as_ref(),
+    );
+    if let Some(subject) = &subject {
+        recollect_scope.agent_dids.insert(subject.agent_did.clone());
+    }
+    for stage in &stages {
+        if let Some(request_id) = &stage.request_id {
+            recollect_scope.stage_request_ids.insert(request_id.clone());
+        }
+    }
+    let usage = trial_usage_with_access(&access, &recollect_scope).await;
+    close(home).await;
+    let usage = match usage {
+        Ok(usage) => usage,
+        Err(error) => {
+            tracing::warn!(error = %format!("{error:#}"), "eval trial usage could not be collected");
+            return None;
+        }
+    };
+    let anchor = anchor(&stages);
+    let mut evidence = TrialEvidence::new(at.clone(), stages, usage, anchor);
+    evidence.trial_scope = Some(recollect_scope.to_record());
+    Some(evidence)
 }
 
 /// Open a trial home from a `Send` future: `EmbeddedNode::build` is not `Send`,
@@ -810,15 +876,20 @@ impl EmbeddedExecutor {
     }
 }
 
-fn unprovisioned() -> TrialLocator {
+pub(super) fn unprovisioned() -> TrialLocator {
     TrialLocator {
         trial_node_did: "did:unprovisioned".to_string(),
+        peer_node_dids: Vec::new(),
         session_id: String::new(),
         home_hint: None,
     }
 }
 
-fn infrastructure(trial_id: &str, locator: TrialLocator, error: &anyhow::Error) -> TrialEvidence {
+pub(super) fn infrastructure(
+    trial_id: &str,
+    locator: TrialLocator,
+    error: &anyhow::Error,
+) -> TrialEvidence {
     tracing::warn!(
         error = %format!("{error:#}"),
         trial_id = %trial_id,

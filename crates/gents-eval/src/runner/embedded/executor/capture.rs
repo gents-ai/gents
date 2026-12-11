@@ -7,6 +7,7 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 
 use crate::checks::captured_fields_match::{test, Expectation};
+use crate::runner::cluster::{EvalCluster, NodeTarget, TenantHandle};
 use crate::runner::executor::{Capture, CaptureResult, FileRef};
 use crate::runner::harness::{self, server::FixtureServer};
 #[cfg(test)]
@@ -58,6 +59,140 @@ pub(super) async fn run_captures(
     .await
 }
 
+pub(super) async fn run_captures_on_cluster(
+    cluster: &EvalCluster,
+    tenant: &TenantHandle,
+    default_node_index: usize,
+    session_id: &str,
+    captures: &[Capture],
+    bindings: CaptureBindings<'_>,
+) -> BTreeMap<String, CaptureResult> {
+    let mut results = BTreeMap::new();
+    for capture in captures {
+        let target = capture
+            .node()
+            .unwrap_or(NodeTarget::Index(default_node_index));
+        match target {
+            NodeTarget::Primary | NodeTarget::Index(_) => {
+                let index = match cluster.resolve_index(Some(target)) {
+                    Ok(index) => index,
+                    Err(error) => {
+                        tracing::warn!(%error, "eval capture target node is invalid");
+                        continue;
+                    }
+                };
+                let (Ok(node), Ok(access)) = (cluster.node(index), tenant.access(index)) else {
+                    continue;
+                };
+                run_single_capture(
+                    access,
+                    node.did(),
+                    session_id,
+                    tenant.workspace_root(),
+                    capture,
+                    bindings,
+                    &mut results,
+                )
+                .await;
+            }
+            NodeTarget::All => {
+                run_cluster_wide_capture(
+                    cluster,
+                    tenant,
+                    session_id,
+                    capture,
+                    bindings,
+                    &mut results,
+                )
+                .await;
+            }
+        }
+    }
+    results
+}
+
+async fn run_cluster_wide_capture(
+    cluster: &EvalCluster,
+    tenant: &TenantHandle,
+    session_id: &str,
+    capture: &Capture,
+    bindings: CaptureBindings<'_>,
+    results: &mut BTreeMap<String, CaptureResult>,
+) {
+    let mut merged_rows = Vec::new();
+    let mut merged_collections = Vec::new();
+    let mut capture_name = None;
+    let mut kind = None;
+    for index in 0..cluster.len() {
+        let (Ok(node), Ok(access)) = (cluster.node(index), tenant.access(index)) else {
+            continue;
+        };
+        let mut per_node = BTreeMap::new();
+        for (existing_name, existing_val) in results.iter() {
+            per_node.insert(existing_name.clone(), existing_val.clone());
+        }
+        run_single_capture(
+            access,
+            node.did(),
+            session_id,
+            tenant.workspace_root(),
+            capture,
+            bindings,
+            &mut per_node,
+        )
+        .await;
+        let name = capture_name_of(capture);
+        capture_name = Some(name.to_owned());
+        if let Some(result) = per_node.remove(name) {
+            match result {
+                CaptureResult::Documents { rows } => {
+                    kind = Some("documents");
+                    for mut row in rows {
+                        if let Some(obj) = row.as_object_mut() {
+                            obj.insert("_node_did".into(), Value::String(node.did().to_owned()));
+                            obj.insert("_node_index".into(), serde_json::json!(index));
+                        }
+                        merged_rows.push(row);
+                    }
+                }
+                CaptureResult::Schema { collections } => {
+                    kind = Some("schema");
+                    merged_collections.extend(collections);
+                }
+                CaptureResult::Files { .. } => {
+                    results.insert(name.to_owned(), result);
+                    return;
+                }
+            }
+        }
+    }
+    if let Some(name) = capture_name {
+        match kind {
+            Some("documents") => {
+                results.insert(name, CaptureResult::Documents { rows: merged_rows });
+            }
+            Some("schema") => {
+                results.insert(
+                    name,
+                    CaptureResult::Schema {
+                        collections: merged_collections,
+                    },
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+fn capture_name_of(capture: &Capture) -> &str {
+    match capture {
+        Capture::Schema { name, .. }
+        | Capture::Documents { name, .. }
+        | Capture::File { name, .. }
+        | Capture::Runs { name, .. } => name,
+    }
+}
+
 pub(super) async fn run_captures_with_access(
     access: &gents_store::config_client::ConfigAccess,
     trial_did: &str,
@@ -68,129 +203,153 @@ pub(super) async fn run_captures_with_access(
 ) -> BTreeMap<String, CaptureResult> {
     let mut results = BTreeMap::new();
     for capture in captures {
-        match capture {
-            Capture::Schema { name, collections } => {
-                let mut versions = Vec::new();
-                let mut failed = false;
-                for collection in collections {
-                    match access.collection_version(collection).await {
-                        Ok(Some(version)) => versions.push(version),
-                        Ok(None) => {}
-                        Err(error) => {
-                            tracing::warn!(error = %format!("{error:#}"), capture = %name,
-                                "eval schema capture failed; recording no capture");
-                            failed = true;
-                            break;
-                        }
+        run_single_capture(
+            access,
+            trial_did,
+            session_id,
+            workspace,
+            capture,
+            bindings,
+            &mut results,
+        )
+        .await;
+    }
+    results
+}
+
+async fn run_single_capture(
+    access: &gents_store::config_client::ConfigAccess,
+    trial_did: &str,
+    session_id: &str,
+    workspace: &Path,
+    capture: &Capture,
+    bindings: CaptureBindings<'_>,
+    results: &mut BTreeMap<String, CaptureResult>,
+) {
+    match capture {
+        Capture::Schema {
+            name, collections, ..
+        } => {
+            let mut versions = Vec::new();
+            let mut failed = false;
+            for collection in collections {
+                match access.collection_version(collection).await {
+                    Ok(Some(version)) => versions.push(version),
+                    Ok(None) => {}
+                    Err(error) => {
+                        tracing::warn!(error = %format!("{error:#}"), capture = %name,
+                            "eval schema capture failed; recording no capture");
+                        failed = true;
+                        break;
                     }
                 }
-                if !failed {
-                    results.insert(
-                        name.clone(),
-                        CaptureResult::Schema {
-                            collections: versions,
-                        },
-                    );
-                }
             }
-            Capture::Documents {
-                name,
-                collection,
-                filter,
-                fields,
-                ..
-            } if collection == harness::REQUESTS_COLLECTION => {
-                match fixture_requests(bindings, filter, fields) {
-                    Ok(rows) => {
-                        results.insert(name.clone(), CaptureResult::Documents { rows });
-                    }
-                    Err(error) => tracing::warn!(
-                        error = %format!("{error:#}"),
-                        capture = %name,
-                        "eval fixture request capture failed; the stage records no capture under that name"
-                    ),
-                }
-            }
-            Capture::Documents {
-                name,
-                collection,
-                filter,
-                fields,
-                signer,
-                signed_by,
-            } => {
-                let bound = bind_capture_subject(filter, session_id, bindings, &results).and_then(
-                    |filter| {
-                        let signed_by = signed_by
-                            .as_ref()
-                            .map(|by| bind_signer(by, session_id, bindings, &results))
-                            .transpose()?;
-                        Ok((filter, signed_by))
+            if !failed {
+                results.insert(
+                    name.clone(),
+                    CaptureResult::Schema {
+                        collections: versions,
                     },
                 );
-                let (filter, signed_by) = match bound {
-                    Ok(bound) => bound,
-                    Err(error) => {
-                        tracing::warn!(%error, capture = %name, "eval capture identity binding failed");
-                        continue;
-                    }
-                };
-                let rows = async {
-                    let rows = capture_documents_with_access(
-                        access, collection, &filter, fields, trial_did,
-                    )
-                    .await?;
-                    with_signers(access, rows, *signer, signed_by.as_deref()).await
-                };
-                match rows.await {
-                    Ok(rows) => {
-                        results.insert(name.clone(), CaptureResult::Documents { rows });
-                    }
-                    Err(error) => tracing::warn!(
-                        error = %format!("{error:#}"),
-                        capture = %name,
-                        "eval document capture failed; the stage records no capture under that name"
-                    ),
-                }
             }
-            Capture::File {
-                name,
-                glob,
-                text_paths,
-            } => {
-                if let Some(result) = capture_files(workspace, glob, text_paths) {
-                    results.insert(name.clone(), result);
-                }
-            }
-            Capture::Runs {
-                name,
-                trigger_id,
-                source_collection,
-                of_seed,
-            } => match runs::capture_runs(
-                access,
-                trial_did,
-                &runs::RunSelector {
-                    trigger: trigger_id.clone(),
-                    collection: source_collection.clone(),
-                    of_seed: *of_seed,
-                },
-                bindings,
-            )
-            .await
-            {
+        }
+        Capture::Documents {
+            name,
+            collection,
+            filter,
+            fields,
+            ..
+        } if collection == harness::REQUESTS_COLLECTION => {
+            match fixture_requests(bindings, filter, fields) {
                 Ok(rows) => {
                     results.insert(name.clone(), CaptureResult::Documents { rows });
                 }
                 Err(error) => tracing::warn!(
                     error = %format!("{error:#}"),
                     capture = %name,
-                    "eval runs capture failed; the stage records no capture under that name"
+                    "eval fixture request capture failed; the stage records no capture under that name"
                 ),
-            },
+            }
         }
+        Capture::Documents {
+            name,
+            collection,
+            filter,
+            fields,
+            signer,
+            signed_by,
+            ..
+        } => {
+            let bound =
+                bind_capture_subject(filter, session_id, bindings, results).and_then(|filter| {
+                    let signed_by = signed_by
+                        .as_ref()
+                        .map(|by| bind_signer(by, session_id, bindings, results))
+                        .transpose()?;
+                    Ok((filter, signed_by))
+                });
+            let (filter, signed_by) = match bound {
+                Ok(bound) => bound,
+                Err(error) => {
+                    tracing::warn!(%error, capture = %name, "eval capture identity binding failed");
+                    return;
+                }
+            };
+            let rows = async {
+                let rows =
+                    capture_documents_with_access(access, collection, &filter, fields, trial_did)
+                        .await?;
+                with_signers(access, rows, *signer, signed_by.as_deref()).await
+            };
+            match rows.await {
+                Ok(rows) => {
+                    results.insert(name.clone(), CaptureResult::Documents { rows });
+                }
+                Err(error) => tracing::warn!(
+                    error = %format!("{error:#}"),
+                    capture = %name,
+                    "eval document capture failed; the stage records no capture under that name"
+                ),
+            }
+        }
+        Capture::File {
+            name,
+            glob,
+            text_paths,
+            ..
+        } => {
+            if let Some(result) = capture_files(workspace, glob, text_paths) {
+                results.insert(name.clone(), result);
+            }
+        }
+        Capture::Runs {
+            name,
+            trigger_id,
+            source_collection,
+            of_seed,
+            ..
+        } => match runs::capture_runs(
+            access,
+            trial_did,
+            &runs::RunSelector {
+                trigger: trigger_id.clone(),
+                collection: source_collection.clone(),
+                of_seed: *of_seed,
+            },
+            bindings,
+        )
+        .await
+        {
+            Ok(rows) => {
+                results.insert(name.clone(), CaptureResult::Documents { rows });
+            }
+            Err(error) => tracing::warn!(
+                error = %format!("{error:#}"),
+                capture = %name,
+                "eval runs capture failed; the stage records no capture under that name"
+            ),
+        },
     }
-    results
 }
 
 fn fixture_requests(

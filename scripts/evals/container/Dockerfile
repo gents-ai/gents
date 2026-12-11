@@ -1,13 +1,14 @@
 # syntax=docker/dockerfile:1.7
 #
-# The image a containerized native eval runs in: the Linux gents CLI built
-# from the build context's commit with its core packs embedded, the core pack
-# archives, and what scripts/evals/run-ladder.sh reads from that commit. No
-# suite's fixtures: the launcher mounts only the running suite's definition
-# and subjects. `scripts/evals/run-container.sh image` builds from
-# `git archive <commit>` using the default `build` stage; the release container
-# workflow passes `--build-arg GENTS_EVAL_ARTIFACTS=prebuilt` with the already-
-# built Linux release binary and published core packs staged under `.prebuilt/`.
+# The image a containerized `gents runtime server` runs in for `host_bash=on`
+# evals: the Linux gents CLI built from the build context's commit with its
+# core packs embedded, the core pack archives, and runtime tools (`javy`,
+# `wasm-opt`). Zero suite fixtures and zero grader scripts live in this image;
+# grading runs on the host over authenticated GraphQL.
+# `scripts/evals/run-container.sh image` builds from `git archive <commit>`
+# using the default `build` stage; the release container workflow passes
+# `--build-arg GENTS_EVAL_ARTIFACTS=prebuilt` with the already-built Linux
+# release binary and published core packs staged under `.prebuilt/`.
 
 ARG GENTS_EVAL_ARTIFACTS=build
 
@@ -84,7 +85,6 @@ RUN apt-get update \
     && javy --version \
     && wasm-opt --version
 
-COPY scripts/evals /opt/gents/src/scripts/evals
 COPY LICENSE /opt/gents/src/LICENSE
 COPY --from=artifacts /out/core-packs /opt/gents/src/target/core-packs
 COPY --from=artifacts --chmod=0755 /out/gents /opt/gents/bin/gents
@@ -94,14 +94,14 @@ LABEL org.opencontainers.image.revision=$GENTS_COMMIT \
       org.opencontainers.image.title="gents native eval"
 ENV GENTS_IMAGE_COMMIT=$GENTS_COMMIT \
     PATH=/opt/gents/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-# `--allow-host-bash` is refused anywhere this marker is missing or writable;
-# the launcher runs the image read-only.
-# The launcher mounts a trial's suite on /opt/gents/suites.
+# `--allow-host-bash` without `--container-spec` is refused anywhere this marker
+# is missing or writable; the host orchestrator runs this image read-only for
+# `gents runtime server` only.
 RUN test -n "$GENTS_COMMIT" \
     && cd /opt/gents/src/target/core-packs && sha256sum -c SHA256SUMS-core-packs.txt \
     && version_output="$(gents runtime version)" \
     && printf '%s\n' "$version_output" \
     && printf '%s\n' "$version_output" | grep -F "$GENTS_COMMIT" >/dev/null \
-    && mkdir -p /workspace /home/user /opt/gents/suites /etc/gents \
+    && mkdir -p /workspace /home/user /eval/home /etc/gents \
     && printf '%s\n' "$GENTS_COMMIT" > /etc/gents/eval-container
 WORKDIR /eval

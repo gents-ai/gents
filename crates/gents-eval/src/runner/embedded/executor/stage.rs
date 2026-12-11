@@ -1,14 +1,12 @@
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
-use nuclei::sync::watch;
 use nuclei::sync::CancellationToken;
 use serde_json::Value;
 
 use super::capture::runs::prior_runs;
-use super::capture::{capture_documents_with_access, run_captures_with_access, CaptureBindings};
+use super::capture::{capture_documents_with_access, run_captures_on_cluster, CaptureBindings};
 use super::evidence::usage_of;
 use super::outcome::{
     failed_fires, is_untouched_harness_inference, stage_failure_kind, stage_outcome,
@@ -20,8 +18,7 @@ use super::submit::{
     await_session_goal_observation_ready, seed_and_await_fire, submit_stage, Seeded,
     StageSubmission,
 };
-use super::{Reconciled, POLL};
-use crate::runner::embedded::home::{EmbeddedHome, RunningRuntime};
+use crate::runner::cluster::{EvalCluster, NodeHandle, StageBindingStore, TenantHandle};
 use crate::runner::embedded::observe::{
     await_submitted_terminal_with_access, await_terminal_with_access,
     collect_request_evidence_with_access, poll_request_with_access, NoHook, RequestEvidence,
@@ -30,7 +27,6 @@ use crate::runner::embedded::observe::{
 use crate::runner::executor::{Capture, StageEvidence, StageSpec, TrialLocator, TrialSpec};
 use crate::runner::harness::{server::FixtureServer, StageAction};
 use crate::OutcomeKind;
-use gents::defra_node::Node as EmbeddedNode;
 
 const GRACE: Duration = Duration::from_secs(30);
 
@@ -39,22 +35,15 @@ pub(super) async fn run_stages(spec: &TrialSpec, env: &StageEnv<'_>) -> Vec<Stag
     let mut root_grants = std::collections::BTreeSet::new();
     let mut seen_prompt_stage = false;
     for authored in &spec.stages {
-        match env.home.client_access(&spec.evaluator_did) {
-            Ok(access) => {
-                if let Err(error) = super::root_grants::grant_pending_root_readers(
-                    &access,
-                    env.scope,
-                    env.workspace,
-                    &mut root_grants,
-                )
-                .await
-                {
-                    tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(error.as_ref()), "the trial User could not grant pending root readers");
-                }
-            }
-            Err(error) => {
-                tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(error.as_ref()), "the trial User identity was unavailable for root grants");
-            }
+        if let Err(error) = super::root_grants::grant_pending_root_readers(
+            env.tenant.primary_access(),
+            env.scope,
+            env.tenant.workspace_root(),
+            &mut root_grants,
+        )
+        .await
+        {
+            tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(error.as_ref()), "the trial User could not grant pending root readers");
         }
         let mut reviewed = authored.clone();
         if authored.review_previous {
@@ -109,6 +98,13 @@ pub(super) async fn run_stages(spec: &TrialSpec, env: &StageEnv<'_>) -> Vec<Stag
             evidence.seed_drifted = true;
             evidence.provider_reason = None;
         }
+        if let Some(bindings) = env.bindings {
+            bindings.record_finished(
+                &stage.stage_id,
+                evidence.terminal_state.map(|state| state.as_str()),
+                evidence.failure_kind.map(OutcomeKind::as_str),
+            );
+        }
         let mut summary = spec.review.summarize(&evidence);
         summary["usage"] =
             serde_json::to_value(usage_of(&evidence.inference_calls)).unwrap_or(Value::Null);
@@ -127,13 +123,12 @@ pub(super) async fn run_stages(spec: &TrialSpec, env: &StageEnv<'_>) -> Vec<Stag
 pub(super) struct StageEnv<'a> {
     pub(super) agent_did: &'a str,
     pub(super) cancel: &'a CancellationToken,
-    pub(super) home: &'a EmbeddedHome,
-    pub(super) runtime: &'a RunningRuntime,
+    pub(super) cluster: &'a EvalCluster,
+    pub(super) tenant: &'a TenantHandle,
     pub(super) locator: &'a TrialLocator,
     pub(super) scope: &'a TrialScopeHandle,
-    pub(super) workspace: &'a Path,
-    pub(super) ready: &'a watch::Receiver<Reconciled>,
     pub(super) fixture: Option<&'a FixtureServer>,
+    pub(super) bindings: Option<&'a StageBindingStore>,
 }
 
 pub(super) async fn run_stage(
@@ -141,13 +136,51 @@ pub(super) async fn run_stage(
     env: &StageEnv<'_>,
     stage: &StageSpec,
 ) -> StageEvidence {
-    let StageEnv {
-        home,
-        locator,
-        workspace,
-        ..
-    } = *env;
-    let observed = submit_and_observe(spec, env, stage).await;
+    let node_index = match env.cluster.resolve_index(stage.node) {
+        Ok(index) => index,
+        Err(error) => {
+            return StageEvidence {
+                subject_agent: Some(super::super::super::subject_binding::SubjectAgent {
+                    slot: spec.agent_slot.clone(),
+                    agent_did: env.agent_did.to_owned(),
+                }),
+                stage_id: stage.stage_id.clone(),
+                request_id: None,
+                terminal_state: None,
+                failure_kind: Some(OutcomeKind::Infrastructure),
+                failure_detail: Some(error.to_string()),
+                seed_drifted: false,
+                provider_reason: None,
+                messages: Vec::new(),
+                tool_calls: Vec::new(),
+                inference_calls: Vec::new(),
+                captures: Default::default(),
+                prods: 0,
+            };
+        }
+    };
+    let (Ok(node), Ok(access)) = (env.cluster.node(node_index), env.tenant.access(node_index))
+    else {
+        return StageEvidence {
+            subject_agent: Some(super::super::super::subject_binding::SubjectAgent {
+                slot: spec.agent_slot.clone(),
+                agent_did: env.agent_did.to_owned(),
+            }),
+            stage_id: stage.stage_id.clone(),
+            request_id: None,
+            terminal_state: None,
+            failure_kind: Some(OutcomeKind::Infrastructure),
+            failure_detail: Some(format!("cluster node {node_index} is unavailable")),
+            seed_drifted: false,
+            provider_reason: None,
+            messages: Vec::new(),
+            tool_calls: Vec::new(),
+            inference_calls: Vec::new(),
+            captures: Default::default(),
+            prods: 0,
+        };
+    };
+    let observed = submit_and_observe(spec, env, stage, node_index, node, access).await;
     let stated = stated_provider_reason_of_calls(&observed.stage_inference.inference_calls);
     let ended_by_backend =
         observed.parked_for_backend || stated.is_some_and(|stated| stated.ended_by_backend);
@@ -156,18 +189,13 @@ pub(super) async fn run_stage(
         Some(OutcomeKind::Provider | OutcomeKind::Unknown)
     ) || ended_by_backend
     {
-        match home.client_access(&spec.evaluator_did) {
-            Ok(access) => {
-                is_untouched_harness_inference(
-                    &access,
-                    &locator.trial_node_did,
-                    &spec.inference,
-                    &observed.stage_inference,
-                )
-                .await
-            }
-            Err(error) => Err(error),
-        }
+        is_untouched_harness_inference(
+            access,
+            node.did(),
+            &spec.inference,
+            &observed.stage_inference,
+        )
+        .await
     } else {
         Ok(true)
     };
@@ -223,33 +251,25 @@ pub(super) async fn run_stage(
         messages: observed.evidence.messages,
         tool_calls: observed.evidence.tool_calls,
         inference_calls: observed.evidence.inference_calls,
-        captures: match home.client_access(&spec.evaluator_did) {
-            Ok(access) => {
-                run_captures_with_access(
-                    &access,
-                    &locator.trial_node_did,
-                    &locator.session_id,
-                    workspace,
-                    &stage.captures,
-                    CaptureBindings {
-                        subject: Some(&super::super::super::subject_binding::SubjectAgent {
-                            slot: spec.agent_slot.clone(),
-                            agent_did: env.agent_did.to_owned(),
-                        }),
-                        evaluator_did: Some(&spec.evaluator_did),
-                        request_id: observed.request_id.as_deref(),
-                        seed_doc_id: observed.seed_doc_id.as_deref(),
-                        prior_runs: observed.prior_runs.as_ref(),
-                        fixture: env.fixture,
-                    },
-                )
-                .await
-            }
-            Err(error) => {
-                tracing::warn!(%error, "eval captures have an invalid evaluator identity");
-                Default::default()
-            }
-        },
+        captures: run_captures_on_cluster(
+            env.cluster,
+            env.tenant,
+            node_index,
+            &env.locator.session_id,
+            &stage.captures,
+            CaptureBindings {
+                subject: Some(&super::super::super::subject_binding::SubjectAgent {
+                    slot: spec.agent_slot.clone(),
+                    agent_did: env.agent_did.to_owned(),
+                }),
+                evaluator_did: Some(&spec.evaluator_did),
+                request_id: observed.request_id.as_deref(),
+                seed_doc_id: observed.seed_doc_id.as_deref(),
+                prior_runs: observed.prior_runs.as_ref(),
+                fixture: env.fixture,
+            },
+        )
+        .await,
         prods: observed.prods,
     }
 }
@@ -298,27 +318,26 @@ impl ObservedStage {
 }
 
 async fn observe_stage_terminal(
-    node: &std::sync::Arc<EmbeddedNode>,
     access: &gents_store::config_client::ConfigAccess,
     cancel: &CancellationToken,
-    runtime: &RunningRuntime,
+    node: &NodeHandle,
     request_id: &str,
     remaining: Option<Duration>,
 ) -> (Result<TerminalObservation>, bool) {
     let watch_started = std::time::Instant::now();
     let stopped;
     let observed = nuclei::select! {
-        observed = await_submitted_terminal_with_access(node, access, request_id, remaining, GRACE, &NoHook) => {
+        observed = await_submitted_terminal_with_access(access, request_id, remaining, GRACE, &NoHook) => {
             stopped = false;
             observed
         }
         () = cancel.cancelled() => {
             stopped = true;
-            interrupt_and_settle(node, access, request_id).await
+            interrupt_and_settle(access, request_id).await
         }
         // Nothing is left to settle the request; the request may have settled
         // within the same poll, so one last unbounded read first.
-        () = runtime_exited(runtime) => {
+        () = node.wait_exited() => {
             let row = poll_request_with_access(access, request_id).await.ok().flatten();
             let settled = row.and_then(|row| {
                 let terminal_state = RequestLifecycleState::parse(row.lifecycle_state.as_deref()?)
@@ -343,21 +362,13 @@ async fn submit_and_observe(
     spec: &TrialSpec,
     env: &StageEnv<'_>,
     stage: &StageSpec,
+    node_index: usize,
+    node: &NodeHandle,
+    access: &gents_store::config_client::ConfigAccess,
 ) -> ObservedStage {
     let StageEnv {
-        cancel,
-        home,
-        runtime,
-        locator,
-        ..
+        cancel, locator, ..
     } = *env;
-    let access = match home.client_access(&spec.evaluator_did) {
-        Ok(access) => access,
-        Err(error) => {
-            tracing::warn!(%error, "eval stage has an invalid evaluator identity");
-            return ObservedStage::unsubmitted();
-        }
-    };
     let stage_started = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
     let deadline = stage.deadline_secs.map(Duration::from_secs);
     let started = Instant::now();
@@ -366,7 +377,7 @@ async fn submit_and_observe(
         .iter()
         .any(|capture| matches!(capture, Capture::Runs { .. }))
     {
-        match prior_runs(&access).await {
+        match prior_runs(access).await {
             Ok(prior) => Some(prior),
             Err(error) => {
                 tracing::warn!(
@@ -381,7 +392,9 @@ async fn submit_and_observe(
     } else {
         None
     };
-    let submit = submit(spec, env, stage, deadline, started);
+    let submit = submit(
+        spec, env, node_index, node, access, stage, deadline, started,
+    );
     // A cancel that lands between the request write and its return ends here
     // without interrupt_and_settle; the trial home is torn down with it.
     let submitted = nuclei::select! {
@@ -401,12 +414,21 @@ async fn submit_and_observe(
             if let Some(doc_id) = seed_doc_id.as_deref() {
                 env.scope.record_seed_doc(doc_id);
             }
-            if stage.settle && !already_quiet && !runtime.handle.is_finished() {
+            if let Some(bindings) = env.bindings {
+                bindings.record_submitted(
+                    &stage.stage_id,
+                    node_index,
+                    node.did(),
+                    None,
+                    seed_doc_id.as_deref(),
+                );
+            }
+            if stage.settle && !already_quiet && node.is_running() {
                 let budget = remaining_of(deadline, started);
                 nuclei::select! {
                     biased;
                     () = cancel.cancelled() => {}
-                    quiet = settle_trial(&access, env.scope, budget) => match quiet {
+                    quiet = settle_trial(access, env.scope, budget) => match quiet {
                         Ok(true) => {}
                         Ok(false) => tracing::warn!(
                             trial_id = %spec.trial_id,
@@ -423,7 +445,7 @@ async fn submit_and_observe(
                 }
             }
             let (failed_fires, failure_detail) =
-                fires_since(spec, &access, env.scope, stage, &stage_started, None).await;
+                fires_since(spec, access, env.scope, stage, &stage_started, None).await;
             return ObservedStage {
                 seed_doc_id,
                 prior_runs,
@@ -467,9 +489,18 @@ async fn submit_and_observe(
     if let Some(doc_id) = seed_doc_id.as_deref() {
         env.scope.record_seed_doc(doc_id);
     }
+    if let Some(bindings) = env.bindings {
+        bindings.record_submitted(
+            &stage.stage_id,
+            node_index,
+            node.did(),
+            Some(&request_id),
+            seed_doc_id.as_deref(),
+        );
+    }
 
     let (observed, stopped) =
-        observe_stage_terminal(&home.node, &access, cancel, runtime, &request_id, remaining).await;
+        observe_stage_terminal(access, cancel, node, &request_id, remaining).await;
     let observed = match observed {
         Ok(observed) => Some(observed),
         Err(error) => {
@@ -483,13 +514,13 @@ async fn submit_and_observe(
         }
     };
 
-    let settling = stage.settle && !stopped && !runtime.handle.is_finished() && observed.is_some();
+    let settling = stage.settle && !stopped && node.is_running() && observed.is_some();
     if settling {
         let budget = remaining_of(deadline, started);
         nuclei::select! {
             biased;
             () = cancel.cancelled() => {}
-            quiet = settle_trial(&access, env.scope, budget) => match quiet {
+            quiet = settle_trial(access, env.scope, budget) => match quiet {
                 Ok(true) => {}
                 Ok(false) => tracing::warn!(
                     trial_id = %spec.trial_id,
@@ -507,13 +538,13 @@ async fn submit_and_observe(
     }
 
     let (prods, prod_failed) = if settling {
-        continue_until_done(spec, env, stage, deadline, started).await
+        continue_until_done(spec, env, node, access, stage, deadline, started).await
     } else {
         (0, false)
     };
 
     let mut collected = true;
-    let mut evidence = collect_request_evidence_with_access(&access, &request_id)
+    let mut evidence = collect_request_evidence_with_access(access, &request_id)
         .await
         .unwrap_or_else(|error| {
             tracing::warn!(
@@ -535,8 +566,8 @@ async fn submit_and_observe(
     };
     if settling && collected {
         if let Err(error) = extend_with_later_requests(
-            &access,
-            &locator.trial_node_did,
+            access,
+            node.did(),
             &locator.session_id,
             &request_id,
             &mut evidence,
@@ -567,15 +598,8 @@ async fn submit_and_observe(
         }
     }
 
-    let (failed_fires, failure_detail) = fires_since(
-        spec,
-        &access,
-        env.scope,
-        stage,
-        &stage_started,
-        failure_kind,
-    )
-    .await;
+    let (failed_fires, failure_detail) =
+        fires_since(spec, access, env.scope, stage, &stage_started, failure_kind).await;
     ObservedStage {
         request_id: Some(request_id),
         seed_doc_id,
@@ -597,9 +621,13 @@ async fn submit_and_observe(
 
 /// Submits the stage's prompt, writes its seed document, or runs the harness
 /// action its seed names.
+#[allow(clippy::too_many_arguments)]
 async fn submit(
     spec: &TrialSpec,
     env: &StageEnv<'_>,
+    node_index: usize,
+    node: &NodeHandle,
+    access: &gents_store::config_client::ConfigAccess,
     stage: &StageSpec,
     deadline: Option<Duration>,
     started: Instant,
@@ -607,18 +635,28 @@ async fn submit(
     let Some(seed) = &stage.seed else {
         let request_id = uuid::Uuid::new_v4().to_string();
         await_session_goal_observation_ready(
-            env.home,
-            &spec.evaluator_did,
-            env.locator,
-            env.runtime,
+            access,
+            env.tenant.user_identity(),
+            node,
+            &env.locator.session_id,
             deadline,
         )
         .await?;
         env.scope.record_stage_request(&request_id);
+        if let Some(bindings) = env.bindings {
+            bindings.record_submitted(
+                &stage.stage_id,
+                node_index,
+                node.did(),
+                Some(&request_id),
+                None,
+            );
+        }
         submit_stage(
-            env.home,
-            &spec.evaluator_did,
-            env.locator,
+            access,
+            env.tenant.user_identity(),
+            node.did(),
+            &env.locator.session_id,
             env.agent_did,
             stage,
             &request_id,
@@ -633,16 +671,15 @@ async fn submit(
         ));
     };
     if let Some(action) = StageAction::of_seed(&seed.collection, &seed.document)? {
-        return super::action::run(spec, env, stage, &action).await;
+        return super::action::run(spec, env, node, access, stage, &action).await;
     }
     let schema =
-        super::install::resolve_seed_signing_schema(spec, env.home, &seed.collection).await?;
+        super::install::resolve_seed_signing_schema(spec, access, &seed.collection).await?;
     let Seeded { doc_id, submission } = seed_and_await_fire(
-        env.home,
+        node,
+        access,
         &spec.evaluator_did,
         env.scope,
-        env.ready,
-        env.runtime,
         stage,
         Some(&schema),
     )
@@ -695,6 +732,8 @@ async fn fires_since(
 async fn continue_until_done(
     spec: &TrialSpec,
     env: &StageEnv<'_>,
+    node: &NodeHandle,
+    access: &gents_store::config_client::ConfigAccess,
     stage: &StageSpec,
     deadline: Option<Duration>,
     started: Instant,
@@ -702,18 +741,9 @@ async fn continue_until_done(
     let StageEnv {
         agent_did,
         cancel,
-        home,
-        runtime,
         locator,
         ..
     } = *env;
-    let access = match home.client_access(&spec.evaluator_did) {
-        Ok(access) => access,
-        Err(error) => {
-            tracing::warn!(%error, "eval continuation has an invalid evaluator identity");
-            return (0, true);
-        }
-    };
     let Some(continuation) = &stage.continuation else {
         return (0, false);
     };
@@ -736,15 +766,7 @@ async fn continue_until_done(
     };
     let mut prods = 0;
     while prods < continuation.max && !cancel.is_cancelled() {
-        match capture_documents_with_access(
-            &access,
-            collection,
-            filter,
-            fields,
-            &locator.trial_node_did,
-        )
-        .await
-        {
+        match capture_documents_with_access(access, collection, filter, fields, node.did()).await {
             Ok(rows) if !rows.is_empty() => break,
             Ok(_) => {}
             Err(error) => {
@@ -765,10 +787,10 @@ async fn continue_until_done(
             biased;
             () = cancel.cancelled() => break,
             observed = await_session_goal_observation_ready(
-                home,
-                &spec.evaluator_did,
-                locator,
-                runtime,
+                access,
+                env.tenant.user_identity(),
+                node,
+                &locator.session_id,
                 remaining,
             ) => observed,
         };
@@ -786,9 +808,10 @@ async fn continue_until_done(
         }
         env.scope.record_stage_request(&request_id);
         if let Err(error) = submit_stage(
-            home,
-            &spec.evaluator_did,
-            locator,
+            access,
+            env.tenant.user_identity(),
+            node.did(),
+            &locator.session_id,
             agent_did,
             &prod,
             &request_id,
@@ -807,26 +830,19 @@ async fn continue_until_done(
         nuclei::select! {
             biased;
             () = cancel.cancelled() => break,
-            _ = await_submitted_terminal_with_access(&home.node, &access, &request_id, remaining, GRACE, &NoHook) => {}
+            _ = await_submitted_terminal_with_access(access, &request_id, remaining, GRACE, &NoHook) => {}
         }
         let remaining = remaining_of(deadline, started);
         nuclei::select! {
             biased;
             () = cancel.cancelled() => break,
-            _ = settle_trial(&access, env.scope, remaining) => {}
+            _ = settle_trial(access, env.scope, remaining) => {}
         }
     }
     (prods, false)
 }
 
-pub(super) async fn runtime_exited(runtime: &RunningRuntime) {
-    while !runtime.handle.is_finished() {
-        nuclei::time::sleep(POLL).await;
-    }
-}
-
 async fn interrupt_and_settle(
-    node: &std::sync::Arc<EmbeddedNode>,
     access: &gents_store::config_client::ConfigAccess,
     request_id: &str,
 ) -> Result<TerminalObservation> {
@@ -845,15 +861,7 @@ async fn interrupt_and_settle(
     )
     .await
     .context("interrupting a cancelled stage")?;
-    await_terminal_with_access(
-        node,
-        access,
-        request_id,
-        Some(Duration::ZERO),
-        GRACE,
-        &NoHook,
-    )
-    .await
+    await_terminal_with_access(access, request_id, Some(Duration::ZERO), GRACE, &NoHook).await
 }
 
 #[cfg(test)]

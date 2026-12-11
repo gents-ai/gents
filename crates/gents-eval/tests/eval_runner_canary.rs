@@ -1768,11 +1768,13 @@ async fn canary_request(endpoint: &str, run_id: &str) -> (Canary, RunRequest) {
                 fields: Vec::new(),
                 signer: false,
                 signed_by: None,
+                node: None,
             },
             Capture::File {
                 name: "notes".into(),
                 glob: "**/*.txt".into(),
                 text_paths: Default::default(),
+                node: None,
             },
         ],
         runs_dir: canary.runs_dir(),
@@ -1992,6 +1994,7 @@ fn trial<'a>(trials: &'a [TrialRecord], case_id: &str) -> &'a TrialRecord {
 fn locator(trial: &TrialRecord) -> TrialLocator {
     TrialLocator {
         trial_node_did: trial.identity.trial_node_did.clone(),
+        peer_node_dids: Vec::new(),
         session_id: trial.identity.session_id.clone(),
         home_hint: trial.identity.home_hint.clone(),
     }

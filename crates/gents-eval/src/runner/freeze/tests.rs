@@ -1206,6 +1206,7 @@ async fn freeze_persists_request_captures_and_refuses_a_changed_list() {
         fields: vec!["finding_id".into()],
         signer: false,
         signed_by: None,
+        node: None,
     }];
 
     let frozen = freeze(&launching.access, &request, Isolation::Embedded)

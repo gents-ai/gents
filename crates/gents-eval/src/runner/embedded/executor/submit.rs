@@ -1,7 +1,6 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use nuclei::sync::watch;
 use serde_json::Value;
 
 use super::action::{Delivery, DueSchedule};
@@ -9,9 +8,11 @@ use super::install::{bind_fixture_actors, create_document};
 use super::outcome::{failed_fires, fire_failure_kind, FailedFires, FireFailure};
 use super::scope::{resolve_trial_triggers, TrialScope, TrialScopeHandle};
 use super::settle::{remaining_of, request_counts, Quiet};
-use super::{Reconciled, POLL};
-use crate::runner::embedded::home::{EmbeddedHome, RunningRuntime, RUNTIME_READY_TIMEOUT};
-use crate::runner::executor::{StageSpec, TrialLocator};
+use super::POLL;
+use crate::runner::cluster::NodeHandle;
+use crate::runner::embedded::home::RUNTIME_READY_TIMEOUT;
+use crate::runner::embedded::observe::CollectionChanges;
+use crate::runner::executor::StageSpec;
 use crate::OutcomeKind;
 use gents_automation::goal::{
     load_client_session_goal_observation_state, SessionGoalObservationState,
@@ -19,6 +20,7 @@ use gents_automation::goal::{
 use gents_protocol::operations::request::MessageSendInput;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
+use gents_store::identity::NodeIdentity;
 
 /// How long a seed stage without its own deadline waits for a trigger to fire
 /// a request, or a seed that must be skipped waits for the home to be quiet.
@@ -98,36 +100,28 @@ pub(crate) fn seed_step(observation: &SeedObservation) -> SeedStep {
 }
 
 pub(super) async fn await_session_goal_observation_ready(
-    home: &EmbeddedHome,
-    evaluator_did: &str,
-    locator: &TrialLocator,
-    runtime: &RunningRuntime,
+    access: &ConfigAccess,
+    identity: &dyn NodeIdentity,
+    node: &NodeHandle,
+    session_id: &str,
     deadline: Option<Duration>,
 ) -> Result<()> {
-    if runtime.handle.is_finished() {
+    if !node.is_running() {
         return Ok(());
     }
-    let identity = home.evaluator(evaluator_did)?;
-    let access = home.client_access(evaluator_did)?;
-    let read = || {
-        load_client_session_goal_observation_state(
-            &access,
-            identity,
-            &locator.trial_node_did,
-            &locator.session_id,
-        )
-    };
+    let node_did = node.did();
+    let read =
+        || load_client_session_goal_observation_state(access, identity, node_did, session_id);
     if !matches!(read().await?, SessionGoalObservationState::Unknown(_)) {
         return Ok(());
     }
-    let mut changes =
-        gents_store::subscription_source::subscribe_collections(&home.node, ["GoalObservation"])?;
+    let mut changes = CollectionChanges::subscribe(access, "GoalObservation").await?;
     let wait_bound = deadline.map_or(RUNTIME_READY_TIMEOUT, |limit| {
         limit.min(RUNTIME_READY_TIMEOUT)
     });
     let timeout_at = nuclei::time::Instant::now() + wait_bound;
     loop {
-        if runtime.handle.is_finished() {
+        if !node.is_running() {
             return Ok(());
         }
         if !matches!(read().await?, SessionGoalObservationState::Unknown(_)) {
@@ -135,9 +129,9 @@ pub(super) async fn await_session_goal_observation_ready(
         }
         nuclei::select! {
             biased;
-            () = super::stage::runtime_exited(runtime) => return Ok(()),
+            () = node.wait_exited() => return Ok(()),
             received = nuclei::time::timeout_at(timeout_at, changes.recv()) => match received {
-                Ok(Some(_)) => {}
+                Ok(Some(())) => {}
                 Ok(None) | Err(_) => return Ok(()),
             }
         }
@@ -145,21 +139,20 @@ pub(super) async fn await_session_goal_observation_ready(
 }
 
 pub(super) async fn submit_stage(
-    home: &EmbeddedHome,
-    evaluator_did: &str,
-    locator: &TrialLocator,
+    access: &ConfigAccess,
+    identity: &dyn NodeIdentity,
+    node_did: &str,
+    session_id: &str,
     agent_did: &str,
     stage: &StageSpec,
     request_id: &str,
 ) -> Result<()> {
-    let identity = home.evaluator(evaluator_did)?;
-    let access = home.client_access(evaluator_did)?;
     gents::operations::request::send(
-        &access,
+        access,
         identity,
         MessageSendInput {
-            node_did: locator.trial_node_did.clone(),
-            session_id: Some(locator.session_id.clone()),
+            node_did: node_did.to_owned(),
+            session_id: Some(session_id.to_owned()),
             agent_did: Some(agent_did.to_string()),
             request_id: Some(request_id.to_string()),
             content: stage.prompt.clone(),
@@ -171,27 +164,17 @@ pub(super) async fn submit_stage(
     Ok(())
 }
 
-pub(super) async fn await_event_sources(ready: &watch::Receiver<Reconciled>) -> Result<()> {
-    let reconciled = nuclei::time::timeout(
-        RUNTIME_READY_TIMEOUT,
-        ready.clone().wait_for(Option::is_some),
-    )
-    .await
-    .context("waiting for the trial runtime's event sources")?
-    .context("the trial runtime stopped before its event sources were reconciled")?
-    .clone();
-    if let Some(Err(error)) = reconciled {
-        anyhow::bail!("the trial runtime's event sources did not reconcile: {error}");
-    }
-    Ok(())
+pub(super) async fn await_event_sources(node: &NodeHandle) -> Result<()> {
+    node.wait_event_sources_ready(RUNTIME_READY_TIMEOUT)
+        .await
+        .map_err(anyhow::Error::from)
 }
 
 pub(super) async fn seed_and_await_fire(
-    home: &EmbeddedHome,
+    node: &NodeHandle,
+    access: &ConfigAccess,
     evaluator_did: &str,
     scope: &TrialScopeHandle,
-    ready: &watch::Receiver<Reconciled>,
-    runtime: &RunningRuntime,
     stage: &StageSpec,
     trusted_schema: Option<&str>,
 ) -> Result<Seeded> {
@@ -200,14 +183,13 @@ pub(super) async fn seed_and_await_fire(
         !seed.expired_client_request,
         "expired client requests are trial fixtures, not event seeds"
     );
-    await_event_sources(ready).await?;
-    let access = home.client_access(evaluator_did)?;
+    await_event_sources(node).await?;
     let since = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
     let doc_id = create_document(
-        &access,
+        access,
         "eval.trial.seed_document",
         &seed.collection,
-        &bind_fixture_actors(&seed.document, home.did(), evaluator_did),
+        &bind_fixture_actors(&seed.document, node.did(), evaluator_did),
         trusted_schema,
     )
     .await?;
@@ -215,10 +197,9 @@ pub(super) async fn seed_and_await_fire(
     tracing::debug!(collection = %seed.collection, doc_id = %doc_id, "eval seed document written");
     let submission = await_fire(
         &FireWait {
-            home,
-            access: &access,
+            node,
+            access,
             scope,
-            runtime,
             stage,
             since: &since,
         },
@@ -234,10 +215,9 @@ pub(super) async fn seed_and_await_fire(
 
 /// The trial a stage waits in for what it caused to fire.
 pub(super) struct FireWait<'a> {
-    pub(super) home: &'a EmbeddedHome,
+    pub(super) node: &'a NodeHandle,
     pub(super) access: &'a ConfigAccess,
     pub(super) scope: &'a TrialScopeHandle,
-    pub(super) runtime: &'a RunningRuntime,
     pub(super) stage: &'a StageSpec,
     pub(super) since: &'a str,
 }
@@ -315,7 +295,7 @@ pub(super) async fn await_fire(
     loop {
         let window_ended = started.elapsed() >= window;
         let read = watched.observe(wait).await;
-        let observable = read.is_ok() && !wait.runtime.handle.is_finished();
+        let observable = read.is_ok() && wait.node.is_running();
         let seen = read.as_ref().ok();
         let observation = SeedObservation {
             expect_fire,

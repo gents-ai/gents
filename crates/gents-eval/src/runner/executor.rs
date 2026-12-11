@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::runner::cluster::NodeTarget;
 use crate::runner::embedded::observe::{InferenceCallEvidence, MessageEvidence, ToolCallEvidence};
 use crate::runner::progress::StageProgress;
 use crate::runner::scripted::ScriptKey;
@@ -149,6 +150,8 @@ pub struct StageSpec {
     pub continuation: Option<gents_documents::EvalContinuation>,
     #[serde(default)]
     pub review_previous: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<NodeTarget>,
     pub captures: Vec<Capture>,
 }
 
@@ -158,6 +161,8 @@ pub enum Capture {
     Schema {
         name: String,
         collections: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node: Option<NodeTarget>,
     },
     Documents {
         name: String,
@@ -168,6 +173,8 @@ pub enum Capture {
         signer: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         signed_by: Option<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node: Option<NodeTarget>,
     },
     File {
         name: String,
@@ -176,13 +183,38 @@ pub enum Capture {
         /// alone, so retained text is bounded by what the case names.
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         text_paths: BTreeSet<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node: Option<NodeTarget>,
     },
     Runs {
         name: String,
         trigger_id: Option<String>,
         source_collection: Option<String>,
         of_seed: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node: Option<NodeTarget>,
     },
+}
+
+impl Capture {
+    pub fn node(&self) -> Option<NodeTarget> {
+        match self {
+            Self::Schema { node, .. }
+            | Self::Documents { node, .. }
+            | Self::File { node, .. }
+            | Self::Runs { node, .. } => *node,
+        }
+    }
+
+    pub fn on_node(mut self, target: NodeTarget) -> Self {
+        match &mut self {
+            Self::Schema { node, .. }
+            | Self::Documents { node, .. }
+            | Self::File { node, .. }
+            | Self::Runs { node, .. } => *node = Some(target),
+        }
+        self
+    }
 }
 
 fn fire_expected() -> bool {
@@ -195,6 +227,7 @@ impl From<&EvalCapture> for Capture {
             EvalCapture::Schema { name, collections } => Self::Schema {
                 name: name.clone(),
                 collections: collections.clone(),
+                node: None,
             },
             EvalCapture::Documents {
                 name,
@@ -210,11 +243,13 @@ impl From<&EvalCapture> for Capture {
                 fields: fields.clone(),
                 signer: *signer,
                 signed_by: signed_by.clone(),
+                node: None,
             },
             EvalCapture::File { name, glob } => Self::File {
                 name: name.clone(),
                 glob: glob.clone(),
                 text_paths: BTreeSet::new(),
+                node: None,
             },
             EvalCapture::Runs {
                 name,
@@ -226,6 +261,7 @@ impl From<&EvalCapture> for Capture {
                 trigger_id: trigger_id.clone(),
                 source_collection: source_collection.clone(),
                 of_seed: *of_seed,
+                node: None,
             },
         }
     }
@@ -234,6 +270,8 @@ impl From<&EvalCapture> for Capture {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrialLocator {
     pub trial_node_did: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub peer_node_dids: Vec<String>,
     pub session_id: String,
     /// A locator only. Never identity.
     pub home_hint: Option<String>,

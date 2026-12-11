@@ -1,3 +1,4 @@
+pub mod cluster;
 pub mod divergence;
 pub mod embedded;
 pub mod executor;
@@ -19,6 +20,12 @@ pub mod subject_binding;
 mod trial;
 pub mod view;
 
+pub use cluster::{
+    prepare_home_for_server, read_stage_bindings, trial_ceiling_for_nodes, ChildBashMode,
+    ChildProcessConfig, ChildProcessNodeControl, ClusterError, EvalCluster, InProcessNodeControl,
+    InProcessNodeSpec, NodeControl, NodeHandle, NodeTarget, NodeTopology, Placement, Scope,
+    StageBindingEntry, StageBindingRecord, StageBindingStore, TenantHandle, STAGE_BINDINGS_FILE,
+};
 pub use executor::{
     Capture, CaptureResult, FileRef, FixtureDocument, FixtureFile, InferenceBinding, Isolation,
     StageEvidence, StageSpec, TrialEvidence, TrialExecutor, TrialFixtures, TrialLocator, TrialSpec,

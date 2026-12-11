@@ -1,3 +1,4 @@
+#[cfg(test)]
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,12 +9,14 @@ use gents_protocol::transcript::present_message;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+#[cfg(test)]
 use gents::defra_node::Node as EmbeddedNode;
 use gents_observe::observe::run_timeline::rows::{RunTimelineRows, TimelineToolCallRow};
-use gents_store::config_client::ConfigAccess;
+use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
 use gents_store::graphql::escape_graphql_string;
 #[cfg(test)]
 use gents_store::graphql::{first_row, graphql_with_transaction_retry};
+use gents_store::subscription_source::ChangeSubscription;
 
 #[async_trait::async_trait]
 pub trait ObservationHook: Send + Sync {
@@ -108,37 +111,88 @@ pub struct RequestEvidence {
     pub profile_id: Option<String>,
 }
 
+/// Collection change stream over either a local embedded node or an authenticated
+/// remote GraphQL endpoint, renewing automatically on [`SubscriptionEnd::RenewalDue`].
+pub(crate) enum CollectionChanges {
+    Local(ChangeSubscription),
+    Remote {
+        access: ConfigAccess,
+        query: String,
+        changes: GraphqlSubscription,
+    },
+}
+
+impl CollectionChanges {
+    pub(crate) async fn subscribe(access: &ConfigAccess, collection: &str) -> Result<Self> {
+        if let Some(node) = access.local_node() {
+            Ok(Self::Local(
+                gents_store::subscription_source::subscribe_collections(node, [collection])?,
+            ))
+        } else {
+            let query = format!("subscription {{ {collection} {{ _docID }} }}");
+            let changes = access
+                .subscribe(&query)
+                .await
+                .with_context(|| format!("subscribing to {collection} over GraphQL"))?;
+            Ok(Self::Remote {
+                access: access.clone(),
+                query,
+                changes,
+            })
+        }
+    }
+
+    pub(crate) async fn recv(&mut self) -> Option<()> {
+        match self {
+            Self::Local(changes) => changes.recv().await.map(|_| ()),
+            Self::Remote {
+                access,
+                query,
+                changes,
+            } => loop {
+                match changes.recv().await {
+                    Ok(Some(_)) => return Some(()),
+                    Ok(None) if changes.end() == Some(SubscriptionEnd::RenewalDue) => {
+                        match access.subscribe(query).await {
+                            Ok(renewed) => *changes = renewed,
+                            Err(_) => return None,
+                        }
+                    }
+                    Ok(None) | Err(_) => return None,
+                }
+            },
+        }
+    }
+}
+
 /// Read `AgentRequest { lifecycle_state session_id }` on each request change
 /// until the request is terminal or the deadline-and-grace window ends; an
 /// absent deadline waits for the request's own terminal state.
 /// Terminal evidence requires a durable terminal state; interrupt intent and
 /// an expired grace leave `terminal_state` absent.
 pub(crate) async fn await_terminal_with_access(
-    node: &Arc<EmbeddedNode>,
     access: &ConfigAccess,
     request_id: &str,
     deadline: Option<Duration>,
     grace: Duration,
     hook: &dyn ObservationHook,
 ) -> Result<TerminalObservation> {
-    await_terminal_inner(node, access, request_id, deadline, grace, hook, false).await
+    await_terminal_inner(access, request_id, deadline, grace, hook, false).await
 }
 
 /// DefraDB relationship revocations do not publish a request change. Lost access
 /// is therefore observed on the next request update, deadline, or cancellation.
 pub(crate) async fn await_submitted_terminal_with_access(
-    node: &Arc<EmbeddedNode>,
     access: &ConfigAccess,
     request_id: &str,
     deadline: Option<Duration>,
     grace: Duration,
     hook: &dyn ObservationHook,
 ) -> Result<TerminalObservation> {
-    await_terminal_inner(node, access, request_id, deadline, grace, hook, true).await
+    await_terminal_inner(access, request_id, deadline, grace, hook, true).await
 }
 
 async fn await_terminal_inner(
-    node: &Arc<EmbeddedNode>,
     access: &ConfigAccess,
     request_id: &str,
     deadline: Option<Duration>,
@@ -146,8 +200,7 @@ async fn await_terminal_inner(
     hook: &dyn ObservationHook,
     mut must_be_visible: bool,
 ) -> Result<TerminalObservation> {
-    let mut changes =
-        gents_store::subscription_source::subscribe_collections(node, ["AgentRequest"])?;
+    let mut changes = CollectionChanges::subscribe(access, "AgentRequest").await?;
     let started = std::time::Instant::now();
     let mut interrupted_on_deadline = false;
     let mut interrupted_for_backend = false;
@@ -558,7 +611,7 @@ mod tests {
         grace: Duration,
     ) -> Result<TerminalObservation> {
         let access = ConfigAccess::local(node.clone());
-        await_terminal_with_access(node, &access, request_id, deadline, grace, &NoHook).await
+        await_terminal_with_access(&access, request_id, deadline, grace, &NoHook).await
     }
     use gents_protocol::request_lifecycle::RequestLifecycleState;
     use serde_json::Value;
@@ -1011,7 +1064,6 @@ mod tests {
                 .await;
             }
             let observed = await_terminal_with_access(
-                &home.node,
                 &access,
                 &request_id,
                 Some(Duration::ZERO),
@@ -1053,14 +1105,7 @@ mod tests {
         };
         let (observed, ()) = nuclei::time::timeout(Duration::from_secs(10), async {
             nuclei::join!(
-                await_terminal_with_access(
-                    &home.node,
-                    &access,
-                    "req-later",
-                    None,
-                    Duration::ZERO,
-                    &hook,
-                ),
+                await_terminal_with_access(&access, "req-later", None, Duration::ZERO, &hook,),
                 writer,
             )
         })
@@ -1083,7 +1128,6 @@ mod tests {
         let result = nuclei::time::timeout(
             Duration::from_secs(2),
             await_submitted_terminal_with_access(
-                &home.node,
                 &access,
                 "unavailable",
                 None,
@@ -1164,7 +1208,6 @@ mod tests {
         let result = nuclei::time::timeout(
             Duration::from_secs(5),
             await_submitted_terminal_with_access(
-                &home.node,
                 &reader_access,
                 "req-revoked",
                 None,
@@ -1220,7 +1263,6 @@ mod tests {
             interrupts: std::sync::atomic::AtomicUsize::new(0),
         };
         let observed = await_terminal_with_access(
-            &home.node,
             &ConfigAccess::local(home.node.clone()),
             "req-stuck",
             Some(Duration::from_millis(200)),

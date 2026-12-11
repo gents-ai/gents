@@ -180,6 +180,7 @@ impl TrialExecutor for ScriptedExecutor {
 fn locator(did: &str) -> TrialLocator {
     TrialLocator {
         trial_node_did: did.to_string(),
+        peer_node_dids: Vec::new(),
         session_id: String::new(),
         home_hint: None,
     }

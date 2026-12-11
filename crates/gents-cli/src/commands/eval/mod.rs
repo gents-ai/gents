@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use gents_eval::checks::CheckRegistry;
 use gents_eval::optimization::Proposer;
-use gents_eval::runner::embedded::EmbeddedExecutor;
-use gents_eval::runner::{RunOptions, TrialExecutor};
+use gents_eval::runner::embedded::HostDrivenExecutor;
+use gents_eval::runner::{Placement, RunOptions, TrialExecutor};
 use nuclei::sync::CancellationToken;
 use serde::Serialize;
 
@@ -102,7 +102,39 @@ pub(crate) fn usage_error(command: &EvalCommand) -> Option<String> {
 
 pub(crate) async fn dispatch(command: EvalCommand, runtime: edge::Edge) -> Result<()> {
     let contained = command.allows_host_bash();
-    if contained {
+    let container_spec = match command.container_spec() {
+        Some(path) => {
+            let bytes = std::fs::read(path)
+                .with_context(|| format!("reading --container-spec {}", path.display()))?;
+            let spec: gents_eval::runner::cluster::ContainerSpec =
+                serde_json::from_slice(&bytes)
+                    .with_context(|| format!("parsing --container-spec {}", path.display()))?;
+            anyhow::ensure!(
+                spec.image_id.starts_with("sha256:") && spec.image_id.len() == 71,
+                "container_spec.image_id must be a sha256 digest"
+            );
+            anyhow::ensure!(
+                spec.relay_dir.is_dir(),
+                "container_spec.relay_dir {} does not exist",
+                spec.relay_dir.display()
+            );
+            anyhow::ensure!(
+                spec.relay_script.is_file(),
+                "container_spec.relay_script {} does not exist",
+                spec.relay_script.display()
+            );
+            anyhow::ensure!(
+                matches!(
+                    command.executor_mode(),
+                    crate::cli::EvalExecutorArg::ChildProcess
+                ),
+                "--container-spec requires --executor child-process"
+            );
+            Some(spec)
+        }
+        None => None,
+    };
+    if contained && container_spec.is_none() {
         containment::verify()?;
     }
     if matches!(
@@ -140,13 +172,24 @@ pub(crate) async fn dispatch(command: EvalCommand, runtime: edge::Edge) -> Resul
         init::preflight(args).await?;
     }
     let ctx = EvalContext::resolve(command.scope(), runtime).await?;
-    let executor = EmbeddedExecutor::new(
-        crate::embedded_runtime_options(),
-        ctx.runs_dir(),
-        ctx.runtime.clone(),
-    )
+    let executor = match command.executor_mode() {
+        crate::cli::EvalExecutorArg::ChildProcess => HostDrivenExecutor::child_process(
+            std::env::current_exe().context("resolving gents executable for child-process eval")?,
+            Placement::dedicated_single(),
+            ctx.runs_dir(),
+            ctx.runtime.clone(),
+        )?,
+        crate::cli::EvalExecutorArg::InProcess => HostDrivenExecutor::in_process(
+            crate::embedded_runtime_options(),
+            Placement::dedicated_single(),
+            ctx.runs_dir(),
+            ctx.runtime.clone(),
+        )?,
+    }
     .with_evaluator_identity(ctx.evaluator.clone(), ctx.client_signing.clone());
-    let executor = if contained {
+    let executor = if let Some(spec) = container_spec {
+        executor.with_container_spec(spec)
+    } else if contained {
         tracing::warn!(
             "--allow-host-bash: a subject whose definition opts in runs host bash unsandboxed; \
              this process must run inside a container"

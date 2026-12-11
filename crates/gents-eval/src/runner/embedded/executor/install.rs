@@ -869,7 +869,7 @@ pub(super) async fn create_document(
 
 pub(super) async fn resolve_seed_signing_schema(
     spec: &TrialSpec,
-    home: &EmbeddedHome,
+    access: &ConfigAccess,
     collection: &str,
 ) -> Result<String> {
     let trusted = trusted_seed_schema(spec, collection)?;
@@ -882,9 +882,8 @@ pub(super) async fn resolve_seed_signing_schema(
     if !agent_authored {
         return Ok(trusted);
     }
-    let local = ConfigAccess::local(home.node.clone());
     let Ok(live_sdl) =
-        gents_pack::pack::authoring::export::collection_sdl(&local, collection).await
+        gents_pack::pack::authoring::export::collection_sdl(access, collection).await
     else {
         return Ok(trusted);
     };

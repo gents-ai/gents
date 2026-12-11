@@ -18,6 +18,7 @@ use super::stage::StageEnv;
 use super::submit::{
     await_event_sources, await_fire, FireWait, SeedRead, StageSubmission, Watched,
 };
+use crate::runner::cluster::NodeHandle;
 use crate::runner::executor::{StageSpec, TrialSpec};
 use crate::runner::harness::{CallbackDelivery, ScheduleSelector, StageAction};
 use crate::OutcomeKind;
@@ -26,24 +27,24 @@ use crate::OutcomeKind;
 pub(super) async fn run(
     spec: &TrialSpec,
     env: &StageEnv<'_>,
+    node: &NodeHandle,
+    access: &ConfigAccess,
     stage: &StageSpec,
     action: &StageAction,
 ) -> Result<(Option<String>, StageSubmission)> {
-    await_event_sources(env.ready).await?;
-    let access = env.home.client_access(&spec.evaluator_did)?;
+    await_event_sources(node).await?;
     let since = Utc::now().to_rfc3339_opts(SecondsFormat::Nanos, true);
     let wait = FireWait {
-        home: env.home,
-        access: &access,
+        node,
+        access,
         scope: env.scope,
-        runtime: env.runtime,
         stage,
         since: &since,
     };
     match action {
         StageAction::FireSchedule(selector) => {
             let current = env.scope.snapshot();
-            let due = match DueSchedule::resolve(&access, &current, selector).await? {
+            let due = match DueSchedule::resolve(access, &current, selector).await? {
                 Ok(due) => due,
                 Err(detail) => return Ok((None, unconfigured(detail))),
             };
@@ -52,7 +53,7 @@ pub(super) async fn run(
             Ok((None, submission))
         }
         StageAction::DeliverCallback(delivery) => {
-            let sent = match Delivery::send(spec, env, &access, delivery).await? {
+            let sent = match Delivery::send(spec, node, access, delivery).await? {
                 Ok(sent) => sent,
                 Err(detail) => return Ok((None, unconfigured(detail))),
             };
@@ -122,9 +123,12 @@ impl DueSchedule {
     /// request before it advances the cursor, so a cursor seen advanced with
     /// no request seen was not advanced by this stage's fire.
     pub(super) async fn observe(&self, wait: &FireWait<'_>) -> Result<SeedRead> {
-        let node_did = wait.home.did();
+        let local_node = wait.node.control().local_node().context(
+            "$fire_schedule requires an in-process node until the authenticated schedule operation lands",
+        )?;
+        let node_did = wait.node.did();
         let scope = [(node_did.to_owned(), self.trigger_id.clone())];
-        let cursor = load_trigger_next_run_at_batch(&wait.home.node, &scope)
+        let cursor = load_trigger_next_run_at_batch(&local_node, &scope)
             .await
             .pop()
             .context("the schedule cursor read returned nothing")??;
@@ -135,7 +139,7 @@ impl DueSchedule {
         let now = Utc::now();
         if fired.is_none() && fires.failures.is_empty() && !due(cursor.as_deref(), now) {
             update_trigger_runtime_fields(
-                &wait.home.node,
+                &local_node,
                 node_did,
                 &self.trigger_id,
                 TriggerRuntimeUpdate {
@@ -188,17 +192,17 @@ impl Delivery {
     /// the binding cannot be delivered to.
     pub(super) async fn send(
         spec: &TrialSpec,
-        env: &StageEnv<'_>,
+        node: &NodeHandle,
         access: &ConfigAccess,
         delivery: &CallbackDelivery,
     ) -> Result<Result<Self, String>> {
-        let node_did = env.home.did();
+        let node_did = node.did();
         let binding_id = &delivery.binding_id;
         let collection = match source_collection(access, node_did, binding_id).await? {
             Ok(collection) => collection,
             Err(detail) => return Ok(Err(detail)),
         };
-        let schema = match resolve_seed_signing_schema(spec, env.home, &collection).await {
+        let schema = match resolve_seed_signing_schema(spec, access, &collection).await {
             Ok(schema) => schema,
             Err(error) => {
                 return Ok(Err(format!(
@@ -245,7 +249,7 @@ impl Delivery {
                 .field(invocation::ERROR),
         )
         .filter(
-            Filter::eq(invocation::OWNER_NODE_DID, wait.home.did()).and(Filter::eq(
+            Filter::eq(invocation::OWNER_NODE_DID, wait.node.did()).and(Filter::eq(
                 invocation::IDEMPOTENCY_KEY,
                 self.idempotency_key.as_str(),
             )),
@@ -259,9 +263,9 @@ impl Delivery {
             let callback_id = row["callback_id"].as_str().unwrap_or_default();
             let action_journal = row["action_journal"].as_str();
             let attempts = row["attempts"].as_i64().unwrap_or(0);
-            if !gents_automation::triggers::callback::invocation_is_final(
-                &wait.home.node,
-                wait.home.did(),
+            if !gents_automation::triggers::callback::invocation_is_final_with_access(
+                wait.access,
+                wait.node.did(),
                 callback_id,
                 state,
                 action_journal,
