@@ -177,7 +177,9 @@ impl Paired {
             backup,
         };
         paired.lists(&paired.backup, &key).await;
-        paired.enrolls_backup().await?;
+        paired
+            .enrolls_backup(&paired.backup_home, &paired.backup)
+            .await?;
         Ok(paired)
     }
 
@@ -224,11 +226,14 @@ impl Paired {
     /// Has the account enrol the voter key the backup's node created in its
     /// own directory, and drives the active device's blocks into the next
     /// epoch, from which the key counts and the backup may take over.
-    async fn enrolls_backup(&self) -> anyhow::Result<()> {
+    pub(in crate::local::document_acp) async fn enrolls_backup(
+        &self,
+        home: &DeviceHome,
+        backup: &Arc<Node>,
+    ) -> anyhow::Result<()> {
         use acp::RemotePolicies as _;
-        let desk = super::super::HomeDesk::open(&self.backup_home.data, &self.backup_home.key)?
-            .expect("a shared home");
-        desk.attach(&self.backup);
+        let desk = super::super::HomeDesk::open(&home.data, &home.key)?.expect("a shared home");
+        desk.attach(backup);
         let peer = crate::test_support::device_peers::HomePeer::new(desk);
         super::super::enroll_voter(&self.active, &self.owner, &self.account()?, &peer).await?;
         let hosted = self.active.embedded_vera().expect("the home runs its node");
@@ -241,14 +246,10 @@ impl Paired {
             provider.add_policy(&owner, POLICY, None).await?;
         }
         let reached = height()?;
-        found_on_node(
-            &self.backup,
-            "the backup reaches the next epoch",
-            async || {
-                let status = self.backup.vera_acp()?.light_client_status().ok()?;
-                (status.height >= reached).then_some(())
-            },
-        )
+        found_on_node(backup, "the backup reaches the next epoch", async || {
+            let status = backup.vera_acp()?.light_client_status().ok()?;
+            (status.height >= reached).then_some(())
+        })
         .await;
         Ok(())
     }

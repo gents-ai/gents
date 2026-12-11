@@ -214,6 +214,7 @@ async fn two_backups_take_over_a_home_whose_active_device_is_gone() -> anyhow::R
     third_home.create_paired(pairing).await?;
     let (third, _) = third_home.serve().await?;
     paired.lists(&paired.backup, &third_key).await;
+    paired.enrolls_backup(&third_home, &third).await?;
     let gone = GonePeer(paired.key_of(&paired.active_home)?);
     paired.active.shutdown().await?;
 
