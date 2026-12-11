@@ -37,6 +37,25 @@ pub(super) async fn install(
     core_pack_archives: gents::core_packs::Archives<'_>,
     isolation: Isolation,
 ) -> Result<InstalledTrial> {
+    install_with_runtime_workspace(
+        spec,
+        home,
+        workspace,
+        workspace,
+        core_pack_archives,
+        isolation,
+    )
+    .await
+}
+
+pub(super) async fn install_with_runtime_workspace(
+    spec: &TrialSpec,
+    home: &EmbeddedHome,
+    host_workspace: &Path,
+    runtime_workspace: &Path,
+    core_pack_archives: gents::core_packs::Archives<'_>,
+    isolation: Isolation,
+) -> Result<InstalledTrial> {
     let (manifest, assets) = read_pack(&spec.pack_dir)?;
     let digest = digest_declared_assets(&manifest, |path| {
         assets
@@ -118,7 +137,7 @@ pub(super) async fn install(
     let config = config
         .bind_inference(&manifest, &slots)
         .context(BINDING_SLOTS)?;
-    let config = root_host_tools(config, workspace)?;
+    let config = root_host_tools(config, runtime_workspace)?;
     for path in &manifest.schemas {
         let bytes = assets
             .get(path)
@@ -266,7 +285,7 @@ pub(super) async fn install(
         })
         .map(|agent| agent.agent_did.clone())
         .collect::<Vec<_>>();
-    install_workspace_root(&access, &node_did, workspace, &root_readers).await?;
+    install_workspace_root(&access, &node_did, runtime_workspace, &root_readers).await?;
     install_core_packs(spec, home, &node_did, &agent_did, core_pack_archives).await?;
     let mut fixtures = spec.fixtures.clone();
     for fixture in &mut fixtures.documents {
@@ -283,6 +302,7 @@ pub(super) async fn install(
                 .clone();
         }
     }
+    let workspace = host_workspace;
     let mut owners = std::collections::BTreeSet::new();
     for fixture in &fixtures.documents {
         if fixture.session_agent_owned {
@@ -869,7 +889,7 @@ pub(super) async fn create_document(
 
 pub(super) async fn resolve_seed_signing_schema(
     spec: &TrialSpec,
-    home: &EmbeddedHome,
+    access: &ConfigAccess,
     collection: &str,
 ) -> Result<String> {
     let trusted = trusted_seed_schema(spec, collection)?;
@@ -882,9 +902,8 @@ pub(super) async fn resolve_seed_signing_schema(
     if !agent_authored {
         return Ok(trusted);
     }
-    let local = ConfigAccess::local(home.node.clone());
     let Ok(live_sdl) =
-        gents_pack::pack::authoring::export::collection_sdl(&local, collection).await
+        gents_pack::pack::authoring::export::collection_sdl(access, collection).await
     else {
         return Ok(trusted);
     };

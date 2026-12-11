@@ -27,6 +27,7 @@ type SpecEdit<'a> = Box<dyn Fn(&mut TrialSpec) + 'a>;
 pub(super) struct EmbeddedTrial<'a> {
     directory: &'a Path,
     name: &'a str,
+    retained_home: Option<PathBuf>,
     write_pack: Option<PackWriter<'a>>,
     edit_spec: Option<SpecEdit<'a>>,
     core_pack_archives: Vec<(String, Vec<u8>)>,
@@ -37,9 +38,17 @@ impl<'a> EmbeddedTrial<'a> {
         Self {
             directory,
             name,
+            retained_home: None,
             write_pack: None,
             edit_spec: None,
             core_pack_archives: Vec::new(),
+        }
+    }
+
+    pub(super) fn retained_at(self, home_dir: PathBuf) -> Self {
+        Self {
+            retained_home: Some(home_dir),
+            ..self
         }
     }
 
@@ -94,7 +103,10 @@ impl<'a> EmbeddedTrial<'a> {
         if let Some(edit_spec) = &self.edit_spec {
             edit_spec(&mut spec);
         }
-        let mut home = EmbeddedHome::create_temp(self.name).await.unwrap();
+        let mut home = match &self.retained_home {
+            Some(path) => EmbeddedHome::create_retained(path).await.unwrap(),
+            None => EmbeddedHome::create_temp(self.name).await.unwrap(),
+        };
         bind_test_evaluator(&mut spec, &mut home);
         (home, spec)
     }
@@ -511,6 +523,7 @@ async fn recollect_preserves_missing_terminal_evidence_as_infrastructure() {
         .agent_did;
     let locator = TrialLocator {
         trial_node_did: home.did().to_owned(),
+        peer_node_dids: Vec::new(),
         session_id: "s-1".into(),
         home_hint: Some("trial".into()),
     };
@@ -523,19 +536,21 @@ async fn recollect_preserves_missing_terminal_evidence_as_infrastructure() {
         settle: false,
         continuation: None,
         review_previous: false,
+        node: None,
         captures: Vec::new(),
     };
+    let client = home.client_access(&spec.evaluator_did).unwrap();
     super::submit::submit_stage(
-        &home,
-        &spec.evaluator_did,
-        &locator,
+        &client,
+        evaluator.as_ref(),
+        &locator.trial_node_did,
+        &locator.session_id,
         &agent_did,
         &stage,
         "retained-processing",
     )
     .await
     .unwrap();
-    let client = home.client_access(&spec.evaluator_did).unwrap();
     let agents = client
         .execute("{ Agent { agent_did creation_nonce } }")
         .await
@@ -590,9 +605,10 @@ async fn recollect_preserves_missing_terminal_evidence_as_infrastructure() {
     .await
     .unwrap();
     super::submit::submit_stage(
-        &home,
-        &spec.evaluator_did,
-        &locator,
+        &client,
+        evaluator.as_ref(),
+        &locator.trial_node_did,
+        &locator.session_id,
         &agent_did,
         &stage,
         "retained-pending",
@@ -641,6 +657,7 @@ async fn recollect_preserves_missing_terminal_evidence_as_infrastructure() {
         fields: vec!["request_id".into()],
         signer: false,
         signed_by: None,
+        node: None,
     };
     let evidence = executor.recollect(&locator, &[capture]).await.unwrap();
     assert_eq!(evidence.stages.len(), 2);
@@ -707,6 +724,7 @@ async fn recollect_refuses_a_home_hint_outside_the_runs_directory() {
     );
     let locator = |hint: &str| TrialLocator {
         trial_node_did: node_did.clone(),
+        peer_node_dids: Vec::new(),
         session_id: "s-1".to_string(),
         home_hint: Some(hint.to_string()),
     };
@@ -751,6 +769,7 @@ async fn recollect_refuses_a_home_hint_that_resolves_outside_the_runs_directory(
     for hint in ["linked", "real", "ws"] {
         let locator = TrialLocator {
             trial_node_did: "did:key:zAny".to_string(),
+            peer_node_dids: Vec::new(),
             session_id: "s-1".to_string(),
             home_hint: Some(hint.to_string()),
         };

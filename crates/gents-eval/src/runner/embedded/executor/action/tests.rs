@@ -10,12 +10,16 @@ use nuclei::sync::CancellationToken;
 use serde_json::json;
 
 use super::*;
+use crate::runner::cluster::in_process::EventSourcesReadyObserver;
+use crate::runner::cluster::{
+    EvalCluster, InProcessNodeControl, NodeControl as _, NodeHandle, Scope, TenantHandle,
+};
+use crate::runner::embedded::executor::close;
 use crate::runner::embedded::executor::install::install;
 use crate::runner::embedded::executor::stage::run_stage;
 use crate::runner::embedded::executor::tests::{
     bind_test_evaluator, configured_trial, frozen_binding, materialized_digest, write_slot_pack,
 };
-use crate::runner::embedded::executor::{close, EventSourcesReady};
 use crate::runner::embedded::home::{boot_runtime, EmbeddedHome};
 use crate::runner::executor::Isolation;
 use crate::runner::executor::{Capture, CaptureResult, FixtureDocument, TrialLocator};
@@ -23,6 +27,7 @@ use crate::runner::harness::server::FixtureServer;
 use crate::runner::harness::{
     Route, ServerFixture, DELIVER_CALLBACK, FIRE_SCHEDULE, REQUESTS_COLLECTION,
 };
+use gents_store::config_client::GraphqlEndpoint;
 
 fn harness_stage(stage_id: &str, collection: &str, document: Value) -> StageSpec {
     StageSpec {
@@ -40,12 +45,14 @@ fn harness_stage(stage_id: &str, collection: &str, document: Value) -> StageSpec
         settle: false,
         continuation: None,
         review_previous: false,
+        node: None,
         captures: vec![
             Capture::Runs {
                 name: "runs".into(),
                 trigger_id: Some("morning-trigger".into()),
                 source_collection: None,
                 of_seed: false,
+                node: None,
             },
             Capture::Documents {
                 name: "fetches".into(),
@@ -54,6 +61,7 @@ fn harness_stage(stage_id: &str, collection: &str, document: Value) -> StageSpec
                 fields: vec!["path".into(), "status".into(), "stage_id".into()],
                 signer: false,
                 signed_by: None,
+                node: None,
             },
         ],
     }
@@ -115,7 +123,7 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
     let agent_did = installed.agent_did.clone();
     let (event_sources_ready, ready) = watch::channel(None);
     let options = DocumentRuntimeOptions {
-        runtime_snapshot_observer: Some(Arc::new(EventSourcesReady(event_sources_ready))),
+        runtime_snapshot_observer: Some(Arc::new(EventSourcesReadyObserver(event_sources_ready))),
         ..Default::default()
     };
     let (runtime, _agent) = boot_runtime(&home, home.node_identity.clone(), options)
@@ -123,12 +131,28 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
         .unwrap();
     let locator = TrialLocator {
         trial_node_did: home.did().to_owned(),
+        peer_node_dids: Vec::new(),
         session_id: "schedule-session".into(),
         home_hint: None,
     };
     let scope = crate::runner::embedded::executor::scope::TrialScopeHandle::new(
         TrialScope::from_installed(home.did(), &locator.session_id, &installed),
     );
+    let evaluator = home.evaluator_identity(&spec.evaluator_did).unwrap();
+    let capability =
+        gents_store::identity::KeyIdentity::load_or_create(home.path().join("evaluator.key"), None)
+            .unwrap()
+            .client_signing_capability()
+            .unwrap();
+    let control = InProcessNodeControl::from_booted(home, runtime, ready, None);
+    let endpoint = GraphqlEndpoint::anonymous(control.graphql_url());
+    let cluster = EvalCluster::new(
+        vec![NodeHandle::new(endpoint, Box::new(control))],
+        Scope::Dedicated,
+    )
+    .unwrap();
+    let tenant =
+        TenantHandle::from_cluster(&cluster, evaluator, capability, workspace.clone()).unwrap();
     let fixture = FixtureServer::start(
         ServerFixture {
             routes: vec![Route {
@@ -149,14 +173,14 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
     let cancel = CancellationToken::new();
     let env = StageEnv {
         agent_did: &agent_did,
+        peer_agent_dids: &[],
         cancel: &cancel,
-        home: &home,
-        runtime: &runtime,
+        cluster: &cluster,
+        tenant: &tenant,
         locator: &locator,
         scope: &scope,
-        workspace: &workspace,
-        ready: &ready,
         fixture: Some(&fixture),
+        bindings: None,
     };
 
     let unnamed = run_stage(
@@ -198,7 +222,7 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
         ),
     )
     .await;
-    runtime.shutdown().await.unwrap();
+    cluster.shutdown().await;
 
     for (fired, stage) in [(&first, "morning"), (&second, "next_morning")] {
         let fired_request = fired
@@ -221,7 +245,6 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
         unbound.failure_detail.as_deref(),
         Some("no one callback binding is named returns-intake")
     );
-    close(home).await;
 }
 
 #[nuclei::test]
@@ -315,8 +338,11 @@ async fn a_failed_or_denied_callback_invocation_fails_delivery_observation() {
     let home = EmbeddedHome::create_temp("callback-delivery-states")
         .await
         .unwrap();
-    let access =
-        ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
+    let node_did_str = home.did().to_owned();
+    let access = ConfigAccess::local_as(
+        home.node.clone(),
+        ::identity::Did::new(&node_did_str).unwrap(),
+    );
     let delivery = Delivery {
         binding_id: "returns-intake".into(),
         doc_id: "seed-doc-1".into(),
@@ -325,7 +351,7 @@ async fn a_failed_or_denied_callback_invocation_fails_delivery_observation() {
     let runtime = crate::runner::embedded::home::RunningRuntime {
         shutdown: watch::channel(false).0,
         handle: nuclei::spawn(std::future::pending::<anyhow::Result<()>>()),
-        node_did: home.did().to_owned(),
+        node_did: node_did_str.clone(),
     };
     let stage = harness_stage(
         "return_arrives",
@@ -333,19 +359,23 @@ async fn a_failed_or_denied_callback_invocation_fails_delivery_observation() {
         json!({"binding_id": "returns-intake", "document": {"order_id": "A-17"}}),
     );
     let scope = crate::runner::embedded::executor::scope::TrialScopeHandle::new(TrialScope::new(
-        home.did(),
+        &node_did_str,
         "callback-session",
     ));
+    let control = InProcessNodeControl::from_booted(home, runtime, watch::channel(None).1, None);
+    let node = NodeHandle::new(
+        GraphqlEndpoint::anonymous(control.graphql_url()),
+        Box::new(control),
+    );
     let wait = FireWait {
-        home: &home,
+        node: &node,
         access: &access,
         scope: &scope,
-        runtime: &runtime,
         stage: &stage,
         since: "2026-06-01T00:00:00.000000000Z",
     };
 
-    let node_did = escape_graphql_string(home.did());
+    let node_did = escape_graphql_string(&node_did_str);
     let create_cb = format!(
         r#"mutation {{ create_Callback(input: {{ callback_id: "cb-1", node_did: "{node_did}", display_name: "Retryable Callback", handler: {{ kind: "plugin", plugin: "test/cb", digest: "sha256:0", max_attempts: 3 }}, enabled: true }}) {{ _docID }} }}"#
     );
@@ -439,6 +469,5 @@ async fn a_failed_or_denied_callback_invocation_fails_delivery_observation() {
         SeedStep::Observe
     );
 
-    runtime.handle.abort();
-    close(home).await;
+    let _ = node.kill().await;
 }

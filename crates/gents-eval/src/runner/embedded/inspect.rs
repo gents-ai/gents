@@ -185,6 +185,7 @@ mod tests {
     fn locator(did: &str, hint: &str) -> TrialLocator {
         TrialLocator {
             trial_node_did: did.into(),
+            peer_node_dids: Vec::new(),
             session_id: "session".into(),
             home_hint: Some(hint.into()),
         }

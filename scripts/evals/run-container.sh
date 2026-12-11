@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run native evals with every trial in its own container.
+# Run native evals with host-driven grading and optional container server isolation.
 #
 #   scripts/evals/run-container.sh image [COMMIT] [--tag TAG]
 #   scripts/evals/run-container.sh start --name RUN --image TAG --target FILE... --suites-dir DIR
@@ -7,68 +7,44 @@
 #       [--per-replica N] [--max-running N] [--seed-base N] [--command-execution off|unrestricted]
 #       [--agent-memory default|off]
 #       [--subject DIR] [--definition DIR] [--trial-timeout SECS] [--disk SIZE]
-#       [--cpus N] [--memory SIZE] [--pids N] [--per-trial N] [--cpuset-pool LIST|auto|off]
-#       [--cpuset-per-slice N] [--order lpt|lexical] [--export-jsonl]
+#       [--cpus N] [--memory SIZE] [--pids N] [--per-trial N]
+#       [--order lpt|lexical] [--export-jsonl] [--gents-bin PATH]
 #   scripts/evals/run-container.sh resume|status|stop --name RUN
 #
 # image builds gents-eval:<commit> on the docker host from `git archive COMMIT`
 # (default HEAD) with this checkout's scripts/evals/container/Dockerfile: the
-# Linux CLI with its core packs embedded, the archives, and the parts of
-# COMMIT's tree run-ladder.sh reads, without any suite's fixtures.
+# Linux CLI with its core packs embedded and the runtime toolchain (`javy`,
+# `wasm-opt`), without any suite fixtures or grader scripts.
 # start stages a run under $GENTS_EVAL_CONTAINER_ROOT/RUN on the docker host
 # (--image accepts either a locally built tag or a pulled release eval image
-# such as ghcr.io/gents-ai/gents-eval:<tag>) and
-# starts its orchestrator there, detached: one slot per case and trial, each
-# attempt a `--network none` container (non-root, read-only image, no
-# capabilities, CPU/memory/pid limits, a --disk tmpfs, default 2g, for its
-# eval home and workspace, a --trial-timeout wall clock, default 3600s) that
-# sees only its own suite's fixtures, reaches its replica's model through a
-# relay socket opened for it alone, and runs the image's
-# scripts/evals/run-ladder.sh for that one case.
-# --suites-dir (default $GENTS_EVAL_SUITES_DIR) is the directory on the docker
-# host that holds the suites, one checkout every run reads and none writes or
-# copies whole; the run records its path and commit, and each container mounts
-# its own suite from it read-only, filtered to the run's splits and without
-# its grader vectors. Its
-# matrix.json is the list `all` runs, or else the image commit's
-# scripts/evals/matrix.json.
+# such as ghcr.io/gents-ai/gents-eval:<tag>) and starts its host-driven
+# orchestrator detached:
+# - `--command-execution off` (default): each slot runs host-side `gents`
+#   directly with `ChildProcess` `gents runtime server --bash-mode off` (zero
+#   Docker container, zero relay socket; `results: grader-written`).
+# - `--command-execution unrestricted`: each trial's `gents runtime server`
+#   alone runs inside a `--network none --read-only --cap-drop ALL` container
+#   reaching the replica model through a host-side filtering relay (`relay.py`),
+#   with zero suite JSONs or grader code inside the container; the host grades
+#   over authenticated GraphQL and writes `report.json` (`results: unauthenticated`
+#   while unrestricted bash shares a UID with the containerized runtime server).
+# --suites-dir (default $GENTS_EVAL_SUITES_DIR) is the directory on the host
+# that holds the suites; the run records its path and commit and refuses resume
+# if the suites commit or slot plan changed after any slot finished.
 # Each --target is a target file whose endpoint is http://127.0.0.1:<port> on
-# the docker host; slots run --per-replica (default 2) at a time on each and
+# the host; slots run --per-replica (default 2) at a time on each and
 # --max-running (default no cap beyond that) in all.
-# --per-trial is how many model calls each trial makes at once (default 1, as
-# in run-ladder.sh). Each running trial's container gets a --cpuset-cpus
-# slice of --cpus CPUs (rounded up) from --cpuset-pool, a CPU list like 4-47
-# (default auto: every docker host CPU from 4 up; off: none), tiled up to
-# --cpuset-per-slice N containers per slice in round-robin order (default 1),
-# so concurrent trials do not pile onto the same cores; no more trials run at
-# once than the pool has slice slots.
+# --per-trial is how many model calls each trial makes at once (default 1).
 # --order chooses slot launch order: lpt (default) schedules the heaviest
-# multi-stage cases first from their fixture metadata (and keeps retries of
-# heavy slots ahead of short tail slots) so short cases backfill the tail;
-# lexical keeps suite and case order.
+# multi-stage cases first from their fixture metadata; lexical keeps suite order.
 # --export-jsonl (default off) runs `gents utils eval export --calls final
-# --redaction full` inside each finished trial container (with a bounded export
-# timeout and wall-clock margin beyond --trial-timeout) while /eval/home is
-# in tmpfs and writes RUN/exports/<slot>.jsonl; an export failure never
-# invalidates the trial's result.json or verdict.
-# RUN/summary.json includes stage_usage for matching exports.
-# Every trial runs the Engineer the image's `gents init --engineer` makes
-# (`gents utils eval subject`), with its suite's fixtures; --subject replaces
-# it with a subject directory.
-# --agent-memory off disables the shipped Engineer's memory for a comparison
-# run with the same image, target, suites, splits, trials and seed base.
-# --command-execution names the mode every trial's Engineer runs commands in
-# (GENTS_EVAL_COMMAND_EXECUTION, default off): unrestricted keeps the host bash
-# and background processes init gives the Engineer and sets
-# GENTS_EVAL_ALLOW_HOST_BASH=1 inside the containers, so they hold there; such
-# a run's summary is marked unauthenticated, since the trial shares a uid with
-# its grader. resume restarts the orchestrator: finished slots stay, the others
-# run again from a fresh eval home using the original local image ID, and it is
-# refused when the suites directory changed since the run planned its slots. status
-# prints the slot table and totals (also in RUN/summary.txt and RUN/summary.json).
-# stop ends the orchestrator, which kills the run's containers.
+# --redaction full` on the host after each finished slot and writes
+# RUN/exports/<slot>.jsonl; RUN/summary.json includes stage_usage.
+# resume restarts the orchestrator: finished slots stay, the others run again.
+# status prints the slot table and totals (also in RUN/summary.txt and RUN/summary.json).
+# stop ends the orchestrator and terminates any running attempts/containers.
 #
-# GENTS_EVAL_CONTAINER_HOST: docker host, reached over ssh (default `local`, this
+# GENTS_EVAL_CONTAINER_HOST: host, reached over ssh (default `local`, this
 #   machine).
 # GENTS_EVAL_CONTAINER_ROOT: run root on that host (default /var/tmp/gents-evals).
 # GENTS_EVAL_SUITES_DIR: the suites directory on that host when --suites-dir is not given.
@@ -99,10 +75,10 @@ trap 'rm -rf "$SCRATCH"' EXIT
 
 [ $# -gt 0 ] || usage
 COMMAND=$1; shift
-NAME='' IMAGE='' TAG='' COMMIT='' SUBJECT='' DEFINITION='' SUITES_DIR=${GENTS_EVAL_SUITES_DIR:-}
+NAME='' IMAGE='' TAG='' COMMIT='' SUBJECT='' DEFINITION='' GENTS_BIN_OPT='' SUITES_DIR=${GENTS_EVAL_SUITES_DIR:-}
 TARGETS=() SUITES=() CASES=()
 SPLITS="train validation" TRIALS=1 PER_REPLICA=2 MAX_RUNNING=0 SEED_BASE=1000 COMMAND_EXECUTION=off AGENT_MEMORY=default
-CPUS=4 MEMORY=8g PIDS=4096 DISK=2g TRIAL_SECS=3600 PER_TRIAL=1 CPUSET_POOL=auto CPUSET_PER_SLICE=1 ORDER=lpt EXPORT_JSONL=0
+CPUS=4 MEMORY=8g PIDS=4096 DISK=2g TRIAL_SECS=3600 PER_TRIAL=1 ORDER=lpt EXPORT_JSONL=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME=$2; shift 2 ;;
@@ -127,10 +103,9 @@ while [ $# -gt 0 ]; do
     --memory) MEMORY=$2; shift 2 ;;
     --pids) PIDS=$2; shift 2 ;;
     --per-trial) PER_TRIAL=$2; shift 2 ;;
-    --cpuset-pool) CPUSET_POOL=$2; shift 2 ;;
-    --cpuset-per-slice) CPUSET_PER_SLICE=$2; shift 2 ;;
     --order) ORDER=$2; shift 2 ;;
     --export-jsonl) EXPORT_JSONL=1; shift ;;
+    --gents-bin) GENTS_BIN_OPT=$2; shift 2 ;;
     -h|--help) usage 0 ;;
     --*) usage ;;
     *) [ -z "$COMMIT" ] || usage; COMMIT=$1; shift ;;
@@ -194,8 +169,6 @@ start() {
      "$SEED_BASE" =~ ^[0-9]+$ && "$TRIAL_SECS" =~ ^[1-9][0-9]*$ && "$DISK" =~ ^[1-9][0-9]*[kmgt]?$ &&
      "$COMMAND_EXECUTION" =~ ^(off|unrestricted)$ && "$PER_TRIAL" =~ ^[1-9][0-9]*$ &&
      "$AGENT_MEMORY" =~ ^(default|off)$ &&
-     "$CPUSET_POOL" =~ ^(auto|off|[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*)$ &&
-     "$CPUSET_PER_SLICE" =~ ^[1-9][0-9]*$ &&
      "$ORDER" =~ ^(lpt|lexical)$ ]] || usage
   if [[ "$AGENT_MEMORY" = off && -n "$SUBJECT" ]]; then
     echo '--agent-memory off requires the shipped Engineer subject' >&2
@@ -224,7 +197,7 @@ start() {
     [ -z \"\$changes\" ] || head=\$head-dirty
     echo \"\$head\"") ||
     { echo "git status failed in $suites_dir on $HOST, so whether the suites differ from their commit is unknown" >&2; exit 2; }
-  launcher_commit=$(revision scripts/evals/container scripts/evals/run-container.sh scripts/evals/suites.py)
+  launcher_commit=$(revision scripts/evals/container scripts/evals/run-container.sh scripts/evals/run-ladder.sh scripts/evals/suites.py)
   inspection=$(on_host "docker image inspect --format $(quoted '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' -- "$IMAGE")") ||
     { echo "no image $IMAGE on $HOST; pull it with docker pull $IMAGE or build it with $0 image" >&2; exit 2; }
   read -r image_id commit <<< "$inspection"
@@ -233,7 +206,7 @@ start() {
   git -C "$ROOT" cat-file -e "$commit^{commit}" 2>/dev/null ||
     { echo "image $IMAGE was built from $commit, which this repository lacks; fetch it" >&2; exit 2; }
   mkdir -p "$stage/launcher" "$stage/targets" "$stage/overrides" "$stage/logs" "$stage/slots" "$stage/relay" "$stage/source"
-  cp "$HERE/container/orchestrate.py" "$HERE/container/relay.py" "$HERE/container/entrypoint.sh" "$HERE/suites.py" \
+  cp "$HERE/container/orchestrate.py" "$HERE/container/relay.py" "$HERE/run-ladder.sh" "$HERE/suites.py" \
     "$stage/launcher/"
   git -C "$ROOT" archive --format=tar "$commit" -- scripts/evals/matrix.json | tar -x -C "$stage/source"
   local names=() target name
@@ -248,10 +221,10 @@ start() {
   [ -z "$DEFINITION" ] || cp -R "$DEFINITION" "$stage/overrides/definition"
   python3 - "$stage" "$NAME" "$IMAGE" "$image_id" "$commit" "$suites_dir" "$suites_commit" "$launcher_commit" \
     "$SPLITS" "$TRIALS" "$PER_REPLICA" "$MAX_RUNNING" "$SEED_BASE" "$COMMAND_EXECUTION" "$AGENT_MEMORY" "$CPUS" "$MEMORY" "$PIDS" "$DISK" \
-    "$TRIAL_SECS" "$PER_TRIAL" "$CPUSET_POOL" "$CPUSET_PER_SLICE" "$ORDER" "$EXPORT_JSONL" "${#SUITES[@]}" "${#CASES[@]}" "${SUITES[@]}" ${CASES[@]+"${CASES[@]}"} "${names[@]}" <<'PY'
+    "$TRIAL_SECS" "$PER_TRIAL" "$ORDER" "$EXPORT_JSONL" "$GENTS_BIN_OPT" "${#SUITES[@]}" "${#CASES[@]}" "${SUITES[@]}" ${CASES[@]+"${CASES[@]}"} "${names[@]}" <<'PY'
 import hashlib, json, pathlib, sys
 (stage, name, image, image_id, commit, suites_dir, suites_commit, launcher, splits, trials, per_replica, max_running, seed_base, command_execution, agent_memory, cpus, memory,
- pids, disk, trial_secs, per_trial, cpuset_pool, cpuset_per_slice, order, export_jsonl, suite_count, case_count, *rest) = sys.argv[1:]
+ pids, disk, trial_secs, per_trial, order, export_jsonl, gents_bin, suite_count, case_count, *rest) = sys.argv[1:]
 stage = pathlib.Path(stage)
 suite_end = int(suite_count)
 case_end = suite_end + int(case_count)
@@ -261,16 +234,18 @@ if not splits.split() or set(splits.split()) - valid:
     sys.exit("--splits must name train, validation or held_out")
 launcher_files = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
                   for path in sorted((stage / "launcher").iterdir())}
-json.dump({"name": name, "image": image, "image_id": image_id, "image_commit": commit, "launcher_commit": launcher,
-           "launcher_sha256": launcher_files, "suites_dir": suites_dir, "suites_commit": suites_commit or None,
-           "suites": suites, "cases": cases, "splits": splits.split(), "trials": int(trials), "per_replica": int(per_replica),
-           "per_trial": int(per_trial), "cpuset_pool": cpuset_pool, "cpuset_per_slice": int(cpuset_per_slice), "order": order,
-           "export_jsonl": export_jsonl == "1",
-           "max_running": int(max_running) or None,
-           "seed_base": int(seed_base), "command_execution": command_execution, "agent_memory": agent_memory, "replicas": replicas,
-           "limits": {"cpus": cpus, "memory": memory, "pids": int(pids), "disk": disk,
-                      "trial_secs": int(trial_secs)}},
-          open(stage / "run.json", "w"), indent=2)
+config = {"name": name, "image": image, "image_id": image_id, "image_commit": commit, "launcher_commit": launcher,
+          "launcher_sha256": launcher_files, "suites_dir": suites_dir, "suites_commit": suites_commit or None,
+          "suites": suites, "cases": cases, "splits": splits.split(), "trials": int(trials), "per_replica": int(per_replica),
+          "per_trial": int(per_trial), "order": order,
+          "export_jsonl": export_jsonl == "1",
+          "max_running": int(max_running) or None,
+          "seed_base": int(seed_base), "command_execution": command_execution, "agent_memory": agent_memory, "replicas": replicas,
+          "limits": {"cpus": cpus, "memory": memory, "pids": int(pids), "disk": disk,
+                     "trial_secs": int(trial_secs)}}
+if gents_bin:
+    config["gents_bin"] = gents_bin
+json.dump(config, open(stage / "run.json", "w"), indent=2)
 PY
   on_host "test ! -e $(quoted "$RUN_DIR") && mkdir -p $(quoted "$RUN_DIR")" ||
     { echo "$RUN_DIR exists on $HOST; resume it or pick another --name" >&2; exit 2; }

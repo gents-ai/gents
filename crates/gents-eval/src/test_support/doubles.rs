@@ -29,6 +29,7 @@ pub(crate) fn passed_evidence() -> TrialEvidence {
 fn default_trial_locator() -> TrialLocator {
     TrialLocator {
         trial_node_did: "did:key:trial".into(),
+        peer_node_dids: Vec::new(),
         session_id: "session".into(),
         home_hint: None,
     }

@@ -31,10 +31,12 @@ async fn schema_capture_reads_active_indexes_and_records_absent_collections() {
             Capture::Schema {
                 name: "present".into(),
                 collections: vec!["SearchNote".into()],
+                node: None,
             },
             Capture::Schema {
                 name: "absent".into(),
                 collections: vec!["NoSuchCollection".into()],
+                node: None,
             },
         ],
         CaptureBindings::default(),
@@ -151,6 +153,7 @@ async fn document_capture_excludes_other_sessions_with_the_same_sequence() {
             fields: vec!["session_id".into(), "sequence".into()],
             signer: false,
             signed_by: None,
+            node: None,
         }],
         CaptureBindings::default(),
     )
@@ -630,6 +633,7 @@ fn a_file_capture_grades_host_file_content_and_untouched_seeds() {
                     name,
                     glob,
                     text_paths,
+                    ..
                 } => {
                     capture_files(dir.path(), glob, text_paths).map(|result| (name.clone(), result))
                 }
@@ -824,6 +828,7 @@ async fn retained_capture_uses_the_evaluator_actor_for_document_access() {
         fields: vec!["request_id".into()],
         signer: false,
         signed_by: None,
+        node: None,
     }];
     let owner_rows = run_captures(
         &home.node,
@@ -994,6 +999,7 @@ async fn logical_backend_capture_and_live_counts_use_held_user_metadata() {
         settle: false,
         continuation: None,
         review_previous: false,
+        node: None,
         captures: vec![Capture::Documents {
             name: "backends".into(),
             collection: "InferenceBackend".into(),
@@ -1001,6 +1007,7 @@ async fn logical_backend_capture_and_live_counts_use_held_user_metadata() {
             fields,
             signer: false,
             signed_by: None,
+            node: None,
         }],
     }];
     let scope = crate::runner::embedded::executor::scope::TrialScopeHandle::new(
@@ -1048,6 +1055,7 @@ async fn a_schema_capture_carries_the_policy_a_collection_is_bound_to() {
         &[Capture::Schema {
             name: "schema".into(),
             collections: vec!["Parcel".into(), "Loose".into()],
+            node: None,
         }],
         CaptureBindings::default(),
     )
@@ -1141,6 +1149,7 @@ async fn a_documents_capture_names_each_rows_signers_and_keeps_one_signers_rows(
         fields: vec!["label".into()],
         signer,
         signed_by,
+        node: None,
     };
     let workspace = tempfile::tempdir().unwrap();
     let captures = run_captures_with_access(

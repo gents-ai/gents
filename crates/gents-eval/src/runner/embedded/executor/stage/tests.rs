@@ -1,11 +1,13 @@
 use super::*;
-use crate::runner::embedded::executor::close;
+use crate::runner::cluster::in_process::{EventSourcesReadyObserver, Reconciled};
+use crate::runner::cluster::{
+    EvalCluster, InProcessNodeControl, NodeControl as _, NodeHandle, Scope, TenantHandle,
+};
 use crate::runner::embedded::executor::install::{install, install_schema};
 use crate::runner::embedded::executor::tests::{
     assert_failure_class, configured_trial, seed_request_with_state, write_slot_pack, EmbeddedTrial,
 };
-use crate::runner::embedded::executor::EventSourcesReady;
-use crate::runner::embedded::home::boot_runtime;
+use crate::runner::embedded::home::{boot_runtime, EmbeddedHome, RunningRuntime};
 use crate::runner::embedded::observe::classify_request_outcome;
 use crate::runner::executor::Isolation;
 use crate::runner::executor::{CaptureResult, FixtureDocument};
@@ -13,10 +15,63 @@ use gents::DocumentRuntimeOptions;
 use gents_session::request::lifecycle::{
     build_signed_client_request, ExecutionOrigin, RequestIdentity, RequestSigner, RequestSpec,
 };
-use gents_store::config_client::ConfigAccess;
+use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
+use nuclei::sync::watch;
 
 use serde_json::json;
+use std::path::Path;
 use std::sync::Arc;
+
+fn cluster_for_booted(
+    home: EmbeddedHome,
+    runtime: RunningRuntime,
+    ready: watch::Receiver<Reconciled>,
+    evaluator_did: &str,
+    workspace: &Path,
+) -> (EvalCluster, TenantHandle) {
+    let evaluator = home.evaluator_identity(evaluator_did).unwrap();
+    let capability =
+        gents_store::identity::KeyIdentity::load_or_create(home.path().join("evaluator.key"), None)
+            .unwrap()
+            .client_signing_capability()
+            .unwrap();
+    let control = InProcessNodeControl::from_booted(home, runtime, ready, None);
+    let endpoint = GraphqlEndpoint::anonymous(control.graphql_url());
+    let cluster = EvalCluster::new(
+        vec![NodeHandle::new(endpoint, Box::new(control))],
+        Scope::Dedicated,
+    )
+    .unwrap();
+    let tenant =
+        TenantHandle::from_cluster(&cluster, evaluator, capability, workspace.to_path_buf())
+            .unwrap();
+    (cluster, tenant)
+}
+
+fn cluster_for_exited(
+    home: EmbeddedHome,
+    ready: watch::Receiver<Reconciled>,
+    evaluator_did: &str,
+    workspace: &Path,
+) -> (EvalCluster, TenantHandle) {
+    let evaluator = home.evaluator_identity(evaluator_did).unwrap();
+    let capability =
+        gents_store::identity::KeyIdentity::load_or_create(home.path().join("evaluator.key"), None)
+            .unwrap()
+            .client_signing_capability()
+            .unwrap();
+    let control = InProcessNodeControl::from_exited(home, ready);
+    let endpoint = GraphqlEndpoint::anonymous(control.graphql_url());
+    let cluster = EvalCluster::new(
+        vec![NodeHandle::new(endpoint, Box::new(control))],
+        Scope::Dedicated,
+    )
+    .unwrap();
+    let tenant =
+        TenantHandle::from_cluster(&cluster, evaluator, capability, workspace.to_path_buf())
+            .unwrap();
+    (cluster, tenant)
+}
 
 #[nuclei::test]
 async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
@@ -45,32 +100,42 @@ async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
         settle: false,
         continuation: None,
         review_previous: false,
+        node: None,
         captures: Vec::new(),
     };
     let locator = TrialLocator {
         trial_node_did: home.did().to_string(),
+        peer_node_dids: Vec::new(),
         session_id: "s".into(),
         home_hint: None,
     };
     let (_ready_tx, never_ready) = watch::channel(None);
-    let exited = exited_runtime();
     let scope = TrialScopeHandle::new(crate::runner::embedded::executor::scope::TrialScope::new(
         home.did(),
         &locator.session_id,
     ));
+    let (cluster, tenant) =
+        cluster_for_exited(home, never_ready, &spec.evaluator_did, Path::new("."));
     let stage_env = StageEnv {
         agent_did: "did:test:unselected",
+        peer_agent_dids: &[],
         cancel: &cancel,
-        home: &home,
-        runtime: &exited,
+        cluster: &cluster,
+        tenant: &tenant,
         locator: &locator,
         scope: &scope,
-        workspace: Path::new("."),
-        ready: &never_ready,
         fixture: None,
+        bindings: None,
     };
     let observed = {
-        let mut stage_run = std::pin::pin!(submit_and_observe(&spec, &stage_env, &stage));
+        let mut stage_run = std::pin::pin!(submit_and_observe(
+            &spec,
+            &stage_env,
+            &stage,
+            0,
+            cluster.primary(),
+            tenant.primary_access(),
+        ));
         nuclei::time::timeout(Duration::from_secs(5), async {
             nuclei::select! {
                 biased;
@@ -88,7 +153,7 @@ async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
         (None, Some(OutcomeKind::Runtime))
     );
     assert_eq!(observed.terminal_state, None);
-    close(home).await;
+    cluster.shutdown().await;
 }
 
 #[nuclei::test]
@@ -113,11 +178,12 @@ async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease()
         let dir = tempfile::tempdir().unwrap();
         let (home, spec, agent_did) = Box::pin(
             EmbeddedTrial::new(dir.path(), "scheduled-teardown")
+                .retained_at(dir.path().join("home"))
                 .with_spec(|spec| spec.inference.backend["endpoint"] = json!(backend.endpoint()))
                 .install(),
         )
         .await;
-        let (runtime, _agent) = Box::pin(boot_runtime(
+        let (runtime, _) = Box::pin(boot_runtime(
             &home,
             home.node_identity.clone(),
             DocumentRuntimeOptions::default(),
@@ -125,14 +191,24 @@ async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease()
         .await
         .unwrap();
         let request_id = uuid::Uuid::new_v4().to_string();
-        let client = home.client_access(&spec.evaluator_did).unwrap();
+        let home_dir = home.path().to_path_buf();
+        let (cluster, tenant) = cluster_for_booted(
+            home,
+            runtime,
+            watch::channel(None).1,
+            &spec.evaluator_did,
+            &dir.path().join("workspace"),
+        );
+        let evaluator_key = tenant.user_identity_arc();
+        let evaluator_signing = tenant.signing_capability().clone();
+        let client = tenant.primary_access();
         let request = build_signed_client_request(
-            &client,
+            client,
             RequestSpec::new(
                 gents_protocol::request_admission::RequestPurpose::Normal,
                 RequestIdentity {
                     request_id: request_id.clone(),
-                    node_did: home.did().into(),
+                    node_did: cluster.primary().did().into(),
                     requester_did: Some(spec.evaluator_did.clone()),
                     agent_did: agent_did.clone(),
                     session_id: uuid::Uuid::new_v4().to_string(),
@@ -145,17 +221,17 @@ async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease()
                     &spec.evaluator_did,
                 ),
             ),
-            RequestSigner::Identity(home.evaluator(&spec.evaluator_did).unwrap()),
+            RequestSigner::Identity(tenant.user_identity()),
         )
         .await
         .unwrap();
-        gents_session::request::lifecycle::submit_client_request(&client, &request)
+        gents_session::request::lifecycle::submit_client_request(client, &request)
             .await
             .unwrap();
         nuclei::time::timeout(Duration::from_secs(30), backend.wait_for_chunks(marker, 1))
             .await
             .expect("scheduled inference must reach its paused provider stream");
-        let before = collect_request_evidence_with_access(&client, &request_id)
+        let before = collect_request_evidence_with_access(client, &request_id)
             .await
             .unwrap();
         assert!(before
@@ -168,7 +244,7 @@ async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease()
             cancel.cancel();
             let (terminal, stopped) = nuclei::time::timeout(
                 Duration::from_secs(30),
-                observe_stage_terminal(&home.node, &client, &cancel, &runtime, &request_id, None),
+                observe_stage_terminal(client, &cancel, cluster.primary(), &request_id, None),
             )
             .await
             .expect("stage cancellation must settle active inference");
@@ -179,18 +255,22 @@ async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease()
             );
         }
 
-        nuclei::time::timeout(Duration::from_secs(30), runtime.shutdown())
+        nuclei::time::timeout(Duration::from_secs(30), cluster.shutdown())
             .await
-            .expect("trial shutdown must settle active inference")
-            .unwrap();
-        let state = poll_request_with_access(&client, &request_id)
+            .expect("trial shutdown must settle active inference");
+
+        let mut reopened = EmbeddedHome::open_retained(&home_dir).await.unwrap();
+        reopened.set_evaluator(evaluator_key, evaluator_signing);
+        let reopened_client = reopened.client_access(&spec.evaluator_did).unwrap();
+
+        let state = poll_request_with_access(&reopened_client, &request_id)
             .await
             .unwrap()
             .unwrap();
         let terminal_state =
             RequestLifecycleState::parse(state.lifecycle_state.as_deref().unwrap()).unwrap();
         assert!(terminal_state.is_terminal());
-        let evidence = collect_request_evidence_with_access(&client, &request_id)
+        let evidence = collect_request_evidence_with_access(&reopened_client, &request_id)
             .await
             .unwrap();
         assert!(!evidence.inference_calls.is_empty());
@@ -205,7 +285,7 @@ async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease()
             Some("infrastructure"),
             "{evidence:?}"
         );
-        close(home).await;
+        drop(reopened);
     }
 }
 
@@ -216,6 +296,7 @@ async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
     let workspace = dir.path().join("workspace");
     let locator = TrialLocator {
         trial_node_did: home.did().to_string(),
+        peer_node_dids: Vec::new(),
         session_id: "s-1".to_string(),
         home_hint: None,
     };
@@ -228,6 +309,7 @@ async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
         settle: false,
         continuation: None,
         review_previous: false,
+        node: None,
         captures: vec![
             Capture::Documents {
                 name: "requests".to_string(),
@@ -236,6 +318,7 @@ async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
                 fields: vec!["agent_did".to_string()],
                 signer: false,
                 signed_by: None,
+                node: None,
             },
             Capture::Documents {
                 name: "unreadable".to_string(),
@@ -244,37 +327,44 @@ async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
                 fields: Vec::new(),
                 signer: false,
                 signed_by: None,
+                node: None,
             },
         ],
     };
 
-    super::super::submit::submit_stage(
-        &home,
+    let scope = TrialScopeHandle::new(crate::runner::embedded::executor::scope::TrialScope::new(
+        home.did(),
+        &locator.session_id,
+    ));
+    let (cluster, tenant) = cluster_for_exited(
+        home,
+        watch::channel(None).1,
         &spec.evaluator_did,
-        &locator,
+        &workspace,
+    );
+    super::super::submit::submit_stage(
+        tenant.primary_access(),
+        tenant.user_identity(),
+        cluster.primary().did(),
+        &locator.session_id,
         &agent_did,
         &stage,
         "seeded",
     )
     .await
     .unwrap();
-    let runtime = exited_runtime();
-    let scope = TrialScopeHandle::new(crate::runner::embedded::executor::scope::TrialScope::new(
-        home.did(),
-        &locator.session_id,
-    ));
     let evidence = run_stage(
         &spec,
         &StageEnv {
             agent_did: "did:test:unselected",
+            peer_agent_dids: &[],
             cancel: &CancellationToken::new(),
-            home: &home,
-            runtime: &runtime,
+            cluster: &cluster,
+            tenant: &tenant,
             locator: &locator,
             scope: &scope,
-            workspace: &workspace,
-            ready: &watch::channel(None).1,
             fixture: None,
+            bindings: None,
         },
         &stage,
     )
@@ -297,7 +387,7 @@ async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
         "{:?}",
         evidence.captures
     );
-    home.node.shutdown().await.expect("shutdown node");
+    cluster.shutdown().await;
 }
 
 #[nuclei::test]
@@ -307,6 +397,7 @@ async fn a_runtime_that_exits_mid_stage_fails_the_stage_as_runtime_at_once() {
     let workspace = dir.path().join("workspace");
     let locator = TrialLocator {
         trial_node_did: home.did().to_string(),
+        peer_node_dids: Vec::new(),
         session_id: "s-1".to_string(),
         home_hint: None,
     };
@@ -319,13 +410,19 @@ async fn a_runtime_that_exits_mid_stage_fails_the_stage_as_runtime_at_once() {
         settle: false,
         continuation: None,
         review_previous: false,
+        node: None,
         captures: Vec::new(),
     };
-    let runtime = exited_runtime();
     let scope = TrialScopeHandle::new(crate::runner::embedded::executor::scope::TrialScope::new(
         home.did(),
         &locator.session_id,
     ));
+    let (cluster, tenant) = cluster_for_exited(
+        home,
+        watch::channel(None).1,
+        &spec.evaluator_did,
+        &workspace,
+    );
 
     let evidence = nuclei::time::timeout(
         Duration::from_secs(30),
@@ -333,14 +430,14 @@ async fn a_runtime_that_exits_mid_stage_fails_the_stage_as_runtime_at_once() {
             &spec,
             &StageEnv {
                 agent_did: &agent_did,
+                peer_agent_dids: &[],
                 cancel: &CancellationToken::new(),
-                home: &home,
-                runtime: &runtime,
+                cluster: &cluster,
+                tenant: &tenant,
                 locator: &locator,
                 scope: &scope,
-                workspace: &workspace,
-                ready: &watch::channel(None).1,
                 fixture: None,
+                bindings: None,
             },
             &stage,
         ),
@@ -351,7 +448,7 @@ async fn a_runtime_that_exits_mid_stage_fails_the_stage_as_runtime_at_once() {
     assert!(evidence.request_id.is_some(), "the stage was submitted");
     assert_eq!(evidence.failure_kind, Some(OutcomeKind::Runtime));
     assert_eq!(evidence.provider_reason, None);
-    home.node.shutdown().await.expect("shutdown node");
+    cluster.shutdown().await;
 }
 
 #[nuclei::test]
@@ -405,7 +502,7 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
     let agent_did = installed.agent_did.clone();
     let (event_sources_ready, ready) = watch::channel(None);
     let options = DocumentRuntimeOptions {
-        runtime_snapshot_observer: Some(Arc::new(EventSourcesReady(event_sources_ready))),
+        runtime_snapshot_observer: Some(Arc::new(EventSourcesReadyObserver(event_sources_ready))),
         ..Default::default()
     };
     let (runtime, _agent) = crate::runner::embedded::home::boot_runtime_within(
@@ -418,6 +515,7 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
     .unwrap();
     let locator = TrialLocator {
         trial_node_did: home.did().to_owned(),
+        peer_node_dids: Vec::new(),
         session_id: "seed-session".into(),
         home_hint: None,
     };
@@ -443,6 +541,7 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
         settle: false,
         continuation: None,
         review_previous: false,
+        node: None,
         captures: vec![Capture::Documents {
             name: "trigger".into(),
             collection: "Trigger".into(),
@@ -454,37 +553,43 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
             ],
             signer: false,
             signed_by: None,
+            node: None,
         }],
     };
+    let (cluster, tenant) = cluster_for_booted(
+        home,
+        runtime,
+        ready.clone(),
+        &spec.evaluator_did,
+        &workspace,
+    );
     let result = nuclei::time::timeout(
         Duration::from_secs(30),
         run_stage(
             &spec,
             &StageEnv {
                 agent_did: &agent_did,
+                peer_agent_dids: &[],
                 cancel: &CancellationToken::new(),
-                home: &home,
-                runtime: &runtime,
+                cluster: &cluster,
+                tenant: &tenant,
                 locator: &locator,
                 scope: &scope,
-                workspace: &workspace,
-                ready: &ready,
                 fixture: None,
+                bindings: None,
             },
             &stage,
         ),
     )
     .await;
-    nuclei::time::timeout(Duration::from_secs(30), runtime.shutdown())
+    nuclei::time::timeout(Duration::from_secs(30), cluster.shutdown())
         .await
         .unwrap_or_else(|_| {
             panic!(
                 "fixture runtime did not stop; stage: {result:?}; event sources: {:?}",
                 *ready.borrow()
             )
-        })
-        .unwrap();
-    home.node.shutdown().await.expect("shutdown node");
+        });
 
     let evidence = result.expect("the failed trigger must end the seed wait promptly");
     assert_failure_class(
@@ -516,22 +621,17 @@ async fn a_request_that_settled_before_its_runtime_exited_keeps_its_outcome() {
         .unwrap();
     let request_id = "settled-request";
     seed_request(&home, request_id).await;
-    let runtime = exited_runtime();
-    while !runtime.handle.is_finished() {
-        nuclei::task::yield_now().await;
-    }
-    assert!(runtime.handle.is_finished());
+    let access = ConfigAccess::local(home.node.clone());
+    let control = InProcessNodeControl::from_exited(home, watch::channel(None).1);
+    let node = NodeHandle::new(
+        GraphqlEndpoint::anonymous(control.graphql_url()),
+        Box::new(control),
+    );
+    assert!(!node.is_running());
 
     nuclei::time::pause();
-    let (observed, stopped) = observe_stage_terminal(
-        &home.node,
-        &gents_store::config_client::ConfigAccess::local(home.node.clone()),
-        &CancellationToken::new(),
-        &runtime,
-        request_id,
-        None,
-    )
-    .await;
+    let (observed, stopped) =
+        observe_stage_terminal(&access, &CancellationToken::new(), &node, request_id, None).await;
     nuclei::time::resume();
 
     let observed = observed.expect("settled request should remain observable after exit");
@@ -541,23 +641,14 @@ async fn a_request_that_settled_before_its_runtime_exited_keeps_its_outcome() {
     );
     assert!(!stopped);
 
-    let evidence =
-        collect_request_evidence_with_access(&ConfigAccess::local(home.node.clone()), request_id)
-            .await
-            .expect("evidence should be gathered after virtual time resumes");
+    let evidence = collect_request_evidence_with_access(&access, request_id)
+        .await
+        .expect("evidence should be gathered after virtual time resumes");
     assert_eq!(
         stage_failure_kind(Some(&observed), true, stopped, &evidence),
         None
     );
-    home.node.shutdown().await.expect("shutdown node");
-}
-
-fn exited_runtime() -> RunningRuntime {
-    RunningRuntime {
-        shutdown: nuclei::sync::watch::channel(false).0,
-        handle: nuclei::spawn(async { Err(anyhow!("runtime killed")) }),
-        node_did: String::new(),
-    }
+    let _ = node.shutdown().await;
 }
 
 async fn seed_request(home: &EmbeddedHome, request_id: &str) {

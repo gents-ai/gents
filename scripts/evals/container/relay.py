@@ -320,6 +320,32 @@ async def forward(port, socket_path):
         await server.serve_forever()
 
 
+async def bridge(socket_path, port):
+    """Listen on a unix socket inside a `--network none` container and forward
+    connections to `127.0.0.1:<port>` so the host grader reaches the contained
+    `gents runtime server` over GraphQL without enabling container networking."""
+    if os.path.lexists(socket_path):
+        os.unlink(socket_path)
+
+    async def handle(reader, writer):
+        try:
+            upstream_reader, upstream_writer = await asyncio.open_connection("127.0.0.1", port)
+        except OSError:
+            await close(writer)
+            return
+        await asyncio.gather(pipe(reader, upstream_writer), pipe(upstream_reader, writer))
+        await close(upstream_writer)
+        await close(writer)
+
+    previous = os.umask(0o077)
+    try:
+        server = await asyncio.start_unix_server(handle, socket_path)
+    finally:
+        os.umask(previous)
+    async with server:
+        await server.serve_forever()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -331,9 +357,14 @@ def main():
     guest = commands.add_parser("forward")
     guest.add_argument("--socket", required=True)
     guest.add_argument("--port", type=int, required=True)
+    control = commands.add_parser("bridge")
+    control.add_argument("--socket", required=True)
+    control.add_argument("--port", type=int, required=True)
     args = parser.parse_args()
     if args.command == "serve":
         asyncio.run(serve(args.socket, args.port, args.allow or DEFAULT_ALLOW, args.log))
+    elif args.command == "bridge":
+        asyncio.run(bridge(args.socket, args.port))
     else:
         asyncio.run(forward(args.port, args.socket))
 

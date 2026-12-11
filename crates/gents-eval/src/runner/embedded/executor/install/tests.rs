@@ -453,6 +453,7 @@ async fn installing_a_pack_binds_its_inference_slot_to_the_frozen_profile() {
 
     let locator = crate::runner::executor::TrialLocator {
         trial_node_did: home.did().to_owned(),
+        peer_node_dids: Vec::new(),
         session_id: "eval-session".into(),
         home_hint: None,
     };
@@ -465,12 +466,15 @@ async fn installing_a_pack_binds_its_inference_slot_to_the_frozen_profile() {
         settle: false,
         continuation: None,
         review_previous: false,
+        node: None,
         captures: Vec::new(),
     };
+    let client = home.client_access(&spec.evaluator_did).unwrap();
     crate::runner::embedded::executor::submit::submit_stage(
-        &home,
-        &spec.evaluator_did,
-        &locator,
+        &client,
+        home.evaluator(&spec.evaluator_did).unwrap(),
+        &locator.trial_node_did,
+        &locator.session_id,
         &agent_did,
         &stage,
         "eval-request",
@@ -560,7 +564,6 @@ async fn installing_a_pack_binds_its_inference_slot_to_the_frozen_profile() {
     );
     actor.write("eval.test.complete_request", r#"mutation { update_AgentRequest(filter: {request_id: {_eq: "eval-request"}}, input: {lifecycle_state: "completed"}) { _docID } }"#).await.unwrap();
     let terminal = crate::runner::embedded::observe::await_terminal_with_access(
-        &home.node,
         &evaluator,
         "eval-request",
         None,
@@ -675,7 +678,7 @@ async fn authored_seed_schema_signs_without_installing_the_collection() {
     )
     .await
     .unwrap();
-    let resolved = resolve_seed_signing_schema(&strict_spec, &home, "WorkflowInput")
+    let resolved = resolve_seed_signing_schema(&strict_spec, &owner, "WorkflowInput")
         .await
         .unwrap();
     let seeded = json!({"correlation":"seed-006", "message":"process this"});
