@@ -1331,3 +1331,93 @@ async fn a_multifile_tsx_page_workspace_builds_and_installs_in_process() {
     assert!(module.contains("react/jsx-runtime"), "{module}");
     assert!(!module.contains("interface NoteProps"), "{module}");
 }
+
+#[nuclei::test]
+async fn an_agent_with_projected_schema_tool_installs_a_lens_backed_view_without_manual_grants() {
+    let home = tempfile::tempdir().unwrap();
+    let home_path = std::fs::canonicalize(home.path()).unwrap();
+    let (fixture, tools) = fileless_schema_tool("source-view-projected-lens", &home_path).await;
+    let user_did = identity::Did::new(fixture.user_access.actor_did().unwrap()).unwrap();
+    gents_store::identity::GrantSet::HouseholdOwner
+        .grant(&fixture.node_access(), &user_did)
+        .await
+        .unwrap();
+    let node_did = fixture.node_did().to_owned();
+    let tools_id = format!("{}:tools", fixture.agent_did());
+    fixture
+        .user_access
+        .transact_write("test.enable_schema_tool", |txn| {
+            let (node_did, tools_id) = (&node_did, &tools_id);
+            Box::pin(async move {
+                let (_, mut tools_doc) = gents_documents::read_desired_state_record_in_txn(
+                    txn,
+                    gents_store::collection::Collection::Tools,
+                    node_did,
+                    tools_id,
+                )
+                .await?
+                .expect("fixture Tools exists");
+                let mut built_ins = tools_doc
+                    .get("built_ins")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                built_ins.insert("enable_schema_tool".to_owned(), json!(true));
+                tools_doc["built_ins"] = Value::Object(built_ins);
+                let plan = gents_documents::DesiredStateApplyPlan::new(vec![
+                    gents_documents::DesiredStateApplyDocument {
+                        collection: gents_store::collection::Collection::Tools,
+                        add: tools_doc.clone(),
+                        update: tools_doc,
+                    },
+                ])?;
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    &plan,
+                    &gents_documents::test_support::AdmitAllProfiles,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+    let agent_did = identity::Did::new(fixture.agent_did()).unwrap();
+    assert!(
+        fixture
+            .db
+            .node
+            .nac_manager()
+            .check_permission(&agent_did, NodePermission::LensCreate)
+            .await
+            .unwrap(),
+        "Tools.built_ins.enable_schema_tool == true must project add-lens onto the Agent"
+    );
+
+    fixture.add_collection("type Author { name: String }").await;
+    insert(&fixture, "Author", json!({"name": "ada"})).await;
+    ok(
+        &tools,
+        json!({"argv":["source","create"],"target_id":"full_name","set":{
+            "kind":"lens",
+            "spec":{"mode":"preset","preset":"rename","arguments":{"src":"name","dst":"full"},"use":"view"},
+            "files":{"tests/one.json":"{\"input\":[{\"name\":\"a\"}],\"expect\":[{\"full\":\"a\"}]}"}}}),
+    )
+    .await;
+    let cid = verified(&tools, "full_name").await["artifact_digest"].clone();
+    ok(
+        &tools,
+        json!({"argv":["source","create"],"target_id":"full_names","set":{
+            "kind":"view",
+            "spec":{"query":"Author { name }","sdl":"type AuthorFull @materialized(if: false) { full: String }",
+                "lens":{"source":"full_name","cid":cid}},
+            "files":{"tests/one.json":json!({"documents":{"Author":[{"name":"ada"}]},"expect":[{"full":"ada"}]}).to_string()}}}),
+    )
+    .await;
+    verified(&tools, "full_names").await;
+    let installed = install(&tools, "full_names").await;
+    assert_ne!(installed["lens_id"], Value::Null, "{installed}");
+    assert_eq!(
+        rows(&fixture, "AuthorFull", "full").await,
+        json!([{"full":"ada"}])
+    );
+}

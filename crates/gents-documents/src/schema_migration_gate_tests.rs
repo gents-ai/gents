@@ -19,7 +19,7 @@ async fn admitted_matches_the_lean_model() {
     let agent = identity::Did::new(&binding.agent_did).unwrap();
     let node = home.node_access();
     let access = home.agent_access(&binding);
-    let mut held = [true; 4];
+    let mut held = [true; 5];
     for permission in SchemaPermission::ALL {
         node.grant_node_permission(&agent, permission.node_permission())
             .await
@@ -28,6 +28,7 @@ async fn admitted_matches_the_lean_model() {
     for case in identity_schema_migration_gate_admitted::cases::<SchemaCall>() {
         let input = &case.input;
         let wanted = [
+            input.get_collection,
             input.patch_collection,
             input.set_migration,
             input.add_lens,
@@ -142,6 +143,26 @@ async fn a_migration_publishes_only_through_the_gate(
     );
 
     node.grant_node_permission(actor, SchemaPermission::SetMigration.node_permission())
+        .await
+        .unwrap();
+    node.revoke_node_permission(actor, SchemaPermission::GetCollection.node_permission())
+        .await
+        .unwrap();
+    let missing_get = patch_with_migration(access, adding(collection, "migrated"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        SchemaChangeError::refused_in(&missing_get),
+        Some(&[SchemaPermission::GetCollection][..]),
+        "{missing_get}"
+    );
+    assert_eq!(
+        versions_of(node, collection).await,
+        patched,
+        "a refused change without get-collection publishes nothing"
+    );
+
+    node.grant_node_permission(actor, SchemaPermission::GetCollection.node_permission())
         .await
         .unwrap();
     patch_with_migration(access, adding(collection, "migrated"))

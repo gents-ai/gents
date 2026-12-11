@@ -273,6 +273,7 @@ impl ToolPolicySurface {
                     NodePermission::CollectionTruncate,
                     NodePermission::MigrationSet,
                     NodePermission::ViewAdd,
+                    NodePermission::LensCreate,
                 ],
             );
         }

@@ -69,7 +69,7 @@ pub(super) struct Transpiled {
     pub written: Vec<String>,
 }
 
-fn written_specifiers(program: &Program<'_>) -> Vec<String> {
+pub(super) fn written_specifiers(program: &Program<'_>) -> Vec<String> {
     let value = |kind: ImportOrExportKind| kind == ImportOrExportKind::Value;
     program
         .body

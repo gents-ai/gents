@@ -29,6 +29,7 @@ inductive Call where
   deriving DecidableEq, Repr
 
 inductive Permission where
+  | getCollection
   | patchCollection
   | setMigration
   | addLens
@@ -36,6 +37,7 @@ inductive Permission where
   deriving DecidableEq, Repr
 
 def Permission.wire : Permission → String
+  | .getCollection => "get-collection"
   | .patchCollection => "patch-collection"
   | .setMigration => "set-migration"
   | .addLens => "add-lens"
@@ -57,14 +59,20 @@ migration attached to a patch needs `set-migration` as one attached by
 withholding it withholds both paths. It needs no `add-lens`: the patch
 registers the modules of its own migration and leaves no standalone lens.
 Only a view that names a lens needs `add-lens`, because that lens is
-registered in the view's transaction. -/
+registered in the view's transaction. Calls that read live collection
+definitions in the transaction to enforce `SchemaView` (`patchWithMigration`,
+`view`, `viewWithLens`) also require `get-collection` (`get_collections`). -/
 def required : Call → List Permission
-  | .patchWithMigration => [.patchCollection, .setMigration]
+  | .patchWithMigration => [.getCollection, .patchCollection, .setMigration]
+  | .view => [.getCollection, .addView]
+  | .viewWithLens => [.getCollection, .addLens, .addView]
   | call => defraChecks call
 
-def admitted (call : Call) (patchCollection setMigration addLens addView : Bool) : Bool :=
+def admitted (call : Call) (getCollection patchCollection setMigration addLens addView : Bool) :
+    Bool :=
   (required call).all fun permission =>
     match permission with
+    | .getCollection => getCollection
     | .patchCollection => patchCollection
     | .setMigration => setMigration
     | .addLens => addLens
@@ -91,11 +99,12 @@ def attachesMigration : Call → Bool
 /-- No route attaches a migration for a caller without `set-migration`,
 whatever else the caller holds, and no other call asks for it. -/
 theorem no_route_attaches_a_migration_without_set_migration (call : Call)
-    (patchCollection addLens addView : Bool) :
+    (getCollection patchCollection addLens addView : Bool) :
     (attachesMigration call = true →
-      admitted call patchCollection false addLens addView = false) ∧
+      admitted call getCollection patchCollection false addLens addView = false) ∧
     ((required call).contains .setMigration = attachesMigration call) := by
-  cases call <;> cases patchCollection <;> cases addLens <;> cases addView <;> decide
+  cases call <;> cases getCollection <;> cases patchCollection <;> cases addLens <;>
+    cases addView <;> decide
 
 /-- Whether the call is published. `observedVersion` is the version of the
 Node's permission state the gate read; `currentVersion` is the one the
@@ -114,51 +123,58 @@ permission is read on the publishing transaction, or DefraDB's patch
 operation asks `set-migration` itself of a patch that carries a migration.
 Either lands with the lens slice, before `patchWithMigration` is reachable
 from a source workspace. -/
-def publishes (call : Call) (patchCollection setMigration addLens addView : Bool)
+def publishes (call : Call) (getCollection patchCollection setMigration addLens addView : Bool)
     (observedVersion currentVersion : Nat) : Bool :=
   Identity.Household.commitAuthorized
-    (admitted call patchCollection setMigration addLens addView) observedVersion currentVersion
+    (admitted call getCollection patchCollection setMigration addLens addView)
+    observedVersion currentVersion
 
 theorem only_an_admitted_call_is_published (call : Call)
-    (patchCollection setMigration addLens addView : Bool) (observedVersion currentVersion : Nat)
-    (published : publishes call patchCollection setMigration addLens addView observedVersion
-      currentVersion = true) :
-    admitted call patchCollection setMigration addLens addView = true ∧
+    (getCollection patchCollection setMigration addLens addView : Bool)
+    (observedVersion currentVersion : Nat)
+    (published : publishes call getCollection patchCollection setMigration addLens addView
+      observedVersion currentVersion = true) :
+    admitted call getCollection patchCollection setMigration addLens addView = true ∧
       observedVersion = currentVersion := by
   simpa [publishes, Identity.Household.commitAuthorized] using published
 
 /-- A grant revoked after the gate read it and before the commit publishes
 nothing, whatever the gate read. -/
 theorem a_revocation_before_the_commit_withholds_the_publication (call : Call)
-    (patchCollection setMigration addLens addView : Bool) (version : Nat) :
-    publishes call patchCollection setMigration addLens addView version (version + 1) = false := by
+    (getCollection patchCollection setMigration addLens addView : Bool) (version : Nat) :
+    publishes call getCollection patchCollection setMigration addLens addView version
+      (version + 1) = false := by
   simp [publishes, Identity.Household.commitAuthorized]
 
 /-- The pre-check as a counterexample: it admits on what it read, the grant
 is withdrawn, the gate asked again would refuse, and only the comparison on
 the transaction withholds the migration. -/
 theorem a_gate_read_before_the_transaction_loses_a_revocation :
-    admitted .patchWithMigration true true false false = true ∧
-    admitted .patchWithMigration true false false false = false ∧
-    publishes .patchWithMigration true true false false 7 8 = false := by decide
+    admitted .patchWithMigration true true true false false = true ∧
+    admitted .patchWithMigration true true false false false = false ∧
+    publishes .patchWithMigration true true true false false 7 8 = false := by decide
 
 /-- Whoever may attach a migration by a patch may attach it directly. -/
 theorem the_patch_path_grants_nothing_set_migration_withholds
-    (patchCollection setMigration addLens addView : Bool)
-    (byPatch : admitted .patchWithMigration patchCollection setMigration addLens addView = true) :
-    admitted .setMigration patchCollection setMigration addLens addView = true := by
-  cases patchCollection <;> cases setMigration <;> simp_all [admitted, required, defraChecks]
+    (getCollection patchCollection setMigration addLens addView : Bool)
+    (byPatch : admitted .patchWithMigration getCollection patchCollection setMigration addLens
+      addView = true) :
+    admitted .setMigration getCollection patchCollection setMigration addLens addView = true := by
+  cases getCollection <;> cases patchCollection <;> cases setMigration <;>
+    simp_all [admitted, required, defraChecks]
 
 theorem only_a_lens_backed_view_needs_add_lens (call : Call) :
     (required call).contains .addLens = true ↔ call = .viewWithLens := by
   cases call <;> decide
 
-/-- Every permission these calls require is a schema change permission of
-the schema grant, `add-lens` apart. `add-lens` joins the grant with the view
-kind, and this holds before and after it does. -/
-theorem the_schema_grant_covers_every_requirement_but_add_lens :
+/-- Every permission these calls require is in the schema grant
+(`GrantSets.schemaPermissions`), and every permission beyond `get-collection`
+is in `GrantSets.schemaChangePermissions`. -/
+theorem the_schema_grant_covers_every_requirement :
     (calls.flatMap required).all (fun permission =>
-      decide (permission = .addLens) ||
+      Identity.GrantSets.schemaPermissions.contains permission.wire) = true ∧
+    (calls.flatMap required).all (fun permission =>
+      decide (permission = .getCollection) ||
         Identity.GrantSets.schemaChangePermissions.contains permission.wire) = true := by
   native_decide
 

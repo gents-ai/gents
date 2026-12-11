@@ -2,6 +2,7 @@
 //! [`scoped`](super::scoped) scopes it.
 
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use defra_core::{RequestContext, TxnId};
 use defra_node::{Node, TransactionHandle, TxnNode};
@@ -610,6 +611,7 @@ pub(crate) struct SchemaTxn<'n> {
     node: &'n Node,
     context: RequestContext,
     txn: TxnNode<'n>,
+    poisoned: AtomicBool,
 }
 
 impl<'n> SchemaTxn<'n> {
@@ -622,7 +624,16 @@ impl<'n> SchemaTxn<'n> {
             node,
             context: context.clone(),
             txn: scoped(node, context)?.new_txn(false).await?,
+            poisoned: AtomicBool::new(false),
         })
+    }
+
+    pub(crate) fn poison(&self) {
+        self.poisoned.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn is_poisoned(&self) -> bool {
+        self.poisoned.load(Ordering::Acquire)
     }
 
     /// DefraDB's node access decision for `permission`, read in this
@@ -704,6 +715,14 @@ impl<'n> SchemaTxn<'n> {
     }
 
     pub(crate) async fn commit(self) -> defra_node::Result<()> {
+        if self.is_poisoned() {
+            let _ = self.txn.discard().await;
+            return Err(defra_node::Error::Transaction(
+                query::TransactionError::Operation(
+                    "schema transaction was poisoned by a refused change".into(),
+                ),
+            ));
+        }
         self.txn.commit().await
     }
 

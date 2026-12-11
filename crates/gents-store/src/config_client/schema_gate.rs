@@ -28,6 +28,7 @@ pub enum SchemaCall {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SchemaPermission {
+    GetCollection,
     PatchCollection,
     SetMigration,
     AddLens,
@@ -35,7 +36,8 @@ pub enum SchemaPermission {
 }
 
 impl SchemaPermission {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
+        Self::GetCollection,
         Self::PatchCollection,
         Self::SetMigration,
         Self::AddLens,
@@ -44,6 +46,7 @@ impl SchemaPermission {
 
     pub fn node_permission(self) -> NodePermission {
         match self {
+            Self::GetCollection => NodePermission::CollectionGet,
             Self::PatchCollection => NodePermission::CollectionPatch,
             Self::SetMigration => NodePermission::MigrationSet,
             Self::AddLens => NodePermission::LensCreate,
@@ -67,8 +70,15 @@ fn defra_checks(call: SchemaCall) -> Vec<SchemaPermission> {
 pub fn required(call: SchemaCall) -> Vec<SchemaPermission> {
     match call {
         SchemaCall::PatchWithMigration => vec![
+            SchemaPermission::GetCollection,
             SchemaPermission::PatchCollection,
             SchemaPermission::SetMigration,
+        ],
+        SchemaCall::View => vec![SchemaPermission::GetCollection, SchemaPermission::AddView],
+        SchemaCall::ViewWithLens => vec![
+            SchemaPermission::GetCollection,
+            SchemaPermission::AddLens,
+            SchemaPermission::AddView,
         ],
         call => defra_checks(call),
     }
@@ -92,6 +102,8 @@ pub enum SchemaChangeError {
     },
     #[error(fmt = gents_protocol::error_chain::held)]
     View(#[from] super::SchemaViewError),
+    #[error("the schema transaction was poisoned by a refused change and was discarded")]
+    Poisoned,
     #[error(fmt = gents_protocol::error_chain::held)]
     Client(#[from] ConfigClientError),
 }
@@ -107,7 +119,7 @@ impl super::TransactionFailure for SchemaChangeError {
         match self {
             Self::Client(error) => Some(error),
             Self::View(super::SchemaViewError::ConfigClient(error)) => Some(error),
-            Self::Refused { .. } | Self::View(_) => None,
+            Self::Refused { .. } | Self::View(_) | Self::Poisoned => None,
         }
     }
 }
@@ -119,7 +131,7 @@ impl SchemaChangeError {
     ) -> Option<&'e [SchemaPermission]> {
         match gents_protocol::error_chain::find_source::<Self>(error)? {
             Self::Refused { missing, .. } => Some(missing),
-            Self::View(_) | Self::Client(_) => None,
+            Self::View(_) | Self::Poisoned | Self::Client(_) => None,
         }
     }
 }
@@ -189,8 +201,17 @@ impl SchemaChange<'_> {
         self.txn
             .patch_collection_with_migration(&patch, &migration)
             .await?;
-        let after = self.txn.collections().await?;
-        super::schema_view::check_change_over(&before, &after)?;
+        let after = match self.txn.collections().await {
+            Ok(after) => after,
+            Err(error) => {
+                self.txn.poison();
+                return Err(error.into());
+            }
+        };
+        if let Err(error) = super::schema_view::check_change_over(&before, &after) {
+            self.txn.poison();
+            return Err(error.into());
+        }
         Ok(())
     }
 
@@ -217,12 +238,21 @@ impl SchemaChange<'_> {
         };
         self.gate(call).await?;
         let live = self.txn.collections().await?;
-        super::schema_view::check_view_over(&live, query, sdl)?;
+        if let Err(error) = super::schema_view::check_view_over(&live, query, sdl) {
+            self.txn.poison();
+            return Err(error.into());
+        }
         let lens_id = match modules {
             Some(modules) => Some(self.add_lens(modules).await?),
             None => None,
         };
-        let versions = self.txn.add_view(query, sdl, lens_id.as_deref()).await?;
+        let versions = match self.txn.add_view(query, sdl, lens_id.as_deref()).await {
+            Ok(versions) => versions,
+            Err(error) => {
+                self.txn.poison();
+                return Err(error.into());
+            }
+        };
         Ok(LensBackedView {
             lens_id,
             versions: versions
@@ -294,13 +324,19 @@ impl ConfigAccess {
                     txn: SchemaTxn::begin(&node, &context).await?,
                 };
                 match change(&schema).await {
-                    Ok(value) => {
+                    Ok(value) if !schema.txn.is_poisoned() => {
                         schema
                             .txn
                             .commit()
                             .await
                             .map_err(retry::native_commit_error)?;
                         Ok(Ok(value))
+                    }
+                    Ok(_) => {
+                        if let Err(discarded) = schema.txn.discard().await {
+                            tracing::warn!(%discarded, "a poisoned schema change was not discarded");
+                        }
+                        Ok(Err(E::from(SchemaChangeError::Poisoned)))
                     }
                     Err(error) => {
                         if let Err(discarded) = schema.txn.discard().await {

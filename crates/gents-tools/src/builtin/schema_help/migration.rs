@@ -133,7 +133,7 @@ impl MigrationLenses {
             }
             Err(ApplyTxnError::Change(SchemaChangeError::Refused { missing, .. })) => {
                 Err(MigrationApplyError::Other(anyhow::anyhow!(
-                    "{collection} was not patched: a patch that carries a migration needs both the patch-collection and set-migration node permissions, and this agent lacks {}; the node's administrator grants them",
+                    "{collection} was not patched: a patch that carries a migration needs the get-collection, patch-collection and set-migration node permissions, and this agent lacks {}; the node's administrator grants them",
                     json!(missing)
                 )))
             }

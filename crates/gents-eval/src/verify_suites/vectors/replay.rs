@@ -101,17 +101,8 @@ async fn stage_evidence(
             Ok(versions) => versions,
             Err(problem) => return Ok(Err(problem)),
         };
-        for (collection, policy) in given.policies.get(name).into_iter().flatten() {
-            let Some(version) = versions
-                .iter_mut()
-                .find(|version| version["Name"] == collection.as_str())
-            else {
-                return Ok(Err(format!(
-                    "policies binds {collection}, which capture {name} does not hold"
-                )));
-            };
-            version["Policy"] = serde_json::to_value(policy)
-                .map_err(|error| VerifySuitesError::ScratchStore(error.to_string()))?;
+        if let Err(problem) = attach_schema_overlays(name, given, &mut versions)? {
+            return Ok(Err(problem));
         }
         evidence.captures.insert(
             name.clone(),
@@ -132,6 +123,61 @@ async fn stage_evidence(
     }
     evidence.prods = given.prods.unwrap_or(0);
     Ok(Ok(evidence))
+}
+
+fn find_version<'v>(
+    versions: &'v mut [Value],
+    capture: &str,
+    section: &str,
+    collection: &str,
+) -> Result<&'v mut Value, String> {
+    versions
+        .iter_mut()
+        .find(|version| version["Name"] == collection)
+        .ok_or_else(|| {
+            format!("{section} binds {collection}, which capture {capture} does not hold")
+        })
+}
+
+fn attach_schema_overlays(
+    capture: &str,
+    given: &StageVector,
+    versions: &mut [Value],
+) -> Result<Result<(), String>, VerifySuitesError> {
+    for (collection, policy) in given.policies.get(capture).into_iter().flatten() {
+        let version = match find_version(versions, capture, "policies", collection) {
+            Ok(version) => version,
+            Err(problem) => return Ok(Err(problem)),
+        };
+        version["Policy"] = serde_json::to_value(policy)
+            .map_err(|error| VerifySuitesError::ScratchStore(error.to_string()))?;
+    }
+    for (collection, view) in given.views.get(capture).into_iter().flatten() {
+        let version = match find_version(versions, capture, "views", collection) {
+            Ok(version) => version,
+            Err(problem) => return Ok(Err(problem)),
+        };
+        version["IsMaterialized"] = Value::Bool(view.materialized);
+        version["Query"] = serde_json::json!({
+            "QuerySource": view.source_collection,
+            "Transform": view.transform,
+        });
+        if let Some(policy) = &view.policy {
+            version["Policy"] = serde_json::to_value(policy)
+                .map_err(|error| VerifySuitesError::ScratchStore(error.to_string()))?;
+        }
+    }
+    for (collection, migration) in given.migrations.get(capture).into_iter().flatten() {
+        let version = match find_version(versions, capture, "migrations", collection) {
+            Ok(version) => version,
+            Err(problem) => return Ok(Err(problem)),
+        };
+        version["PreviousVersion"] = serde_json::json!({
+            "SourceCollectionID": migration.source_collection_id.as_deref().unwrap_or("v0"),
+            "Transform": migration.transform,
+        });
+    }
+    Ok(Ok(()))
 }
 
 fn kept_text(stage: &EvalStage) -> BTreeMap<String, BTreeSet<String>> {

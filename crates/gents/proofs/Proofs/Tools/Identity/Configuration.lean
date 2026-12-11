@@ -126,7 +126,8 @@ pinned DefraDB checks `truncate-collection` for a collection truncate and
 document policy for either, so the tool source is the whole authority and
 removing the schema tool withdraws it. -/
 def schemaToolPermissions : List String :=
-  ["get-collection", "patch-collection", "truncate-collection", "set-migration", "add-view"]
+  ["get-collection", "patch-collection", "truncate-collection", "set-migration", "add-view",
+   "add-lens"]
 
 -- The category scope is owned by the configured tool surface.
 def selfConfigCategoryEnabled (scope : ToolPolicy.EndpointScope String Unit) (category : String) : Bool :=

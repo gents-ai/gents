@@ -1133,12 +1133,15 @@ async fn schema_change_enforces_view_acp_for_lens_backed_views_and_migrations() 
     copy_readings(owner.clone()).await.unwrap();
     let before_query = versions_of(&owner, "Readings").await[0]["Query"].clone();
     let refused = owner
-        .transact_schema(move |schema| {
-            Box::pin(async move {
-                schema
-                    .patch_collection_with_migration(&repoint, &modules)
-                    .await
-            })
+        .transact_schema({
+            let (repoint, modules) = (repoint.clone(), modules.clone());
+            move |schema| {
+                Box::pin(async move {
+                    schema
+                        .patch_collection_with_migration(&repoint, &modules)
+                        .await
+                })
+            }
         })
         .await
         .unwrap_err();
@@ -1152,6 +1155,32 @@ async fn schema_change_enforces_view_acp_for_lens_backed_views_and_migrations() 
         ),
         "{refused:?}"
     );
+    assert_eq!(
+        versions_of(&owner, "Readings").await[0]["Query"],
+        before_query
+    );
+
+    // A callback that catches `SchemaChangeError::View` and returns `Ok(())`
+    // must still have its poisoned transaction discarded.
+    let before_count = versions_of(&owner, "Readings").await.len();
+    let swallowed = owner
+        .transact_schema(move |schema| {
+            Box::pin(async move {
+                let err = schema
+                    .patch_collection_with_migration(&repoint, &modules)
+                    .await
+                    .unwrap_err();
+                assert!(matches!(err, SchemaChangeError::View(_)), "{err:?}");
+                Ok::<(), SchemaChangeError>(())
+            })
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(swallowed, SchemaChangeError::Poisoned),
+        "{swallowed:?}"
+    );
+    assert_eq!(versions_of(&owner, "Readings").await.len(), before_count);
     assert_eq!(
         versions_of(&owner, "Readings").await[0]["Query"],
         before_query

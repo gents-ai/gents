@@ -517,6 +517,159 @@ async fn a_vector_states_a_bound_policy_and_each_rows_signers() {
 }
 
 #[nuclei::test]
+async fn view_and_migration_vectors_replay_positive_and_canary_checks() {
+    let suites = Suites::new();
+    suites.suite(
+        "desk",
+        &[(
+            "views_and_migrations",
+            json!({
+                "case_id": "views-and-migrations", "split": "train", "reducer": "all",
+                "stages": [{
+                    "stage_id": "build", "prompt": "Create virtual view EntryVirtual with a lens and migrate MigratedEntry.",
+                    "capture": [
+                        {"kind": "schema", "name": "live", "collections": ["Entry", "MigratedEntry", "EntryVirtual"]},
+                        {"kind": "documents", "name": "rows", "collection": "EntryVirtual", "filter": {}, "fields": ["title"]}
+                    ],
+                    "checks": [
+                        {"check": "schema_matches", "tier": "acceptance", "params": {
+                            "name": "live",
+                            "sdl": "type Entry { title: String } type MigratedEntry { title: String } type EntryVirtual { title: String }",
+                            "view": {
+                                "EntryVirtual": {
+                                    "materialized": false,
+                                    "source_collection": "Entry",
+                                    "has_lens": true,
+                                    "forbid_policy": true
+                                }
+                            },
+                            "migration": {
+                                "MigratedEntry": {"has_transform": true},
+                                "Entry": {"has_transform": false}
+                            }
+                        }},
+                        {"check": "captured_rows_count", "tier": "acceptance", "params": {"name": "rows", "min": 1}}
+                    ]
+                }]
+            }),
+        )],
+    );
+    let base_schema = json!([
+        "type Entry { title: String }",
+        "type MigratedEntry { title: String }",
+        "type EntryVirtual { title: String }"
+    ]);
+    let valid_views = json!({"live": {"EntryVirtual": {
+        "materialized": false,
+        "source_collection": "Entry",
+        "transform": "bafy-lens-cid"
+    }}});
+    let valid_migrations = json!({"live": {
+        "MigratedEntry": {"transform": "bafy-mig-cid"},
+        "Entry": {"transform": null}
+    }});
+    let valid_rows = json!({"rows": [{"_docID": "bae-1", "title": "hello"}]});
+    suites.unvectored("desk", 0);
+    suites.write(
+        "desk/vectors/views_and_migrations.json",
+        &json!({
+            "case_id": "views-and-migrations",
+            "vectors": [
+                {"name": "no work", "kind": "no_op", "stages": {"build": {"schema": {"live": []}, "documents": {"rows": []}}}},
+                {"name": "valid", "kind": "valid", "stages": {"build": {
+                    "schema": {"live": base_schema},
+                    "views": valid_views,
+                    "migrations": valid_migrations,
+                    "documents": valid_rows
+                }}},
+                {"name": "empty rows canary", "kind": "canary", "base": "valid",
+                 "fails": ["build/captured_rows_count"],
+                 "stages": {"build": {"documents": {"rows": []}}}},
+                {"name": "materialized view canary", "kind": "canary", "base": "valid",
+                 "fails": ["build/schema_matches"],
+                 "stages": {"build": {"views": {"live": {"EntryVirtual": {
+                     "materialized": true,
+                     "source_collection": "Entry",
+                     "transform": "bafy-lens-cid"
+                 }}}}}},
+                {"name": "missing lens canary", "kind": "canary", "base": "valid",
+                 "fails": ["build/schema_matches"],
+                 "stages": {"build": {"views": {"live": {"EntryVirtual": {
+                     "materialized": false,
+                     "source_collection": "Entry"
+                 }}}}}},
+                {"name": "policy on view canary", "kind": "canary", "base": "valid",
+                 "fails": ["build/schema_matches"],
+                 "stages": {"build": {"views": {"live": {"EntryVirtual": {
+                     "materialized": false,
+                     "source_collection": "Entry",
+                     "transform": "bafy-lens-cid",
+                     "policy": {"ID": "p1", "ResourceName": "entry"}
+                 }}}}}},
+                {"name": "unpatched entry lacks previous version canary", "kind": "canary", "base": "valid",
+                 "fails": ["build/schema_matches"],
+                 "stages": {"build": {"migrations": {"live": {
+                     "MigratedEntry": {"transform": "bafy-mig-cid"}
+                 }}}}},
+                {"name": "missing migration transform canary", "kind": "canary", "base": "valid",
+                 "fails": ["build/schema_matches"],
+                 "stages": {"build": {"migrations": {"live": {
+                     "MigratedEntry": {"transform": null},
+                     "Entry": {"transform": null}
+                 }}}}}
+            ]
+        }),
+    );
+    let report = suites.verify().await;
+    assert!(report.passed(), "{}", report.render());
+
+    suites.write(
+        "desk/vectors/views_and_migrations.json",
+        &json!({
+            "case_id": "views-and-migrations",
+            "vectors": [
+                {"name": "no work", "kind": "no_op", "stages": {"build": {"schema": {"live": []}, "documents": {"rows": []}}}},
+                {"name": "valid", "kind": "valid", "stages": {"build": {
+                    "schema": {"live": base_schema},
+                    "views": valid_views,
+                    "migrations": valid_migrations,
+                    "documents": valid_rows
+                }}},
+                {"name": "empty rows canary", "kind": "canary", "base": "valid",
+                 "fails": ["build/captured_rows_count"],
+                 "stages": {"build": {"documents": {"rows": []}}}},
+                {"name": "dangling overlays", "kind": "canary", "base": "valid",
+                 "fails": ["build/schema_matches"],
+                 "stages": {"build": {
+                     "absent": ["live"],
+                     "views": valid_views,
+                     "migrations": valid_migrations
+                 }}}
+            ]
+        }),
+    );
+    let report = suites.verify().await;
+    assert!(
+        mentions(
+            &report,
+            Area::Vector,
+            "views names live, which is not given under schema"
+        ),
+        "{}",
+        report.render()
+    );
+    assert!(
+        mentions(
+            &report,
+            Area::Vector,
+            "migrations names live, which is not given under schema"
+        ),
+        "{}",
+        report.render()
+    );
+}
+
+#[nuclei::test]
 async fn a_stale_staged_manifest_fails_unless_the_case_grades_its_repair() {
     let suites = Suites::new();
     let unmoved = json!([{"path": "packs/handbook/README.md", "exists": true}]);

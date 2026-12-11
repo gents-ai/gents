@@ -149,6 +149,24 @@ pub fn is_page_source(path: &str) -> bool {
     paths::source_kind(path).is_some()
 }
 
+/// Whether a `.js`/`.mjs` source contains any static relative import or
+/// re-export (`./`, `../`, `.`, `..`).
+pub fn has_relative_imports(source: &str) -> bool {
+    let allocator = oxc::allocator::Allocator::default();
+    let parsed = oxc::parser::Parser::new(
+        &allocator,
+        source,
+        oxc::span::SourceType::mjs().with_jsx(true),
+    )
+    .parse();
+    if parsed.panicked {
+        return false;
+    }
+    transpile::written_specifiers(&parsed.program)
+        .iter()
+        .any(|specifier| paths::is_relative(specifier))
+}
+
 /// A page compiled into the module a `Page` document holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompiledPage {
