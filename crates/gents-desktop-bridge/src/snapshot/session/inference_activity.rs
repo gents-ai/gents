@@ -112,6 +112,9 @@ mod tests {
                 .activity,
             Some("unavailable".to_owned())
         );
-        assert_eq!(project_activity(Ok(None)).unwrap(), SessionInference::default());
+        assert_eq!(
+            project_activity(Ok(None)).unwrap(),
+            SessionInference::default()
+        );
     }
 }

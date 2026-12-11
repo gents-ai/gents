@@ -126,7 +126,8 @@ fn claude_credits_required_names_its_reason_and_keeps_the_throttle_retry() {
         })
     );
     assert!(
-        matches!(classified.error, InferenceError::RateLimited { .. }) && classified.error.is_retryable(),
+        matches!(classified.error, InferenceError::RateLimited { .. })
+            && classified.error.is_retryable(),
         "{:?}",
         classified.error
     );
@@ -135,7 +136,10 @@ fn claude_credits_required_names_its_reason_and_keeps_the_throttle_retry() {
         r#"Claude Messages HTTP 429 Too Many Requests (request-id -) body={"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}"#,
     ));
     assert!(!throttled.report.credits_required);
-    assert_eq!(crate::session_hook::RetryReason::of(&throttled.report, "claude-fable-5-2"), None);
+    assert_eq!(
+        crate::session_hook::RetryReason::of(&throttled.report, "claude-fable-5-2"),
+        None
+    );
 }
 
 fn http_402(body: String) -> crate::error::ClassifiedFailure {
