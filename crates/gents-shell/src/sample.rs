@@ -724,7 +724,8 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
         | Intent::Interrupt { .. }
         | Intent::Refresh
         | Intent::CancelSignIn
-        | Intent::SavePrefs(_) => Vec::new(),
+        | Intent::SavePrefs(_)
+        | Intent::Voice { .. } => Vec::new(),
     }
 }
 

@@ -12,6 +12,7 @@ pub enum Effect {
     Steer,
     RetrySend,
     DiscardSend,
+    Voice,
     Quit,
 }
 
@@ -77,4 +78,5 @@ pub const COMMANDS: &[Command] = &[
     command(Some("workflows"), "Sidebar: This session's workflows", &["workflows"], SIDEBAR_VIEW, Effect::ShowSidebar(View::Workflows)),
     command(None, "Sidebar: Diff, working tree", &["tree", "worktree", "git"], SIDEBAR_VIEW, Effect::ShowDiff(Scope::Tree)),
     command(None, "Sidebar: Background agents", &["background"], SIDEBAR_VIEW, Effect::ShowSidebar(View::Agents)),
+    slash_only("voice", "/voice", "talk with this tab's agent hands-free; again to stop", Effect::Voice),
 ];

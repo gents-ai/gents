@@ -5994,6 +5994,7 @@ dependencies = [
  "gents-store",
  "gents-toolcalls",
  "gents-tools",
+ "gents-voice",
  "gents-workspace-hack",
  "hostname",
  "iana-time-zone",

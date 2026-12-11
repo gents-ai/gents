@@ -80,6 +80,7 @@ gents-loop = { workspace = true }
 gents-fs-runner = { path = "../gents-fs-runner" }
 gents-protocol.workspace = true
 gents-shell.workspace = true
+gents-voice.workspace = true
 defra-node = { workspace = true, features = ["http", "p2p"] }
 defra-p2p-adapter.workspace = true
 futures-util = "0.3"

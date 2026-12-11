@@ -216,6 +216,8 @@ pub struct App {
     pub branch: Option<String>,
     /// The shell's folder, with the home folder as `~`.
     pub folder: Option<String>,
+    /// The hands-free conversation's state, while one runs.
+    pub voice: Option<crate::source::VoiceState>,
     /// The node the shell is on, as the source last told it.
     pub node: Option<NodeRef>,
     /// The node before the last switch, for Switch to last node.
@@ -364,6 +366,7 @@ impl App {
             connection: Connection::Sample,
             branch: None,
             folder: None,
+            voice: None,
             node: None,
             last_node: None,
             stashed: RapidHashMap::new(),
@@ -573,6 +576,7 @@ impl App {
                 }
             }
             Update::Branch(branch) => self.branch = Some(branch),
+            Update::Voice(voice) => self.voice = voice,
             Update::Node(node) => self.switch_to(node),
             Update::Notice(notice) => self.notice = Some(notice),
             Update::ImageRead { tab, image } => self.image_read(tab, image),
@@ -1589,6 +1593,15 @@ impl App {
             }
             Effect::RetrySend => self.retry_send(),
             Effect::DiscardSend => self.discard_send(),
+            Effect::Voice => {
+                let tab = &self.tabs[self.active];
+                let intent = Intent::Voice {
+                    tab: tab.id,
+                    session: tab.session.clone(),
+                    agent: tab.agent_id.clone(),
+                };
+                self.emit(intent);
+            }
             Effect::Quit => self.quit = true,
         }
     }
