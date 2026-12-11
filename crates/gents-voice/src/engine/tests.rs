@@ -19,6 +19,12 @@ use crate::VoiceError;
 
 /// A speech service whose transcriptions all read `text`; it counts them.
 async fn speech_service(text: &'static str) -> (String, Arc<AtomicUsize>) {
+    speech_service_over(text, 0).await
+}
+
+/// A speech service that reads `text` from audio longer than `min_bytes` and
+/// nothing from shorter audio; it counts its transcriptions.
+async fn speech_service_over(text: &'static str, min_bytes: usize) -> (String, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let transcriptions = Arc::new(AtomicUsize::new(0));
@@ -56,6 +62,7 @@ async fn speech_service(text: &'static str) -> (String, Arc<AtomicUsize>) {
                     }
                     let body = if head.contains("/transcriptions") {
                         counted.fetch_add(1, Ordering::SeqCst);
+                        let text = if length > min_bytes { text } else { "" };
                         json!({ "text": text }).to_string().into_bytes()
                     } else {
                         vec![0; 9600]
@@ -139,6 +146,8 @@ fn vowel(samples: usize) -> Vec<i16> {
 
 struct Host {
     hushes: Arc<AtomicUsize>,
+    pauses: Arc<AtomicUsize>,
+    resumes: Arc<AtomicUsize>,
     /// How many frames it has sent.
     frames: watch::Receiver<usize>,
 }
@@ -166,6 +175,8 @@ fn media_host(
     let frames_write = host_write.clone();
     let hushes = Arc::new(AtomicUsize::new(0));
     let hushed = hushes.clone();
+    let (pauses, resumes) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let (paused, resumed) = (pauses.clone(), resumes.clone());
     let (frames_sent, frames) = watch::channel(0);
     tokio::spawn(async move {
         let mut opened = false;
@@ -182,6 +193,14 @@ fn media_host(
                 "hush" => {
                     hushed.fetch_add(1, Ordering::SeqCst);
                     json!({ "utterance": null, "playedMillis": 0 })
+                }
+                "pause" => {
+                    paused.fetch_add(1, Ordering::SeqCst);
+                    json!(null)
+                }
+                "resume" => {
+                    resumed.fetch_add(1, Ordering::SeqCst);
+                    json!(null)
                 }
                 _ => json!({}),
             };
@@ -224,7 +243,16 @@ fn media_host(
         }
     });
     let (media, heard) = Media::connect(engine_read, engine_write);
-    (media, heard, Host { hushes, frames })
+    (
+        media,
+        heard,
+        Host {
+            hushes,
+            pauses,
+            resumes,
+            frames,
+        },
+    )
 }
 
 async fn send(
@@ -409,4 +437,54 @@ async fn words_over_the_agents_work_stop_it_and_are_sent() {
     two_seconds_after_the_interjection(&mut host).await;
     assert_eq!(*agent.interrupted.lock().unwrap(), ["turn"]);
     assert_eq!(agent.sent.lock().unwrap().len(), 2);
+}
+
+/// The question is a second and a half of speech; anything a fraction of that
+/// is transcribed as nothing.
+const QUESTION_BYTES: usize = 24_000;
+
+#[tokio::test(start_paused = true)]
+async fn noise_over_a_reply_pauses_it_and_plays_it_on() {
+    let (base, _) = speech_service_over("What is two plus two?", QUESTION_BYTES).await;
+    let agent = Recorder::replying("Two plus two is four, and that is the whole answer. ");
+    let (media, heard, mut host) = media_host(question_then(&vowel(8_000)));
+    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
+        .await
+        .unwrap();
+    let mut phase = voice.phase();
+    reaches(&mut phase, Phase::Speaking).await;
+    reaches(&mut phase, Phase::Interjecting).await;
+    assert_eq!(host.pauses.load(Ordering::SeqCst), 1);
+    two_seconds_after_the_interjection(&mut host).await;
+    assert_eq!(*phase.borrow(), Phase::Speaking);
+    assert_eq!(host.resumes.load(Ordering::SeqCst), 1);
+    assert_eq!(host.hushes.load(Ordering::SeqCst), 0);
+    assert!(agent.interrupted.lock().unwrap().is_empty());
+    assert_eq!(agent.sent.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn words_over_a_reply_hush_it_stop_the_turn_and_are_sent() {
+    let (base, _) = speech_service("What is two plus two?").await;
+    let agent = Recorder::replying("Two plus two is four, and that is the whole answer. ");
+    let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
+    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
+        .await
+        .unwrap();
+    let mut phase = voice.phase();
+    reaches(&mut phase, Phase::Speaking).await;
+    reaches(&mut phase, Phase::Interjecting).await;
+    assert_eq!(host.pauses.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        host.hushes.load(Ordering::SeqCst),
+        0,
+        "a pause keeps the reply until the words are heard"
+    );
+    two_seconds_after_the_interjection(&mut host).await;
+    assert_eq!(host.hushes.load(Ordering::SeqCst), 1);
+    assert_eq!(host.resumes.load(Ordering::SeqCst), 0);
+    assert_eq!(*agent.interrupted.lock().unwrap(), ["turn"]);
+    let sent = agent.sent.lock().unwrap();
+    assert_eq!(sent.len(), 2);
+    assert!(sent[1].starts_with("[voice: you were cut off"), "{sent:?}");
 }

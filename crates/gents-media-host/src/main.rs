@@ -189,6 +189,22 @@ fn serve() -> Result<()> {
                     active.speaker.speak(utterance, &samples, end)?;
                     Ok(Value::Null)
                 }
+                Operation::Pause {} => {
+                    conversation
+                        .as_mut()
+                        .context("Open a conversation first.")?
+                        .speaker
+                        .pause();
+                    Ok(Value::Null)
+                }
+                Operation::Resume {} => {
+                    conversation
+                        .as_mut()
+                        .context("Open a conversation first.")?
+                        .speaker
+                        .resume();
+                    Ok(Value::Null)
+                }
                 Operation::Hush {} => {
                     let active = conversation
                         .as_mut()
