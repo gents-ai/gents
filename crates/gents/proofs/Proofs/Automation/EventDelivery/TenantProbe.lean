@@ -1,40 +1,41 @@
 import Proofs.Automation.EventDelivery.ReadAccess
 
 /-!
-# Per-Trigger/Per-Actor EventSource Probe Decision, Auth-Revision Suppression & Contiguous Journal Cursor Safety
+# Per-Trigger/Per-Actor EventSource Probe Decision, Dual-Tenant Suspension, Delayed Invalidation & Contiguous Cursor Safety
 
-Fixes three multi-tenant EventSource defects uncovered in `gents-automation`:
+Fixes multi-tenant EventSource defects in `gents-automation`:
 
 1. **Per-`(collection, triggerId, triggerActor)` isolation:**
    `TriggerSourceKey = (collection, triggerId, triggerActor)` isolates both
    cross-tenant actors AND distinct triggers sharing one agent DID with
    different filters (`distinct_triggers_same_actor_isolated`).
-2. **Bounded `notVisibleToActor` suppression vs `legacyDeferUnreadable` spin:**
+2. **Actor-Tenant AND Source-Tenant Suspension (`actorTenantActive && sourceTenantActive`):**
+   `decideActorProbe` checks BOTH `actorTenantActive` (the trigger's tenant)
+   AND `sourceTenantActive` (the source document's owning tenant): if EITHER is
+   suspended, returns `.skipTenantSuspended` without delivering, settling, or
+   spinning (`suspended_actor_or_source_tenant_skips`).
+3. **Bounded `notVisibleToActor` Suppression, Delayed Invalidation & Stale-Snapshot Ordering:**
    - Under `ProbeMode.boundedAtAuthRev`, `notVisibleToActor` is terminal at
-     `currentAuthRev`: repeated rescans at the same `authRev` perform 0 extra
+     `observedAuthRev`: repeated rescans at the same revision perform 0 extra
      probes and 0 deferrals (`not_visible_is_terminal_at_current_auth_rev`),
-     while `ProbeMode.legacyDeferUnreadable` provably spins (`deferCount = n + 1`,
-     `legacy_defer_mode_spins_unboundedly`).
-   - Bumping `authRev` (`rev' ≠ rev`) on an explicit ACP relationship write
-     clears suppression and cleanly re-enables observation and delivery
-     (`grant_revision_bump_reenables_observation`).
-   - **External premise (revision-snapshot ordering):** the EventSource reads
-     `observedAuthRev` at or before opening the DefraDB read snapshot used for
-     the probe (`observedAuthRev ≤ snapshotAuthRev`), so a suppression recorded
-     at `observedAuthRev` never masks a grant committing at `observedAuthRev + 1`.
-3. **Contiguous-Journal Prefix Cursor Safety & Separate Admission:**
-   - `stepDoc` separates observation from admission (`admitted : Bool`): a
-     `.visible true` match settles ONLY when `admitted = true` (matching
-     `EventDelivery.ReadAccess.cursorMayAdvance` and TLA+'s `Observe → Fire →
-     Checkpoint` split!).
-   - `observeForTrigger` requires a **contiguous journal** (`ContiguousJournal
-     journal`, positions `1, 2, ..., journal.length` with no omitted slots),
-     preventing a partial arrival slice from skipping a suppressed slot!
-   - **Operational note (PR 4):** on a collection shared across tenants, a
-     permanently foreign document at slot `k` pins a single scalar cursor below
-     `k` across restarts unless per-trigger durable suppression watermarks or
-     tenant-scoped arrival journals are used (safety is preserved; watermark
-     compaction is a PR 4 throughput optimization).
+     while `ProbeMode.legacyDeferUnreadable` provably spins.
+   - `ProbeSnapshot` explicitly models separate ACP commit (`currentAuthRev`),
+     snapshot opening (`snapshotAuthRev`), and delayed invalidation delivery:
+     - When `observedAuthRev ≤ snapshotAuthRev` (pre-snapshot revision read),
+       a stale snapshot missing a concurrent grant committing at `grantRev >
+       snapshotAuthRev` records suppression at `observedAuthRev < grantRev`, so
+       delayed invalidation at `grantRev` ALWAYS clears suppression and delivers
+       without requiring another tenant's activity
+       (`pre_snapshot_rev_ordering_never_masks_concurrent_grant`).
+     - Conversely, reading `currentAuthRev` AFTER opening a stale snapshot
+       (`observedAuthRev = currentAuthRev > snapshotAuthRev`) provably masks
+       the grant (`post_snapshot_rev_read_masks_concurrent_grant`), proving why
+       the pre-snapshot revision-read ordering is essential!
+   - Denied observations remain strictly private (`denied_observation_stays_private`).
+4. **Contiguous-Journal Prefix Cursor Safety & Separate Admission:**
+   - `stepDoc` settles a `.visible true` match ONLY when `admitted = true`.
+   - `advanceCursorPrefix` requires `isContiguousFrom 1 journal = true`,
+     preventing partial slices from skipping suppressed slots.
 -/
 
 namespace EventDelivery.TenantProbe
@@ -68,12 +69,14 @@ inductive ActorProbeAction where
   deriving DecidableEq, Repr
 
 /-- Pure finite-domain decision for one `(key, doc)` probe.
-When `tenantActive = false` (tenant registration deleted on the hosting node),
-returns `.skipTenantSuspended` without delivering, settling, or spinning.
-Ready to annotate `@[conformance_function]` in PR 4. -/
-def decideActorProbe (mode : ProbeMode) (tenantActive : Bool) (alreadySeen : Bool)
-    (suppressedAtCurrentRev : Bool) (outcome : ProbeOutcome) : ActorProbeAction :=
-  if !tenantActive then .skipTenantSuspended
+Requires BOTH `actorTenantActive` AND `sourceTenantActive`: if EITHER the
+trigger's tenant OR the source document's owning tenant is suspended on the
+hosting node, returns `.skipTenantSuspended` without delivering, settling, or
+spinning! Ready to annotate `@[conformance_function]` when wired to Rust. -/
+def decideActorProbe (mode : ProbeMode) (actorTenantActive sourceTenantActive : Bool)
+    (alreadySeen : Bool) (suppressedAtCurrentRev : Bool)
+    (outcome : ProbeOutcome) : ActorProbeAction :=
+  if !actorTenantActive || !sourceTenantActive then .skipTenantSuspended
   else if alreadySeen then .skipAlreadySeen
   else if suppressedAtCurrentRev then .skipSuppressedAtCurrentAuthRev
   else match outcome with
@@ -85,20 +88,25 @@ def decideActorProbe (mode : ProbeMode) (tenantActive : Bool) (alreadySeen : Boo
         | .legacyDeferUnreadable => .deferUnreadableSpin
     | .transientError => .retryTransient
 
-theorem suspended_tenant_probe_skips (mode : ProbeMode) (seen suppressed : Bool)
-    (outcome : ProbeOutcome) :
-    decideActorProbe mode false seen suppressed outcome = .skipTenantSuspended := rfl
+theorem suspended_actor_or_source_tenant_skips (mode : ProbeMode)
+    (actorActive sourceActive seen suppressed : Bool) (outcome : ProbeOutcome)
+    (hSusp : actorActive = false ∨ sourceActive = false) :
+    decideActorProbe mode actorActive sourceActive seen suppressed outcome =
+      .skipTenantSuspended := by
+  rcases hSusp with h | h <;> simp [decideActorProbe, h]
 
 theorem bounded_mode_never_emits_defer_spin
-    (tenantActive seen suppressed : Bool) (outcome : ProbeOutcome) :
-    decideActorProbe .boundedAtAuthRev tenantActive seen suppressed outcome ≠ .deferUnreadableSpin := by
-  cases tenantActive <;> cases seen <;> cases suppressed <;> cases outcome with
-  | visible m => cases m <;> decide
-  | notVisibleToActor => decide
-  | transientError => decide
+    (actorActive sourceActive seen suppressed : Bool) (outcome : ProbeOutcome) :
+    decideActorProbe .boundedAtAuthRev actorActive sourceActive seen suppressed outcome ≠
+      .deferUnreadableSpin := by
+  cases actorActive <;> cases sourceActive <;> cases seen <;> cases suppressed <;>
+    cases outcome with
+    | visible m => cases m <;> decide
+    | notVisibleToActor => decide
+    | transientError => decide
 
 theorem legacy_mode_emits_defer_spin_on_not_visible :
-    decideActorProbe .legacyDeferUnreadable true false false .notVisibleToActor =
+    decideActorProbe .legacyDeferUnreadable true true false false .notVisibleToActor =
       .deferUnreadableSpin := rfl
 
 structure DocObservation where
@@ -112,16 +120,13 @@ structure DocObservation where
 def DocObservation.isSuppressedAt (obs : DocObservation) (authRev : Nat) : Bool :=
   obs.suppressedAtRev == some authRev
 
-/-- Apply one scan step for a single `(key, doc)` under `mode` at `authRev`.
-`tenantActive` reflects `Identity.Tenant.tenantActive` on the hosting node; when
-`false`, the trigger does not probe, deliver, or advance `seen`.
-`admitted` represents whether the downstream trigger dispatch actually committed
-the durable receipt for a `.deliver` action (if `admitted = false`, e.g., due
-to a revocation race or crash before receipt commit, the doc is NOT marked
-`seen`!). -/
-def stepDoc (mode : ProbeMode) (tenantActive : Bool) (obs : DocObservation) (authRev : Nat)
+/-- Apply one scan step for a single `(key, doc)` under `mode` at `authRev`,
+enforcing BOTH `actorTenantActive` and `sourceTenantActive`. -/
+def stepDoc (mode : ProbeMode) (actorTenantActive sourceTenantActive : Bool)
+    (obs : DocObservation) (authRev : Nat)
     (outcome : ProbeOutcome) (admitted : Bool) : DocObservation :=
-  match decideActorProbe mode tenantActive obs.seen (obs.isSuppressedAt authRev) outcome with
+  match decideActorProbe mode actorTenantActive sourceTenantActive obs.seen
+      (obs.isSuppressedAt authRev) outcome with
   | .skipTenantSuspended => obs
   | .skipAlreadySeen => obs
   | .skipSuppressedAtCurrentAuthRev => obs
@@ -152,36 +157,51 @@ def stepDoc (mode : ProbeMode) (tenantActive : Bool) (obs : DocObservation) (aut
       { obs with
         probeCount := obs.probeCount + 1 }
 
-theorem suspended_tenant_step_is_noop (mode : ProbeMode) (obs : DocObservation)
-    (authRev : Nat) (outcome : ProbeOutcome) (admitted : Bool) :
-    stepDoc mode false obs authRev outcome admitted = obs := rfl
+theorem suspended_tenant_step_is_noop (mode : ProbeMode)
+    (actorActive sourceActive : Bool) (obs : DocObservation)
+    (authRev : Nat) (outcome : ProbeOutcome) (admitted : Bool)
+    (hSusp : actorActive = false ∨ sourceActive = false) :
+    stepDoc mode actorActive sourceActive obs authRev outcome admitted = obs := by
+  simp [stepDoc, suspended_actor_or_source_tenant_skips mode actorActive sourceActive _ _ _ hSusp]
 
-def repeatScans (mode : ProbeMode) (tenantActive : Bool) :
+/-- Denied observations remain strictly private: `.notVisibleToActor` NEVER sets
+`seen = true` or `admitted = true`! -/
+theorem denied_observation_stays_private (mode : ProbeMode)
+    (actorActive sourceActive : Bool) (obs : DocObservation) (authRev : Nat) (admitted : Bool)
+    (hUnseen : obs.seen = false) (hUnadmitted : obs.admitted = false) :
+    let next := stepDoc mode actorActive sourceActive obs authRev .notVisibleToActor admitted
+    next.seen = false ∧ next.admitted = false := by
+  unfold stepDoc decideActorProbe
+  cases actorActive <;> cases sourceActive <;> simp [hUnseen, hUnadmitted]
+  cases obs.isSuppressedAt authRev <;> cases mode <;> simp [hUnseen, hUnadmitted]
+
+def repeatScans (mode : ProbeMode) (actorTenantActive sourceTenantActive : Bool) :
     Nat → DocObservation → Nat → ProbeOutcome → Bool → DocObservation
   | 0, obs, _, _, _ => obs
   | n + 1, obs, authRev, outcome, admitted =>
-      repeatScans mode tenantActive n
-        (stepDoc mode tenantActive obs authRev outcome admitted) authRev outcome admitted
+      repeatScans mode actorTenantActive sourceTenantActive n
+        (stepDoc mode actorTenantActive sourceTenantActive obs authRev outcome admitted)
+        authRev outcome admitted
 
 theorem not_visible_is_terminal_at_current_auth_rev (rev n : Nat) :
-    let afterFirst := stepDoc .boundedAtAuthRev true {} rev .notVisibleToActor false
-    let afterMany := repeatScans .boundedAtAuthRev true n afterFirst rev .notVisibleToActor false
+    let afterFirst := stepDoc .boundedAtAuthRev true true {} rev .notVisibleToActor false
+    let afterMany := repeatScans .boundedAtAuthRev true true n afterFirst rev .notVisibleToActor false
     afterMany = afterFirst ∧
     afterMany.seen = false ∧
     afterMany.admitted = false ∧
     afterMany.suppressedAtRev = some rev ∧
     afterMany.probeCount = 1 ∧
     afterMany.deferCount = 0 := by
-  have hFix : ∀ k, repeatScans .boundedAtAuthRev true k
-      (stepDoc .boundedAtAuthRev true {} rev .notVisibleToActor false) rev .notVisibleToActor false =
-      stepDoc .boundedAtAuthRev true {} rev .notVisibleToActor false := by
+  have hFix : ∀ k, repeatScans .boundedAtAuthRev true true k
+      (stepDoc .boundedAtAuthRev true true {} rev .notVisibleToActor false) rev .notVisibleToActor false =
+      stepDoc .boundedAtAuthRev true true {} rev .notVisibleToActor false := by
     intro k
     induction k with
     | zero => rfl
     | succ k ih =>
-      have hStep : stepDoc .boundedAtAuthRev true
-          (stepDoc .boundedAtAuthRev true {} rev .notVisibleToActor false) rev .notVisibleToActor false =
-          stepDoc .boundedAtAuthRev true {} rev .notVisibleToActor false := by
+      have hStep : stepDoc .boundedAtAuthRev true true
+          (stepDoc .boundedAtAuthRev true true {} rev .notVisibleToActor false) rev .notVisibleToActor false =
+          stepDoc .boundedAtAuthRev true true {} rev .notVisibleToActor false := by
         simp [stepDoc, decideActorProbe, DocObservation.isSuppressedAt]
       simp only [repeatScans, hStep]
       exact ih
@@ -190,22 +210,21 @@ theorem not_visible_is_terminal_at_current_auth_rev (rev n : Nat) :
     (rw [hEq]; simp [stepDoc, decideActorProbe, DocObservation.isSuppressedAt])
 
 theorem legacy_defer_mode_spins_unboundedly (rev n : Nat) :
-    let afterFirst := stepDoc .legacyDeferUnreadable true {} rev .notVisibleToActor false
-    let afterMany := repeatScans .legacyDeferUnreadable true n afterFirst rev .notVisibleToActor false
+    let afterFirst := stepDoc .legacyDeferUnreadable true true {} rev .notVisibleToActor false
+    let afterMany := repeatScans .legacyDeferUnreadable true true n afterFirst rev .notVisibleToActor false
     afterMany.deferCount = n + 1 ∧ afterMany.probeCount = n + 1 := by
   have hGen : ∀ (k p d : Nat),
       let st : DocObservation :=
         { seen := false, admitted := false, suppressedAtRev := none,
           probeCount := p, deferCount := d }
-      let res := repeatScans .legacyDeferUnreadable true k st rev .notVisibleToActor false
+      let res := repeatScans .legacyDeferUnreadable true true k st rev .notVisibleToActor false
       res.deferCount = d + k ∧ res.probeCount = p + k := by
     intro k
     induction k with
-    | zero =>
-      intro p d; simp [repeatScans]
+    | zero => intro p d; simp [repeatScans]
     | succ k ih =>
       intro p d
-      have hStep : stepDoc .legacyDeferUnreadable true
+      have hStep : stepDoc .legacyDeferUnreadable true true
           { seen := false, admitted := false, suppressedAtRev := none,
             probeCount := p, deferCount := d } rev .notVisibleToActor false =
           { seen := false, admitted := false, suppressedAtRev := none,
@@ -214,7 +233,7 @@ theorem legacy_defer_mode_spins_unboundedly (rev n : Nat) :
       simp only [repeatScans, hStep]
       have hNext := ih (p + 1) (d + 1)
       omega
-  have hInit : stepDoc .legacyDeferUnreadable true {} rev .notVisibleToActor false =
+  have hInit : stepDoc .legacyDeferUnreadable true true {} rev .notVisibleToActor false =
       { seen := false, admitted := false, suppressedAtRev := none,
         probeCount := 1, deferCount := 1 } := by
     simp [stepDoc, decideActorProbe, DocObservation.isSuppressedAt]
@@ -223,9 +242,9 @@ theorem legacy_defer_mode_spins_unboundedly (rev n : Nat) :
   omega
 
 theorem grant_revision_bump_reenables_observation (rev rev' : Nat) (hBumped : rev' ≠ rev) :
-    let denied := stepDoc .boundedAtAuthRev true {} rev .notVisibleToActor false
-    let delivered := stepDoc .boundedAtAuthRev true denied rev' (.visible true) true
-    let missed := stepDoc .boundedAtAuthRev true denied rev' (.visible false) false
+    let denied := stepDoc .boundedAtAuthRev true true {} rev .notVisibleToActor false
+    let delivered := stepDoc .boundedAtAuthRev true true denied rev' (.visible true) true
+    let missed := stepDoc .boundedAtAuthRev true true denied rev' (.visible false) false
     denied.isSuppressedAt rev' = false ∧
     delivered.admitted = true ∧ delivered.seen = true ∧ delivered.suppressedAtRev = none ∧
     missed.admitted = false ∧ missed.seen = true ∧ missed.suppressedAtRev = none := by
@@ -235,9 +254,54 @@ theorem grant_revision_bump_reenables_observation (rev rev' : Nat) (hBumped : re
     exact hBumped (Option.some.inj hEq).symm
   simp [stepDoc, decideActorProbe, DocObservation.isSuppressedAt, hNe]
 
+/-! ## Delayed Invalidation & Stale-Snapshot Ordering Model -/
+
+/-- Explicit snapshot/revision ordering observation for a single probe:
+- `observedAuthRev`: revision tag recorded by the trigger for this probe
+- `snapshotAuthRev`: ACP revision visible inside the DefraDB read snapshot
+- `grantCommitRev`: ACP revision at which a concurrent read grant commits
+- `invalidationDelivered`: whether the delayed ACP wake carrying `grantCommitRev`
+  has arrived at the trigger. -/
+structure ProbeSnapshot where
+  observedAuthRev : Nat
+  snapshotAuthRev : Nat
+  grantCommitRev : Nat
+  deriving DecidableEq, Repr
+
+/-- **Pre-Snapshot Revision Read Never Masks A Concurrent Grant
+(`pre_snapshot_rev_ordering_never_masks_concurrent_grant`):**
+Even when an ACP invalidation is delayed so the trigger opens a stale snapshot
+(`snapshotAuthRev < grantCommitRev`) and sees `.notVisibleToActor`, if the
+trigger read `observedAuthRev ≤ snapshotAuthRev` BEFORE opening the snapshot,
+recording suppression at `observedAuthRev` NEVER suppresses observation once
+the delayed invalidation arrives at `grantCommitRev`! -/
+theorem pre_snapshot_rev_ordering_never_masks_concurrent_grant (snap : ProbeSnapshot)
+    (hPreRead : snap.observedAuthRev ≤ snap.snapshotAuthRev)
+    (hStale : snap.snapshotAuthRev < snap.grantCommitRev) :
+    let afterStaleMiss := stepDoc .boundedAtAuthRev true true {} snap.observedAuthRev .notVisibleToActor false
+    let afterDelayedWake := stepDoc .boundedAtAuthRev true true afterStaleMiss snap.grantCommitRev (.visible true) true
+    afterStaleMiss.isSuppressedAt snap.grantCommitRev = false ∧
+    afterDelayedWake.admitted = true ∧
+    afterDelayedWake.seen = true := by
+  have hNe : snap.grantCommitRev ≠ snap.observedAuthRev := by omega
+  have h := grant_revision_bump_reenables_observation snap.observedAuthRev snap.grantCommitRev hNe
+  exact ⟨h.1, h.2.1, h.2.2.1⟩
+
+/-- **Necessity of Pre-Snapshot Ordering (`post_snapshot_rev_read_masks_concurrent_grant`):**
+Conversely, if a buggy runtime reads `currentAuthRev` (`= grantCommitRev`)
+AFTER opening a stale snapshot (`snapshotAuthRev < grantCommitRev`), recording
+suppression at `grantCommitRev` PERMANENTLY masks the concurrent grant! -/
+theorem post_snapshot_rev_read_masks_concurrent_grant (grantCommitRev : Nat) :
+    let afterBuggyStaleMiss := stepDoc .boundedAtAuthRev true true {} grantCommitRev .notVisibleToActor false
+    let afterWake := stepDoc .boundedAtAuthRev true true afterBuggyStaleMiss grantCommitRev (.visible true) true
+    afterBuggyStaleMiss.isSuppressedAt grantCommitRev = true ∧
+    afterWake.admitted = false ∧
+    afterWake.seen = false := by
+  simp [stepDoc, decideActorProbe, DocObservation.isSuppressedAt]
+
 theorem transient_error_never_settles_or_suppresses (rev : Nat) :
-    let afterErr := stepDoc .boundedAtAuthRev true {} rev .transientError false
-    let afterRetry := stepDoc .boundedAtAuthRev true afterErr rev (.visible true) true
+    let afterErr := stepDoc .boundedAtAuthRev true true {} rev .transientError false
+    let afterRetry := stepDoc .boundedAtAuthRev true true afterErr rev (.visible true) true
     afterErr.seen = false ∧
     afterErr.suppressedAtRev = none ∧
     afterRetry.admitted = true ∧
@@ -245,7 +309,7 @@ theorem transient_error_never_settles_or_suppresses (rev : Nat) :
   simp [stepDoc, decideActorProbe, DocObservation.isSuppressedAt]
 
 theorem unadmitted_match_never_settles (rev : Nat) :
-    let afterUnadmitted := stepDoc .boundedAtAuthRev true {} rev (.visible true) false
+    let afterUnadmitted := stepDoc .boundedAtAuthRev true true {} rev (.visible true) false
     afterUnadmitted.seen = false ∧ afterUnadmitted.admitted = false := by
   simp [stepDoc, decideActorProbe, DocObservation.isSuppressedAt]
 
@@ -256,18 +320,10 @@ structure ArrivalSlot where
   docId : String
   deriving DecidableEq, Repr
 
-/-- Checks that `slots` is a contiguous, gap-free arrival journal starting at
-`start` (`start, start + 1, ...`). Rejecting partial slices guarantees no
-suppressed slot in `(cursor, through]` can be omitted to jump the cursor! -/
 def isContiguousFrom : Nat → List ArrivalSlot → Bool
   | _, [] => true
   | expected, slot :: rest => (slot.pos == expected) && isContiguousFrom (expected + 1) rest
 
-/-- Maximal contiguous settled prefix cursor over `slots`:
-- If `slots` is NOT a contiguous journal starting at `1` (e.g., a partial slice
-  missing slot 1!), refuses to advance (`cursor` stays unchanged!).
-- Otherwise advances strictly through settled slots starting from `cursor` and
-  stops immediately at the first unseen/suppressed slot ahead of `cursor`. -/
 def advanceCursorContiguous (docs : String → DocObservation) (cursor : Nat) :
     List ArrivalSlot → Nat
   | [] => cursor
@@ -330,12 +386,6 @@ private theorem advanceCursorContiguous_lt_of_unseen
         · exact ih hd.pos (start + 1) hTlContig hInTl hHdLt
         · exact hStart
 
-/-- **Theorem (`cursor_never_advances_past_suppressed_slot`):**
-For ANY journal `journal` (even an adversarial partial slice!), if `journal`
-contains an unseen/suppressed slot `slotK` ahead of `cursor` (`cursor <
-slotK.pos`), `advanceCursorPrefix` NEVER advances past `slotK.pos` — and if
-`journal` is a non-contiguous partial slice missing slot 1, `advanceCursorPrefix`
-returns `cursor` unchanged! -/
 theorem cursor_never_advances_past_suppressed_slot
     (docs : String → DocObservation) (cursor : Nat)
     (journal : List ArrivalSlot) (slotK : ArrivalSlot)
@@ -350,10 +400,8 @@ theorem cursor_never_advances_past_suppressed_slot
     simp only [↓reduceIte]
     exact advanceCursorContiguous_lt_of_unseen docs cursor 1 journal slotK hC hMem hStart hUnseen
 
-/-- Partial-slice defense: a slice omitting slot 1 (`[⟨2, "d2"⟩]`) can NEVER
-advance `cursor` from `0` to `2`! -/
 theorem partial_slice_cannot_advance_cursor :
-    let d2Delivered := stepDoc .boundedAtAuthRev true {} 0 (.visible true) true
+    let d2Delivered := stepDoc .boundedAtAuthRev true true {} 0 (.visible true) true
     let docs : String → DocObservation := fun d => if d == "d2" then d2Delivered else {}
     advanceCursorPrefix docs 0 [⟨2, "d2"⟩] = 0 ∧
     advanceCursorPrefix docs 0 [⟨1, "d1"⟩, ⟨2, "d2"⟩] = 0 := by
@@ -366,26 +414,48 @@ structure TriggerSourceState where
 abbrev MultiTriggerEventStore := TriggerSourceKey → TriggerSourceState
 
 def observeForTrigger (store : MultiTriggerEventStore) (key : TriggerSourceKey)
-    (tenantActive : Bool) (journal : List ArrivalSlot) (docId : String) (authRev : Nat)
-    (outcome : ProbeOutcome) (admitted : Bool) : MultiTriggerEventStore :=
-  fun k =>
-    if k == key then
-      let st := store k
-      let nextObs := stepDoc .boundedAtAuthRev tenantActive (st.docs docId) authRev outcome admitted
-      let nextDocs := fun d => if d == docId then nextObs else st.docs d
-      { docs := nextDocs
-      , cursor := advanceCursorPrefix nextDocs st.cursor journal }
-    else
-      store k
+    (actorTenantActive sourceTenantActive : Bool) (journal : List ArrivalSlot)
+    (docId : String) (authRev : Nat) (outcome : ProbeOutcome) (admitted : Bool) :
+    MultiTriggerEventStore :=
+  if !actorTenantActive || !sourceTenantActive then
+    store
+  else
+    fun k =>
+      if k == key then
+        let st := store k
+        let nextObs := stepDoc .boundedAtAuthRev actorTenantActive sourceTenantActive
+          (st.docs docId) authRev outcome admitted
+        let nextDocs := fun d => if d == docId then nextObs else st.docs d
+        { docs := nextDocs
+        , cursor := advanceCursorPrefix nextDocs st.cursor journal }
+      else
+        store k
+
+/-- **Suspended Scan Freezes Both Observations AND Cursor (`suspended_observeForTrigger_is_complete_noop`):**
+When EITHER `actorTenantActive = false` OR `sourceTenantActive = false`,
+`observeForTrigger` returns `store` completely unchanged (zero probe state
+mutation AND zero cursor advancement!). -/
+theorem suspended_observeForTrigger_is_complete_noop
+    (store : MultiTriggerEventStore) (key : TriggerSourceKey)
+    (actorTenantActive sourceTenantActive : Bool) (journal : List ArrivalSlot)
+    (docId : String) (authRev : Nat) (outcome : ProbeOutcome) (admitted : Bool)
+    (hSusp : actorTenantActive = false ∨ sourceTenantActive = false) :
+    observeForTrigger store key actorTenantActive sourceTenantActive journal docId
+      authRev outcome admitted = store := by
+  rcases hSusp with h | h <;> simp [observeForTrigger, h]
 
 theorem per_trigger_and_actor_isolation
     (store : MultiTriggerEventStore) (keyA keyB : TriggerSourceKey)
     (hDistinct : keyA ≠ keyB)
-    (tenantActive : Bool) (journal : List ArrivalSlot) (docId : String) (authRev : Nat)
-    (outcome : ProbeOutcome) (admitted : Bool) :
-    observeForTrigger store keyB tenantActive journal docId authRev outcome admitted keyA = store keyA := by
-  have hNe : (keyA == keyB) = false := beq_false_of_ne hDistinct
-  simp [observeForTrigger, hNe]
+    (actorTenantActive sourceTenantActive : Bool) (journal : List ArrivalSlot)
+    (docId : String) (authRev : Nat) (outcome : ProbeOutcome) (admitted : Bool) :
+    observeForTrigger store keyB actorTenantActive sourceTenantActive journal docId
+      authRev outcome admitted keyA = store keyA := by
+  unfold observeForTrigger
+  split
+  · rfl
+  · have hNe : (keyA == keyB) = false := beq_false_of_ne hDistinct
+    simp [hNe]
 
 theorem distinct_triggers_same_actor_isolated
     (store : MultiTriggerEventStore) (col actor trig1 trig2 docId : String)
@@ -393,7 +463,7 @@ theorem distinct_triggers_same_actor_isolated
     (journal : List ArrivalSlot) (authRev : Nat) :
     let key1 : TriggerSourceKey := ⟨col, trig1, actor⟩
     let key2 : TriggerSourceKey := ⟨col, trig2, actor⟩
-    observeForTrigger store key2 true journal docId authRev (.visible false) false key1 = store key1 := by
+    observeForTrigger store key2 true true journal docId authRev (.visible false) false key1 = store key1 := by
   apply per_trigger_and_actor_isolation
   intro hEq
   exact hDistinctTrig (congrArg TriggerSourceKey.triggerId hEq)

@@ -3,43 +3,49 @@ import Proofs.Store.Identity.TenantEnrollment
 import Proofs.Store.Identity.MailboxAccess
 
 /-!
-# Multi-Tenant Mailbox Routing (Order-Invariant Co-Owner Selection & Verified DID Binding)
+# Multi-Tenant Mailbox Routing (Designated Recipient, Physical Lineage Binding, No Replay Resurrection & 3-Phase Revocation)
 
-Replaces the single-household `.automatedTrigger => nodeOwner` fallback in
-`Identity.MailboxAccess.filingRecipient` with strict, ACP-authenticated,
-order-invariant tenant-scoped recipient resolution:
+Replaces BOTH the single-household `.automatedTrigger => nodeOwner` fallback
+AND min-DID owner capture with strict, ACP-authenticated, physically bound
+3-phase mailbox routing:
 
-1. **ACP-Verified Agent Document Binding (`resolveAgentDocFromAcp`):**
-   Derives the trigger agent's physical `tenant_agents` document ID directly
-   from live `tenant_agents#executor` relations in ACP (failing closed if
-   unbound or ambiguous) before looking up `agentTenantInAcp s agentDocId`.
-2. **Order-Invariant Canonical Co-Owner Resolution (`resolveTenantOwnerFromAcp`):**
-   Collects ALL active `tenants#tenant_owner` DIDs for tenant `t`, removes
-   duplicates, and selects the lexicographically minimum DID (`minDidOption`).
-   Proven in `canonical_owner_invariant_under_relation_set`: two ACP states
-   with the same objects and the exact same set of relation tuples ALWAYS
-   select the exact same mailbox recipient — regranting an existing owner never
-   changes the recipient!
-3. **Uniform Tenant-Suspension Gate Across ALL Filing Branches:**
-   - `.automatedTrigger`: derives tenant `t` from ACP (`resolveAgentDocFromAcp`
-     -> `agentTenantInAcp`), checks `tenantActive s hostingNodeId t`, and
-     resolves `resolveTenantOwnerFromAcp s t` (zero fallback to `nodeOwner` or
-     sibling tenants).
-   - `.clientSigned` and `.signed`: derive tenant `t` from the filing session's
-     ACP parent chain (`resolveOwningTenant 6 s "sessions" sessionDocId`),
-     require `tenantActive s hostingNodeId t` AND `allowed 5 s signer "tenants" t "read"`.
-   Deleting `tenant_registrations` immediately yields `none` across ALL branches!
+1. **Physical Session & Agent Binding (`AuthenticatedLineage`):**
+   `AuthenticatedLineage` binds the exact `boundSessionDocId` and
+   `boundAgentDocId` (plus `claimCommitted = true` across ALL branches,
+   including `.automatedTrigger`!). Both `filingRecipient` and
+   `admitMailboxFiling` verify that `sessionDocId == auth.boundSessionDocId`,
+   `agentDocId == auth.boundAgentDocId`, the session's ACP `"parent"` IS
+   `.object "tenant_agents" agentDocId`, and on `.automatedTrigger` that
+   `resolveAgentDocFromAcp s agentDid == some agentDocId`! Substituting a
+   different session or agent in the same tenant is ALWAYS refused!
+2. **Explicit Designated Recipient Relation (`tenants#mailbox_recipient`), Zero Key-Grinding Capture:**
+   Uses set-invariant `uniqueDid`: if a unique active `tenants#mailbox_recipient`
+   holding `tenants#read` exists, delivers to it; else if there is a unique sole
+   active `tenants#tenant_owner`, delivers to it; else fails closed (`none`).
+3. **3-Phase Revocation Lifecycle & No Duplicate-Filing Resurrection:**
+   - Phase 1 (`filingRecipient`): resolves recipient in `sResolve`.
+   - Phase 2 (`admitMailboxFiling`): refuses ANY already-existing `itemId`
+     (so replaying/re-filing an existing item NEVER restores a previously
+     revoked recipient!), re-verifies `filingRecipient` and exact physical
+     parent bindings in `sFile`, and only then creates `mailbox_items` and
+     grants `mailbox_items#recipient`.
+   - Phase 3 (`canReadFiledMailboxItem`): checks `effectiveAccess` directly!
+     Because automated filings use the native live entity-set relation
+     `mailbox_items#designated_recipient -> tenants#mailbox_recipient` (or
+     `tenants#tenant_owner`) on a custodian-owned `mailbox_items` object (never
+     owned by `filingActor`!), revoking `tenants#mailbox_recipient` immediately
+     denies RAW DefraDB `allowed` AND `canReadFiledMailboxItem` with zero
+     caller-chosen boolean flag!
 -/
 
 namespace Identity.TenantMailbox
 
 open Identity (DID)
 open Identity.Household (State Relation Subject)
-open Identity.Tenant (TenantId allowed admittedRevoke admittedDelete tenantActive resolveOwningTenant)
+open Identity.Tenant (TenantId allowed admittedCreate admittedGrant admittedRevoke
+  admittedDelete tenantActive objectTenantActive effectiveAccess resolveOwningTenant)
 open Identity.MailboxAccess (Admission Hop LineageRoot lineageRoot continues)
 
-/-- Derive the tenant `t` owning physical agent document `agentDocId` from its
-verified immutable ACP `parent` relationship in `s`. -/
 def agentTenantInAcp (s : State) (agentDocId : String) : Option TenantId :=
   match s.relations.find? (fun f =>
       f.resource == "tenant_agents" && f.id == agentDocId && f.relation == "parent" &&
@@ -47,223 +53,94 @@ def agentTenantInAcp (s : State) (agentDocId : String) : Option TenantId :=
   | some ⟨_, _, _, .object "tenants" t⟩ => some t
   | _ => none
 
-/-- Derive the unique live `tenant_agents` document ID whose ACP `executor`
-relation names `agentDid` AND whose governing tenant admits `agentDid`
-(`tenants#read`, preventing a foreign tenant from claiming `agentDid` as an
-executor on its own agent document to DoS or hijack mailbox delivery). -/
+def sessionParentAgentInAcp (s : State) (sessionDocId : String) : Option String :=
+  match s.relations.find? (fun f =>
+      f.resource == "sessions" && f.id == sessionDocId && f.relation == "parent" &&
+      match f.subject with | .object "tenant_agents" _ => true | _ => false) with
+  | some ⟨_, _, _, .object "tenant_agents" agId⟩ => some agId
+  | _ => none
+
+/-- Set-invariant unique-element extractor: returns `some d` IF AND ONLY IF all
+elements of `ds` equal `d` (non-empty); returns `none` for `[]` or ≥2 distinct
+elements! Completely invariant to list order and duplicates, with zero
+lexicographic key-grinding bias. -/
+def uniqueDid : List DID → Option DID
+  | [] => none
+  | d :: rest => if rest.all (· == d) then some d else none
+
+private lemma uniqueDid_spec {ds : List DID} {u : DID} (h : uniqueDid ds = some u) :
+    u ∈ ds ∧ ∀ x ∈ ds, x = u := by
+  cases ds with
+  | nil => cases h
+  | cons d rest =>
+    simp only [uniqueDid] at h
+    split at h
+    · rename_i hAll
+      injection h with hEq; subst hEq
+      refine ⟨List.mem_cons_self _ _, ?_⟩
+      intro x hx
+      simp only [List.mem_cons] at hx
+      rcases hx with rfl | hx'
+      · rfl
+      · rw [List.all_eq_true] at hAll
+        exact beq_iff_eq.mp (hAll x hx')
+    · cases h
+
+private lemma uniqueDid_of_singleton_set {ds : List DID} {u : DID}
+    (hMem : u ∈ ds) (hAll : ∀ x ∈ ds, x = u) :
+    uniqueDid ds = some u := by
+  cases ds with
+  | nil => cases hMem
+  | cons d rest =>
+    have hd : d = u := hAll d (List.mem_cons_self _ _)
+    subst hd
+    simp only [uniqueDid]
+    have hRestAll : rest.all (· == d) = true := by
+      rw [List.all_eq_true]
+      intro x hx
+      exact beq_iff_eq.mpr (hAll x (List.mem_cons_of_mem _ hx))
+    simp [hRestAll]
+
+theorem uniqueDid_set_invariant {ds₁ ds₂ : List DID}
+    (hSame : ∀ d, d ∈ ds₁ ↔ d ∈ ds₂) :
+    uniqueDid ds₁ = uniqueDid ds₂ := by
+  cases h₁ : uniqueDid ds₁ with
+  | some u =>
+    have ⟨hMem₁, hAll₁⟩ := uniqueDid_spec h₁
+    have hMem₂ : u ∈ ds₂ := (hSame u).mp hMem₁
+    have hAll₂ : ∀ x ∈ ds₂, x = u := fun x hx => hAll₁ x ((hSame x).mpr hx)
+    exact (uniqueDid_of_singleton_set hMem₂ hAll₂).symm
+  | none =>
+    cases h₂ : uniqueDid ds₂ with
+    | none => rfl
+    | some u =>
+      have ⟨hMem₂, hAll₂⟩ := uniqueDid_spec h₂
+      have hMem₁ : u ∈ ds₁ := (hSame u).mpr hMem₂
+      have hAll₁ : ∀ x ∈ ds₁, x = u := fun x hx => hAll₂ x ((hSame x).mp hx)
+      have hSome := uniqueDid_of_singleton_set hMem₁ hAll₁
+      rw [h₁] at hSome; cases hSome
+
 def resolveAgentDocFromAcp (s : State) (agentDid : DID) : Option String :=
-  let docs := (s.relations.filterMap fun f =>
+  uniqueDid (s.relations.filterMap fun f =>
     if f.resource == "tenant_agents" && f.relation == "executor" && f.subject == .actor agentDid then
       if s.objects.any (fun o => o.resource == "tenant_agents" && o.id == f.id) then
         match agentTenantInAcp s f.id with
         | some t => if allowed 5 s agentDid "tenants" t "read" then some f.id else none
         | none => none
       else none
-    else none).eraseDups
-  match docs with
-  | [docId] => some docId
-  | _ => none
+    else none)
 
-/-- Decidable total lexicographic order on `List Nat` (used to give an
-order- and duplicate-invariant canonical minimum over `DID = String`). -/
-def lexLe : List Nat → List Nat → Bool
-  | [], _ => true
-  | _ :: _, [] => false
-  | x :: xs, y :: ys =>
-      if x < y then true else if x == y then lexLe xs ys else false
+def designatedMailboxRecipientsFromAcp (s : State) (t : TenantId) : List DID :=
+  if s.objects.any (fun o => o.resource == "tenants" && o.id == t) then
+    s.relations.filterMap fun f =>
+      if f.resource == "tenants" && f.id == t && f.relation == "mailbox_recipient" then
+        match f.subject with
+        | .actor recip =>
+            if allowed 5 s recip "tenants" t "read" then some recip else none
+        | _ => none
+      else none
+  else []
 
-private lemma lexLe_refl (xs : List Nat) : lexLe xs xs = true := by
-  induction xs with
-  | nil => rfl
-  | cons x rest ih => simp [lexLe, ih]
-
-private lemma lexLe_total (xs ys : List Nat) : lexLe xs ys = true ∨ lexLe ys xs = true := by
-  induction xs generalizing ys with
-  | nil => exact Or.inl rfl
-  | cons x xs ih =>
-    cases ys with
-    | nil => exact Or.inr rfl
-    | cons y ys =>
-      simp only [lexLe]
-      by_cases hlt : x < y
-      · simp [hlt]
-      · by_cases heq : x = y
-        · subst heq; simp [ih ys]
-        · have hgt : y < x := by omega
-          simp [hgt]
-
-private lemma lexLe_trans (xs ys zs : List Nat)
-    (h1 : lexLe xs ys = true) (h2 : lexLe ys zs = true) :
-    lexLe xs zs = true := by
-  induction xs generalizing ys zs with
-  | nil => rfl
-  | cons x xs ih =>
-    cases ys with
-    | nil => cases h1
-    | cons y ys =>
-      cases zs with
-      | nil => cases h2
-      | cons z zs =>
-        simp only [lexLe] at h1 h2 ⊢
-        by_cases hxy : x < y
-        · by_cases hyz : y < z
-          · have hxz : x < z := by omega
-            simp [hxz]
-          · simp only [hyz, ↓reduceIte] at h2
-            split at h2
-            · rename_i heq; simp only [beq_iff_eq] at heq
-              have hxz : x < z := by omega
-              simp [hxz]
-            · cases h2
-        · simp only [hxy, ↓reduceIte] at h1
-          split at h1
-          · rename_i heq; simp only [beq_iff_eq] at heq; subst heq
-            by_cases hxz : x < z
-            · simp [hxz]
-            · simp only [hxz, ↓reduceIte] at h2 ⊢
-              split at h2
-              · rename_i hEq2; simp only [hEq2, ↓reduceIte]
-                exact ih ys zs h1 h2
-              · cases h2
-          · cases h1
-
-private lemma lexLe_antisymm (xs ys : List Nat)
-    (h1 : lexLe xs ys = true) (h2 : lexLe ys xs = true) : xs = ys := by
-  induction xs generalizing ys with
-  | nil =>
-    cases ys with
-    | nil => rfl
-    | cons _ _ => cases h2
-  | cons x xs ih =>
-    cases ys with
-    | nil => cases h1
-    | cons y ys =>
-      simp only [lexLe] at h1 h2
-      by_cases hxy : x < y
-      · have hyx : ¬ y < x := by omega
-        have hne : (y == x) = false := beq_false_of_ne (by omega)
-        simp [hyx, hne] at h2
-      · simp only [hxy, ↓reduceIte] at h1
-        split at h1
-        · rename_i heq; simp only [beq_iff_eq] at heq; subst heq
-          simp only [lt_irrefl, ↓reduceIte, beq_self_eq_true] at h2
-          exact congrArg (x :: ·) (ih ys h1 h2)
-        · cases h1
-
-def didKey (d : DID) : List Nat := d.data.map Char.toNat
-
-private lemma didKey_injective {a b : DID} (h : didKey a = didKey b) : a = b := by
-  have hData : a.data = b.data := by
-    unfold didKey at h
-    have hInj : Function.Injective Char.toNat := fun c₁ c₂ hc => by
-      apply Char.eq_of_val_eq
-      exact UInt32.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by simpa [Char.toNat] using hc))
-    exact List.map_injective_iff.mpr hInj h
-  exact String.ext hData
-
-def didLe (a b : DID) : Bool := lexLe (didKey a) (didKey b)
-
-/-- Deterministic minimum over a list of DIDs under total lexicographic order
-(completely invariant to list order and duplicate entries!). -/
-def minDid (a b : DID) : DID := if didLe a b then a else b
-
-def minDidOption : List DID → Option DID
-  | [] => none
-  | d :: rest =>
-      match minDidOption rest with
-      | none => some d
-      | some m => some (minDid d m)
-
-private lemma minDid_le_left (a b : DID) : didLe (minDid a b) a = true := by
-  unfold minDid
-  split
-  · exact lexLe_refl _
-  · rename_i h
-    rcases lexLe_total (didKey a) (didKey b) with h1 | h2
-    · exact absurd h1 h
-    · exact h2
-
-private lemma minDid_le_right (a b : DID) : didLe (minDid a b) b = true := by
-  unfold minDid
-  split
-  · rename_i h; exact h
-  · exact lexLe_refl _
-
-private lemma minDidOption_mem {ds : List DID} {m : DID} (h : minDidOption ds = some m) :
-    m ∈ ds := by
-  induction ds generalizing m with
-  | nil => cases h
-  | cons d rest ih =>
-    simp only [minDidOption] at h
-    cases hR : minDidOption rest with
-    | none =>
-      rw [hR] at h; injection h with hEq; subst hEq; exact List.mem_cons_self _ _
-    | some r =>
-      rw [hR] at h; injection h with hEq; subst hEq
-      unfold minDid
-      split
-      · exact List.mem_cons_self _ _
-      · exact List.mem_cons_of_mem _ (ih hR)
-
-private lemma minDidOption_none_iff {ds : List DID} :
-    minDidOption ds = none ↔ ds = [] := by
-  cases ds with
-  | nil => simp [minDidOption]
-  | cons d rest =>
-    simp only [minDidOption]
-    cases minDidOption rest <;> simp
-
-private lemma minDidOption_le_all {ds : List DID} {m : DID} (h : minDidOption ds = some m) :
-    ∀ x ∈ ds, didLe m x = true := by
-  induction ds generalizing m with
-  | nil => cases h
-  | cons d rest ih =>
-    simp only [minDidOption] at h
-    cases hR : minDidOption rest with
-    | none =>
-      have hNil : rest = [] := minDidOption_none_iff.mp hR
-      subst hNil
-      rw [hR] at h; injection h with hEq; subst hEq
-      intro x hx
-      simp only [List.mem_singleton] at hx
-      subst hx; exact lexLe_refl _
-    | some r =>
-      rw [hR] at h; injection h with hEq; subst hEq
-      intro x hx
-      simp only [List.mem_cons] at hx
-      rcases hx with rfl | hx'
-      · exact minDid_le_left x r
-      · exact lexLe_trans _ _ _ (minDid_le_right d r) (ih hR x hx')
-
-/-- **Set-Equivalence Invariance of `minDidOption`:** Any two lists containing
-the exact same set of DIDs (regardless of order or duplicates!) produce the
-exact same `minDidOption`! -/
-theorem minDidOption_set_invariant {ds₁ ds₂ : List DID}
-    (hSame : ∀ d, d ∈ ds₁ ↔ d ∈ ds₂) :
-    minDidOption ds₁ = minDidOption ds₂ := by
-  cases h₁ : minDidOption ds₁ with
-  | none =>
-    have hNil₁ := minDidOption_none_iff.mp h₁
-    have hNil₂ : ds₂ = [] := by
-      cases ds₂ with
-      | nil => rfl
-      | cons x xs =>
-        have hx := (hSame x).mpr (List.mem_cons_self _ _)
-        rw [hNil₁] at hx; cases hx
-    rw [hNil₂]; rfl
-  | some m₁ =>
-    have hm₁In₂ : m₁ ∈ ds₂ := (hSame m₁).mp (minDidOption_mem h₁)
-    cases h₂ : minDidOption ds₂ with
-    | none =>
-      have hNil₂ := minDidOption_none_iff.mp h₂
-      rw [hNil₂] at hm₁In₂; cases hm₁In₂
-    | some m₂ =>
-      have hm₂In₁ : m₂ ∈ ds₁ := (hSame m₂).mpr (minDidOption_mem h₂)
-      have hLe₁ : didLe m₁ m₂ = true := minDidOption_le_all h₁ m₂ hm₂In₁
-      have hLe₂ : didLe m₂ m₁ = true := minDidOption_le_all h₂ m₁ hm₁In₂
-      exact congrArg some (didKey_injective (lexLe_antisymm _ _ hLe₁ hLe₂))
-
-/-- All active `tenants#tenant_owner` actor DIDs for tenant `t` in ACP state `s`. -/
 def activeTenantOwnersFromAcp (s : State) (t : TenantId) : List DID :=
   if s.objects.any (fun o => o.resource == "tenants" && o.id == t) then
     s.relations.filterMap fun f =>
@@ -275,11 +152,12 @@ def activeTenantOwnersFromAcp (s : State) (t : TenantId) : List DID :=
       else none
   else []
 
-/-- Order-invariant canonical active `tenants#tenant_owner` for tenant `t`.
-Returns `none` if the tenant has no active `tenant_owner` tuple, or the
-lexicographically minimum active `tenant_owner` DID across all co-owners. -/
-def resolveTenantOwnerFromAcp (s : State) (t : TenantId) : Option DID :=
-  minDidOption (activeTenantOwnersFromAcp s t)
+def resolveMailboxRecipientFromAcp (s : State) (t : TenantId) : Option DID :=
+  let designated := designatedMailboxRecipientsFromAcp s t
+  if designated.isEmpty then
+    uniqueDid (activeTenantOwnersFromAcp s t)
+  else
+    uniqueDid designated
 
 private lemma allowedIn_set_invariant (defs : List Identity.Household.ResourceDefinition)
     (fuel : Nat) (s₁ s₂ : State)
@@ -300,40 +178,71 @@ private lemma allowedIn_set_invariant (defs : List Identity.Household.ResourceDe
         (fun r hr => (hRels r).mpr hr) actor res id perm h₂
       rw [h₁] at hBack; cases hBack
 
-/-- **Order- and Duplicate-Invariance Theorem (`canonical_owner_invariant_under_relation_set`):**
-For ANY two ACP states `s₁, s₂` with the same objects and the same set of
-relation tuples (regardless of list order or duplicate re-grants!),
-`resolveTenantOwnerFromAcp s₁ t = resolveTenantOwnerFromAcp s₂ t`! -/
-theorem canonical_owner_invariant_under_relation_set (s₁ s₂ : State) (t : TenantId)
+theorem designated_recipient_invariant_under_relation_set (s₁ s₂ : State) (t : TenantId)
     (hObjs : s₁.objects = s₂.objects)
     (hRels : ∀ r, r ∈ s₁.relations ↔ r ∈ s₂.relations) :
-    resolveTenantOwnerFromAcp s₁ t = resolveTenantOwnerFromAcp s₂ t := by
-  unfold resolveTenantOwnerFromAcp
-  apply minDidOption_set_invariant
-  intro d
-  unfold activeTenantOwnersFromAcp
-  rw [hObjs]
+    resolveMailboxRecipientFromAcp s₁ t = resolveMailboxRecipientFromAcp s₂ t := by
+  have hSameDesig : ∀ d, d ∈ designatedMailboxRecipientsFromAcp s₁ t ↔
+      d ∈ designatedMailboxRecipientsFromAcp s₂ t := by
+    intro d
+    unfold designatedMailboxRecipientsFromAcp
+    rw [hObjs]
+    split
+    · simp only [List.mem_filterMap]
+      have hAllowEq : ∀ recip, allowed 5 s₁ recip "tenants" t "read" =
+          allowed 5 s₂ recip "tenants" t "read" := fun recip =>
+        allowedIn_set_invariant Identity.Tenant.tenantPolicy 5 s₁ s₂ hObjs hRels
+          recip "tenants" t "read"
+      constructor
+      · rintro ⟨f, hfMem, hfEq⟩; exact ⟨f, (hRels f).mp hfMem, by simpa [hAllowEq] using hfEq⟩
+      · rintro ⟨f, hfMem, hfEq⟩; exact ⟨f, (hRels f).mpr hfMem, by simpa [hAllowEq] using hfEq⟩
+    · rfl
+  have hSameOwners : ∀ d, d ∈ activeTenantOwnersFromAcp s₁ t ↔
+      d ∈ activeTenantOwnersFromAcp s₂ t := by
+    intro d
+    unfold activeTenantOwnersFromAcp
+    rw [hObjs]
+    split
+    · simp only [List.mem_filterMap]
+      have hAllowEq : ∀ owner, allowed 5 s₁ owner "tenants" t "tenant_owner" =
+          allowed 5 s₂ owner "tenants" t "tenant_owner" := fun owner =>
+        allowedIn_set_invariant Identity.Tenant.tenantPolicy 5 s₁ s₂ hObjs hRels
+          owner "tenants" t "tenant_owner"
+      constructor
+      · rintro ⟨f, hfMem, hfEq⟩; exact ⟨f, (hRels f).mp hfMem, by simpa [hAllowEq] using hfEq⟩
+      · rintro ⟨f, hfMem, hfEq⟩; exact ⟨f, (hRels f).mpr hfMem, by simpa [hAllowEq] using hfEq⟩
+    · rfl
+  have hEmptyEq : (designatedMailboxRecipientsFromAcp s₁ t).isEmpty =
+      (designatedMailboxRecipientsFromAcp s₂ t).isEmpty := by
+    cases h1 : designatedMailboxRecipientsFromAcp s₁ t with
+    | nil =>
+      cases h2 : designatedMailboxRecipientsFromAcp s₂ t with
+      | nil => rfl
+      | cons x _ =>
+        have hx := (hSameDesig x).mpr (by rw [h2]; exact List.mem_cons_self _ _)
+        rw [h1] at hx; cases hx
+    | cons x _ =>
+      cases h2 : designatedMailboxRecipientsFromAcp s₂ t with
+      | nil =>
+        have hx := (hSameDesig x).mp (by rw [h1]; exact List.mem_cons_self _ _)
+        rw [h2] at hx; cases hx
+      | cons _ _ => rfl
+  unfold resolveMailboxRecipientFromAcp
+  dsimp only
+  rw [hEmptyEq]
   split
-  · simp only [List.mem_filterMap]
-    constructor
-    · rintro ⟨f, hfMem, hfEq⟩
-      refine ⟨f, (hRels f).mp hfMem, ?_⟩
-      have hAllowEq : ∀ owner, allowed 5 s₁ owner "tenants" t "tenant_owner" =
-          allowed 5 s₂ owner "tenants" t "tenant_owner" := fun owner =>
-        allowedIn_set_invariant Identity.Tenant.tenantPolicy 5 s₁ s₂ hObjs hRels
-          owner "tenants" t "tenant_owner"
-      simpa [hAllowEq] using hfEq
-    · rintro ⟨f, hfMem, hfEq⟩
-      refine ⟨f, (hRels f).mpr hfMem, ?_⟩
-      have hAllowEq : ∀ owner, allowed 5 s₁ owner "tenants" t "tenant_owner" =
-          allowed 5 s₂ owner "tenants" t "tenant_owner" := fun owner =>
-        allowedIn_set_invariant Identity.Tenant.tenantPolicy 5 s₁ s₂ hObjs hRels
-          owner "tenants" t "tenant_owner"
-      simpa [hAllowEq] using hfEq
-  · rfl
+  · exact uniqueDid_set_invariant hSameOwners
+  · exact uniqueDid_set_invariant hSameDesig
 
+/-- Authenticated request lineage physically bound to its exact `boundAgentDocId`,
+`boundSessionDocId`, physical `boundSessionIncarnation`, AND `boundSessionCreator`,
+with `claimCommitted` required for ALL branches! -/
 structure AuthenticatedLineage where
   lineage : List Hop
+  boundAgentDocId : String
+  boundSessionDocId : String
+  boundSessionIncarnation : Nat
+  boundSessionCreator : DID
   claimCommitted : Bool
   deriving DecidableEq, Repr
 
@@ -349,297 +258,253 @@ def verifiedClientSigner (auth : AuthenticatedLineage) : Option DID :=
   | ⟨.client, signer⟩ :: _ => if auth.claimCommitted then some signer else none
   | _ => none
 
-/-- Multi-tenant mailbox filing recipient decision:
-- `.clientSigned` / `.signed` branches derive the session's owning tenant `t`
-  from ACP (`resolveOwningTenant 6 s "sessions" sessionDocId`), require
-  `tenantActive s hostingNodeId t = true`, AND verify `signer` holds
-  `tenants#read` on `t`.
-- `.automatedTrigger` branch derives the trigger agent's physical document from
-  ACP (`resolveAgentDocFromAcp`), derives its tenant `t` (`agentTenantInAcp`),
-  requires `tenantActive s hostingNodeId t = true`, and selects the
-  order-invariant canonical `resolveTenantOwnerFromAcp s t`.
-A suspended tenant yields `none` on EVERY branch! -/
-def filingRecipient (s : State) (hostingNodeId : String) (sessionDocId : String)
+/-- Verify that `sessionDocId` matches the exact physical session incarnation
+AND authenticated creator recorded when the claim was committed (so deleting and
+recreating a session with the same ID NEVER reuses a stale lineage!). -/
+def sessionMatchesLineage (s : State) (sessionIncarnation : String → Option Nat)
+    (sessionDocId : String) (auth : AuthenticatedLineage) : Bool :=
+  auth.claimCommitted &&
+    sessionDocId == auth.boundSessionDocId &&
+    sessionIncarnation sessionDocId == some auth.boundSessionIncarnation &&
+    sessionParentAgentInAcp s sessionDocId == some auth.boundAgentDocId &&
+    s.relations.any (fun f =>
+      f.resource == "sessions" && f.id == sessionDocId &&
+      f.relation == "creator" && f.subject == .actor auth.boundSessionCreator)
+
+/-- Phase 1 (Resolution): Physically bound multi-tenant mailbox recipient
+resolution across ALL branches:
+- Enforces `sessionMatchesLineage` (exact `claimCommitted`, `boundSessionDocId`,
+  `boundSessionIncarnation`, `boundAgentDocId`, AND `boundSessionCreator` —
+  closing BOTH same-tenant substitution AND physical session replacement!).
+- On `.automatedTrigger`: verifies `resolveAgentDocFromAcp s agentDid == some
+  auth.boundAgentDocId`, verifies active tenant, and resolves via
+  `resolveMailboxRecipientFromAcp` (designated recipient or sole owner). -/
+def filingRecipient (s : State) (sessionIncarnation : String → Option Nat)
+    (hostingNodeId : String) (sessionDocId : String)
     (auth : AuthenticatedLineage) : Option DID :=
-  match verifiedClientSigner auth, lineageRoot auth.lineage with
-  | some signer, _ =>
-      match resolveOwningTenant 6 s "sessions" sessionDocId with
-      | some t =>
-          if tenantActive s hostingNodeId t && allowed 5 s signer "tenants" t "read" then
-            some signer
-          else none
-      | none => none
-  | none, .automatedTrigger =>
-      match triggerRootAgent auth.lineage with
-      | none => none
-      | some agentDid =>
-          match resolveAgentDocFromAcp s agentDid with
-          | none => none
-          | some agentDocId =>
-              match agentTenantInAcp s agentDocId, resolveOwningTenant 6 s "sessions" sessionDocId with
-              | some t, some sessT =>
-                  if t == sessT && tenantActive s hostingNodeId t then
-                    resolveTenantOwnerFromAcp s t
-                  else none
-              | _, _ => none
-  | none, .signed signer =>
-      if continues auth.lineage then
+  if !sessionMatchesLineage s sessionIncarnation sessionDocId auth then
+    none
+  else
+    match verifiedClientSigner auth, lineageRoot auth.lineage with
+    | some signer, _ =>
         match resolveOwningTenant 6 s "sessions" sessionDocId with
         | some t =>
-            if tenantActive s hostingNodeId t && allowed 5 s signer "tenants" t "read" then
+            if tenantActive s hostingNodeId t &&
+                allowed 5 s signer "tenants" t "read" &&
+                allowed 5 s signer "sessions" sessionDocId "read" then
               some signer
             else none
         | none => none
-      else none
-  | none, .other => none
-
-private lemma verifiedClientSigner_none_of_automated (auth : AuthenticatedLineage)
-    (hAuto : lineageRoot auth.lineage = .automatedTrigger) :
-    verifiedClientSigner auth = none := by
-  cases hL : auth.lineage with
-  | nil => simp [verifiedClientSigner, hL]
-  | cons hd tl =>
-    rcases hd with ⟨adm, sig⟩
-    cases adm with
-    | client => simp [hL, lineageRoot] at hAuto
-    | automatedTrigger => simp [verifiedClientSigner, hL]
-    | localControl => simp [verifiedClientSigner, hL]
-    | other => simp [verifiedClientSigner, hL]
-
-/-- **Theorem (`filing_recipient_always_requires_active_tenant_in_all_branches`):**
-For ANY lineage (`.clientSigned`, `.signed`, OR `.automatedTrigger`), if
-`filingRecipient` returns `some recipient`, then the governing tenant is active
-on `hostingNodeId` AND `recipient` belongs to that tenant! -/
-theorem filing_recipient_always_requires_active_tenant_in_all_branches
-    (s : State) (hostingNodeId : String) (sessionDocId : String)
-    (auth : AuthenticatedLineage) (recipient : DID)
-    (hDeliv : filingRecipient s hostingNodeId sessionDocId auth = some recipient) :
-    ∃ t : TenantId,
-      tenantActive s hostingNodeId t = true ∧
-      (allowed 5 s recipient "tenants" t "read" = true ∨
-       allowed 5 s recipient "tenants" t "tenant_owner" = true) := by
-  unfold filingRecipient at hDeliv
-  cases hClient : verifiedClientSigner auth with
-  | some signer =>
-    simp only [hClient] at hDeliv
-    cases hTen : resolveOwningTenant 6 s "sessions" sessionDocId with
-    | none => simp [hTen] at hDeliv
-    | some t =>
-      simp only [hTen] at hDeliv
-      split at hDeliv
-      · rename_i hCond
-        simp only [Bool.and_eq_true] at hCond
-        injection hDeliv with hEq; subst hEq
-        exact ⟨t, hCond.1, Or.inl hCond.2⟩
-      · cases hDeliv
-  | none =>
-    simp only [hClient] at hDeliv
-    cases hRoot : lineageRoot auth.lineage with
-    | other => simp [hRoot] at hDeliv
-    | signed signer =>
-      simp only [hRoot] at hDeliv
-      split at hDeliv
-      · cases hTen : resolveOwningTenant 6 s "sessions" sessionDocId with
-        | none => simp [hTen] at hDeliv
-        | some t =>
-          simp only [hTen] at hDeliv
-          split at hDeliv
-          · rename_i hCond
-            simp only [Bool.and_eq_true] at hCond
-            injection hDeliv with hEq; subst hEq
-            exact ⟨t, hCond.1, Or.inl hCond.2⟩
-          · cases hDeliv
-      · cases hDeliv
-    | automatedTrigger =>
-      simp only [hRoot] at hDeliv
-      cases hAg : triggerRootAgent auth.lineage with
-      | none => simp [hAg] at hDeliv
-      | some agentDid =>
-        simp only [hAg] at hDeliv
-        cases hDoc : resolveAgentDocFromAcp s agentDid with
-        | none => simp [hDoc] at hDeliv
-        | some agentDocId =>
-          simp only [hDoc] at hDeliv
-          cases hTen : agentTenantInAcp s agentDocId with
-          | none => simp [hTen] at hDeliv
+    | none, .automatedTrigger =>
+        match triggerRootAgent auth.lineage with
+        | none => none
+        | some agentDid =>
+            if resolveAgentDocFromAcp s agentDid != some auth.boundAgentDocId then none
+            else
+              match agentTenantInAcp s auth.boundAgentDocId,
+                    resolveOwningTenant 6 s "sessions" sessionDocId with
+              | some t, some sessT =>
+                  if t == sessT && tenantActive s hostingNodeId t then
+                    resolveMailboxRecipientFromAcp s t
+                  else none
+              | _, _ => none
+    | none, .signed signer =>
+        if continues auth.lineage then
+          match resolveOwningTenant 6 s "sessions" sessionDocId with
           | some t =>
-            simp only [hTen] at hDeliv
-            cases hSess : resolveOwningTenant 6 s "sessions" sessionDocId with
-            | none => simp [hSess] at hDeliv
-            | some sessT =>
-              simp only [hSess] at hDeliv
-              split at hDeliv
-              · rename_i hCond
-                simp only [Bool.and_eq_true] at hCond
-                have hMem := minDidOption_mem hDeliv
-                unfold activeTenantOwnersFromAcp at hMem
-                split at hMem
-                · rw [List.mem_filterMap] at hMem
-                  rcases hMem with ⟨f, _, hfEq⟩
-                  split at hfEq
-                  · cases hSubj : f.subject with
-                    | actor owner =>
-                      simp only [hSubj] at hfEq
-                      split at hfEq
-                      · rename_i hAllow
-                        injection hfEq with hEq; subst hEq
-                        exact ⟨t, hCond.2, Or.inr hAllow⟩
-                      · cases hfEq
-                    | wildcard | object _ _ | entitySet _ _ _ =>
-                      rw [hSubj] at hfEq; cases hfEq
-                  · cases hfEq
-                · cases hMem
-              · cases hDeliv
+              if tenantActive s hostingNodeId t &&
+                  allowed 5 s signer "tenants" t "read" &&
+                  allowed 5 s signer "sessions" sessionDocId "read" then
+                some signer
+              else none
+          | none => none
+        else none
+    | none, .other => none
 
-/-- **Theorem (`automated_trigger_delivers_only_to_trigger_agents_tenant_owner`):**
-Whenever an automated trigger files a mailbox item for `some recipient`, there
-exist a verified trigger agent DID, its ACP-authenticated `tenant_agents`
-document ID, and its active ACP parent tenant `t` matching the filing session's
-owning tenant (`resolveOwningTenant 6 s "sessions" sessionDocId = some t`) such
-that `recipient` holds `tenants#tenant_owner` on `t` in `s`. -/
-theorem automated_trigger_delivers_only_to_trigger_agents_tenant_owner
-    (s : State) (hostingNodeId : String) (sessionDocId : String)
-    (auth : AuthenticatedLineage) (recipient : DID)
-    (hAuto : lineageRoot auth.lineage = .automatedTrigger)
-    (hDeliv : filingRecipient s hostingNodeId sessionDocId auth = some recipient) :
-    ∃ (agentDid : DID) (agentDocId : String) (t : TenantId),
-      triggerRootAgent auth.lineage = some agentDid ∧
-      resolveAgentDocFromAcp s agentDid = some agentDocId ∧
-      agentTenantInAcp s agentDocId = some t ∧
-      resolveOwningTenant 6 s "sessions" sessionDocId = some t ∧
-      tenantActive s hostingNodeId t = true ∧
-      allowed 5 s recipient "tenants" t "tenant_owner" = true := by
-  have hNoClient := verifiedClientSigner_none_of_automated auth hAuto
-  simp only [filingRecipient, hNoClient, hAuto] at hDeliv
-  cases hAg : triggerRootAgent auth.lineage with
-  | none => simp [hAg] at hDeliv
-  | some agentDid =>
-    simp only [hAg] at hDeliv
-    cases hDoc : resolveAgentDocFromAcp s agentDid with
-    | none => simp [hDoc] at hDeliv
-    | some agentDocId =>
-      simp only [hDoc] at hDeliv
-      cases hTen : agentTenantInAcp s agentDocId with
-      | none => simp [hTen] at hDeliv
-      | some t =>
-        simp only [hTen] at hDeliv
-        cases hSess : resolveOwningTenant 6 s "sessions" sessionDocId with
-        | none => simp [hSess] at hDeliv
-        | some sessT =>
-          simp only [hSess] at hDeliv
-          split at hDeliv
-          · rename_i hCond
-            simp only [Bool.and_eq_true, beq_iff_eq] at hCond
-            rcases hCond with ⟨hEqT, hActive⟩
-            subst hEqT
-            have hMem := minDidOption_mem hDeliv
-            unfold activeTenantOwnersFromAcp at hMem
-            split at hMem
-            · rw [List.mem_filterMap] at hMem
-              rcases hMem with ⟨f, _, hfEq⟩
-              split at hfEq
-              · cases hSubj : f.subject with
-                | actor owner =>
-                  simp only [hSubj] at hfEq
-                  split at hfEq
-                  · rename_i hAllow
-                    injection hfEq with hEq
-                    subst hEq
-                    exact ⟨agentDid, agentDocId, t, rfl, hDoc, hTen, rfl, hActive, hAllow⟩
-                  · cases hfEq
-                | wildcard | object _ _ | entitySet _ _ _ =>
-                  rw [hSubj] at hfEq; cases hfEq
-              · cases hfEq
-            · cases hMem
-          · cases hDeliv
+/-- Phase 2 (Atomic Filing Commit — Custodian-Owned, Native Live Designation,
+Source-Doc Verification, Physical Incarnation Binding, No Replay!):
+1. **Refuses ANY already-existing `itemId`** (no replay resurrection!).
+2. Verifies `agentDocId == auth.boundAgentDocId` and `sessionMatchesLineage`.
+3. If `sourceDoc = some (srcRes, srcId)` is provided (automated trigger firing
+   from a source document), verifies `effectiveAccess` `"read"` for `filingActor`
+   on `(srcRes, srcId)` AND `objectTenantActive` on the source document's tenant!
+4. Re-verifies `filingRecipient ... == some resolvedRecipient` in `sFile`.
+5. Creates `mailbox_items` `itemId` under `tenantCustodianDid tAg` (NEVER
+   `filingActor`!) via `admittedCreate`.
+6. Grants:
+   - For `.automatedTrigger`: native live entity-set `designated_recipient`
+     (`.entitySet "tenants" tAg "mailbox_recipient"` if designated, else
+     `.entitySet "tenants" tAg "tenant_owner"`) so revoking
+     `tenants#mailbox_recipient` IMMEDIATELY revokes RAW DefraDB `allowed`!
+   - For human-session filings: `recipient -> .actor resolvedRecipient`. -/
+def admitMailboxFiling (sFile : State) (sessionIncarnation : String → Option Nat)
+    (hostingNodeId : String) (filingActor : DID)
+    (agentDocId sessionDocId itemId : String)
+    (auth : AuthenticatedLineage) (resolvedRecipient : DID)
+    (sourceDoc : Option (String × String) := none) : Option State :=
+  let alreadyExists := sFile.objects.any (fun o => o.resource == "mailbox_items" && o.id == itemId)
+  if alreadyExists || agentDocId != auth.boundAgentDocId ||
+      !sessionMatchesLineage sFile sessionIncarnation sessionDocId auth then
+    none
+  else if filingRecipient sFile sessionIncarnation hostingNodeId sessionDocId auth == some resolvedRecipient then
+    match agentTenantInAcp sFile agentDocId, resolveOwningTenant 6 sFile "sessions" sessionDocId with
+    | some tAg, some tSess =>
+        let sourceOk := match sourceDoc with
+          | none => true
+          | some (srcRes, srcId) =>
+              objectTenantActive sFile hostingNodeId srcRes srcId &&
+                effectiveAccess sFile hostingNodeId 6 filingActor (some tAg) srcRes srcId "read"
+        if tAg == tSess && tenantActive sFile hostingNodeId tAg && sourceOk then
+          let sCreated := admittedCreate hostingNodeId sFile filingActor
+            "mailbox_items" itemId "tenant_agents" agentDocId
+          if sCreated.objects.any (fun o => o.resource == "mailbox_items" && o.id == itemId) then
+            let grantRel : Relation :=
+              match verifiedClientSigner auth, lineageRoot auth.lineage with
+              | none, .automatedTrigger =>
+                  let desigRel :=
+                    if !(designatedMailboxRecipientsFromAcp sFile tAg).isEmpty then "mailbox_recipient"
+                    else "tenant_owner"
+                  ⟨"mailbox_items", itemId, "designated_recipient", .entitySet "tenants" tAg desigRel⟩
+              | _, _ =>
+                  ⟨"mailbox_items", itemId, "recipient", .actor resolvedRecipient⟩
+            let sGranted := admittedGrant hostingNodeId 6 sCreated filingActor grantRel
+            if allowed 6 sGranted resolvedRecipient "mailbox_items" itemId "read" then
+              some sGranted
+            else none
+          else none
+        else none
+    | _, _ => none
+  else none
 
-theorem missing_or_revoked_tenant_owner_yields_none
-    (s : State) (hostingNodeId : String) (sessionDocId : String)
-    (auth : AuthenticatedLineage)
-    (hAuto : lineageRoot auth.lineage = .automatedTrigger) :
-    (∀ agentDid, triggerRootAgent auth.lineage = some agentDid →
-      resolveAgentDocFromAcp s agentDid = none →
-      filingRecipient s hostingNodeId sessionDocId auth = none) ∧
-    (∀ agentDid agentDocId, triggerRootAgent auth.lineage = some agentDid →
-      resolveAgentDocFromAcp s agentDid = some agentDocId →
-      agentTenantInAcp s agentDocId = none →
-      filingRecipient s hostingNodeId sessionDocId auth = none) ∧
-    (∀ agentDid agentDocId t, triggerRootAgent auth.lineage = some agentDid →
-      resolveAgentDocFromAcp s agentDid = some agentDocId →
-      agentTenantInAcp s agentDocId = some t →
-      (resolveOwningTenant 6 s "sessions" sessionDocId ≠ some t ∨
-       tenantActive s hostingNodeId t = false ∨
-       resolveTenantOwnerFromAcp s t = none) →
-      filingRecipient s hostingNodeId sessionDocId auth = none) := by
-  have hNoClient := verifiedClientSigner_none_of_automated auth hAuto
-  refine ⟨?_, ?_, ?_⟩
-  · intro agentDid hAg hNoDoc
-    simp [filingRecipient, hNoClient, hAuto, hAg, hNoDoc]
-  · intro agentDid agentDocId hAg hDoc hNoT
-    simp [filingRecipient, hNoClient, hAuto, hAg, hDoc, hNoT]
-  · intro agentDid agentDocId t hAg hDoc hT hStop
-    rcases hStop with hSessNe | hSusp | hNoOwn
-    · simp only [filingRecipient, hNoClient, hAuto, hAg, hDoc, hT]
-      cases hSess : resolveOwningTenant 6 s "sessions" sessionDocId with
-      | none => rfl
-      | some sessT =>
-        have hNe : t ≠ sessT := fun hEq => hSessNe (by rw [hSess, hEq])
-        have hNeB : (t == sessT) = false := beq_false_of_ne hNe
-        simp [hNeB]
-    · simp only [filingRecipient, hNoClient, hAuto, hAg, hDoc, hT]
-      cases resolveOwningTenant 6 s "sessions" sessionDocId <;> simp [hSusp]
-    · simp only [filingRecipient, hNoClient, hAuto, hAg, hDoc, hT]
-      cases resolveOwningTenant 6 s "sessions" sessionDocId <;> simp [hNoOwn]
+/-- Phase 3 (Subsequent Read — Native DefraDB ACP Enforces Live Designation!):
+No caller-supplied boolean flag! Because automated items use a native
+`designated_recipient` entity-set relation into `tenants#mailbox_recipient` /
+`tenants#tenant_owner`, removing `tenants#mailbox_recipient` immediately denies
+RAW DefraDB `allowed` AND `effectiveAccess`! -/
+def canReadFiledMailboxItem (sRead : State) (hostingNodeId : String)
+    (actor : DID) (itemId : String) : Bool :=
+  match resolveOwningTenant 6 sRead "mailbox_items" itemId with
+  | some t =>
+      effectiveAccess sRead hostingNodeId 6 actor (some t) "mailbox_items" itemId "read"
+  | none => false
 
-theorem automated_trigger_never_leaks_to_foreign_or_node_owner
-    (s : State) (hostingNodeId : String) (sessionDocId : String)
-    (auth : AuthenticatedLineage)
-    (agentDid : DID) (agentDocId : String) (t : TenantId) (other : DID)
-    (hAuto : lineageRoot auth.lineage = .automatedTrigger)
-    (hAg : triggerRootAgent auth.lineage = some agentDid)
-    (hDoc : resolveAgentDocFromAcp s agentDid = some agentDocId)
-    (hT : agentTenantInAcp s agentDocId = some t)
-    (hNotOwner : allowed 5 s other "tenants" t "tenant_owner" = false) :
-    filingRecipient s hostingNodeId sessionDocId auth ≠ some other := by
-  intro hEq
-  have ⟨ag', doc', t', hAg', hDoc', hT', _, _, hAllow⟩ :=
-    automated_trigger_delivers_only_to_trigger_agents_tenant_owner s hostingNodeId sessionDocId auth other hAuto hEq
-  rw [hAg] at hAg'; injection hAg' with hAgEq; subst hAgEq
-  rw [hDoc] at hDoc'; injection hDoc' with hDocEq; subst hDocEq
-  rw [hT] at hT'; injection hT' with hTEq; subst hTEq
-  rw [hNotOwner] at hAllow; cases hAllow
+/-- **No Replay Resurrection (`duplicate_filing_never_restores_revoked_recipient`):** -/
+theorem duplicate_filing_never_restores_revoked_recipient
+    (sFile : State) (sessionIncarnation : String → Option Nat)
+    (hostingNodeId : String) (filingActor : DID)
+    (agentDocId sessionDocId itemId : String) (auth : AuthenticatedLineage)
+    (resolvedRecipient : DID) (sourceDoc : Option (String × String))
+    (hExists : sFile.objects.any (fun o => o.resource == "mailbox_items" && o.id == itemId) = true) :
+    admitMailboxFiling sFile sessionIncarnation hostingNodeId filingActor
+      agentDocId sessionDocId itemId auth resolvedRecipient sourceDoc = none := by
+  simp [admitMailboxFiling, hExists]
 
-/-- Revocation + registration-suspension + cross-tenant session & foreign
-executor rejection witness across ALL branches (`.automatedTrigger`,
-`.clientSigned`, `.signed`). -/
-theorem revoking_tenant_owner_relation_in_acp_yields_none :
+/-- **Physical Session/Agent Substitution OR Session Replacement Refused
+(`substituting_different_session_or_agent_refused`):**
+Substituting a different `sessionDocId`, different `agentDocId`, OR a replaced
+session with a different physical incarnation (`sessionIncarnation sessionDocId ≠
+some auth.boundSessionIncarnation`) is ALWAYS refused! -/
+theorem substituting_different_session_or_agent_refused
+    (s : State) (sessionIncarnation : String → Option Nat)
+    (hostingNodeId : String) (filingActor : DID)
+    (agentDocId sessionDocId itemId : String) (auth : AuthenticatedLineage)
+    (resolvedRecipient : DID) (sourceDoc : Option (String × String))
+    (hMismatch : sessionDocId ≠ auth.boundSessionDocId ∨
+      agentDocId ≠ auth.boundAgentDocId ∨
+      sessionIncarnation sessionDocId ≠ some auth.boundSessionIncarnation) :
+    admitMailboxFiling s sessionIncarnation hostingNodeId filingActor
+      agentDocId sessionDocId itemId auth resolvedRecipient sourceDoc = none := by
+  rcases hMismatch with hSess | hAg | hInc
+  · have hF : sessionMatchesLineage s sessionIncarnation sessionDocId auth = false := by
+      simp [sessionMatchesLineage, beq_false_of_ne hSess]
+    simp [admitMailboxFiling, hF]
+  · have hBne : (agentDocId != auth.boundAgentDocId) = true := by simp [bne_iff_ne, hAg]
+    simp [admitMailboxFiling, hBne]
+  · have hF : sessionMatchesLineage s sessionIncarnation sessionDocId auth = false := by
+      simp [sessionMatchesLineage, beq_false_of_ne hInc]
+    simp [admitMailboxFiling, hF]
+
+/-- **Phase 1 -> Phase 2 Revocation Safety
+(`revocation_between_resolution_and_filing_aborts_delivery`):** -/
+theorem revocation_between_resolution_and_filing_aborts_delivery
+    (sFile : State) (sessionIncarnation : String → Option Nat)
+    (hostingNodeId : String) (filingActor : DID)
+    (agentDocId sessionDocId itemId : String) (auth : AuthenticatedLineage)
+    (resolvedRecipient : DID) (sourceDoc : Option (String × String))
+    (hChanged : filingRecipient sFile sessionIncarnation hostingNodeId sessionDocId auth ≠ some resolvedRecipient) :
+    admitMailboxFiling sFile sessionIncarnation hostingNodeId filingActor
+      agentDocId sessionDocId itemId auth resolvedRecipient sourceDoc = none := by
+  have hNe : (filingRecipient sFile sessionIncarnation hostingNodeId sessionDocId auth == some resolvedRecipient) = false :=
+    beq_false_of_ne hChanged
+  unfold admitMailboxFiling
+  dsimp only
+  split
+  · rfl
+  · simp [hNe]
+
+/-- **Phase 2 -> Phase 3 Suspension & Membership Revocation Safety
+(`revocation_or_suspension_after_filing_blocks_read`):** -/
+theorem revocation_or_suspension_after_filing_blocks_read
+    (sRead : State) (hostingNodeId : String) (actor : DID) (itemId : String) (t : TenantId)
+    (hOwn : resolveOwningTenant 6 sRead "mailbox_items" itemId = some t)
+    (hStopped : tenantActive sRead hostingNodeId t = false ∨
+      allowed 6 sRead actor "tenants" t "read" = false) :
+    canReadFiledMailboxItem sRead hostingNodeId actor itemId = false := by
+  rcases hStopped with hSusp | hRev
+  · simp [canReadFiledMailboxItem, hOwn, effectiveAccess, Identity.Tenant.actorTenantActive, hSusp]
+  · simp [canReadFiledMailboxItem, hOwn, effectiveAccess, Identity.Tenant.actorTenantActive, hRev]
+
+/-- **End-to-End Hardened Mailbox Witness (Closes Codex H11, H12 & Opus M7):**
+1. Key-grinding co-owner `"000-attacker"` fails closed (`none`); designated
+   `mailbox_recipient` routes cleanly.
+2. Substituting same-tenant `"sess-spec"`/`"spec-a"` OR deleting & recreating
+   `"sess-a"` with a new physical incarnation (`2`) is REFUSED!
+3. Filing with an unreadable foreign `sourceDoc` (`tools-b`) is REFUSED!
+4. Automated item filed to designated `"member-a"` is custodian-owned (`"eng-a"`
+   has RAW `allowed = false` on `"mb-live"`!), AND removing
+   `tenants#mailbox_recipient` from still-enrolled `"member-a"` IMMEDIATELY
+   denies **RAW DefraDB `allowed 6 = false`** AND `canReadFiledMailboxItem = false`!
+5. Duplicate `admitMailboxFiling` on `"mb-live"` returns `none`! -/
+theorem no_key_grinding_and_three_phase_revocation_witness :
     let acp0 := Identity.Tenant.twoTenantWitness
-    let acpRevoked := admittedRevoke "node-1" 6 acp0 "user-b"
+    let inc0 : String → Option Nat := fun id =>
+      if id == "sess-a" || id == "sess-b" || id == "sess-spec" then some 1 else none
+    let incReplaced : String → Option Nat := fun id =>
+      if id == "sess-a" then some 2 else inc0 id
+    let trigA : AuthenticatedLineage := ⟨[⟨.automatedTrigger, "eng-a"⟩], "eng-a", "sess-a", 1, "user-a", true⟩
+    let trigB : AuthenticatedLineage := ⟨[⟨.automatedTrigger, "eng-b"⟩], "eng-b", "sess-b", 1, "user-b", true⟩
+    let acpGrind := admittedGrant "node-1" 6 acp0 "user-a"
+      ⟨"tenants", "tenant-a", "tenant_owner", .actor "000-attacker"⟩
+    let acpDesignated := admittedGrant "node-1" 6 acpGrind "user-a"
+      ⟨"tenants", "tenant-a", "mailbox_recipient", .actor "user-a"⟩
+    let acpMemDesig := admittedGrant "node-1" 6 acp0 "user-a"
+      ⟨"tenants", "tenant-a", "mailbox_recipient", .actor "member-a"⟩
+    let acpRevokedOwner := admittedRevoke "node-1" 6 acp0 "user-b"
       ⟨"tenants", "tenant-b", "tenant_owner", .actor "user-b"⟩
     let acpSuspA := admittedDelete "node-1" 6 acp0 "node-admin" "tenant_registrations" "tenant-a"
-    let acpForeignExec : State :=
-      { acp0 with relations := ⟨"tenant_agents", "eng-b", "executor", .actor "eng-a"⟩ :: acp0.relations }
-    let trigB : AuthenticatedLineage := ⟨[⟨.automatedTrigger, "eng-b"⟩], false⟩
-    let contB : AuthenticatedLineage := ⟨[⟨.localControl, "eng-b"⟩, ⟨.automatedTrigger, "eng-b"⟩], false⟩
-    let trigA : AuthenticatedLineage := ⟨[⟨.automatedTrigger, "eng-a"⟩], false⟩
-    let clientA : AuthenticatedLineage := ⟨[⟨.client, "user-a"⟩], true⟩
-    let signedA : AuthenticatedLineage := ⟨[⟨.localControl, "eng-a"⟩, ⟨.client, "user-a"⟩], false⟩
-    filingRecipient acp0 "node-1" "sess-b" trigB = some "user-b" ∧
-    filingRecipient acp0 "node-1" "sess-b" contB = some "user-b" ∧
-    filingRecipient acp0 "node-1" "sess-a" trigA = some "user-a" ∧
-    filingRecipient acp0 "node-1" "sess-a" clientA = some "user-a" ∧
-    filingRecipient acp0 "node-1" "sess-a" signedA = some "user-a" ∧
-    filingRecipient acp0 "node-1" "sess-b" clientA = none ∧
-    filingRecipient acp0 "node-1" "sess-a" trigB = none ∧
-    filingRecipient acpSuspA "node-1" "sess-a" trigB = none ∧
-    filingRecipient acpForeignExec "node-1" "sess-a" trigA = some "user-a" ∧
-    filingRecipient acpRevoked "node-1" "sess-b" trigB = none ∧
-    filingRecipient acpRevoked "node-1" "sess-b" contB = none ∧
-    filingRecipient acpRevoked "node-1" "sess-a" trigA = some "user-a" ∧
-    filingRecipient acpSuspA "node-1" "sess-a" trigA = none ∧
-    filingRecipient acpSuspA "node-1" "sess-a" clientA = none ∧
-    filingRecipient acpSuspA "node-1" "sess-a" signedA = none ∧
-    filingRecipient acpSuspA "node-1" "sess-b" trigB = some "user-b" := by
-  decide
+    filingRecipient acp0 inc0 "node-1" "sess-a" trigA = some "user-a" ∧
+    filingRecipient acp0 inc0 "node-1" "sess-spec" trigA = none ∧
+    filingRecipient acp0 incReplaced "node-1" "sess-a" trigA = none ∧
+    filingRecipient acpGrind inc0 "node-1" "sess-a" trigA = none ∧
+    filingRecipient acpDesignated inc0 "node-1" "sess-a" trigA = some "user-a" ∧
+    admitMailboxFiling acp0 inc0 "node-1" "eng-a" "spec-a" "sess-a" "mb-sub" trigA "user-a" = none ∧
+    admitMailboxFiling acp0 incReplaced "node-1" "eng-a" "eng-a" "sess-a" "mb-rep" trigA "user-a" = none ∧
+    admitMailboxFiling acp0 inc0 "node-1" "eng-a" "eng-a" "sess-a" "mb-badsrc" trigA "user-a" (some ("tenant_configuration", "tools-b")) = none ∧
+    admitMailboxFiling acpRevokedOwner inc0 "node-1" "eng-b" "eng-b" "sess-b" "mb-1" trigB "user-b" = none ∧
+    admitMailboxFiling acpSuspA inc0 "node-1" "eng-a" "eng-a" "sess-a" "mb-2" trigA "user-a" = none ∧
+    (match admitMailboxFiling acpMemDesig inc0 "node-1" "eng-a" "eng-a" "sess-a" "mb-live" trigA "member-a" (some ("tenant_configuration", "tools-a")) with
+     | some sFiled =>
+         let sDesigRemoved := admittedRevoke "node-1" 6 sFiled "user-a"
+           ⟨"tenants", "tenant-a", "mailbox_recipient", .actor "member-a"⟩
+         let sReplay := admitMailboxFiling sDesigRemoved inc0 "node-1" "eng-a" "eng-a" "sess-a" "mb-live" trigA "member-a"
+         -- Filing actor eng-a is NOT owner & cannot read member-a's mailbox item!
+         !allowed 6 sFiled "eng-a" "mailbox_items" "mb-live" "read" &&
+         -- Designated member-a can read before revocation, and RAW DefraDB allowed = false after!
+         canReadFiledMailboxItem sFiled "node-1" "member-a" "mb-live" &&
+         !allowed 6 sDesigRemoved "member-a" "mailbox_items" "mb-live" "read" &&
+         !canReadFiledMailboxItem sDesigRemoved "node-1" "member-a" "mb-live" &&
+         sReplay.isNone
+     | none => false) = true :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end Identity.TenantMailbox

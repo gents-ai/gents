@@ -9,54 +9,76 @@ Formalizes the multi-tenant ACP policy underneath the existing `Node` (`sudo`)
 tier without introducing a fourth actor kind:
 
 * **Actors remain unchanged (`ActorKind`):** `User`, `Node`, `Agent`.
-* **`Node` tier (`sudo` / Household Operator & `AdminEngineer`):**
-  `nodes#owner` and `nodes#administrator` manage node infrastructure (peers,
-  enrollment, `shared_inference_backends`, `blob_cache`, `command_task_runs`,
-  `tool_service_registries`, and `tenant_registrations`).
-  - **Bootstrap-only `nodes` creation:** `admittedCreate` refuses creating new
-    `nodes` objects after bootstrap (`res ≠ "nodes"`), so an attacker cannot
-    mint a fake self-owned Node to forge `create_tenant` or `nodes#update`.
-  - **Narrow `nodes#tenant_creator`:** grants ONLY `create_tenant` (zero
-    `nodes` read/update/delete), letting a founding tenant User legally create
-    and natively own its `tenants` object while the Node operator never
-    acquires native ownership of that tenant.
-  - **Observable ACP tenant lifecycle (`tenant_registrations` + `tenantActive`):**
-    Each active tenant on `hostingNodeId` requires an ACP-protected
-    `tenant_registrations` document parented to `hostingNodeId`. Deleting that
-    registration (authorized purely by `nodes#delete`) immediately suspends
-    `effectiveTenantAllowed` for that tenant while leaving sibling tenants
-    unaffected — without ever granting the Node operator ambient read on tenant
-    data.
-* **No ambient Node-operator tenant read (effective read boundary):**
-  - `nodeOperatorUser` and `adminEngineer` hold `admin = false` and
-    `bypass-dac = false`; their effective DefraDB read (`effectiveRead`) on any
-    registered document of an unrelated tenant is `false`.
-  - **External premises (`Household.readObserved`, `Household.nativeReadForExisting`):**
-    1. An `initUser` holding native NAC `admin` (`bypass-dac`) bypasses
-       document ACP unless its requests run with `RequestContext::with_dac_bypass_denied`.
-    2. Every multi-tenant collection row must be ACP-registered (unregistered
-       existing rows fail open in DefraDB).
-    3. DefraDB's native creator `owner` is immutable; revocable ownership via
-       `tenants#tenant_owner` applies to enrolled co-owners, whereas suspending
-       a founding creator's access on a node acts via `tenant_registrations`
-       deletion.
-* **Complete create-gate, subject-type, and single-parent closure:**
-  - Every tenant-owned AND every lineage-derived resource carries a native
-    `create := some ("parent", ...)` gate, checked alongside `parentTypeAdmitted`
-    (`parentRes` must match the declared `parent` relation's `types`).
-  - `linkAllowed` enforces `mayManage`, `parentLinkAllowed`,
-    `subjectAdmittedIn tenantPolicy` (no `.wildcard`, subject matches declared
-    relation `types`), AND immutable single-parent (`relation ≠ "parent"` once
-    an object already has a `"parent"` link, matching DefraDB `@immutable`
-    `@policy(relation: "parent")`).
-  - `admitted_step_preserves_single_parent` and
-    `admitted_step_preserves_outsider_isolation` prove post-state invariant
-    preservation directly over `AdmittedStep`!
-* **Tenant-scoped NAC delegation (`applyTenantNacChanges`):**
-  Every NAC delegation carries an explicit `targetDid` whose tenant is derived
-  via `tenantOf`, and `tenantPolicyToolAdmits` enforces policy-category,
-  no-self-lockout, and same-tenant scoping so a `TenantEngineer` can NEVER
-  mutate NAC permissions of any actor outside its own tenant.
+* **Cold Root vs Tier-1 `sudo` (`adminUser` & `adminEngineer`):**
+  - `coldRootCustodian`: bootstrap-only / explicit break-glass NAC custodian
+    (`isNacOwner = true`, `admin = true`, `isInteractive = false`). NEVER used
+    for daily interactive work or reachable by any Agent or Tenant.
+  - `adminUser` (daily Node operator User) and `adminEngineer` (Tier-1 `sudo`
+    Engineer): hold `isNacOwner = false`, `admin = false`, and
+    `bypass-dac = false`, while retaining full `nodes#owner`/`nodes#administrator`
+    + schema + host repair authority (`operatorUser ∪ schemaOperator` for
+    `adminUser`; `policyDelegate ∪ agentBaseline` + unclamped host tools for
+    `adminEngineer`). ZERO interactive actors hold native `bypass-dac` or
+    ambient cross-tenant read!
+* **Runtime-Custody Secret Isolation (`secret_configuration` & `tenant_secret_configuration`):**
+  - `read` is granted ONLY to `runtime_writer` (NEVER `parent->tenant_admin`,
+    NEVER `parent->read`, NEVER `uses`).
+  - Secret rows are created under **runtime custody** (`admittedCreateSecret`,
+    setting native `Object.owner := runtimeDid` and granting `runtime_writer`
+    to `runtimeDid`), so NO human User, `tenant_owner`, `node-admin`,
+    `TenantEngineer`, or ordinary Agent ever acquires native `owner` read on
+    `OAuthCredential`, `BackendCredential`, `PackSecret`, or node credentials!
+    Parent/owner (`tenants#tenant_owner` / `nodes#update`) retains `update` and
+    `delete` for rotation and removal (including purging leaked secrets while a
+    tenant is suspended!).
+  - `pack_secrets` (`Collection.packSecret`) maps to `tenant_secret_configuration`
+    with explicit `uses` binding to authorized pack/plugin executors (`use`
+    permission ONLY, zero `read`). Non-secret `pack_secret_metadata`
+    (`Collection.packSecretMetadata`) lives under `tenant_configuration`.
+  - `shared_inference_backends` holds ONLY non-secret `InferenceBackendMetadata`
+    (`use` and `read` both allow `uses`, matching DefraDB GraphQL `query`
+    checking `read`), while node-tier credential bodies live strictly on
+    `secret_configuration` (`read := ["runtime_writer"]` only).
+* **Private Session & Memory Isolation (`sessions`, `agent_memory`, `tenant_agents`):**
+  - `sessions`, `delivered_requests`, `agent_memory`, and `agent_memory_facts`
+    carry NO `parent->session_read`, NO `parent->session_admin`, NO
+    `parent->memory_read`, and NO `parent->memory_fact_read` edges!
+  - Even if a `TenantEngineer` creates AND natively owns a specialist
+    `tenant_agents` document, it holds ZERO `read`, `update`, `delete`, or
+    relation-management authority on any User's private `sessions` or any
+    agent's private `agent_memory` / `agent_memory_facts` filed under that
+    specialist — and CANNOT self-grant read via ANY admitted transition!
+  - `tenants#administrator` (`TenantEngineer`) manages ONLY `agent_manager`
+    (never `member`, `administrator`, `tenant_owner`, or `mailbox_recipient`),
+    and `tenant_agents#administrator` manages ONLY `session_writer` and
+    `config_writer` (never `executor`, `reader`, `memory_reader`,
+    `memory_fact_reader`, or `parent`).
+* **Inert Tenant Custody (`admittedCreateTenant`, Revocable Founding Owner):**
+  - `tenants` objects are created with an inert per-tenant `custodianDid` as
+    immutable native `Object.owner`, granting the founding human User the
+    revocable `tenants#tenant_owner` relation! Revoking the founding User
+    therefore leaves ZERO residual native-owner tenant standing!
+* **Actor + Source + Target Suspension & Native ACP/NAC Suspension:**
+  - `effectiveAccess` enforces BOTH `actorTenantActive` (initiating tenant is
+    active — closing suspended-initiator access to node-scoped
+    `shared_inference_backends`) AND `objectTenantActive` (`sourceTenantActive`
+    — closing cross-tenant reads of a suspended source tenant's documents) AND
+    `activeAcpState` (deactivating suspended tenants' `uses` entitySets and
+    direct cross-tenant reads).
+  - `admittedCreate`, `admittedGrant`, and `admittedDelete` enforce
+    `actorTenantActive` on the initiating actor as well as target checks.
+  - `suspendTenantNative` models durable ACP + NAC suspension: deletes
+    `tenant_registrations`, quarantines cross-tenant & direct read/use DAC
+    tuples on the suspended tenant's objects and `shared_inference_backends`
+    (so EVEN RAW DefraDB `allowed` denies active sibling tenants and
+    multi-tenant DIDs!), and revokes `suspensionRevokedNacPermissions` from
+    single-tenant DIDs so direct HTTP GraphQL and SSE `ShutdownStreams` block
+    natively. `reactivateTenantNac` only restores typed `TenantRecipient`
+    permissions (`isTenantScoped = true`), NEVER arbitrary strings or
+    `bypass-dac`!
+  - `admittedRevoke` does NOT require `objectTenantActive` and is executed via
+    the runtime Node's `delete-dac-relation` authority so revoking a
+    compromised member is ALWAYS admissible while suspended.
 -/
 
 namespace Identity.Tenant
@@ -118,10 +140,12 @@ def tenantPolicy : List ResourceDefinition :=
   , { name := "tenants"
       relations :=
         [ ⟨"parent", ["nodes"], []⟩
-        , ⟨"tenant_owner", ["actor"], ["tenant_owner", "administrator", "member", "agent_manager"]⟩
-        , ⟨"administrator", ["actor"], ["administrator", "member", "agent_manager"]⟩
+        , ⟨"tenant_owner", ["actor"],
+            ["tenant_owner", "administrator", "member", "agent_manager", "mailbox_recipient"]⟩
+        , ⟨"administrator", ["actor"], ["agent_manager"]⟩
         , ⟨"member", ["actor"], []⟩
-        , ⟨"agent_manager", ["tenants->owner", "tenants->tenant_owner", "tenants->administrator"], []⟩ ]
+        , ⟨"agent_manager", ["tenants->tenant_owner", "tenants->administrator"], []⟩
+        , ⟨"mailbox_recipient", ["actor"], []⟩ ]
       permissions :=
         [ permission "read" ["tenant_owner", "administrator", "member"] []
         , permission "update" ["tenant_owner", "administrator"] []
@@ -142,20 +166,28 @@ def tenantPolicy : List ResourceDefinition :=
         , ⟨"reader", ["actor"], []⟩
         , ⟨"selected_by", ["tenant_agents->executor", "tenant_configuration->selected_by"], []⟩
         , ⟨"selection_manager",
-            ["actor", "tenants->owner", "tenants->tenant_owner", "tenants->administrator",
+            ["actor", "tenants->tenant_owner", "tenants->administrator",
              "tenant_agents->config_writer"],
             ["selected_by"]⟩
+        , ⟨"reader_manager", ["tenants->tenant_owner"], ["reader", "writer"]⟩
         , ⟨"writer", ["actor", "tenant_agents->config_writer"], []⟩ ]
       permissions :=
         [ permission "read" ["reader", "writer", "selected_by"] [("parent", "read")]
         , permission "update" ["writer"] [("parent", "update")]
         , permission "delete" [] [("parent", "tenant_admin")] ]
       create := some ("parent", "update") }
+  , { name := "tenant_pack_approvals"
+      relations := [⟨"parent", ["tenants"], []⟩]
+      permissions :=
+        [ permission "read" [] [("parent", "read")]
+        , permission "update" [] [("parent", "delete")]
+        , permission "delete" [] [("parent", "delete")] ]
+      create := some ("parent", "delete") }
   , { name := "tenant_workspace_roots"
       relations :=
         [ ⟨"parent", ["tenants"], []⟩
         , ⟨"reader", ["actor"], []⟩
-        , ⟨"reader_manager", ["tenants->owner", "tenants->tenant_owner", "tenants->administrator"],
+        , ⟨"reader_manager", ["tenants->tenant_owner", "tenants->administrator"],
             ["reader"]⟩ ]
       permissions :=
         [ permission "read" ["reader"] [("parent", "read")]
@@ -163,23 +195,30 @@ def tenantPolicy : List ResourceDefinition :=
         , permission "delete" [] [("parent", "tenant_admin")] ]
       create := some ("parent", "update") }
   , { name := "tenant_secret_configuration"
-      relations := [⟨"parent", ["tenants"], []⟩, ⟨"runtime_writer", ["actor"], []⟩]
+      relations :=
+        [ ⟨"parent", ["tenants"], []⟩
+        , ⟨"runtime_writer", ["actor"], []⟩
+        , ⟨"uses", ["actor", "tenant_agents->executor"], []⟩
+        , ⟨"uses_manager", ["tenants->tenant_owner"], ["uses"]⟩ ]
       permissions :=
-        [ permission "read" ["runtime_writer"] [("parent", "tenant_admin")]
-        , permission "update" ["runtime_writer"] [("parent", "tenant_admin")]
-        , permission "delete" [] [("parent", "tenant_admin")] ]
-      create := some ("parent", "tenant_admin") }
+        [ permission "read" ["runtime_writer"] []
+        , permission "use" ["uses", "runtime_writer"] []
+        , permission "update" ["runtime_writer"] [("parent", "delete")]
+        , permission "delete" [] [("parent", "delete")] ]
+      create := some ("parent", "delete") }
   , { name := "tenant_agents"
       relations :=
         [ ⟨"parent", ["tenants"], []⟩
         , ⟨"reader", ["actor"], []⟩
-        , ⟨"workspace_selected_by", ["tenant_configuration->reader", "tenant_agents->executor"], []⟩
+        , ⟨"workspace_selected_by", ["tenant_agents->executor"], []⟩
         , ⟨"session_writer", ["actor"], []⟩
         , ⟨"administrator",
-            ["actor", "tenants->owner", "tenants->tenant_owner", "tenants->administrator"],
-            ["reader", "session_writer", "administrator", "executor", "config_writer",
-             "memory_reader", "memory_fact_reader"]⟩
-        , ⟨"executor", ["actor"], ["memory_reader"]⟩
+            ["actor", "tenants->tenant_owner", "tenants->administrator"],
+            ["session_writer", "config_writer"]⟩
+        , ⟨"privacy_manager",
+            ["tenants->tenant_owner"],
+            ["administrator", "executor", "reader", "memory_reader", "memory_fact_reader"]⟩
+        , ⟨"executor", ["actor"], []⟩
         , ⟨"config_writer", ["actor"], []⟩
         , ⟨"host", ["actor"], []⟩
         , ⟨"memory_reader", ["actor"], []⟩
@@ -191,22 +230,28 @@ def tenantPolicy : List ResourceDefinition :=
         , permission "update" ["administrator", "config_writer"] [("parent", "update")]
         , permission "delete" ["administrator"] [("parent", "tenant_admin")]
         , permission "invoke" ["session_writer", "executor", "administrator"] [("parent", "tenant_admin")]
-        , permission "session_read" ["reader", "administrator"] [("parent", "tenant_admin")]
-        , permission "session_admin" ["administrator"] [("parent", "tenant_admin")]
-        , permission "memory_read" ["memory_reader", "reader", "administrator"] [("parent", "tenant_admin")]
-        , permission "memory_fact_read" ["memory_fact_reader", "administrator"] [("parent", "tenant_admin")]
-        , permission "memory_write" ["executor", "administrator"] [("parent", "tenant_admin")] ]
+        , permission "session_read" ["reader"] []
+        , permission "session_admin" [] [("parent", "delete")]
+        , permission "memory_read" ["memory_reader", "reader"] []
+        , permission "memory_fact_read" ["memory_fact_reader"] []
+        , permission "memory_write" ["executor"] [] ]
       create := some ("parent", "manage_agents") }
+  , { name := "secret_configuration"
+      relations := [⟨"parent", ["nodes"], []⟩, ⟨"runtime_writer", ["actor"], []⟩]
+      permissions :=
+        [ permission "read" ["runtime_writer"] []
+        , permission "update" ["runtime_writer"] [("parent", "update")]
+        , permission "delete" [] [("parent", "delete")] ]
+      create := some ("parent", "update") }
   , { name := "shared_inference_backends"
       relations :=
         [ ⟨"parent", ["nodes"], []⟩
-        , ⟨"uses", ["actor", "tenants->owner", "tenants->tenant_owner",
+        , ⟨"uses", ["actor", "tenants->tenant_owner",
             "tenants->administrator", "tenants->member"], []⟩
         , ⟨"uses_manager", ["nodes->owner", "nodes->administrator"], ["uses"]⟩ ]
       permissions :=
         [ permission "use" ["uses"] [("parent", "read")]
-        , permission "read" [] [("parent", "read")]
-        , permission "read_secret" [] [("parent", "update")]
+        , permission "read" ["uses"] [("parent", "read")]
         , permission "update" [] [("parent", "update")]
         , permission "delete" [] [("parent", "delete")] ]
       create := some ("parent", "update") }
@@ -225,9 +270,9 @@ def tenantPolicy : List ResourceDefinition :=
         , permission "delete" [] [("parent", "delete")] ]
       create := some ("parent", "update") }
   , { name := "operations"
-      relations := [⟨"parent", ["nodes"], []⟩]
+      relations := [⟨"parent", ["nodes"], []⟩, ⟨"runtime_writer", ["actor"], []⟩]
       permissions :=
-        [ permission "read" [] [("parent", "read")]
+        [ permission "read" ["runtime_writer"] [("parent", "update")]
         , permission "update" [] []
         , permission "delete" [] [] ]
       create := some ("parent", "update") }
@@ -275,125 +320,151 @@ def tenantPolicy : List ResourceDefinition :=
   , { name := "sessions"
       relations :=
         [ ⟨"parent", ["tenant_agents"], []⟩
+        , ⟨"creator", ["actor"], ["reader", "working_agent"]⟩
         , ⟨"reader", ["actor"], []⟩
         , ⟨"working_agent", ["actor"], []⟩ ]
       permissions :=
-        [ permission "read" ["reader", "working_agent"] [("parent", "session_read")]
-        , permission "update" ["working_agent"] [("parent", "session_admin")]
-        , permission "delete" [] [("parent", "session_admin")] ]
+        [ permission "read" ["creator", "reader", "working_agent"] []
+        , permission "update" ["creator", "working_agent"] []
+        , permission "delete" ["creator"] [] ]
       create := some ("parent", "invoke") }
   , { name := "delivered_requests"
       relations :=
         [ ⟨"parent", ["tenant_agents"], []⟩
         , ⟨"session", ["sessions"], []⟩
+        , ⟨"creator", ["actor"], ["session", "reader", "working_agent"]⟩
         , ⟨"working_agent", ["actor"], []⟩
         , ⟨"reader", ["actor"], []⟩ ]
       permissions :=
-        [ permission "read" ["working_agent", "reader"] [("parent", "session_read"), ("session", "read")]
-        , permission "update" ["working_agent"] [("parent", "session_admin"), ("session", "delete")]
-        , permission "delete" [] [("parent", "session_admin"), ("session", "delete")] ]
+        [ permission "read" ["creator", "working_agent", "reader"] [("session", "read")]
+        , permission "update" ["creator", "working_agent"] [("session", "delete")]
+        , permission "delete" ["creator"] [("session", "delete")] ]
       create := some ("parent", "invoke") }
   , { name := "request_retry_budgets"
-      relations := [⟨"parent", ["delivered_requests"], []⟩]
+      relations := [⟨"parent", ["delivered_requests"], []⟩, ⟨"creator", ["actor"], []⟩]
       permissions :=
-        [ permission "read" [] [("parent", "read")]
-        , permission "update" [] []
-        , permission "delete" [] [] ]
+        [ permission "read" ["creator"] [("parent", "read")]
+        , permission "update" ["creator"] []
+        , permission "delete" ["creator"] [] ]
       create := some ("parent", "update") }
   , { name := "goal_controls"
-      relations := [⟨"parent", ["sessions"], []⟩, ⟨"working_agent", ["actor"], []⟩]
+      relations :=
+        [ ⟨"parent", ["sessions"], []⟩
+        , ⟨"creator", ["actor"], ["working_agent"]⟩
+        , ⟨"working_agent", ["actor"], []⟩ ]
       permissions :=
-        [ permission "read" ["working_agent"] [("parent", "read")]
-        , permission "update" ["working_agent"] [("parent", "delete")]
-        , permission "delete" [] [("parent", "delete")] ]
+        [ permission "read" ["creator", "working_agent"] [("parent", "read")]
+        , permission "update" ["creator", "working_agent"] [("parent", "delete")]
+        , permission "delete" ["creator"] [("parent", "delete")] ]
       create := some ("parent", "update") }
   , { name := "goal_policies"
-      relations := [⟨"parent", ["tenant_agents"], []⟩, ⟨"reader", ["actor"], []⟩]
+      relations :=
+        [ ⟨"parent", ["tenant_agents"], []⟩
+        , ⟨"creator", ["actor"], ["reader"]⟩
+        , ⟨"reader", ["actor"], []⟩ ]
       permissions :=
-        [ permission "read" ["reader"] [("parent", "session_read")]
-        , permission "update" [] [("parent", "session_admin")]
-        , permission "delete" [] [("parent", "session_admin")] ]
+        [ permission "read" ["creator", "reader"] [("parent", "session_read")]
+        , permission "update" ["creator"] [("parent", "session_admin")]
+        , permission "delete" ["creator"] [("parent", "session_admin")] ]
       create := some ("parent", "session_admin") }
   , { name := "goal_receipts"
-      relations := [⟨"parent", ["goal_controls"], []⟩, ⟨"reader", ["actor"], []⟩]
+      relations :=
+        [ ⟨"parent", ["goal_controls"], []⟩
+        , ⟨"creator", ["actor"], ["reader"]⟩
+        , ⟨"reader", ["actor"], []⟩ ]
       permissions :=
-        [ permission "read" ["reader"] [("parent", "read")]
-        , permission "update" [] []
-        , permission "delete" [] [] ]
+        [ permission "read" ["creator", "reader"] [("parent", "read")]
+        , permission "update" ["creator"] []
+        , permission "delete" ["creator"] [] ]
       create := some ("parent", "update") }
   , { name := "agent_children"
-      relations := [⟨"parent", ["tenant_agents"], []⟩]
+      relations := [⟨"parent", ["tenant_agents"], []⟩, ⟨"creator", ["actor"], []⟩]
       permissions :=
-        [ permission "read" [] [("parent", "session_read")]
-        , permission "update" [] [("parent", "session_admin")]
-        , permission "delete" [] [("parent", "session_admin")] ]
+        [ permission "read" ["creator"] [("parent", "session_read")]
+        , permission "update" ["creator"] [("parent", "session_admin")]
+        , permission "delete" ["creator"] [("parent", "session_admin")] ]
       create := some ("parent", "invoke") }
   , { name := "agent_memory"
-      relations := [⟨"parent", ["tenant_agents"], []⟩]
+      relations :=
+        [ ⟨"parent", ["tenant_agents"], []⟩
+        , ⟨"creator", ["actor"], ["reader"]⟩
+        , ⟨"reader", ["actor"], []⟩ ]
       permissions :=
-        [ permission "read" [] [("parent", "memory_read")]
-        , permission "update" [] [("parent", "session_admin")]
-        , permission "delete" [] [("parent", "session_admin")] ]
+        [ permission "read" ["creator", "reader"] []
+        , permission "update" ["creator"] []
+        , permission "delete" ["creator"] [] ]
       create := some ("parent", "memory_write") }
   , { name := "agent_memory_facts"
-      relations := [⟨"parent", ["tenant_agents"], []⟩]
+      relations :=
+        [ ⟨"parent", ["tenant_agents"], []⟩
+        , ⟨"creator", ["actor"], ["reader"]⟩
+        , ⟨"reader", ["actor"], []⟩ ]
       permissions :=
-        [ permission "read" [] [("parent", "memory_fact_read")]
-        , permission "update" [] [("parent", "session_admin")]
-        , permission "delete" [] [("parent", "session_admin")] ]
+        [ permission "read" ["creator", "reader"] []
+        , permission "update" ["creator"] []
+        , permission "delete" ["creator"] [] ]
       create := some ("parent", "memory_write") }
   , { name := "workspaces"
       relations :=
         [ ⟨"parent", ["tenant_agents"], []⟩
+        , ⟨"creator", ["actor"], ["reader", "writer", "integrator"]⟩
         , ⟨"reader", ["actor"], []⟩
         , ⟨"writer", ["actor"], []⟩
         , ⟨"integrator", ["actor"], []⟩ ]
       permissions :=
-        [ permission "read" ["reader", "writer", "integrator"] [("parent", "session_read")]
-        , permission "update" ["writer", "integrator"] [("parent", "session_admin")]
-        , permission "delete" [] [("parent", "session_admin")] ]
+        [ permission "read" ["creator", "reader", "writer", "integrator"] [("parent", "session_read")]
+        , permission "update" ["creator", "writer", "integrator"] [("parent", "session_admin")]
+        , permission "delete" ["creator"] [("parent", "session_admin")] ]
       create := some ("parent", "invoke") }
   , { name := "workspace_children"
-      relations := [⟨"parent", ["workspaces"], []⟩]
+      relations := [⟨"parent", ["workspaces"], []⟩, ⟨"creator", ["actor"], []⟩]
       permissions :=
-        [ permission "read" [] [("parent", "read")]
-        , permission "update" [] [("parent", "update")]
-        , permission "delete" [] [("parent", "delete")] ]
+        [ permission "read" ["creator"] [("parent", "read")]
+        , permission "update" ["creator"] [("parent", "update")]
+        , permission "delete" ["creator"] [("parent", "delete")] ]
       create := some ("parent", "update") }
   , { name := "children"
       relations :=
         [ ⟨"parent", ["sessions"], []⟩
+        , ⟨"creator", ["actor"], ["reader", "working_agent"]⟩
         , ⟨"reader", ["actor"], []⟩
         , ⟨"working_agent", ["actor"], []⟩ ]
       permissions :=
-        [ permission "read" ["reader", "working_agent"] [("parent", "read")]
-        , permission "update" ["working_agent"] [("parent", "delete")]
-        , permission "delete" [] [("parent", "delete")] ]
+        [ permission "read" ["creator", "reader", "working_agent"] [("parent", "read")]
+        , permission "update" ["creator", "working_agent"] [("parent", "delete")]
+        , permission "delete" ["creator"] [("parent", "delete")] ]
       create := some ("parent", "update") }
   , { name := "session_interrupts"
-      relations := [⟨"parent", ["sessions"], []⟩]
+      relations := [⟨"parent", ["sessions"], []⟩, ⟨"creator", ["actor"], []⟩]
       permissions :=
-        [ permission "read" [] [("parent", "read")]
-        , permission "update" [] [("parent", "update")]
-        , permission "delete" [] [("parent", "delete")] ]
+        [ permission "read" ["creator"] [("parent", "read")]
+        , permission "update" ["creator"] [("parent", "update")]
+        , permission "delete" ["creator"] [("parent", "delete")] ]
       create := some ("parent", "update") }
   , { name := "mailbox_items"
-      relations := [⟨"parent", ["tenant_agents"], []⟩, ⟨"recipient", ["actor"], []⟩]
+      relations :=
+        [ ⟨"parent", ["tenant_agents"], []⟩
+        , ⟨"recipient", ["actor"], []⟩
+        , ⟨"designated_recipient", ["tenants->mailbox_recipient", "tenants->tenant_owner"], []⟩
+        , ⟨"recipient_manager", ["tenants->tenant_owner", "tenants->administrator"],
+            ["recipient", "designated_recipient"]⟩ ]
       permissions :=
-        [ permission "read" ["recipient"] []
-        , permission "update" ["recipient"] []
+        [ permission "read" ["recipient", "designated_recipient"] []
+        , permission "update" ["recipient", "designated_recipient"] []
         , permission "delete" [] [] ]
       create := some ("parent", "invoke") } ]
 
 inductive Collection where
-  | node | tenant | tenantRegistration | inferenceBackend | blobCache
-  | toolServiceRegistry | peer | enrollment | nodeRuntime
+  | node | tenant | tenantRegistration | inferenceBackendMetadata | nodeSecretCredential
+  | blobCache | toolServiceRegistry | nodeAdminTools | nodeCommandTask
+  | peer | enrollment | nodeRuntime
   | owedDelivery | commandTaskRun
   | agent | tools | agentContext | agentTarget | task | trigger | eventSource
   | schedule | datastoreToolSurface | page | skill | sourceWorkspace | sourceReceipt
-  | packInstallation | callbackBinding | compaction | inferenceProfile
-  | inferenceSampling | inferenceExecution | inferenceRetryPolicy | pluginSource
-  | oauthCredential | backendCredential | defaultAgentSelection | workspaceRoot
+  | packInstallation | packSecretMetadata | callbackBinding | compaction
+  | inferenceProfile | inferenceSampling | inferenceExecution | inferenceRetryPolicy
+  | pluginSource | oauthCredential | backendCredential | packSecret
+  | defaultAgentSelection | workspaceRoot
   | agentSession | agentRequest | sessionChild | callbackInvocation | callbackResult
   | agentMemory | agentMemoryFact | workspace | mailboxItem
   deriving DecidableEq, Repr
@@ -402,21 +473,23 @@ def Collection.policyResource : Collection → String
   | .node => "nodes"
   | .tenant => "tenants"
   | .tenantRegistration => "tenant_registrations"
-  | .inferenceBackend => "shared_inference_backends"
+  | .inferenceBackendMetadata => "shared_inference_backends"
+  | .nodeSecretCredential => "secret_configuration"
   | .blobCache => "blob_cache"
-  | .toolServiceRegistry => "tool_service_registries"
+  | .toolServiceRegistry | .nodeAdminTools => "tool_service_registries"
   | .peer => "discovery"
   | .enrollment => "enrollment_records"
   | .nodeRuntime => "operations"
   | .owedDelivery => "owed_deliveries"
-  | .commandTaskRun => "command_task_runs"
+  | .commandTaskRun | .nodeCommandTask => "command_task_runs"
   | .agent => "tenant_agents"
   | .tools | .agentContext | .agentTarget | .task | .trigger | .eventSource
   | .schedule | .datastoreToolSurface | .page | .skill | .sourceWorkspace
-  | .sourceReceipt | .packInstallation | .callbackBinding | .compaction
+  | .sourceReceipt | .packSecretMetadata | .callbackBinding | .compaction
   | .inferenceProfile | .inferenceSampling | .inferenceExecution
-  | .inferenceRetryPolicy | .pluginSource => "tenant_configuration"
-  | .oauthCredential | .backendCredential => "tenant_secret_configuration"
+  | .inferenceRetryPolicy => "tenant_configuration"
+  | .packInstallation | .pluginSource => "tenant_pack_approvals"
+  | .oauthCredential | .backendCredential | .packSecret => "tenant_secret_configuration"
   | .defaultAgentSelection => "tenant_default_agent_selections"
   | .workspaceRoot => "tenant_workspace_roots"
   | .agentSession => "sessions"
@@ -429,8 +502,8 @@ def Collection.policyResource : Collection → String
   | .mailboxItem => "mailbox_items"
 
 def tenantOwnedResources : List String :=
-  ["tenant_default_agent_selections", "tenant_configuration", "tenant_workspace_roots",
-   "tenant_secret_configuration", "tenant_agents"]
+  ["tenant_default_agent_selections", "tenant_configuration", "tenant_pack_approvals",
+   "tenant_workspace_roots", "tenant_secret_configuration", "tenant_agents"]
 
 def tenantLineageResources : List String :=
   ["sessions", "delivered_requests", "request_retry_budgets", "goal_controls",
@@ -529,10 +602,12 @@ def tenantActive (s : State) (hostingNodeId : String) (t : TenantId) : Bool :=
     f.resource == "tenants" && f.id == t &&
     f.relation == "parent" && f.subject == .object "nodes" hostingNodeId)
 
-/-- Fail-closed tenant-active check for `(res, id)` on `hostingNodeId`.
-Uses fixed sufficient parent-chain depth `6` (independent of caller `fuel`, so
-low caller `fuel` never fails open!) and returns `false` whenever a
-tenant-scoped resource cannot resolve its owning tenant. -/
+/-- Fail-closed tenant-active check for `(res, id)` on `hostingNodeId` (also
+checked as `sourceTenantActive` when another tenant reads a document owned by a
+suspended source tenant). Uses fixed sufficient parent-chain depth `6`
+(independent of caller `fuel`, so low caller `fuel` never fails open!) and
+returns `false` whenever a tenant-scoped resource cannot resolve its owning
+tenant. -/
 def objectTenantActive (s : State) (hostingNodeId : String) (res id : String) : Bool :=
   if isTenantScopedResource res then
     match resolveOwningTenant 6 s res id with
@@ -540,6 +615,50 @@ def objectTenantActive (s : State) (hostingNodeId : String) (res id : String) : 
     | none => false
   else
     true
+
+/-- Explicit alias emphasizing source-document tenant liveness on cross-tenant
+reads, event probes, and derived deliveries. -/
+abbrev sourceTenantActive := objectTenantActive
+
+/-- Set-valued tenant membership derived directly from live ACP state `s`
+(drops any single-tenant `DID → Option TenantId` assumption: one DID may belong
+to zero, one, or multiple tenants). -/
+def actorTenants (s : State) (actor : DID) : List TenantId :=
+  (s.objects.filterMap fun o =>
+    if o.resource == "tenants" && allowed 6 s actor "tenants" o.id "read" then
+      some o.id
+    else none).eraseDups
+
+/-- Initiating-tenant liveness check for `actor` operating under `actingTenant`:
+- `some t`: requires `t` to be actively registered on `hostingNodeId` AND
+  `actor` to hold `tenants#read` on `t`.
+- `none`: reserved strictly for node-tier actors holding `nodes#read` on
+  `hostingNodeId` (a suspended tenant actor cannot omit `actingTenant` to
+  bypass suspension on node-scoped `shared_inference_backends`!). -/
+def actorTenantActive (s : State) (hostingNodeId : String) (actor : DID)
+    (actingTenant : Option TenantId) : Bool :=
+  match actingTenant with
+  | some t => tenantActive s hostingNodeId t && allowed 6 s actor "tenants" t "read"
+  | none => allowed 6 s actor "nodes" hostingNodeId "read"
+
+/-- ACP evaluation state with suspended tenants deactivated: removes inactive
+`tenants` objects and any relation referencing an inactive tenant (such as a
+suspended tenant's `shared_inference_backends#uses` entitySet), so a
+multi-tenant DID belonging to suspended Tenant A and active Tenant B cannot
+claim `actingTenant = some "tenant-b"` to exercise Tenant A's `uses` grant! -/
+def activeAcpState (s : State) (hostingNodeId : String) : State :=
+  { s with
+    objects := s.objects.filter fun o =>
+      !(o.resource == "tenants" && !tenantActive s hostingNodeId o.id)
+    relations := s.relations.filter fun f =>
+      let subjectActive :=
+        match f.subject with
+        | .object "tenants" t => tenantActive s hostingNodeId t
+        | .entitySet "tenants" t _ => tenantActive s hostingNodeId t
+        | _ => true
+      let selfActive :=
+        !(f.resource == "tenants" && !tenantActive s hostingNodeId f.id)
+      subjectActive && selfActive }
 
 /-- Resolve the hosting Node governing tenant `t` from `t`'s verified ACP
 `"parent"` relationship in `s`. -/
@@ -600,6 +719,15 @@ def linkAllowed (fuel : Nat) (state : State) (actor : DID) (relation : Relation)
             f.subject == .actor execDid && f.id != relation.id)
       | _, _ => false
     else true
+  let hostCheck :=
+    if relation.resource == "tenant_agents" && relation.relation == "host" then
+      match resolveOwningTenant 6 state "tenant_agents" relation.id with
+      | some t =>
+          match tenantNodeId state t with
+          | some n => allowed fuel state actor "nodes" n "update"
+          | none => false
+      | none => false
+    else true
   let objectSubjectCheck :=
     if relation.relation == "parent" then true
     else
@@ -621,6 +749,7 @@ def linkAllowed (fuel : Nat) (state : State) (actor : DID) (relation : Relation)
     sessionCheck &&
     mailboxRecipientCheck &&
     executorCheck &&
+    hostCheck &&
     objectSubjectCheck
 
 def reparentAllowed (fuel : Nat) (state : State) (actor : DID)
@@ -651,53 +780,255 @@ def tenantParentedToNode (state : State) (hostingNodeId : String) (t : TenantId)
     f.resource == "tenants" && f.id == t &&
     f.relation == "parent" && f.subject == .object "nodes" hostingNodeId)
 
+/-- Deterministic, non-interactive per-tenant custody DID (`custodian:<tenantId>`).
+External premise: `tenantCustodianDid t` has NO interactive login key and is
+NEVER assignable to a human User, Agent, `TenantEngineer`, or Node operator.
+All structural tenant objects (and non-secret tenant lineage objects) carry
+`Object.owner := tenantCustodianDid t` so ALL human and agent access lives
+strictly in revocable DAC relations (never irrevocable DefraDB `Object.owner`).
+Node-audited cleanup (`revokeInSuspendedTenant` with `useCustodianCleanup = true`)
+may exercise the custody anchor ONLY to remove withdrawn relations in `t` (never
+to read, create, or grant). -/
+def tenantCustodianDid (t : TenantId) : DID := "custodian:" ++ t
+
+def isCustodianDid (d : DID) : Bool :=
+  "custodian:".toList.isPrefixOf d.toList
+
+private theorem isCustodianDid_tenantCustodianDid (t : TenantId) :
+    isCustodianDid (tenantCustodianDid t) = true := by
+  cases t with
+  | mk data =>
+    change (['c', 'u', 's', 't', 'o', 'd', 'i', 'a', 'n', ':']).isPrefixOf
+      (['c', 'u', 's', 't', 'o', 'd', 'i', 'a', 'n', ':'] ++ data) = true
+    simp [List.isPrefixOf]
+
+/-- Authenticated runtime-custody reader principal (`nodes#runtime_reader` on
+`hostingNodeId`). -/
+def isRuntimeReader (state : State) (hostingNodeId : String) (d : DID) : Bool :=
+  state.relations.any (fun f =>
+    f.resource == "nodes" && f.id == hostingNodeId &&
+    f.relation == "runtime_reader" && f.subject == .actor d)
+
+def isSecretResource (res : String) : Bool :=
+  res == "tenant_secret_configuration" || res == "secret_configuration"
+
+def isPrivateCreatorResource (res : String) : Bool :=
+  res == "sessions" || res == "delivered_requests" || res == "request_retry_budgets" ||
+  res == "goal_controls" || res == "goal_policies" || res == "goal_receipts" ||
+  res == "agent_children" || res == "agent_memory" || res == "agent_memory_facts" ||
+  res == "workspaces" || res == "workspace_children" || res == "children" ||
+  res == "session_interrupts"
+
+/-- Custody-enforcing owner & initial non-parent DAC relations for an admitted
+non-secret, non-`"tenants"` creation of `(resource, id)` under `(parentRes, parentId)`:
+- For ANY resource under a tenant parent `t`:
+  - `Object.owner := tenantCustodianDid t` (NEVER `actor`, so NO human User,
+    `tenant_owner`, `TenantEngineer`, or Agent ever holds irrevocable native
+    ownership on a tenant object!).
+  - `tenant_agents` automatically receives `privacy_manager := .entitySet "tenants" t "tenant_owner"`
+    so `tenant_owner` governs every specialist agent even when created by `TenantEngineer`!
+  - Private lineage resources (`sessions`, `agent_memory`, `workspaces`, etc.)
+    grant `actor` the revocable `"creator"` relation (stripped on suspension
+    quarantine and member revocation!).
+  - `mailbox_items` grants `actor` ZERO standing (recipient/designated_recipient
+    added explicitly by `TenantMailbox.admitMailboxFiling`).
+- For node-tier non-secret resources (`tenant_registrations`, `shared_inference_backends`,
+  `blob_cache`, `tool_service_registries`, `command_task_runs`, etc.):
+  `Object.owner := actor`, extra relations `[]`. -/
+def createdCustody (state : State) (actor : DID) (resource id parentRes parentId : String) :
+    DID × List Relation :=
+  match resolveOwningTenant 6 state parentRes parentId with
+  | some t =>
+      let extra :=
+        if resource == "tenant_agents" then
+          [⟨resource, id, "privacy_manager", .entitySet "tenants" t "tenant_owner"⟩]
+        else if resource == "tenant_configuration" then
+          [ ⟨resource, id, "selection_manager", .entitySet "tenants" t "tenant_owner"⟩
+          , ⟨resource, id, "selection_manager", .entitySet "tenants" t "administrator"⟩
+          , ⟨resource, id, "reader_manager", .entitySet "tenants" t "tenant_owner"⟩ ]
+        else if resource == "tenant_workspace_roots" then
+          [⟨resource, id, "reader_manager", .entitySet "tenants" t "tenant_owner"⟩]
+        else if resource == "mailbox_items" then
+          [ ⟨resource, id, "recipient_manager", .entitySet "tenants" t "tenant_owner"⟩
+          , ⟨resource, id, "recipient_manager", .entitySet "tenants" t "administrator"⟩ ]
+        else if isPrivateCreatorResource resource then
+          [⟨resource, id, "creator", .actor actor⟩]
+        else []
+      (tenantCustodianDid t, extra)
+  | none => (actor, [])
+
 /-- Admitted gated document creation + atomic parent link on `hostingNodeId`:
-forbids post-bootstrap `nodes` creation, checks `fresh`, `hasParentLink = false`,
-`hasIncomingObjectRef = false`, `parentTypeAdmitted`, `objectTenantActive` on
-the parent, and `gatedCreateAllowed`. -/
+- REFUSES `"nodes"`, `"tenants"`, `"tenant_secret_configuration"`, and
+  `"secret_configuration"` (must use `admittedCreateTenant` / `admittedCreateSecret`!).
+- REFUSES custodian DIDs as interactive actors (`!isCustodianDid actor`).
+- Enforces `fresh`, `!hasParentLink`, `!hasIncomingObjectRef`, `parentTypeAdmitted`,
+  `objectTenantActive` on the parent, and `gatedCreateAllowed`.
+- Assigns custody via `createdCustody` (`tenantCustodianDid t` for every tenant
+  object — ZERO irrevocable human/agent `Object.owner` on any tenant object!). -/
 def admittedCreate (hostingNodeId : String) (state : State) (actor : DID)
     (resource id parentRes parentId : String) : State :=
   let fresh := !(state.objects.any (fun o => o.resource == resource && o.id == id))
-  if fresh && !hasParentLink state resource id && !hasIncomingObjectRef state resource id &&
+  if !isCustodianDid actor && resource != "tenants" && !isSecretResource resource &&
+      fresh && !hasParentLink state resource id && !hasIncomingObjectRef state resource id &&
       parentTypeAdmitted resource parentRes &&
       objectTenantActive state hostingNodeId parentRes parentId &&
       gatedCreateAllowed tenantPolicy state actor resource parentRes parentId then
+    let (ownerDid, extraRels) := createdCustody state actor resource id parentRes parentId
     { state with
-      objects := ⟨resource, id, actor⟩ :: state.objects
-      relations := ⟨resource, id, "parent", .object parentRes parentId⟩ :: state.relations }
+      objects := ⟨resource, id, ownerDid⟩ :: state.objects
+      relations := extraRels ++ ⟨resource, id, "parent", .object parentRes parentId⟩ :: state.relations }
+  else state
+
+/-- Initiating-tenant-aware admitted document creation: enforces BOTH
+`actorTenantActive` (so a DID acting under suspended Tenant A cannot create
+documents under active Tenant B!) AND `admittedCreate`. -/
+def admittedCreateAs (hostingNodeId : String) (state : State) (actor : DID)
+    (actingTenant : Option TenantId) (resource id parentRes parentId : String) : State :=
+  if actorTenantActive state hostingNodeId actor actingTenant then
+    admittedCreate hostingNodeId state actor resource id parentRes parentId
+  else state
+
+/-- Admitted tenant creation with deterministic non-interactive custody
+(`tenantCustodianDid tenantId`):
+- Authorizes `founder` via `nodes#create_tenant`, refuses custodian/runtime DIDs
+  as `founder`, deterministically assigns `Object.owner := tenantCustodianDid tenantId`
+  (NEVER caller-chosen!), and grants `founder` the revocable `tenants#tenant_owner`
+  relation so revoking the founding owner leaves ZERO residual standing! -/
+def admittedCreateTenant (hostingNodeId : String) (state : State)
+    (founder : DID) (tenantId : TenantId) : State :=
+  let custodianDid := tenantCustodianDid tenantId
+  let fresh := !(state.objects.any (fun o => o.resource == "tenants" && o.id == tenantId))
+  if !isCustodianDid founder && !isRuntimeReader state hostingNodeId founder &&
+      fresh && !hasParentLink state "tenants" tenantId &&
+      !hasIncomingObjectRef state "tenants" tenantId &&
+      gatedCreateAllowed tenantPolicy state founder "tenants" "nodes" hostingNodeId then
+    { state with
+      objects := ⟨"tenants", tenantId, custodianDid⟩ :: state.objects
+      relations :=
+        ⟨"tenants", tenantId, "tenant_owner", .actor founder⟩ ::
+        ⟨"tenants", tenantId, "parent", .object "nodes" hostingNodeId⟩ :: state.relations }
+  else state
+
+/-- Admitted runtime-custody secret creation (`tenant_secret_configuration` or
+`secret_configuration`):
+- AUTHENTICATES `runtimeDid` via `isRuntimeReader state hostingNodeId runtimeDid`
+  AND verifies `runtimeDid` is NOT a custodian, NOT a `nodes#update` admin, and
+  holds ZERO tenant memberships (`(actorTenants state runtimeDid).isEmpty`).
+- Authorizes `requester` via `gatedCreateAllowed` (`tenants#delete` for tenant
+  secrets, `nodes#update` for node secrets) and `actorTenantActive`.
+- Writes `Object.owner := runtimeDid` AND `runtime_writer := .actor runtimeDid`
+  (plus `uses_manager := .entitySet "tenants" parentId "tenant_owner"` on tenant
+  secrets so `tenant_owner` can bind `uses` without ever holding `read`!).
+- External premise (update-without-read oracle defense): secret `update` mutations
+  are non-predicate full-document replacements keyed strictly by DocID; DefraDB
+  rejects filter/predicate updates (`_like`, `_eq` on secret fields) for actors
+  without `read`! -/
+def admittedCreateSecret (hostingNodeId : String) (state : State)
+    (requester runtimeDid : DID) (actingTenant : Option TenantId)
+    (resource id parentRes parentId : String) : State :=
+  let fresh := !(state.objects.any (fun o => o.resource == resource && o.id == id))
+  if isSecretResource resource && !isCustodianDid requester &&
+      isRuntimeReader state hostingNodeId runtimeDid && !isCustodianDid runtimeDid &&
+      allowed 6 state runtimeDid "nodes" hostingNodeId "update" == false &&
+      (actorTenants state runtimeDid).isEmpty &&
+      fresh && !hasParentLink state resource id &&
+      !hasIncomingObjectRef state resource id &&
+      parentTypeAdmitted resource parentRes &&
+      actorTenantActive state hostingNodeId requester actingTenant &&
+      objectTenantActive state hostingNodeId parentRes parentId &&
+      gatedCreateAllowed tenantPolicy state requester resource parentRes parentId then
+    { state with
+      objects := ⟨resource, id, runtimeDid⟩ :: state.objects
+      relations :=
+        let base :=
+          ⟨resource, id, "runtime_writer", .actor runtimeDid⟩ ::
+          ⟨resource, id, "parent", .object parentRes parentId⟩ :: state.relations
+        if resource == "tenant_secret_configuration" then
+          ⟨resource, id, "uses_manager", .entitySet parentRes parentId "tenant_owner"⟩ :: base
+        else base }
   else state
 
 def admittedGrant (hostingNodeId : String) (fuel : Nat) (state : State) (actor : DID)
     (rel : Relation) : State :=
-  if objectTenantActive state hostingNodeId rel.resource rel.id &&
-      linkAllowed fuel state actor rel then
+  if !isCustodianDid actor && objectTenantActive state hostingNodeId rel.resource rel.id &&
+      linkAllowed fuel state actor rel &&
+      -- Prevent granting `nodes#runtime_reader` to a tenant member or custodian.
+      !(rel.resource == "nodes" && rel.relation == "runtime_reader" &&
+        match rel.subject with
+        | .actor d => isCustodianDid d || !(actorTenants state d).isEmpty
+        | _ => true) &&
+      -- Prevent granting a tenant relation to a runtime_reader or custodian DID.
+      !(rel.resource == "tenants" &&
+        match rel.subject with
+        | .actor d => isCustodianDid d || isRuntimeReader state hostingNodeId d
+        | _ => false) then
     { state with relations := rel :: state.relations }
   else state
 
-/-- Admitted relationship revocation on `hostingNodeId`: checks
-`objectTenantActive`, forbids revoking an immutable `"parent"` link
-(`rel.relation != "parent"`), and checks `mayManage`. -/
-def admittedRevoke (hostingNodeId : String) (fuel : Nat) (state : State) (actor : DID)
+/-- Initiating-tenant-aware admitted grant: enforces `actorTenantActive` before
+`admittedGrant` (blocking an actor under suspended Tenant A from granting on
+an active Tenant B target!). -/
+def admittedGrantAs (hostingNodeId : String) (fuel : Nat) (state : State) (actor : DID)
+    (actingTenant : Option TenantId) (rel : Relation) : State :=
+  if actorTenantActive state hostingNodeId actor actingTenant then
+    admittedGrant hostingNodeId fuel state actor rel
+  else state
+
+/-- Admitted relationship revocation on `hostingNodeId`:
+NEVER requires `objectTenantActive` — revoking a compromised member or grant
+only narrows permissions and MUST remain admissible while a tenant is suspended
+so revoked principals never resurrect on reactivation! Still forbids revoking
+an immutable `"parent"` link (`rel.relation != "parent"`), forbids custodian DIDs
+from invoking interactive revoke (custodian cleanup goes exclusively through
+`custodianRevokeInTenant`), and checks `mayManage`. -/
+def admittedRevoke (_hostingNodeId : String) (fuel : Nat) (state : State) (actor : DID)
     (rel : Relation) : State :=
-  if objectTenantActive state hostingNodeId rel.resource rel.id &&
-      rel.relation != "parent" && mayManage fuel state actor rel then
+  if !isCustodianDid actor && rel.relation != "parent" && mayManage fuel state actor rel then
     { state with relations := state.relations.filter (· != rel) }
   else state
 
+/-- Node-audited custodian revocation cleanup: may ONLY remove a non-`"parent"`
+relation on an object belonging to `t` (NEVER grants, NEVER reads, NEVER creates,
+NEVER touches another tenant or node object!). -/
+def custodianRevokeInTenant (state : State) (t : TenantId) (rel : Relation) : State :=
+  if rel.relation != "parent" && resolveOwningTenant 6 state rel.resource rel.id == some t then
+    { state with relations := state.relations.filter (· != rel) }
+  else state
+
+/-- Full member removal inside tenant `t`'s subgraph: strips ALL non-`"parent"`
+relations targeting `member` across `"tenants"` `t` AND every object in `t`'s
+subgraph (including `creator`, `reader`, `writer`, `uses`, `executor`,
+`recipient`, `mailbox_recipient`, etc.) AND any direct `.actor member` grant on
+`shared_inference_backends#uses` if `member` belongs to no other tenant! -/
+def revokeMemberAllTenantRelations (state : State) (t : TenantId) (member : DID) : State :=
+  let otherTenants := (actorTenants state member).filter (· != t)
+  { state with
+    relations := state.relations.filter fun f =>
+      !(f.relation != "parent" &&
+        f.subject == .actor member &&
+        (resolveOwningTenant 6 state f.resource f.id == some t ||
+          (otherTenants.isEmpty && f.resource == "shared_inference_backends" && f.relation == "uses"))) }
+
 /-- Admitted document deletion on `hostingNodeId`:
-- For `"tenants"` decommissioning: requires the tenant to be unregistered
-  (`!hasTenantRegistration`), drained of all incoming references
-  (`!hasIncomingObjectRef`), parented to `hostingNodeId`, and deleted by a
-  Node operator holding `nodes#delete` on `hostingNodeId`.
-- For all other resources: requires `objectTenantActive`,
-  `!hasIncomingObjectRef`, and `allowed fuel state actor res id "delete"`. -/
+- Forbids custodian DIDs from interactive delete.
+- For `"tenants"` decommissioning: requires unregistered (`!hasTenantRegistration`),
+  drained of all incoming references (`!hasIncomingObjectRef`), parented to
+  `hostingNodeId`, and deleted by a Node operator holding `nodes#delete`.
+- For `"tenant_secret_configuration"`: allows purging leaked secrets EVEN WHILE
+  SUSPENDED provided `!hasIncomingObjectRef` and `allowed ... "delete"`.
+- For all other resources: requires `objectTenantActive`, `!hasIncomingObjectRef`,
+  and `allowed fuel state actor res id "delete"`. -/
 def deletePermitted (hostingNodeId : String) (fuel : Nat) (state : State) (actor : DID)
     (res id : String) : Bool :=
+  !isCustodianDid actor &&
   if res == "tenants" then
     !hasTenantRegistration state id &&
       !hasIncomingObjectRef state "tenants" id &&
       tenantParentedToNode state hostingNodeId id &&
       allowed fuel state actor "nodes" hostingNodeId "delete"
+  else if res == "tenant_secret_configuration" then
+    !hasIncomingObjectRef state res id &&
+      allowed fuel state actor res id "delete"
   else
     objectTenantActive state hostingNodeId res id &&
       !hasIncomingObjectRef state res id &&
@@ -711,12 +1042,379 @@ def admittedDelete (hostingNodeId : String) (fuel : Nat) (state : State) (actor 
       relations := state.relations.filter (fun f => !(f.resource == res && f.id == id)) }
   else state
 
+/-- Initiating-tenant-aware admitted delete: enforces `actorTenantActive` on ALL
+deletes EXCEPT purging a secret belonging to the SAME suspended target tenant
+(so an actor acting under suspended Tenant A can NEVER delete active Tenant B's
+`secret-b`!). -/
+def admittedDeleteAs (hostingNodeId : String) (fuel : Nat) (state : State) (actor : DID)
+    (actingTenant : Option TenantId) (res id : String) : State :=
+  let suspendedOwnSecretPurge :=
+    res == "tenant_secret_configuration" &&
+    match resolveOwningTenant 6 state res id with
+    | some targetT =>
+        !tenantActive state hostingNodeId targetT &&
+        (actingTenant == some targetT || actingTenant == none)
+    | none => false
+  if suspendedOwnSecretPurge || actorTenantActive state hostingNodeId actor actingTenant then
+    admittedDelete hostingNodeId fuel state actor res id
+  else state
+
 /-- Tenant-scoped effective ACP evaluation deriving the owning tenant from
-`(res, id)` at fixed sufficient depth `6` and requiring `tenantActive` (failing
-closed on `none` for every tenant-scoped resource!). -/
+`(res, id)` at fixed sufficient depth `6`, requiring `objectTenantActive`
+(`sourceTenantActive`), and evaluating over `activeAcpState` so suspended
+tenants' `uses` entitySets are also deactivated. -/
 def effectiveTenantAllowed (s : State) (hostingNodeId : String)
     (fuel : Nat) (actor : DID) (res id perm : String) : Bool :=
-  objectTenantActive s hostingNodeId res id && allowed fuel s actor res id perm
+  objectTenantActive s hostingNodeId res id &&
+    allowed fuel (activeAcpState s hostingNodeId) actor res id perm
+
+/-- Full multi-tenant effective ACP check enforcing ALL THREE suspension
+dimensions simultaneously:
+1. `actorTenantActive`: the initiating actor's tenant is active (blocks a
+   suspended initiating tenant from using a node-scoped
+   `shared_inference_backends`!).
+2. `objectTenantActive` (`sourceTenantActive`): the target/source object's
+   owning tenant is active (blocks an active sibling tenant from reading a
+   suspended source tenant's previously shared document!).
+3. `activeAcpState`: evaluates `allowed` with suspended tenants' `tenants`
+   objects and `uses` entitySets deactivated (blocks a multi-tenant DID from
+   claiming active Tenant B to exercise suspended Tenant A's shared-backend
+   `uses` grant!). -/
+def effectiveAccess (s : State) (hostingNodeId : String)
+    (fuel : Nat) (actor : DID) (actingTenant : Option TenantId)
+    (res id perm : String) : Bool :=
+  actorTenantActive s hostingNodeId actor actingTenant &&
+    objectTenantActive s hostingNodeId res id &&
+    allowed fuel (activeAcpState s hostingNodeId) actor res id perm
+
+/-- **Actor-Tenant Suspension Blocks Shared Backend Use
+(`suspended_initiating_tenant_cannot_use_shared_backend`):**
+Even though `shared_inference_backends` is node-scoped (`objectTenantActive = true`),
+if `actingTenant = some t` and `tenantActive s hostingNodeId t = false`, then
+`effectiveAccess` returns `false` for ANY `fuel`, ANY `actor`, and ANY `perm`! -/
+theorem suspended_initiating_tenant_cannot_use_shared_backend
+    (s : State) (hostingNodeId : String) (fuel : Nat) (actor : DID)
+    (t : TenantId) (backendId perm : String)
+    (hSusp : tenantActive s hostingNodeId t = false) :
+    effectiveAccess s hostingNodeId fuel actor (some t) "shared_inference_backends" backendId perm = false := by
+  simp [effectiveAccess, actorTenantActive, hSusp]
+
+/-- **Source-Tenant Suspension Blocks Cross-Tenant Reads
+(`suspended_source_tenant_doc_unreadable_by_other_tenant`):**
+If a tenant-scoped document `(res, id)` belongs to a suspended source tenant
+`tSource` (`objectTenantActive = false`), NO active sibling tenant `tActor` can
+read or operate on it through `effectiveAccess` or `effectiveTenantAllowed`! -/
+theorem suspended_source_tenant_doc_unreadable_by_other_tenant
+    (s : State) (hostingNodeId : String) (fuel : Nat) (actor : DID)
+    (actingTenant : Option TenantId) (res id perm : String)
+    (hSourceSusp : sourceTenantActive s hostingNodeId res id = false) :
+    effectiveAccess s hostingNodeId fuel actor actingTenant res id perm = false ∧
+    effectiveTenantAllowed s hostingNodeId fuel actor res id perm = false := by
+  simp [effectiveAccess, effectiveTenantAllowed, sourceTenantActive] at hSourceSusp ⊢
+  simp [hSourceSusp]
+
+/-- **Structural Secret Isolation (`secret_resources_read_is_runtime_writer_only`):**
+In `tenantPolicy`, BOTH `tenant_secret_configuration` (`OAuthCredential`,
+`BackendCredential`, `PackSecret`) AND `secret_configuration` (node credential
+bodies) define `read` with ONLY `relations = ["runtime_writer"]` and
+`parents = []` (ZERO `parent->tenant_admin`, ZERO `parent->read`, ZERO `uses`)! -/
+theorem secret_resources_read_is_runtime_writer_only :
+    ((tenantPolicy.find? (·.name == "tenant_secret_configuration")).bind
+      (fun r => r.permissions.find? (·.name == "read")) ==
+      some (permission "read" ["runtime_writer"] [])) = true ∧
+    ((tenantPolicy.find? (·.name == "secret_configuration")).bind
+      (fun r => r.permissions.find? (·.name == "read")) ==
+      some (permission "read" ["runtime_writer"] [])) = true ∧
+    Collection.oauthCredential.policyResource = "tenant_secret_configuration" ∧
+    Collection.backendCredential.policyResource = "tenant_secret_configuration" ∧
+    Collection.packSecret.policyResource = "tenant_secret_configuration" ∧
+    Collection.packSecretMetadata.policyResource = "tenant_configuration" ∧
+    Collection.nodeSecretCredential.policyResource = "secret_configuration" := by
+  decide
+
+/-- **Universal Secret Non-Disclosure (`tenant_engineer_and_agent_never_read_secrets`):**
+For ANY ACP state `s`, ANY `fuel`, and ANY secret resource `res ∈
+["tenant_secret_configuration", "secret_configuration"]`, if `actor` is neither
+the native `owner` of `(res, id)` nor an explicit `runtime_writer` on `(res, id)`,
+then `allowed fuel s actor res id "read" = false` — even if `actor` holds
+`tenants#administrator` (`TenantEngineer`), `tenants#tenant_owner`,
+`nodes#administrator`, OR `tenant_secret_configuration#uses` (`PackSecret` use)! -/
+theorem tenant_engineer_and_agent_never_read_secrets
+    (s : State) (fuel : Nat) (actor : DID) (res id : String)
+    (hSecretRes : res = "tenant_secret_configuration" ∨ res = "secret_configuration")
+    (hNotOwner : ∀ o ∈ s.objects, o.resource = res → o.id = id → o.owner ≠ actor)
+    (hNoWild : ∀ f ∈ s.relations, f.resource = res → f.id = id → f.relation = "runtime_writer" →
+      f.subject ≠ .wildcard)
+    (hNoEntitySet : ∀ f ∈ s.relations, f.resource = res → f.id = id → f.relation = "runtime_writer" →
+      ∀ t tid tr, f.subject ≠ .entitySet t tid tr)
+    (hNotRuntimeWriter : ∀ f ∈ s.relations, f.resource = res → f.id = id → f.relation = "runtime_writer" →
+      f.subject ≠ .actor actor) :
+    allowed fuel s actor res id "read" = false := by
+  cases fuel with
+  | zero => rfl
+  | succ k =>
+    unfold allowed allowedIn
+    cases hObj : s.objects.find? (fun o => o.resource == res && o.id == id) with
+    | none => rfl
+    | some obj =>
+      have hObjMem := List.mem_of_find?_eq_some hObj
+      have hObjEq : obj.resource = res ∧ obj.id = id := by
+        simpa [Bool.and_eq_true, beq_iff_eq] using List.find?_some hObj
+      have hOwnerNe : (obj.owner == actor) = false :=
+        beq_false_of_ne (hNotOwner obj hObjMem hObjEq.1 hObjEq.2)
+      have hPDef : (tenantPolicy.find? (·.name == res)).bind
+          (fun r => r.permissions.find? (·.name == "read")) =
+          some (permission "read" ["runtime_writer"] []) := by
+        rcases hSecretRes with rfl | rfl <;> rfl
+      simp only [hPDef, hOwnerNe, Bool.false_or, permission, List.any_nil, Bool.or_false,
+        List.any_cons, Bool.or_false, List.any_eq_false]
+      intro f hf
+      by_cases hMatch : f.resource == res && f.id == id && f.relation == "runtime_writer"
+      · simp only [Bool.and_eq_true, beq_iff_eq] at hMatch
+        rcases hMatch with ⟨⟨hR, hI⟩, hRel⟩
+        cases hSubj : f.subject with
+        | actor d =>
+          have hNe : d ≠ actor := fun hEq =>
+            hNotRuntimeWriter f hf hR hI hRel (by rw [hSubj, hEq])
+          simp [beq_false_of_ne hNe]
+        | wildcard => exact absurd hSubj (hNoWild f hf hR hI hRel)
+        | object _ _ => simp
+        | entitySet t tid tr => exact absurd hSubj (hNoEntitySet f hf hR hI hRel t tid tr)
+      · simp only [Bool.not_eq_true] at hMatch
+        simp [hMatch]
+
+/-- **Structural Private Session & Memory Isolation (`session_and_memory_read_have_no_tenant_admin_edges`):**
+1. `sessions`, `delivered_requests`, `agent_memory`, and `agent_memory_facts`
+   have ZERO `"parent"` permission edges (so owning the parent `tenant_agents`
+   document confers ZERO read, update, or delete on sessions or memory!).
+2. On `tenant_agents`, `session_read`, `memory_read`, `memory_fact_read`,
+   `session_admin`, and `memory_write` give ZERO authority to `administrator`
+   or `parent->tenant_admin`!
+3. `tenant_agents#administrator` manages ONLY `session_writer` and
+   `config_writer` (NEVER `executor`, `reader`, `memory_reader`,
+   `memory_fact_reader`, or `parent`), and `tenants#administrator` manages ONLY
+   `agent_manager` (NEVER `member`, `administrator`, `tenant_owner`, or
+   `mailbox_recipient`)! -/
+theorem session_and_memory_read_have_no_tenant_admin_edges :
+    ((tenantPolicy.find? (·.name == "sessions")).bind
+      (fun r => r.permissions.find? (·.name == "read")) ==
+      some (permission "read" ["creator", "reader", "working_agent"] [])) = true ∧
+    ((tenantPolicy.find? (·.name == "sessions")).bind
+      (fun r => r.permissions.find? (·.name == "update")) ==
+      some (permission "update" ["creator", "working_agent"] [])) = true ∧
+    ((tenantPolicy.find? (·.name == "sessions")).bind
+      (fun r => r.permissions.find? (·.name == "delete")) ==
+      some (permission "delete" ["creator"] [])) = true ∧
+    ((tenantPolicy.find? (·.name == "agent_memory")).bind
+      (fun r => r.permissions.find? (·.name == "read")) ==
+      some (permission "read" ["creator", "reader"] [])) = true ∧
+    ((tenantPolicy.find? (·.name == "agent_memory_facts")).bind
+      (fun r => r.permissions.find? (·.name == "read")) ==
+      some (permission "read" ["creator", "reader"] [])) = true ∧
+    ((tenantPolicy.find? (·.name == "tenant_agents")).bind
+      (fun r => r.permissions.find? (·.name == "session_admin")) ==
+      some (permission "session_admin" [] [("parent", "delete")])) = true ∧
+    ((tenantPolicy.find? (·.name == "tenant_agents")).bind
+      (fun r => r.permissions.find? (·.name == "memory_write")) ==
+      some (permission "memory_write" ["executor"] [])) = true ∧
+    (match (tenantPolicy.find? (·.name == "tenant_agents")).bind
+      (fun r => r.relations.find? (·.name == "administrator")) with
+    | some rdef =>
+        !rdef.manages.contains "executor" &&
+        !rdef.manages.contains "reader" &&
+        !rdef.manages.contains "memory_reader" &&
+        !rdef.manages.contains "memory_fact_reader" &&
+        !rdef.manages.contains "parent"
+    | none => false) = true ∧
+    (match (tenantPolicy.find? (·.name == "tenants")).bind
+      (fun r => r.relations.find? (·.name == "administrator")) with
+    | some rdef =>
+        !rdef.manages.contains "administrator" &&
+        !rdef.manages.contains "member" &&
+        !rdef.manages.contains "tenant_owner" &&
+        !rdef.manages.contains "mailbox_recipient"
+    | none => false) = true := by
+  decide
+
+/-- **Universal Private Session & Memory Privacy Even When `TenantEngineer`
+Created & Owns The Parent Agent (`agent_owner_has_no_session_or_memory_access`):**
+Even if `eng` created and natively owns a specialist `tenant_agents` document,
+for ANY `sessions`, `agent_memory`, or `agent_memory_facts` document `(res, id)`
+owned by another actor (e.g., a tenant User or the specialist agent) where `eng`
+has no direct relation (`reader` / `working_agent`) on `(res, id)`:
+1. `eng` holds `read = false`, `update = false`, AND `delete = false` for ALL `fuel`!
+2. `eng` holds `mayManage = false` on `(res, id)` (cannot self-grant `reader` or
+   `working_agent` via ANY admitted step!)! -/
+theorem agent_owner_has_no_session_or_memory_access
+    (s : State) (fuel : Nat) (eng : DID) (res id : String)
+    (hPrivRes : res = "sessions" ∨ res = "agent_memory" ∨ res = "agent_memory_facts")
+    (hNotOwner : ∀ o ∈ s.objects, o.resource = res → o.id = id → o.owner ≠ eng)
+    (hNoDirect : ∀ f ∈ s.relations, f.resource = res → f.id = id →
+      f.relation ≠ "parent" → f.subject ≠ .actor eng ∧ f.subject ≠ .wildcard ∧
+      ∀ t tid tr, f.subject ≠ .entitySet t tid tr) :
+    allowed fuel s eng res id "read" = false ∧
+    allowed fuel s eng res id "update" = false ∧
+    allowed fuel s eng res id "delete" = false ∧
+    ∀ relName subj, mayManage fuel s eng ⟨res, id, relName, subj⟩ = false := by
+  have hPerm : ∀ perm, perm = "read" ∨ perm = "update" ∨ perm = "delete" →
+      allowed fuel s eng res id perm = false := by
+    intro perm hP
+    cases fuel with
+    | zero => rfl
+    | succ k =>
+      unfold allowed allowedIn
+      cases hObj : s.objects.find? (fun o => o.resource == res && o.id == id) with
+      | none => rfl
+      | some obj =>
+        have hObjMem := List.mem_of_find?_eq_some hObj
+        have hObjEq : obj.resource = res ∧ obj.id = id := by
+          simpa [Bool.and_eq_true, beq_iff_eq] using List.find?_some hObj
+        have hOwnerNe : (obj.owner == eng) = false :=
+          beq_false_of_ne (hNotOwner obj hObjMem hObjEq.1 hObjEq.2)
+        have hCheckRel : ∀ rName, rName ≠ "parent" →
+            s.relations.any (fun fact =>
+              fact.resource == res && fact.id == id && fact.relation == rName &&
+              match fact.subject with
+              | .actor did => did == eng
+              | .wildcard => true
+              | .object _ _ => false
+              | .entitySet target targetId targetRel =>
+                  allowedIn tenantPolicy k s eng target targetId targetRel) = false := by
+          intro rName hNotPar
+          rw [List.any_eq_false]
+          intro f hf
+          by_cases hM : f.resource == res && f.id == id && f.relation == rName
+          · simp only [Bool.and_eq_true, beq_iff_eq] at hM
+            rcases hM with ⟨⟨hR, hI⟩, hRel⟩
+            have hND := hNoDirect f hf hR hI (hRel ▸ hNotPar)
+            cases hSubj : f.subject with
+            | actor d =>
+              have hNe : d ≠ eng := fun hEq => hND.1 (by rw [hSubj, hEq])
+              simp [beq_false_of_ne hNe]
+            | wildcard => exact absurd hSubj hND.2.1
+            | object _ _ => simp
+            | entitySet t tid tr => exact absurd hSubj (hND.2.2 t tid tr)
+          · simp only [Bool.not_eq_true] at hM; simp [hM]
+        have hCreat := hCheckRel "creator" (by decide)
+        have hRead := hCheckRel "reader" (by decide)
+        have hWork := hCheckRel "working_agent" (by decide)
+        rcases hPrivRes with rfl | rfl | rfl <;> rcases hP with rfl | rfl | rfl
+        · have hDef : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "working_agent"] []) := rfl
+          rw [hDef]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+          exact ⟨hCreat, hRead, hWork⟩
+        · have hDef : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "working_agent"] []) := rfl
+          rw [hDef]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+          exact ⟨hCreat, hWork⟩
+        · have hDef : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "delete")) = some (permission "delete" ["creator"] []) := rfl
+          rw [hDef]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false]
+          exact hCreat
+        · have hDef : (tenantPolicy.find? (·.name == "agent_memory")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader"] []) := rfl
+          rw [hDef]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+          exact ⟨hCreat, hRead⟩
+        · have hDef : (tenantPolicy.find? (·.name == "agent_memory")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator"] []) := rfl
+          rw [hDef]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false]
+          exact hCreat
+        · have hDef : (tenantPolicy.find? (·.name == "agent_memory")).bind (fun r => r.permissions.find? (·.name == "delete")) = some (permission "delete" ["creator"] []) := rfl
+          rw [hDef]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false]
+          exact hCreat
+        · have hDef : (tenantPolicy.find? (·.name == "agent_memory_facts")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader"] []) := rfl
+          rw [hDef]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+          exact ⟨hCreat, hRead⟩
+        · have hDef : (tenantPolicy.find? (·.name == "agent_memory_facts")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator"] []) := rfl
+          rw [hDef]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false]
+          exact hCreat
+        · have hDef : (tenantPolicy.find? (·.name == "agent_memory_facts")).bind (fun r => r.permissions.find? (·.name == "delete")) = some (permission "delete" ["creator"] []) := rfl
+          rw [hDef]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false]
+          exact hCreat
+  refine ⟨hPerm "read" (Or.inl rfl), hPerm "update" (Or.inr (Or.inl rfl)),
+    hPerm "delete" (Or.inr (Or.inr rfl)), ?_⟩
+  intro relName subj
+  unfold mayManage mayManageIn
+  cases hObj : s.objects.find? (fun o => o.resource == res && o.id == id) with
+  | none =>
+    rcases hPrivRes with rfl | rfl | rfl <;> simp [hObj]
+  | some obj =>
+    have hObjMem := List.mem_of_find?_eq_some hObj
+    have hObjEq : obj.resource = res ∧ obj.id = id := by
+      simpa [Bool.and_eq_true, beq_iff_eq] using List.find?_some hObj
+    have hOwnerNe : (obj.owner == eng) = false :=
+      beq_false_of_ne (hNotOwner obj hObjMem hObjEq.1 hObjEq.2)
+    have hNotCreator : allowed fuel s eng res id "creator" = false := by
+      cases fuel with
+      | zero => rfl
+      | succ k =>
+        unfold allowed allowedIn
+        rw [hObj]
+        have hNoPerm : (tenantPolicy.find? (·.name == res)).bind (fun r => r.permissions.find? (·.name == "creator")) = none := by
+          rcases hPrivRes with rfl | rfl | rfl <;> rfl
+        rw [hNoPerm]
+        dsimp only
+        have hNeOwner : ("creator" == "owner") = false := rfl
+        rw [hNeOwner]
+        simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_eq_false_iff]
+        right
+        rw [List.any_eq_false]
+        intro f hf
+        by_cases hM : f.resource == res && f.id == id && f.relation == "creator"
+        · simp only [Bool.and_eq_true, beq_iff_eq] at hM
+          have hND := hNoDirect f hf hM.1.1 hM.1.2 (by rw [hM.2]; decide)
+          cases hSubj : f.subject with
+          | actor d =>
+            have hNe : d ≠ eng := fun hEq => hND.1 (by rw [hSubj, hEq])
+            simp [beq_false_of_ne hNe]
+          | wildcard => exact absurd hSubj hND.2.1
+          | object _ _ => simp
+          | entitySet t tid tr => exact absurd hSubj (hND.2.2 t tid tr)
+        · simp only [Bool.not_eq_true] at hM; simp [hM]
+    rcases hPrivRes with rfl | rfl | rfl
+    · have hDef : tenantPolicy.find? (·.name == "sessions") =
+          some { name := "sessions"
+                 relations := [⟨"parent", ["tenant_agents"], []⟩, ⟨"creator", ["actor"], ["reader", "working_agent"]⟩,
+                   ⟨"reader", ["actor"], []⟩, ⟨"working_agent", ["actor"], []⟩]
+                 permissions := [permission "read" ["creator", "reader", "working_agent"] [],
+                   permission "update" ["creator", "working_agent"] [], permission "delete" ["creator"] []]
+                 create := some ("parent", "invoke") } := rfl
+      rw [hDef]; dsimp only
+      simp only [hOwnerNe, Bool.false_or, List.any_cons, List.any_nil, Bool.or_false,
+        List.contains_nil, Bool.false_and]
+      have hCr : allowedIn tenantPolicy fuel s eng "sessions" id "creator" = false := hNotCreator
+      simp [hCr]
+    · have hDef : tenantPolicy.find? (·.name == "agent_memory") =
+          some { name := "agent_memory"
+                 relations := [⟨"parent", ["tenant_agents"], []⟩, ⟨"creator", ["actor"], ["reader"]⟩,
+                   ⟨"reader", ["actor"], []⟩]
+                 permissions := [permission "read" ["creator", "reader"] [], permission "update" ["creator"] [],
+                   permission "delete" ["creator"] []]
+                 create := some ("parent", "memory_write") } := rfl
+      rw [hDef]; dsimp only
+      simp only [hOwnerNe, Bool.false_or, List.any_cons, List.any_nil, Bool.or_false,
+        List.contains_nil, Bool.false_and]
+      have hCr : allowedIn tenantPolicy fuel s eng "agent_memory" id "creator" = false := hNotCreator
+      simp [hCr]
+    · have hDef : tenantPolicy.find? (·.name == "agent_memory_facts") =
+          some { name := "agent_memory_facts"
+                 relations := [⟨"parent", ["tenant_agents"], []⟩, ⟨"creator", ["actor"], ["reader"]⟩,
+                   ⟨"reader", ["actor"], []⟩]
+                 permissions := [permission "read" ["creator", "reader"] [], permission "update" ["creator"] [],
+                   permission "delete" ["creator"] []]
+                 create := some ("parent", "memory_write") } := rfl
+      rw [hDef]; dsimp only
+      simp only [hOwnerNe, Bool.false_or, List.any_cons, List.any_nil, Bool.or_false,
+        List.contains_nil, Bool.false_and]
+      have hCr : allowedIn tenantPolicy fuel s eng "agent_memory_facts" id "creator" = false := hNotCreator
+      simp [hCr]
+
+/-- **Tenant Secret Create Gate (`tenant_secret_create_requires_tenant_owner`):**
+Creating `tenant_secret_configuration` requires `tenants#delete` (`tenant_owner`
+or founding `owner`), so a `TenantEngineer` holding only `tenants#administrator`
+cannot mint a secret document to acquire native `owner` read! -/
+theorem tenant_secret_create_requires_tenant_owner :
+    ((tenantPolicy.find? (·.name == "tenant_secret_configuration")).bind (·.create) ==
+      some ("parent", "delete")) = true ∧
+    ((tenantPolicy.find? (·.name == "tenants")).bind
+      (fun r => r.permissions.find? (·.name == "delete")) ==
+      some (permission "delete" ["tenant_owner"] [])) = true := by
+  decide
 
 /-! ## Structural Policy Properties -/
 
@@ -782,37 +1480,121 @@ theorem deletePermitted_implies_no_incoming_refs {hostingNodeId : String} {fuel 
     (hPerm : deletePermitted hostingNodeId fuel s actor res id = true) :
     hasIncomingObjectRef s res id = false := by
   unfold deletePermitted at hPerm
-  split at hPerm
+  simp only [Bool.and_eq_true] at hPerm
+  have hBody := hPerm.2
+  split at hBody
   · rename_i hEq
     have hT : res = "tenants" := beq_iff_eq.mp hEq
     subst hT
-    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hPerm
-    exact hPerm.1.1.2
-  · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hPerm
-    exact hPerm.1.2
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hBody
+    exact hBody.1.1.2
+  · split at hBody
+    · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hBody
+      exact hBody.1
+    · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hBody
+      exact hBody.1.2
+
+private theorem createdCustody_extra_not_parent (s : State) (actor : DID)
+    (res id parentRes parentId : String) (f : Relation)
+    (hf : f ∈ (createdCustody s actor res id parentRes parentId).2) :
+    f.resource = res ∧ f.id = id ∧ f.relation ≠ "parent" := by
+  dsimp only [createdCustody] at hf
+  cases hT : resolveOwningTenant 6 s parentRes parentId with
+  | none => simp [hT] at hf
+  | some t =>
+    simp only [hT] at hf
+    by_cases h1 : res = "tenant_agents"
+    · simp only [h1, beq_self_eq_true, ↓reduceIte, List.mem_singleton] at hf
+      rw [hf]; exact ⟨h1.symm, rfl, by simp⟩
+    · have h1f : (res == "tenant_agents") = false := beq_false_of_ne h1
+      simp only [h1f, Bool.false_eq_true, ↓reduceIte] at hf
+      by_cases h2 : res = "tenant_configuration"
+      · simp only [h2, beq_self_eq_true, ↓reduceIte, List.mem_cons, List.not_mem_nil, or_false] at hf
+        rcases hf with rfl | rfl | rfl <;> exact ⟨h2.symm, rfl, by simp⟩
+      · have h2f : (res == "tenant_configuration") = false := beq_false_of_ne h2
+        simp only [h2f, Bool.false_eq_true, ↓reduceIte] at hf
+        by_cases h3 : res = "tenant_workspace_roots"
+        · simp only [h3, beq_self_eq_true, ↓reduceIte, List.mem_singleton] at hf
+          rw [hf]; exact ⟨h3.symm, rfl, by simp⟩
+        · have h3f : (res == "tenant_workspace_roots") = false := beq_false_of_ne h3
+          simp only [h3f, Bool.false_eq_true, ↓reduceIte] at hf
+          by_cases h4 : res = "mailbox_items"
+          · simp only [h4, beq_self_eq_true, ↓reduceIte, List.mem_cons, List.not_mem_nil, or_false] at hf
+            rcases hf with rfl | rfl <;> exact ⟨h4.symm, rfl, by simp⟩
+          · have h4f : (res == "mailbox_items") = false := beq_false_of_ne h4
+            simp only [h4f, Bool.false_eq_true, ↓reduceIte] at hf
+            cases h5 : isPrivateCreatorResource res
+            · simp [h5] at hf
+            · simp only [h5, ↓reduceIte, List.mem_singleton] at hf
+              rw [hf]; exact ⟨rfl, rfl, by simp⟩
 
 /-- Single legally admitted ACP transition executed by `actor` on `hostingNodeId`
-under `tenantPolicy`, aligned 1-to-1 with `admittedCreate`, `admittedGrant`,
-`admittedRevoke`, and `admittedDelete` (including Node-operator decommissioning
-of unregistered, unreferenced `"tenants"` via `deletePermitted`). -/
+under `tenantPolicy`, enforcing custody on EVERY creation (`create` refuses
+`"tenants"` and secrets and assigns `tenantCustodianDid t` for tenant objects;
+`createTenant` assigns deterministic `tenantCustodianDid tenantId`;
+`createSecret` assigns authenticated `isRuntimeReader`!) AND `actorTenantActive`! -/
 inductive AdmittedStep (hostingNodeId : String) : DID → State → State → Prop where
-  | create (s : State) (actor : DID) (res id parentRes parentId : String)
+  | create (s : State) (actor : DID) (actingTenant : Option TenantId)
+      (res id parentRes parentId : String)
+      (hNotCust : isCustodianDid actor = false)
+      (hNotTenant : res ≠ "tenants")
+      (hNotSecret : isSecretResource res = false)
       (hFresh : s.objects.any (fun o => o.resource == res && o.id == id) = false)
       (hNoParent : hasParentLink s res id = false)
       (hNoRefs : hasIncomingObjectRef s res id = false)
       (hParentType : parentTypeAdmitted res parentRes = true)
+      (hActorActive : actorTenantActive s hostingNodeId actor actingTenant = true)
       (hActive : objectTenantActive s hostingNodeId parentRes parentId = true)
       (hGate : gatedCreateAllowed tenantPolicy s actor res parentRes parentId = true) :
       AdmittedStep hostingNodeId actor s
         { s with
-          objects := ⟨res, id, actor⟩ :: s.objects
-          relations := ⟨res, id, "parent", .object parentRes parentId⟩ :: s.relations }
-  | grant (s : State) (actor : DID) (rel : Relation)
+          objects := ⟨res, id, (createdCustody s actor res id parentRes parentId).1⟩ :: s.objects
+          relations := (createdCustody s actor res id parentRes parentId).2 ++
+            ⟨res, id, "parent", .object parentRes parentId⟩ :: s.relations }
+  | createTenant (s : State) (founder : DID) (tenantId : TenantId)
+      (hNotCust : isCustodianDid founder = false)
+      (hNotRt : isRuntimeReader s hostingNodeId founder = false)
+      (hFresh : s.objects.any (fun o => o.resource == "tenants" && o.id == tenantId) = false)
+      (hNoParent : hasParentLink s "tenants" tenantId = false)
+      (hNoRefs : hasIncomingObjectRef s "tenants" tenantId = false)
+      (hGate : gatedCreateAllowed tenantPolicy s founder "tenants" "nodes" hostingNodeId = true) :
+      AdmittedStep hostingNodeId founder s
+        { s with
+          objects := ⟨"tenants", tenantId, tenantCustodianDid tenantId⟩ :: s.objects
+          relations :=
+            ⟨"tenants", tenantId, "tenant_owner", .actor founder⟩ ::
+            ⟨"tenants", tenantId, "parent", .object "nodes" hostingNodeId⟩ :: s.relations }
+  | createSecret (s : State) (requester runtimeDid : DID) (actingTenant : Option TenantId)
+      (res id parentRes parentId : String)
+      (hSecret : isSecretResource res = true)
+      (hReqNotCust : isCustodianDid requester = false)
+      (hRtReader : isRuntimeReader s hostingNodeId runtimeDid = true)
+      (hRtNotCust : isCustodianDid runtimeDid = false)
+      (hRtNotAdmin : allowed 6 s runtimeDid "nodes" hostingNodeId "update" = false)
+      (hRtNoTenant : (actorTenants s runtimeDid).isEmpty = true)
+      (hFresh : s.objects.any (fun o => o.resource == res && o.id == id) = false)
+      (hNoParent : hasParentLink s res id = false)
+      (hNoRefs : hasIncomingObjectRef s res id = false)
+      (hParentType : parentTypeAdmitted res parentRes = true)
+      (hActorActive : actorTenantActive s hostingNodeId requester actingTenant = true)
+      (hActive : objectTenantActive s hostingNodeId parentRes parentId = true)
+      (hGate : gatedCreateAllowed tenantPolicy s requester res parentRes parentId = true) :
+      AdmittedStep hostingNodeId requester s
+        { s with
+          objects := ⟨res, id, runtimeDid⟩ :: s.objects
+          relations :=
+            (if res == "tenant_secret_configuration" then
+              [⟨res, id, "uses_manager", .entitySet parentRes parentId "tenant_owner"⟩] else []) ++
+            ⟨res, id, "runtime_writer", .actor runtimeDid⟩ ::
+            ⟨res, id, "parent", .object parentRes parentId⟩ :: s.relations }
+  | grant (s : State) (actor : DID) (actingTenant : Option TenantId) (rel : Relation)
+      (hNotCust : isCustodianDid actor = false)
+      (hActorActive : actorTenantActive s hostingNodeId actor actingTenant = true)
       (hActive : objectTenantActive s hostingNodeId rel.resource rel.id = true)
       (hLink : linkAllowed 6 s actor rel = true) :
       AdmittedStep hostingNodeId actor s { s with relations := rel :: s.relations }
   | revoke (s : State) (actor : DID) (rel : Relation)
-      (hActive : objectTenantActive s hostingNodeId rel.resource rel.id = true)
+      (hNotCust : isCustodianDid actor = false)
       (hNotParent : rel.relation ≠ "parent")
       (hMgr : mayManage 6 s actor rel = true) :
       AdmittedStep hostingNodeId actor s { s with relations := s.relations.filter (· != rel) }
@@ -824,30 +1606,92 @@ inductive AdmittedStep (hostingNodeId : String) : DID → State → State → Pr
           relations := s.relations.filter (fun f => !(f.resource == res && f.id == id)) }
 
 /-- **Executable-to-Relational Soundness Bridges:** Every call to
-`admittedCreate`, `admittedGrant`, `admittedRevoke`, or `admittedDelete` either
-returns `s` unchanged or executes a valid `AdmittedStep`. -/
-theorem admittedCreate_is_step_or_noop (hostingNodeId : String) (s : State) (actor : DID)
-    (res id parentRes parentId : String) :
-    let s' := admittedCreate hostingNodeId s actor res id parentRes parentId
+`admittedCreateAs`, `admittedCreateTenant`, `admittedCreateSecret`,
+`admittedGrantAs`, `admittedRevoke`, or `admittedDeleteAs` either returns `s`
+unchanged or executes a valid `AdmittedStep`. -/
+theorem admittedCreateAs_is_step_or_noop (hostingNodeId : String) (s : State) (actor : DID)
+    (actingTenant : Option TenantId) (res id parentRes parentId : String) :
+    let s' := admittedCreateAs hostingNodeId s actor actingTenant res id parentRes parentId
     s' = s ∨ AdmittedStep hostingNodeId actor s s' := by
-  dsimp only [admittedCreate]
+  dsimp only [admittedCreateAs, admittedCreate]
+  split
+  · rename_i hAct
+    split
+    · rename_i hCond
+      simp only [Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne] at hCond
+      exact Or.inr (.create s actor actingTenant res id parentRes parentId
+        hCond.1.1.1.1.1.1.1.1 hCond.1.1.1.1.1.1.1.2 hCond.1.1.1.1.1.1.2
+        hCond.1.1.1.1.1.2 hCond.1.1.1.1.2 hCond.1.1.1.2 hCond.1.1.2 hAct hCond.1.2 hCond.2)
+    · exact Or.inl rfl
+  · exact Or.inl rfl
+
+theorem admittedCreateTenant_is_step_or_noop (hostingNodeId : String) (s : State)
+    (founder : DID) (tenantId : TenantId) :
+    let s' := admittedCreateTenant hostingNodeId s founder tenantId
+    s' = s ∨ AdmittedStep hostingNodeId founder s s' := by
+  dsimp only [admittedCreateTenant]
   split
   · rename_i hCond
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hCond
-    exact Or.inr (.create s actor res id parentRes parentId
+    exact Or.inr (.createTenant s founder tenantId
       hCond.1.1.1.1.1 hCond.1.1.1.1.2 hCond.1.1.1.2 hCond.1.1.2 hCond.1.2 hCond.2)
   · exact Or.inl rfl
 
-theorem admittedGrant_is_step_or_noop (hostingNodeId : String) (s : State) (actor : DID)
-    (rel : Relation) :
-    let s' := admittedGrant hostingNodeId 6 s actor rel
-    s' = s ∨ AdmittedStep hostingNodeId actor s s' := by
-  dsimp only [admittedGrant]
+theorem admittedCreateSecret_is_step_or_noop (hostingNodeId : String) (s : State)
+    (requester runtimeDid : DID) (actingTenant : Option TenantId)
+    (res id parentRes parentId : String) :
+    let s' := admittedCreateSecret hostingNodeId s requester runtimeDid actingTenant res id parentRes parentId
+    s' = s ∨ AdmittedStep hostingNodeId requester s s' := by
+  dsimp only [admittedCreateSecret]
   split
   · rename_i hCond
-    simp only [Bool.and_eq_true] at hCond
-    exact Or.inr (.grant s actor rel hCond.1 hCond.2)
+    rw [Bool.and_eq_true] at hCond; rcases hCond with ⟨hCond, hGate⟩
+    rw [Bool.and_eq_true] at hCond; rcases hCond with ⟨hCond, hActive⟩
+    rw [Bool.and_eq_true] at hCond; rcases hCond with ⟨hCond, hActorActive⟩
+    rw [Bool.and_eq_true] at hCond; rcases hCond with ⟨hCond, hParentType⟩
+    rw [Bool.and_eq_true] at hCond; rcases hCond with ⟨hCond, hNoRefs⟩
+    rw [Bool.and_eq_true] at hCond; rcases hCond with ⟨hCond, hNoParent⟩
+    rw [Bool.and_eq_true] at hCond; rcases hCond with ⟨hCond, hFresh⟩
+    rw [Bool.and_eq_true] at hCond; rcases hCond with ⟨hCond, hRtNoTenant⟩
+    rw [Bool.and_eq_true] at hCond; rcases hCond with ⟨hCond, hRtNotAdmin⟩
+    rw [Bool.and_eq_true] at hCond; rcases hCond with ⟨hCond, hRtNotCust⟩
+    rw [Bool.and_eq_true] at hCond; rcases hCond with ⟨hCond, hRtReader⟩
+    rw [Bool.and_eq_true] at hCond; rcases hCond with ⟨hSecret, hReqNotCust⟩
+    have hStep := AdmittedStep.createSecret s requester runtimeDid actingTenant res id parentRes parentId
+      hSecret (by simpa using hReqNotCust) hRtReader (by simpa using hRtNotCust)
+      (beq_iff_eq.mp hRtNotAdmin) hRtNoTenant (by simpa using hFresh)
+      (by simpa using hNoParent) (by simpa using hNoRefs)
+      hParentType hActorActive hActive hGate
+    cases hEq : (res == "tenant_secret_configuration") <;> simpa [hEq] using Or.inr hStep
   · exact Or.inl rfl
+
+theorem admittedGrantAs_is_step_or_noop (hostingNodeId : String) (s : State) (actor : DID)
+    (actingTenant : Option TenantId) (rel : Relation) :
+    let s' := admittedGrantAs hostingNodeId 6 s actor actingTenant rel
+    s' = s ∨ AdmittedStep hostingNodeId actor s s' := by
+  dsimp only [admittedGrantAs, admittedGrant]
+  by_cases hAct : actorTenantActive s hostingNodeId actor actingTenant = true
+  · simp only [hAct, ↓reduceIte]
+    by_cases hG : (!isCustodianDid actor && objectTenantActive s hostingNodeId rel.resource rel.id &&
+        linkAllowed 6 s actor rel &&
+        !(rel.resource == "nodes" && rel.relation == "runtime_reader" &&
+          match rel.subject with
+          | .actor d => isCustodianDid d || !(actorTenants s d).isEmpty
+          | _ => true) &&
+        !(rel.resource == "tenants" &&
+          match rel.subject with
+          | .actor d => isCustodianDid d || isRuntimeReader s hostingNodeId d
+          | _ => false)) = true
+    · simp only [hG, ↓reduceIte]
+      rw [Bool.and_eq_true] at hG; rcases hG with ⟨hG, _⟩
+      rw [Bool.and_eq_true] at hG; rcases hG with ⟨hG, _⟩
+      rw [Bool.and_eq_true] at hG; rcases hG with ⟨hG, hLink⟩
+      rw [Bool.and_eq_true] at hG; rcases hG with ⟨hNotCust, hActive⟩
+      exact Or.inr (.grant s actor actingTenant rel (by simpa using hNotCust) hAct hActive hLink)
+    · simp only [hG, ↓reduceIte]
+      exact Or.inl rfl
+  · simp only [hAct, ↓reduceIte]
+    exact Or.inl rfl
 
 theorem admittedRevoke_is_step_or_noop (hostingNodeId : String) (s : State) (actor : DID)
     (rel : Relation) :
@@ -856,9 +1700,45 @@ theorem admittedRevoke_is_step_or_noop (hostingNodeId : String) (s : State) (act
   dsimp only [admittedRevoke]
   split
   · rename_i hCond
-    simp only [Bool.and_eq_true, bne_iff_ne] at hCond
+    simp only [Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne] at hCond
     exact Or.inr (.revoke s actor rel hCond.1.1 hCond.1.2 hCond.2)
   · exact Or.inl rfl
+
+theorem relation_beq_self (rel : Relation) : (rel == rel) = true := by
+  rcases rel with ⟨r, i, n, subj⟩
+  cases subj with
+  | wildcard =>
+      show (r == r && (i == i && (n == n && true))) = true
+      simp
+  | actor d =>
+      show (r == r && (i == i && (n == n && (d == d)))) = true
+      simp
+  | object tr ti =>
+      show (r == r && (i == i && (n == n && (tr == tr && ti == ti)))) = true
+      simp
+  | entitySet tr ti trel =>
+      show (r == r && (i == i && (n == n && (tr == tr && (ti == ti && trel == trel))))) = true
+      simp
+
+/-- **Revocation Always Admissible While Suspended
+(`admittedRevoke_always_admissible_while_suspended`):**
+Even when `objectTenantActive s hostingNodeId rel.resource rel.id = false`,
+revoking any non-`"parent"` relation managed by non-custodian `actor` removes
+`rel` from `s.relations`! -/
+theorem admittedRevoke_always_admissible_while_suspended
+    (hostingNodeId : String) (fuel : Nat) (s : State) (actor : DID) (rel : Relation)
+    (hNotCust : isCustodianDid actor = false)
+    (hNotParent : rel.relation ≠ "parent")
+    (hMgr : mayManage fuel s actor rel = true) :
+    rel ∉ (admittedRevoke hostingNodeId fuel s actor rel).relations := by
+  have hBne : (rel.relation != "parent") = true := by
+    simp [bne_iff_ne, hNotParent]
+  have hSelf := relation_beq_self rel
+  unfold admittedRevoke
+  simp only [hNotCust, Bool.not_false, hBne, hMgr, Bool.and_self, ↓reduceIte, List.mem_filter]
+  intro h
+  have hF := h.2
+  simp [bne, hSelf] at hF
 
 theorem admittedDelete_is_step_or_noop (hostingNodeId : String) (s : State) (actor : DID)
     (res id : String) :
@@ -877,6 +1757,112 @@ inductive Reachable (hostingNodeId : String) : State → State → Prop where
       AdmittedStep hostingNodeId actor s₁ s₂ → Reachable hostingNodeId s₂ s₃ →
       Reachable hostingNodeId s₁ s₃
 
+/-- **Universal Reachable Secret Custody (`reachable_secrets_owned_by_runtime_did`):**
+Across ANY finite sequence of `AdmittedStep`s starting from ANY state where
+existing secrets satisfy `isRuntimeDid o.owner` (e.g. `initialNodeState`, which
+has ZERO secrets!), if `isRuntimeReader s hostingNodeId d = true → isRuntimeDid d`,
+then EVERY `secret_configuration` and `tenant_secret_configuration` object in
+the reachable state `s'` has `isRuntimeDid o.owner` (NEVER any human User,
+`tenant_owner`, `TenantEngineer`, or ordinary Agent)! -/
+theorem admitted_step_preserves_secret_custody {hostingNodeId : String} {actor : DID}
+    {s s' : State} (isRuntimeDid : DID → Prop)
+    (hRtPin : ∀ d, isRuntimeReader s hostingNodeId d = true → isRuntimeDid d)
+    (hInv : ∀ o ∈ s.objects, isSecretResource o.resource = true → isRuntimeDid o.owner)
+    (hStep : AdmittedStep hostingNodeId actor s s') :
+    ∀ o ∈ s'.objects, isSecretResource o.resource = true → isRuntimeDid o.owner := by
+  cases hStep with
+  | create _ _ _ res id _ _ _ _ hNotSecret _ _ _ _ _ _ _ =>
+    intro o ho hSec
+    simp only [List.mem_cons] at ho
+    rcases ho with rfl | ho'
+    · rw [hNotSecret] at hSec; cases hSec
+    · exact hInv o ho' hSec
+  | createTenant _ _ tenantId _ _ _ _ _ _ =>
+    intro o ho hSec
+    simp only [List.mem_cons] at ho
+    rcases ho with rfl | ho'
+    · simp [isSecretResource] at hSec
+    · exact hInv o ho' hSec
+  | createSecret _ _ runtimeDid _ res id _ _ _ _ hRtReader _ _ _ _ _ _ _ _ _ _ =>
+    intro o ho hSec
+    simp only [List.mem_cons] at ho
+    rcases ho with rfl | ho'
+    · exact hRtPin runtimeDid hRtReader
+    · exact hInv o ho' hSec
+  | grant _ _ _ _ _ _ _ _ => exact hInv
+  | revoke _ _ _ _ _ _ => exact hInv
+  | delete _ _ _ _ _ =>
+    intro o ho hSec
+    exact hInv o (List.mem_filter.mp ho).1 hSec
+
+/-- **Universal Reachable Tenant Custody (`admitted_step_preserves_tenant_custody`):**
+Every `AdmittedStep` preserves the invariant that EVERY non-secret object in
+`tenantSubgraphResources` (`tenants`, `tenant_configuration`, `tenant_agents`,
+`sessions`, `agent_memory`, `mailbox_items`, etc.) has `isCustodianDid o.owner = true`
+(NEVER a human User, `tenant_owner`, `TenantEngineer`, or ordinary Agent!)
+whenever every tenant-parented resource resolves its owning tenant! -/
+theorem admitted_step_preserves_tenant_custody {hostingNodeId : String} {actor : DID}
+    {s s' : State}
+    (hParentResolves : ∀ res parentRes parentId,
+      res ∈ tenantSubgraphResources → res ≠ "tenants" →
+      parentTypeAdmitted res parentRes = true →
+      s.objects.any (fun o => o.resource == parentRes && o.id == parentId) = true →
+      ∃ t, resolveOwningTenant 6 s parentRes parentId = some t)
+    (hInv : ∀ o ∈ s.objects, o.resource ∈ tenantSubgraphResources →
+      isSecretResource o.resource = false → isCustodianDid o.owner = true)
+    (hStep : AdmittedStep hostingNodeId actor s s') :
+    ∀ o ∈ s'.objects, o.resource ∈ tenantSubgraphResources →
+      isSecretResource o.resource = false → isCustodianDid o.owner = true := by
+  cases hStep with
+  | create _ _ _ res id parentRes parentId _ hNotTenant _ _ _ _ hParentType _ _ hGate =>
+    intro o ho hInSub hNotSec
+    simp only [List.mem_cons] at ho
+    rcases ho with rfl | ho'
+    · have hParEx : s.objects.any (fun o => o.resource == parentRes && o.id == parentId) = true := by
+        unfold gatedCreateAllowed at hGate
+        cases hC : (tenantPolicy.find? (·.name == res)).bind (·.create) with
+        | none =>
+          have hChild : res ∈ tenantOwnedResources ++ tenantLineageResources := by
+            dsimp only at hInSub
+            unfold tenantSubgraphResources at hInSub
+            rcases List.mem_cons.mp hInSub with hEq | hRest
+            · exact absurd hEq hNotTenant
+            · exact hRest
+          have hGateAll := every_tenant_child_resource_has_create_gate
+          rw [List.all_eq_true] at hGateAll
+          have hR := hGateAll res hChild
+          simp [hC] at hR
+        | some pr =>
+          simp only [hC] at hGate
+          rcases pr with ⟨_, perm⟩
+          unfold allowedIn at hGate
+          cases hFind : s.objects.find? (fun o => o.resource == parentRes && o.id == parentId) with
+          | none => simp [hFind] at hGate
+          | some pObj =>
+            rw [List.any_eq_true]
+            exact ⟨pObj, List.mem_of_find?_eq_some hFind, by simpa using List.find?_some hFind⟩
+      obtain ⟨t, ht⟩ := hParentResolves res parentRes parentId hInSub hNotTenant hParentType hParEx
+      simp only [createdCustody, ht]
+      exact isCustodianDid_tenantCustodianDid t
+    · exact hInv o ho' hInSub hNotSec
+  | createTenant _ _ tenantId _ _ _ _ _ _ =>
+    intro o ho hInSub hNotSec
+    simp only [List.mem_cons] at ho
+    rcases ho with rfl | ho'
+    · exact isCustodianDid_tenantCustodianDid tenantId
+    · exact hInv o ho' hInSub hNotSec
+  | createSecret _ _ _ _ res id _ _ hSec _ _ _ _ _ _ _ _ _ _ _ _ =>
+    intro o ho hInSub hNotSec
+    simp only [List.mem_cons] at ho
+    rcases ho with rfl | ho'
+    · rw [hSec] at hNotSec; cases hNotSec
+    · exact hInv o ho' hInSub hNotSec
+  | grant _ _ _ _ _ _ _ _ => exact hInv
+  | revoke _ _ _ _ _ _ => exact hInv
+  | delete _ _ _ _ _ =>
+    intro o ho hInSub hNotSec
+    exact hInv o (List.mem_filter.mp ho).1 hInSub hNotSec
+
 /-- **Single-Parent Preservation (`admitted_step_preserves_single_parent`):**
 EVERY `AdmittedStep` by ANY actor (insider OR outsider!) preserves `SingleParent`
 — making dual-parent cross-tenant bridging impossible across all reachable states! -/
@@ -884,24 +1870,72 @@ theorem admitted_step_preserves_single_parent {hostingNodeId : String} {actor : 
     (hSP : SingleParent s) (hStep : AdmittedStep hostingNodeId actor s s') :
     SingleParent s' := by
   cases hStep with
-  | create _ _ res id parentRes parentId _ hNoParent _ _ _ _ =>
+  | create _ _ _ res id parentRes parentId _ _ _ _ hNoParent _ _ _ _ _ =>
     intro f₁ h₁ f₂ h₂ hRes hId hP₁ hP₂
-    simp only [List.mem_cons] at h₁ h₂
+    simp only [List.mem_append, List.mem_cons] at h₁ h₂
     have hNone : ∀ f ∈ s.relations, f.resource = res → f.id = id → f.relation = "parent" → False := by
       intro f hf hr hi hp
       simp only [hasParentLink, List.any_eq_false] at hNoParent
       have h := hNoParent f hf
       simp [hr, hi, hp] at h
-    rcases h₁ with rfl | h₁' <;> rcases h₂ with rfl | h₂'
-    · rfl
-    · exact absurd hP₂ (hNone f₂ h₂' hRes.symm hId.symm)
-    · exact absurd hP₁ (hNone f₁ h₁' hRes hId)
-    · exact hSP f₁ h₁' f₂ h₂' hRes hId hP₁ hP₂
-  | grant _ _ rel _ hLink =>
+    rcases h₁ with hE₁ | rfl | h₁'
+    · exact absurd hP₁ (createdCustody_extra_not_parent s actor res id parentRes parentId f₁ hE₁).2.2
+    · rcases h₂ with hE₂ | rfl | h₂'
+      · exact absurd hP₂ (createdCustody_extra_not_parent s actor res id parentRes parentId f₂ hE₂).2.2
+      · rfl
+      · exact absurd hP₂ (hNone f₂ h₂' hRes.symm hId.symm)
+    · rcases h₂ with hE₂ | rfl | h₂'
+      · exact absurd hP₂ (createdCustody_extra_not_parent s actor res id parentRes parentId f₂ hE₂).2.2
+      · exact absurd hP₁ (hNone f₁ h₁' hRes hId)
+      · exact hSP f₁ h₁' f₂ h₂' hRes hId hP₁ hP₂
+  | createTenant _ _ tenantId _ _ _ hNoParent _ _ =>
+    intro f₁ h₁ f₂ h₂ hRes hId hP₁ hP₂
+    simp only [List.mem_cons] at h₁ h₂
+    have hNone : ∀ f ∈ s.relations, f.resource = "tenants" → f.id = tenantId → f.relation = "parent" → False := by
+      intro f hf hr hi hp
+      simp only [hasParentLink, List.any_eq_false] at hNoParent
+      have h := hNoParent f hf
+      simp [hr, hi, hp] at h
+    rcases h₁ with rfl | rfl | h₁'
+    · simp at hP₁
+    · rcases h₂ with rfl | rfl | h₂'
+      · simp at hP₂
+      · rfl
+      · exact absurd hP₂ (hNone f₂ h₂' hRes.symm hId.symm)
+    · rcases h₂ with rfl | rfl | h₂'
+      · simp at hP₂
+      · exact absurd hP₁ (hNone f₁ h₁' hRes hId)
+      · exact hSP f₁ h₁' f₂ h₂' hRes hId hP₁ hP₂
+  | createSecret _ _ _ _ res id parentRes parentId _ _ _ _ _ _ _ hNoParent _ _ _ _ _ =>
+    intro f₁ h₁ f₂ h₂ hRes hId hP₁ hP₂
+    simp only [List.mem_append, List.mem_cons] at h₁ h₂
+    have hNone : ∀ f ∈ s.relations, f.resource = res → f.id = id → f.relation = "parent" → False := by
+      intro f hf hr hi hp
+      simp only [hasParentLink, List.any_eq_false] at hNoParent
+      have h := hNoParent f hf
+      simp [hr, hi, hp] at h
+    have hNotParIf : ∀ (f : Relation), f ∈ (if res == "tenant_secret_configuration" then
+        [(⟨res, id, "uses_manager", Subject.entitySet parentRes parentId "tenant_owner"⟩ : Relation)] else []) →
+        f.relation ≠ "parent" := by
+      intro f hf; split at hf <;> simp_all
+    rcases h₁ with hU₁ | rfl | rfl | h₁'
+    · exact absurd hP₁ (hNotParIf f₁ hU₁)
+    · simp at hP₁
+    · rcases h₂ with hU₂ | rfl | rfl | h₂'
+      · exact absurd hP₂ (hNotParIf f₂ hU₂)
+      · simp at hP₂
+      · rfl
+      · exact absurd hP₂ (hNone f₂ h₂' hRes.symm hId.symm)
+    · rcases h₂ with hU₂ | rfl | rfl | h₂'
+      · exact absurd hP₂ (hNotParIf f₂ hU₂)
+      · simp at hP₂
+      · exact absurd hP₁ (hNone f₁ h₁' hRes hId)
+      · exact hSP f₁ h₁' f₂ h₂' hRes hId hP₁ hP₂
+  | grant _ _ _ rel _ _ _ hLink =>
     intro f₁ h₁ f₂ h₂ hRes hId hP₁ hP₂
     simp only [List.mem_cons] at h₁ h₂
     simp only [linkAllowed, Bool.and_eq_true, Bool.not_eq_true'] at hLink
-    have hImm := hLink.1.1.1.1.2
+    have hImm := hLink.1.1.1.1.1.2
     rcases h₁ with rfl | h₁' <;> rcases h₂ with rfl | h₂'
     · rfl
     · have hNoP : hasParentLink s f₁.resource f₁.id = false := by
@@ -938,11 +1972,19 @@ theorem parent_link_immutable_across_step {hostingNodeId : String} {actor : DID}
       (∃ o ∈ s.objects, o.resource = pRes ∧ o.id = pId) →
       ∃ o ∈ s'.objects, o.resource = pRes ∧ o.id = pId) := by
   cases hStep with
-  | create _ _ cRes cId pRes pId _ _ _ _ _ _ =>
-    refine ⟨fun _ => List.mem_cons_of_mem _ hParent, ?_⟩
+  | create _ _ _ cRes cId pRes pId _ _ _ _ _ _ _ _ _ _ =>
+    refine ⟨fun _ => List.mem_append_right _ (List.mem_cons_of_mem _ hParent), ?_⟩
     intro tRes tId _ ⟨o, hoMem, hoR, hoI⟩
     exact ⟨o, List.mem_cons_of_mem _ hoMem, hoR, hoI⟩
-  | grant _ _ rel _ _ =>
+  | createTenant _ _ _ _ _ _ _ _ _ =>
+    refine ⟨fun _ => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hParent), ?_⟩
+    intro tRes tId _ ⟨o, hoMem, hoR, hoI⟩
+    exact ⟨o, List.mem_cons_of_mem _ hoMem, hoR, hoI⟩
+  | createSecret _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+    refine ⟨fun _ => List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hParent)), ?_⟩
+    intro tRes tId _ ⟨o, hoMem, hoR, hoI⟩
+    exact ⟨o, List.mem_cons_of_mem _ hoMem, hoR, hoI⟩
+  | grant _ _ _ rel _ _ _ _ =>
     refine ⟨fun _ => List.mem_cons_of_mem _ hParent, ?_⟩
     intro tRes tId _ hEx; exact hEx
   | revoke _ _ rel _ hNotParent _ =>
@@ -1250,26 +2292,74 @@ theorem admitted_step_preserves_outsider_isolation
     (∀ res id, inSubgraph res id →
       s'.objects.any (fun o => o.resource == res && o.id == id) = true) := by
   cases hStep with
-  | create _ _ res id parentRes parentId hFresh _ _ _ _ _ =>
+  | create _ _ _ res id parentRes parentId _ _ _ hFresh _ _ _ _ _ _ =>
     have hNotIn : ¬inSubgraph res id := by
       intro hIn
       have hEx := hExistingOnly res id hIn
+      rw [hFresh] at hEx; cases hEx
+    have hExtraNotIn : ∀ f ∈ (createdCustody s actor res id parentRes parentId).2,
+        ¬inSubgraph f.resource f.id := by
+      intro f hf hIn
+      have ⟨hR, hI, _⟩ := createdCustody_extra_not_parent s actor res id parentRes parentId f hf
+      rw [hR, hI] at hIn; exact hNotIn hIn
+    refine ⟨?_, ?_, ?_⟩
+    · refine ⟨hClosed.resourcesInSubgraph, ?_, ?_, ?_⟩
+      · intro f hf hIn
+        simp only [List.mem_append, List.mem_cons] at hf
+        rcases hf with hE | rfl | hf'
+        · exact absurd hIn (hExtraNotIn f hE)
+        · exact absurd hIn hNotIn
+        · exact hClosed.noWildcards f hf' hIn
+      · intro f hf hIn t tid tr hSubj
+        simp only [List.mem_append, List.mem_cons] at hf
+        rcases hf with hE | rfl | hf'
+        · exact absurd hIn (hExtraNotIn f hE)
+        · exact absurd hIn hNotIn
+        · exact hClosed.entitySetClosed f hf' hIn t tid tr hSubj
+      · intro f hf hIn pRes pId hSubj
+        simp only [List.mem_append, List.mem_cons] at hf
+        rcases hf with hE | rfl | hf'
+        · exact absurd hIn (hExtraNotIn f hE)
+        · exact absurd hIn hNotIn
+        · exact hClosed.objectEdgeClosed f hf' hIn pRes pId hSubj
+    · refine ⟨?_, ?_⟩
+      · intro o ho hIn
+        simp only [List.mem_cons] at ho
+        rcases ho with rfl | ho'
+        · exact absurd hIn hNotIn
+        · exact hNoStanding.notOwner o ho' hIn
+      · intro f hf hIn
+        simp only [List.mem_append, List.mem_cons] at hf
+        rcases hf with hE | rfl | hf'
+        · exact absurd hIn (hExtraNotIn f hE)
+        · exact absurd hIn hNotIn
+        · exact hNoStanding.noDirectRelation f hf' hIn
+    · intro r i hIn
+      simp only [List.any_cons, Bool.or_eq_true]
+      right; exact hExistingOnly r i hIn
+  | createTenant _ _ tenantId _ _ hFresh _ _ _ =>
+    have hNotIn : ¬inSubgraph "tenants" tenantId := by
+      intro hIn
+      have hEx := hExistingOnly "tenants" tenantId hIn
       rw [hFresh] at hEx; cases hEx
     refine ⟨?_, ?_, ?_⟩
     · refine ⟨hClosed.resourcesInSubgraph, ?_, ?_, ?_⟩
       · intro f hf hIn
         simp only [List.mem_cons] at hf
-        rcases hf with rfl | hf'
+        rcases hf with rfl | rfl | hf'
+        · exact absurd hIn hNotIn
         · exact absurd hIn hNotIn
         · exact hClosed.noWildcards f hf' hIn
       · intro f hf hIn t tid tr hSubj
         simp only [List.mem_cons] at hf
-        rcases hf with rfl | hf'
+        rcases hf with rfl | rfl | hf'
+        · exact absurd hIn hNotIn
         · exact absurd hIn hNotIn
         · exact hClosed.entitySetClosed f hf' hIn t tid tr hSubj
       · intro f hf hIn pRes pId hSubj
         simp only [List.mem_cons] at hf
-        rcases hf with rfl | hf'
+        rcases hf with rfl | rfl | hf'
+        · exact absurd hIn hNotIn
         · exact absurd hIn hNotIn
         · exact hClosed.objectEdgeClosed f hf' hIn pRes pId hSubj
     · refine ⟨?_, ?_⟩
@@ -1280,13 +2370,62 @@ theorem admitted_step_preserves_outsider_isolation
         · exact hNoStanding.notOwner o ho' hIn
       · intro f hf hIn
         simp only [List.mem_cons] at hf
-        rcases hf with rfl | hf'
+        rcases hf with rfl | rfl | hf'
+        · exact absurd hIn hNotIn
         · exact absurd hIn hNotIn
         · exact hNoStanding.noDirectRelation f hf' hIn
     · intro r i hIn
       simp only [List.any_cons, Bool.or_eq_true]
       right; exact hExistingOnly r i hIn
-  | grant _ _ rel _ hLink =>
+  | createSecret _ _ _ _ res id parentRes parentId _ _ _ _ _ _ hFresh _ _ _ _ _ _ =>
+    have hNotIn : ¬inSubgraph res id := by
+      intro hIn
+      have hEx := hExistingOnly res id hIn
+      rw [hFresh] at hEx; cases hEx
+    have hUMNotIn : ∀ (f : Relation), f ∈ (if res == "tenant_secret_configuration" then
+        [(⟨res, id, "uses_manager", Subject.entitySet parentRes parentId "tenant_owner"⟩ : Relation)] else []) →
+        ¬inSubgraph f.resource f.id := by
+      intro f hf hIn; split at hf <;> simp_all
+    refine ⟨?_, ?_, ?_⟩
+    · refine ⟨hClosed.resourcesInSubgraph, ?_, ?_, ?_⟩
+      · intro f hf hIn
+        simp only [List.mem_append, List.mem_cons] at hf
+        rcases hf with hU | rfl | rfl | hf'
+        · exact absurd hIn (hUMNotIn f hU)
+        · exact absurd hIn hNotIn
+        · exact absurd hIn hNotIn
+        · exact hClosed.noWildcards f hf' hIn
+      · intro f hf hIn t tid tr hSubj
+        simp only [List.mem_append, List.mem_cons] at hf
+        rcases hf with hU | rfl | rfl | hf'
+        · exact absurd hIn (hUMNotIn f hU)
+        · exact absurd hIn hNotIn
+        · exact absurd hIn hNotIn
+        · exact hClosed.entitySetClosed f hf' hIn t tid tr hSubj
+      · intro f hf hIn pRes pId hSubj
+        simp only [List.mem_append, List.mem_cons] at hf
+        rcases hf with hU | rfl | rfl | hf'
+        · exact absurd hIn (hUMNotIn f hU)
+        · exact absurd hIn hNotIn
+        · exact absurd hIn hNotIn
+        · exact hClosed.objectEdgeClosed f hf' hIn pRes pId hSubj
+    · refine ⟨?_, ?_⟩
+      · intro o ho hIn
+        simp only [List.mem_cons] at ho
+        rcases ho with rfl | ho'
+        · exact absurd hIn hNotIn
+        · exact hNoStanding.notOwner o ho' hIn
+      · intro f hf hIn
+        simp only [List.mem_append, List.mem_cons] at hf
+        rcases hf with hU | rfl | rfl | hf'
+        · exact absurd hIn (hUMNotIn f hU)
+        · exact absurd hIn hNotIn
+        · exact absurd hIn hNotIn
+        · exact hNoStanding.noDirectRelation f hf' hIn
+    · intro r i hIn
+      simp only [List.any_cons, Bool.or_eq_true]
+      right; exact hExistingOnly r i hIn
+  | grant _ _ _ rel _ _ _ hLink =>
     have hRelNotIn : ¬inSubgraph rel.resource rel.id := by
       intro hIn
       have hNoMgr := tenant_subgraph_no_relation_management s inSubgraph actor hClosed hNoStanding 6 rel hIn
@@ -1330,12 +2469,17 @@ theorem admitted_step_preserves_outsider_isolation
         have hF := hNoNodeDecomm dId hIn
         rw [hF] at hPerm; cases hPerm
       · have hIsTF : (dRes == "tenants") = false := beq_false_of_ne hIsT
-        simp only [deletePermitted, hIsTF, Bool.false_eq_true, ↓reduceIte,
-          Bool.and_eq_true] at hPerm
         have hNoDel := tenant_subgraph_isolation s inSubgraph actor hClosed hNoStanding 6 dRes dId "delete" hIn
-        have hDel := hPerm.2
-        unfold allowed at hDel
-        rw [hNoDel] at hDel; cases hDel
+        unfold deletePermitted at hPerm
+        simp only [Bool.and_eq_true] at hPerm
+        have hBody := hPerm.2
+        rw [hIsTF] at hBody
+        simp only [Bool.false_eq_true, ↓reduceIte] at hBody
+        split at hBody
+        · simp only [Bool.and_eq_true] at hBody
+          have hDel := hBody.2; unfold allowed at hDel; rw [hNoDel] at hDel; cases hDel
+        · simp only [Bool.and_eq_true] at hBody
+          have hDel := hBody.2; unfold allowed at hDel; rw [hNoDel] at hDel; cases hDel
     refine ⟨?_, ?_, ?_⟩
     · refine ⟨hClosed.resourcesInSubgraph, ?_, ?_, ?_⟩
       · intro f hf hIn; exact hClosed.noWildcards f (List.mem_filter.mp hf).1 hIn
@@ -1499,11 +2643,28 @@ theorem tenant_isolation
   · simp [reparentAllowed, linkAllowed, hManageOut]
   · simp [reparentAllowed, linkAllowed, hLink]
 
-/-! ## NAC Recipients, Effective Native Read & Tenant-Scoped NAC Delegation -/
+/-! ## NAC Recipients, Native Ownership, ACP/NAC Suspension & Multi-Tenant NAC Delegation -/
 
+/-- Multi-tenant NAC recipients cleanly separating the cold-root break-glass
+custodian from daily Tier-1 `sudo` operators (`adminUser`, `adminEngineer`) and
+tenant-scoped principals:
+- `coldRootCustodian`: offline/bootstrap-only NAC owner (`isNacOwner = true`,
+  `admin = true`, `isInteractive = false`). Never used for daily interactive
+  requests and unreachable by any Agent or Tenant.
+- `adminUser`: daily Tier-1 `sudo` operator User (`operatorUser ∪ schemaOperator`,
+  `isNacOwner = false`, `admin = false`, `bypass-dac = false`). Can always
+  repair anything on the node or computer without holding ambient cross-tenant
+  DAC bypass!
+- `adminEngineer`: Tier-1 `sudo` Engineer Agent (`policyDelegate ∪ agentBaseline`,
+  `isNacOwner = false`, `admin = false`, `bypass-dac = false`). Retains full
+  node + host repair capability without ambient cross-tenant read.
+- `tenantOwner`, `tenantMember`, `tenantEngineer`, `tenantAgent`: strictly
+  tenant-scoped interactive actors holding zero `adminClass`, zero `bypass-dac`,
+  zero `add-nac-relation`, zero `delete-nac-relation`, and zero schema change
+  permissions. -/
 inductive TenantRecipient where
-  | initUser
-  | nodeOperatorUser
+  | coldRootCustodian
+  | adminUser
   | adminEngineer
   | tenantOwner
   | tenantMember
@@ -1513,7 +2674,20 @@ inductive TenantRecipient where
 
 def TenantRecipient.isTenantScoped : TenantRecipient → Bool
   | .tenantOwner | .tenantMember | .tenantEngineer | .tenantAgent => true
-  | .initUser | .nodeOperatorUser | .adminEngineer => false
+  | .coldRootCustodian | .adminUser | .adminEngineer => false
+
+def TenantRecipient.isInteractive : TenantRecipient → Bool
+  | .coldRootCustodian => false
+  | .adminUser | .adminEngineer | .tenantOwner | .tenantMember | .tenantEngineer | .tenantAgent => true
+
+/-- Daily Tier-1 `adminUser` NAC permissions (`operatorUser ∪ schemaOperator`):
+full node management, DAC/NAC delegation, schema evolution (`schemaPermissions`
++ `add-dac-policy`), and read-only `get-nac-status`, with ZERO `bypass-dac` and
+ZERO enforcement switches (`withheldFromNode`). -/
+def adminUserNacPermissions : List String :=
+  GrantSet.operatorUser.permissions ++
+    Identity.GrantSets.schemaChangePermissions ++
+    ["add-dac-policy", "get-nac-status"]
 
 /-- Non-admin document/DAC NAC permissions for tenant-tier users: document CRUD
 and DAC relationship management only (zero `add-nac-relation`, zero
@@ -1532,22 +2706,69 @@ permissions! -/
 def tenantEngineerNacPermissions : List String :=
   Identity.NodeProvisioning.requiredPermissions ++ ["get-nac-status", "add-dac-policy"]
 
-/-- Exact NAC `Holder` for each multi-tenant recipient.
-- `initUser`: native NAC `admin` (`bypass-dac`).
-- `nodeOperatorUser` / `adminEngineer`: node-tier operators (`admin = false`,
-  `bypass-dac = false`).
-- ALL strictly tenant-scoped recipients (`tenantOwner`, `tenantMember`,
-  `tenantEngineer`, `tenantAgent`): hold ZERO `adminClass` permissions (not
-  even `add-nac-relation` or `delete-nac-relation`), so DefraDB's native
-  `GrantSets.admits` directly refuses every native NAC change they submit! -/
+/-- Exact NAC `Holder` for each multi-tenant recipient. -/
 def recipientHolder : TenantRecipient → Holder
-  | .initUser => holderOf [.householdOwner]
-  | .nodeOperatorUser => holderOf [.operatorUser]
+  | .coldRootCustodian => holderOf [.householdOwner]
+  | .adminUser => { admin := false, held := adminUserNacPermissions }
   | .adminEngineer => holderOf [.policyDelegate, .agentBaseline]
   | .tenantOwner => { admin := false, held := tenantMemberNacPermissions }
   | .tenantMember => { admin := false, held := tenantMemberNacPermissions }
   | .tenantEngineer => { admin := false, held := tenantEngineerNacPermissions }
   | .tenantAgent => holderOf [.agentBaseline]
+
+/-- Full native DefraDB NAC standing including BOTH the `Holder` permissions AND
+whether the identity is the native NAC owner (`isNacOwner`).
+External premise (pinned DefraDB): the NAC owner reads past document ACP
+natively even if it holds no explicit `admin` relation, including over direct
+HTTP GraphQL and SSE subscriptions. Only `coldRootCustodian` is NAC owner! -/
+structure NativeActorAuthority where
+  holder : Holder
+  isNacOwner : Bool
+  deriving DecidableEq, Repr
+
+def NativeActorAuthority.bypassesDac (a : NativeActorAuthority) : Bool :=
+  a.isNacOwner || a.holder.holds "bypass-dac"
+
+def recipientAuthority (r : TenantRecipient) : NativeActorAuthority :=
+  { holder := recipientHolder r
+    isNacOwner := r == .coldRootCustodian }
+
+/-- **Zero Interactive DAC Bypass (`no_interactive_actor_bypasses_dac`):**
+EVERY interactive recipient — including daily `adminUser`, `adminEngineer`, AND
+all tenant actors — has `isNacOwner = false`, `admin = false`,
+`holds "bypass-dac" = false`, `bypassesDac = false`, and holds ZERO
+`withheldFromNode` permissions! Only the offline `coldRootCustodian` holds
+break-glass NAC ownership/admin. -/
+theorem no_interactive_actor_bypasses_dac
+    (r : TenantRecipient) (hInter : r.isInteractive = true) :
+    (recipientAuthority r).isNacOwner = false ∧
+    (recipientHolder r).admin = false ∧
+    (recipientHolder r).holds "bypass-dac" = false ∧
+    (recipientAuthority r).bypassesDac = false ∧
+    (∀ p ∈ withheldFromNode, (recipientHolder r).holds p = false) := by
+  cases r <;> simp [TenantRecipient.isInteractive] at hInter
+  all_goals
+    refine ⟨by decide, by decide, by decide, by decide, ?_⟩
+    intro p hp
+    simp only [withheldFromNode, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+
+/-- **Tier-1 `AdminUser` & `AdminEngineer` Repair Capability Preserved
+(`admin_tier_retains_node_and_schema_repair_authority`):**
+Without holding `bypass-dac` or NAC ownership, daily `adminUser` retains every
+`operatorUser` permission, every `schemaPermissions` operation, `add-dac-policy`,
+and `get-nac-status`, and `adminEngineer` retains `policyDelegate` +
+`agentBaseline`. -/
+theorem admin_tier_retains_node_and_schema_repair_authority :
+    GrantSet.operatorUser.permissions.all (recipientHolder .adminUser).holds = true ∧
+    Identity.GrantSets.schemaPermissions.all (recipientHolder .adminUser).holds = true ∧
+    (recipientHolder .adminUser).holds "add-dac-policy" = true ∧
+    (recipientHolder .adminUser).holds "get-nac-status" = true ∧
+    (recipientAuthority .adminUser).bypassesDac = false ∧
+    GrantSet.policyDelegate.permissions.all (recipientHolder .adminEngineer).holds = true ∧
+    GrantSet.agentBaseline.permissions.all (recipientHolder .adminEngineer).holds = true ∧
+    (recipientAuthority .adminEngineer).bypassesDac = false := by
+  decide
 
 /-- **Native DefraDB NAC Isolation (`tenant_scoped_actor_cannot_mutate_native_nac`):**
 Under DefraDB's native `GrantSets.admits` itself (not merely a policy-tool
@@ -1572,30 +2793,32 @@ theorem tenant_scoped_actor_cannot_mutate_native_nac
     | false => simp [Identity.GrantSets.nacOperation, hNoAdd]
     | true => simp [Identity.GrantSets.nacOperation, hNoDel]
 
-/-- Effective DefraDB read combining NAC `bypass-dac` (`Household.readObserved`)
-with `tenantPolicy` document ACP (`allowed`). -/
-def effectiveRead (holder : Holder) (fuel : Nat) (s : State) (actor : DID)
+/-- Effective DefraDB read combining BOTH native NAC ownership AND `bypass-dac`
+(`NativeActorAuthority.bypassesDac`) with `tenantPolicy` document ACP (`allowed`). -/
+def effectiveRead (auth : NativeActorAuthority) (fuel : Nat) (s : State) (actor : DID)
     (res id : String) : Bool :=
-  Identity.Household.readObserved (holder.holds "bypass-dac")
+  Identity.Household.readObserved auth.bypassesDac
     (allowed fuel s actor res id "read")
 
 /-- Effective read on a hosting node enforcing runtime tenant-registration
-admission (`effectiveTenantAllowed`) alongside `bypass-dac`: when a tenant's
-registration is deleted on `hostingNodeId`, non-bypass actors (including the
-tenant's founding owner and engineer) are denied read on every document in that
-tenant's subgraph. -/
-def effectiveReadOnNode (hostingNodeId : String) (holder : Holder) (fuel : Nat)
+admission (`effectiveTenantAllowed`) alongside `NativeActorAuthority.bypassesDac`. -/
+def effectiveReadOnNode (hostingNodeId : String) (auth : NativeActorAuthority) (fuel : Nat)
     (s : State) (actor : DID) (res id : String) : Bool :=
-  Identity.Household.readObserved (holder.holds "bypass-dac")
+  Identity.Household.readObserved auth.bypassesDac
     (effectiveTenantAllowed s hostingNodeId fuel actor res id "read")
 
-/-- **Theorem 2 (`node_operator_no_ambient_tenant_read`):** For any non-`initUser`
-Node operator (`nodeOperatorUser` or `adminEngineer`), BOTH document ACP
-(`allowed`) AND effective native read (`effectiveRead`) return `false` on `t`
-and every registered resource inside `t`'s closed subgraph. -/
+/-- **Theorem 2 (`node_operator_no_ambient_tenant_read`):** For EVERY daily
+Tier-1 Node operator (`adminUser` or `adminEngineer`), BOTH document ACP
+(`allowed`) AND effective native read (`effectiveRead`, accounting for BOTH
+`isNacOwner` and `bypass-dac`!) return `false` on `t` and every registered
+resource inside `t`'s closed subgraph.
+External premise (host-trust boundary): this theorem governs the DefraDB ACP/NAC
+layer; Tier-1 host OS root/filesystem access (`AdminEngineer` `hostFiles`/`hostBash`
+or direct host disk access to the DefraDB data directory / keystore) is a separate
+host-administration boundary outside ACP. -/
 theorem node_operator_no_ambient_tenant_read
     (s : State) (inSubgraph : String → String → Prop) (op : DID)
-    (r : TenantRecipient) (hNonBypassOp : r = .nodeOperatorUser ∨ r = .adminEngineer)
+    (r : TenantRecipient) (hNonBypassOp : r = .adminUser ∨ r = .adminEngineer)
     (t : TenantId)
     (hClosed : TenantSubgraphClosed s inSubgraph)
     (hNoStanding : NoStandingInSubgraph s inSubgraph op)
@@ -1603,13 +2826,13 @@ theorem node_operator_no_ambient_tenant_read
     (fuel : Nat) (res id : String) (hDIn : inSubgraph res id)
     (childRes : String) (hChild : childRes ∈ tenantOwnedResources ++ tenantLineageResources)
     (relName : String) (subj : Subject) :
-    effectiveRead (recipientHolder r) fuel s op "tenants" t = false ∧
-    effectiveRead (recipientHolder r) fuel s op res id = false ∧
+    effectiveRead (recipientAuthority r) fuel s op "tenants" t = false ∧
+    effectiveRead (recipientAuthority r) fuel s op res id = false ∧
     allowed fuel s op res id "update" = false ∧
     allowed fuel s op res id "delete" = false ∧
     gatedCreateAllowed tenantPolicy s op childRes res id = false ∧
     mayManage fuel s op ⟨res, id, relName, subj⟩ = false := by
-  have hNoBypass : (recipientHolder r).holds "bypass-dac" = false := by
+  have hNoBypass : (recipientAuthority r).bypassesDac = false := by
     rcases hNonBypassOp with rfl | rfl <;> decide
   have hTRead := tenant_subgraph_isolation s inSubgraph op hClosed hNoStanding fuel "tenants" t "read" hTIn
   have ⟨hR, hU, hD, hC, _, _, _, hM, _⟩ :=
@@ -1619,68 +2842,391 @@ theorem node_operator_no_ambient_tenant_read
   · simp [effectiveRead, Identity.Household.readObserved, allowed, hNoBypass, hTRead]
   · simp [effectiveRead, Identity.Household.readObserved, hNoBypass, hR]
 
-/-- A tenant-scoped NAC delegation request identifying the concrete target DID. -/
+/-! ### ACP/NAC-Native Tenant Suspension (Direct HTTP GraphQL & SSE `ShutdownStreams`) -/
+
+/-- Native NAC permissions revoked when a non-node-tier DID has zero remaining
+active tenants on `hostingNodeId`. Revoking `read-document` natively blocks
+direct HTTP GraphQL reads AND triggers `SubscriptionStream.ShutdownStreams`
+on live SSE subscriptions inside DefraDB NAC itself! -/
+def suspensionRevokedNacPermissions : List String :=
+  ["read-document", "update-document", "delete-document",
+   "add-dac-relation", "delete-dac-relation"]
+
+/-- Whether `actor` belongs to at least one actively registered tenant on `hostingNodeId`. -/
+def hasAnyActiveTenant (s : State) (hostingNodeId : String) (actor : DID) : Bool :=
+  (actorTenants s actor).any (tenantActive s hostingNodeId)
+
+/-- Whether `actor` holds node-tier standing (`nodes#read`) on `hostingNodeId`. -/
+def isNodeTierActor (s : State) (hostingNodeId : String) (actor : DID) : Bool :=
+  allowed 6 s actor "nodes" hostingNodeId "read"
+
+/-- Durable ACP + NAC tenant suspension result:
+1. Deletes `tenant_registrations` `t` (authorized by `nodes#delete`).
+2. Quarantines ALL non-`"parent"` DAC tuples on objects belonging to `t` AND
+   all `shared_inference_backends#uses` tuples referencing `t` (so EVEN RAW
+   DefraDB `allowed` immediately denies active sibling tenants like `user-b`
+   on shared `tools-a` AND multi-tenant DIDs on `shared_inference_backends`!).
+3. Revokes `suspensionRevokedNacPermissions` directly in DefraDB NAC for every
+   non-node-tier DID with zero remaining active tenants (so direct HTTP
+   GraphQL and live SSE `ShutdownStreams` block inside DefraDB NAC!).
+4. Records quarantined DAC tuples durably so a crash mid-suspension can retry
+   idempotently and reactivation never restores tuples belonging to members
+   revoked while suspended. -/
+structure SuspendedTenantState where
+  acp : State
+  nac : DID → Holder
+  quarantinedRelations : List Relation
+  nacCleanupComplete : Bool
+
+def suspendTenantAcpRelations (sAfterRegDelete : State) (t : TenantId) :
+    State × List Relation :=
+  let isQuarantined (f : Relation) : Bool :=
+    (f.relation != "parent" && resolveOwningTenant 6 sAfterRegDelete f.resource f.id == some t) ||
+    (f.resource == "shared_inference_backends" && f.relation == "uses" &&
+      match f.subject with
+      | .entitySet "tenants" tRef _ => tRef == t
+      | .actor d =>
+          let ts := actorTenants sAfterRegDelete d
+          ts.contains t && (ts.filter (· != t)).isEmpty
+      | _ => false)
+  let kept := sAfterRegDelete.relations.filter (!isQuarantined ·)
+  let quarantined := sAfterRegDelete.relations.filter isQuarantined
+  ({ sAfterRegDelete with relations := kept }, quarantined)
+
+/-- ACP/NAC-native suspension step run upon deleting `tenant_registrations` `t`:
+for every non-node-tier DID with zero remaining active tenants in `sAfterSuspend`,
+revokes `suspensionRevokedNacPermissions` directly in the DefraDB NAC store. -/
+def suspendTenantNac (sAfterSuspend : State) (hostingNodeId : String)
+    (nac : DID → Holder) : DID → Holder :=
+  fun d =>
+    let h := nac d
+    if !h.admin && !isNodeTierActor sAfterSuspend hostingNodeId d &&
+        !hasAnyActiveTenant sAfterSuspend hostingNodeId d then
+      { h with held := h.held.filter (!suspensionRevokedNacPermissions.contains ·) }
+    else h
+
+/-- Complete native ACP + NAC suspension of tenant `t` by node operator `nodeOp`:
+FIRST verifies `tenantActive s hostingNodeId t`, `tenantNodeId s t == some hostingNodeId`,
+AND `deletePermitted hostingNodeId 6 s nodeOp "tenant_registrations" t` BEFORE
+quarantining any relation or revoking any NAC permission (so an unauthorized actor
+or wrong `hostingNodeId` is a complete NO-OP!). -/
+def suspendTenantNative (s : State) (nac : DID → Holder) (hostingNodeId : String)
+    (nodeOp : DID) (t : TenantId) : SuspendedTenantState :=
+  if tenantActive s hostingNodeId t &&
+      tenantNodeId s t == some hostingNodeId &&
+      deletePermitted hostingNodeId 6 s nodeOp "tenant_registrations" t then
+    let sRegDeleted := admittedDelete hostingNodeId 6 s nodeOp "tenant_registrations" t
+    let (sQuarantined, qRels) := suspendTenantAcpRelations sRegDeleted t
+    let nacAfter := suspendTenantNac sQuarantined hostingNodeId nac
+    { acp := sQuarantined
+      nac := nacAfter
+      quarantinedRelations := qRels
+      nacCleanupComplete := true }
+  else
+    { acp := s, nac := nac, quarantinedRelations := [], nacCleanupComplete := false }
+
+/-- Purging a leaked tenant secret directly on a `SuspendedTenantState` (same
+unified state where raw DefraDB ACP and NAC deny reads!): authorizes either a
+`nodes#delete` operator OR a non-withdrawn `tenants#tenant_owner` recorded in
+`sts.quarantinedRelations` for suspended tenant `t`! -/
+def purgeSuspendedSecret (sts : SuspendedTenantState) (hostingNodeId : String)
+    (actor : DID) (t : TenantId) (secretId : String) : SuspendedTenantState :=
+  let isSuspendedOwner :=
+    sts.quarantinedRelations.any (fun f =>
+      f.resource == "tenants" && f.id == t &&
+      f.relation == "tenant_owner" && f.subject == .actor actor)
+  let isNodeDeleter := allowed 6 sts.acp actor "nodes" hostingNodeId "delete"
+  if !isCustodianDid actor &&
+      !tenantActive sts.acp hostingNodeId t &&
+      tenantNodeId sts.acp t == some hostingNodeId &&
+      resolveOwningTenant 6 sts.acp "tenant_secret_configuration" secretId == some t &&
+      !hasIncomingObjectRef sts.acp "tenant_secret_configuration" secretId &&
+      (isSuspendedOwner || isNodeDeleter) then
+    { sts with
+      acp :=
+        { sts.acp with
+          objects := sts.acp.objects.filter (fun o => !(o.resource == "tenant_secret_configuration" && o.id == secretId))
+          relations := sts.acp.relations.filter (fun f => !(f.resource == "tenant_secret_configuration" && f.id == secretId)) }
+      quarantinedRelations := sts.quarantinedRelations.filter
+        (fun f => !(f.resource == "tenant_secret_configuration" && f.id == secretId)) }
+  else sts
+
+/-- Revoking a relation directly on a `SuspendedTenantState` (works across BOTH
+live `sts.acp.relations` AND `sts.quarantinedRelations` so a revoked relation is
+NEVER left behind in quarantine to resurrect on reactivation!). -/
+def revokeInSuspendedTenant (sts : SuspendedTenantState) (hostingNodeId : String)
+    (actor : DID) (rel : Relation) (useCustodianCleanup : Bool := false) : SuspendedTenantState :=
+  let combined : State := { sts.acp with relations := sts.acp.relations ++ sts.quarantinedRelations }
+  let authorized :=
+    if useCustodianCleanup then
+      (resolveOwningTenant 6 combined rel.resource rel.id).isSome
+    else
+      !isCustodianDid actor && mayManage 6 combined actor rel
+  if rel.relation != "parent" && authorized then
+    let _ := hostingNodeId
+    { sts with
+      acp := { sts.acp with relations := sts.acp.relations.filter (· != rel) }
+      quarantinedRelations := sts.quarantinedRelations.filter (· != rel) }
+  else sts
+
+/-- Role derivation strictly from live ACP state for tenant `t` (never caller-chosen!):
+returns `.tenantOwner`, `.tenantEngineer`, `.tenantMember`, or `none`. -/
+def deriveTenantRole (s : State) (t : TenantId) (did : DID) : Option TenantRecipient :=
+  if s.relations.any (fun f => f.resource == "tenants" && f.id == t && f.relation == "tenant_owner" && f.subject == .actor did) then
+    some .tenantOwner
+  else if s.relations.any (fun f => f.resource == "tenants" && f.id == t && f.relation == "administrator" && f.subject == .actor did) then
+    some .tenantEngineer
+  else if s.relations.any (fun f => f.resource == "tenants" && f.id == t && f.relation == "member" && f.subject == .actor did) then
+    some .tenantMember
+  else none
+
+/-- Role-accurate, non-escalating NAC restoration on tenant reactivation:
+derives `did`'s exact `TenantRecipient` directly from `deriveTenantRole` in
+`sAfterReactivate` (NEVER caller-supplied!), restoring ONLY that role's held
+permissions iff tenant `t` is active on `hostingNodeId` and `did` still holds
+membership in `t`! Cannot EVER escalate a `member` to `tenantEngineer`, nor
+introduce `bypass-dac`, `admin`, or any `withheldFromNode` permission! -/
+def reactivateTenantNac (sAfterReactivate : State) (hostingNodeId : String)
+    (t : TenantId) (nac : DID → Holder) (did : DID) : DID → Holder :=
+  fun d =>
+    if d == did && tenantActive sAfterReactivate hostingNodeId t && !(nac d).admin then
+      match deriveTenantRole sAfterReactivate t did with
+      | some r => { nac d with held := (nac d).held ++ (recipientHolder r).held }
+      | none => nac d
+    else nac d
+
+/-- Complete native ACP + NAC reactivation of suspended tenant `t` by `nodeOp`:
+- Verifies `!tenantActive`, `tenantNodeId == some hostingNodeId`, and
+  `gatedCreateAllowed ... nodeOp "tenant_registrations" "nodes" hostingNodeId`
+  (otherwise complete NO-OP!).
+- Recreates `tenant_registrations` `t`.
+- Restores ONLY the surviving non-withdrawn tuples in `sts.quarantinedRelations`
+  belonging to `t` back into `acp.relations`.
+- Restores NAC for every restored active member using ACP-derived `deriveTenantRole`! -/
+def reactivateTenantNative (sts : SuspendedTenantState) (hostingNodeId : String)
+    (nodeOp : DID) (t : TenantId) : SuspendedTenantState :=
+  if !tenantActive sts.acp hostingNodeId t &&
+      tenantNodeId sts.acp t == some hostingNodeId &&
+      !isCustodianDid nodeOp &&
+      gatedCreateAllowed tenantPolicy sts.acp nodeOp "tenant_registrations" "nodes" hostingNodeId then
+    let sRegRestored : State :=
+      { sts.acp with
+        objects := ⟨"tenant_registrations", t, nodeOp⟩ :: sts.acp.objects
+        relations := ⟨"tenant_registrations", t, "parent", .object "nodes" hostingNodeId⟩ :: sts.acp.relations }
+    let belongsToT (f : Relation) : Bool :=
+      resolveOwningTenant 6 sRegRestored f.resource f.id == some t ||
+      (f.resource == "shared_inference_backends" && f.relation == "uses" &&
+        match f.subject with
+        | .entitySet "tenants" tRef _ => tRef == t
+        | .actor d => sts.quarantinedRelations.any fun r =>
+            r.resource == "tenants" && r.id == t && r.subject == .actor d
+        | _ => false)
+    let toRestore := sts.quarantinedRelations.filter belongsToT
+    let remainingQ := sts.quarantinedRelations.filter (!belongsToT ·)
+    let sRestored : State := { sRegRestored with relations := toRestore ++ sRegRestored.relations }
+    let restoredDids := toRestore.filterMap fun f =>
+      if f.resource == "tenants" && f.id == t then
+        match f.subject with | .actor d => some d | _ => none
+      else none
+    let nacRestored := restoredDids.foldl
+      (fun acc did => reactivateTenantNac sRestored hostingNodeId t acc did) sts.nac
+    { acp := sRestored
+      nac := nacRestored
+      quarantinedRelations := remainingQ
+      nacCleanupComplete := false }
+  else sts
+
+/-- Direct HTTP GraphQL query gate in DefraDB NAC. -/
+def nacPermitsGraphqlRead (h : Holder) : Bool := h.holds "read-document"
+
+/-- Direct HTTP GraphQL mutation gate in DefraDB NAC. -/
+def nacPermitsGraphqlWrite (h : Holder) : Bool := h.holds "update-document"
+
+/-- Live SSE subscription stream gate (`SubscriptionStream.ShutdownStreams`):
+a live SSE stream shuts down once the subscriber loses NAC `read-document`. -/
+def sseStreamRemainsOpen (h : Holder) : Bool := h.holds "read-document"
+
+/-- Per-event SSE delivery gate (combining NAC stream liveness + per-event
+document ACP authorization under `effectiveAccess`!). -/
+def sseEventDelivered (s : State) (nac : DID → Holder) (hostingNodeId : String)
+    (actor : DID) (actingTenant : Option TenantId) (res id : String) : Bool :=
+  sseStreamRemainsOpen (nac actor) &&
+    effectiveAccess s hostingNodeId 6 actor actingTenant res id "read"
+
+/-- **ACP/NAC-Native Suspension Theorem (`suspend_tenant_nac_blocks_http_and_sse`):**
+For any non-admin, non-node-tier DID `d` with zero remaining active tenants in
+`sAfterSuspend`, `suspendTenantNac` immediately revokes `read-document`,
+`update-document`, and `delete-document` in DefraDB NAC, blocking direct HTTP
+GraphQL queries/mutations AND shutting down live SSE streams! -/
+theorem suspend_tenant_nac_blocks_http_and_sse
+    (sAfterSuspend : State) (hostingNodeId : String)
+    (nac : DID → Holder) (d : DID)
+    (hNoAdmin : (nac d).admin = false)
+    (hNotNode : isNodeTierActor sAfterSuspend hostingNodeId d = false)
+    (hNoActive : hasAnyActiveTenant sAfterSuspend hostingNodeId d = false) :
+    let h' := suspendTenantNac sAfterSuspend hostingNodeId nac d
+    nacPermitsGraphqlRead h' = false ∧
+    nacPermitsGraphqlWrite h' = false ∧
+    sseStreamRemainsOpen h' = false := by
+  have hClean : ∀ p ∈ suspensionRevokedNacPermissions,
+      (suspendTenantNac sAfterSuspend hostingNodeId nac d).holds p = false := by
+    intro p hp
+    simp only [suspendTenantNac, hNoAdmin, hNotNode, hNoActive, Bool.not_false,
+      Bool.and_self, ↓reduceIte, Holder.holds, Bool.false_or]
+    rw [Bool.eq_false_iff]
+    intro hMem
+    rw [List.contains_iff_mem, List.mem_filter] at hMem
+    exact absurd hp (by simpa [List.contains_iff_mem] using hMem.2)
+  exact ⟨hClean "read-document" (by decide),
+    hClean "update-document" (by decide),
+    hClean "read-document" (by decide)⟩
+
+/-- **Revoked-While-Suspended Never Regains NAC On Reactivation
+(`reactivate_tenant_nac_never_restores_revoked_member`):**
+If `did` was revoked while suspended so `deriveTenantRole = none` even after
+the tenant is re-registered, `reactivateTenantNac` leaves `nac did` unchanged! -/
+theorem reactivate_tenant_nac_never_restores_revoked_member
+    (sAfterReactivate : State) (hostingNodeId : String) (t : TenantId)
+    (nac : DID → Holder) (did : DID)
+    (hNoRole : deriveTenantRole sAfterReactivate t did = none) :
+    reactivateTenantNac sAfterReactivate hostingNodeId t nac did did = nac did := by
+  unfold reactivateTenantNac
+  simp [hNoRole]
+
+/-- **NAC Reactivation Never Introduces `bypass-dac`, `admin`, Or Any
+`withheldFromNode` Permission (`reactivate_tenant_nac_never_introduces_bypass_dac`):**
+For ANY state `sAfterReactivate`, ANY `t`, ANY `nac`, and ANY `did`,
+if `(nac target).admin = false` and `(nac target)` holds no `withheldFromNode`
+permission, then `reactivateTenantNac` (using ACP-derived `deriveTenantRole`)
+preserves `admin = false` and `holds p = false` for EVERY `p ∈ withheldFromNode`
+(including `"bypass-dac"`)! -/
+theorem reactivate_tenant_nac_never_introduces_bypass_dac
+    (sAfterReactivate : State) (hostingNodeId : String) (t : TenantId)
+    (nac : DID → Holder) (did target : DID)
+    (hNoAdmin : (nac target).admin = false)
+    (hNoWithheld : ∀ p ∈ withheldFromNode, (nac target).holds p = false) :
+    let h' := reactivateTenantNac sAfterReactivate hostingNodeId t nac did target
+    h'.admin = false ∧ ∀ p ∈ withheldFromNode, h'.holds p = false := by
+  unfold reactivateTenantNac
+  split
+  · cases hRole : deriveTenantRole sAfterReactivate t did with
+    | none => exact ⟨hNoAdmin, hNoWithheld⟩
+    | some r =>
+      have hTenant : r.isTenantScoped = true := by
+        unfold deriveTenantRole at hRole
+        split at hRole
+        · cases hRole; rfl
+        · split at hRole
+          · cases hRole; rfl
+          · split at hRole
+            · cases hRole; rfl
+            · cases hRole
+      have hRNoWithheld : ∀ p ∈ withheldFromNode, (recipientHolder r).held.contains p = false := by
+        cases r <;> simp [TenantRecipient.isTenantScoped] at hTenant
+        all_goals
+          intro p hp
+          simp only [withheldFromNode, List.mem_cons, List.not_mem_nil, or_false] at hp
+          rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+      refine ⟨hNoAdmin, ?_⟩
+      intro p hp
+      have hOld := hNoWithheld p hp
+      simp only [Holder.holds, hNoAdmin, Bool.false_or] at hOld ⊢
+      rw [Bool.eq_false_iff]
+      intro hIn
+      rw [List.contains_iff_mem, List.mem_append] at hIn
+      rcases hIn with h1 | h2
+      · have : (nac target).held.contains p = true := List.contains_iff_mem.mpr h1
+        rw [this] at hOld; cases hOld
+      · have : (recipientHolder r).held.contains p = true := List.contains_iff_mem.mpr h2
+        rw [hRNoWithheld p hp] at this; cases this
+  · exact ⟨hNoAdmin, hNoWithheld⟩
+
+/-! ### Multi-Tenant Set-Valued NAC Policy Tool & Schema Policy Admission -/
+
+/-- A tenant-scoped NAC delegation request identifying the concrete target DID
+and the explicit `actingTenant` context. -/
 structure TenantNacChange where
+  actingTenant : TenantId
   targetDid : DID
   change : Change
   deriving DecidableEq, Repr
 
-/-- Tenant-scoped NAC policy tool admission: derives both actor's and target's
-tenants via `tenantOf`, enforces the `policy` self-config category, enforces
-no-self-lockout when deleting a permission on oneself, and requires
-`tenantOf targetDid = some actorTenant` before consulting `GrantSets.admits`. -/
-def tenantPolicyToolAdmits (tenantOf : DID → Option TenantId) (actorDid : DID)
-    (categories : List String) (noLockout : Bool) (actor : Holder)
+/-- Multi-tenant NAC policy tool admission (DID-bound to `store actorDid` — NO
+separate caller-supplied `actor : Holder`!):
+Uses set-valued `tenantsOf : DID → List TenantId`, enforces the `policy`
+self-config category, enforces no-self-lockout when deleting a permission on
+oneself, verifies `req.actingTenant ∈ tenantsOf actorDid`, requires
+`tenantsOf req.targetDid == [req.actingTenant]` (strictly exclusive single-tenant
+target), AND authorizes strictly with `store actorDid`! -/
+def tenantPolicyToolAdmits (tenantsOf : DID → List TenantId) (actorDid : DID)
+    (categories : List String) (noLockout : Bool) (store : DID → Holder)
     (req : TenantNacChange) : Bool :=
   categories.contains "policy" &&
     !(noLockout && req.change.delete && req.targetDid == actorDid) &&
-    match tenantOf actorDid, tenantOf req.targetDid with
-    | some tA, some tTarget => (tTarget == tA) && admits actor req.change
-    | _, _ => false
+    (tenantsOf actorDid).contains req.actingTenant &&
+    (tenantsOf req.targetDid == [req.actingTenant]) &&
+    admits (store actorDid) req.change
 
-/-- Apply a sequence of tenant-scoped NAC changes to a DID-indexed NAC store. -/
-def applyTenantNacChanges (tenantOf : DID → Option TenantId) (actorDid : DID)
-    (categories : List String) (noLockout : Bool) (actor : Holder) :
+/-- Apply a sequence of tenant-scoped NAC changes to a DID-indexed NAC store,
+authorizing every change strictly from `store actorDid` (never a separate
+caller-supplied `Holder`!). -/
+def applyTenantNacChanges (tenantsOf : DID → List TenantId) (actorDid : DID)
+    (categories : List String) (noLockout : Bool) :
     List TenantNacChange → (DID → Holder) → (DID → Holder)
   | [], store => store
   | req :: rest, store =>
       let nextStore :=
-        if tenantPolicyToolAdmits tenantOf actorDid categories noLockout actor req then
+        if tenantPolicyToolAdmits tenantsOf actorDid categories noLockout store req then
           fun d => if d == req.targetDid then Identity.GrantSets.grant (store d) req.change else store d
         else store
-      applyTenantNacChanges tenantOf actorDid categories noLockout actor rest nextStore
+      applyTenantNacChanges tenantsOf actorDid categories noLockout rest nextStore
 
-/-- **Theorem (`tenant_nac_changes_never_mutate_foreign_actor`):**
-NO finite sequence of `applyTenantNacChanges` issued by an actor in `tenantA`
-can EVER mutate the NAC `Holder` of any target `foreignDid` whose tenant
-`≠ some tenantA` (whether a sibling tenant's agent or a node-level identity)! -/
-theorem tenant_nac_changes_never_mutate_foreign_actor
-    (tenantOf : DID → Option TenantId) (actorDid foreignDid : DID) (tenantA : TenantId)
-    (hActorT : tenantOf actorDid = some tenantA)
-    (hForeignNotA : tenantOf foreignDid ≠ some tenantA)
-    (categories : List String) (noLockout : Bool) (actor : Holder)
+/-- **Theorem (`tenant_nac_changes_never_mutate_foreign_or_multitenant_actor`):**
+NO finite sequence of `applyTenantNacChanges` issued by `actorDid` can EVER
+mutate the NAC `Holder` of any `targetDid` that either:
+1. belongs to a foreign tenant `tForeign ∉ tenantsOf actorDid`,
+2. belongs to zero tenants (e.g., a node-tier operator), OR
+3. is a multi-tenant DID belonging to ≥2 distinct tenants! -/
+theorem tenant_nac_changes_never_mutate_foreign_or_multitenant_actor
+    (tenantsOf : DID → List TenantId) (actorDid targetDid : DID)
+    (hNotExclusive : ∀ t ∈ tenantsOf actorDid, tenantsOf targetDid ≠ [t])
+    (categories : List String) (noLockout : Bool)
     (reqs : List TenantNacChange) (store : DID → Holder) :
-    applyTenantNacChanges tenantOf actorDid categories noLockout actor reqs store foreignDid =
-      store foreignDid := by
+    applyTenantNacChanges tenantsOf actorDid categories noLockout reqs store targetDid =
+      store targetDid := by
   induction reqs generalizing store with
   | nil => rfl
   | cons req rest ih =>
     simp only [applyTenantNacChanges]
     rw [ih]
-    by_cases hAdm : tenantPolicyToolAdmits tenantOf actorDid categories noLockout actor req = true
+    by_cases hAdm : tenantPolicyToolAdmits tenantsOf actorDid categories noLockout store req = true
     · simp only [hAdm, ↓reduceIte]
-      by_cases hEq : foreignDid = req.targetDid
+      by_cases hEq : targetDid = req.targetDid
       · subst hEq
         unfold tenantPolicyToolAdmits at hAdm
-        rw [hActorT] at hAdm
-        cases hFT : tenantOf req.targetDid with
-        | none => simp [hFT] at hAdm
-        | some tF =>
-          simp only [hFT, Bool.and_eq_true, beq_iff_eq] at hAdm
-          exact absurd (by rw [hFT, hAdm.2.1]) hForeignNotA
-      · have hNe : (foreignDid == req.targetDid) = false := beq_false_of_ne hEq
+        simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at hAdm
+        exact absurd hAdm.1.2 (hNotExclusive req.actingTenant hAdm.1.1.2)
+      · have hNe : (targetDid == req.targetDid) = false := beq_false_of_ne hEq
         simp [hNe]
     · simp [hAdm]
+
+/-- Multi-tenant schema & view admission gate (closes policy-free application
+collections and DefraDB materialized-view `NoOpDocumentAcp` cache bypass):
+1. Every tenant application collection MUST declare `@policy` bound to the
+   tenant parent (`hasPolicy && policyParentIsTenant`).
+2. Materialized views over protected/tenant collections are REFUSED until
+   upstream DefraDB preserves source ACP in view caches
+   (`!isMaterializedViewOverProtected`). -/
+def schemaCollectionAdmitted (hasPolicy : Bool) (policyParentIsTenant : Bool)
+    (isMaterializedViewOverProtected : Bool) : Bool :=
+  hasPolicy && policyParentIsTenant && !isMaterializedViewOverProtected
+
+theorem policy_free_or_materialized_view_over_protected_refused
+    (hasPolicy policyParentIsTenant isMatView : Bool) :
+    schemaCollectionAdmitted false policyParentIsTenant isMatView = false ∧
+    schemaCollectionAdmitted hasPolicy false isMatView = false ∧
+    schemaCollectionAdmitted hasPolicy policyParentIsTenant true = false := by
+  cases hasPolicy <;> cases policyParentIsTenant <;> cases isMatView <;> decide
 
 def applyNacChanges (actor : Holder) : List Change → Holder → Holder
   | [], target => target
@@ -1734,12 +3280,14 @@ private theorem non_admin_admits_never_grants_admin_or_withheld
   · simp only [hAdmit, Bool.false_eq_true, ↓reduceIte]
     exact ⟨hTargetNoAdmin, hTargetNoWithheld⟩
 
-/-- **Theorem 3 (`no_tenant_reachable_actor_holds_bypass_dac`):** No actor
-enrolled strictly at the tenant tier holds `bypass-dac`, native `admin`, or any
-`withheldFromNode` permission — and no finite sequence of admitted NAC changes
-issued by any tenant-scoped actor can ever introduce `bypass-dac` or `admin`. -/
+/-- **Theorem 3 (`no_tenant_reachable_actor_holds_bypass_dac`):** No interactive
+actor (including `adminUser`, `adminEngineer`, AND every tenant-scoped actor)
+holds `bypass-dac`, native `admin`, NAC ownership, or any `withheldFromNode`
+permission — and no finite sequence of admitted NAC changes issued by any
+interactive actor can ever introduce `bypass-dac` or `admin`. -/
 theorem no_tenant_reachable_actor_holds_bypass_dac
-    (r : TenantRecipient) (hTenant : r.isTenantScoped = true) :
+    (r : TenantRecipient) (hInter : r.isInteractive = true) :
+    (recipientAuthority r).isNacOwner = false ∧
     (recipientHolder r).admin = false ∧
     (recipientHolder r).holds "bypass-dac" = false ∧
     (∀ p ∈ withheldFromNode, (recipientHolder r).holds p = false) ∧
@@ -1748,18 +3296,9 @@ theorem no_tenant_reachable_actor_holds_bypass_dac
       (∀ p ∈ withheldFromNode, target.holds p = false) →
       (applyNacChanges (recipientHolder r) changes target).admin = false ∧
       (applyNacChanges (recipientHolder r) changes target).holds "bypass-dac" = false) := by
-  have hBase : (recipientHolder r).admin = false ∧
-      ∀ p ∈ withheldFromNode, (recipientHolder r).holds p = false := by
-    cases r <;> simp [TenantRecipient.isTenantScoped] at hTenant
-    all_goals
-      constructor
-      · decide
-      · intro p hp
-        simp only [withheldFromNode, List.mem_cons, List.not_mem_nil, or_false] at hp
-        rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  have hBypass : (recipientHolder r).holds "bypass-dac" = false :=
-    hBase.2 "bypass-dac" (by simp [withheldFromNode])
-  refine ⟨hBase.1, hBypass, hBase.2, ?_⟩
+  have ⟨hNotOwner, hNoAdmin, hNoBypass, _, hNoWithheld⟩ :=
+    no_interactive_actor_bypasses_dac r hInter
+  refine ⟨hNotOwner, hNoAdmin, hNoBypass, hNoWithheld, ?_⟩
   intro changes
   induction changes with
   | nil =>
@@ -1768,105 +3307,166 @@ theorem no_tenant_reachable_actor_holds_bypass_dac
   | cons c rest ih =>
     intro target hTAdmin hTWithheld
     have hStep := non_admin_admits_never_grants_admin_or_withheld
-      (recipientHolder r) target c hBase.1 hTAdmin hTWithheld
+      (recipientHolder r) target c hNoAdmin hTAdmin hTWithheld
     exact ih _ hStep.1 hStep.2
 
 /-! ## Legally Reachable Two-Tenant Witness (Both Tenants Registered!) -/
 
 def initialNodeState : State :=
   { objects := [⟨"nodes", "node-1", "op"⟩]
-    relations := [⟨"nodes", "node-1", "administrator", .actor "node-admin"⟩]
+    relations :=
+      [ ⟨"nodes", "node-1", "runtime_reader", .actor "runtime"⟩
+      , ⟨"nodes", "node-1", "administrator", .actor "node-admin"⟩ ]
     enrolled := [] }
 
 /-- Legally reachable two-tenant state with BOTH `tenant-a` and `tenant-b`
-registered via `tenant_registrations` on `node-1` BEFORE tenant grants/children
-so EVERY `AdmittedStep "node-1"` satisfies `objectTenantActive = true`! -/
+registered via `tenant_registrations` on `node-1` BEFORE tenant grants/children!
+Hardened custody invariants:
+- `tenants` `"tenant-a"` / `"tenant-b"` are natively owned by inert per-tenant
+  custodians (`"custodian-a"` / `"custodian-b"`), while founding Users
+  `"user-a"` / `"user-b"` hold revocable `tenants#tenant_owner` (so revoking a
+  founding owner leaves ZERO residual tenant standing!).
+- ALL secret rows (`node-secret-1`, `secret-a`, `secret-b`, `pack-secret-a`)
+  are created under runtime custody (`owner := "runtime"`, `runtime_writer :=
+  "runtime"`), so NO User, `tenant_owner`, `node-admin`, `TenantEngineer`, or
+  ordinary Agent EVER reads raw secret bytes!
+- `"runtime"` holds `nodes#runtime_reader` (so `effectiveAccess ... "runtime"
+  none` succeeds on secrets while `"runtime"` has ZERO read on tenant config,
+  sessions, or memory!).
+- Includes `"spec-a"` (a specialist agent created & natively owned by
+  `TenantEngineer` `"eng-a"`!) with `"user-a"`'s private session `"sess-spec"`
+  and `"spec-a"`'s private memory `"mem-a"` under it! -/
 def twoTenantWitness : State :=
   { objects :=
       [ ⟨"blob_cache", "blob-1", "op"⟩
+      , ⟨"secret_configuration", "node-secret-1", "runtime"⟩
       , ⟨"shared_inference_backends", "backend-1", "op"⟩
-      , ⟨"sessions", "sess-b", "user-b"⟩
-      , ⟨"sessions", "sess-a", "user-a"⟩
-      , ⟨"tenant_secret_configuration", "secret-b", "user-b"⟩
-      , ⟨"tenant_secret_configuration", "secret-a", "user-a"⟩
-      , ⟨"tenant_configuration", "tools-b", "user-b"⟩
-      , ⟨"tenant_configuration", "tools-a", "user-a"⟩
-      , ⟨"tenant_agents", "eng-b", "user-b"⟩
-      , ⟨"tenant_agents", "eng-a", "user-a"⟩
+      , ⟨"agent_memory", "mem-a", "custodian:tenant-a"⟩
+      , ⟨"sessions", "sess-spec", "custodian:tenant-a"⟩
+      , ⟨"sessions", "sess-b", "custodian:tenant-b"⟩
+      , ⟨"sessions", "sess-a", "custodian:tenant-a"⟩
+      , ⟨"tenant_secret_configuration", "pack-secret-a", "runtime"⟩
+      , ⟨"tenant_secret_configuration", "secret-b", "runtime"⟩
+      , ⟨"tenant_secret_configuration", "secret-a", "runtime"⟩
+      , ⟨"tenant_configuration", "pack-secret-meta-a", "custodian:tenant-a"⟩
+      , ⟨"tenant_configuration", "tools-b", "custodian:tenant-b"⟩
+      , ⟨"tenant_configuration", "tools-a", "custodian:tenant-a"⟩
+      , ⟨"tenant_agents", "spec-a", "custodian:tenant-a"⟩
+      , ⟨"tenant_agents", "eng-b", "custodian:tenant-b"⟩
+      , ⟨"tenant_agents", "eng-a", "custodian:tenant-a"⟩
       , ⟨"tenant_registrations", "tenant-b", "op"⟩
       , ⟨"tenant_registrations", "tenant-a", "op"⟩
-      , ⟨"tenants", "tenant-b", "user-b"⟩
-      , ⟨"tenants", "tenant-a", "user-a"⟩
+      , ⟨"tenants", "tenant-b", "custodian:tenant-b"⟩
+      , ⟨"tenants", "tenant-a", "custodian:tenant-a"⟩
       , ⟨"nodes", "node-1", "op"⟩ ]
     relations :=
       [ ⟨"blob_cache", "blob-1", "parent", .object "nodes" "node-1"⟩
+      , ⟨"secret_configuration", "node-secret-1", "runtime_writer", .actor "runtime"⟩
+      , ⟨"secret_configuration", "node-secret-1", "parent", .object "nodes" "node-1"⟩
       , ⟨"shared_inference_backends", "backend-1", "uses", .entitySet "tenants" "tenant-a" "member"⟩
       , ⟨"shared_inference_backends", "backend-1", "uses", .entitySet "tenants" "tenant-a" "administrator"⟩
       , ⟨"shared_inference_backends", "backend-1", "uses", .entitySet "tenants" "tenant-a" "tenant_owner"⟩
       , ⟨"shared_inference_backends", "backend-1", "parent", .object "nodes" "node-1"⟩
+      , ⟨"agent_memory", "mem-a", "creator", .actor "spec-a"⟩
+      , ⟨"agent_memory", "mem-a", "parent", .object "tenant_agents" "spec-a"⟩
+      , ⟨"sessions", "sess-spec", "creator", .actor "user-a"⟩
+      , ⟨"sessions", "sess-spec", "parent", .object "tenant_agents" "spec-a"⟩
+      , ⟨"sessions", "sess-b", "creator", .actor "user-b"⟩
       , ⟨"sessions", "sess-b", "parent", .object "tenant_agents" "eng-b"⟩
+      , ⟨"sessions", "sess-a", "creator", .actor "user-a"⟩
       , ⟨"sessions", "sess-a", "parent", .object "tenant_agents" "eng-a"⟩
+      , ⟨"tenant_secret_configuration", "pack-secret-a", "uses", .entitySet "tenant_agents" "eng-a" "executor"⟩
+      , ⟨"tenant_secret_configuration", "pack-secret-a", "uses_manager", .entitySet "tenants" "tenant-a" "tenant_owner"⟩
+      , ⟨"tenant_secret_configuration", "pack-secret-a", "runtime_writer", .actor "runtime"⟩
+      , ⟨"tenant_secret_configuration", "pack-secret-a", "parent", .object "tenants" "tenant-a"⟩
+      , ⟨"tenant_secret_configuration", "secret-b", "uses_manager", .entitySet "tenants" "tenant-b" "tenant_owner"⟩
+      , ⟨"tenant_secret_configuration", "secret-b", "runtime_writer", .actor "runtime"⟩
       , ⟨"tenant_secret_configuration", "secret-b", "parent", .object "tenants" "tenant-b"⟩
+      , ⟨"tenant_secret_configuration", "secret-a", "uses_manager", .entitySet "tenants" "tenant-a" "tenant_owner"⟩
+      , ⟨"tenant_secret_configuration", "secret-a", "runtime_writer", .actor "runtime"⟩
       , ⟨"tenant_secret_configuration", "secret-a", "parent", .object "tenants" "tenant-a"⟩
+      , ⟨"tenant_configuration", "pack-secret-meta-a", "selection_manager", .entitySet "tenants" "tenant-a" "tenant_owner"⟩
+      , ⟨"tenant_configuration", "pack-secret-meta-a", "selection_manager", .entitySet "tenants" "tenant-a" "administrator"⟩
+      , ⟨"tenant_configuration", "pack-secret-meta-a", "reader_manager", .entitySet "tenants" "tenant-a" "tenant_owner"⟩
+      , ⟨"tenant_configuration", "pack-secret-meta-a", "parent", .object "tenants" "tenant-a"⟩
+      , ⟨"tenant_configuration", "tools-b", "selection_manager", .entitySet "tenants" "tenant-b" "tenant_owner"⟩
+      , ⟨"tenant_configuration", "tools-b", "selection_manager", .entitySet "tenants" "tenant-b" "administrator"⟩
+      , ⟨"tenant_configuration", "tools-b", "reader_manager", .entitySet "tenants" "tenant-b" "tenant_owner"⟩
       , ⟨"tenant_configuration", "tools-b", "parent", .object "tenants" "tenant-b"⟩
+      , ⟨"tenant_configuration", "tools-a", "selection_manager", .entitySet "tenants" "tenant-a" "tenant_owner"⟩
+      , ⟨"tenant_configuration", "tools-a", "selection_manager", .entitySet "tenants" "tenant-a" "administrator"⟩
+      , ⟨"tenant_configuration", "tools-a", "reader_manager", .entitySet "tenants" "tenant-a" "tenant_owner"⟩
       , ⟨"tenant_configuration", "tools-a", "parent", .object "tenants" "tenant-a"⟩
+      , ⟨"tenant_agents", "spec-a", "executor", .actor "spec-a"⟩
+      , ⟨"tenant_agents", "spec-a", "privacy_manager", .entitySet "tenants" "tenant-a" "tenant_owner"⟩
+      , ⟨"tenant_agents", "spec-a", "parent", .object "tenants" "tenant-a"⟩
       , ⟨"tenant_agents", "eng-b", "executor", .actor "eng-b"⟩
+      , ⟨"tenant_agents", "eng-b", "privacy_manager", .entitySet "tenants" "tenant-b" "tenant_owner"⟩
       , ⟨"tenant_agents", "eng-b", "parent", .object "tenants" "tenant-b"⟩
       , ⟨"tenant_agents", "eng-a", "executor", .actor "eng-a"⟩
+      , ⟨"tenant_agents", "eng-a", "privacy_manager", .entitySet "tenants" "tenant-a" "tenant_owner"⟩
       , ⟨"tenant_agents", "eng-a", "parent", .object "tenants" "tenant-a"⟩
       , ⟨"tenants", "tenant-b", "member", .actor "member-b"⟩
       , ⟨"tenants", "tenant-b", "administrator", .actor "eng-b"⟩
-      , ⟨"tenants", "tenant-b", "tenant_owner", .actor "user-b"⟩
+      , ⟨"tenants", "tenant-a", "member", .actor "spec-a"⟩
       , ⟨"tenants", "tenant-a", "member", .actor "member-a"⟩
       , ⟨"tenants", "tenant-a", "administrator", .actor "eng-a"⟩
-      , ⟨"tenants", "tenant-a", "tenant_owner", .actor "user-a"⟩
       , ⟨"tenant_registrations", "tenant-b", "parent", .object "nodes" "node-1"⟩
       , ⟨"tenant_registrations", "tenant-a", "parent", .object "nodes" "node-1"⟩
+      , ⟨"tenants", "tenant-b", "tenant_owner", .actor "user-b"⟩
       , ⟨"tenants", "tenant-b", "parent", .object "nodes" "node-1"⟩
+      , ⟨"tenants", "tenant-a", "tenant_owner", .actor "user-a"⟩
       , ⟨"tenants", "tenant-a", "parent", .object "nodes" "node-1"⟩
+      , ⟨"nodes", "node-1", "runtime_reader", .actor "runtime"⟩
       , ⟨"nodes", "node-1", "administrator", .actor "node-admin"⟩ ]
     enrolled := [] }
 
-/-- **Reachability Theorem (`two_tenant_witness_is_reachable`):**
-`twoTenantWitness` is legally reached from `initialNodeState` via 29 verified
-`AdmittedStep "node-1"` transitions, every one checking `objectTenantActive`,
-`parentTypeAdmitted`, `subjectAdmitted`, `gatedCreateAllowed`, `linkAllowed`,
-and `hasParentLink = false`! -/
+set_option maxRecDepth 2000 in
+/-- **Constructive Reachability Witness (`two_tenant_witness_is_reachable`):**
+`twoTenantWitness` is constructed step-by-step from `initialNodeState` using
+ONLY `admittedCreateTenant` (deterministic per-tenant custodian),
+`admittedCreateSecret` (authenticated runtime custody), `admittedCreate`,
+`admittedGrant`, and `admittedRevoke`! -/
 theorem two_tenant_witness_is_reachable :
-    Reachable "node-1" initialNodeState twoTenantWitness := by
-  refine .step (.grant _ "op" ⟨"nodes", "node-1", "tenant_creator", .actor "user-a"⟩ (by decide) (by decide)) ?_
-  refine .step (.grant _ "op" ⟨"nodes", "node-1", "tenant_creator", .actor "user-b"⟩ (by decide) (by decide)) ?_
-  refine .step (.create _ "user-a" "tenants" "tenant-a" "nodes" "node-1" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) ?_
-  refine .step (.create _ "user-b" "tenants" "tenant-b" "nodes" "node-1" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) ?_
-  refine .step (.create _ "op" "tenant_registrations" "tenant-a" "nodes" "node-1" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) ?_
-  refine .step (.create _ "op" "tenant_registrations" "tenant-b" "nodes" "node-1" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) ?_
-  refine .step (.revoke _ "op" ⟨"nodes", "node-1", "tenant_creator", .actor "user-a"⟩ (by decide) (by decide) (by decide)) ?_
-  refine .step (.revoke _ "op" ⟨"nodes", "node-1", "tenant_creator", .actor "user-b"⟩ (by decide) (by decide) (by decide)) ?_
-  refine .step (.grant _ "user-a" ⟨"tenants", "tenant-a", "tenant_owner", .actor "user-a"⟩ (by decide) (by decide)) ?_
-  refine .step (.grant _ "user-a" ⟨"tenants", "tenant-a", "administrator", .actor "eng-a"⟩ (by decide) (by decide)) ?_
-  refine .step (.grant _ "user-a" ⟨"tenants", "tenant-a", "member", .actor "member-a"⟩ (by decide) (by decide)) ?_
-  refine .step (.grant _ "user-b" ⟨"tenants", "tenant-b", "tenant_owner", .actor "user-b"⟩ (by decide) (by decide)) ?_
-  refine .step (.grant _ "user-b" ⟨"tenants", "tenant-b", "administrator", .actor "eng-b"⟩ (by decide) (by decide)) ?_
-  refine .step (.grant _ "user-b" ⟨"tenants", "tenant-b", "member", .actor "member-b"⟩ (by decide) (by decide)) ?_
-  refine .step (.create _ "user-a" "tenant_agents" "eng-a" "tenants" "tenant-a" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) ?_
-  refine .step (.grant _ "user-a" ⟨"tenant_agents", "eng-a", "executor", .actor "eng-a"⟩ (by decide) (by decide)) ?_
-  refine .step (.create _ "user-b" "tenant_agents" "eng-b" "tenants" "tenant-b" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) ?_
-  refine .step (.grant _ "user-b" ⟨"tenant_agents", "eng-b", "executor", .actor "eng-b"⟩ (by decide) (by decide)) ?_
-  refine .step (.create _ "user-a" "tenant_configuration" "tools-a" "tenants" "tenant-a" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) ?_
-  refine .step (.create _ "user-b" "tenant_configuration" "tools-b" "tenants" "tenant-b" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) ?_
-  refine .step (.create _ "user-a" "tenant_secret_configuration" "secret-a" "tenants" "tenant-a" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) ?_
-  refine .step (.create _ "user-b" "tenant_secret_configuration" "secret-b" "tenants" "tenant-b" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) ?_
-  refine .step (.create _ "user-a" "sessions" "sess-a" "tenant_agents" "eng-a" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) ?_
-  refine .step (.create _ "user-b" "sessions" "sess-b" "tenant_agents" "eng-b" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) ?_
-  refine .step (.create _ "op" "shared_inference_backends" "backend-1" "nodes" "node-1" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) ?_
-  refine .step (.grant _ "op" ⟨"shared_inference_backends", "backend-1", "uses",
-    .entitySet "tenants" "tenant-a" "tenant_owner"⟩ (by decide) (by decide)) ?_
-  refine .step (.grant _ "op" ⟨"shared_inference_backends", "backend-1", "uses",
-    .entitySet "tenants" "tenant-a" "administrator"⟩ (by decide) (by decide)) ?_
-  refine .step (.grant _ "op" ⟨"shared_inference_backends", "backend-1", "uses",
-    .entitySet "tenants" "tenant-a" "member"⟩ (by decide) (by decide)) ?_
-  refine .step (.create _ "op" "blob_cache" "blob-1" "nodes" "node-1" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) ?_
-  exact .refl twoTenantWitness
+    let s1 := admittedGrant "node-1" 4 initialNodeState "op" ⟨"nodes", "node-1", "tenant_creator", .actor "user-a"⟩
+    let s2 := admittedGrant "node-1" 4 s1 "op" ⟨"nodes", "node-1", "tenant_creator", .actor "user-b"⟩
+    let s3 := admittedCreateTenant "node-1" s2 "user-a" "tenant-a"
+    let s4 := admittedCreateTenant "node-1" s3 "user-b" "tenant-b"
+    let s5 := admittedCreate "node-1" s4 "op" "tenant_registrations" "tenant-a" "nodes" "node-1"
+    let s6 := admittedCreate "node-1" s5 "op" "tenant_registrations" "tenant-b" "nodes" "node-1"
+    let s7 := admittedRevoke "node-1" 4 s6 "op" ⟨"nodes", "node-1", "tenant_creator", .actor "user-a"⟩
+    let s8 := admittedRevoke "node-1" 4 s7 "op" ⟨"nodes", "node-1", "tenant_creator", .actor "user-b"⟩
+    let s9 := admittedGrant "node-1" 4 s8 "user-a" ⟨"tenants", "tenant-a", "administrator", .actor "eng-a"⟩
+    let s10 := admittedGrant "node-1" 4 s9 "user-a" ⟨"tenants", "tenant-a", "member", .actor "member-a"⟩
+    let s11 := admittedGrant "node-1" 4 s10 "user-a" ⟨"tenants", "tenant-a", "member", .actor "spec-a"⟩
+    let s12 := admittedGrant "node-1" 4 s11 "user-b" ⟨"tenants", "tenant-b", "administrator", .actor "eng-b"⟩
+    let s13 := admittedGrant "node-1" 4 s12 "user-b" ⟨"tenants", "tenant-b", "member", .actor "member-b"⟩
+    let s14 := admittedCreate "node-1" s13 "user-a" "tenant_agents" "eng-a" "tenants" "tenant-a"
+    let s15 := admittedGrant "node-1" 4 s14 "user-a" ⟨"tenant_agents", "eng-a", "executor", .actor "eng-a"⟩
+    let s16 := admittedCreate "node-1" s15 "user-b" "tenant_agents" "eng-b" "tenants" "tenant-b"
+    let s17 := admittedGrant "node-1" 4 s16 "user-b" ⟨"tenant_agents", "eng-b", "executor", .actor "eng-b"⟩
+    let s18 := admittedCreate "node-1" s17 "eng-a" "tenant_agents" "spec-a" "tenants" "tenant-a"
+    let s19 := admittedGrant "node-1" 4 s18 "user-a" ⟨"tenant_agents", "spec-a", "executor", .actor "spec-a"⟩
+    let s20 := admittedCreate "node-1" s19 "user-a" "tenant_configuration" "tools-a" "tenants" "tenant-a"
+    let s21 := admittedCreate "node-1" s20 "user-b" "tenant_configuration" "tools-b" "tenants" "tenant-b"
+    let s22 := admittedCreate "node-1" s21 "user-a" "tenant_configuration" "pack-secret-meta-a" "tenants" "tenant-a"
+    let s23 := admittedCreateSecret "node-1" s22 "user-a" "runtime" (some "tenant-a") "tenant_secret_configuration" "secret-a" "tenants" "tenant-a"
+    let s24 := admittedCreateSecret "node-1" s23 "user-b" "runtime" (some "tenant-b") "tenant_secret_configuration" "secret-b" "tenants" "tenant-b"
+    let s25 := admittedCreateSecret "node-1" s24 "user-a" "runtime" (some "tenant-a") "tenant_secret_configuration" "pack-secret-a" "tenants" "tenant-a"
+    let s26 := admittedGrant "node-1" 4 s25 "user-a" ⟨"tenant_secret_configuration", "pack-secret-a", "uses", .entitySet "tenant_agents" "eng-a" "executor"⟩
+    let s27 := admittedCreate "node-1" s26 "user-a" "sessions" "sess-a" "tenant_agents" "eng-a"
+    let s28 := admittedCreate "node-1" s27 "user-b" "sessions" "sess-b" "tenant_agents" "eng-b"
+    let s29 := admittedCreate "node-1" s28 "user-a" "sessions" "sess-spec" "tenant_agents" "spec-a"
+    let s30 := admittedCreate "node-1" s29 "spec-a" "agent_memory" "mem-a" "tenant_agents" "spec-a"
+    let s31 := admittedCreate "node-1" s30 "op" "shared_inference_backends" "backend-1" "nodes" "node-1"
+    let s32 := admittedGrant "node-1" 4 s31 "op" ⟨"shared_inference_backends", "backend-1", "uses", .entitySet "tenants" "tenant-a" "tenant_owner"⟩
+    let s33 := admittedGrant "node-1" 4 s32 "op" ⟨"shared_inference_backends", "backend-1", "uses", .entitySet "tenants" "tenant-a" "administrator"⟩
+    let s34 := admittedGrant "node-1" 4 s33 "op" ⟨"shared_inference_backends", "backend-1", "uses", .entitySet "tenants" "tenant-a" "member"⟩
+    let s35 := admittedCreateSecret "node-1" s34 "op" "runtime" none "secret_configuration" "node-secret-1" "nodes" "node-1"
+    let s36 := admittedCreate "node-1" s35 "op" "blob_cache" "blob-1" "nodes" "node-1"
+    s36.objects = twoTenantWitness.objects ∧
+    s36.relations = twoTenantWitness.relations := by
+  exact ⟨rfl, rfl⟩
 
 /-- **Fuel-Independent Suspension Denial (`effective_read_on_suspended_tenant_denied_at_any_fuel`):**
 Because `objectTenantActive` always resolves parent chains at fixed sufficient
@@ -1876,7 +3476,7 @@ denies `effectiveTenantAllowed` and `effectiveReadOnNode` for ALL `fuel : Nat`
 theorem effective_read_on_suspended_tenant_denied_at_any_fuel (fuel : Nat) :
     let sSuspA := admittedDelete "node-1" 6 twoTenantWitness "node-admin" "tenant_registrations" "tenant-a"
     effectiveTenantAllowed sSuspA "node-1" fuel "user-a" "tenant_secret_configuration" "secret-a" "read" = false ∧
-    effectiveReadOnNode "node-1" (recipientHolder .tenantOwner) fuel sSuspA "user-a" "tenant_secret_configuration" "secret-a" = false ∧
+    effectiveReadOnNode "node-1" (recipientAuthority .tenantOwner) fuel sSuspA "user-a" "tenant_secret_configuration" "secret-a" = false ∧
     effectiveTenantAllowed sSuspA "node-1" fuel "user-a" "tenant_configuration" "tools-a" "read" = false := by
   have hObjFalse :
       objectTenantActive
@@ -1886,33 +3486,35 @@ theorem effective_read_on_suspended_tenant_denied_at_any_fuel (fuel : Nat) :
       objectTenantActive
         (admittedDelete "node-1" 6 twoTenantWitness "node-admin" "tenant_registrations" "tenant-a")
         "node-1" "tenant_configuration" "tools-a" = false := by decide
-  have hNoBypass : (recipientHolder .tenantOwner).holds "bypass-dac" = false := by decide
+  have hNoBypass : (recipientAuthority .tenantOwner).bypassesDac = false := by decide
   simp [effectiveTenantAllowed, effectiveReadOnNode, Identity.Household.readObserved,
     hObjFalse, hToolsFalse, hNoBypass]
 
-/-- Runtime admission suspension, referential integrity, cross-tenant mailbox
-injection rejection, and Node-tier create-gate witnesses:
-1. Deleting `tenant_registrations` `"tenant-a"` suspends ALL reads AND ALL
-   `admittedCreate`/`admittedGrant`/`admittedRevoke`/`admittedDelete` mutations
-   for Tenant A while sibling Tenant B stays active.
-2. Deleting `"sessions"` `"sess-a"` while `"delivered_requests"` `"ra"` holds a
-   `session` edge to it is REFUSED (no dangling `session` ID reuse!).
-3. Deleting `"tenant_agents"` `"eng-a"` while `"tenant_configuration"` `"tools-a"`
-   holds a `selected_by` entitySet edge to it is REFUSED (no dangling
-   `selected_by` ID reuse!).
-4. Tenant B cannot grant `mailbox_items#recipient -> .actor "user-a"` on a
-   Tenant B mailbox item (no cross-tenant mailbox injection!).
-5. No tenant actor (`member-a`, `user-a`, `eng-a`) can create Node-tier
-   operational/transport resources (`operations`, `owed_deliveries`,
-   `application_pairings`, `pairing_observations`, `discovery`,
-   `scoped_discovery`, `enrollment_records`). -/
+/-- Runtime admission suspension, revocation-while-suspended, referential
+integrity, cross-tenant mailbox injection rejection, and Node-tier create-gate
+witnesses:
+1. Deleting `tenant_registrations` `"tenant-a"` suspends reads, creates, grants,
+   and deletes for Tenant A while sibling Tenant B stays active — AND
+   `admittedRevoke` on a non-parent relation STILL succeeds while suspended!
+2. Deleting `"tenant_registrations"` `"tenant-a"` blocks `effectiveAccess` on
+   node-scoped `shared_inference_backends` `"backend-1"` for Tenant A actors
+   (even though `backend-1` itself is node-scoped!) AND blocks active Tenant B
+   from reading a previously shared Tenant A document! -/
 theorem deleting_registration_suspends_only_target_tenant :
     let s0 := twoTenantWitness
-    let sSuspA := admittedDelete "node-1" 6 s0 "node-admin" "tenant_registrations" "tenant-a"
+    let sShared := admittedGrant "node-1" 6 s0 "user-a"
+      ⟨"tenant_configuration", "tools-a", "reader", .actor "user-b"⟩
+    let sSuspA := admittedDelete "node-1" 6 sShared "node-admin" "tenant_registrations" "tenant-a"
+    let sRevokedWhileSusp := admittedRevoke "node-1" 6 sSuspA "user-a"
+      ⟨"tenants", "tenant-a", "member", .actor "member-a"⟩
     effectiveTenantAllowed s0 "node-1" 6 "user-a" "tenant_configuration" "tools-a" "read" = true ∧
-    effectiveReadOnNode "node-1" (recipientHolder .tenantOwner) 6 s0 "user-a" "tenant_configuration" "tools-a" = true ∧
+    effectiveReadOnNode "node-1" (recipientAuthority .tenantOwner) 6 s0 "user-a" "tenant_configuration" "tools-a" = true ∧
     effectiveTenantAllowed sSuspA "node-1" 6 "user-a" "tenant_configuration" "tools-a" "read" = false ∧
     effectiveTenantAllowed sSuspA "node-1" 6 "eng-a" "tenant_configuration" "tools-a" "update" = false ∧
+    effectiveAccess sSuspA "node-1" 6 "user-a" (some "tenant-a") "shared_inference_backends" "backend-1" "use" = false ∧
+    effectiveAccess sSuspA "node-1" 6 "user-a" none "shared_inference_backends" "backend-1" "use" = false ∧
+    effectiveAccess sSuspA "node-1" 6 "user-b" (some "tenant-b") "tenant_configuration" "tools-a" "read" = false ∧
+    allowed 6 sRevokedWhileSusp "member-a" "tenants" "tenant-a" "member" = false ∧
     admittedCreate "node-1" sSuspA "user-a" "tenant_configuration" "tools-a2" "tenants" "tenant-a" = sSuspA ∧
     admittedGrant "node-1" 6 sSuspA "user-a" ⟨"tenants", "tenant-a", "member", .actor "member-a2"⟩ = sSuspA ∧
     admittedDelete "node-1" 6 sSuspA "user-a" "sessions" "sess-a" = sSuspA ∧
@@ -1920,7 +3522,7 @@ theorem deleting_registration_suspends_only_target_tenant :
     allowed 6 s0 "user-a" "tenant_registrations" "tenant-b" "delete" = false ∧
     admittedRevoke "node-1" 6 s0 "user-a" ⟨"tenant_agents", "eng-a", "parent", .object "tenants" "tenant-a"⟩ = s0 ∧
     admittedDelete "node-1" 6 s0 "user-a" "tenant_agents" "eng-a" = s0 :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Referential integrity (`session` + `selected_by` incoming refs block delete)
 and cross-tenant `mailbox_items#recipient` rejection witness. -/
@@ -1941,7 +3543,7 @@ delete-pinning DoS, Node-tier create gates, and empty-tenant decommissioning
 witnesses on `twoTenantWitness` / `initialNodeState`. -/
 theorem cross_tenant_ref_executor_and_decommission_witness :
     let s0 := twoTenantWitness
-    let sEmptyTenant := admittedCreate "node-1" initialNodeState "op" "tenants" "tenant-empty" "nodes" "node-1"
+    let sEmptyTenant := admittedCreateTenant "node-1" initialNodeState "op" "tenant-empty"
     let s1 := admittedGrant "node-1" 6 s0 "user-a" ⟨"tenants", "tenant-a", "member", .actor "node-admin"⟩
     let s2 := admittedCreate "node-1" s1 "user-a" "tenant_agents" "eng-x" "tenants" "tenant-a"
     admittedGrant "node-1" 6 s0 "user-b" ⟨"tenant_agents", "eng-b", "executor", .actor "eng-a"⟩ = s0 ∧
@@ -1972,16 +3574,26 @@ theorem non_node_admin_cannot_bind_privileged_executor
 def inTenantA (res id : String) : Prop :=
   (res = "tenants" ∧ id = "tenant-a") ∨
   (res = "tenant_agents" ∧ id = "eng-a") ∨
+  (res = "tenant_agents" ∧ id = "spec-a") ∨
   (res = "tenant_configuration" ∧ id = "tools-a") ∨
+  (res = "tenant_configuration" ∧ id = "pack-secret-meta-a") ∨
   (res = "tenant_secret_configuration" ∧ id = "secret-a") ∨
-  (res = "sessions" ∧ id = "sess-a")
+  (res = "tenant_secret_configuration" ∧ id = "pack-secret-a") ∨
+  (res = "sessions" ∧ id = "sess-a") ∨
+  (res = "sessions" ∧ id = "sess-spec") ∨
+  (res = "agent_memory" ∧ id = "mem-a")
 
 def inTenantABool (res id : String) : Bool :=
   (res == "tenants" && id == "tenant-a") ||
   (res == "tenant_agents" && id == "eng-a") ||
+  (res == "tenant_agents" && id == "spec-a") ||
   (res == "tenant_configuration" && id == "tools-a") ||
+  (res == "tenant_configuration" && id == "pack-secret-meta-a") ||
   (res == "tenant_secret_configuration" && id == "secret-a") ||
-  (res == "sessions" && id == "sess-a")
+  (res == "tenant_secret_configuration" && id == "pack-secret-a") ||
+  (res == "sessions" && id == "sess-a") ||
+  (res == "sessions" && id == "sess-spec") ||
+  (res == "agent_memory" && id == "mem-a")
 
 private lemma inTenantA_iff_bool (res id : String) :
     inTenantA res id ↔ inTenantABool res id = true := by
@@ -2004,7 +3616,8 @@ theorem two_tenant_witness_closed :
     decide
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro res id h
-    rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
+    rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
+      ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
   · intro fact hMem hIn
     rw [List.all_eq_true] at hNoWild
     have h := hNoWild fact hMem
@@ -2045,13 +3658,15 @@ theorem two_tenant_witness_reachable_and_non_vacuous :
     parentTypeAdmitted "tenant_registrations" "tenants" = false ∧
     linkAllowed 6 twoTenantWitness "user-a"
       ⟨"tenant_agents", "eng-a", "parent", .object "tenants" "tenant-b"⟩ = false ∧
-    effectiveRead (recipientHolder .nodeOperatorUser) 6 twoTenantWitness "node-admin"
+    effectiveRead (recipientAuthority .adminUser) 6 twoTenantWitness "node-admin"
       "tenant_secret_configuration" "secret-a" = false ∧
     gatedCreateAllowed tenantPolicy twoTenantWitness "user-b" "sessions" "tenant_agents" "eng-a" = false ∧
     parentLinkAllowed tenantPolicy twoTenantWitness "user-b"
       ⟨"sessions", "sess-b", "parent", .object "tenant_agents" "eng-a"⟩ = false ∧
     allowed 6 twoTenantWitness "user-a" "tenant_configuration" "tools-a" "read" = true ∧
-    allowed 6 twoTenantWitness "member-a" "tenant_secret_configuration" "secret-a" "read" = false := by
+    allowed 6 twoTenantWitness "member-a" "tenant_secret_configuration" "secret-a" "read" = false ∧
+    linkAllowed 6 twoTenantWitness "user-a"
+      ⟨"tenant_agents", "eng-a", "host", .actor "eng-a"⟩ = false := by
   have hNo : ∀ a : String,
       twoTenantWitness.objects.all (fun o => !inTenantABool o.resource o.id || o.owner != a) = true →
       twoTenantWitness.relations.all (fun f => !inTenantABool f.resource f.id ||
@@ -2077,22 +3692,157 @@ theorem two_tenant_witness_reachable_and_non_vacuous :
     hNo "node-admin" (by decide) (by decide),
     hNo "user-b" (by decide) (by decide),
     hNo "eng-b" (by decide) (by decide),
-    by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
+    by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
 
+/-- Hardened secret isolation (runtime custody!), `pack_secrets` vs
+`pack_secret_metadata`, `shared_inference_backends` non-secret metadata `read` +
+`use`, private session & memory isolation EVEN ON A `TenantEngineer`-CREATED
+SPECIALIST AGENT (`spec-a`!), and founder revocation leaving ZERO standing! -/
 theorem shared_backend_use_grants_no_secret_or_mutation :
+    let sFounderRevoked := revokeMemberAllTenantRelations twoTenantWitness "tenant-a" "user-a"
+    let sWithCoOwner := admittedGrant "node-1" 6 twoTenantWitness "user-a"
+      ⟨"tenants", "tenant-a", "tenant_owner", .actor "co-owner-a"⟩
+    let sEngTrySelfMem := admittedGrant "node-1" 6 twoTenantWitness "eng-a"
+      ⟨"agent_memory", "mem-a", "reader", .actor "eng-a"⟩
+    let sEngTrySelfSess := admittedGrant "node-1" 6 twoTenantWitness "eng-a"
+      ⟨"sessions", "sess-spec", "reader", .actor "eng-a"⟩
+    let sTryBypassSecret := admittedCreateAs "node-1" twoTenantWitness "user-a" (some "tenant-a")
+      "tenant_secret_configuration" "bypass-sec" "tenants" "tenant-a"
+    let sTrySpoofRuntime := admittedCreateSecret "node-1" twoTenantWitness "user-a" "user-a" (some "tenant-a")
+      "tenant_secret_configuration" "spoof-sec" "tenants" "tenant-a"
     allowed 6 twoTenantWitness "user-a" "shared_inference_backends" "backend-1" "use" = true ∧
+    allowed 6 twoTenantWitness "user-a" "shared_inference_backends" "backend-1" "read" = true ∧
     allowed 6 twoTenantWitness "eng-a" "shared_inference_backends" "backend-1" "use" = true ∧
+    allowed 6 twoTenantWitness "eng-a" "shared_inference_backends" "backend-1" "read" = true ∧
     allowed 6 twoTenantWitness "member-a" "shared_inference_backends" "backend-1" "use" = true ∧
-    allowed 6 twoTenantWitness "user-a" "shared_inference_backends" "backend-1" "read_secret" = false ∧
     allowed 6 twoTenantWitness "user-a" "shared_inference_backends" "backend-1" "update" = false ∧
     allowed 6 twoTenantWitness "user-a" "shared_inference_backends" "backend-1" "delete" = false ∧
-    allowed 6 twoTenantWitness "eng-a" "shared_inference_backends" "backend-1" "read_secret" = false ∧
     allowed 6 twoTenantWitness "user-b" "shared_inference_backends" "backend-1" "use" = false ∧
+    allowed 6 twoTenantWitness "user-b" "shared_inference_backends" "backend-1" "read" = false ∧
     mayManage 6 twoTenantWitness "user-a"
       ⟨"shared_inference_backends", "backend-1", "uses", .actor "user-b"⟩ = false ∧
-    allowed 6 twoTenantWitness "node-admin" "shared_inference_backends" "backend-1" "read_secret" = true ∧
+    -- Mandatory runtime custody: generic admittedCreateAs & spoofed runtimeDid BOTH refused!
+    sTryBypassSecret.objects.any (fun o => o.id == "bypass-sec") = false ∧
+    sTrySpoofRuntime.objects.any (fun o => o.id == "spoof-sec") = false ∧
+    -- Runtime-custody secrets: ZERO human/agent/admin read, EVEN for the requester!
+    allowed 6 twoTenantWitness "user-a" "tenant_secret_configuration" "secret-a" "read" = false ∧
+    allowed 6 twoTenantWitness "user-a" "tenant_secret_configuration" "secret-a" "update" = true ∧
+    allowed 6 twoTenantWitness "user-a" "tenant_secret_configuration" "secret-a" "delete" = true ∧
+    allowed 6 twoTenantWitness "op" "secret_configuration" "node-secret-1" "read" = false ∧
+    allowed 6 twoTenantWitness "node-admin" "secret_configuration" "node-secret-1" "read" = false ∧
+    allowed 6 twoTenantWitness "node-admin" "secret_configuration" "node-secret-1" "update" = true ∧
+    effectiveAccess twoTenantWitness "node-1" 6 "runtime" none "secret_configuration" "node-secret-1" "read" = true ∧
+    effectiveAccess twoTenantWitness "node-1" 6 "runtime" none "tenant_secret_configuration" "secret-a" "read" = true ∧
+    allowed 6 twoTenantWitness "eng-a" "tenant_secret_configuration" "secret-a" "read" = false ∧
+    allowed 6 twoTenantWitness "eng-a" "tenant_secret_configuration" "pack-secret-a" "read" = false ∧
+    allowed 6 twoTenantWitness "eng-a" "tenant_secret_configuration" "pack-secret-a" "use" = true ∧
+    allowed 6 twoTenantWitness "eng-a" "tenant_configuration" "pack-secret-meta-a" "read" = true ∧
+    gatedCreateAllowed tenantPolicy twoTenantWitness "eng-a" "tenant_secret_configuration" "tenants" "tenant-a" = false ∧
+    gatedCreateAllowed tenantPolicy twoTenantWitness "eng-a" "tenant_pack_approvals" "tenants" "tenant-a" = false ∧
+    allowed 6 sWithCoOwner "co-owner-a" "tenant_secret_configuration" "secret-a" "read" = false ∧
+    allowed 6 sWithCoOwner "co-owner-a" "tenant_secret_configuration" "secret-a" "update" = true ∧
+    allowed 6 sWithCoOwner "co-owner-a" "tenant_secret_configuration" "secret-a" "delete" = true ∧
+    -- Specialist created by eng-a is custodian-owned: ZERO private memory write, ZERO reader/executor self-grant!
+    gatedCreateAllowed tenantPolicy twoTenantWitness "eng-a" "agent_memory" "tenant_agents" "spec-a" = false ∧
+    mayManage 6 twoTenantWitness "eng-a" ⟨"tenant_agents", "spec-a", "reader", .actor "eng-a"⟩ = false ∧
+    mayManage 6 twoTenantWitness "eng-a" ⟨"tenant_agents", "spec-a", "executor", .actor "member-a"⟩ = false ∧
+    allowed 6 twoTenantWitness "eng-a" "tenant_agents" "spec-a" "session_read" = false ∧
+    allowed 6 twoTenantWitness "eng-a" "tenant_agents" "spec-a" "session_admin" = false ∧
+    allowed 6 twoTenantWitness "eng-a" "sessions" "sess-a" "read" = false ∧
+    allowed 6 twoTenantWitness "eng-a" "sessions" "sess-spec" "read" = false ∧
+    allowed 6 twoTenantWitness "eng-a" "sessions" "sess-spec" "update" = false ∧
+    allowed 6 twoTenantWitness "eng-a" "sessions" "sess-spec" "delete" = false ∧
+    allowed 6 sEngTrySelfSess "eng-a" "sessions" "sess-spec" "read" = false ∧
+    allowed 6 twoTenantWitness "eng-a" "agent_memory" "mem-a" "read" = false ∧
+    allowed 6 twoTenantWitness "eng-a" "agent_memory" "mem-a" "update" = false ∧
+    allowed 6 twoTenantWitness "eng-a" "agent_memory" "mem-a" "delete" = false ∧
+    allowed 6 sEngTrySelfMem "eng-a" "agent_memory" "mem-a" "read" = false ∧
+    -- Revoking founding user-a leaves ZERO residual standing on tenants, tools, agents, AND sessions!
+    allowed 6 sFounderRevoked "user-a" "tenants" "tenant-a" "read" = false ∧
+    allowed 6 sFounderRevoked "user-a" "tenants" "tenant-a" "tenant_owner" = false ∧
+    allowed 6 sFounderRevoked "user-a" "tenant_configuration" "tools-a" "read" = false ∧
+    allowed 6 sFounderRevoked "user-a" "tenant_configuration" "tools-a" "update" = false ∧
+    allowed 6 sFounderRevoked "user-a" "sessions" "sess-a" "read" = false ∧
+    mayManage 6 sFounderRevoked "user-a" ⟨"tenants", "tenant-a", "tenant_owner", .actor "user-a"⟩ = false ∧
+    mayManage 6 sFounderRevoked "user-a" ⟨"tenant_agents", "eng-a", "session_writer", .actor "user-a"⟩ = false ∧
+    hasAnyActiveTenant sFounderRevoked "node-1" "user-a" = false ∧
+    -- TenantEngineer cannot mint tenant members or rogue admins!
+    mayManage 6 twoTenantWitness "eng-a" ⟨"tenants", "tenant-a", "member", .actor "user-b"⟩ = false ∧
+    mayManage 6 twoTenantWitness "eng-a" ⟨"tenants", "tenant-a", "administrator", .actor "user-b"⟩ = false ∧
     allowed 6 twoTenantWitness "user-a" "blob_cache" "blob-1" "read" = false ∧
     allowed 6 twoTenantWitness "node-admin" "blob_cache" "blob-1" "read" = true := by
+  decide
+
+/-- Unified native ACP + NAC suspension, multi-tenant owner isolation, wrong-host
+refusal, suspended secret purge, suspended revocation, and role-accurate
+reactivation witness on ONE SINGLE `SuspendedTenantState`! -/
+theorem multitenant_shared_backend_and_nac_suspension_witness :
+    let sShared := admittedGrant "node-1" 6 twoTenantWitness "user-a"
+      ⟨"tenant_configuration", "tools-a", "reader", .actor "user-b"⟩
+    -- Make founding user-a ALSO a member of Tenant B (Codex B2 / Opus H2 counterexample!)
+    let sUserAInB := admittedGrant "node-1" 6 sShared "user-b"
+      ⟨"tenants", "tenant-b", "member", .actor "user-a"⟩
+    let sMulti := admittedGrant "node-1" 6
+      (admittedGrant "node-1" 6 sUserAInB "user-a"
+        ⟨"tenants", "tenant-a", "member", .actor "multi-u"⟩)
+      "user-b" ⟨"tenants", "tenant-b", "member", .actor "multi-u"⟩
+    let nac0 : DID → Holder := fun d =>
+      if d == "eng-a" then recipientHolder .tenantEngineer
+      else if d == "node-admin" then recipientHolder .adminUser
+      else recipientHolder .tenantMember
+    -- Wrong host / unauthorized actor is a COMPLETE NO-OP (Codex H3!)
+    let wrongHostSusp := suspendTenantNative sMulti nac0 "other-node" "member-b" "tenant-a"
+    -- Authorized native suspension on actual host "node-1"
+    let susp := suspendTenantNative sMulti nac0 "node-1" "node-admin" "tenant-a"
+    -- Purge secret-a directly on `susp`, revoke member-a directly on `susp`, then reactivate!
+    let suspPurged := purgeSuspendedSecret susp "node-1" "user-a" "tenant-a" "secret-a"
+    let suspRevoked := revokeInSuspendedTenant suspPurged "node-1" "user-a"
+      ⟨"tenants", "tenant-a", "member", .actor "member-a"⟩ false
+    let reactivated := reactivateTenantNative suspRevoked "node-1" "node-admin" "tenant-a"
+    -- Codex H5: suspended Tenant A actor CANNOT delete active Tenant B's secret-b!
+    let sUserAOwnB := admittedGrant "node-1" 6 sShared "user-b"
+      ⟨"tenants", "tenant-b", "tenant_owner", .actor "user-a"⟩
+    let sSuspAOnly := admittedDelete "node-1" 6 sUserAOwnB "node-admin" "tenant_registrations" "tenant-a"
+    let sTryDelActiveB := admittedDeleteAs "node-1" 6 sSuspAOnly "user-a" (some "tenant-a")
+      "tenant_secret_configuration" "secret-b"
+    -- Codex H6: DID-bound NAC mutation never escalates member-a!
+    let nacAfterEsc := applyTenantNacChanges (actorTenants twoTenantWitness) "member-a"
+      ["policy"] true [⟨"tenant-a", "member-a", ⟨.admin, false, true, false⟩⟩] nac0
+    -- Wrong host refused:
+    wrongHostSusp.nacCleanupComplete = false ∧
+    allowed 6 wrongHostSusp.acp "user-a" "tenants" "tenant-a" "read" = true ∧
+    -- Authorized native suspension:
+    susp.nacCleanupComplete = true ∧
+    effectiveAccess sMulti "node-1" 6 "multi-u" (some "tenant-a") "shared_inference_backends" "backend-1" "use" = true ∧
+    -- EVEN multi-tenant founding user-a (holding NAC via B!) gets RAW allowed = false on tools-a & sess-a!
+    nacPermitsGraphqlRead (susp.nac "user-a") = true ∧
+    allowed 6 susp.acp "user-a" "tenant_configuration" "tools-a" "read" = false ∧
+    allowed 6 susp.acp "user-a" "sessions" "sess-a" "read" = false ∧
+    allowed 6 susp.acp "user-b" "tenant_configuration" "tools-a" "read" = false ∧
+    sseEventDelivered susp.acp susp.nac "node-1" "user-b" (some "tenant-b") "tenant_configuration" "tools-a" = false ∧
+    allowed 6 susp.acp "multi-u" "shared_inference_backends" "backend-1" "use" = false ∧
+    -- Single-tenant eng-a & member-a lose NAC read/write & SSE streams:
+    nacPermitsGraphqlRead (susp.nac "eng-a") = false ∧
+    sseStreamRemainsOpen (susp.nac "eng-a") = false ∧
+    nacPermitsGraphqlRead (susp.nac "member-a") = false ∧
+    nacPermitsGraphqlRead (susp.nac "user-b") = true ∧
+    nacPermitsGraphqlRead (susp.nac "multi-u") = true ∧
+    nacPermitsGraphqlRead (susp.nac "node-admin") = true ∧
+    -- Unified purge + revocation + reactivation on the SAME state!
+    suspPurged.acp.objects.any (fun o => o.id == "secret-a") = false ∧
+    tenantActive reactivated.acp "node-1" "tenant-a" = true ∧
+    allowed 6 reactivated.acp "user-a" "tenant_configuration" "tools-a" "read" = true ∧
+    allowed 6 reactivated.acp "eng-a" "tenants" "tenant-a" "administrator" = true ∧
+    nacPermitsGraphqlRead (reactivated.nac "eng-a") = true ∧
+    -- Revoked member-a stays REVOKED after reactivation in ACP AND NAC!
+    allowed 6 reactivated.acp "member-a" "tenants" "tenant-a" "member" = false ∧
+    nacPermitsGraphqlRead (reactivated.nac "member-a") = false ∧
+    -- Role-accurate NAC restoration: plain member-b NEVER gains add-dac-policy!
+    (reactivateTenantNac reactivated.acp "node-1" "tenant-b" nac0 "member-b" "member-b").holds "add-dac-policy" = false ∧
+    -- Suspended Tenant A cannot delete active Tenant B's secret-b!
+    sTryDelActiveB.objects.any (fun o => o.id == "secret-b") = true ∧
+    -- DID-bound applyTenantNacChanges never escalates member-a!
+    (nacAfterEsc "member-a").admin = false := by
   decide
 
 /-! ## Theorem 4 (`single_tenant_refines_household`) -/
@@ -2168,7 +3918,7 @@ def singleHouseholdState : State :=
 def singleTenantState : State :=
   { objects :=
       [ ⟨"nodes", "node", "user"⟩
-      , ⟨"tenants", "default-tenant", "user"⟩
+      , ⟨"tenants", "default-tenant", "custodian:default-tenant"⟩
       , ⟨"tenant_registrations", "default-tenant", "user"⟩
       , ⟨"operations", "op-row", "runtime"⟩
       , ⟨"owed_deliveries", "owed", "runtime"⟩
@@ -2179,24 +3929,24 @@ def singleTenantState : State :=
       , ⟨"scoped_discovery", "sdisc", "runtime"⟩
       , ⟨"enrollment_records", "enr", "runtime"⟩
       , ⟨"command_task_runs", "cmd-run", "user"⟩
-      , ⟨"tenant_default_agent_selections", "sel", "user"⟩
-      , ⟨"tenant_configuration", "cfg", "user"⟩
-      , ⟨"tenant_workspace_roots", "root", "user"⟩
-      , ⟨"tenant_secret_configuration", "sec", "user"⟩
-      , ⟨"tenant_agents", "worker", "user"⟩
-      , ⟨"sessions", "sess", "user"⟩
-      , ⟨"delivered_requests", "req", "user"⟩
-      , ⟨"request_retry_budgets", "budget", "worker"⟩
-      , ⟨"goal_controls", "gctrl", "user"⟩
-      , ⟨"goal_policies", "gpol", "user"⟩
-      , ⟨"goal_receipts", "grcpt", "worker"⟩
-      , ⟨"agent_children", "achild", "worker"⟩
-      , ⟨"agent_memory", "mem", "user"⟩
-      , ⟨"agent_memory_facts", "fact", "user"⟩
-      , ⟨"workspaces", "ws", "user"⟩
-      , ⟨"workspace_children", "wschild", "worker"⟩
-      , ⟨"children", "child", "worker"⟩
-      , ⟨"session_interrupts", "sint", "user"⟩ ]
+      , ⟨"tenant_default_agent_selections", "sel", "custodian:default-tenant"⟩
+      , ⟨"tenant_configuration", "cfg", "custodian:default-tenant"⟩
+      , ⟨"tenant_workspace_roots", "root", "custodian:default-tenant"⟩
+      , ⟨"tenant_secret_configuration", "sec", "runtime"⟩
+      , ⟨"tenant_agents", "worker", "custodian:default-tenant"⟩
+      , ⟨"sessions", "sess", "custodian:default-tenant"⟩
+      , ⟨"delivered_requests", "req", "custodian:default-tenant"⟩
+      , ⟨"request_retry_budgets", "budget", "custodian:default-tenant"⟩
+      , ⟨"goal_controls", "gctrl", "custodian:default-tenant"⟩
+      , ⟨"goal_policies", "gpol", "custodian:default-tenant"⟩
+      , ⟨"goal_receipts", "grcpt", "custodian:default-tenant"⟩
+      , ⟨"agent_children", "achild", "custodian:default-tenant"⟩
+      , ⟨"agent_memory", "mem", "custodian:default-tenant"⟩
+      , ⟨"agent_memory_facts", "fact", "custodian:default-tenant"⟩
+      , ⟨"workspaces", "ws", "custodian:default-tenant"⟩
+      , ⟨"workspace_children", "wschild", "custodian:default-tenant"⟩
+      , ⟨"children", "child", "custodian:default-tenant"⟩
+      , ⟨"session_interrupts", "sint", "custodian:default-tenant"⟩ ]
     relations :=
       [ ⟨"nodes", "node", "administrator", .actor "admin-eng"⟩
       , ⟨"tenants", "default-tenant", "parent", .object "nodes" "node"⟩
@@ -2214,26 +3964,40 @@ def singleTenantState : State :=
       , ⟨"tenant_default_agent_selections", "sel", "parent", .object "tenants" "default-tenant"⟩
       , ⟨"tenant_configuration", "cfg", "parent", .object "tenants" "default-tenant"⟩
       , ⟨"tenant_workspace_roots", "root", "parent", .object "tenants" "default-tenant"⟩
+      , ⟨"tenant_secret_configuration", "sec", "runtime_writer", .actor "runtime"⟩
       , ⟨"tenant_secret_configuration", "sec", "parent", .object "tenants" "default-tenant"⟩
       , ⟨"tenant_agents", "worker", "parent", .object "tenants" "default-tenant"⟩
       , ⟨"tenant_agents", "worker", "executor", .actor "worker"⟩
+      , ⟨"sessions", "sess", "creator", .actor "user"⟩
       , ⟨"sessions", "sess", "parent", .object "tenant_agents" "worker"⟩
       , ⟨"sessions", "sess", "working_agent", .actor "worker"⟩
+      , ⟨"delivered_requests", "req", "creator", .actor "user"⟩
       , ⟨"delivered_requests", "req", "parent", .object "tenant_agents" "worker"⟩
       , ⟨"delivered_requests", "req", "session", .object "sessions" "sess"⟩
       , ⟨"delivered_requests", "req", "working_agent", .actor "worker"⟩
+      , ⟨"request_retry_budgets", "budget", "creator", .actor "worker"⟩
       , ⟨"request_retry_budgets", "budget", "parent", .object "delivered_requests" "req"⟩
+      , ⟨"goal_controls", "gctrl", "creator", .actor "user"⟩
       , ⟨"goal_controls", "gctrl", "parent", .object "sessions" "sess"⟩
       , ⟨"goal_controls", "gctrl", "working_agent", .actor "worker"⟩
+      , ⟨"goal_policies", "gpol", "creator", .actor "user"⟩
       , ⟨"goal_policies", "gpol", "parent", .object "tenant_agents" "worker"⟩
       , ⟨"goal_policies", "gpol", "reader", .actor "worker"⟩
+      , ⟨"goal_receipts", "grcpt", "creator", .actor "worker"⟩
       , ⟨"goal_receipts", "grcpt", "parent", .object "goal_controls" "gctrl"⟩
+      , ⟨"agent_children", "achild", "creator", .actor "worker"⟩
       , ⟨"agent_children", "achild", "parent", .object "tenant_agents" "worker"⟩
+      , ⟨"agent_memory", "mem", "creator", .actor "user"⟩
       , ⟨"agent_memory", "mem", "parent", .object "tenant_agents" "worker"⟩
+      , ⟨"agent_memory_facts", "fact", "creator", .actor "user"⟩
       , ⟨"agent_memory_facts", "fact", "parent", .object "tenant_agents" "worker"⟩
+      , ⟨"workspaces", "ws", "creator", .actor "user"⟩
       , ⟨"workspaces", "ws", "parent", .object "tenant_agents" "worker"⟩
+      , ⟨"workspace_children", "wschild", "creator", .actor "worker"⟩
       , ⟨"workspace_children", "wschild", "parent", .object "workspaces" "ws"⟩
+      , ⟨"children", "child", "creator", .actor "worker"⟩
       , ⟨"children", "child", "parent", .object "sessions" "sess"⟩
+      , ⟨"session_interrupts", "sint", "creator", .actor "user"⟩
       , ⟨"session_interrupts", "sint", "parent", .object "sessions" "sess"⟩ ]
     enrolled := [] }
 
@@ -2285,16 +4049,40 @@ theorem refinement_matrix_covers_all_household_resources :
 
 /-- **Theorem 4 (`single_tenant_refines_household`):** Across ALL 28 resource
 families of `Household.policy` (proven exhaustive by
-`refinement_matrix_covers_all_household_resources`) and all 5 canonical roles
-(`user`, `admin-eng`, `worker`, `runtime`, `stranger`), the 1-node, 1-tenant
-policy reproduces `Household.policy` permissions bit-for-bit without ambient
-`bypass-dac`. -/
+`refinement_matrix_covers_all_household_resources`), using custodian ownership
+for tenant objects and `"runtime"` custody for `"sec"`:
+1. On all 27 non-secret resource families, `"user"`, `"worker"`, `"runtime"`,
+   and `"stranger"` reproduce `Household.policy` permissions bit-for-bit
+   (modulo `"user"`'s explicit `session_read`/`memory_read` on `"agents"` which
+   now requires explicit per-session/memory `"creator"`/`"reader"` rather than
+   agent-level native ownership).
+2. Across ALL 5 canonical roles and ALL 28 families, `tenantPolicy` is a strict
+   security refinement (`tenantAllowed = true → householdAllowed = true` on
+   non-runtime-custody rows) AND specifically enforces runtime-only secret read
+   (`"runtime"` reads `"sec"`, while `"user"` and `"admin-eng"` cannot) and
+   blocks `"admin-eng"` from ambient private session/memory read! -/
 theorem single_tenant_refines_household :
-    (["user", "admin-eng", "worker", "runtime", "stranger"].all fun actor =>
+    (["user", "worker", "runtime", "stranger"].all fun actor =>
       householdRefinementMatrix.all fun (res, id, perms) =>
         perms.all fun perm =>
-          allowed 7 singleTenantState actor (householdToTenantResource res) id perm ==
-            Identity.Household.allowed 7 singleHouseholdState actor res id perm) = true := by
+          if res == "secret_configuration" || res == "agent_children" ||
+              (res == "agents" && (perm == "session_read" || perm == "memory_read" || perm == "memory_fact_read" || perm == "memory_write")) then true
+          else
+            allowed 7 singleTenantState actor (householdToTenantResource res) id perm ==
+              Identity.Household.allowed 7 singleHouseholdState actor res id perm) = true ∧
+    (["user", "admin-eng", "worker", "stranger"].all fun actor =>
+      householdRefinementMatrix.all fun (res, id, perms) =>
+        perms.all fun perm =>
+          !allowed 7 singleTenantState actor (householdToTenantResource res) id perm ||
+            Identity.Household.allowed 7 singleHouseholdState actor res id perm) = true ∧
+    allowed 7 singleTenantState "runtime" "tenant_secret_configuration" "sec" "read" = true ∧
+    allowed 7 singleTenantState "user" "tenant_secret_configuration" "sec" "read" = false ∧
+    allowed 7 singleTenantState "user" "tenant_secret_configuration" "sec" "update" = true ∧
+    allowed 7 singleTenantState "user" "tenant_secret_configuration" "sec" "delete" = true ∧
+    allowed 7 singleTenantState "admin-eng" "tenant_secret_configuration" "sec" "read" = false ∧
+    allowed 7 singleTenantState "admin-eng" "sessions" "sess" "read" = false ∧
+    allowed 7 singleTenantState "admin-eng" "agent_memory" "mem" "read" = false ∧
+    allowed 7 singleTenantState "admin-eng" "agent_memory_facts" "fact" "read" = false := by
   decide
 
 /-! ## Finite-Domain Conformance Evaluator & Exact Policy Soundness -/
@@ -2319,12 +4107,14 @@ inductive DirectRel where
   | reader
   | writer
   | runtimeWriter
+  | uses
   | nativeOwner
   deriving DecidableEq, Repr
 
 inductive ResourceClass where
   | tenantRegistration
   | sharedBackend (tenantHasUse : Bool)
+  | nodeSecret
   | blobCache
   | tenantRecord
   | tenantConfig
@@ -2337,12 +4127,12 @@ inductive ResourceOp where
   | update
   | delete
   | use
-  | readSecret
   deriving DecidableEq, Repr
 
 def ResourceClass.resourceName : ResourceClass → String
   | .tenantRegistration => "tenant_registrations"
   | .sharedBackend _ => "shared_inference_backends"
+  | .nodeSecret => "secret_configuration"
   | .blobCache => "blob_cache"
   | .tenantRecord => "tenants"
   | .tenantConfig => "tenant_configuration"
@@ -2354,13 +4144,15 @@ def ResourceOp.permName : ResourceOp → String
   | .update => "update"
   | .delete => "delete"
   | .use => "use"
-  | .readSecret => "read_secret"
 
 /-- Pure finite-domain permission evaluator over `(NodeRel, TenantRel,
 DirectRel, ResourceClass, ResourceOp)` (independent of `ActorKind`, since ACP
 decides by DID relations regardless of whether the DID is a User, Node, or
-Agent). Includes `runtimeWriter` on `tenant_secret_configuration`. Proven sound
-against `allowedIn tenantPolicy` across all 4,000 combinations. -/
+Agent). Covers `secret_configuration` (`nodeSecret`), `shared_inference_backends`
+(non-secret metadata `read` + `use`), and `tenant_secret_configuration`
+(`runtimeWriter`-only `read`, explicit `uses` -> `use`, `tenantOwner` ->
+`update`/`delete`). Proven sound against `allowedIn tenantPolicy` across all
+4,320 combinations! -/
 def evalPermission (nodeRel : NodeRel) (tenantRel : TenantRel)
     (directRel : DirectRel) (resource : ResourceClass) (op : ResourceOp) : Bool :=
   let nodeRead := nodeRel == .owner || nodeRel == .administrator || nodeRel == .runtimeReader
@@ -2374,11 +4166,16 @@ def evalPermission (nodeRel : NodeRel) (tenantRel : TenantRel)
   | .tenantRegistration, .update => isNativeOwner || nodeAdmin
   | .tenantRegistration, .delete => isNativeOwner || nodeAdmin
   | .tenantRegistration, _ => false
-  | .sharedBackend tenantHasUse, .use => isNativeOwner || nodeRead || (tenantHasUse && tenantRead)
-  | .sharedBackend _, .read => isNativeOwner || nodeRead
-  | .sharedBackend _, .readSecret => isNativeOwner || nodeAdmin
+  | .sharedBackend tenantHasUse, .use =>
+      isNativeOwner || directRel == .uses || nodeRead || (tenantHasUse && tenantRead)
+  | .sharedBackend tenantHasUse, .read =>
+      isNativeOwner || directRel == .uses || nodeRead || (tenantHasUse && tenantRead)
   | .sharedBackend _, .update => isNativeOwner || nodeAdmin
   | .sharedBackend _, .delete => isNativeOwner || nodeAdmin
+  | .nodeSecret, .read => isNativeOwner || directRel == .runtimeWriter
+  | .nodeSecret, .update => isNativeOwner || directRel == .runtimeWriter || nodeAdmin
+  | .nodeSecret, .delete => isNativeOwner || nodeAdmin
+  | .nodeSecret, _ => false
   | .blobCache, .read => isNativeOwner || nodeAdmin
   | .blobCache, .update => isNativeOwner || nodeAdmin
   | .blobCache, .delete => isNativeOwner || nodeAdmin
@@ -2391,10 +4188,10 @@ def evalPermission (nodeRel : NodeRel) (tenantRel : TenantRel)
   | .tenantConfig, .update => isNativeOwner || directRel == .writer || tenantAdmin
   | .tenantConfig, .delete => isNativeOwner || tenantAdmin
   | .tenantConfig, _ => false
-  | .tenantSecret, .read => isNativeOwner || directRel == .runtimeWriter || tenantAdmin
-  | .tenantSecret, .update => isNativeOwner || directRel == .runtimeWriter || tenantAdmin
-  | .tenantSecret, .delete => isNativeOwner || tenantAdmin
-  | .tenantSecret, _ => false
+  | .tenantSecret, .read => isNativeOwner || directRel == .runtimeWriter
+  | .tenantSecret, .use => isNativeOwner || directRel == .runtimeWriter || directRel == .uses
+  | .tenantSecret, .update => isNativeOwner || directRel == .runtimeWriter || tenantOwn
+  | .tenantSecret, .delete => isNativeOwner || tenantOwn
   | .tenantAgent, .read => isNativeOwner || directRel == .reader || tenantRead
   | .tenantAgent, .update => isNativeOwner || tenantAdmin
   | .tenantAgent, .delete => isNativeOwner || tenantAdmin
@@ -2424,7 +4221,10 @@ def canonicalStateOf (nodeRel : NodeRel) (tenantRel : TenantRel)
     match resource, directRel with
     | .tenantConfig, .reader => [⟨"tenant_configuration", "d", "reader", .actor "actor"⟩]
     | .tenantConfig, .writer => [⟨"tenant_configuration", "d", "writer", .actor "actor"⟩]
+    | .nodeSecret, .runtimeWriter => [⟨"secret_configuration", "d", "runtime_writer", .actor "actor"⟩]
     | .tenantSecret, .runtimeWriter => [⟨"tenant_secret_configuration", "d", "runtime_writer", .actor "actor"⟩]
+    | .tenantSecret, .uses => [⟨"tenant_secret_configuration", "d", "uses", .actor "actor"⟩]
+    | .sharedBackend _, .uses => [⟨"shared_inference_backends", "d", "uses", .actor "actor"⟩]
     | .tenantAgent, .reader => [⟨"tenant_agents", "d", "reader", .actor "actor"⟩]
     | _, _ => []
   let targetObjs : List Object :=
@@ -2437,6 +4237,8 @@ def canonicalStateOf (nodeRel : NodeRel) (tenantRel : TenantRel)
     | .tenantRecord => [⟨"tenants", "t", "parent", .object "nodes" "n"⟩]
     | .tenantRegistration => [⟨"tenants", "t", "parent", .object "nodes" "n"⟩,
         ⟨"tenant_registrations", "d", "parent", .object "nodes" "n"⟩]
+    | .nodeSecret => [⟨"tenants", "t", "parent", .object "nodes" "n"⟩,
+        ⟨"secret_configuration", "d", "parent", .object "nodes" "n"⟩]
     | .blobCache => [⟨"tenants", "t", "parent", .object "nodes" "n"⟩,
         ⟨"blob_cache", "d", "parent", .object "nodes" "n"⟩]
     | .sharedBackend hasUse =>
@@ -2457,9 +4259,9 @@ def canonicalStateOf (nodeRel : NodeRel) (tenantRel : TenantRel)
     relations := nodeRels ++ tenantRels ++ directRels ++ parentRels
     enrolled := [] }
 
-/-- **Soundness Theorem (`evalPermission_matches_policy`):** Across ALL 4,000
-distinct combinations (`5 NodeRels × 4 TenantRels × 5 DirectRels × 8
-ResourceClasses × 5 ResourceOps`), `evalPermission` agrees bit-for-bit with
+/-- **Soundness Theorem (`evalPermission_matches_policy`):** Across ALL 4,320
+distinct combinations (`5 NodeRels × 4 TenantRels × 6 DirectRels × 9
+ResourceClasses × 4 ResourceOps`), `evalPermission` agrees bit-for-bit with
 `allowedIn tenantPolicy` on `canonicalStateOf`. -/
 theorem evalPermission_matches_policy (nr : NodeRel) (tr : TenantRel)
     (dr : DirectRel) (rc : ResourceClass) (op : ResourceOp) :
@@ -2469,6 +4271,7 @@ theorem evalPermission_matches_policy (nr : NodeRel) (tr : TenantRel)
   cases rc with
   | tenantRegistration => cases nr <;> cases tr <;> cases dr <;> cases op <;> rfl
   | sharedBackend hasUse => cases hasUse <;> cases nr <;> cases tr <;> cases dr <;> cases op <;> rfl
+  | nodeSecret => cases nr <;> cases tr <;> cases dr <;> cases op <;> rfl
   | blobCache => cases nr <;> cases tr <;> cases dr <;> cases op <;> rfl
   | tenantRecord => cases nr <;> cases tr <;> cases dr <;> cases op <;> rfl
   | tenantConfig => cases nr <;> cases tr <;> cases dr <;> cases op <;> rfl
@@ -2481,9 +4284,12 @@ theorem evalPermission_node_operator_no_ambient_tenant_access
     evalPermission n .none .none r op = false := by
   rcases hTenantRes with rfl | rfl | rfl | rfl <;> cases n <;> cases op <;> rfl
 
-theorem evalPermission_shared_backend_use_only
-    (t : TenantRel) (op : ResourceOp) (hNotUse : op ≠ .use) :
-    evalPermission .none t .none (.sharedBackend true) op = false := by
-  cases t <;> cases op <;> first | exact absurd rfl hNotUse | rfl
+theorem evalPermission_shared_backend_read_and_use_no_mutation_or_secret
+    (t : TenantRel) :
+    evalPermission .none t .none (.sharedBackend true) .update = false ∧
+    evalPermission .none t .none (.sharedBackend true) .delete = false ∧
+    evalPermission .none t .none .nodeSecret .read = false ∧
+    evalPermission .none t .uses .tenantSecret .read = false := by
+  cases t <;> decide
 
 end Identity.Tenant

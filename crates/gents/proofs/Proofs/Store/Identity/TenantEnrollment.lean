@@ -6,25 +6,30 @@ import Proofs.Store.Identity.EnrollmentGrant
 # Multi-Tenant Enrollment Grants, Joint ACP Synchronization & Engineer Provisioning
 
 Extends `Identity.EnrollmentGrant` to the two-tier `Node` (`sudo`) + `Tenant`
-policy (`Identity.Tenant.tenantPolicy`) with a **joint Receipt + ACP state
-machine** (`JointWorld`, `jointEnrollTenant`, `jointRevokeTenant`):
+policy (`Identity.Tenant.tenantPolicy`) with BOTH an atomic `JointWorld` AND a
+multi-step crash-recoverable `StagedWorld` modeling separate approval, ACP
+grant commit, receipt withdrawal, and withdrawal cleanup across crash/retry and
+tenant suspension:
 
 * **Operator vs Tenant Enrollment:**
   External tenant enrollment accepts ONLY `UserEnrollmentRole := owner | member`,
   making it impossible by construction to mint `.administrator`,
   `nodes#administrator`, `bypass-dac`, or any `withheldFromNode` permission.
-* **Joint Receipt + ACP Synchronization (no drift under overlapping receipts!):**
-  - `jointEnrollTenant` checks `linkAllowed 6 w.acp approver rel = true` BEFORE
-    recording any receipt or adding any tuple, so an unauthorized approver
-    changes neither receipts nor ACP.
-  - `jointRevokeTenant` withdraws the request's receipt and removes the ACP
-    relation from `w.acp` **if and only if** `holds enroll' member tup = false`
-    (no remaining live receipt or independent grant still accounts for it) AND
-    `mayManage 6 w.acp approver rel = true`.
-  - Proven in `joint_two_receipt_overlap_stays_in_sync`: enrolling `co-owner`
-    under two distinct requests `req-1` and `req-2`, revoking `req-1` keeps
-    BOTH `holds = true` AND `allowed ... "tenant_owner" = true`, and revoking
-    `req-2` withdraws BOTH!
+* **Revocation Always Admissible While Suspended (`revoke_always_admissible`):**
+  `jointRevokeTenant` (and `stageWithdrawal` / `completeWithdrawalCleanup`) has
+  NO `tenantActive` precondition: a compromised member can ALWAYS be revoked
+  while a tenant is suspended, and NEVER resurrects when the tenant is later
+  reactivated! Both `.tenant` and `.node` enrollment receipts are revocable.
+* **Crash/Retry/Suspension Separation (`StagedWorld`):**
+  - `stageApproval` records durable approval intent; `commitApprovalGrant`
+    re-checks `tenantActive` + `linkAllowed` before mutating ACP (if suspended
+    after staging/crash, aborts without granting!).
+  - `stageWithdrawal` withdraws the receipt and records durable pending ACP
+    cleanup without requiring `tenantActive`; `completeWithdrawalCleanup`
+    drains pending withdrawals idempotently across crashes/retries while
+    preserving pre-existing independent grants.
+  - `reactivateTenant` drains pending withdrawals before restoring
+    `tenant_registrations`.
 * **Engineer Provisioning (`AdminEngineer` vs `TenantEngineer`):**
   `TenantEngineer` receives `tenants#administrator` on its own `tenantId` ONLY.
 -/
@@ -32,9 +37,11 @@ machine** (`JointWorld`, `jointEnrollTenant`, `jointRevokeTenant`):
 namespace Identity.TenantEnrollment
 
 open Identity (DID)
-open Identity.Household (Relation State)
-open Identity.Tenant (TenantId allowed linkAllowed mayManage admittedGrant admittedRevoke
-  admittedDelete tenantActive tenantMemberNacPermissions tenantEngineerNacPermissions)
+open Identity.Household (Relation State gatedCreateAllowed)
+open Identity.Tenant (TenantId allowed linkAllowed mayManage admittedCreate admittedGrant
+  admittedRevoke admittedDelete tenantActive effectiveTenantAllowed tenantMemberNacPermissions
+  tenantEngineerNacPermissions isCustodianDid resolveOwningTenant tenantNodeId deletePermitted
+  suspendTenantAcpRelations tenantPolicy)
 open Identity.GrantSets (GrantSet withheldFromNode)
 
 inductive TenantRole where
@@ -327,11 +334,34 @@ def jointEnrollTenant (w : JointWorld) (hostingNodeId : String) (approver : DID)
     { enroll := nextEnroll, acp := nextAcp }
   else w
 
-/-- Joint tenant revocation: checks `tenantActive` and `mayManage` for
-`approver` on the receipt's ACP relation FIRST; withdraws the receipt in
-`enroll`, and removes the ACP relation from `acp` IF AND ONLY IF no remaining
-live receipt or pre-existing independent grant still holds that tuple
-(`holds nextEnroll r.member tup = false`). -/
+/-- Joint node-operator enrollment (`nodes#administrator`): enforces `linkAllowed`
+and non-custodian approver, records receipt in `enroll`, and grants ACP tuple! -/
+def jointEnrollNode (w : JointWorld) (hostingNodeId : String) (approver : DID)
+    (request : String) (member : DID) (nodeId : String) : JointWorld :=
+  let rel : Relation := ⟨"nodes", nodeId, "administrator", .actor member⟩
+  let tup := ScopedTuple.nodeAdministrator nodeId
+  let fresh := !(w.enroll.receipts.any (·.request == request))
+  if !isCustodianDid approver && !isCustodianDid member && fresh &&
+      linkAllowed 6 w.acp approver rel then
+    let hadInAcp := w.acp.relations.contains rel
+    let baseEnroll :=
+      if hadInAcp && !holds w.enroll member tup then
+        { w.enroll with held := ⟨member, tup⟩ :: w.enroll.held }
+      else w.enroll
+    let nextEnroll := enroll baseEnroll request member (.node nodeId)
+    let nextAcp :=
+      if hadInAcp then w.acp
+      else admittedGrant hostingNodeId 6 w.acp approver rel
+    { enroll := nextEnroll, acp := nextAcp }
+  else w
+
+/-- Joint tenant & node revocation:
+NO `tenantActive` precondition! A compromised member or node operator can ALWAYS
+be revoked while a tenant is suspended so they never resurrect on reactivation.
+Checks `!isCustodianDid approver` and `mayManage` for `approver` on the receipt's
+ACP relation FIRST; withdraws the receipt in `enroll`, and removes the ACP
+relation from `acp` IF AND ONLY IF no remaining live receipt or pre-existing
+independent grant still holds that tuple (`holds nextEnroll r.member tup = false`). -/
 def jointRevokeTenant (w : JointWorld) (hostingNodeId : String) (approver : DID)
     (request : String) : JointWorld :=
   match liveReceipt w.enroll request with
@@ -341,14 +371,53 @@ def jointRevokeTenant (w : JointWorld) (hostingNodeId : String) (approver : DID)
       | .tenant tenantId role =>
           let rel := enrollmentAcpRelation tenantId r.member role
           let tup := ScopedTuple.tenantRelation tenantId role.toTenantRole
-          if tenantActive w.acp hostingNodeId tenantId && mayManage 6 w.acp approver rel then
+          if !isCustodianDid approver && mayManage 6 w.acp approver rel then
             let nextEnroll := revoke w.enroll request
             let nextAcp :=
               if holds nextEnroll r.member tup then w.acp
               else admittedRevoke hostingNodeId 6 w.acp approver rel
             { enroll := nextEnroll, acp := nextAcp }
           else w
-      | .node _ => w
+      | .node nodeId =>
+          let rel : Relation := ⟨"nodes", nodeId, "administrator", .actor r.member⟩
+          let tup := ScopedTuple.nodeAdministrator nodeId
+          if !isCustodianDid approver && mayManage 6 w.acp approver rel then
+            let nextEnroll := revoke w.enroll request
+            let nextAcp :=
+              if holds nextEnroll r.member tup then w.acp
+              else admittedRevoke hostingNodeId 6 w.acp approver rel
+            { enroll := nextEnroll, acp := nextAcp }
+          else w
+
+/-- **Theorem (`revoke_always_admissible`):**
+Revoking a live tenant enrollment receipt NEVER requires `tenantActive`!
+Regardless of whether `tenantActive w.acp hostingNodeId tenantId` is `true` or
+`false`, whenever non-custodian `approver` has `mayManage 6 w.acp approver rel = true`:
+1. `jointRevokeTenant` marks `request` withdrawn (`liveReceipt = none`), AND
+2. if no overlapping receipt or independent grant still holds the tuple,
+   `rel` is removed from `acp.relations`! -/
+theorem revoke_always_admissible (w : JointWorld) (hostingNodeId : String)
+    (approver : DID) (request : String) (r : Receipt) (tenantId : TenantId)
+    (role : UserEnrollmentRole)
+    (hNotCust : isCustodianDid approver = false)
+    (hLive : liveReceipt w.enroll request = some r)
+    (hTarget : r.target = .tenant tenantId role)
+    (hMgr : mayManage 6 w.acp approver (enrollmentAcpRelation tenantId r.member role) = true) :
+    let w' := jointRevokeTenant w hostingNodeId approver request
+    let rel := enrollmentAcpRelation tenantId r.member role
+    let tup := ScopedTuple.tenantRelation tenantId role.toTenantRole
+    w'.enroll = revoke w.enroll request ∧
+    (holds w'.enroll r.member tup = false → rel ∉ w'.acp.relations) := by
+  have hNotParent : (enrollmentAcpRelation tenantId r.member role).relation ≠ "parent" := by
+    cases role <;> simp [enrollmentAcpRelation, UserEnrollmentRole.toTenantRole,
+      TenantRole.acpRelationName]
+  dsimp only
+  simp only [jointRevokeTenant, hLive, hTarget, hNotCust, Bool.not_false, hMgr, Bool.and_self, ↓reduceIte]
+  refine ⟨trivial, ?_⟩
+  intro hNotHeld
+  simp only [hNotHeld, Bool.false_eq_true, ↓reduceIte]
+  exact Identity.Tenant.admittedRevoke_always_admissible_while_suspended
+    hostingNodeId 6 w.acp approver (enrollmentAcpRelation tenantId r.member role) hNotCust hNotParent hMgr
 
 /-- An unauthorized approver changes NEITHER enrollment receipts NOR ACP state. -/
 theorem unauthorized_approver_joint_enroll_is_noop (w : JointWorld)
@@ -473,6 +542,13 @@ theorem joint_two_receipt_overlap_stays_in_sync :
     let wSusp : JointWorld := ⟨⟨[], []⟩, admittedDelete "node-1" 6 Identity.Tenant.twoTenantWitness
       "node-admin" "tenant_registrations" "tenant-a"⟩
     let wAfterSusp := jointEnrollTenant wSusp "node-1" "user-a" "req-after-susp" "co-owner-a" "tenant-a" .owner
+    let wEnrolledThenSusp : JointWorld :=
+      { w1 with acp := admittedDelete "node-1" 6 w1.acp "node-admin" "tenant_registrations" "tenant-a" }
+    let wRevokedWhileSusp := jointRevokeTenant wEnrolledThenSusp "node-1" "user-a" "req-1"
+    let wReactivated : JointWorld :=
+      { wRevokedWhileSusp with
+        acp := admittedCreate "node-1" wRevokedWhileSusp.acp "node-admin"
+          "tenant_registrations" "tenant-a" "nodes" "node-1" }
     holds wDenied.enroll "co-owner-a" (.tenantRelation "tenant-a" .owner) = false ∧
     allowed 6 wDenied.acp "co-owner-a" "tenants" "tenant-a" "tenant_owner" = false ∧
     allowed 6 wReplayLive.acp "attacker" "tenants" "tenant-a" "tenant_owner" = false ∧
@@ -489,7 +565,458 @@ theorem joint_two_receipt_overlap_stays_in_sync :
     allowed 6 wPreReenroll.acp "member-a" "tenants" "tenant-a" "member" = true ∧
     allowed 6 wPreReRevoke.acp "member-a" "tenants" "tenant-a" "member" = false ∧
     holds wPreReRevoke.enroll "member-a" (.tenantRelation "tenant-a" .member) = false ∧
-    allowed 6 wAfterSusp.acp "co-owner-a" "tenants" "tenant-a" "tenant_owner" = false := by
+    allowed 6 wAfterSusp.acp "co-owner-a" "tenants" "tenant-a" "tenant_owner" = false ∧
+    holds wRevokedWhileSusp.enroll "co-owner-a" (.tenantRelation "tenant-a" .owner) = false ∧
+    allowed 6 wRevokedWhileSusp.acp "co-owner-a" "tenants" "tenant-a" "tenant_owner" = false ∧
+    tenantActive wReactivated.acp "node-1" "tenant-a" = true ∧
+    allowed 6 wReactivated.acp "co-owner-a" "tenants" "tenant-a" "tenant_owner" = false ∧
+    effectiveTenantAllowed wReactivated.acp "node-1" 6 "co-owner-a" "tenants" "tenant-a" "read" = false := by
+  decide
+
+/-! ## Multi-Step Crash-Recoverable Approval, Grant, Withdrawal & Cleanup -/
+
+/-- Durable pending approval staged before the ACP grant commits (models the
+separate approval vs runtime grant step across crash/retry/suspension). -/
+structure PendingApproval where
+  request : String
+  approver : DID
+  member : DID
+  target : EnrollmentTarget
+  deriving DecidableEq, Repr
+
+/-- Durable pending ACP withdrawal staged when a receipt is withdrawn, to be
+drained idempotently across crashes, retries, and before reactivation. Covers
+BOTH `.tenant` and `.node` enrollment targets. -/
+structure PendingWithdrawal where
+  request : String
+  approver : DID
+  member : DID
+  target : EnrollmentTarget
+  deriving DecidableEq, Repr
+
+structure StagedWorld where
+  joint : JointWorld
+  quarantinedRelations : List Relation := []
+  pendingApprovals : List PendingApproval := []
+  pendingWithdrawals : List PendingWithdrawal := []
+  cancelledRequestIds : List String := []
+  deriving Repr
+
+def targetAcpRelation (member : DID) : EnrollmentTarget → Relation
+  | .tenant tenantId role => enrollmentAcpRelation tenantId member role
+  | .node nodeId => ⟨"nodes", nodeId, "administrator", .actor member⟩
+
+def targetScopedTuple : EnrollmentTarget → ScopedTuple
+  | .tenant tenantId role => ScopedTuple.tenantRelation tenantId role.toTenantRole
+  | .node nodeId => ScopedTuple.nodeAdministrator nodeId
+
+def hasPendingWithdrawalFor (sw : StagedWorld) (member : DID) (target : EnrollmentTarget) : Bool :=
+  sw.pendingWithdrawals.any (fun pw => pw.member == member && pw.target == target)
+
+/-- Whether `actor` has ANY pending withdrawal in the same tenant or node
+(prevents a withdrawn approver from approving/committing new owners before
+cleanup removes their tuple!). -/
+def hasPendingWithdrawalForActor (sw : StagedWorld) (actor : DID) (target : EnrollmentTarget) : Bool :=
+  sw.pendingWithdrawals.any fun pw =>
+    pw.member == actor &&
+    match pw.target, target with
+    | .tenant t1 _, .tenant t2 _ => t1 == t2
+    | .node n1, .node n2 => n1 == n2
+    | _, _ => false
+
+/-- Combined live + quarantined ACP view used strictly to verify withdrawal
+authority while a tenant is natively suspended. -/
+def combinedAcp (sw : StagedWorld) : State :=
+  { sw.joint.acp with relations := sw.joint.acp.relations ++ sw.quarantinedRelations }
+
+/-- Step 4 (Unified withdrawal cleanup across BOTH live ACP AND
+`quarantinedRelations` — NO `tenantActive` precondition, idempotent on
+crash/retry, NEVER drops failed withdrawals or quarantined tuples!):
+If `holds = false` AND `rel` STILL exists in EITHER `acp.relations` OR
+`quarantinedRelations` after attempting removal (with `pw.approver` OR
+node-audited `useCustodianCleanup = true`), the withdrawal is **RETAINED** in
+`pendingWithdrawals`! -/
+def cleanupWithdrawalStep (enrollState : EnrollmentState) (useCustodianCleanup : Bool)
+    (acc : State × List Relation × List PendingWithdrawal) (pw : PendingWithdrawal) :
+    State × List Relation × List PendingWithdrawal :=
+  let (acp, qRels, rem) := acc
+  let rel := targetAcpRelation pw.member pw.target
+  let tup := targetScopedTuple pw.target
+  if holds enrollState pw.member tup then
+    (acp, qRels, rem)
+  else
+    let comb : State := { acp with relations := acp.relations ++ qRels }
+    let authorized :=
+      if useCustodianCleanup then
+        match pw.target with
+        | .tenant t _ => resolveOwningTenant 6 comb rel.resource rel.id == some t
+        | .node _ => mayManage 6 comb pw.approver rel
+      else
+        !isCustodianDid pw.approver && mayManage 6 comb pw.approver rel
+    let (acp', qRels') :=
+      if rel.relation != "parent" && authorized then
+        ({ acp with relations := acp.relations.filter (· != rel) },
+         qRels.filter (· != rel))
+      else (acp, qRels)
+    let rem' :=
+      if acp'.relations.contains rel || qRels'.contains rel then pw :: rem else rem
+    (acp', qRels', rem')
+
+def completeWithdrawalCleanup (sw : StagedWorld) (hostingNodeId : String)
+    (useCustodianCleanup : Bool := false) : StagedWorld :=
+  let (nextAcp, nextQ, remaining) :=
+    sw.pendingWithdrawals.foldl (cleanupWithdrawalStep sw.joint.enroll useCustodianCleanup)
+      (sw.joint.acp, sw.quarantinedRelations, [])
+  let _ := hostingNodeId
+  { sw with
+    joint := { sw.joint with acp := nextAcp }
+    quarantinedRelations := nextQ
+    pendingWithdrawals := remaining.reverse }
+
+/-- Step 1 (Approval): durably stages an enrollment approval when:
+- `request` is fresh (not in receipts, pending approvals, OR `cancelledRequestIds` tombstones!),
+- NO pending withdrawal is outstanding for `(member, target)` AND NO pending
+  withdrawal is outstanding for `approver` in the same tenant/node!
+- the target tenant is active (for `.tenant`), and non-custodian `approver` passes `linkAllowed`. -/
+def stageApproval (sw : StagedWorld) (hostingNodeId : String) (approver : DID)
+    (request : String) (member : DID) (target : EnrollmentTarget) : StagedWorld :=
+  let rel := targetAcpRelation member target
+  let targetActive := match target with
+    | .tenant tenantId _ => tenantActive sw.joint.acp hostingNodeId tenantId
+    | .node _ => true
+  if isCustodianDid approver || isCustodianDid member ||
+      sw.joint.enroll.receipts.any (·.request == request) ||
+      sw.pendingApprovals.any (·.request == request) ||
+      sw.cancelledRequestIds.contains request ||
+      hasPendingWithdrawalFor sw member target ||
+      hasPendingWithdrawalForActor sw approver target then sw
+  else if targetActive && linkAllowed 6 sw.joint.acp approver rel then
+    { sw with pendingApprovals := ⟨request, approver, member, target⟩ :: sw.pendingApprovals }
+  else sw
+
+/-- Step 2 (Grant commit / crash retry): refuses if a pending withdrawal is
+outstanding for `(pa.member, pa.target)` OR for `pa.approver`; otherwise commits
+BOTH `.tenant` AND `.node` approvals cleanly into `joint`! -/
+def commitApprovalGrant (sw : StagedWorld) (hostingNodeId : String) (request : String) : StagedWorld :=
+  match sw.pendingApprovals.find? (·.request == request) with
+  | none => sw
+  | some pa =>
+      let rest := sw.pendingApprovals.filter (·.request != request)
+      if hasPendingWithdrawalFor sw pa.member pa.target ||
+          hasPendingWithdrawalForActor sw pa.approver pa.target ||
+          sw.cancelledRequestIds.contains request then
+        { sw with
+          pendingApprovals := rest
+          cancelledRequestIds := request :: sw.cancelledRequestIds }
+      else
+        match pa.target with
+        | .tenant tenantId role =>
+            let nextJoint := jointEnrollTenant sw.joint hostingNodeId pa.approver
+              pa.request pa.member tenantId role
+            { sw with joint := nextJoint, pendingApprovals := rest }
+        | .node nodeId =>
+            let nextJoint := jointEnrollNode sw.joint hostingNodeId pa.approver
+              pa.request pa.member nodeId
+            { sw with joint := nextJoint, pendingApprovals := rest }
+
+/-- Step 3 (Authorized receipt OR staged-approval withdrawal — NO `tenantActive`
+precondition!):
+- Authorizes `approver` BEFORE mutating EITHER `pendingApprovals` OR `enroll`/
+  `pendingWithdrawals` (an unrelated actor like `member-b` is a COMPLETE NO-OP!).
+- Cancelling a staged approval records `request` in `cancelledRequestIds` so it
+  can NEVER be replayed with the same request ID!
+- Works on BOTH `.tenant` and `.node` receipts, EVEN while natively suspended
+  (authorizing against `combinedAcp sw`)! -/
+def stageWithdrawal (sw : StagedWorld) (approver : DID) (request : String) : StagedWorld :=
+  if isCustodianDid approver then sw
+  else
+    let comb := combinedAcp sw
+    match liveReceipt sw.joint.enroll request with
+    | some r =>
+        let rel := targetAcpRelation r.member r.target
+        let tup := targetScopedTuple r.target
+        if mayManage 6 comb approver rel then
+          let nextEnroll := revoke sw.joint.enroll request
+          let nextPending :=
+            if holds nextEnroll r.member tup then sw.pendingWithdrawals
+            else ⟨request, approver, r.member, r.target⟩ :: sw.pendingWithdrawals
+          { sw with
+            joint := { sw.joint with enroll := nextEnroll }
+            pendingApprovals := sw.pendingApprovals.filter (·.request != request)
+            pendingWithdrawals := nextPending
+            cancelledRequestIds := request :: sw.cancelledRequestIds }
+        else sw
+    | none =>
+        match sw.pendingApprovals.find? (·.request == request) with
+        | none => sw
+        | some pa =>
+            let rel := targetAcpRelation pa.member pa.target
+            if approver == pa.approver || mayManage 6 comb approver rel then
+              { sw with
+                pendingApprovals := sw.pendingApprovals.filter (·.request != request)
+                cancelledRequestIds := request :: sw.cancelledRequestIds }
+            else sw
+
+/-- Step 5 (Unified native suspension in staged world):
+FIRST verifies `tenantActive`, `tenantNodeId == some hostingNodeId`, and
+`deletePermitted ... nodeOp "tenant_registrations" tenantId` (unauthorized actor
+is a COMPLETE NO-OP — never purges another tenant's approvals!).
+Then deletes `tenant_registrations`, quarantines tenant ACP relations via
+`suspendTenantAcpRelations` into `quarantinedRelations` (EXACT SAME state as
+`suspendTenantNative`!), purges uncommitted `pendingApprovals` for `tenantId`,
+and records their tombstones in `cancelledRequestIds`! -/
+def suspendTenantStaged (sw : StagedWorld) (hostingNodeId : String) (nodeOp : DID)
+    (tenantId : TenantId) : StagedWorld :=
+  if tenantActive sw.joint.acp hostingNodeId tenantId &&
+      tenantNodeId sw.joint.acp tenantId == some hostingNodeId &&
+      deletePermitted hostingNodeId 6 sw.joint.acp nodeOp "tenant_registrations" tenantId then
+    let sRegDeleted := admittedDelete hostingNodeId 6 sw.joint.acp nodeOp "tenant_registrations" tenantId
+    let (sQuarantined, qRels) := suspendTenantAcpRelations sRegDeleted tenantId
+    let cancelled := (sw.pendingApprovals.filter fun pa =>
+      match pa.target with | .tenant t _ => t == tenantId | .node _ => false).map (·.request)
+    let keptApprovals := sw.pendingApprovals.filter fun pa =>
+      match pa.target with | .tenant t _ => t != tenantId | .node _ => true
+    { sw with
+      joint := { sw.joint with acp := sQuarantined }
+      quarantinedRelations := qRels ++ sw.quarantinedRelations
+      pendingApprovals := keptApprovals
+      cancelledRequestIds := cancelled ++ sw.cancelledRequestIds }
+  else sw
+
+/-- Step 6 (Unified safe reactivation):
+1. FIRST verifies `!tenantActive`, `tenantNodeId == some hostingNodeId`,
+   `!isCustodianDid nodeOp`, and `gatedCreateAllowed ... nodeOp "tenant_registrations" "nodes" hostingNodeId`
+   (unauthorized caller is a COMPLETE NO-OP — never mutates approvals or state!).
+2. Purges stale `pendingApprovals` for `tenantId` (with tombstones).
+3. Drains `pendingWithdrawals` across BOTH live ACP AND `quarantinedRelations`
+   via `completeWithdrawalCleanup`.
+4. **REFUSES to restore `tenant_registrations` `tenantId` OR `quarantinedRelations`**
+   if ANY pending withdrawal for `tenantId` STILL remains!
+5. Otherwise restores `tenant_registrations` `tenantId` AND restores ONLY the
+   surviving non-withdrawn `quarantinedRelations` for `tenantId` back into ACP! -/
+def reactivateTenant (sw : StagedWorld) (hostingNodeId : String) (nodeOp : DID)
+    (tenantId : TenantId) (useCustodianCleanup : Bool := false) : StagedWorld :=
+  if !tenantActive sw.joint.acp hostingNodeId tenantId &&
+      tenantNodeId sw.joint.acp tenantId == some hostingNodeId &&
+      !isCustodianDid nodeOp &&
+      gatedCreateAllowed tenantPolicy sw.joint.acp nodeOp "tenant_registrations" "nodes" hostingNodeId then
+    let cancelled := (sw.pendingApprovals.filter fun pa =>
+      match pa.target with | .tenant t _ => t == tenantId | .node _ => false).map (·.request)
+    let purgedApprovals := sw.pendingApprovals.filter fun pa =>
+      match pa.target with | .tenant t _ => t != tenantId | .node _ => true
+    let cleaned := completeWithdrawalCleanup
+      { sw with
+        pendingApprovals := purgedApprovals
+        cancelledRequestIds := cancelled ++ sw.cancelledRequestIds }
+      hostingNodeId useCustodianCleanup
+    let hasTenantPending := cleaned.pendingWithdrawals.any fun pw =>
+      match pw.target with | .tenant t _ => t == tenantId | .node _ => false
+    if hasTenantPending then cleaned
+    else
+      let sRegRestored : State :=
+        { cleaned.joint.acp with
+          objects := ⟨"tenant_registrations", tenantId, nodeOp⟩ :: cleaned.joint.acp.objects
+          relations := ⟨"tenant_registrations", tenantId, "parent", .object "nodes" hostingNodeId⟩ :: cleaned.joint.acp.relations }
+      let belongsToT (f : Relation) : Bool :=
+        resolveOwningTenant 6 sRegRestored f.resource f.id == some tenantId ||
+        (f.resource == "shared_inference_backends" && f.relation == "uses" &&
+          match f.subject with
+          | .entitySet "tenants" tRef _ => tRef == tenantId
+          | .actor d => cleaned.quarantinedRelations.any fun r =>
+              r.resource == "tenants" && r.id == tenantId && r.subject == .actor d
+          | _ => false)
+      let toRestore := cleaned.quarantinedRelations.filter belongsToT
+      let remainingQ := cleaned.quarantinedRelations.filter (!belongsToT ·)
+      let sRestored : State := { sRegRestored with relations := toRestore ++ sRegRestored.relations }
+      { cleaned with
+        joint := { cleaned.joint with acp := sRestored }
+        quarantinedRelations := remainingQ }
+  else sw
+
+/-- **Crash + Suspension Between Approval & Grant Commit Aborts Cleanly
+(`staged_approval_aborts_if_suspended_before_commit`):**
+If a tenant is suspended after `stageApproval` (before `commitApprovalGrant`),
+retrying `commitApprovalGrant` drops the staged approval and leaves `joint`
+completely unchanged! -/
+theorem staged_approval_aborts_if_suspended_before_commit
+    (sw : StagedWorld) (hostingNodeId : String) (request : String) (pa : PendingApproval)
+    (tenantId : TenantId) (role : UserEnrollmentRole)
+    (hFound : sw.pendingApprovals.find? (·.request == request) = some pa)
+    (hTarget : pa.target = .tenant tenantId role)
+    (hSusp : tenantActive sw.joint.acp hostingNodeId tenantId = false) :
+    (commitApprovalGrant sw hostingNodeId request).joint = sw.joint := by
+  unfold commitApprovalGrant
+  rw [hFound]
+  dsimp only
+  split
+  · rfl
+  · simp [hTarget, suspended_tenant_joint_enroll_is_noop, hSusp]
+
+/-- **Failed Withdrawal Blocks Reactivation (`reactivation_refused_while_withdrawals_pending`):**
+If `completeWithdrawalCleanup` cannot remove a pending withdrawal for `tenantId`
+(from BOTH live ACP AND `quarantinedRelations`), `reactivateTenant` NEVER
+restores `tenant_registrations` `tenantId`! -/
+theorem reactivation_refused_while_withdrawals_pending
+    (sw : StagedWorld) (hostingNodeId : String) (nodeOp : DID) (tenantId : TenantId)
+    (useCustodianCleanup : Bool)
+    (hSusp : tenantActive sw.joint.acp hostingNodeId tenantId = false)
+    (hStillPending :
+      let cancelled := (sw.pendingApprovals.filter fun pa =>
+        match pa.target with | .tenant t _ => t == tenantId | .node _ => false).map (·.request)
+      let purged := sw.pendingApprovals.filter fun pa =>
+        match pa.target with | .tenant t _ => t != tenantId | .node _ => true
+      let cleaned := completeWithdrawalCleanup
+        { sw with pendingApprovals := purged, cancelledRequestIds := cancelled ++ sw.cancelledRequestIds }
+        hostingNodeId useCustodianCleanup
+      cleaned.pendingWithdrawals.any (fun pw =>
+        match pw.target with | .tenant t _ => t == tenantId | .node _ => false) = true) :
+    tenantActive (reactivateTenant sw hostingNodeId nodeOp tenantId useCustodianCleanup).joint.acp
+      hostingNodeId tenantId = false := by
+  unfold reactivateTenant
+  split
+  · simp only [hStillPending, ↓reduceIte]
+    have hStepObjs : ∀ (e : EnrollmentState) (acc : State × List Relation × List PendingWithdrawal) (pw : PendingWithdrawal),
+        (cleanupWithdrawalStep e useCustodianCleanup acc pw).1.objects = acc.1.objects := by
+      intro e acc pw
+      rcases acc with ⟨acp, q, rem⟩
+      unfold cleanupWithdrawalStep
+      dsimp only
+      split
+      · rfl
+      · by_cases hDo : ((targetAcpRelation pw.member pw.target).relation != "parent" &&
+            (if useCustodianCleanup then
+              match pw.target with
+              | .tenant t _ => resolveOwningTenant 6 { acp with relations := acp.relations ++ q }
+                  (targetAcpRelation pw.member pw.target).resource (targetAcpRelation pw.member pw.target).id == some t
+              | .node _ => mayManage 6 { acp with relations := acp.relations ++ q } pw.approver
+                  (targetAcpRelation pw.member pw.target)
+            else
+              !isCustodianDid pw.approver && mayManage 6 { acp with relations := acp.relations ++ q }
+                pw.approver (targetAcpRelation pw.member pw.target))) = true
+        · simp [hDo]
+        · simp [hDo]
+    have hStepSub : ∀ (e : EnrollmentState) (acc : State × List Relation × List PendingWithdrawal) (pw : PendingWithdrawal) (f : Relation),
+        f ∈ (cleanupWithdrawalStep e useCustodianCleanup acc pw).1.relations → f ∈ acc.1.relations := by
+      intro e acc pw f hf
+      rcases acc with ⟨acp, q, rem⟩
+      unfold cleanupWithdrawalStep at hf
+      dsimp only at hf
+      split at hf
+      · exact hf
+      · by_cases hDo : ((targetAcpRelation pw.member pw.target).relation != "parent" &&
+            (if useCustodianCleanup then
+              match pw.target with
+              | .tenant t _ => resolveOwningTenant 6 { acp with relations := acp.relations ++ q }
+                  (targetAcpRelation pw.member pw.target).resource (targetAcpRelation pw.member pw.target).id == some t
+              | .node _ => mayManage 6 { acp with relations := acp.relations ++ q } pw.approver
+                  (targetAcpRelation pw.member pw.target)
+            else
+              !isCustodianDid pw.approver && mayManage 6 { acp with relations := acp.relations ++ q }
+                pw.approver (targetAcpRelation pw.member pw.target))) = true
+        · simp only [hDo, ↓reduceIte] at hf
+          exact (List.mem_filter.mp hf).1
+        · simp only [hDo, ↓reduceIte] at hf
+          exact hf
+    have hFoldObjs : ∀ (e : EnrollmentState) (l : List PendingWithdrawal)
+        (acc : State × List Relation × List PendingWithdrawal),
+        (l.foldl (cleanupWithdrawalStep e useCustodianCleanup) acc).1.objects = acc.1.objects := by
+      intro e l
+      induction l with
+      | nil => intro acc; rfl
+      | cons pw rest ih =>
+        intro acc
+        simp only [List.foldl_cons]
+        rw [ih, hStepObjs]
+    have hFoldSub : ∀ (e : EnrollmentState) (l : List PendingWithdrawal)
+        (acc : State × List Relation × List PendingWithdrawal) (f : Relation),
+        f ∈ (l.foldl (cleanupWithdrawalStep e useCustodianCleanup) acc).1.relations → f ∈ acc.1.relations := by
+      intro e l
+      induction l with
+      | nil => intro acc f hf; exact hf
+      | cons pw rest ih =>
+        intro acc f hf
+        simp only [List.foldl_cons] at hf
+        exact hStepSub e acc pw f (ih _ f hf)
+    unfold tenantActive at hSusp ⊢
+    dsimp only [completeWithdrawalCleanup]
+    rw [hFoldObjs]
+    simp only [Bool.and_eq_false_iff] at hSusp ⊢
+    rcases hSusp with (hNoObj | hNoPar) | hNoTenant
+    · exact Or.inl (Or.inl hNoObj)
+    · left; right
+      simp only [List.any_eq_false] at hNoPar ⊢
+      intro f hf
+      exact hNoPar f (hFoldSub _ _ _ f hf)
+    · right
+      simp only [List.any_eq_false] at hNoTenant ⊢
+      intro f hf
+      exact hNoTenant f (hFoldSub _ _ _ f hf)
+  · exact hSusp
+
+/-- End-to-end hardened crash/retry/suspension/quarantine/custodian-cleanup
+witness covering ALL Codex & Opus Round 1 + Round 2 adversarial counterexamples
+on ONE unified `StagedWorld` (with `quarantinedRelations` + `cancelledRequestIds`):
+1. Manager revoked BEFORE the owner that manager approved while NATIVELY
+   suspended (with relations in `quarantinedRelations`!): cleanup without
+   custodian RETAINS `req-sub` (even though `sub-a`'s tuple is in quarantine!)
+   and REFUSES reactivation; cleanup WITH custodian removes BOTH from live ACP
+   AND quarantine and reactivates cleanly with `user-a` restored and ZERO access
+   for `mgr-a` or `sub-a`!
+2. Pending withdrawal blocks re-enrollment AND blocks the withdrawn approver
+   (`mgr-a`) from approving a new owner (`rogue-a`) before cleanup!
+3. Pre-suspension staged approval cancelled by `suspendTenantStaged` OR
+   `stageWithdrawal` leaves a tombstone and CANNOT be replayed with the same ID!
+4. Unauthorized `member-b` calling `stageWithdrawal`, `suspendTenantStaged`, OR
+   `reactivateTenant` is a COMPLETE NO-OP (never cancels Tenant A's approval)!
+5. Full `.node` staged approval -> commit -> withdrawal -> cleanup lifecycle works! -/
+theorem staged_crash_retry_suspension_and_reactivation_witness :
+    let sw0 : StagedWorld := ⟨⟨⟨[], []⟩, Identity.Tenant.twoTenantWitness⟩, [], [], [], []⟩
+    -- Scenario A: user-a enrolls mgr-a; mgr-a enrolls sub-a; native suspend (quarantines tuples!);
+    -- stageWithdrawal sub-a then mgr-a so mgr-a is cleaned first!
+    let swM1 := commitApprovalGrant (stageApproval sw0 "node-1" "user-a" "req-mgr" "mgr-a" (.tenant "tenant-a" .owner)) "node-1" "req-mgr"
+    let swM2 := commitApprovalGrant (stageApproval swM1 "node-1" "mgr-a" "req-sub" "sub-a" (.tenant "tenant-a" .owner)) "node-1" "req-sub"
+    let swMSusp := suspendTenantStaged swM2 "node-1" "node-admin" "tenant-a"
+    let swMW1 := stageWithdrawal swMSusp "mgr-a" "req-sub"
+    let swMW2 := stageWithdrawal swMW1 "user-a" "req-mgr"
+    let swBlockedReact := reactivateTenant swMW2 "node-1" "node-admin" "tenant-a" false
+    let swCustodianReact := reactivateTenant swMW2 "node-1" "node-admin" "tenant-a" true
+    -- Scenario B: pending withdrawal blocks re-enrollment AND blocks withdrawn approver mgr-a!
+    let swE1 := commitApprovalGrant (stageApproval sw0 "node-1" "user-a" "req-e1" "co-a" (.tenant "tenant-a" .owner)) "node-1" "req-e1"
+    let swW1 := stageWithdrawal swE1 "user-a" "req-e1"
+    let swTryReenrollBeforeCleanup := stageApproval swW1 "node-1" "user-a" "req-e2" "co-a" (.tenant "tenant-a" .owner)
+    let swTryWithdrawnApprover := stageApproval swW1 "node-1" "co-a" "req-rogue" "rogue-a" (.tenant "tenant-a" .owner)
+    -- Scenario C: staged approval cancelled on suspension + tombstone blocks replay; unauthorized member-b is NO-OP!
+    let swStagedPreSusp := stageApproval sw0 "node-1" "user-a" "req-pre" "late-a" (.tenant "tenant-a" .owner)
+    let swUnauthCancel := stageWithdrawal swStagedPreSusp "member-b" "req-pre"
+    let swUnauthSusp := suspendTenantStaged swStagedPreSusp "node-1" "member-b" "tenant-a"
+    let swSuspPurged := suspendTenantStaged swStagedPreSusp "node-1" "node-admin" "tenant-a"
+    let swUnauthReact := reactivateTenant swSuspPurged "node-1" "member-b" "tenant-a" false
+    let swReactAfterPurge := reactivateTenant swSuspPurged "node-1" "node-admin" "tenant-a" false
+    let swTryReplay := stageApproval swReactAfterPurge "node-1" "user-a" "req-pre" "late-a" (.tenant "tenant-a" .owner)
+    -- Scenario D: full .node staged approval -> commit -> withdrawal -> cleanup!
+    let swNode1 := commitApprovalGrant (stageApproval sw0 "node-1" "op" "req-node-1" "op2" (.node "node-1")) "node-1" "req-node-1"
+    let swNode2 := completeWithdrawalCleanup (stageWithdrawal swNode1 "op" "req-node-1") "node-1" false
+    -- Assertions A (unified quarantine + cleanup + reactivation):
+    allowed 6 swMSusp.joint.acp "user-a" "tenant_configuration" "tools-a" "read" = false ∧
+    tenantActive swBlockedReact.joint.acp "node-1" "tenant-a" = false ∧
+    !swBlockedReact.pendingWithdrawals.isEmpty = true ∧
+    tenantActive swCustodianReact.joint.acp "node-1" "tenant-a" = true ∧
+    swCustodianReact.pendingWithdrawals.isEmpty = true ∧
+    allowed 6 swCustodianReact.joint.acp "user-a" "tenant_configuration" "tools-a" "read" = true ∧
+    allowed 6 swCustodianReact.joint.acp "mgr-a" "tenants" "tenant-a" "tenant_owner" = false ∧
+    allowed 6 swCustodianReact.joint.acp "sub-a" "tenants" "tenant-a" "tenant_owner" = false ∧
+    -- Assertions B:
+    swTryReenrollBeforeCleanup.pendingApprovals.isEmpty = true ∧
+    swTryWithdrawnApprover.pendingApprovals.isEmpty = true ∧
+    -- Assertions C:
+    swUnauthCancel.pendingApprovals.length = 1 ∧
+    swUnauthSusp.pendingApprovals.length = 1 ∧
+    swSuspPurged.pendingApprovals.isEmpty = true ∧
+    tenantActive swUnauthReact.joint.acp "node-1" "tenant-a" = false ∧
+    swTryReplay.pendingApprovals.isEmpty = true ∧
+    -- Assertions D (.node lifecycle):
+    allowed 6 swNode1.joint.acp "op2" "nodes" "node-1" "administrator" = true ∧
+    allowed 6 swNode2.joint.acp "op2" "nodes" "node-1" "administrator" = false := by
   decide
 
 /-! ## Engineer Provisioning (`AdminEngineer` vs `TenantEngineer`) -/
