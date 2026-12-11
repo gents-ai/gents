@@ -1909,7 +1909,7 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
             access: &home.access,
             owner: &owner,
             plugin_home: Some(&writer),
-            runtime: None,
+            runtime: Some(identity.as_ref()),
         },
         &archive,
         &gents_pack::pack::PackGraphInputs {
@@ -1927,7 +1927,7 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
             access: &home.access,
             owner: &owner,
             plugin_home: Some(&writer),
-            runtime: None,
+            runtime: Some(identity.as_ref()),
         },
         &archive,
         &[],
