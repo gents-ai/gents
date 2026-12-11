@@ -688,24 +688,7 @@ async fn serve_foreground(
     let mut tool_ceiling =
         host_tool_ceiling(effective_tool_ceiling, effective_tool_root.as_deref())?;
     if let Some(bash_mode) = args.bash_mode {
-        let clamped_bash = match (tool_ceiling.bash(), bash_mode) {
-            (gents_documents::BashMode::Off, _) | (_, crate::args::BashModeArg::Off) => {
-                (gents_documents::BashMode::Off, None)
-            }
-            (_, crate::args::BashModeArg::WorkspaceWrite) => (
-                gents_documents::BashMode::Unrestricted,
-                Some(gents_tools::native::CommandExecutionMode::WorkspaceWrite),
-            ),
-            (existing, crate::args::BashModeArg::Unrestricted) => (existing, None),
-        };
-        let mut policy = gents_tools::surface::ToolPolicySurface::ceiling_with_host_modes(
-            tool_ceiling.file_tools(),
-            clamped_bash.0,
-        );
-        if let Some(exec_mode) = clamped_bash.1 {
-            policy.bash.execution_mode = exec_mode;
-        }
-        tool_ceiling = tool_ceiling.with_policy(policy);
+        tool_ceiling = clamp_tool_ceiling_bash(tool_ceiling, bash_mode);
     }
     if !args.deny_read_paths.is_empty() {
         tool_ceiling = tool_ceiling.with_denied_read_paths(args.deny_read_paths.iter().cloned());
@@ -773,6 +756,7 @@ async fn serve_foreground(
             write_collections: args.mcp_write_collections.iter().cloned().collect(),
         });
     let (activation_tx, activation_rx) = watch::channel(RuntimeActivationObservation::default());
+    let mut event_sources_rx = activation_rx.clone();
     let replicated_schema = Arc::new(nuclei::sync::OnceCell::new());
     let serve_lifecycle = ServeLifecycleHandle::default();
     let runtime_graphql = gents_store::config_client::GraphqlEndpoint::as_principal(
@@ -1342,10 +1326,31 @@ async fn serve_foreground(
             if let Some((expected, updated)) = startup.as_ref().and_then(|startup| startup.pending_config.as_ref()) {
                 crate::prepare_runtime::commit_root_change(&home_dir, expected, updated)?;
             }
+            let event_sources_error = match await_startup_readiness(
+                &mut runtime,
+                &mut ready_rx,
+                async {
+                    let obs = event_sources_rx
+                        .wait_for(|observation| observation.event.is_some())
+                        .await
+                        .map_err(|_| anyhow::anyhow!("event source observer channel closed"))?;
+                    Ok(obs
+                        .event
+                        .as_ref()
+                        .and_then(|(_, _, outcome)| outcome.as_ref().err().cloned()))
+                },
+            )
+            .await
+            {
+                Ok(error) => error,
+                Err(error) => return Err(error),
+            };
             serve_lifecycle.mark_ready();
 
             let output = json!({
                 "status": "serving",
+                "event_sources_reconciled": event_sources_error.is_none(),
+                "event_sources_error": event_sources_error,
                 "node_readiness": node_readiness,
                 "readiness_status": readiness_status,
                 "home": home_dir,
@@ -2481,6 +2486,32 @@ mod server_key_tests {
     }
 }
 
+fn clamp_tool_ceiling_bash(
+    ceiling: gents_tools::surface::ToolCeiling,
+    bash_mode: crate::args::BashModeArg,
+) -> gents_tools::surface::ToolCeiling {
+    match (ceiling.bash(), bash_mode) {
+        (gents_documents::BashMode::Off, _)
+        | (gents_documents::BashMode::ReadOnly, crate::args::BashModeArg::WorkspaceWrite)
+        | (_, crate::args::BashModeArg::Unrestricted) => ceiling,
+        (_, crate::args::BashModeArg::Off) => {
+            let policy = gents_tools::surface::ToolPolicySurface::ceiling_with_host_modes(
+                ceiling.file_tools(),
+                gents_documents::BashMode::Off,
+            );
+            ceiling.with_policy(policy)
+        }
+        (gents_documents::BashMode::Unrestricted, crate::args::BashModeArg::WorkspaceWrite) => {
+            let mut policy = gents_tools::surface::ToolPolicySurface::ceiling_with_host_modes(
+                ceiling.file_tools(),
+                gents_documents::BashMode::Unrestricted,
+            );
+            policy.bash.execution_mode = gents_tools::native::CommandExecutionMode::WorkspaceWrite;
+            ceiling.with_policy(policy)
+        }
+    }
+}
+
 #[cfg(test)]
 mod shim_host_tests {
     use super::*;
@@ -2650,5 +2681,47 @@ mod shim_host_tests {
 
         server.abort();
         let _ = server.join().await;
+    }
+
+    #[test]
+    fn clamp_tool_ceiling_bash_never_widens_meta_only_or_readonly() {
+        let root = std::path::Path::new("/tmp/workspace");
+        let meta = gents_tools::surface::ToolCeiling::meta_only();
+        for mode in [
+            crate::args::BashModeArg::Off,
+            crate::args::BashModeArg::WorkspaceWrite,
+            crate::args::BashModeArg::Unrestricted,
+        ] {
+            assert_eq!(
+                clamp_tool_ceiling_bash(meta.clone(), mode).bash(),
+                gents_documents::BashMode::Off
+            );
+        }
+
+        let readonly = gents_tools::surface::ToolCeiling::readonly();
+        assert_eq!(
+            clamp_tool_ceiling_bash(readonly.clone(), crate::args::BashModeArg::WorkspaceWrite)
+                .bash(),
+            gents_documents::BashMode::ReadOnly
+        );
+        assert_eq!(
+            clamp_tool_ceiling_bash(readonly.clone(), crate::args::BashModeArg::Unrestricted)
+                .bash(),
+            gents_documents::BashMode::ReadOnly
+        );
+        assert_eq!(
+            clamp_tool_ceiling_bash(readonly, crate::args::BashModeArg::Off).bash(),
+            gents_documents::BashMode::Off
+        );
+
+        let readwrite = gents_tools::surface::ToolCeiling::readwrite(root);
+        assert_eq!(
+            clamp_tool_ceiling_bash(readwrite.clone(), crate::args::BashModeArg::Off).bash(),
+            gents_documents::BashMode::Off
+        );
+        assert_eq!(
+            clamp_tool_ceiling_bash(readwrite, crate::args::BashModeArg::WorkspaceWrite).bash(),
+            gents_documents::BashMode::Unrestricted
+        );
     }
 }

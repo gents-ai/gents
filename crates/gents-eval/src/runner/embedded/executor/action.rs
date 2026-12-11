@@ -2,13 +2,11 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, SecondsFormat, Utc};
-use gents_documents::event_trigger::{
-    load_trigger_next_run_at_batch, update_trigger_runtime_fields, TriggerRuntimeUpdate,
-};
 use gents_documents::TriggerSource;
 use gents_protocol::document_query::{fields, rows, Filter, Query, Selection};
 use gents_store::config_client::ConfigAccess;
-use serde_json::Value;
+use gents_store::graphql::escape_graphql_string;
+use serde_json::{json, Value};
 
 use super::capture::runs::{fired_since, prior_runs};
 use super::install::{bind_fixture_actors, create_document, resolve_seed_signing_schema};
@@ -123,32 +121,65 @@ impl DueSchedule {
     /// request before it advances the cursor, so a cursor seen advanced with
     /// no request seen was not advanced by this stage's fire.
     pub(super) async fn observe(&self, wait: &FireWait<'_>) -> Result<SeedRead> {
-        let local_node = wait.node.control().local_node().context(
-            "$fire_schedule requires an in-process node until the authenticated schedule operation lands",
-        )?;
         let node_did = wait.node.did();
-        let scope = [(node_did.to_owned(), self.trigger_id.clone())];
-        let cursor = load_trigger_next_run_at_batch(&local_node, &scope)
+        let filter = Filter::eq(fields::trigger::NODE_DID, node_did).and(Filter::eq(
+            fields::trigger::TRIGGER_ID,
+            self.trigger_id.as_str(),
+        ));
+        let cursor_query = Query::select(Selection::doc_id().field(fields::trigger::NEXT_RUN_AT))
+            .filter(filter)
+            .limit(2)
+            .render();
+        let response = wait
+            .access
+            .read(&cursor_query)
             .await
-            .pop()
-            .context("the schedule cursor read returned nothing")??;
+            .context("reading the schedule trigger cursor")?;
+        let cursor_rows = rows(&response, gents_protocol::schemas::TRIGGER_NAME);
+        anyhow::ensure!(cursor_rows.len() <= 1, "ambiguous scoped schedule trigger");
+        let doc_id = cursor_rows
+            .first()
+            .and_then(|row| row.get("_docID"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let cursor = cursor_rows
+            .first()
+            .and_then(|row| row.get("next_run_at"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         let current = wait.scope.snapshot();
         let fires =
             failed_fires_of_trigger(wait.access, &current, wait.since, &self.trigger_id).await?;
         let fired = fired_since(wait.access, &self.trigger_id, &self.prior).await?;
         let now = Utc::now();
         if fired.is_none() && fires.failures.is_empty() && !due(cursor.as_deref(), now) {
-            update_trigger_runtime_fields(
-                &local_node,
-                node_did,
-                &self.trigger_id,
-                TriggerRuntimeUpdate {
-                    next_run_at: Some(now.to_rfc3339_opts(SecondsFormat::Secs, true)),
-                    ..Default::default()
-                },
-            )
-            .await
-            .context("making the schedule trigger due")?;
+            if let Some(doc_id) = doc_id {
+                let mutation = format!(
+                    r#"mutation($input: TriggerMutationInputArg!) {{ update_Trigger(docID: "{}", input: $input) {{ _docID }} }}"#,
+                    escape_graphql_string(&doc_id)
+                );
+                let variables = json!({
+                    "input": {
+                        "next_run_at": now.to_rfc3339_opts(SecondsFormat::Secs, true)
+                    }
+                });
+                wait.access
+                    .transact_signed_conflict_rebuild("eval.schedule.make_due", |txn| {
+                        let mutation = &mutation;
+                        let variables = &variables;
+                        Box::pin(async move {
+                            txn.execute_client_signed_update(
+                                mutation,
+                                variables,
+                                gents_protocol::schemas::TRIGGER,
+                            )
+                            .await
+                            .map(|_| ())
+                        })
+                    })
+                    .await
+                    .context("making the schedule trigger due")?;
+            }
         }
         Ok(SeedRead {
             fires,

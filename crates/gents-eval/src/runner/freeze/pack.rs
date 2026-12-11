@@ -190,14 +190,16 @@ pub(crate) fn refuse_plugin_host_reach(
     manifest: &PackManifest,
     isolation: Isolation,
 ) -> Result<()> {
-    if isolation != Isolation::Embedded {
-        return Ok(());
-    }
+    let boundary = match isolation {
+        Isolation::Contained => return Ok(()),
+        Isolation::Embedded => "an embedded trial",
+        Isolation::Process => "an uncontained process trial",
+    };
     let variables = plugin_variables(manifest);
     for plugin in &manifest.metadata.plugins {
         if let Some(reach) = gents_pack::plugin::authority::host_reach(plugin, &variables)? {
             anyhow::bail!(
-                "plugin {}/{} is granted {reach}; an embedded trial shares this host, so a \
+                "plugin {}/{} is granted {reach}; {boundary} shares this host, so a \
                  subject's plugins may hold only their sandbox and its limits. Such a plugin is \
                  for containerized runs only: launch the run inside a container with \
                  --allow-host-bash (GENTS_EVAL_ALLOW_HOST_BASH=1)",

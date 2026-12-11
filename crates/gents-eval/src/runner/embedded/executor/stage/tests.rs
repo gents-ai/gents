@@ -118,6 +118,7 @@ async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
         cluster_for_exited(home, never_ready, &spec.evaluator_did, Path::new("."));
     let stage_env = StageEnv {
         agent_did: "did:test:unselected",
+        peer_agent_dids: &[],
         cancel: &cancel,
         cluster: &cluster,
         tenant: &tenant,
@@ -356,6 +357,7 @@ async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
         &spec,
         &StageEnv {
             agent_did: "did:test:unselected",
+            peer_agent_dids: &[],
             cancel: &CancellationToken::new(),
             cluster: &cluster,
             tenant: &tenant,
@@ -428,6 +430,7 @@ async fn a_runtime_that_exits_mid_stage_fails_the_stage_as_runtime_at_once() {
             &spec,
             &StageEnv {
                 agent_did: &agent_did,
+                peer_agent_dids: &[],
                 cancel: &CancellationToken::new(),
                 cluster: &cluster,
                 tenant: &tenant,
@@ -566,6 +569,7 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
             &spec,
             &StageEnv {
                 agent_did: &agent_did,
+                peer_agent_dids: &[],
                 cancel: &CancellationToken::new(),
                 cluster: &cluster,
                 tenant: &tenant,

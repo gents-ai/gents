@@ -116,7 +116,7 @@ pub struct RequestEvidence {
 pub(crate) enum CollectionChanges {
     Local(ChangeSubscription),
     Remote {
-        access: ConfigAccess,
+        access: Box<ConfigAccess>,
         query: String,
         changes: GraphqlSubscription,
     },
@@ -135,7 +135,7 @@ impl CollectionChanges {
                 .await
                 .with_context(|| format!("subscribing to {collection} over GraphQL"))?;
             Ok(Self::Remote {
-                access: access.clone(),
+                access: Box::new(access.clone()),
                 query,
                 changes,
             })
@@ -149,16 +149,32 @@ impl CollectionChanges {
                 access,
                 query,
                 changes,
-            } => loop {
-                match changes.recv().await {
-                    Ok(Some(_)) => return Some(()),
-                    Ok(None) if changes.end() == Some(SubscriptionEnd::RenewalDue) => {
-                        match access.subscribe(query).await {
-                            Ok(renewed) => *changes = renewed,
-                            Err(_) => return None,
+            } => match changes.recv().await {
+                Ok(Some(_)) => Some(()),
+                Ok(None) if changes.end() == Some(SubscriptionEnd::RenewalDue) => {
+                    match access.subscribe(query).await {
+                        Ok(renewed) => {
+                            *changes = renewed;
+                            // DefraDB sends no initial snapshot on reconnect, so wake
+                            // the observer to re-read state that may have changed in the gap.
+                            Some(())
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "GraphQL subscription renewal failed");
+                            None
                         }
                     }
-                    Ok(None) | Err(_) => return None,
+                }
+                Ok(None) => None,
+                Err(error) => {
+                    tracing::warn!(%error, "GraphQL subscription stream interrupted; re-subscribing");
+                    match access.subscribe(query).await {
+                        Ok(renewed) => {
+                            *changes = renewed;
+                            Some(())
+                        }
+                        Err(_) => None,
+                    }
                 }
             },
         }

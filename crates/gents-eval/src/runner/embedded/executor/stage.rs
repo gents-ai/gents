@@ -99,11 +99,13 @@ pub(super) async fn run_stages(spec: &TrialSpec, env: &StageEnv<'_>) -> Vec<Stag
             evidence.provider_reason = None;
         }
         if let Some(bindings) = env.bindings {
-            bindings.record_finished(
-                &stage.stage_id,
-                evidence.terminal_state.map(|state| state.as_str()),
-                evidence.failure_kind.map(OutcomeKind::as_str),
-            );
+            bindings
+                .record_finished_async(
+                    &stage.stage_id,
+                    evidence.terminal_state.map(|state| state.as_str()),
+                    evidence.failure_kind.map(OutcomeKind::as_str),
+                )
+                .await;
         }
         let mut summary = spec.review.summarize(&evidence);
         summary["usage"] =
@@ -122,6 +124,7 @@ pub(super) async fn run_stages(spec: &TrialSpec, env: &StageEnv<'_>) -> Vec<Stag
 #[derive(Clone, Copy)]
 pub(super) struct StageEnv<'a> {
     pub(super) agent_did: &'a str,
+    pub(super) peer_agent_dids: &'a [String],
     pub(super) cancel: &'a CancellationToken,
     pub(super) cluster: &'a EvalCluster,
     pub(super) tenant: &'a TenantHandle,
@@ -129,6 +132,19 @@ pub(super) struct StageEnv<'a> {
     pub(super) scope: &'a TrialScopeHandle,
     pub(super) fixture: Option<&'a FixtureServer>,
     pub(super) bindings: Option<&'a StageBindingStore>,
+}
+
+impl<'a> StageEnv<'a> {
+    pub(super) fn agent_did_for_node(&self, node_index: usize) -> &str {
+        if node_index == 0 {
+            self.agent_did
+        } else {
+            self.peer_agent_dids
+                .get(node_index - 1)
+                .map(String::as_str)
+                .unwrap_or(self.agent_did)
+        }
+    }
 }
 
 pub(super) async fn run_stage(
@@ -236,10 +252,11 @@ pub(super) async fn run_stage(
             )
         }
     };
+    let stage_agent_did = env.agent_did_for_node(node_index);
     StageEvidence {
         subject_agent: Some(super::super::super::subject_binding::SubjectAgent {
             slot: spec.agent_slot.clone(),
-            agent_did: env.agent_did.to_owned(),
+            agent_did: stage_agent_did.to_owned(),
         }),
         stage_id: stage.stage_id.clone(),
         request_id: observed.request_id.clone(),
@@ -392,9 +409,16 @@ async fn submit_and_observe(
     } else {
         None
     };
-    let submit = submit(
-        spec, env, node_index, node, access, stage, deadline, started,
-    );
+    let submit = submit(StageSubmitArgs {
+        spec,
+        env,
+        node_index,
+        node,
+        access,
+        stage,
+        deadline,
+        started,
+    });
     // A cancel that lands between the request write and its return ends here
     // without interrupt_and_settle; the trial home is torn down with it.
     let submitted = nuclei::select! {
@@ -415,13 +439,15 @@ async fn submit_and_observe(
                 env.scope.record_seed_doc(doc_id);
             }
             if let Some(bindings) = env.bindings {
-                bindings.record_submitted(
-                    &stage.stage_id,
-                    node_index,
-                    node.did(),
-                    None,
-                    seed_doc_id.as_deref(),
-                );
+                bindings
+                    .record_submitted_async(
+                        &stage.stage_id,
+                        node_index,
+                        node.did(),
+                        None,
+                        seed_doc_id.as_deref(),
+                    )
+                    .await;
             }
             if stage.settle && !already_quiet && node.is_running() {
                 let budget = remaining_of(deadline, started);
@@ -621,17 +647,29 @@ async fn submit_and_observe(
 
 /// Submits the stage's prompt, writes its seed document, or runs the harness
 /// action its seed names.
-#[allow(clippy::too_many_arguments)]
-async fn submit(
-    spec: &TrialSpec,
-    env: &StageEnv<'_>,
+struct StageSubmitArgs<'a> {
+    spec: &'a TrialSpec,
+    env: &'a StageEnv<'a>,
     node_index: usize,
-    node: &NodeHandle,
-    access: &gents_store::config_client::ConfigAccess,
-    stage: &StageSpec,
+    node: &'a NodeHandle,
+    access: &'a gents_store::config_client::ConfigAccess,
+    stage: &'a StageSpec,
     deadline: Option<Duration>,
     started: Instant,
-) -> Result<(Option<String>, StageSubmission)> {
+}
+
+async fn submit(args: StageSubmitArgs<'_>) -> Result<(Option<String>, StageSubmission)> {
+    let StageSubmitArgs {
+        spec,
+        env,
+        node_index,
+        node,
+        access,
+        stage,
+        deadline,
+        started,
+    } = args;
+    let stage_agent_did = env.agent_did_for_node(node_index);
     let Some(seed) = &stage.seed else {
         let request_id = uuid::Uuid::new_v4().to_string();
         await_session_goal_observation_ready(
@@ -644,20 +682,22 @@ async fn submit(
         .await?;
         env.scope.record_stage_request(&request_id);
         if let Some(bindings) = env.bindings {
-            bindings.record_submitted(
-                &stage.stage_id,
-                node_index,
-                node.did(),
-                Some(&request_id),
-                None,
-            );
+            bindings
+                .record_submitted_async(
+                    &stage.stage_id,
+                    node_index,
+                    node.did(),
+                    Some(&request_id),
+                    None,
+                )
+                .await;
         }
         submit_stage(
             access,
             env.tenant.user_identity(),
             node.did(),
             &env.locator.session_id,
-            env.agent_did,
+            stage_agent_did,
             stage,
             &request_id,
         )

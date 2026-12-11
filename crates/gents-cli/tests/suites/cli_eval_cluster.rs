@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use gents::eval::{load_trials, load_verdicts, OutcomeKind};
 use gents::DocumentRuntimeOptions;
@@ -10,7 +9,7 @@ use gents_documents::{
 };
 use gents_eval::checks::CheckRegistry;
 use gents_eval::runner::embedded::{
-    boot_dedicated_child_cluster, capture_on_cluster, HostDrivenExecutor,
+    boot_dedicated_child_cluster, capture_on_cluster, BootClusterOptions, HostDrivenExecutor,
 };
 use gents_eval::runner::{
     read_stage_bindings, resume, run, Capture, CaptureResult, CellRequest, CellSource,
@@ -216,7 +215,7 @@ async fn in_process_and_child_process_executors_produce_identical_stage_evidence
         pack_dir: pack_dir.clone(),
         pack_digest: pack_digest.clone(),
         agent_slot: "subject".to_owned(),
-        inference: frozen_inference_binding(&backend.endpoint()),
+        inference: frozen_inference_binding(backend.endpoint()),
         inference_slots: Default::default(),
         core_packs: Vec::new(),
         enabled_core_packs: Vec::new(),
@@ -444,8 +443,8 @@ async fn mid_stage_sigkill_records_one_host_result_persists_bindings_resumes_cle
         seed_base: 1000,
         deadline_secs: None,
         concurrency: 1,
-        max_infra_retries: 0,
-        breaker_threshold: 5,
+        max_infra_retries: 1,
+        breaker_threshold: 1,
         purpose: "eval".to_owned(),
         source_commit: "test".to_owned(),
         source_dirty: false,
@@ -470,10 +469,9 @@ async fn mid_stage_sigkill_records_one_host_result_persists_bindings_resumes_cle
     }));
 
     let cancel = CancellationToken::new();
-    let killer_cancel = cancel.clone();
     let registry = CheckRegistry::builtin();
     let run_options = RunOptions::default();
-    let (first_outcome, killed_pid) = nuclei::join!(
+    let (first_result, killed_pid) = nuclei::join!(
         async {
             run(
                 &home.user_access,
@@ -484,7 +482,6 @@ async fn mid_stage_sigkill_records_one_host_result_persists_bindings_resumes_cle
                 &run_options,
             )
             .await
-            .unwrap()
         },
         async {
             held.entered().await;
@@ -493,7 +490,6 @@ async fn mid_stage_sigkill_records_one_host_result_persists_bindings_resumes_cle
                 .await
                 .expect("child pid published")
                 .unwrap();
-            killer_cancel.cancel();
             // SAFETY: pid belongs to our spawned child runtime server.
             unsafe {
                 libc::kill(pid as libc::pid_t, libc::SIGKILL);
@@ -506,6 +502,19 @@ async fn mid_stage_sigkill_records_one_host_result_persists_bindings_resumes_cle
         process_is_dead(killed_pid),
         "killed child runtime server pid {killed_pid} must not remain alive"
     );
+    let first_error = first_result
+        .expect_err("mid-stage SIGKILL with breaker_threshold=1 must stop the run as not_evidence");
+    let down = gents_eval::runner::provider_down(&first_error)
+        .unwrap_or_else(|| panic!("expected ProviderDown after SIGKILL: {first_error:#}"));
+    assert_eq!(
+        down.cause,
+        gents_eval::runner::ProviderDownCause::NoEvidence { consecutive: 1 }
+    );
+    assert!(down.outcome.breaker_tripped, "{:#?}", down.outcome);
+    assert_eq!(down.outcome.completed, 1, "{:#?}", down.outcome);
+    assert_eq!(down.outcome.abandoned, 0, "{:#?}", down.outcome);
+    assert!(!down.outcome.cancelled, "{:#?}", down.outcome);
+
     let trials_after_crash = load_trials(&home.user_access, &owner, run_id)
         .await
         .unwrap();
@@ -514,12 +523,9 @@ async fn mid_stage_sigkill_records_one_host_result_persists_bindings_resumes_cle
         1,
         "mid-stage SIGKILL must record exactly one host-written trial attempt: {trials_after_crash:#?}"
     );
-    assert_eq!(first_outcome.completed, 0, "{first_outcome:#?}");
     assert!(
-        trials_after_crash[0].completion.is_none()
-            || first_outcome.not_evidence == 1
-            || first_outcome.abandoned == 1,
-        "crashed attempt must not pass: {trials_after_crash:#?}"
+        trials_after_crash[0].completion.is_some(),
+        "host must finalize the crashed attempt as not_evidence: {trials_after_crash:#?}"
     );
 
     let first_trial_dir = runs_dir
@@ -601,7 +607,7 @@ async fn dedicated_multinode_pinc_cluster_survives_peer_kill_restart_and_capture
         pack_dir,
         pack_digest,
         agent_slot: "subject".to_owned(),
-        inference: frozen_inference_binding(&backend.endpoint()),
+        inference: frozen_inference_binding(backend.endpoint()),
         inference_slots: Default::default(),
         core_packs: Vec::new(),
         enabled_core_packs: Vec::new(),
@@ -614,16 +620,17 @@ async fn dedicated_multinode_pinc_cluster_survives_peer_kill_restart_and_capture
         review: Default::default(),
     };
 
-    let (cluster, mut tenant, locator) = boot_dedicated_child_cluster(
-        &gents_binary(),
-        dir.path(),
-        2,
-        &spec,
-        &[],
+    let gents_bin = gents_binary();
+    let (cluster, mut tenant, locator) = boot_dedicated_child_cluster(BootClusterOptions {
+        binary: &gents_bin,
+        base_dir: dir.path(),
+        node_count: 2,
+        spec: &spec,
+        core_pack_archives: &[],
         evaluator,
         capability,
-        &edge,
-    )
+        edge: &edge,
+    })
     .await
     .unwrap();
 
@@ -674,13 +681,7 @@ async fn dedicated_multinode_pinc_cluster_survives_peer_kill_restart_and_capture
         "peer 1 pid {pid_before} must be dead after kill_node"
     );
 
-    nuclei::time::timeout(
-        Duration::from_secs(60),
-        cluster.restart_node(1, &mut tenant),
-    )
-    .await
-    .expect("peer 1 restart timed out")
-    .unwrap();
+    cluster.restart_node(1, &mut tenant).await.unwrap();
 
     let restarted = cluster.node(1).unwrap();
     assert!(restarted.control().is_running());

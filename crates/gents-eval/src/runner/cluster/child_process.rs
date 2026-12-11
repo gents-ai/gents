@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use gents_store::local::document_acp::DocumentAcp;
 use gents_store::local::home::{write_init_config, StoredInitConfig};
 use gents_store::local::store_key::{home_key_file, StoreEncryption};
-use nuclei::io::{AsyncBufReadExt, BufReader};
+use nuclei::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use nuclei::process::Command;
 use nuclei::sync::{oneshot, watch};
 use serde_json::Value;
@@ -161,12 +161,16 @@ struct ReadinessInfo {
     node_did: String,
     p2p_peer_id: Option<String>,
     p2p_listen_addresses: Vec<String>,
+    event_sources_reconciled: bool,
+    event_sources_error: Option<String>,
 }
 
 struct SharedChildState {
     graphql_url: String,
     p2p_peer_id: Option<String>,
     p2p_listen_addresses: Vec<String>,
+    event_sources_reconciled: bool,
+    event_sources_error: Option<String>,
     exited_rx: watch::Receiver<bool>,
 }
 
@@ -175,6 +179,15 @@ struct LiveChild {
     supervisor: nuclei::Task<()>,
     bridge: Option<nuclei::Task<()>>,
     container_name: Option<String>,
+    _control_dir: Option<tempfile::TempDir>,
+}
+
+struct ContainerLaunch {
+    cmd: Command,
+    container_name: String,
+    bridge_url: String,
+    bridge_task: nuclei::Task<()>,
+    control_dir: tempfile::TempDir,
 }
 
 /// Default [`NodeControl`] backed by a served `gents runtime server` child OS process.
@@ -184,6 +197,7 @@ pub struct ChildProcessNodeControl {
     config: ChildProcessConfig,
     pinned_p2p_port: Option<u16>,
     pid: Arc<AtomicU32>,
+    active_container: Arc<Mutex<Option<String>>>,
     running: Arc<AtomicBool>,
     shared: Mutex<SharedChildState>,
     live: nuclei::sync::Mutex<Option<LiveChild>>,
@@ -201,11 +215,14 @@ impl ChildProcessNodeControl {
             config,
             pinned_p2p_port,
             pid: Arc::new(AtomicU32::new(0)),
+            active_container: Arc::new(Mutex::new(None)),
             running: Arc::new(AtomicBool::new(false)),
             shared: Mutex::new(SharedChildState {
                 graphql_url: String::new(),
                 p2p_peer_id: None,
                 p2p_listen_addresses: Vec::new(),
+                event_sources_reconciled: false,
+                event_sources_error: None,
                 exited_rx,
             }),
             live: nuclei::sync::Mutex::new(None),
@@ -235,13 +252,15 @@ impl ChildProcessNodeControl {
                     shared.graphql_url = info.graphql_url;
                     shared.p2p_peer_id = info.p2p_peer_id;
                     shared.p2p_listen_addresses = info.p2p_listen_addresses;
+                    shared.event_sources_reconciled = info.event_sources_reconciled;
+                    shared.event_sources_error = info.event_sources_error;
                     return Ok(url);
                 }
                 Err(error) => {
+                    // Retry port allocation on premature startup exit without
+                    // inspecting third-party error text outside an adapter classifier.
                     let retryable = attempt + 1 < MAX_SPAWN_ATTEMPTS
-                        && matches!(&error, ClusterError::PrematureExit { detail, .. }
-                            if detail.contains("Address already in use")
-                                || detail.contains("already in use"));
+                        && matches!(&error, ClusterError::PrematureExit { .. });
                     last_error = Some(error);
                     if !retryable {
                         break;
@@ -256,14 +275,29 @@ impl ChildProcessNodeControl {
     }
 
     async fn spawn_once(&self, http_port: u16) -> Result<ReadinessInfo, ClusterError> {
-        let (mut cmd, container_name, host_bridge) = match &self.config.container {
-            Some(container) => self.build_container_command(container).await?,
-            None => (self.build_direct_command(http_port), None, None),
+        let (mut cmd, container_name, host_bridge, control_dir) = match &self.config.container {
+            Some(container) => {
+                let launch = self.build_container_command(container).await?;
+                (
+                    launch.cmd,
+                    Some(launch.container_name),
+                    Some((launch.bridge_url, launch.bridge_task)),
+                    Some(launch.control_dir),
+                )
+            }
+            None => (self.build_direct_command(http_port), None, None, None),
         };
         cmd.stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+
+        if let Some(name) = &container_name {
+            *self
+                .active_container
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(name.clone());
+        }
 
         let mut child = cmd.spawn().map_err(|source| ClusterError::Spawn {
             home: self.config.home_dir.clone(),
@@ -279,15 +313,16 @@ impl ChildProcessNodeControl {
             let tail = stderr_tail.clone();
             nuclei::spawn(async move {
                 let mut reader = BufReader::new(stderr).lines();
-                let mut file = std::fs::OpenOptions::new()
+                let mut file = nuclei::fs::OpenOptions::new()
                     .create(true)
                     .append(true)
                     .open(&stderr_log)
+                    .await
                     .ok();
                 while let Ok(Some(line)) = reader.next_line().await {
                     if let Some(f) = file.as_mut() {
-                        use std::io::Write as _;
-                        let _ = writeln!(f, "{line}");
+                        let _ = f.write_all(line.as_bytes()).await;
+                        let _ = f.write_all(b"\n").await;
                     }
                     let mut buf = tail
                         .lock()
@@ -315,16 +350,17 @@ impl ChildProcessNodeControl {
             nuclei::spawn(async move {
                 let mut ready_tx = Some(ready_tx);
                 let mut reader = BufReader::new(stdout).lines();
-                let mut file = std::fs::OpenOptions::new()
+                let mut file = nuclei::fs::OpenOptions::new()
                     .create(true)
                     .append(true)
                     .open(&stdout_log)
+                    .await
                     .ok();
                 let mut accumulated = String::new();
                 while let Ok(Some(line)) = reader.next_line().await {
                     if let Some(f) = file.as_mut() {
-                        use std::io::Write as _;
-                        let _ = writeln!(f, "{line}");
+                        let _ = f.write_all(line.as_bytes()).await;
+                        let _ = f.write_all(b"\n").await;
                     }
                     {
                         let mut buf = tail
@@ -410,6 +446,7 @@ impl ChildProcessNodeControl {
             supervisor,
             bridge: bridge_task,
             container_name,
+            _control_dir: control_dir,
         });
 
         let mut exited_watch = exited_rx;
@@ -495,11 +532,11 @@ impl ChildProcessNodeControl {
     async fn build_container_command(
         &self,
         container: &ContainerSpec,
-    ) -> Result<(Command, Option<String>, Option<(String, nuclei::Task<()>)>), ClusterError> {
-        let control_dir = self.config.home_dir.join("control-sock");
-        std::fs::create_dir_all(&control_dir)?;
-        let control_sock = control_dir.join("graphql.sock");
-        let _ = std::fs::remove_file(&control_sock);
+    ) -> Result<ContainerLaunch, ClusterError> {
+        // Use a short host-only tempdir under /tmp so the Unix socket path stays
+        // well below Linux's 107-byte sun_path limit and outside `/eval/home`.
+        let control_dir = tempfile::Builder::new().prefix("ge-").tempdir_in("/tmp")?;
+        let control_sock = control_dir.path().join("g.sock");
         let (bridge_url, bridge_task) = spawn_tcp_to_unix_bridge(control_sock).await?;
         let container_name = format!(
             "gents-eval-{}",
@@ -513,13 +550,18 @@ impl ChildProcessNodeControl {
         #[cfg(not(unix))]
         let (uid, gid) = (1000u32, 1000u32);
         let container_port = 9494u16;
+        let p2p_flag = if let Some(p2p_port) = self.pinned_p2p_port {
+            format!("--p2p-transport pinc --p2p-bind-addr 127.0.0.1 --p2p-port {p2p_port}")
+        } else {
+            "--p2p-transport none".to_owned()
+        };
         let script = format!(
             "python3 -B /launcher/relay.py forward --port {model_port} --socket /relay/model.sock & \
-             python3 -B /launcher/relay.py bridge --socket /control/graphql.sock --port {container_port} & \
+             python3 -B /launcher/relay.py bridge --socket /control/g.sock --port {container_port} & \
              exec /opt/gents/bin/gents runtime server \
                --home /eval/home --key-path /eval/home/node.key --http-port {container_port} \
                --no-keychain-prompts --tool-ceiling readwrite --tool-root /workspace \
-               --bash-mode {bash_mode} --store-memory desktop --p2p-transport none",
+               --bash-mode {bash_mode} --store-memory desktop {p2p_flag}",
             model_port = container.model_port,
             bash_mode = self.config.bash_mode.as_cli_arg(),
         );
@@ -586,7 +628,10 @@ impl ChildProcessNodeControl {
                 container.relay_script.display()
             ),
             "--mount",
-            &format!("type=bind,src={},dst=/control", control_dir.display()),
+            &format!(
+                "type=bind,src={},dst=/control",
+                control_dir.path().display()
+            ),
             &container.image_id,
             "bash",
             "-euo",
@@ -594,13 +639,33 @@ impl ChildProcessNodeControl {
             "-c",
             &script,
         ]);
-        Ok((cmd, Some(container_name), Some((bridge_url, bridge_task))))
+        Ok(ContainerLaunch {
+            cmd,
+            container_name,
+            bridge_url,
+            bridge_task,
+            control_dir,
+        })
     }
 
     async fn terminate_live(&self, mode: KillMode) {
         let live = self.live.lock().await.take();
         if let Some(mut live) = live {
             if let Some(container_name) = live.container_name.take() {
+                if matches!(mode, KillMode::Graceful) {
+                    let _ = Command::new("docker")
+                        .args(["kill", "--signal=SIGTERM", &container_name])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status()
+                        .await;
+                    if let Some(tx) = live.kill_tx.take() {
+                        let _ = tx.send(KillMode::Graceful);
+                    }
+                    let _ = nuclei::time::timeout(GRACEFUL_SHUTDOWN_TIMEOUT, &mut live.supervisor)
+                        .await;
+                }
                 let _ = Command::new("docker")
                     .args(["rm", "-f", &container_name])
                     .stdin(Stdio::null())
@@ -608,6 +673,10 @@ impl ChildProcessNodeControl {
                     .stderr(Stdio::null())
                     .status()
                     .await;
+                *self
+                    .active_container
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             }
             if let Some(tx) = live.kill_tx.take() {
                 let _ = tx.send(mode);
@@ -635,11 +704,24 @@ impl ChildProcessNodeControl {
 
 impl Drop for ChildProcessNodeControl {
     fn drop(&mut self) {
+        let container_name = self
+            .active_container
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(name) = container_name {
+            let _ = std::process::Command::new("docker")
+                .args(["rm", "-f", &name])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+        }
         let pid = self.pid.swap(0, Ordering::AcqRel);
-        self.running.store(false, Ordering::Release);
-        if pid != 0 {
+        let was_running = self.running.swap(false, Ordering::AcqRel);
+        if was_running && pid != 0 {
             #[cfg(unix)]
-            // SAFETY: pid belongs to our direct child process, not yet reaped.
+            // SAFETY: pid belongs to our direct child process while running is true.
             unsafe {
                 libc::kill(pid as libc::pid_t, libc::SIGKILL);
             }
@@ -684,6 +766,19 @@ impl NodeControl for ChildProcessNodeControl {
             return Err(ClusterError::EventSources {
                 node_did: self.config.node_did.clone(),
                 detail: "child runtime server is not running".to_owned(),
+            });
+        }
+        let shared = self.shared();
+        if let Some(error) = &shared.event_sources_error {
+            return Err(ClusterError::EventSources {
+                node_did: self.config.node_did.clone(),
+                detail: error.clone(),
+            });
+        }
+        if !shared.event_sources_reconciled {
+            return Err(ClusterError::EventSources {
+                node_did: self.config.node_did.clone(),
+                detail: "child runtime server did not report event sources reconciled".to_owned(),
             });
         }
         Ok(())
@@ -779,11 +874,21 @@ fn parse_readiness_json(stdout: &str) -> Option<ReadinessInfo> {
                             .collect()
                     })
                     .unwrap_or_default();
+                let event_sources_reconciled = value
+                    .get("event_sources_reconciled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let event_sources_error = value
+                    .get("event_sources_error")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
                 return Some(ReadinessInfo {
                     graphql_url,
                     node_did,
                     p2p_peer_id,
                     p2p_listen_addresses,
+                    event_sources_reconciled,
+                    event_sources_error,
                 });
             }
         }

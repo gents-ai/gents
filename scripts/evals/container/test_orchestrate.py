@@ -74,12 +74,14 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
             return FakeProc()
 
         relays = Mock()
-        with patch.object(orchestrate.subprocess, "Popen", side_effect=fake_popen):
-            run.run_slot(slots[0], run.replicas[0], relays)
+        with patch.dict(os.environ, {"SECRET_HOST_TOKEN": "must-not-leak"}, clear=False):
+            with patch.object(orchestrate.subprocess, "Popen", side_effect=fake_popen):
+                run.run_slot(slots[0], run.replicas[0], relays)
         relays.start.assert_not_called()
         relays.stop.assert_not_called()
         self.assertEqual(captured["env"]["GENTS_EVAL_COMMAND_EXECUTION"], "off")
         self.assertEqual(captured["env"]["GENTS_EVAL_EXECUTOR"], "child-process")
+        self.assertNotIn("SECRET_HOST_TOKEN", captured["env"])
         self.assertNotIn("GENTS_EVAL_ALLOW_HOST_BASH", captured["env"])
         self.assertNotIn("GENTS_EVAL_CONTAINER_SPEC", captured["env"])
         summary = orchestrate.summarize(run, slots)
@@ -112,19 +114,39 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
             return FakeProc()
 
         relays = Mock()
-        with patch.object(orchestrate.subprocess, "Popen", side_effect=fake_popen):
-            run.run_slot(slots[0], run.replicas[0], relays)
+        docker_calls = []
+
+        def fake_docker_run(cmd, **kwargs):
+            docker_calls.append(cmd)
+            if cmd[:2] == ["docker", "ps"]:
+                return subprocess.CompletedProcess(cmd, 0, stdout="deadbeef1234\n", stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "sk-must-not-leak"}, clear=False):
+            with patch.object(orchestrate.subprocess, "Popen", side_effect=fake_popen):
+                with patch.object(orchestrate.subprocess, "run", side_effect=fake_docker_run):
+                    run.run_slot(slots[0], run.replicas[0], relays)
         relays.start.assert_called_once()
         relays.stop.assert_called_once()
+        self.assertNotIn("OPENAI_API_KEY", captured["env"])
         self.assertEqual(captured["env"]["GENTS_EVAL_ALLOW_HOST_BASH"], "1")
+        self.assertEqual(
+            docker_calls,
+            [
+                ["docker", "ps", "-q", "--filter", "label=gents-eval-run=host-driven",
+                 "--filter", f"label=gents-eval-slot={slots[0]}"],
+                ["docker", "rm", "-f", "deadbeef1234"],
+            ],
+        )
         spec_path = pathlib.Path(captured["env"]["GENTS_EVAL_CONTAINER_SPEC"])
         container_spec = json.loads(spec_path.read_text())
         self.assertEqual(container_spec["image_id"], IMAGE_ID)
         self.assertEqual(container_spec["model_port"], 18781)
         self.assertEqual(container_spec["slot_id"], slots[0])
         summary = orchestrate.summarize(run, slots)
-        self.assertEqual(summary["results"], "grader-written")
+        self.assertEqual(summary["results"], "unauthenticated")
         self.assertIn("--network none", summary["results_note"])
+        self.assertIn("shares a UID", summary["results_note"])
         self.assertEqual(summary["totals"]["pass"], 1)
 
     def test_unrestricted_mode_requires_a_pinned_image_id(self):

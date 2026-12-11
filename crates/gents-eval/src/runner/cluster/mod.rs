@@ -544,6 +544,18 @@ impl StageBindingStore {
         store
     }
 
+    pub async fn record_submitted_async(
+        &self,
+        stage_id: &str,
+        node_index: usize,
+        node_did: &str,
+        request_id: Option<&str>,
+        seed_doc_id: Option<&str>,
+    ) {
+        self.apply_submitted(stage_id, node_index, node_did, request_id, seed_doc_id);
+        self.flush_async().await;
+    }
+
     pub fn record_submitted(
         &self,
         stage_id: &str,
@@ -552,22 +564,41 @@ impl StageBindingStore {
         request_id: Option<&str>,
         seed_doc_id: Option<&str>,
     ) {
-        {
-            let mut guard = self
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let entry = guard.stages.entry(stage_id.to_owned()).or_default();
-            entry.node_index = node_index;
-            entry.node_did = node_did.to_owned();
-            if let Some(id) = request_id {
-                entry.request_id = Some(id.to_owned());
-            }
-            if let Some(doc_id) = seed_doc_id {
-                entry.seed_doc_id = Some(doc_id.to_owned());
-            }
+        self.apply_submitted(stage_id, node_index, node_did, request_id, seed_doc_id);
+        self.flush_sync();
+    }
+
+    fn apply_submitted(
+        &self,
+        stage_id: &str,
+        node_index: usize,
+        node_did: &str,
+        request_id: Option<&str>,
+        seed_doc_id: Option<&str>,
+    ) {
+        let mut guard = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let entry = guard.stages.entry(stage_id.to_owned()).or_default();
+        entry.node_index = node_index;
+        entry.node_did = node_did.to_owned();
+        if let Some(id) = request_id {
+            entry.request_id = Some(id.to_owned());
         }
-        self.flush();
+        if let Some(doc_id) = seed_doc_id {
+            entry.seed_doc_id = Some(doc_id.to_owned());
+        }
+    }
+
+    pub async fn record_finished_async(
+        &self,
+        stage_id: &str,
+        terminal_state: Option<&str>,
+        failure_kind: Option<&str>,
+    ) {
+        self.apply_finished(stage_id, terminal_state, failure_kind);
+        self.flush_async().await;
     }
 
     pub fn record_finished(
@@ -576,16 +607,23 @@ impl StageBindingStore {
         terminal_state: Option<&str>,
         failure_kind: Option<&str>,
     ) {
-        {
-            let mut guard = self
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let entry = guard.stages.entry(stage_id.to_owned()).or_default();
-            entry.terminal_state = terminal_state.map(str::to_owned);
-            entry.failure_kind = failure_kind.map(str::to_owned);
-        }
-        self.flush();
+        self.apply_finished(stage_id, terminal_state, failure_kind);
+        self.flush_sync();
+    }
+
+    fn apply_finished(
+        &self,
+        stage_id: &str,
+        terminal_state: Option<&str>,
+        failure_kind: Option<&str>,
+    ) {
+        let mut guard = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let entry = guard.stages.entry(stage_id.to_owned()).or_default();
+        entry.terminal_state = terminal_state.map(str::to_owned);
+        entry.failure_kind = failure_kind.map(str::to_owned);
     }
 
     pub fn snapshot(&self) -> StageBindingRecord {
@@ -595,21 +633,37 @@ impl StageBindingStore {
             .clone()
     }
 
-    fn flush(&self) {
+    async fn flush_async(&self) {
+        let Some(path) = self.path.clone() else {
+            return;
+        };
+        let snapshot = self.snapshot();
+        nuclei::task::spawn_blocking(move || flush_binding_record(&path, &snapshot)).await;
+    }
+
+    fn flush_sync(&self) {
         let Some(path) = &self.path else {
             return;
         };
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
         let snapshot = self.snapshot();
-        if let Err(error) = write_json_atomically(path, &snapshot) {
-            tracing::warn!(
-                path = %path.display(),
-                error = %format!("{error:#}"),
-                "eval stage bindings were not persisted"
-            );
-        }
+        flush_binding_record(path, &snapshot);
+    }
+
+    fn flush(&self) {
+        self.flush_sync();
+    }
+}
+
+fn flush_binding_record(path: &Path, snapshot: &StageBindingRecord) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Err(error) = write_json_atomically(path, snapshot) {
+        tracing::warn!(
+            path = %path.display(),
+            error = %format!("{error:#}"),
+            "eval stage bindings were not persisted"
+        );
     }
 }
 

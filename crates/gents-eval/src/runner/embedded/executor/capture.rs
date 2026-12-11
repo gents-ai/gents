@@ -119,13 +119,18 @@ async fn run_cluster_wide_capture(
     bindings: CaptureBindings<'_>,
     results: &mut BTreeMap<String, CaptureResult>,
 ) {
+    let name = capture_name_of(capture);
     let mut merged_rows = Vec::new();
     let mut merged_collections = Vec::new();
-    let mut capture_name = None;
     let mut kind = None;
     for index in 0..cluster.len() {
         let (Ok(node), Ok(access)) = (cluster.node(index), tenant.access(index)) else {
-            continue;
+            tracing::warn!(
+                capture = %name,
+                node_index = index,
+                "all-node capture omitted because node access was unavailable"
+            );
+            return;
         };
         let mut per_node = BTreeMap::new();
         for (existing_name, existing_val) in results.iter() {
@@ -141,46 +146,54 @@ async fn run_cluster_wide_capture(
             &mut per_node,
         )
         .await;
-        let name = capture_name_of(capture);
-        capture_name = Some(name.to_owned());
-        if let Some(result) = per_node.remove(name) {
-            match result {
-                CaptureResult::Documents { rows } => {
-                    kind = Some("documents");
-                    for mut row in rows {
-                        if let Some(obj) = row.as_object_mut() {
-                            obj.insert("_node_did".into(), Value::String(node.did().to_owned()));
-                            obj.insert("_node_index".into(), serde_json::json!(index));
-                        }
-                        merged_rows.push(row);
+        let Some(result) = per_node.remove(name) else {
+            // Never publish partial cluster-wide rows as complete evidence: a
+            // zero-row or max-count check could otherwise pass while a peer failed.
+            tracing::warn!(
+                capture = %name,
+                node_index = index,
+                node_did = %node.did(),
+                "all-node capture failed on peer; omitting incomplete merged capture"
+            );
+            return;
+        };
+        match result {
+            CaptureResult::Documents { rows } => {
+                kind = Some("documents");
+                for mut row in rows {
+                    if let Some(obj) = row.as_object_mut() {
+                        obj.insert("_node_did".into(), Value::String(node.did().to_owned()));
+                        obj.insert("_node_index".into(), serde_json::json!(index));
                     }
+                    merged_rows.push(row);
                 }
-                CaptureResult::Schema { collections } => {
-                    kind = Some("schema");
-                    merged_collections.extend(collections);
-                }
-                CaptureResult::Files { .. } => {
-                    results.insert(name.to_owned(), result);
-                    return;
-                }
+            }
+            CaptureResult::Schema { collections } => {
+                kind = Some("schema");
+                merged_collections.extend(collections);
+            }
+            CaptureResult::Files { .. } => {
+                results.insert(name.to_owned(), result);
+                return;
             }
         }
     }
-    if let Some(name) = capture_name {
-        match kind {
-            Some("documents") => {
-                results.insert(name, CaptureResult::Documents { rows: merged_rows });
-            }
-            Some("schema") => {
-                results.insert(
-                    name,
-                    CaptureResult::Schema {
-                        collections: merged_collections,
-                    },
-                );
-            }
-            _ => {}
+    match kind {
+        Some("documents") => {
+            results.insert(
+                name.to_owned(),
+                CaptureResult::Documents { rows: merged_rows },
+            );
         }
+        Some("schema") => {
+            results.insert(
+                name.to_owned(),
+                CaptureResult::Schema {
+                    collections: merged_collections,
+                },
+            );
+        }
+        _ => {}
     }
 }
 
@@ -788,6 +801,19 @@ fn capture_files(
     }
 }
 
+const MAX_CAPTURE_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
+fn open_workspace_regular_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    opts.open(path)
+}
+
 fn collect_files(
     workspace: &Path,
     glob: &str,
@@ -818,25 +844,81 @@ fn collect_files(
             .to_str()
             .with_context(|| format!("{} is not UTF-8", path.display()))?
             .to_string();
-        if !path.is_file() {
+        let sym_meta = match std::fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(_) => {
+                non_files.push(relative);
+                continue;
+            }
+        };
+        if sym_meta.file_type().is_symlink() {
+            match path.canonicalize() {
+                Ok(resolved) if resolved.starts_with(&resolved_workspace) => {
+                    non_files.push(relative);
+                }
+                Ok(_) => {
+                    tracing::warn!(
+                        path = %path.display(),
+                        workspace = %resolved_workspace.display(),
+                        "eval file capture skipped a symlink resolving outside the trial workspace"
+                    );
+                    outside_workspace.push(relative);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    non_files.push(relative);
+                }
+                Err(_) => {
+                    tracing::warn!(
+                        path = %path.display(),
+                        workspace = %resolved_workspace.display(),
+                        "eval file capture skipped an unresolvable symlink"
+                    );
+                    outside_workspace.push(relative);
+                }
+            }
+            continue;
+        }
+        if !sym_meta.file_type().is_file() {
             non_files.push(relative);
             continue;
         }
-        let inside = path
-            .canonicalize()
-            .is_ok_and(|resolved| resolved.starts_with(&resolved_workspace));
-        if !inside {
+        let parent_inside = path
+            .parent()
+            .and_then(|parent| parent.canonicalize().ok())
+            .is_some_and(|resolved| resolved.starts_with(&resolved_workspace));
+        if !parent_inside {
             tracing::warn!(
                 path = %path.display(),
                 workspace = %resolved_workspace.display(),
-                "eval file capture skipped a match that resolves outside the trial workspace"
+                "eval file capture skipped a match whose parent resolves outside the trial workspace"
             );
             outside_workspace.push(relative);
             continue;
         }
-        let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+        let file = match open_workspace_regular_file(&path) {
+            Ok(file) => file,
+            Err(error) if error.raw_os_error() == Some(libc::ELOOP) => {
+                outside_workspace.push(relative);
+                continue;
+            }
+            Err(error) => {
+                return Err(error).with_context(|| format!("opening {}", path.display()));
+            }
+        };
+        let opened_meta = file
+            .metadata()
+            .with_context(|| format!("stat {}", path.display()))?;
+        if !opened_meta.file_type().is_file() {
+            non_files.push(relative);
+            continue;
+        }
         let keep_text = text_paths.contains(&relative);
-        files.push(FileRef::new(relative, bytes, keep_text));
+        files.push(FileRef::from_reader(
+            relative,
+            file,
+            keep_text,
+            MAX_CAPTURE_FILE_BYTES,
+        )?);
     }
     files.sort_by(|left, right| left.path.cmp(&right.path));
     outside_workspace.sort();

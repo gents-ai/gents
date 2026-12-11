@@ -358,6 +358,56 @@ impl FileRef {
             text,
         }
     }
+
+    pub fn from_reader<R>(
+        path: String,
+        mut reader: R,
+        keep_text: bool,
+        max_bytes: u64,
+    ) -> anyhow::Result<Self>
+    where
+        R: std::io::Read,
+    {
+        let mut hasher = Sha256::new();
+        let mut buf = [0u8; 64 * 1024];
+        let mut total: u64 = 0;
+        let mut kept: Vec<u8> = Vec::new();
+        let mut over_text_limit = false;
+        loop {
+            let n = reader.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            total = total.saturating_add(n as u64);
+            anyhow::ensure!(
+                total <= max_bytes,
+                "captured file {path:?} exceeds maximum capture size ({max_bytes} bytes)"
+            );
+            hasher.update(&buf[..n]);
+            if keep_text && !over_text_limit {
+                if kept.len() as u64 + n as u64 > FILE_TEXT_LIMIT_BYTES {
+                    over_text_limit = true;
+                    kept.clear();
+                } else {
+                    kept.extend_from_slice(&buf[..n]);
+                }
+            }
+        }
+        let sha256 = format!("{:x}", hasher.finalize());
+        let text = keep_text.then(|| {
+            if over_text_limit {
+                FileText::OverLimit
+            } else {
+                String::from_utf8(kept).map_or(FileText::NotUtf8, FileText::Kept)
+            }
+        });
+        Ok(Self {
+            path,
+            sha256,
+            bytes: total,
+            text,
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -493,6 +543,12 @@ pub trait TrialExecutor: Send + Sync {
 
     fn wants_script_key(&self) -> bool {
         false
+    }
+
+    /// How many DefraDB nodes one trial occupies, used to budget in-process
+    /// trial concurrency against `EMBEDDED_TRIAL_CEILING`.
+    fn nodes_per_trial(&self) -> usize {
+        1
     }
 
     /// Creates the trial's identity (and, for embedded, its home) so the

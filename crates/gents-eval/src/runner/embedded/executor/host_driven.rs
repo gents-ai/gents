@@ -9,7 +9,7 @@ use gents_store::identity::NodeIdentity;
 use nuclei::sync::{watch, CancellationToken, Semaphore};
 
 use super::evidence::anchor;
-use super::install::{install, InstalledTrial};
+use super::install::{install, install_with_runtime_workspace, InstalledTrial};
 use super::scope::{TrialScope, TrialScopeHandle};
 use super::stage::{run_stages, StageEnv};
 use super::usage::{subject_usage, trial_charge, trial_rows};
@@ -41,7 +41,7 @@ pub enum NodeBackend {
         binary: PathBuf,
     },
     InProcess {
-        runtime_options: DocumentRuntimeOptions,
+        runtime_options: Box<DocumentRuntimeOptions>,
     },
 }
 
@@ -50,12 +50,14 @@ enum ProvisionedNodes {
         home_dirs: Vec<PathBuf>,
         node_dids: Vec<String>,
         primary_installed: InstalledTrial,
+        peer_agent_dids: Vec<String>,
         fixture: Option<FixtureServer>,
         bound_spec: TrialSpec,
     },
     InProcess {
         homes: Vec<EmbeddedHome>,
         primary_installed: InstalledTrial,
+        peer_agent_dids: Vec<String>,
         fixture: Option<FixtureServer>,
         bound_spec: TrialSpec,
     },
@@ -126,7 +128,9 @@ impl HostDrivenExecutor {
         }
         Ok(Self {
             placement,
-            backend: NodeBackend::InProcess { runtime_options },
+            backend: NodeBackend::InProcess {
+                runtime_options: Box::new(runtime_options),
+            },
             runs_dir,
             edge,
             install_gate: Arc::new(Semaphore::new(INSTALL_CONCURRENCY)),
@@ -241,6 +245,11 @@ impl HostDrivenExecutor {
         let workspace = self.workspace_dir_for_trial(&spec.trial_id, &spec.trial_dir);
         std::fs::create_dir_all(&workspace)
             .with_context(|| format!("creating {}", workspace.display()))?;
+        anyhow::ensure!(
+            !(self.container_spec.is_some()
+                && crate::runner::harness::trial_server(spec)?.is_some()),
+            "contained --network none trials cannot reach host loopback fixture servers"
+        );
         let (bound_spec, fixture) = harnessed(spec).await?;
         let node_count = self.placement.node_count();
         let _permit = self
@@ -249,23 +258,39 @@ impl HostDrivenExecutor {
             .await
             .context("install gate closed")?;
 
+        let runtime_workspace = if self.container_spec.is_some() {
+            PathBuf::from("/workspace")
+        } else {
+            workspace.clone()
+        };
         let mut node_dids = Vec::with_capacity(node_count);
         let mut home_dirs = Vec::with_capacity(node_count);
         let mut retained_homes = Vec::new();
         let mut primary_installed = None;
+        let mut peer_agent_dids = Vec::new();
 
         for index in 0..node_count {
             let dir = Self::node_home_dir(&spec.trial_dir, index);
-            let mut home = opened(&self.edge, {
+            let mut home = match opened(&self.edge, {
                 let dir = dir.clone();
                 move || async move { EmbeddedHome::create_retained(&dir).await }
             })
-            .await?;
+            .await
+            {
+                Ok(home) => home,
+                Err(error) => {
+                    for prev in retained_homes {
+                        close(prev).await;
+                    }
+                    return Err(error);
+                }
+            };
             home.set_evaluator(evaluator.clone(), capability.clone());
-            let installed = match install(
+            let installed = match install_with_runtime_workspace(
                 &bound_spec,
                 &home,
                 &workspace,
+                &runtime_workspace,
                 self.core_pack_archives,
                 self.isolation,
             )
@@ -283,6 +308,8 @@ impl HostDrivenExecutor {
             let did = home.did().to_owned();
             if index == 0 {
                 primary_installed = Some(installed);
+            } else {
+                peer_agent_dids.push(installed.agent_did);
             }
             node_dids.push(did.clone());
             home_dirs.push(dir.clone());
@@ -292,16 +319,23 @@ impl HostDrivenExecutor {
                     gents_store::local::home::wait_for_store_release(&dir, &dir.join("data"))
                         .await
                         .context("waiting for trial home store lock release before spawning child server")?;
-                    if self.container_spec.is_some() {
-                        prepare_home_for_server_with_mount_paths(
-                            &dir,
-                            &did,
-                            Path::new("/eval/home"),
-                            Path::new("/workspace"),
-                        )?;
-                    } else {
-                        prepare_home_for_server(&dir, &did, &workspace)?;
-                    }
+                    let prep_dir = dir.clone();
+                    let prep_did = did.clone();
+                    let prep_workspace = workspace.clone();
+                    let containerized = self.container_spec.is_some();
+                    nuclei::task::spawn_blocking(move || {
+                        if containerized {
+                            prepare_home_for_server_with_mount_paths(
+                                &prep_dir,
+                                &prep_did,
+                                Path::new("/eval/home"),
+                                Path::new("/workspace"),
+                            )
+                        } else {
+                            prepare_home_for_server(&prep_dir, &prep_did, &prep_workspace)
+                        }
+                    })
+                    .await?;
                 }
                 NodeBackend::InProcess { .. } => {
                     retained_homes.push(home);
@@ -328,12 +362,14 @@ impl HostDrivenExecutor {
                 home_dirs,
                 node_dids,
                 primary_installed,
+                peer_agent_dids,
                 fixture,
                 bound_spec,
             },
             NodeBackend::InProcess { .. } => ProvisionedNodes::InProcess {
                 homes: retained_homes,
                 primary_installed,
+                peer_agent_dids,
                 fixture,
                 bound_spec,
             },
@@ -376,11 +412,12 @@ impl HostDrivenExecutor {
             locator,
             workspace,
         } = provisioned;
-        let (bound_spec, fixture, primary_installed, cluster) = match nodes {
+        let (bound_spec, fixture, primary_installed, peer_agent_dids, cluster) = match nodes {
             ProvisionedNodes::ChildProcess {
                 home_dirs,
                 node_dids,
                 primary_installed,
+                peer_agent_dids,
                 fixture,
                 bound_spec,
             } => {
@@ -395,7 +432,7 @@ impl HostDrivenExecutor {
                 let denied_read_paths = trial_denied_read_paths(&self.runs_dir, &spec.trial_dir);
                 let bash_mode = self.bash_mode_for(bound_spec.host_bash);
                 let mut handles = Vec::with_capacity(home_dirs.len());
-                for (dir, did) in home_dirs.into_iter().zip(node_dids.into_iter()) {
+                for (dir, did) in home_dirs.into_iter().zip(node_dids) {
                     let mut config = ChildProcessConfig::new(
                         binary.clone(),
                         dir,
@@ -423,11 +460,18 @@ impl HostDrivenExecutor {
                     Ok(cluster) => cluster,
                     Err(error) => return infrastructure(&spec.trial_id, locator, &error.into()),
                 };
-                (bound_spec, fixture, primary_installed, cluster)
+                (
+                    bound_spec,
+                    fixture,
+                    primary_installed,
+                    peer_agent_dids,
+                    cluster,
+                )
             }
             ProvisionedNodes::InProcess {
                 homes,
                 primary_installed,
+                peer_agent_dids,
                 fixture,
                 bound_spec,
             } => {
@@ -445,7 +489,7 @@ impl HostDrivenExecutor {
                 let mut remaining = homes.into_iter();
                 while let Some(home) = remaining.next() {
                     let (ready_tx, ready_rx) = watch::channel(None);
-                    let mut options = runtime_options.clone();
+                    let mut options = (**runtime_options).clone();
                     options.plugin_home = Some(home.path().to_path_buf());
                     options.runtime_snapshot_observer =
                         Some(Arc::new(EventSourcesReadyObserver(ready_tx)));
@@ -487,7 +531,13 @@ impl HostDrivenExecutor {
                     Ok(cluster) => cluster,
                     Err(error) => return infrastructure(&spec.trial_id, locator, &error.into()),
                 };
-                (bound_spec, fixture, primary_installed, cluster)
+                (
+                    bound_spec,
+                    fixture,
+                    primary_installed,
+                    peer_agent_dids,
+                    cluster,
+                )
             }
         };
 
@@ -522,6 +572,7 @@ impl HostDrivenExecutor {
         );
         let env = StageEnv {
             agent_did: &primary_installed.agent_did,
+            peer_agent_dids: &peer_agent_dids,
             cancel: &cancel,
             cluster: &cluster,
             tenant: &tenant,
@@ -591,6 +642,10 @@ impl TrialExecutor for HostDrivenExecutor {
         self.isolation
     }
 
+    fn nodes_per_trial(&self) -> usize {
+        self.placement.node_count()
+    }
+
     async fn provider_answers(&self, spec: &TrialSpec) -> bool {
         match serde_json::from_value(spec.inference.backend.clone()) {
             Ok(backend) => {
@@ -653,20 +708,35 @@ impl TrialExecutor for HostDrivenExecutor {
     }
 }
 
+/// Parameters for [`boot_dedicated_child_cluster`].
+pub struct BootClusterOptions<'a> {
+    pub binary: &'a Path,
+    pub base_dir: &'a Path,
+    pub node_count: usize,
+    pub spec: &'a TrialSpec,
+    pub core_pack_archives: gents::core_packs::Archives<'a>,
+    pub evaluator: Arc<dyn NodeIdentity>,
+    pub capability: ClientSigningCapability,
+    pub edge: &'a edge::Edge,
+}
+
 /// Boots a `K`-node dedicated child-process cluster with loopback PINC enabled
 /// (`K >= 2`), installing `spec` on every peer through the canonical [`install`]
 /// owner and returning the live [`EvalCluster`], authenticated [`TenantHandle`],
 /// and [`TrialLocator`] for direct host-driven fault-injection and multi-node capture.
 pub async fn boot_dedicated_child_cluster(
-    binary: &Path,
-    base_dir: &Path,
-    node_count: usize,
-    spec: &TrialSpec,
-    core_pack_archives: gents::core_packs::Archives<'_>,
-    evaluator: Arc<dyn NodeIdentity>,
-    capability: ClientSigningCapability,
-    edge: &edge::Edge,
+    options: BootClusterOptions<'_>,
 ) -> Result<(EvalCluster, TenantHandle, TrialLocator)> {
+    let BootClusterOptions {
+        binary,
+        base_dir,
+        node_count,
+        spec,
+        core_pack_archives,
+        evaluator,
+        capability,
+        edge,
+    } = options;
     Placement::dedicated_cluster(node_count).validate()?;
     let workspace = base_dir.join("workspace");
     std::fs::create_dir_all(&workspace)?;
@@ -694,7 +764,13 @@ pub async fn boot_dedicated_child_cluster(
         gents_store::local::home::wait_for_store_release(&home_dir, &home_dir.join("data"))
             .await
             .context("waiting for trial home store lock release before spawning child server")?;
-        prepare_home_for_server(&home_dir, &did, &workspace)?;
+        let prep_dir = home_dir.clone();
+        let prep_did = did.clone();
+        let prep_workspace = workspace.clone();
+        nuclei::task::spawn_blocking(move || {
+            prepare_home_for_server(&prep_dir, &prep_did, &prep_workspace)
+        })
+        .await?;
 
         let mut config = ChildProcessConfig::new(
             binary.to_path_buf(),

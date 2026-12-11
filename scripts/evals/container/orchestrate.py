@@ -13,8 +13,13 @@ Every slot runs its grader and report store directly on the host:
   --cap-drop ALL` container (zero suite JSONs, zero grader, zero report writes
   inside the container), while the host grades over authenticated GraphQL.
 
-In both modes the host grader alone writes `report.json` and `summary.json`,
-so `summary["results"]` is always `"grader-written"`.
+With `command_execution=off`, bash is disabled and the host grader alone writes
+`report.json` and `summary.json`, so `summary["results"]` is `"grader-written"`.
+With `command_execution=unrestricted`, the host grader still writes `report.json`
+and withholds suites/vectors outside the container, but unrestricted bash shares
+a UID with the containerized runtime server (its store, `node.key`, and control
+socket), so `summary["results"]` remains `"unauthenticated"` with an explicit
+note.
 """
 
 import argparse
@@ -52,6 +57,11 @@ IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 SPLITS = {"train", "validation", "held_out"}
 COMMAND_EXECUTION = {"off", "unrestricted"}
 ORDER = {"lpt", "lexical"}
+HOST_ENV_ALLOWLIST = (
+    "PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "USER", "RUST_LOG",
+    "RUST_BACKTRACE", "SSL_CERT_FILE", "SSL_CERT_DIR", "XDG_RUNTIME_DIR",
+    "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG",
+)
 
 
 def now():
@@ -469,6 +479,16 @@ class Run:
         staged = self.dir / "launcher" / "run-ladder.sh"
         return staged if staged.is_file() else HERE.parent / "run-ladder.sh"
 
+    def cleanup_slot_containers(self, slot_id):
+        result = subprocess.run(
+            ["docker", "ps", "-q", "--filter", f"label=gents-eval-run={self.name}",
+             "--filter", f"label=gents-eval-slot={slot_id}"],
+            capture_output=True, text=True,
+        )
+        names = result.stdout.split()
+        if names:
+            subprocess.run(["docker", "rm", "-f", *names], capture_output=True)
+
     def run_slot(self, slot_id, replica, relays):
         slot = self.dir / "slots" / slot_id
         control = slot / "control"
@@ -483,7 +503,7 @@ class Run:
         limits = self.config["limits"]
         timeout = int(limits["trial_secs"])
         host_bash = self.config["command_execution"] == "unrestricted"
-        env = os.environ.copy()
+        env = {key: os.environ[key] for key in HOST_ENV_ALLOWLIST if key in os.environ}
         env.update({
             "GENTS_BIN": str(self.gents_bin),
             "GENTS_EVAL_TARGET": replica.name,
@@ -565,6 +585,8 @@ class Run:
         finally:
             with self.lock:
                 self.running.pop(slot_id, None)
+            if host_bash:
+                self.cleanup_slot_containers(slot_id)
             if socket_path is not None:
                 relays.stop(socket_path)
         self.settle(slot_id, attempt, status, outcome, attempt_eval, spec)
@@ -791,10 +813,11 @@ def summarize(run, slots):
         "suites_dir": run.config.get("suites_dir"), "suites_commit": run.suites_commit,
         "command_execution": run.config["command_execution"],
         "agent_memory": run.agent_memory,
-        "results": "grader-written",
+        "results": "unauthenticated" if host_bash else "grader-written",
         "results_note": (
-            "host-driven grader over authenticated GraphQL with each trial runtime server isolated "
-            "in a --network none read-only container; only the host grader wrote report.json"
+            "host-driven grader wrote report.json and withheld suites/vectors outside the "
+            "--network none read-only container, but unrestricted bash shares a UID with the "
+            "containerized runtime server (its store, node.key, and control socket)"
             if host_bash else
             "host-driven grader over authenticated GraphQL with bash disabled; only the host grader "
             "wrote report.json"

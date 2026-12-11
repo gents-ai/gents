@@ -173,6 +173,7 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
     let cancel = CancellationToken::new();
     let env = StageEnv {
         agent_did: &agent_did,
+        peer_agent_dids: &[],
         cancel: &cancel,
         cluster: &cluster,
         tenant: &tenant,

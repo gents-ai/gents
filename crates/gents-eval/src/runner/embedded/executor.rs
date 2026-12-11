@@ -25,7 +25,8 @@ use nuclei::sync::CancellationToken;
 use self::capture::{run_captures_on_cluster, run_captures_with_access, CaptureBindings};
 use self::evidence::{anchor, session_requests_with_access, trial_usage_with_access};
 pub use self::host_driven::{
-    boot_dedicated_child_cluster, ClusterReadyHook, HostDrivenExecutor, NodeBackend,
+    boot_dedicated_child_cluster, BootClusterOptions, ClusterReadyHook, HostDrivenExecutor,
+    NodeBackend,
 };
 use self::install::install;
 use self::outcome::{
@@ -296,6 +297,7 @@ impl EmbeddedExecutor {
         );
         let environment = StageEnv {
             agent_did: &agent_did,
+            peer_agent_dids: &[],
             cancel: &cancel,
             cluster: &cluster,
             tenant: &tenant,

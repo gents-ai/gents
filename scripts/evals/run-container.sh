@@ -21,12 +21,13 @@
 # orchestrator detached:
 # - `--command-execution off` (default): each slot runs host-side `gents`
 #   directly with `ChildProcess` `gents runtime server --bash-mode off` (zero
-#   Docker container, zero relay socket).
+#   Docker container, zero relay socket; `results: grader-written`).
 # - `--command-execution unrestricted`: each trial's `gents runtime server`
 #   alone runs inside a `--network none --read-only --cap-drop ALL` container
 #   reaching the replica model through a host-side filtering relay (`relay.py`),
 #   with zero suite JSONs or grader code inside the container; the host grades
-#   over authenticated GraphQL and writes `report.json` (`results: grader-written`).
+#   over authenticated GraphQL and writes `report.json` (`results: unauthenticated`
+#   while unrestricted bash shares a UID with the containerized runtime server).
 # --suites-dir (default $GENTS_EVAL_SUITES_DIR) is the directory on the host
 # that holds the suites; the run records its path and commit and refuses resume
 # if the suites commit or slot plan changed after any slot finished.

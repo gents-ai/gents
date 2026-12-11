@@ -251,7 +251,8 @@ pub(crate) async fn execute_frozen(
     let run_id = frozen.record.run_id.as_str();
     let origin = &frozen.record.origin;
     let requested = origin.concurrency.max(1) as usize;
-    let concurrency = trial_ceiling(requested, executor.isolation());
+    let concurrency =
+        trial_ceiling_for_nodes(requested, executor.isolation(), executor.nodes_per_trial());
     if concurrency < requested {
         tracing::warn!(
             run_id,
