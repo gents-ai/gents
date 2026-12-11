@@ -2910,6 +2910,7 @@ impl Source {
         self.voice_runs += 1;
         let id = self.voice_runs;
         let mut phase = voice.phase();
+        let mut heard = voice.heard();
         let mut notices = voice.notices();
         let updates = self.updates.clone();
         let watching = self.watching.clone();
@@ -2930,6 +2931,10 @@ impl Source {
                         Ok(()) => state = Some(voice::state(*phase.borrow_and_update())),
                         Err(_) => break,
                     },
+                    Ok(()) = heard.changed() => {
+                        let words = heard.borrow_and_update().clone();
+                        let _ = updates.send(Input::Runtime(Update::VoiceHeard(words)));
+                    }
                     Some(notice) = notice => {
                         let _ = updates.send(Input::Runtime(Update::Notice(format!("voice: {notice}"))));
                     }
