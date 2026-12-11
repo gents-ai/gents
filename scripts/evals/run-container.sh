@@ -8,7 +8,7 @@
 #       [--agent-memory default|off]
 #       [--subject DIR] [--definition DIR] [--trial-timeout SECS] [--disk SIZE]
 #       [--cpus N] [--memory SIZE] [--pids N] [--per-trial N] [--cpuset-pool LIST|auto|off]
-#       [--order lpt|lexical] [--export-jsonl]
+#       [--cpuset-per-slice N] [--order lpt|lexical] [--export-jsonl]
 #   scripts/evals/run-container.sh resume|status|stop --name RUN
 #
 # image builds gents-eval:<commit> on the docker host from `git archive COMMIT`
@@ -36,11 +36,12 @@
 # the docker host; slots run --per-replica (default 2) at a time on each and
 # --max-running (default no cap beyond that) in all.
 # --per-trial is how many model calls each trial makes at once (default 1, as
-# in run-ladder.sh). Each running trial's container gets its own
-# --cpuset-cpus slice of --cpus CPUs (rounded up) from --cpuset-pool, a CPU
-# list like 4-47 (default auto: every docker host CPU from 4 up; off: none),
-# so concurrent trials do not pin gents' database threads to the same cores;
-# no more trials run at once than the pool has slices.
+# in run-ladder.sh). Each running trial's container gets a --cpuset-cpus
+# slice of --cpus CPUs (rounded up) from --cpuset-pool, a CPU list like 4-47
+# (default auto: every docker host CPU from 4 up; off: none), tiled up to
+# --cpuset-per-slice N containers per slice in round-robin order (default 1),
+# so concurrent trials do not pile onto the same cores; no more trials run at
+# once than the pool has slice slots.
 # --order chooses slot launch order: lpt (default) schedules the heaviest
 # multi-stage cases first from their fixture metadata (and keeps retries of
 # heavy slots ahead of short tail slots) so short cases backfill the tail;
@@ -101,7 +102,7 @@ COMMAND=$1; shift
 NAME='' IMAGE='' TAG='' COMMIT='' SUBJECT='' DEFINITION='' SUITES_DIR=${GENTS_EVAL_SUITES_DIR:-}
 TARGETS=() SUITES=() CASES=()
 SPLITS="train validation" TRIALS=1 PER_REPLICA=2 MAX_RUNNING=0 SEED_BASE=1000 COMMAND_EXECUTION=off AGENT_MEMORY=default
-CPUS=4 MEMORY=8g PIDS=4096 DISK=2g TRIAL_SECS=3600 PER_TRIAL=1 CPUSET_POOL=auto ORDER=lpt EXPORT_JSONL=0
+CPUS=4 MEMORY=8g PIDS=4096 DISK=2g TRIAL_SECS=3600 PER_TRIAL=1 CPUSET_POOL=auto CPUSET_PER_SLICE=1 ORDER=lpt EXPORT_JSONL=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME=$2; shift 2 ;;
@@ -127,6 +128,7 @@ while [ $# -gt 0 ]; do
     --pids) PIDS=$2; shift 2 ;;
     --per-trial) PER_TRIAL=$2; shift 2 ;;
     --cpuset-pool) CPUSET_POOL=$2; shift 2 ;;
+    --cpuset-per-slice) CPUSET_PER_SLICE=$2; shift 2 ;;
     --order) ORDER=$2; shift 2 ;;
     --export-jsonl) EXPORT_JSONL=1; shift ;;
     -h|--help) usage 0 ;;
@@ -193,6 +195,7 @@ start() {
      "$COMMAND_EXECUTION" =~ ^(off|unrestricted)$ && "$PER_TRIAL" =~ ^[1-9][0-9]*$ &&
      "$AGENT_MEMORY" =~ ^(default|off)$ &&
      "$CPUSET_POOL" =~ ^(auto|off|[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*)$ &&
+     "$CPUSET_PER_SLICE" =~ ^[1-9][0-9]*$ &&
      "$ORDER" =~ ^(lpt|lexical)$ ]] || usage
   if [[ "$AGENT_MEMORY" = off && -n "$SUBJECT" ]]; then
     echo '--agent-memory off requires the shipped Engineer subject' >&2
@@ -245,10 +248,10 @@ start() {
   [ -z "$DEFINITION" ] || cp -R "$DEFINITION" "$stage/overrides/definition"
   python3 - "$stage" "$NAME" "$IMAGE" "$image_id" "$commit" "$suites_dir" "$suites_commit" "$launcher_commit" \
     "$SPLITS" "$TRIALS" "$PER_REPLICA" "$MAX_RUNNING" "$SEED_BASE" "$COMMAND_EXECUTION" "$AGENT_MEMORY" "$CPUS" "$MEMORY" "$PIDS" "$DISK" \
-    "$TRIAL_SECS" "$PER_TRIAL" "$CPUSET_POOL" "$ORDER" "$EXPORT_JSONL" "${#SUITES[@]}" "${#CASES[@]}" "${SUITES[@]}" ${CASES[@]+"${CASES[@]}"} "${names[@]}" <<'PY'
+    "$TRIAL_SECS" "$PER_TRIAL" "$CPUSET_POOL" "$CPUSET_PER_SLICE" "$ORDER" "$EXPORT_JSONL" "${#SUITES[@]}" "${#CASES[@]}" "${SUITES[@]}" ${CASES[@]+"${CASES[@]}"} "${names[@]}" <<'PY'
 import hashlib, json, pathlib, sys
 (stage, name, image, image_id, commit, suites_dir, suites_commit, launcher, splits, trials, per_replica, max_running, seed_base, command_execution, agent_memory, cpus, memory,
- pids, disk, trial_secs, per_trial, cpuset_pool, order, export_jsonl, suite_count, case_count, *rest) = sys.argv[1:]
+ pids, disk, trial_secs, per_trial, cpuset_pool, cpuset_per_slice, order, export_jsonl, suite_count, case_count, *rest) = sys.argv[1:]
 stage = pathlib.Path(stage)
 suite_end = int(suite_count)
 case_end = suite_end + int(case_count)
@@ -261,7 +264,7 @@ launcher_files = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
 json.dump({"name": name, "image": image, "image_id": image_id, "image_commit": commit, "launcher_commit": launcher,
            "launcher_sha256": launcher_files, "suites_dir": suites_dir, "suites_commit": suites_commit or None,
            "suites": suites, "cases": cases, "splits": splits.split(), "trials": int(trials), "per_replica": int(per_replica),
-           "per_trial": int(per_trial), "cpuset_pool": cpuset_pool, "order": order,
+           "per_trial": int(per_trial), "cpuset_pool": cpuset_pool, "cpuset_per_slice": int(cpuset_per_slice), "order": order,
            "export_jsonl": export_jsonl == "1",
            "max_running": int(max_running) or None,
            "seed_base": int(seed_base), "command_execution": command_execution, "agent_memory": agent_memory, "replicas": replicas,
