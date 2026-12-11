@@ -5134,8 +5134,12 @@ async fn a_nonexportable_runtime_is_refused_before_the_install_writes() {
     .expect_err("an exportable root is required to bind a pack identity");
     assert!(
         matches!(
-            failure.downcast_ref::<gents_store::identity::PackIdentityError>(),
-            Some(gents_store::identity::PackIdentityError::DerivationUnavailable { .. })
+            failure.downcast_ref::<crate::pack::install_identity::InstallIdentityError>(),
+            Some(
+                crate::pack::install_identity::InstallIdentityError::Identity(
+                    gents_store::identity::PackIdentityError::DerivationUnavailable { .. }
+                )
+            )
         ),
         "the install must be refused for want of an exportable root: {failure:#}"
     );
