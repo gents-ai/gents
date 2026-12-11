@@ -3047,7 +3047,7 @@ impl Source {
         let Some(speaking) = &mut self.speaking else {
             return;
         };
-        let (store, node) = (&self.store, &self.principal);
+        let (store, node) = (self.store.snapshot(), &self.principal);
         let finished = speaking.turn.as_ref().is_some_and(|following| {
             store
                 .derive_turn_for_request_for_node(&following.request, node)

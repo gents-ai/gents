@@ -656,22 +656,29 @@ mod tests {
     #[test]
     fn the_empty_message_box_shows_what_the_user_is_saying() {
         let mut app = with_right_pane(App::new(Regular, 132, 36));
+        let placeholder = find(&screen(&app), "What should we work on?").expect("the placeholder");
+        let (row, column) = placeholder;
         app.apply(Update::VoiceHeard("What is two plus two".to_string()));
         let s = screen(&app);
-        assert_eq!(find(&s, "What is two plus two"), Some((32, 34)));
-        assert_eq!(find(&s, "Message Engineer"), None);
-        assert!(buffer(&app)[(34, 32)].modifier.contains(Modifier::ITALIC));
+        assert_eq!(find(&s, "What is two plus two"), Some(placeholder));
+        assert_eq!(find(&s, "What should we work on?"), None);
+        assert!(buffer(&app)[(column, row)]
+            .modifier
+            .contains(Modifier::ITALIC));
 
         let long = format!("{} the newest words", "and then ".repeat(30));
         app.apply(Update::VoiceHeard(long));
-        let row = &screen(&app)[32];
+        let shown = &screen(&app)[usize::from(row)];
         assert!(
-            row.contains("…") && row.contains("the newest words"),
-            "{row}"
+            shown.contains("…") && shown.contains("the newest words"),
+            "{shown}"
         );
 
         app.apply(Update::VoiceHeard(String::new()));
-        assert_eq!(find(&screen(&app), "Message Engineer"), Some((32, 34)));
+        assert_eq!(
+            find(&screen(&app), "What should we work on?"),
+            Some(placeholder)
+        );
 
         app.apply(Update::VoiceHeard("still talking".to_string()));
         app.apply(Update::Voice(None));
