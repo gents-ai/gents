@@ -626,7 +626,10 @@ mod tests {
         }
     }
 
-    fn poll_once<F: Future + ?Sized>(future: std::pin::Pin<&mut F>) -> std::task::Poll<F::Output> {
+    fn poll_once<F>(future: std::pin::Pin<&mut F>) -> std::task::Poll<F::Output>
+    where
+        F: Future + ?Sized,
+    {
         let waker = futures::task::noop_waker();
         let mut context = std::task::Context::from_waker(&waker);
         future.poll(&mut context)
