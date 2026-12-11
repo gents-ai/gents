@@ -275,6 +275,7 @@ inductive StoreWrapper where
   | deferredOperationErrorConfig
   | schemaInstallErrorConfigClient
   | schemaChangeErrorClient
+  | schemaViewErrorConfigClient
   | agentSelfConfigPermissionErrorAccess
   | receiptWriteErrorWrite
   | runtimeHopCapErrorAccess

@@ -4,6 +4,8 @@ use crate::surface::{AgentToolSurfaceConfig, ResolvedToolSelection, ToolCeiling}
 use gents_loop::tool::Tool;
 use gents_protocol::tool_names::DB_TOOL_NAME;
 
+mod views;
+
 fn args(value: Value) -> SchemaParams {
     serde_json::from_value(value).unwrap()
 }
