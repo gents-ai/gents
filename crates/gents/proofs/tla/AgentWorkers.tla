@@ -90,7 +90,9 @@ CONSTANTS
   SessionGate,
   ReleaseOnWait,    \* a request gives its worker back while it waits
   WaitCap,          \* the most requests of a level that may wait without a worker
-  WaitCapped        \* a request past that cap keeps its worker while it waits
+  WaitCapped,       \* a request past that cap keeps its worker while it waits
+  ResumersFirst,    \* a level admits no request while one of its requests returns
+  ReturnNeedsRoom   \* a returning request takes a worker only where one is free
 
 ASSUME /\ Roots \in Nat \ {0}
        /\ Levels \in Nat \ {0}
@@ -105,6 +107,8 @@ ASSUME /\ Roots \in Nat \ {0}
        /\ ReleaseOnWait \in BOOLEAN
        /\ WaitCap \in Nat
        /\ WaitCapped \in BOOLEAN
+       /\ ResumersFirst \in BOOLEAN
+       /\ ReturnNeedsRoom \in BOOLEAN
 
 VARIABLES
   phase,    \* per request
@@ -206,7 +210,7 @@ Init ==
 Admit(q) ==
   /\ phase[q] = "queued"
   /\ Live(Level(q)) < LevelWorkers
-  /\ Returning(Level(q)) = 0
+  /\ (~ResumersFirst \/ Returning(Level(q)) = 0)
   /\ phase' = [phase EXCEPT ![q] = "ready"]
   /\ title' = IF q \in RootIds THEN [title EXCEPT ![q] = "queued"] ELSE title
   /\ UNCHANGED <<permit, plugin, wake>>
@@ -291,13 +295,16 @@ Resume(q) ==
 \* The request takes a worker back and runs the work its wait left it.
 Return(q) ==
   /\ phase[q] = "returning"
-  /\ Live(Level(q)) < LevelWorkers
+  /\ (~ReturnNeedsRoom \/ Live(Level(q)) < LevelWorkers)
   /\ phase' = [phase EXCEPT ![q] = "working"]
   /\ UNCHANGED <<permit, plugin, title, wake>>
 
+\* A wake waits for a worker of its level the way a request does: it is
+\* dequeued only where none of that level returns from a wait.
 WakeDequeue(r) ==
   /\ wake[r] = "queued"
   /\ Live(0) < LevelWorkers
+  /\ (~ResumersFirst \/ Returning(0) = 0)
   /\ wake' = [wake EXCEPT ![r] = "claiming"]
   /\ UNCHANGED <<phase, permit, plugin, title>>
 
@@ -362,6 +369,24 @@ AllDone ==
 
 \* A session runs one turn at a time: its wake never runs beside its turn.
 OneTurnPerSession == \A r \in RootIds : ~(TurnOpen(r) /\ wake[r] = "running")
+
+\* A request queued for a worker is not passed over by one that has not
+\* started: neither a request nor a wake is dequeued while its level returns
+\* from a wait (Lean `WorkerCapacity.resumers_go_first`, `acquire_unbound`).
+ResumersGoFirst ==
+  [][(\A q \in Requests :
+        (phase[q] = "queued" /\ phase'[q] = "ready")
+          => Returning(Level(q)) = 0)
+     /\ (\A r \in RootIds :
+        (wake[r] = "queued" /\ wake'[r] = "claiming")
+          => Returning(0) = 0)]_vars
+
+\* A returning request takes a worker only where its level has room for it, so
+\* a level never runs more requests than its workers.
+ReturnHasRoom ==
+  [][\A q \in Requests :
+       (phase[q] = "returning" /\ phase'[q] = "working")
+         => Live(Level(q)) < LevelWorkers]_vars
 
 \* Every request gets a worker: no request waits on a long tool or on a
 \* delegate and keeps the place another request needs.
