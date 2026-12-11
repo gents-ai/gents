@@ -50,6 +50,9 @@ struct Inner {
 
 pub(crate) struct WorkerCapacity {
     active_limit: usize,
+    /// Lean `WorkerCapacity.State.waitCap`: the most requests of this level that
+    /// may wait with their worker given back.
+    wait_cap: usize,
     inner: Mutex<Inner>,
     changed: Notify,
 }
@@ -124,13 +127,34 @@ impl Drop for RequestSlot {
     }
 }
 
+/// Lean `WorkerCapacity.daemonNeeded`: a daemon runs one request at a time, so
+/// every daemon must hold one before a level grows another, and the next daemon
+/// needs a free worker for the request it would take.
+fn daemon_needed(busy: usize, daemons: usize, free_workers: usize) -> bool {
+    daemons <= busy && free_workers > 0
+}
+
+/// Lean `WorkerCapacity.givesTheWorkerBackFor`: only a call that waits on an
+/// external process gives the worker back, and only while the level waits with
+/// fewer than its cap of workers given back.
+fn gives_the_worker_back_for(tool_name: &str, waiting: usize, wait_cap: usize) -> bool {
+    WorkerLease::releases_while_waiting(tool_name) && waiting < wait_cap
+}
+
 impl WorkerCapacity {
-    pub(crate) fn new(active_limit: usize) -> Arc<Self> {
+    pub(crate) fn new(active_limit: usize, wait_cap: usize) -> Arc<Self> {
         Arc::new(Self {
             active_limit,
+            wait_cap,
             inner: Mutex::new(Inner::default()),
             changed: Notify::new(),
         })
+    }
+
+    /// Lean `WorkerCapacity.givesTheWorkerBack`: whether this level lets the
+    /// request of `tool_name` wait without its worker.
+    fn gives_the_worker_back(&self, tool_name: &str) -> bool {
+        gives_the_worker_back_for(tool_name, self.inner().waiting.len(), self.wait_cap)
     }
 
     fn inner(&self) -> MutexGuard<'_, Inner> {
@@ -159,11 +183,11 @@ impl WorkerCapacity {
         self.changed.notify_waiters();
     }
 
-    /// Resolves once all `daemons` daemons of this level have a request in hand
-    /// and a worker permit is free: a daemon handles one request at a time, so a
-    /// request that only waits still occupies its own daemon, and the requests
-    /// its queue holds need another one. Permits bound active work, so the daemon
-    /// count of a level grows past them rather than with them (#4649).
+    /// Lean `WorkerCapacity.daemonNeeded`: resolves once every daemon of this
+    /// level has a request in hand and a worker permit is free, so the requests
+    /// its queue holds need another one. Permits bound active work and
+    /// `wait_ticket` bounds the waits given back, so a level's daemons grow
+    /// within its workers and its cap rather than with its requests.
     pub(crate) async fn needs_daemon(&self, daemons: usize) {
         loop {
             let changed = self.changed.notified();
@@ -171,7 +195,7 @@ impl WorkerCapacity {
             changed.as_mut().enable();
             {
                 let inner = self.inner();
-                if inner.busy >= daemons && self.free(&inner) > 0 {
+                if daemon_needed(inner.busy, daemons, self.free(&inner)) {
                     return;
                 }
             }
@@ -195,6 +219,11 @@ impl WorkerCapacity {
     #[cfg(test)]
     pub(crate) fn active_limit(&self) -> usize {
         self.active_limit
+    }
+
+    #[cfg(test)]
+    fn wait_cap(&self) -> usize {
+        self.wait_cap
     }
 
     /// Called after dequeue; a waiting or idle worker retains no active permit.
@@ -417,13 +446,13 @@ struct WaitGuard {
 
 impl WaitGuard {
     /// Lean `WorkerCapacity.beginWait`: only the first wait of a lease gives the
-    /// worker back, and a call that works in the request's own process is no
-    /// wait at all.
+    /// worker back, only while its level is under its cap of waits given back,
+    /// and a call that works in the request's own process is no wait at all.
     fn begin(lease: &Arc<WorkerLease>, tool_name: &str) -> Option<Self> {
         if !WorkerLease::releases_while_waiting(tool_name) {
             return None;
         }
-        if lease.begin_wait() {
+        if lease.begin_wait() && lease.capacity.gives_the_worker_back(tool_name) {
             lease.capacity.wait_ticket(&lease.ticket);
         }
         Some(Self {
@@ -548,6 +577,7 @@ mod tests {
         };
         StateWire {
             active_limit: capacity.active_limit() as u64,
+            wait_cap: capacity.wait_cap() as u64,
             active: convert(&snapshot.active),
             waiting: convert(&snapshot.waiting),
             resuming: convert(&snapshot.resuming),
@@ -675,7 +705,10 @@ mod tests {
         for case in
             gents_lean_vocab::families::worker_capacity_contracts_transition::cases::<String>()
         {
-            let capacity = WorkerCapacity::new(case.input.pre.active_limit as usize);
+            let capacity = WorkerCapacity::new(
+                case.input.pre.active_limit as usize,
+                case.input.pre.wait_cap as usize,
+            );
             let mut leases = stage(&capacity, &case.input.pre).await;
             let before = observe(&capacity);
             assert_eq!(
@@ -779,7 +812,7 @@ mod tests {
     /// again (Lean `WorkerCapacity.wait`/`wake`).
     #[nuclei::test]
     async fn released_while_gives_the_worker_back_for_the_wait() {
-        let capacity = WorkerCapacity::new(1);
+        let capacity = WorkerCapacity::new(1, 1);
         let ticket = WorkerTicket::new("doc", "generation");
         let next = WorkerTicket::new("next", "generation");
         let lease = holding(&capacity, &ticket).await;
@@ -826,7 +859,7 @@ mod tests {
     /// still holds nothing until the outermost one ends.
     #[nuclei::test]
     async fn nested_waits_release_once() {
-        let capacity = WorkerCapacity::new(1);
+        let capacity = WorkerCapacity::new(1, 1);
         let ticket = WorkerTicket::new("doc", "generation");
         let next = WorkerTicket::new("next", "generation");
         let lease = holding(&capacity, &ticket).await;
@@ -864,7 +897,7 @@ mod tests {
     /// `WorkerCapacity.in_process_calls_keep_the_worker`).
     #[nuclei::test]
     async fn in_process_calls_keep_the_worker() {
-        let capacity = WorkerCapacity::new(1);
+        let capacity = WorkerCapacity::new(1, 1);
         let ticket = WorkerTicket::new("doc", "generation");
         let next = WorkerTicket::new("next", "generation");
         let lease = holding(&capacity, &ticket).await;
@@ -897,7 +930,7 @@ mod tests {
     /// `WorkerCapacity.endWait`).
     #[nuclei::test]
     async fn a_dropped_wait_leaves_no_wait_counted() {
-        let capacity = WorkerCapacity::new(1);
+        let capacity = WorkerCapacity::new(1, 1);
         let ticket = WorkerTicket::new("doc", "generation");
         let lease = holding(&capacity, &ticket).await;
 
@@ -934,7 +967,7 @@ mod tests {
     /// admit it twice (Lean `WorkerCapacity.wait`).
     #[nuclei::test]
     async fn a_wait_withdraws_a_queued_claim() {
-        let capacity = WorkerCapacity::new(1);
+        let capacity = WorkerCapacity::new(1, 1);
         let ticket = WorkerTicket::new("doc", "generation");
         let other = WorkerTicket::new("other", "generation");
         let lease = holding(&capacity, &ticket).await;
@@ -979,12 +1012,43 @@ mod tests {
 
     /// A daemon handles one request at a time, so a level whose daemons are all
     /// busy needs another one whenever a worker is free: a request that only
+    /// waits frees a worker without freeing its daemon (Lean
+    /// `WorkerCapacity.daemonNeeded`).
+    #[test]
+    fn daemon_needed_follows_the_lean_model() {
+        gents_lean_vocab::families::worker_capacity_contracts_needs_daemon::replay(|input| {
+            daemon_needed(
+                usize::try_from(input.busy).unwrap(),
+                usize::try_from(input.daemons).unwrap(),
+                usize::try_from(input.free_workers).unwrap(),
+            )
+        });
+    }
+
+    /// Only a call on an external process gives the worker back, and only while
+    /// its level waits with fewer than its cap of requests given back (Lean
+    /// `WorkerCapacity.givesTheWorkerBackFor`).
+    #[test]
+    fn gives_the_worker_back_follows_the_lean_model() {
+        gents_lean_vocab::families::worker_capacity_contracts_gives_the_worker_back::replay(
+            |input| {
+                gives_the_worker_back_for(
+                    &input.tool_name,
+                    usize::try_from(input.waiting).unwrap(),
+                    usize::try_from(input.wait_cap).unwrap(),
+                )
+            },
+        );
+    }
+
+    /// A daemon handles one request at a time, so a level whose daemons are all
+    /// busy needs another one whenever a worker is free: a request that only
     /// waits frees a worker without freeing its daemon (#4649).
     #[nuclei::test]
     async fn a_waiting_request_lets_its_level_grow_a_daemon() {
         use futures::FutureExt;
 
-        let capacity = WorkerCapacity::new(1);
+        let capacity = WorkerCapacity::new(1, 1);
         assert!(
             capacity.needs_daemon(1).now_or_never().is_none(),
             "an idle level needs no second daemon"
@@ -1005,5 +1069,55 @@ mod tests {
         );
         drop(lease);
         drop(slot);
+    }
+
+    /// A level waits no more widely than it works: past the cap a request keeps
+    /// its worker instead of waiting without one, so a burst of long bash calls
+    /// starts the level's workers and its cap of daemons, not one daemon per
+    /// request (Lean `WorkerCapacity.daemons_within_workers_and_waits`).
+    #[tokio::test]
+    async fn the_wait_cap_bounds_the_daemons_of_a_level() {
+        let level_workers = 8;
+        let capped = WorkerCapacity::new(level_workers, level_workers);
+        assert_eq!(
+            burst(&capped, 64).await,
+            (level_workers * 2, level_workers * 2),
+            "a level takes its workers and its cap of waiting requests, no more"
+        );
+
+        let uncapped = WorkerCapacity::new(level_workers, usize::MAX);
+        assert_eq!(
+            burst(&uncapped, 64).await,
+            (64, 64),
+            "without a cap every waiting request takes a daemon of its own"
+        );
+    }
+
+    /// Runs `count` requests through the slot loop's growth rule: each takes the
+    /// daemon its level grew for it and then gives its worker back for a long
+    /// bash call while the level is under its cap. Returns the requests the level
+    /// took and the daemons it grew.
+    async fn burst(capacity: &Arc<WorkerCapacity>, count: usize) -> (usize, usize) {
+        use futures::FutureExt;
+
+        let mut daemons = 1;
+        let mut leases = Vec::new();
+        let mut slots = Vec::new();
+        for id in 0..count {
+            while capacity.needs_daemon(daemons).now_or_never().is_some() {
+                daemons += 1;
+            }
+            let slot = capacity.begin_request();
+            let ticket = WorkerTicket::new(format!("doc{id}"), "generation");
+            let Some(lease) = admit(capacity, &ticket).await else {
+                break;
+            };
+            if capacity.gives_the_worker_back(gents_protocol::tool_names::BASH_TOOL_NAME) {
+                capacity.wait_ticket(&ticket);
+            }
+            leases.push(lease);
+            slots.push(slot);
+        }
+        (leases.len(), daemons)
     }
 }

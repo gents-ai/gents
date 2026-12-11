@@ -139,6 +139,7 @@ async fn start(fixture: &Fixture, slots: &Slots, initial: ResolvedRuntimeSnapsho
             base_delay_ms: 1,
             max_delay_ms: 2,
         },
+        None,
         {
             let slots = slots.clone();
             move |agent: AgentWithTools,

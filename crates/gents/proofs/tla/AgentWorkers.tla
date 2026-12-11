@@ -1,7 +1,7 @@
 ---- MODULE AgentWorkers ----
 \* lean: none
 \* crates: gents, gents-automation, gents-inference, gents-pack, gents-toolcalls
-\* models: CanonicalOutput.Execution.WorkerLevels.level, CanonicalOutput.Execution.WorkerLevels.admit, CanonicalOutput.Execution.WorkerLevels.lane, CanonicalOutput.Execution.WorkerCapacity.wait, CanonicalOutput.Execution.WorkerCapacity.beginWait, CanonicalOutput.Execution.WorkerCapacity.endWait, CanonicalOutput.Execution.WorkerCapacity.releasesWhileWaiting, Triggers.Durable.observedClaimAllowed
+\* models: CanonicalOutput.Execution.WorkerLevels.level, CanonicalOutput.Execution.WorkerLevels.admit, CanonicalOutput.Execution.WorkerLevels.lane, CanonicalOutput.Execution.WorkerCapacity.wait, CanonicalOutput.Execution.WorkerCapacity.beginWait, CanonicalOutput.Execution.WorkerCapacity.endWait, CanonicalOutput.Execution.WorkerCapacity.releasesWhileWaiting, CanonicalOutput.Execution.WorkerCapacity.mayWaitWorkerless, Triggers.Durable.observedClaimAllowed
 \* Turns of one Agent that each start a delegate of the same Agent and wait
 \* for its result, against the Agent's request workers and its backend's
 \* admission pool (#4191).
@@ -17,7 +17,11 @@
 \* or a `bash sleep`; every other tool call — a WASM plugin, the embedder, a
 \* file edit, a database write — runs inside the request's own process, so
 \* the request keeps its worker for it (Lean
-\* `WorkerCapacity.releasesWhileWaiting`). Without `ReleaseOnWait` the request
+\* `WorkerCapacity.releasesWhileWaiting`). A level lets only so many requests
+\* wait with their worker given back: past that cap a waiting request keeps its
+\* worker, as it does for a tool call in its own process, so a level starts no
+\* daemon and no process per waiting request (Lean
+\* `WorkerCapacity.mayWaitWorkerless`). Without `ReleaseOnWait` the request
 \* holds its worker from admission until it ends, its tool calls included
 \* (`AgentDaemon::run`, which the configs written before this rule pin). A
 \* request's level is its causal hop, capped at the last level (Lean
@@ -84,7 +88,9 @@ CONSTANTS
   AuxiliaryLane,
   TurnsEnd,         \* a turn whose delegate ended ends
   SessionGate,
-  ReleaseOnWait     \* a request gives its worker back while it waits
+  ReleaseOnWait,    \* a request gives its worker back while it waits
+  WaitCap,          \* the most requests of a level that may wait without a worker
+  WaitCapped        \* a request past that cap keeps its worker while it waits
 
 ASSUME /\ Roots \in Nat \ {0}
        /\ Levels \in Nat \ {0}
@@ -97,6 +103,8 @@ ASSUME /\ Roots \in Nat \ {0}
        /\ TurnsEnd \in BOOLEAN
        /\ SessionGate \in BOOLEAN
        /\ ReleaseOnWait \in BOOLEAN
+       /\ WaitCap \in Nat
+       /\ WaitCapped \in BOOLEAN
 
 VARIABLES
   phase,    \* per request
@@ -119,7 +127,7 @@ Level(q) == IF Hop(q) < Levels - 1 THEN Hop(q) ELSE Levels - 1
 \* a request holds its worker across its waits and the phases it can be in are
 \* exactly the ones before #4649.
 Phases == {"idle", "queued", "ready", "calling", "tools", "plugin", "waiting", "done"}
-           \cup (IF ReleaseOnWait THEN {"returning", "working"} ELSE {})
+           \cup (IF ReleaseOnWait THEN {"held", "returning", "working"} ELSE {})
 TitlePhases == {"idle", "queued", "started", "calling", "done"}
 WakePhases == {"idle", "queued", "claiming", "running", "done"}
 
@@ -129,15 +137,31 @@ WakePhases == {"idle", "queued", "claiming", "running", "done"}
 \* keeps its worker for it, as it does for a plugin call. A wait that ended
 \* queues the request in "returning" for a worker of its level, and the worker
 \* it takes runs its remaining work in "working".
-WaitPhase(q) == phase[q] \in {"tools", "waiting"}
+WaitPhase(q) == phase[q] \in {"tools", "waiting", "held"}
 
+\* A request that waits in "held" kept its worker: its level is at its cap of
+\* workerless waits. Without `ReleaseOnWait` every wait keeps it.
 HoldsWorker(q) ==
-  phase[q] \in {"ready", "calling", "plugin", "working"}
+  phase[q] \in {"ready", "calling", "plugin", "working", "held"}
     \/ (~ReleaseOnWait /\ WaitPhase(q))
 WakeHoldsWorker(r) == wake[r] \in {"claiming", "running"}
 Live(l) ==
   Cardinality({q \in Requests : HoldsWorker(q) /\ Level(q) = l})
     + (IF l = 0 THEN Cardinality({r \in RootIds : WakeHoldsWorker(r)}) ELSE 0)
+\* The requests of a level that wait with their worker given back; each one has
+\* a daemon and a process of its own.
+Workerless(l) ==
+  Cardinality({q \in Requests : ReleaseOnWait /\ WaitPhase(q) /\ phase[q] # "held"
+                               /\ Level(q) = l})
+\* Lean `WorkerCapacity.mayWaitWorkerless`: a level lets only its cap of
+\* requests wait without a worker, and without the cap every one of them does.
+LendsWorkerForWait(l) == ReleaseOnWait /\ (~WaitCapped \/ Workerless(l) < WaitCap)
+
+\* Where a request that enters its wait stands: it keeps its worker, in "held",
+\* where its level is at its cap of workerless waits.
+WaitIn(q, unlocked) ==
+  IF ReleaseOnWait /\ ~LendsWorkerForWait(Level(q)) THEN "held" ELSE unlocked
+
 \* A request whose wait ended takes a worker back ahead of the requests still
 \* queued for its level.
 Returning(l) == Cardinality({q \in Requests : phase[q] = "returning" /\ Level(q) = l})
@@ -146,9 +170,12 @@ Returning(l) == Cardinality({q \in Requests : phase[q] = "returning" /\ Level(q)
 \* without it.
 ChildWork(c) == phase[c] = (IF ReleaseOnWait THEN "working" ELSE "tools")
 RootWork(r) == phase[r] = (IF ReleaseOnWait THEN "working" ELSE "waiting")
+\* Where a wait that ended leaves the request: one that gave its worker back
+\* queues for one and one that kept it has its work again.
+AfterWait(q) == IF phase[q] = "held" THEN "working" ELSE "returning"
 TurnOpen(r) ==
   phase[r] \in {"ready", "calling", "waiting"}
-    \/ (ReleaseOnWait /\ phase[r] \in {"returning", "working"})
+    \/ (ReleaseOnWait /\ phase[r] \in {"held", "returning", "working"})
 
 PluginHeld == Cardinality({c \in ChildIds : plugin[c]})
 TitlesCalling == Cardinality({r \in RootIds : title[r] = "calling"})
@@ -208,13 +235,15 @@ Call(q) ==
   /\ permit' = [permit EXCEPT ![q] = TRUE]
   /\ UNCHANGED <<plugin, title, wake>>
 
-\* The stream ends; the root's tool call dispatches its delegate.
+\* The stream ends; the root's tool call dispatches its delegate. The request
+\* enters its wait in "held" where its level lends it no worker and in the
+\* phase its wait has without one.
 StreamEnds(q) ==
   /\ phase[q] = "calling"
   /\ permit' = [permit EXCEPT ![q] = PermitAcrossTools]
   /\ IF q \in RootIds
-       THEN phase' = [phase EXCEPT ![q] = "waiting", ![Child(q)] = "queued"]
-       ELSE phase' = [phase EXCEPT ![q] = "tools"]
+       THEN phase' = [phase EXCEPT ![q] = WaitIn(q, "waiting"), ![Child(q)] = "queued"]
+       ELSE phase' = [phase EXCEPT ![q] = WaitIn(q, "tools")]
   /\ UNCHANGED <<plugin, title, wake>>
 
 PluginStart(c) ==
@@ -231,7 +260,7 @@ PluginEnds(c) ==
   /\ plugin' = [plugin EXCEPT ![c] = FALSE]
   /\ permit' = [permit EXCEPT ![c] = FALSE]
   /\ wake' = [wake EXCEPT ![Parent(c)] = "queued"]
-  /\ UNCHANGED title
+  /\ UNCHANGED <<title>>
 
 ChildEnds(c) ==
   /\ ChildWork(c)
@@ -249,13 +278,14 @@ RootEnds(r) ==
   /\ UNCHANGED <<plugin, title, wake>>
 
 \* A wait ended: the external process the request sat through returned, or
-\* the delegate it waited on ended. The request gives up its place in the wait
-\* and queues for a worker.
+\* the delegate it waited on ended. A request that gave its worker back for
+\* the wait queues for a worker; one that kept it — because its level was at
+\* its cap of workerless waits — has its work again.
 Resume(q) ==
   /\ ReleaseOnWait
   /\ WaitPhase(q)
   /\ (q \in RootIds => phase[Child(q)] = "done")
-  /\ phase' = [phase EXCEPT ![q] = "returning"]
+  /\ phase' = [phase EXCEPT ![q] = AfterWait(q)]
   /\ UNCHANGED <<permit, plugin, title, wake>>
 
 \* The request takes a worker back and runs the work its wait left it.
@@ -319,6 +349,10 @@ ServerWithinLimit == ServerInFlight <= BackendLimit
 OldPhasesOnly == ~ReleaseOnWait => \A q \in Requests : phase[q] \notin {"returning", "working"}
 
 WorkersWithinLevels == \A l \in 0..(Levels - 1) : Live(l) <= LevelWorkers
+
+\* A level never lends more workers than its cap: with the cap the daemons a
+\* level starts stay within its workers and its cap, not grow with its requests.
+WaitsWithinCap == \A l \in 0..(Levels - 1) : Workerless(l) <= WaitCap
 
 \* Every turn gets its delegate's result: no turn waits forever on a delegate
 \* that cannot start.

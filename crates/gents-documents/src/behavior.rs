@@ -62,6 +62,15 @@ pub fn request_workers_valid(workers: i64) -> bool {
     (1..=MAX_LEVEL_WORKERS).contains(&workers)
 }
 
+/// Lean `WorkerLevels.resolveWaitCap`: an Agent's cap on the requests of a level
+/// that wait with their worker given back, its own count when valid and the
+/// level's workers otherwise.
+pub fn resolve_wait_cap(level_workers: usize, requested: Option<usize>) -> usize {
+    requested
+        .filter(|cap| i64::try_from(*cap).is_ok_and(|cap| (0..=MAX_LEVEL_WORKERS).contains(&cap)))
+        .unwrap_or(level_workers)
+}
+
 impl Agent {
     pub fn identity_binding(&self) -> gents_protocol::agent_identity::AgentIdentityBinding {
         gents_protocol::agent_identity::AgentIdentityBinding {

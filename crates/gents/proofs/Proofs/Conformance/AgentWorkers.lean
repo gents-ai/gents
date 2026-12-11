@@ -53,21 +53,28 @@ def heldTurns : Family HeldTurnsInput HeldTurnsObservation where
 
 structure LevelWorkersInput where
   requested : Option Nat
+  waitCap : Option Nat
   deriving ToJson
 
 structure LevelWorkersObservation where
   levelWorkers : Nat
   workers : Nat
+  waitCap : Nat
   deriving ToJson
 
 /-- The workers per level and in all that an Agent runs for the count it
-requests: its own count when valid, else the default. -/
+requests, and the cap on its workerless waits for the cap it requests: its own
+count when valid, else the level's workers. -/
 @[conformance_family]
 def levelWorkers : Family LevelWorkersInput LevelWorkersObservation where
-  inputs := [⟨none⟩, ⟨some 0⟩, ⟨some 1⟩, ⟨some 16⟩, ⟨some 40⟩, ⟨some 256⟩, ⟨some 257⟩]
+  inputs := [⟨none, none⟩, ⟨some 0, none⟩, ⟨some 1, none⟩, ⟨some 16, none⟩,
+    ⟨some 40, none⟩, ⟨some 256, none⟩, ⟨some 257, none⟩, ⟨some 8, some 2⟩,
+    ⟨some 8, some 0⟩, ⟨some 8, some 256⟩, ⟨some 8, some 257⟩]
   model := fun i =>
     let resolved := WorkerLevels.resolveLevelWorkers i.requested
-    { levelWorkers := resolved, workers := WorkerLevels.workers resolved }
+    { levelWorkers := resolved
+      workers := WorkerLevels.workers resolved
+      waitCap := WorkerLevels.resolveWaitCap resolved i.waitCap }
 
 structure RequestWorkersInput where
   requested : Nat

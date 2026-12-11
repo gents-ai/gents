@@ -58,6 +58,7 @@ pub(super) struct GenerationSupervisor<F> {
     active_slots: RapidHashMap<String, AgentSlot>,
     admission_registry: AdmissionRegistry,
     retry_policy: RetryPolicy,
+    wait_cap: Option<usize>,
     runner: F,
     runtime_status: RuntimeStatusHandle,
     slot_failure_policy: Option<Arc<dyn SlotFailurePolicy>>,
@@ -149,10 +150,15 @@ where
         + 'static,
     Fut: std::future::Future<Output = Result<()>> + Send + 'static,
 {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one argument per dependency the supervisor wires"
+    )]
     pub(super) async fn bootstrap(
         resolved_snapshot: ResolvedRuntimeSnapshot,
         admission_registry: AdmissionRegistry,
         retry_policy: RetryPolicy,
+        wait_cap: Option<usize>,
         runner: F,
         runtime_status: RuntimeStatusHandle,
         shutdown: watch::Receiver<bool>,
@@ -176,6 +182,7 @@ where
             &resolved_snapshot,
             1,
             retry_policy.clone(),
+            wait_cap,
             runner.clone(),
             shutdown,
             slot_failure_policy.clone(),
@@ -203,6 +210,7 @@ where
             active_slots,
             admission_registry,
             retry_policy,
+            wait_cap,
             runner,
             runtime_status,
             slot_failure_policy,
@@ -442,6 +450,7 @@ where
                             .expect("validated runnable/tool-configuration keyset parity")
                             .agent
                             .request_workers,
+                        self.wait_cap,
                     ),
                     self.runner.clone(),
                     shutdown.clone(),

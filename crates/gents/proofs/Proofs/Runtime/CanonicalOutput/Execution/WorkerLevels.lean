@@ -33,6 +33,23 @@ def maxLevelWorkers : Nat := 256
 
 def requestWorkersValid (n : Nat) : Bool := 1 ≤ n && n ≤ maxLevelWorkers
 
+/-- The most requests of one level that may wait with their worker given back, as
+an Agent's operator may set it. -/
+def waitCapValid (n : Nat) : Bool := n ≤ maxLevelWorkers
+
+/-- Decision: an Agent's cap on workerless waits is its own count when it sets a
+valid one and the level's workers otherwise, so a level waits at most as widely
+as it works and never starts a daemon per waiting request. -/
+def resolveWaitCap (levelWorkers : Nat) (requested : Option Nat) : Nat :=
+  match requested with
+  | some n => if waitCapValid n then n else levelWorkers
+  | none => levelWorkers
+
+theorem resolveWaitCap_le_max (levelWorkers : Nat) (requested : Option Nat)
+    (h : levelWorkers ≤ maxLevelWorkers) : resolveWaitCap levelWorkers requested ≤ maxLevelWorkers := by
+  unfold resolveWaitCap waitCapValid maxLevelWorkers at *
+  split <;> (try split) <;> simp_all
+
 /-- The workers per level an Agent runs: its own count when it is valid, else
 the default. -/
 def resolveLevelWorkers : Option Nat → Nat
@@ -73,6 +90,9 @@ abbrev Pools := List State
 def initial (levelWorkers : Nat) : Pools :=
   List.replicate levels (WorkerCapacity.initial levelWorkers)
 
+theorem initial_waitCap (levelWorkers : Nat) :
+    (WorkerCapacity.initial levelWorkers).waitCap = levelWorkers := rfl
+
 def admit (pools : Pools) (hop : Nat) (ticket : Ticket) : Option Pools :=
   (pools[level hop]?.bind (acquire · ticket)).map (pools.set (level hop))
 
@@ -82,7 +102,8 @@ def release (pools : Pools) (hop : Nat) (ticket : Ticket) : Pools :=
   | none => pools
 
 /-- The request of `ticket` at `hop` sits through a tool call on `toolName`;
-only one on an external process gives its worker back (`WorkerCapacity.wait`). -/
+only one on an external process gives its worker back (`WorkerCapacity.wait`),
+and only while the level is under its cap of workerless waits. -/
 def wait (pools : Pools) (hop : Nat) (ticket : Ticket) (toolName : String) : Pools :=
   match pools[level hop]? with
   | some pool => pools.set (level hop) (WorkerCapacity.wait pool ticket toolName)
@@ -185,6 +206,27 @@ theorem wait_safe {levelWorkers : Nat} {p : Pools} (hs : Safe levelWorkers p) (h
     refine safe_set levelWorkers p (level hop) _ hs
       ⟨WorkerCapacity.wait_safe hpool.1 ticket toolName, ?_⟩
     rw [WorkerCapacity.wait_activeLimit]; exact hpool.2
+
+/-- A level's workerless waits stay within the cap its pool holds. -/
+theorem wait_stays_within_the_cap {waitCap : Nat} {p : Pools}
+    (hop : Nat) (ticket : Ticket) (toolName : String)
+    (hcap : ∀ pool ∈ p, pool.waitCap = waitCap ∧ pool.waiting.card ≤ waitCap) :
+    ∀ pool ∈ wait p hop ticket toolName, pool.waiting.card ≤ waitCap := by
+  unfold wait
+  cases hget : p[level hop]? with
+  | none =>
+    simp only [hget]
+    exact fun pool hpool => (hcap pool hpool).2
+  | some pool =>
+    simp only [hget]
+    intro member hmember
+    rcases List.mem_or_eq_of_mem_set hmember with hmember | hnew
+    · exact (hcap member hmember).2
+    · subst hnew
+      have hhere := hcap pool (List.mem_of_getElem? hget)
+      have hle := WorkerCapacity.wait_respects_the_cap (s := pool) ticket toolName (by
+        rw [hhere.1]; exact hhere.2)
+      rwa [hhere.1] at hle
 
 theorem wake_safe {levelWorkers : Nat} {p : Pools} (hs : Safe levelWorkers p) (hop : Nat)
     (ticket : Ticket) : Safe levelWorkers (wake p hop ticket) := by

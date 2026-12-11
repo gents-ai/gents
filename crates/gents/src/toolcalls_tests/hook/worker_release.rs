@@ -15,7 +15,7 @@ async fn a_background_owner_keeping_the_hook_past_the_request_holds_no_worker() 
     )
     .await;
     let node = node_db.node.clone();
-    let capacity = WorkerCapacity::new(1);
+    let capacity = WorkerCapacity::new(1, 1);
     let ticket = WorkerTicket::new("request-a", "generation-a");
     let mut request = Some(RequestGuard::Unbound(
         capacity

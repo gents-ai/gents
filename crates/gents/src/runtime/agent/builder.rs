@@ -290,6 +290,7 @@ impl GentsBuilder {
                 gents_inference::backends::health::BackendProberOptions::default(),
             p2p_intervals: Default::default(),
             p2p_network_id: gents_p2p::p2p_reconcile::DEFAULT_NETWORK_ID.to_owned(),
+            wait_cap: None,
             system_log: false,
             registry_url: None,
             backend_health: self.backend_health,

@@ -1005,7 +1005,7 @@ async fn refused_worker_ticket_releases_the_bound_workspace_before_work() {
 
     let env = TaskHookEnv::new().await;
     let (_placement, request) = env.setup_bound_workspace_request(json!([])).await;
-    let permit = WorkerCapacity::new(1)
+    let permit = WorkerCapacity::new(1, 1)
         .acquire_unbound(&tokio_util::sync::CancellationToken::new())
         .await
         .unwrap();

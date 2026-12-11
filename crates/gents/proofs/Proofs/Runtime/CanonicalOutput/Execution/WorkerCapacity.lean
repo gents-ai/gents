@@ -21,6 +21,9 @@ abbrev Ticket := DocId × Generation
 
 structure State where
   activeLimit : Nat
+  /-- The most requests of this level that may wait with their worker given
+  back. -/
+  waitCap : Nat
   active : Finset Ticket := ∅
   /-- Leases whose request waits and holds no worker. -/
   waiting : Finset Ticket := ∅
@@ -33,8 +36,10 @@ structure State where
 def Safe (s : State) : Prop :=
   s.active.card ≤ s.activeLimit
 
+/-- A level waits at most as widely as it works: without a cap every waiting
+request would start a daemon and a process of its own. -/
 def initial (activeLimit : Nat) : State :=
-  { activeLimit }
+  { activeLimit, waitCap := activeLimit }
 
 theorem initial_safe (a : Nat) : Safe (initial a) := by
   simp [Safe, initial]
@@ -102,6 +107,31 @@ worker for them and only its own end gives it back. -/
 def releasesWhileWaiting (toolName : String) : Bool :=
   toolName == "bash" || toolName == "process"
 
+/-- Decision: a request's wait gives its worker back only while fewer than
+`waitCap` requests of its level already wait without one. A level that waits
+without bound starts a daemon and a process per waiting request, so at the cap a
+request keeps its worker, as it does for a call that runs in its own process. -/
+def mayWaitWorkerless (waiting waitCap : Nat) : Bool :=
+  decide (waiting < waitCap)
+
+/-- Decision: a request that sits through a tool call on an external process
+gives its worker back while its level is under its cap of workerless waits and
+keeps it at the cap. -/
+def givesTheWorkerBackFor (toolName : String) (waiting waitCap : Nat) : Bool :=
+  releasesWhileWaiting toolName && mayWaitWorkerless waiting waitCap
+
+/-- Decision: the wait a level's pool decides on this way reads the cap and the
+waits it already has. -/
+def givesTheWorkerBack (s : State) (toolName : String) : Bool :=
+  givesTheWorkerBackFor toolName s.waiting.card s.waitCap
+
+/-- A wait decides on the level's cap alone: an external-process wait under the
+cap gives the worker back and every other call keeps it. -/
+theorem givesTheWorkerBack_iff (s : State) (toolName : String) :
+    givesTheWorkerBack s toolName = true ↔
+      releasesWhileWaiting toolName = true ∧ s.waiting.card < s.waitCap := by
+  simp [givesTheWorkerBack, givesTheWorkerBackFor, mayWaitWorkerless]
+
 /-- The request gives its worker back for the wait and keeps its ticket. A
 request already queued for a worker gives up that claim too: it waits again, so
 it must hold nothing until the wait ends. -/
@@ -123,10 +153,18 @@ def wake (s : State) (ticket : Ticket) : State :=
   else s
 
 /-- Decision: a request that sits through a tool call on an external process
-does no work of its own, so it gives its worker back for the wait. A request's
-waits share one lease: it holds no worker while any of them runs. -/
+does no work of its own, so it gives its worker back for the wait while its
+level is under its cap of workerless waits. A request's waits share one lease:
+it holds no worker while any of them runs. -/
 def wait (s : State) (ticket : Ticket) (toolName : String) : State :=
-  if releasesWhileWaiting toolName then lend s ticket else s
+  if givesTheWorkerBack s toolName then lend s ticket else s
+
+/-- Decision: a level grows another daemon once every daemon it has holds a
+request and a worker permit is free: a daemon runs one request at a time, so the
+requests its queue holds need another one. Free permits bound growth, and
+`givesTheWorkerBack` bounds them by the level's workers plus its cap. -/
+def daemonNeeded (busy daemons freeWorkers : Nat) : Bool :=
+  decide (daemons ≤ busy) && decide (0 < freeWorkers)
 
 /-- The waits one lease has in flight. Their number decides which wait gives
 the worker back and which takes it back. -/
@@ -204,10 +242,10 @@ theorem wait_activeLimit (s : State) (ticket : Ticket) (toolName : String) :
   · exact lend_activeLimit _ _
   · rfl
 
-/-- A request that waits on an external process holds no worker, whether it held
-one or was queued for one. -/
+/-- A request that waits on an external process under its level's cap holds no
+worker, whether it held one or was queued for one. -/
 theorem waiting_holds_no_worker (s : State) {ticket : Ticket} (toolName : String)
-    (hrelease : releasesWhileWaiting toolName = true)
+    (hrelease : givesTheWorkerBack s toolName = true)
     (h : ticket ∈ s.active ∨ ticket ∈ s.resuming) :
     ticket ∉ (wait s ticket toolName).active := by
   unfold wait
@@ -227,22 +265,31 @@ request's worker where it was: only the request's end gives it back. -/
 theorem in_process_calls_keep_the_worker (s : State) (ticket : Ticket) (toolName : String)
     (hkeep : releasesWhileWaiting toolName = false) :
     wait s ticket toolName = s := by
-  unfold wait
+  unfold wait givesTheWorkerBack givesTheWorkerBackFor
   rw [if_neg (by simp [hkeep])]
 
-/-- The first wait of a lease gives the worker back. -/
+/-- A wait keeps the worker where the level already holds as many workerless
+waits as its cap allows, so a level starts no daemon per waiting request. -/
+theorem wait_at_the_cap_keeps_the_worker (s : State) (ticket : Ticket) (toolName : String)
+    (h : mayWaitWorkerless s.waiting.card s.waitCap = false) : wait s ticket toolName = s := by
+  unfold wait givesTheWorkerBack givesTheWorkerBackFor
+  rw [if_neg (by simp [h])]
+
+/-- The first wait of a lease gives the worker back while the level is under its
+cap. -/
 theorem beginWait_gives_the_worker_back {s : State} {ticket : Ticket} (toolName : String)
-    (hrelease : releasesWhileWaiting toolName = true)
+    (hrelease : givesTheWorkerBack s toolName = true)
     (h : ticket ∈ s.active ∨ ticket ∈ s.resuming) :
     ticket ∉ (beginWait s ⟨0⟩ ticket toolName).1.active := by
-  simp only [beginWait, hrelease, if_true, ↓reduceIte]
+  simp only [beginWait, givesTheWorkerBack, hrelease, if_true, ↓reduceIte]
   exact waiting_holds_no_worker s toolName hrelease h
 
 /-- A wait that starts while one is already in flight changes nothing: the
-request gave its worker back for the wait in flight. -/
+request already gave its worker back for the wait in flight. -/
 theorem beginWait_nested_adds_nothing (s : State) (n : Nat) (ticket : Ticket)
-    (toolName : String) (hrelease : releasesWhileWaiting toolName = true) :
+    (toolName : String) (hrelease : givesTheWorkerBack s toolName = true) :
     (beginWait s ⟨n + 1⟩ ticket toolName).1 = s := by
+  have hrelease := ((givesTheWorkerBack_iff s toolName).mp hrelease).1
   simp [beginWait, hrelease]
 
 /-- The last wait to end queues the request for a worker. -/
@@ -282,6 +329,83 @@ theorem full_capacity_refuses (s : State) (ticket : Ticket)
   split
   · next guards => omega
   · rfl
+
+theorem settle_waiting (s : State) : (settle s).waiting = s.waiting := rfl
+
+theorem settle_waitCap (s : State) : (settle s).waitCap = s.waitCap := rfl
+
+/-- A lend adds at most the one ticket to the waiting set. -/
+theorem lend_waiting_card_le (s : State) (ticket : Ticket) :
+    (lend s ticket).waiting.card ≤ s.waiting.card + 1 := by
+  unfold lend
+  split
+  · rw [settle_waiting]
+    exact Finset.card_insert_le _ _
+  · exact Nat.le_succ _
+
+/-- A wait adds at most the one ticket to the waiting set. -/
+theorem wait_waiting_card_le (s : State) (ticket : Ticket) (toolName : String) :
+    (wait s ticket toolName).waiting.card ≤ s.waiting.card + 1 := by
+  unfold wait
+  split
+  · exact lend_waiting_card_le s ticket
+  · exact Nat.le_succ _
+
+/-- A level never lets more than its cap of requests wait without a worker. -/
+theorem wait_respects_the_cap {s : State} (ticket : Ticket) (toolName : String)
+    (h : s.waiting.card ≤ s.waitCap) : (wait s ticket toolName).waiting.card ≤ s.waitCap := by
+  by_cases hgive : givesTheWorkerBack s toolName = true
+  · have hunder := ((givesTheWorkerBack_iff s toolName).mp hgive).2
+    have hwait : wait s ticket toolName = lend s ticket := by
+      simp only [wait, hgive, if_true]
+    rw [hwait]
+    have := lend_waiting_card_le s ticket
+    omega
+  · have hwait : wait s ticket toolName = s := by
+      unfold wait
+      rw [if_neg hgive]
+    rw [hwait]
+    exact h
+
+/-- A wait leaves its level's cap where it was. -/
+theorem lend_waitCap (s : State) (ticket : Ticket) : (lend s ticket).waitCap = s.waitCap := by
+  unfold lend
+  split
+  · exact settle_waitCap _
+  · rfl
+
+theorem wait_keeps_the_cap (s : State) (ticket : Ticket) (toolName : String) :
+    (wait s ticket toolName).waitCap = s.waitCap := by
+  unfold wait
+  split
+  · exact lend_waitCap _ _
+  · rfl
+
+theorem daemonNeeded_iff (busy daemons freeWorkers : Nat) :
+    daemonNeeded busy daemons freeWorkers = true ↔ daemons ≤ busy ∧ 0 < freeWorkers := by
+  simp [daemonNeeded]
+
+/-- A level with a daemon holding no request grows none: the request that
+daemon takes needs no new one. -/
+theorem an_idle_daemon_needs_no_other (busy daemons freeWorkers : Nat) (h : busy < daemons) :
+    daemonNeeded busy daemons freeWorkers = false := by
+  unfold daemonNeeded
+  rw [decide_eq_false (Nat.not_le.mpr h), Bool.false_and]
+
+/-- A level with no free worker permit grows no daemon: the next daemon would
+have no request it could admit. -/
+theorem no_free_worker_needs_no_daemon (busy daemons : Nat) :
+    daemonNeeded busy daemons 0 = false := by
+  unfold daemonNeeded
+  simp
+
+/-- A level's daemons stay within its workers plus the requests it may wait
+without one: every daemon but one sits on a request, a request either holds a
+worker (`Safe`) or waits without one (at most `waitCap`). -/
+theorem daemons_within_workers_and_waits (levelWorkers waitCap daemons working waiting : Nat)
+    (hdaemons : daemons ≤ working + waiting + 1) (hworking : working ≤ levelWorkers)
+    (hwaiting : waiting ≤ waitCap) : daemons ≤ levelWorkers + waitCap + 1 := by
+  omega
 
 inductive SchedulerTrace : (World × State) → (World × State) → Prop where
   | application {before after : World} (capacity : State)
@@ -351,5 +475,19 @@ def capacityOneInProcessRun : Option (Bool × Bool) := do
 
 theorem capacity_one_in_process_call_keeps_the_worker :
     capacityOneInProcessRun = some (true, true) := by native_decide
+
+/-- With one worker and a cap of one workerless wait, the second request's wait
+keeps its worker, so the level's one worker stays taken and no third request is
+admitted. -/
+def capacityOneWaitCapRun : Option (Bool × Bool × Bool) := do
+  let first ← acquire (initial 1) (10, 7)
+  let lent := wait first (10, 7) "bash"
+  let second ← acquire lent (11, 8)
+  let kept := wait second (11, 8) "bash"
+  pure (decide ((10, 7) ∉ lent.active), decide ((11, 8) ∈ kept.active),
+    (acquire kept (12, 9)).isNone)
+
+theorem capacity_one_wait_at_the_cap_keeps_the_worker :
+    capacityOneWaitCapRun = some (true, true, true) := by native_decide
 
 end CanonicalOutput.Execution.WorkerCapacity
