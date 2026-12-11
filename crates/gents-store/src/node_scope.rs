@@ -13,7 +13,7 @@ use identity::Did;
 mod context_calls;
 
 pub use context_calls::ContextCalls;
-pub(crate) use context_calls::SchemaTxn;
+pub(crate) use context_calls::{SchemaTxn, TxnMutationGuard};
 
 /// Runs the store call `make` builds on `pool`: in place when the caller is
 /// already a worker or `pool` is `None`.

@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 
 use super::write_telemetry::ConflictSource;
 use super::{graphql, retry, ConfigAccess, ConfigClientError, ConfigRead};
-use crate::node_scope::SchemaTxn;
+use crate::node_scope::{SchemaTxn, TxnMutationGuard};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -69,6 +69,10 @@ fn defra_checks(call: SchemaCall) -> Vec<SchemaPermission> {
 /// What Gents requires before it makes `call`.
 pub fn required(call: SchemaCall) -> Vec<SchemaPermission> {
     match call {
+        SchemaCall::Patch => vec![
+            SchemaPermission::GetCollection,
+            SchemaPermission::PatchCollection,
+        ],
         SchemaCall::PatchWithMigration => vec![
             SchemaPermission::GetCollection,
             SchemaPermission::PatchCollection,
@@ -102,7 +106,9 @@ pub enum SchemaChangeError {
     },
     #[error(fmt = gents_protocol::error_chain::held)]
     View(#[from] super::SchemaViewError),
-    #[error("the schema transaction was poisoned by a refused change and was discarded")]
+    #[error(
+        "the schema transaction was poisoned by a refused or unfinished change and was discarded"
+    )]
     Poisoned,
     #[error(fmt = gents_protocol::error_chain::held)]
     Client(#[from] ConfigClientError),
@@ -198,20 +204,13 @@ impl SchemaChange<'_> {
         let before = self.txn.collections().await?;
         let patch = serde_json::to_string(patch).map_err(ConfigClientError::from)?;
         let migration = lens_json(modules)?;
+        let guard: TxnMutationGuard<'_, '_> = self.txn.arm_mutation();
         self.txn
             .patch_collection_with_migration(&patch, &migration)
             .await?;
-        let after = match self.txn.collections().await {
-            Ok(after) => after,
-            Err(error) => {
-                self.txn.poison();
-                return Err(error.into());
-            }
-        };
-        if let Err(error) = super::schema_view::check_change_over(&before, &after) {
-            self.txn.poison();
-            return Err(error.into());
-        }
+        let after = self.txn.collections().await?;
+        super::schema_view::check_change_over(&before, &after)?;
+        guard.disarm();
         Ok(())
     }
 
@@ -238,21 +237,14 @@ impl SchemaChange<'_> {
         };
         self.gate(call).await?;
         let live = self.txn.collections().await?;
-        if let Err(error) = super::schema_view::check_view_over(&live, query, sdl) {
-            self.txn.poison();
-            return Err(error.into());
-        }
+        let guard: TxnMutationGuard<'_, '_> = self.txn.arm_mutation();
+        super::schema_view::check_view_over(&live, query, sdl)?;
         let lens_id = match modules {
             Some(modules) => Some(self.add_lens(modules).await?),
             None => None,
         };
-        let versions = match self.txn.add_view(query, sdl, lens_id.as_deref()).await {
-            Ok(versions) => versions,
-            Err(error) => {
-                self.txn.poison();
-                return Err(error.into());
-            }
-        };
+        let versions = self.txn.add_view(query, sdl, lens_id.as_deref()).await?;
+        guard.disarm();
         Ok(LensBackedView {
             lens_id,
             versions: versions
@@ -370,6 +362,19 @@ impl ConfigAccess {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::node_extension::Extensions;
+    use crate::test_support::TestStore;
+    use futures::future::{select, Either};
+
+    const IDENTITY_LENS_WASM: &[u8] = &[
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x0a, 0x02, 0x60, 0x00, 0x01, 0x7f,
+        0x60, 0x01, 0x7f, 0x01, 0x7f, 0x02, 0x0d, 0x01, 0x04, b'l', b'e', b'n', b's', 0x04, b'n',
+        b'e', b'x', b't', 0x00, 0x00, 0x03, 0x03, 0x02, 0x01, 0x00, 0x05, 0x03, 0x01, 0x00, 0x01,
+        0x07, 0x1e, 0x03, 0x06, b'm', b'e', b'm', b'o', b'r', b'y', 0x02, 0x00, 0x05, b'a', b'l',
+        b'l', b'o', b'c', 0x00, 0x01, 0x09, b't', b'r', b'a', b'n', b's', b'f', b'o', b'r', b'm',
+        0x00, 0x02, 0x0a, 0x0c, 0x02, 0x05, 0x00, 0x41, 0x80, 0x08, 0x0b, 0x04, 0x00, 0x10, 0x00,
+        0x0b,
+    ];
 
     #[test]
     fn required_replays_the_model() {
@@ -377,5 +382,113 @@ mod tests {
             SchemaCall,
             SchemaPermission,
         >(|input| required(input.call));
+    }
+
+    #[nuclei::test]
+    async fn cancelled_or_leaked_mutation_guards_poison_schema_txn() {
+        let store = TestStore::start("schema-txn-poison-guard", Extensions::none()).await;
+        let owner = ConfigAccess::local_as(
+            store.node.clone(),
+            store.node.node_identity_did().unwrap().parse().unwrap(),
+        );
+        owner
+            .add_collection("type Book { title: String }")
+            .await
+            .unwrap();
+        let initial_versions = owner.collection_versions().await.unwrap().len();
+        let modules = vec![lens::LensModule::from_bytes(IDENTITY_LENS_WASM.to_vec())];
+        let patch = serde_json::to_string(&json!([
+            {"op": "add", "path": "/Book/Fields/-", "value": {"Name": "isbn", "Kind": "String"}}
+        ]))
+        .unwrap();
+        let migration = lens_json(&modules).unwrap();
+
+        let dropped_patch = owner
+            .transact_schema({
+                let (patch, migration) = (patch.clone(), migration.clone());
+                move |schema| {
+                    Box::pin(async move {
+                        let (tx, rx) = futures::channel::oneshot::channel::<()>();
+                        let mut staged = Box::pin(async {
+                            let guard = schema.txn.arm_mutation();
+                            schema
+                                .txn
+                                .patch_collection_with_migration(&patch, &migration)
+                                .await
+                                .unwrap();
+                            let _ = tx.send(());
+                            std::future::pending::<()>().await;
+                            guard.disarm();
+                        });
+                        match select(staged.as_mut(), rx).await {
+                            Either::Right(_) => drop(staged),
+                            Either::Left(_) => unreachable!("pending() never completes"),
+                        }
+                        Ok::<(), SchemaChangeError>(())
+                    })
+                }
+            })
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(dropped_patch, SchemaChangeError::Poisoned),
+            "{dropped_patch:?}"
+        );
+        assert_eq!(
+            owner.collection_versions().await.unwrap().len(),
+            initial_versions
+        );
+
+        let dropped_lens = owner
+            .transact_schema({
+                let modules = modules.clone();
+                move |schema| {
+                    Box::pin(async move {
+                        let (tx, rx) = futures::channel::oneshot::channel::<()>();
+                        let mut staged = Box::pin(async {
+                            let guard = schema.txn.arm_mutation();
+                            schema.add_lens(&modules).await.unwrap();
+                            let _ = tx.send(());
+                            std::future::pending::<()>().await;
+                            guard.disarm();
+                        });
+                        match select(staged.as_mut(), rx).await {
+                            Either::Right(_) => drop(staged),
+                            Either::Left(_) => unreachable!("pending() never completes"),
+                        }
+                        Ok::<(), SchemaChangeError>(())
+                    })
+                }
+            })
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(dropped_lens, SchemaChangeError::Poisoned),
+            "{dropped_lens:?}"
+        );
+
+        let leaked_guard = owner
+            .transact_schema(move |schema| {
+                Box::pin(async move {
+                    let guard = schema.txn.arm_mutation();
+                    schema
+                        .txn
+                        .patch_collection_with_migration(&patch, &migration)
+                        .await
+                        .unwrap();
+                    std::mem::forget(guard);
+                    Ok::<(), SchemaChangeError>(())
+                })
+            })
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(leaked_guard, SchemaChangeError::Poisoned),
+            "{leaked_guard:?}"
+        );
+        assert_eq!(
+            owner.collection_versions().await.unwrap().len(),
+            initial_versions
+        );
     }
 }

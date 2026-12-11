@@ -117,6 +117,37 @@ impl Output {
         Ok(())
     }
 
+    fn push_json_string(&mut self, s: &str) -> Result<(), PageCompileError> {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        self.push('"')?;
+        for ch in s.chars() {
+            match ch {
+                '"' => self.push_str("\\\"")?,
+                '\\' => self.push_str("\\\\")?,
+                '\x08' => self.push_str("\\b")?,
+                '\x0c' => self.push_str("\\f")?,
+                '\n' => self.push_str("\\n")?,
+                '\r' => self.push_str("\\r")?,
+                '\t' => self.push_str("\\t")?,
+                ch if (ch as u32) < 0x20 => {
+                    let byte = ch as u8;
+                    let esc = [
+                        b'\\',
+                        b'u',
+                        b'0',
+                        b'0',
+                        HEX[(byte >> 4) as usize],
+                        HEX[(byte & 0xf) as usize],
+                    ];
+                    let esc = std::str::from_utf8(&esc).expect("hex escape is ASCII");
+                    self.push_str(esc)?;
+                }
+                ch => self.push(ch)?,
+            }
+        }
+        self.push('"')
+    }
+
     fn trim_end_from(&mut self, start: usize) {
         let trimmed = self.buf[start..].trim_end().len();
         self.buf.truncate(start + trimmed);
@@ -147,7 +178,7 @@ fn write_property_name(out: &mut Output, name: &str) -> Result<(), PageCompileEr
     if is_identifier_name(name) {
         out.push_str(name)
     } else {
-        out.push_str(&serde_json::Value::from(name).to_string())
+        out.push_json_string(name)
     }
 }
 
@@ -725,4 +756,32 @@ pub(super) fn link(modules: &[Module]) -> Result<String, PageCompileError> {
     }
     linker.write_export_statement(&exported, &mut out)?;
     Ok(out.buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn streaming_json_string_matches_serde_and_enforces_cap() {
+        for sample in [
+            "",
+            "a b",
+            "\"quoted\"\\path\n\r\t\x08\x0c",
+            "\x00\x1f-\u{00e9}\u{1f600}",
+        ] {
+            let mut out = Output::new(256);
+            out.push_json_string(sample).unwrap();
+            assert_eq!(out.buf, serde_json::Value::from(sample).to_string());
+        }
+
+        let big = "\n".repeat(60);
+        let mut bounded = Output::new(64);
+        let err = bounded.push_json_string(&big).unwrap_err();
+        assert!(
+            matches!(err, PageCompileError::TooLarge { bytes, limit: 64 } if bytes <= 66),
+            "{err}"
+        );
+        assert!(bounded.len() <= 64);
+    }
 }

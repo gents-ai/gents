@@ -60,9 +60,11 @@ withholding it withholds both paths. It needs no `add-lens`: the patch
 registers the modules of its own migration and leaves no standalone lens.
 Only a view that names a lens needs `add-lens`, because that lens is
 registered in the view's transaction. Calls that read live collection
-definitions in the transaction to enforce `SchemaView` (`patchWithMigration`,
-`view`, `viewWithLens`) also require `get-collection` (`get_collections`). -/
+definitions in the transaction to enforce `SchemaView` (`patch`,
+`patchWithMigration`, `view`, `viewWithLens`) also require `get-collection`
+(`get_collections`). -/
 def required : Call → List Permission
+  | .patch => [.getCollection, .patchCollection]
   | .patchWithMigration => [.getCollection, .patchCollection, .setMigration]
   | .view => [.getCollection, .addView]
   | .viewWithLens => [.getCollection, .addLens, .addView]
@@ -177,5 +179,19 @@ theorem the_schema_grant_covers_every_requirement :
       decide (permission = .getCollection) ||
         Identity.GrantSets.schemaChangePermissions.contains permission.wire) = true := by
   native_decide
+
+/-- Decision: a staged schema transaction (`SchemaTxn`) commits only when its
+callback succeeds (`callbackOk = true`), no staged mutation remains unverified
+(`unverified = false`, dropped/cancelled or leaked RAII guard), and no earlier
+verification failure poisoned the transaction (`poisoned = false`). -/
+def txnCommits (admitted unverified poisoned callbackOk : Bool) : Bool :=
+  admitted && callbackOk && !unverified && !poisoned
+
+theorem an_unverified_or_poisoned_txn_never_commits
+    (admitted unverified poisoned callbackOk : Bool)
+    (commits : txnCommits admitted unverified poisoned callbackOk = true) :
+    admitted = true ∧ unverified = false ∧ poisoned = false ∧ callbackOk = true := by
+  cases admitted <;> cases unverified <;> cases poisoned <;> cases callbackOk <;>
+    simp_all [txnCommits]
 
 end Identity.SchemaMigrationGate

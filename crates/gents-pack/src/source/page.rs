@@ -137,8 +137,8 @@ fn text_of(snapshot: &SourceSnapshot, path: &str) -> Result<String, String> {
 
 /// The entry module and stylesheet, or why they are no bundle: a compile
 /// failure. TypeScript, JSX, and `.js`/`.mjs` entries with relative imports
-/// compile in process via `oxc`; a standalone `.js`/`.mjs` entry stays as
-/// written.
+/// compile in process via `oxc`; a standalone `.js`/`.mjs` entry must parse
+/// and default-export its plugin object, then stays as written.
 fn bundle_of(spec: &PageSpec, snapshot: &SourceSnapshot) -> Result<Sealed, String> {
     let css = spec
         .css
@@ -146,8 +146,21 @@ fn bundle_of(spec: &PageSpec, snapshot: &SourceSnapshot) -> Result<Sealed, Strin
         .map(|path| text_of(snapshot, path))
         .transpose()?;
     let entry_source = text_of(snapshot, &spec.entry)?;
-    let needs_bundle = crate::plugin::ux::is_compiled_entry(std::path::Path::new(&spec.entry))
-        || crate::plugin::ux::compile::has_relative_imports(&entry_source);
+    let needs_bundle = if crate::plugin::ux::is_compiled_entry(std::path::Path::new(&spec.entry)) {
+        true
+    } else {
+        let entry = crate::plugin::ux::compile::inspect_js_entry(&spec.entry, &entry_source)
+            .map_err(|error| error.to_string())?;
+        if !entry.has_relative_imports && !entry.has_default_export {
+            return Err(
+                crate::plugin::ux::compile::PageCompileError::MissingDefaultExport {
+                    entry: spec.entry.clone(),
+                }
+                .to_string(),
+            );
+        }
+        entry.has_relative_imports
+    };
     let module = if needs_bundle {
         let mut scripts = BTreeMap::new();
         for file in &snapshot.tree.files {
@@ -253,15 +266,17 @@ pub async fn build_page_workspace(
         source,
     })?;
     let archive_digest = bytes_digest(&bytes);
-    let sealed = {
+    let (sealed, check) = {
         let (lease, digest) = (Arc::clone(&lease), archive_digest.clone());
         off_runtime(move || {
             seal(&lease, &sealed_name(&digest, EXTENSION), &bytes)?;
-            open_sealed_page(&lease, &digest)?.ok_or(SourceBuildError::SealChanged)
+            let sealed = open_sealed_page(&lease, &digest)?.ok_or(SourceBuildError::SealChanged)?;
+            let check = bundle_check(&sealed);
+            Ok((sealed, check))
         })
         .await?
     };
-    build.checks = vec![bundle_check(&sealed)];
+    build.checks = vec![check];
     if checks_ok(&build.checks) {
         build.cases = selected
             .into_iter()
@@ -533,5 +548,47 @@ mod tests {
         assert!(sealed.module.contains("const label"), "{}", sealed.module);
         assert!(!sealed.module.contains("./helper"), "{}", sealed.module);
         lease.release().unwrap();
+
+        let no_default = make_snapshot(&[
+            (
+                "src/page.js",
+                "import { PLUGIN_PAGE_AREA } from '@gents/ux-sdk';\nconst area = PLUGIN_PAGE_AREA;\n",
+            ),
+            ("src/unused.ts", "export const x: number = 1;\n"),
+        ]);
+        let missing_default = build_page_workspace(PageBuildRequest {
+            scratch: &scratch,
+            snapshot: &no_default,
+            holder: "test3",
+            single_case: None,
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            missing_default.verdict,
+            Verdict::CompileFailed,
+            "{missing_default:?}"
+        );
+        assert!(
+            missing_default
+                .diagnostics
+                .as_deref()
+                .is_some_and(|diag| diag.contains("has no default export")),
+            "{missing_default:?}"
+        );
+
+        let reexported_default = make_snapshot(&[(
+            "src/page.js",
+            "const plugin = { id: 'plain', name: 'Plain', register() {} };\nexport { plugin as default };\n",
+        )]);
+        let reexported = build_page_workspace(PageBuildRequest {
+            scratch: &scratch,
+            snapshot: &reexported_default,
+            holder: "test4",
+            single_case: None,
+        })
+        .await
+        .unwrap();
+        assert_eq!(reexported.verdict, Verdict::Verified, "{reexported:?}");
     }
 }

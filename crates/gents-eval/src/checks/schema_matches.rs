@@ -274,7 +274,7 @@ impl Check for SchemaMatches {
         "schema_matches"
     }
     fn version(&self) -> &'static str {
-        "1"
+        "2"
     }
 
     fn evaluate(&self, params: &Value, stage: &StageEvidence) -> CheckVerdict {

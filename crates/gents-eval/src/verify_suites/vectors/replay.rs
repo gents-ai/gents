@@ -159,7 +159,7 @@ fn attach_schema_overlays(
         };
         version["IsMaterialized"] = Value::Bool(view.materialized);
         version["Query"] = serde_json::json!({
-            "QuerySource": view.source_collection,
+            "Query": { "Name": view.source_collection },
             "Transform": view.transform,
         });
         if let Some(policy) = &view.policy {

@@ -104,19 +104,31 @@ async fn a_migration_publishes_only_through_the_gate(
     node.add_collection(&format!("type {collection} {{ body: String }}"))
         .await
         .unwrap();
-    node.grant_node_permission(
-        actor,
-        gents_store::config_client::NodePermission::CollectionGet,
-    )
-    .await
-    .unwrap();
     node.grant_node_permission(actor, SchemaPermission::PatchCollection.node_permission())
         .await
         .unwrap();
     node.revoke_node_permission(actor, SchemaPermission::SetMigration.node_permission())
         .await
         .unwrap();
+    node.revoke_node_permission(actor, SchemaPermission::GetCollection.node_permission())
+        .await
+        .unwrap();
     let first = versions_of(node, collection).await;
+    assert!(
+        access
+            .patch_collection_schema(collection, &adding(collection, "plain"))
+            .await
+            .is_err(),
+        "a plain patch checks collections and must refuse without get-collection"
+    );
+    assert_eq!(versions_of(node, collection).await, first);
+
+    node.grant_node_permission(
+        actor,
+        gents_store::config_client::NodePermission::CollectionGet,
+    )
+    .await
+    .unwrap();
     access
         .patch_collection_schema(collection, &adding(collection, "plain"))
         .await
@@ -125,7 +137,7 @@ async fn a_migration_publishes_only_through_the_gate(
     assert_eq!(
         patched,
         first + 1,
-        "a plain patch needs only patch-collection"
+        "a plain patch needs get-collection and patch-collection"
     );
 
     let refused = patch_with_migration(access, adding(collection, "migrated"))

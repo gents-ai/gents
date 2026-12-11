@@ -149,9 +149,17 @@ pub fn is_page_source(path: &str) -> bool {
     paths::source_kind(path).is_some()
 }
 
-/// Whether a `.js`/`.mjs` source contains any static relative import or
-/// re-export (`./`, `../`, `.`, `..`).
-pub fn has_relative_imports(source: &str) -> bool {
+/// Pre-bundle check for `.js`/`.mjs` page entries: distinguishes standalone
+/// modules from entries with relative imports that require bundling.
+pub struct JsEntrySummary {
+    pub has_relative_imports: bool,
+    pub has_default_export: bool,
+}
+
+/// Parses `source` as an ES module and reports whether it contains any static
+/// relative import/re-export (`./`, `../`, `.`, `..`) and whether it declares
+/// or re-exports a `default` binding.
+pub fn inspect_js_entry(path: &str, source: &str) -> Result<JsEntrySummary, PageCompileError> {
     let allocator = oxc::allocator::Allocator::default();
     let parsed = oxc::parser::Parser::new(
         &allocator,
@@ -159,12 +167,31 @@ pub fn has_relative_imports(source: &str) -> bool {
         oxc::span::SourceType::mjs().with_jsx(true),
     )
     .parse();
-    if parsed.panicked {
-        return false;
+    if parsed.panicked || !parsed.errors.is_empty() {
+        return Err(PageCompileError::Syntax {
+            path: path.to_owned(),
+            message: transpile::describe(source, &parsed.errors),
+        });
     }
-    transpile::written_specifiers(&parsed.program)
+    let has_relative_imports = transpile::written_specifiers(&parsed.program)
         .iter()
-        .any(|specifier| paths::is_relative(specifier))
+        .any(|specifier| paths::is_relative(specifier));
+    let has_default_export = parsed.program.body.iter().any(|statement| match statement {
+        oxc::ast::ast::Statement::ExportDefaultDeclaration(_) => true,
+        oxc::ast::ast::Statement::ExportNamedDeclaration(export)
+            if export.export_kind == oxc::ast::ast::ImportOrExportKind::Value =>
+        {
+            export
+                .specifiers
+                .iter()
+                .any(|specifier| specifier.exported.name().as_str() == "default")
+        }
+        _ => false,
+    });
+    Ok(JsEntrySummary {
+        has_relative_imports,
+        has_default_export,
+    })
 }
 
 /// A page compiled into the module a `Page` document holds.
