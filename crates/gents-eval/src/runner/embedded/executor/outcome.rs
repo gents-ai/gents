@@ -1,19 +1,19 @@
 use anyhow::Context;
 use serde_json::Value;
 
+use super::scope::{resolve_trial_triggers, TrialScope};
 use crate::runner::embedded::observe::{
     classify_request_outcome, InferenceCallEvidence, RequestEvidence, TerminalObservation,
 };
 use crate::runner::executor::InferenceBinding;
 use crate::{OutcomeKind, ProviderReason};
-use gents::defra_node::Node as EmbeddedNode;
 use gents_documents::{
     BackendAuth, InferenceBackend, InferenceExecution, InferenceProfile, InferenceRetryPolicy,
     InferenceSampling, TriggerObservation,
 };
+use gents_protocol::document_query::{fields, Filter, Query, Selection};
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
-use gents_store::graphql::{escape_graphql_string, graphql_with_transaction_retry};
 
 /// What a recorded inference failure says of its provider.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -597,51 +597,77 @@ pub(super) struct FailedFires {
 }
 
 pub(super) async fn failed_fires(
-    node: &EmbeddedNode,
-    node_did: &str,
+    access: &ConfigAccess,
+    scope: &TrialScope,
     since: &str,
     source_doc_id: Option<&str>,
 ) -> anyhow::Result<FailedFires> {
-    let source_filter = source_doc_id.map_or_else(String::new, |doc_id| {
-        format!(
-            r#", last_fired_source_doc_id: {{ _eq: "{}" }}"#,
-            escape_graphql_string(doc_id)
-        )
-    });
-    failed_fires_where(node, node_did, since, &source_filter).await
+    use fields::trigger;
+    let extra = source_doc_id.map(|doc_id| Filter::eq(trigger::LAST_FIRED_SOURCE_DOC_ID, doc_id));
+    failed_fires_where(access, scope, since, extra).await
 }
 
 /// The failed fires of one Trigger since a stage began.
 pub(super) async fn failed_fires_of_trigger(
-    node: &EmbeddedNode,
-    node_did: &str,
+    access: &ConfigAccess,
+    scope: &TrialScope,
     since: &str,
     trigger_id: &str,
 ) -> anyhow::Result<FailedFires> {
-    let trigger_filter = format!(
-        r#", trigger_id: {{ _eq: "{}" }}"#,
-        escape_graphql_string(trigger_id)
-    );
-    failed_fires_where(node, node_did, since, &trigger_filter).await
+    use fields::trigger;
+    failed_fires_where(
+        access,
+        scope,
+        since,
+        Some(Filter::eq(trigger::TRIGGER_ID, trigger_id)),
+    )
+    .await
 }
 
 async fn failed_fires_where(
-    node: &EmbeddedNode,
-    node_did: &str,
+    access: &ConfigAccess,
+    scope: &TrialScope,
     since: &str,
-    narrowed: &str,
+    extra: Option<Filter<fields::trigger::Doc>>,
 ) -> anyhow::Result<FailedFires> {
-    let node_did = escape_graphql_string(node_did);
-    let since = escape_graphql_string(since);
-    let unacknowledged = gents_automation::triggers::UNACKNOWLEDGED_STATUS;
-    let budget_exhausted = gents_documents::BUDGET_EXHAUSTED_STATUS;
-    let query = format!(
-        r#"{{ Trigger(filter: {{ node_did: {{ _eq: "{node_did}" }}, last_status: {{ _in: ["error", "{unacknowledged}", "{budget_exhausted}"] }}, last_attempt_at: {{ _geq: "{since}" }}{narrowed} }}) {{ trigger_id last_attempt_at last_fired_source_doc_id last_status last_error }} }}"#
-    );
-    let response =
-        graphql_with_transaction_retry(node, &query, "eval trial trigger status").await?;
-    let failing = errored_triggers(response.data.as_ref())
+    use fields::trigger;
+    let statuses = [
+        "error",
+        gents_automation::triggers::UNACKNOWLEDGED_STATUS,
+        gents_documents::BUDGET_EXHAUSTED_STATUS,
+    ];
+    let mut filter = Filter::eq(trigger::NODE_DID, &scope.node_did)
+        .and(Filter::any_of(trigger::LAST_STATUS, statuses))
+        .and(Filter::ge(trigger::LAST_ATTEMPT_AT, since));
+    if let Some(extra) = extra {
+        filter = filter.and(extra);
+    }
+    let query = Query::select(
+        Selection::new()
+            .field(trigger::TRIGGER_ID)
+            .field(trigger::LAST_ATTEMPT_AT)
+            .field(trigger::LAST_FIRED_SOURCE_DOC_ID)
+            .field(trigger::LAST_STATUS)
+            .field(trigger::LAST_ERROR),
+    )
+    .filter(filter)
+    .render();
+    let response = access.read(&query).await?;
+    let failing = errored_triggers(response.get("data"))
         .context("the trigger status read had no Trigger list or a row that did not parse")?;
+    let failing = if failing.is_empty()
+        || failing
+            .iter()
+            .all(|trigger| scope.trigger_ids.contains(&trigger.trigger_id))
+    {
+        failing
+    } else {
+        let owned = resolve_trial_triggers(access, scope).await?;
+        failing
+            .into_iter()
+            .filter(|trigger| owned.contains(&trigger.trigger_id))
+            .collect()
+    };
     let failures = failing
         .iter()
         .map(|trigger| {

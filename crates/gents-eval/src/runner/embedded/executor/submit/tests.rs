@@ -33,8 +33,16 @@ async fn a_seed_wait_resolves_as_soon_as_reconciliation_reports_an_error() {
     };
     let error = {
         let runtime = running_runtime();
-        let waiting =
-            seed_and_await_fire(&home, "did:test:unselected", &ready, &runtime, &stage, None);
+        let scope = TrialScopeHandle::new(TrialScope::new(home.did(), "seed-session"));
+        let waiting = seed_and_await_fire(
+            &home,
+            "did:test:unselected",
+            &scope,
+            &ready,
+            &runtime,
+            &stage,
+            None,
+        );
         let mut waiting = std::pin::pin!(waiting);
         assert!(futures::poll!(waiting.as_mut()).is_pending());
         observer.on_event_sources_reconciled(1, "fixture", Err("missing seed collection"));
@@ -69,8 +77,11 @@ async fn a_seed_observation_reads_its_fired_request_beside_a_failed_fire() {
     .await
     .unwrap();
     let since = "2026-06-01T00:00:00Z";
+    let mut scope = TrialScope::new(home.did(), "s-1");
+    scope.trigger_ids.insert("seed-trigger".into());
+    scope.seed_doc_ids.insert(doc_id.clone());
     let mut quiet = Quiet::default();
-    let unfired = observe_seed(&access, &home, since, &doc_id, false, &mut quiet)
+    let unfired = observe_seed(&access, &scope, since, &doc_id, false, &mut quiet)
         .await
         .unwrap();
     assert_eq!((unfired.fired, unfired.fires.failures), (None, vec![]));
@@ -115,7 +126,7 @@ async fn a_seed_observation_reads_its_fired_request_beside_a_failed_fire() {
     )
     .await
     .unwrap();
-    let seen = observe_seed(&access, &home, since, &doc_id, true, &mut quiet)
+    let seen = observe_seed(&access, &scope, since, &doc_id, true, &mut quiet)
         .await
         .unwrap();
     home.node.shutdown().await.expect("shutdown node");

@@ -17,8 +17,8 @@ fn request_id(request: u64) -> String {
     format!("req-{request}")
 }
 
-fn rows(home: &family::Home) -> HomeRows {
-    HomeRows {
+fn rows(home: &family::Home) -> TrialRows {
+    TrialRows {
         requests: home
             .requests
             .iter()
@@ -29,6 +29,7 @@ fn rows(home: &family::Home) -> HomeRows {
                 session_id: Some(request.session.clone()),
                 claimed_at: at(request.claimed),
                 terminalized_at: at(request.terminal),
+                ..Default::default()
             })
             .collect(),
         calls: home
@@ -44,7 +45,7 @@ fn rows(home: &family::Home) -> HomeRows {
                 prompt_tokens: call.input,
                 completion_tokens: call.output,
                 cached_input_tokens: call.cached,
-                context_accounting_json: None,
+                ..Default::default()
             })
             .collect(),
         tools: home
@@ -60,8 +61,10 @@ fn rows(home: &family::Home) -> HomeRows {
                     .plugin_parent
                     .then(|| "script-call".to_owned()),
                 spawned_by_tool_call_doc_id: tool.spawned.then(|| "spawn-call".to_owned()),
+                ..Default::default()
             })
             .collect(),
+        ..Default::default()
     }
 }
 
@@ -88,7 +91,7 @@ fn generated_trial_charges_match_lean() {
         let rows = rows(home);
         let stages: Vec<String> = home.stages.iter().copied().map(request_id).collect();
         let stages: Vec<&str> = stages.iter().map(String::as_str).collect();
-        let charged = home_charge(&rows);
+        let charged = trial_charge(&rows);
         family::Usage {
             home: family::HomeUsage {
                 calls: charged.calls,
@@ -119,4 +122,31 @@ fn generated_trial_charges_match_lean() {
             }),
         }
     });
+}
+
+#[test]
+fn deduplicate_calls_prefers_more_complete_observation() {
+    let calls = deduplicate_calls([
+        CallRow {
+            doc_id: Some("call-doc-1".into()),
+            call_id: Some("call-1".into()),
+            request_doc_id: Some("doc-1".into()),
+            prompt_tokens: None,
+            completion_tokens: None,
+            ended_at: None,
+            ..Default::default()
+        },
+        CallRow {
+            doc_id: Some("call-doc-1-done".into()),
+            call_id: Some("call-1".into()),
+            request_doc_id: Some("doc-1".into()),
+            prompt_tokens: Some(40),
+            completion_tokens: Some(10),
+            ended_at: Some("2026-06-01T00:00:01Z".into()),
+            ..Default::default()
+        },
+    ]);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].prompt_tokens, Some(40));
+    assert_eq!(calls[0].completion_tokens, Some(10));
 }

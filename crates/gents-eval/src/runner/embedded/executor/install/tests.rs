@@ -175,9 +175,15 @@ async fn trigger_checkpoint_uses_selected_agent_visibility_and_advances_serial_a
         .unwrap();
     }
 
+    let mut scope = super::super::scope::TrialScope::new(home.did(), "checkpoint-session");
+    scope.trigger_ids.insert("trigger".into());
+    let mut other_scope =
+        super::super::scope::TrialScope::new("did:test:other-node", "checkpoint-session");
+    other_scope.trigger_ids.insert("trigger".into());
+
     let first = source(&evaluator, "first").await;
     assert!(
-        super::super::submit::fired_request(&evaluator, home.did(), &first)
+        super::super::submit::fired_request(&evaluator, &scope, &first)
             .await
             .unwrap()
             .is_none()
@@ -191,13 +197,13 @@ async fn trigger_checkpoint_uses_selected_agent_visibility_and_advances_serial_a
     )
     .await;
     assert!(
-        super::super::submit::fired_request(&evaluator, home.did(), &first)
+        super::super::submit::fired_request(&evaluator, &scope, &first)
             .await
             .unwrap()
             .is_some()
     );
     assert!(
-        super::super::submit::fired_request(&evaluator, "did:test:other-node", &first)
+        super::super::submit::fired_request(&evaluator, &other_scope, &first)
             .await
             .unwrap()
             .is_none()
@@ -530,10 +536,12 @@ async fn installing_a_pack_binds_its_inference_slot_to_the_frozen_profile() {
         denied_by_document_acp["data"]["AgentSession"],
         serde_json::json!([])
     );
-    let visible = crate::runner::embedded::live::activity(&evaluator)
+    let scope =
+        crate::runner::embedded::executor::scope::TrialScope::new(home.did(), "eval-session");
+    let visible = crate::runner::embedded::live::activity(&evaluator, &scope)
         .await
         .unwrap();
-    let hidden = crate::runner::embedded::live::activity(&outsider)
+    let hidden = crate::runner::embedded::live::activity(&outsider, &scope)
         .await
         .unwrap();
     assert_eq!(visible.requests, 1);

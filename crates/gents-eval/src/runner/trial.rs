@@ -210,6 +210,7 @@ pub(super) async fn execute_trial(
             ended_at: Some(completion.ended_at.clone()),
             live: progress.live_of(&planned.trial_id),
             goal,
+            trial_scope: evidence.trial_scope.clone(),
         },
     );
     views.refresh(frozen, recorder).await;

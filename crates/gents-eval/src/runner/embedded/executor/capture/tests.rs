@@ -1003,7 +1003,10 @@ async fn logical_backend_capture_and_live_counts_use_held_user_metadata() {
             signed_by: None,
         }],
     }];
-    let live = LiveObserver::new(&home.node, &access, home.did(), &stages)
+    let scope = crate::runner::embedded::executor::scope::TrialScopeHandle::new(
+        crate::runner::embedded::executor::scope::TrialScope::new(home.did(), "backend-session"),
+    );
+    let live = LiveObserver::new(&access, home.did(), &scope, &stages)
         .await
         .snapshot()
         .await

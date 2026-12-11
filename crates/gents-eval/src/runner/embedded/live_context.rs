@@ -1,71 +1,98 @@
 use std::collections::BTreeMap;
 
-use serde_json::Value;
+use serde::Deserialize;
 
+use crate::runner::embedded::executor::usage::TrialRows;
 use crate::runner::progress::SessionContextUsage;
+use gents_loop::provider_call::admission::CallKind;
+use gents_protocol::request_admission::RequestPurpose;
 
-pub(super) fn session_contexts(data: &Value) -> Option<Vec<SessionContextUsage>> {
-    let requests = data.get("AgentRequest")?.as_array()?;
-    let calls = data.get("InferenceCall")?.as_array()?;
-    let compactions = data.get("CompactionEntry")?.as_array()?;
-    let reductions = data.get("ProviderContextReduction")?.as_array()?;
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(super) struct ContextEventRow {
+    #[serde(default)]
+    pub(super) node_did: Option<String>,
+    #[serde(default)]
+    pub(super) session_id: Option<String>,
+    #[serde(default)]
+    pub(super) requester_did: Option<String>,
+}
+
+pub(super) fn session_contexts(
+    rows: &TrialRows,
+    compactions: &[ContextEventRow],
+    reductions: &[ContextEventRow],
+) -> Vec<SessionContextUsage> {
     let mut sessions = BTreeMap::new();
     let mut owners = BTreeMap::new();
-    for request in requests {
-        let Some(scope) = scope(request) else {
+    for request in &rows.requests {
+        if request.purpose.as_deref() != Some(RequestPurpose::PUBLIC.as_str()) {
+            continue;
+        }
+        let Some(key) = scope(
+            request.node_did.as_deref(),
+            request.session_id.as_deref(),
+            request.requester_did.as_deref(),
+        ) else {
             continue;
         };
-        let Some(doc_id) = request.get("_docID").and_then(Value::as_str) else {
+        if request.doc_id.is_empty() {
             continue;
-        };
+        }
         sessions
-            .entry(scope.clone())
+            .entry(key.clone())
             .or_insert_with(|| SessionContextUsage {
-                node_did: scope.0.clone(),
-                session_id: scope.1.clone(),
-                requester_did: scope.2.clone(),
+                node_did: key.0.clone(),
+                session_id: key.1.clone(),
+                requester_did: key.2.clone(),
                 ..Default::default()
             });
-        owners.insert(doc_id, scope);
+        owners.insert(request.doc_id.as_str(), key);
     }
-    let mut calls: Vec<_> = calls
+
+    let mut calls: Vec<_> = rows
+        .calls
         .iter()
-        .filter(|c| c["call_kind"] == "inference")
+        .filter(|call| call.call_kind.as_deref() == Some(CallKind::Inference.as_str()))
         .collect();
-    calls.sort_by_key(|c| {
+    calls.sort_by_key(|call| {
         (
-            c["queued_at"].as_str().unwrap_or_default(),
-            c["call_seq"].as_i64().unwrap_or_default(),
-            c["call_id"].as_str().unwrap_or_default(),
+            call.queued_at.as_deref().unwrap_or_default(),
+            call.call_seq.unwrap_or_default(),
+            call.call_id.as_deref().unwrap_or_default(),
         )
     });
     for call in calls {
-        let Some(owner) = call["request_doc_id"]
-            .as_str()
-            .and_then(|id| owners.get(id))
-        else {
+        let Some(owner) = call.request_doc_id.as_deref().and_then(|id| owners.get(id)) else {
             continue;
         };
-        if call["node_did"].as_str() != Some(owner.0.as_str()) {
+        if call.node_did.as_deref() != Some(owner.0.as_str()) {
             continue;
         }
-        let session = sessions.get_mut(owner)?;
-        session.last_prompt_tokens = call["prompt_tokens"].as_u64();
+        let Some(session) = sessions.get_mut(owner) else {
+            continue;
+        };
+        session.last_prompt_tokens = call.prompt_tokens;
         session.peak_prompt_tokens = session.peak_prompt_tokens.max(session.last_prompt_tokens);
-        let accounting = call["context_accounting_json"]
-            .as_str()
-            .and_then(|encoded| {
-                gents_protocol::rendered_request::ContextAccounting::parse(encoded)
-                    .ok()?
-                    .current()
-            });
+        let accounting = call.context_accounting_json.as_deref().and_then(|encoded| {
+            gents_protocol::rendered_request::ContextAccounting::parse(encoded)
+                .ok()?
+                .current()
+        });
         session.last_estimated_input_tokens =
             accounting.as_ref().map(|a| a.estimated_input_tokens as u64);
         session.context_window = accounting.as_ref().map(|a| a.context_window as u64);
     }
-    for (rows, provider) in [(compactions, false), (reductions, true)] {
-        for row in rows {
-            if let Some(session) = scope(row).and_then(|key| sessions.get_mut(&key)) {
+
+    for (events, provider) in [(compactions, false), (reductions, true)] {
+        for event in events {
+            let Some(key) = scope(
+                event.node_did.as_deref(),
+                event.session_id.as_deref(),
+                event.requester_did.as_deref(),
+            ) else {
+                continue;
+            };
+            if let Some(session) = sessions.get_mut(&key) {
                 if provider {
                     session.provider_reductions += 1;
                 } else {
@@ -74,18 +101,22 @@ pub(super) fn session_contexts(data: &Value) -> Option<Vec<SessionContextUsage>>
             }
         }
     }
-    Some(sessions.into_values().collect())
+    sessions.into_values().collect()
 }
 
-fn scope(row: &Value) -> Option<(String, String, Option<String>)> {
-    let agent = row.get("node_did")?.as_str()?;
-    let session = row.get("session_id")?.as_str()?;
+fn scope(
+    node_did: Option<&str>,
+    session_id: Option<&str>,
+    requester_did: Option<&str>,
+) -> Option<(String, String, Option<String>)> {
+    let agent = node_did?;
+    let session = session_id?;
     if agent.is_empty() || session.is_empty() {
         return None;
     }
     Some((
         agent.to_owned(),
         session.to_owned(),
-        row.get("requester_did")?.as_str().map(str::to_owned),
+        requester_did.map(str::to_owned),
     ))
 }
