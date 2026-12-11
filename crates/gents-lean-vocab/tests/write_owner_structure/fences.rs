@@ -54,6 +54,11 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "UniqueIndex(configuration documents(node_did, id)): every document the plan creates is created under its collection's unique key and every existing one is updated by document id",
     ),
     (
+        "crates/gents-documents/src/source_workspace/store.rs::delete_in",
+        1,
+        "CommonWrite(SourceWorkspace): the delete writes the header's membership_rev, which every put of a new file, removal of a file and change of the readers of the workspace also writes",
+    ),
+    (
         "crates/gents-eval/src/optimization/job.rs::append_in_txn",
         1,
         "CommonWrite(OptimizationJob): the append is a filtered update on the job's journal_len, which every append writes",

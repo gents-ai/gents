@@ -3,4 +3,4 @@
 /**
  * Portable description of how an operator obtained a pack archive.
  */
-export type PackSource = { "kind": "local", file_name: string | null, } | { "kind": "installed" } | { "kind": "store" } | { "kind": "registry", namespace: string, name: string, version: string, artifact_digest: string, };
+export type PackSource = { "kind": "local", file_name: string | null, } | { "kind": "installed" } | { "kind": "store" } | { "kind": "registry", namespace: string, name: string, version: string, artifact_digest: string, } | { "kind": "workspace", workspace: string, build_receipt: string, attempt: string, };

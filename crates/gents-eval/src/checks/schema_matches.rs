@@ -15,6 +15,10 @@ struct Params {
     exact_nullability: bool,
     #[serde(default)]
     policy: std::collections::BTreeMap<String, PolicyExpectation>,
+    #[serde(default)]
+    view: std::collections::BTreeMap<String, ViewExpectation>,
+    #[serde(default)]
+    migration: std::collections::BTreeMap<String, MigrationExpectation>,
 }
 
 #[derive(Deserialize)]
@@ -51,6 +55,132 @@ impl std::fmt::Display for PolicyExpectation {
             write!(f, " with resource {resource}")?;
         }
         Ok(())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ViewExpectation {
+    #[serde(default)]
+    materialized: Option<bool>,
+    #[serde(default)]
+    source_collection: Option<String>,
+    #[serde(default)]
+    has_lens: Option<bool>,
+    #[serde(default)]
+    forbid_policy: Option<bool>,
+}
+
+fn view_source_name(query: &Value) -> Option<&str> {
+    query
+        .get("Query")
+        .and_then(|select| select.get("Name"))
+        .and_then(Value::as_str)
+        .or_else(|| {
+            query
+                .get("QuerySource")
+                .and_then(|source| source.get("Name").or(Some(source)))
+                .and_then(Value::as_str)
+        })
+}
+
+impl ViewExpectation {
+    fn holds(&self, live: &Value) -> bool {
+        let Some(query) = live
+            .get("Query")
+            .filter(|v| !v.is_null())
+            .or_else(|| live.get("DownsampleSource").filter(|v| !v.is_null()))
+        else {
+            return false;
+        };
+        let materialized = live
+            .get("IsMaterialized")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let source_collection = view_source_name(query);
+        let has_lens = query
+            .get("Transform")
+            .and_then(Value::as_str)
+            .is_some_and(|cid| !cid.is_empty());
+        let has_policy = !live.get("Policy").is_none_or(Value::is_null)
+            || live
+                .get("PolicyCID")
+                .and_then(Value::as_str)
+                .is_some_and(|cid| !cid.is_empty());
+        self.materialized
+            .is_none_or(|expected| materialized == expected)
+            && self
+                .source_collection
+                .as_deref()
+                .is_none_or(|expected| source_collection == Some(expected))
+            && self.has_lens.is_none_or(|expected| has_lens == expected)
+            && (self.forbid_policy != Some(true) || !has_policy)
+    }
+}
+
+impl std::fmt::Display for ViewExpectation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "a view")?;
+        if let Some(materialized) = self.materialized {
+            write!(
+                f,
+                " ({})",
+                if materialized {
+                    "materialized"
+                } else {
+                    "virtual"
+                }
+            )?;
+        }
+        if let Some(source) = &self.source_collection {
+            write!(f, " over {source}")?;
+        }
+        if let Some(has_lens) = self.has_lens {
+            write!(
+                f,
+                " {}",
+                if has_lens {
+                    "with a lens"
+                } else {
+                    "without a lens"
+                }
+            )?;
+        }
+        if self.forbid_policy == Some(true) {
+            write!(f, " without a policy")?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MigrationExpectation {
+    #[serde(default)]
+    has_transform: Option<bool>,
+}
+
+impl MigrationExpectation {
+    fn holds(&self, live: &Value) -> bool {
+        let previous = live.get("PreviousVersion").filter(|v| !v.is_null());
+        let has_transform = previous
+            .and_then(|prev| prev.get("Transform"))
+            .and_then(Value::as_str)
+            .is_some_and(|cid| !cid.is_empty());
+        match self.has_transform {
+            Some(expected) => has_transform == expected,
+            None => previous.is_some(),
+        }
+    }
+}
+
+impl std::fmt::Display for MigrationExpectation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.has_transform {
+            Some(true) => write!(f, "a migration transform on PreviousVersion"),
+            Some(false) => write!(f, "no migration transform on PreviousVersion"),
+            None => write!(f, "a PreviousVersion link"),
+        }
     }
 }
 
@@ -246,6 +376,26 @@ impl Check for SchemaMatches {
                 format!("collection {name} is not bound to {wanted}"),
             );
         }
+        for (name, wanted) in &params.view {
+            requirement(
+                "views",
+                actual
+                    .iter()
+                    .find(|v| v["Name"] == name.as_str())
+                    .is_some_and(|live| wanted.holds(live)),
+                format!("view {name} does not match {wanted}"),
+            );
+        }
+        for (name, wanted) in &params.migration {
+            requirement(
+                "migrations",
+                actual
+                    .iter()
+                    .find(|v| v["Name"] == name.as_str())
+                    .is_some_and(|live| wanted.holds(live)),
+                format!("collection {name} does not match {wanted}"),
+            );
+        }
         let feedback = (!unmet.is_empty()).then(|| unmet.join("; "));
         let mut verdict = graded(satisfied, total, feedback);
         verdict.raw["unmet"] = json!(unmet);
@@ -266,8 +416,8 @@ impl Check for SchemaMatches {
     fn describe(&self) -> CheckDescription {
         CheckDescription {
             name: self.name().into(), version: self.version().into(),
-            summary: "Checks active saved fields, relationships and indexes against native-parsed SDL. Allows extra fields/indexes, defaults not explicitly required, and arbitrary generated IDs or index names. Nullability is ignored unless exact_nullability is true. policy names captured collections that must be bound to a document access policy, optionally to a given resource or policy id. Does not prove data access or search execution.".into(),
-            params_schema: json!({"type":"object","additionalProperties":false,"required":["name","sdl"],"properties":{"name":{"type":"string","minLength":1},"sdl":{"type":"string","minLength":1},"exact_nullability":{"type":"boolean","default":false},"policy":{"type":"object","description":"captured collection name to the document access policy it must be bound to; {} accepts any policy","additionalProperties":{"type":"object","additionalProperties":false,"properties":{"resource":{"type":"string","minLength":1},"id":{"type":"string","minLength":1}}}}}}),
+            summary: "Checks active saved fields, relationships and indexes against native-parsed SDL. Allows extra fields/indexes, defaults not explicitly required, and arbitrary generated IDs or index names. Nullability is ignored unless exact_nullability is true. policy names captured collections bound to a document access policy; view checks view materialization, source collection, lens transform, and policy absence; migration checks PreviousVersion migration transform links. Does not prove data access or search execution.".into(),
+            params_schema: json!({"type":"object","additionalProperties":false,"required":["name","sdl"],"properties":{"name":{"type":"string","minLength":1},"sdl":{"type":"string","minLength":1},"exact_nullability":{"type":"boolean","default":false},"policy":{"type":"object","description":"captured collection name to the document access policy it must be bound to; {} accepts any policy","additionalProperties":{"type":"object","additionalProperties":false,"properties":{"resource":{"type":"string","minLength":1},"id":{"type":"string","minLength":1}}}},"view":{"type":"object","description":"captured view name to its materialization, source collection, lens, and policy expectations","additionalProperties":{"type":"object","additionalProperties":false,"properties":{"materialized":{"type":"boolean"},"source_collection":{"type":"string","minLength":1},"has_lens":{"type":"boolean"},"forbid_policy":{"type":"boolean"}}}},"migration":{"type":"object","description":"captured collection name to its PreviousVersion transform expectations","additionalProperties":{"type":"object","additionalProperties":false,"properties":{"has_transform":{"type":"boolean"}}}}}}),
             reads: vec!["capture:schema".into()],
             reason_codes: graded_reason_codes(&[("missing_capture","schema observation unavailable")]),
         }
@@ -450,5 +600,146 @@ mod tests {
         stage.captures.clear();
         assert_eq!(check(sdl, &stage).kind, OutcomeKind::Grader);
         assert_eq!(check("this is not SDL", &stage).kind, OutcomeKind::Grader);
+    }
+
+    #[nuclei::test]
+    async fn view_and_migration_expectations_grade_live_schema_captures() {
+        let node_db = gents_store::test_support::TestStore::start(
+            "schema-matches-view-migration",
+            gents_automation::lifecycle_hooks::composition(),
+        )
+        .await;
+        let access = ConfigAccess::local_as(
+            node_db.node.clone(),
+            node_db.node.node_identity_did().unwrap().parse().unwrap(),
+        );
+        access
+            .add_collection("type Entry { title: String }")
+            .await
+            .unwrap();
+        access
+            .add_schema_view(
+                "Entry { title }",
+                "type EntryVirtual @materialized(if: false) { title: String }",
+            )
+            .await
+            .unwrap();
+
+        let mut virtual_view = access
+            .collection_version("EntryVirtual")
+            .await
+            .unwrap()
+            .unwrap();
+        virtual_view["Query"]["Transform"] = json!("bafy-lens-cid");
+
+        let mut plain_patched = access.collection_version("Entry").await.unwrap().unwrap();
+        plain_patched["PreviousVersion"] = json!({"SourceCollectionID": "v0", "Transform": null});
+
+        let mut migrated = access.collection_version("Entry").await.unwrap().unwrap();
+        migrated["Name"] = json!("MigratedEntry");
+        migrated["PreviousVersion"] =
+            json!({"SourceCollectionID": "v0", "Transform": "bafy-mig-cid"});
+
+        let mut guarded_view = virtual_view.clone();
+        guarded_view["Name"] = json!("GuardedView");
+        guarded_view["Policy"] =
+            serde_json::to_value(schema::PolicyDescription::new("p1", "entry")).unwrap();
+
+        let mut stage = ScriptedExecutor::passed_evidence("did:test", "schema", "unused", vec![])
+            .stages
+            .remove(0);
+        stage.captures.insert(
+            "schema".into(),
+            CaptureResult::Schema {
+                collections: vec![plain_patched, migrated, virtual_view, guarded_view],
+            },
+        );
+
+        let passing = SchemaMatches.evaluate(
+            &json!({
+                "name": "schema",
+                "sdl": "type Entry { title: String } type EntryVirtual { title: String }",
+                "view": {
+                    "EntryVirtual": {
+                        "materialized": false,
+                        "source_collection": "Entry",
+                        "has_lens": true,
+                        "forbid_policy": true
+                    }
+                },
+                "migration": {
+                    "MigratedEntry": { "has_transform": true },
+                    "Entry": { "has_transform": false }
+                }
+            }),
+            &stage,
+        );
+        assert_eq!(passing.kind, OutcomeKind::Passed, "{}", passing.raw);
+        assert_eq!(
+            passing.raw["categories"]["views"],
+            json!({"satisfied": 1, "total": 1})
+        );
+        assert_eq!(
+            passing.raw["categories"]["migrations"],
+            json!({"satisfied": 2, "total": 2})
+        );
+
+        for (case, view_or_migration) in [
+            (
+                "wrong materialized",
+                json!({"view": {"EntryVirtual": {"materialized": true}}}),
+            ),
+            (
+                "wrong source_collection",
+                json!({"view": {"EntryVirtual": {"source_collection": "Other"}}}),
+            ),
+            (
+                "wrong has_lens",
+                json!({"view": {"EntryVirtual": {"has_lens": false}}}),
+            ),
+            (
+                "policy present",
+                json!({"view": {"GuardedView": {"forbid_policy": true}}}),
+            ),
+            (
+                "non-view checked as view",
+                json!({"view": {"Entry": {"materialized": false}}}),
+            ),
+            (
+                "missing view",
+                json!({"view": {"MissingView": {"materialized": false}}}),
+            ),
+            (
+                "missing transform",
+                json!({"migration": {"Entry": {"has_transform": true}}}),
+            ),
+            (
+                "unexpected transform",
+                json!({"migration": {"MigratedEntry": {"has_transform": false}}}),
+            ),
+            (
+                "missing migration collection",
+                json!({"migration": {"Absent": {"has_transform": true}}}),
+            ),
+        ] {
+            let mut params = serde_json::Map::from_iter([
+                ("name".into(), json!("schema")),
+                ("sdl".into(), json!("type Entry { title: String }")),
+            ]);
+            params.extend(view_or_migration.as_object().unwrap().clone());
+            let verdict = SchemaMatches.evaluate(&Value::Object(params), &stage);
+            assert_eq!(
+                verdict.kind,
+                OutcomeKind::ModelAcceptance,
+                "{case}: {}",
+                verdict.raw
+            );
+        }
+
+        let bad_params = SchemaMatches.evaluate(
+            &json!({"name": "schema", "sdl": "type Entry { title: String }", "view": {"EntryVirtual": {"unknown": true}}}),
+            &stage,
+        );
+        assert_eq!(bad_params.kind, OutcomeKind::Grader);
     }
 }

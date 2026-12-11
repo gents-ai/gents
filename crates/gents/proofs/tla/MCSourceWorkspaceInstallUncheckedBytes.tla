@@ -1,0 +1,3 @@
+---- MODULE MCSourceWorkspaceInstallUncheckedBytes ----
+EXTENDS SourceWorkspaceInstall
+====

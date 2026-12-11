@@ -14,8 +14,8 @@ use super::{
 };
 use crate::guided_failure::GuidedFailure;
 use gents_loop::tool_call_lifecycle::FailureClass;
+use gents_protocol::file_changes::content_hash;
 use gents_protocol::tool_names::READ_FILE_TOOL_NAME;
-use gents_session::file_contents::content_hash;
 use serde_json::json;
 
 #[derive(Clone)]

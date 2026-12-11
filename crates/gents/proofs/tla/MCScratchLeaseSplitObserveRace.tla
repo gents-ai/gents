@@ -1,0 +1,3 @@
+---- MODULE MCScratchLeaseSplitObserveRace ----
+EXTENDS ScratchLease
+====

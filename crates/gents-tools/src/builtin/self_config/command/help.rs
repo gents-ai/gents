@@ -115,6 +115,14 @@ impl ConfigCommandTool {
                 }
             }
         }
+        if resource == "source" {
+            if let Some(text) = command
+                .first()
+                .and_then(|kind| super::source::help::topic(kind))
+            {
+                return Ok(text);
+            }
+        }
         if let Some(target) = crud::resource_target(resource) {
             return crud_help(resource, target, &page, &command, renders);
         }
@@ -359,7 +367,7 @@ fn resource_has_fields(resource: &str) -> bool {
 
 /// Reference for page authors, one read away from `["help","page"]`.
 const PAGE_TOPICS: &[(&str, &str)] = &[
-    ("contributions", "A page module is plain ESM; its default export is {id, name, register(ctx)}, and register calls ctx.registerMany([...]). Each row is {id, area, order?, data?, render?}. A Page document may register nav (data: {id, label, icon, to, placement, order}) and plugin.pages (render: a React element); the desktop refuses anything else. Only @gents/ux-sdk, react and react/jsx-runtime may be imported; page lint and ux lint report any other import and dynamic code."),
+    ("contributions", "A page module is one plain ES module; its default export is {id, name, register(ctx)}, and register calls ctx.registerMany([...]). Each row is {id, area, order?, data?, render?}. A Page document may register nav (data: {id, label, icon, to, placement, order}) and plugin.pages (render: a React element); the desktop refuses anything else. Only @gents/ux-sdk, react and react/jsx-runtime may be imported; page lint and ux lint report any other import and dynamic code. TypeScript and JSX compile only from a file: ux lint, ux preview, pack check and pack build compile a .tsx, .ts, .jsx or .mts entry, and the files in its directory it imports by relative path, into that one module, held to the same imports, lint and 1024 KiB (no dynamic import(), import cycle or top-level await). In a pack the entry sits beside the declared page module (page.tsx beside page.js) and pack build writes the module. set.module on page create or update is stored as given, never compiled."),
     ("data", "A page reads and writes node documents only through the datastore tools it is granted: set.data on a Page document (or pages[].data in a pack's pack_config.json) as [{surface: SURFACE_ID, tools: [TOOL_NAME, ...]}]. Create the DatastoreToolSurface with config datastore create or ship it in the pack's pack_config.json. In the page: useQuery(ctx, SURFACE, TOOL, {args, live}) returns the rows and useWrite(ctx, SURFACE, TOOL) returns {write, pending, error}. ACP on the node still decides what the operator may read or write. A tool with a runtime-filled field cannot be called from a page."),
     ("sdk", super::ux::SDK_REFERENCE),
 ];
@@ -505,16 +513,22 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             next: "policy get to see what you hold; policy check --permission NAME to test one permission.",
         },
         "page" => Page {
-            what: "a desktop page held on this node as a document: one plain ES module, an optional stylesheet and the datastore tools it may run (tools grant). The desktop loads it from the selected node in its own frame and reloads it when the document changes.",
+            what: "a desktop page held on this node as a document: one plain ES module (no JSX or TypeScript), an optional stylesheet and the datastore tools it may run (tools grant). The desktop loads it from the selected node in its own frame and reloads it when the document changes.",
             commands: &[
-                "ux lint FILE  the static lint on one plugin.js inside the tool root; page/ID lints a page document",
+                "ux lint FILE  the static lint on one page file inside the tool root, compiling a .tsx, .ts, .jsx or .mts entry first; page/ID lints a page document",
                 "page lint ID  the static lint on a stored page's module and stylesheet",
-                "ux preview PLUGIN  render page/ID, a listed id or a plugin.js in the real sandbox with this node's data, on a build with a page renderer; ux preview --help",
+                "ux preview PLUGIN  render page/ID, a listed id or a page file in the real sandbox with this node's data, on a build with a page renderer; ux preview --help",
                 "ux list  options: limit, cursor; every page on this node with its door, areas and data grants",
                 "ux module ID  the module the desktop receives for a listed id, source capped at 64 KiB",
             ],
             notes: "Each set replaces the whole field. set.enabled false unloads the page and withdraws its data access. A page document registers nav and plugin.pages only. No file or pack is needed; to ship pages in a pack instead, see pack scaffold (options.page true) and pack add page in [\"help\",\"pack\"].",
             next: "page lint ID, then ux preview page/ID if this build renders (lint says); fix what the reports name before saying the page works.",
+        },
+        "source" => Page {
+            what: super::source::help::WHAT,
+            commands: super::source::help::COMMANDS,
+            notes: super::source::help::NOTES,
+            next: super::source::help::NEXT,
         },
         "plugin-source" => Page {
             what: "a plugin's source held on this node as a document: its language, one entry file's text, input schema, data declaration and test cases (tools grant). plugin build NAME compiles, tests and installs it.",
@@ -581,6 +595,10 @@ pub fn recipes(resource: &str) -> Vec<(&'static str, Vec<Step>)> {
                     Some("where this build renders: read the visible text, console errors and each data call's rows"),
                 ),
             ],
+        )],
+        "source" => vec![(
+            "write, build and install a plugin from a source workspace",
+            super::source::help::recipe(),
         )],
         "plugin-source" => vec![(
             "build, test, and wire a data-writing plugin",

@@ -46,9 +46,12 @@ mod principal;
 mod references;
 mod schedule;
 pub mod schedule_cron;
+#[cfg(test)]
+mod schema_migration_gate_tests;
 mod serde_helpers;
 mod skill;
 pub mod skills;
+pub mod source_workspace;
 mod surface_tool;
 mod task;
 pub mod task_delivery;

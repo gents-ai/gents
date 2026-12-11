@@ -76,6 +76,20 @@ pub fn is_node_access_refusal_message(message: &str) -> bool {
     message.starts_with(NODE_ACCESS_REFUSED)
 }
 
+/// How DefraDB's message for a create its access policy refused starts; the
+/// document and the reason follow it.
+pub const CREATE_REFUSED: &str = "not authorized to create document";
+
+/// Whether one GraphQL error message is the access policy refusing a create
+/// to its creator.
+///
+/// External premise: the pinned DefraDB answers a create its policy refuses
+/// (`acp::Error::CreateNotAuthorized`) with a GraphQL error whose message
+/// starts with [`CREATE_REFUSED`] and which carries no structured code.
+pub fn is_create_refusal_message(message: &str) -> bool {
+    message.starts_with(CREATE_REFUSED)
+}
+
 impl GraphqlFailure {
     pub fn new(operation: impl Into<String>, errors: Value) -> Self {
         let codes = || {
@@ -142,6 +156,13 @@ impl GraphqlFailure {
         self.error_messages()
             .into_iter()
             .any(is_node_access_refusal_message)
+    }
+
+    /// Whether the access policy refused a create to its creator.
+    pub fn is_create_refusal(&self) -> bool {
+        self.error_messages()
+            .into_iter()
+            .any(is_create_refusal_message)
     }
 
     pub fn error_messages(&self) -> Vec<&str> {

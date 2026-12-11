@@ -13,6 +13,7 @@ use identity::Did;
 mod context_calls;
 
 pub use context_calls::ContextCalls;
+pub(crate) use context_calls::SchemaTxn;
 
 /// Runs the store call `make` builds on `pool`: in place when the caller is
 /// already a worker or `pool` is `None`.
@@ -123,7 +124,7 @@ pub fn handle(id: TxnId) -> TransactionHandle {
     TransactionHandle::new(id.to_string())
 }
 
-fn caller(context: &RequestContext) -> defra_node::Result<Option<Did>> {
+pub(super) fn caller(context: &RequestContext) -> defra_node::Result<Option<Did>> {
     context
         .identity()
         .map(Did::new)

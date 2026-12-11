@@ -1,0 +1,3 @@
+---- MODULE MCScratchLeaseRequestTakenAtRead ----
+EXTENDS ScratchLease
+====

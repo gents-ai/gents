@@ -1274,6 +1274,14 @@ impl gents_tools::plugin_host::PluginHost for PluginExecutor {
         PluginExecutor::resolve(self, coordinate, pinned).map_err(Into::into)
     }
 
+    async fn run_source_case(
+        &self,
+        plugin: gents_pack::source::SealedPlugin<'_>,
+        case: &gents_pack::source::SourceCase,
+    ) -> gents_pack::source::CaseResult {
+        crate::plugin::authoring_test::run_sealed_case(plugin, case).await
+    }
+
     async fn call_outcome(
         &self,
         record: &InstalledPlugin,

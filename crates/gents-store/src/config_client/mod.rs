@@ -103,9 +103,11 @@ mod retry;
 
 pub const TRANSACT_CONFLICT_MAX_RETRIES: u32 = 3;
 mod schema_contract;
+pub mod schema_gate;
 mod schema_install;
 pub mod schema_introspection;
 mod schema_management;
+mod schema_view;
 mod self_config_permission;
 pub mod session_children;
 mod stored_create;
@@ -198,6 +200,10 @@ pub use schema_install::{
     preview_schema_install, schema_install_decision, schema_install_mismatch,
     schema_install_refusal, schema_request_admitted, SchemaInstallError, SchemaInstallMismatch,
     SchemaInstallPlan,
+};
+pub use schema_view::{
+    view_change_refusal, view_refusal, view_source_refusal, ReachedCollection, SchemaViewError,
+    SchemaViewRefusal, SchemaViewRefused, ViewSource, ViewStorage,
 };
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use txn::NativeOperationObservation;

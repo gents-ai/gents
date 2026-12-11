@@ -265,7 +265,7 @@ where
     Ok((rollback, handle))
 }
 
-pub(super) async fn begin_http_owned(
+async fn begin_http_owned(
     endpoint: GraphqlEndpoint,
     cancellation_rollback_scheduled: Arc<AtomicBool>,
     read_only: bool,
@@ -282,4 +282,24 @@ pub(super) async fn begin_http_owned(
     };
     cancellation_rollback_scheduled.store(true, Ordering::Release);
     Ok((client, id, fence_epoch, rollback))
+}
+
+/// [`begin_http_owned`] on its own task: a caller dropped before it receives
+/// the handle leaves `RollbackOnDrop` to that task, which drops it and so
+/// discards the server transaction.
+pub(super) async fn begin_http_detached(
+    endpoint: &GraphqlEndpoint,
+    cancellation_rollback_scheduled: Arc<AtomicBool>,
+    read_only: bool,
+) -> Result<(net::http::Client, String, u64, RollbackOnDrop)> {
+    let (done_tx, done_rx) = nuclei::sync::oneshot::channel();
+    let endpoint = endpoint.clone();
+    nuclei::spawn(async move {
+        let outcome = begin_http_owned(endpoint, cancellation_rollback_scheduled, read_only).await;
+        let _ = done_tx.send(outcome);
+    })
+    .detach();
+    done_rx.await.map_err(|_| {
+        ConfigClientError::BeginTask("transaction begin task did not complete".to_owned())
+    })?
 }

@@ -2130,7 +2130,7 @@ async fn ux_preview_explains_itself_and_names_a_missing_plugin() {
     )
     .await;
     assert!(
-        host_file.contains("not a page.js this agent may read")
+        host_file.contains("not a page file this agent may read")
             && host_file.contains("effective tool root"),
         "{host_file}"
     );

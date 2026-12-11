@@ -31,6 +31,14 @@ pub use super::{
 };
 pub use super::{DriftPolicy, PluginPinConflict, PluginSelection};
 
+/// What a plugins-pack publication checks in its own transaction: the inputs
+/// its admission read and the pins it moves.
+#[derive(Clone, Default)]
+pub struct PublicationGuards {
+    pub pins: Option<super::PinPlan>,
+    pub fence: Option<std::sync::Arc<dyn super::PublicationFence>>,
+}
+
 /// The file or directory `change` names. The caller admits it under its own
 /// file authority before [`NodePacks::open_path`] reads it.
 pub fn local_path(change: &PackChangeInput) -> Option<&Path> {
@@ -838,6 +846,30 @@ impl<'a> NodePacks<'a> {
         node_binding: Option<ConfigurationNodeBinding>,
         profile_policy: &'static dyn gents_documents::inference_backend::AdvertisedProfilePolicy,
     ) -> Result<plugin_lifecycle::InstalledHomePack, InstallError> {
+        self.install_plugins_moving_pins(
+            distribution,
+            bindings,
+            actor,
+            node_binding,
+            profile_policy,
+            PublicationGuards::default(),
+        )
+        .await
+    }
+
+    /// [`Self::install_plugins`] under `guards`: the publishing transaction
+    /// reads the fence again and decides the plan's pins by Lean
+    /// `PackPinMigration.publication`, moving every staged pin with the
+    /// publication or publishing nothing.
+    pub async fn install_plugins_moving_pins(
+        &self,
+        distribution: &Distribution,
+        bindings: &PackInferenceBindings,
+        actor: Option<::identity::Did>,
+        node_binding: Option<ConfigurationNodeBinding>,
+        profile_policy: &'static dyn gents_documents::inference_backend::AdvertisedProfilePolicy,
+        guards: PublicationGuards,
+    ) -> Result<plugin_lifecycle::InstalledHomePack, InstallError> {
         let writer = self
             .store
             .context("plugins and assets packs require a runtime plugin home")?;
@@ -871,7 +903,8 @@ impl<'a> NodePacks<'a> {
                     super::PluginStageContext {
                         node_binding: node_binding.as_ref(),
                         changes: Some(&changes),
-                        pin_migration: None,
+                        pin_migration: guards.pins.as_ref(),
+                        fence: guards.fence.as_deref(),
                         retired: false,
                     },
                     profile_policy,

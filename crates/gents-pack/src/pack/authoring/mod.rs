@@ -4,6 +4,7 @@ pub mod edit;
 pub mod export;
 pub mod inspect;
 pub mod names;
+pub mod pages;
 pub mod scaffold;
 pub mod source;
 pub mod template;

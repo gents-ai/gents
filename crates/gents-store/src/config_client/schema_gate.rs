@@ -1,0 +1,345 @@
+//! The node permissions a schema change that carries a lens requires (Lean
+//! `Identity.SchemaMigrationGate`), and the owners that make such a change.
+//! The gate reads every permission in the transaction that makes the change,
+//! so a revocation that commits before that transaction is never lost to an
+//! earlier read (`a_gate_read_before_the_transaction_loses_a_revocation`).
+//! A patch that carries a migration is made only here: the node's raw patch
+//! adapter takes none.
+
+use acp::nac::NodePermission;
+use futures::future::BoxFuture;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::write_telemetry::ConflictSource;
+use super::{graphql, retry, ConfigAccess, ConfigClientError, ConfigRead};
+use crate::node_scope::SchemaTxn;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SchemaCall {
+    Patch,
+    PatchWithMigration,
+    SetMigration,
+    View,
+    ViewWithLens,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SchemaPermission {
+    PatchCollection,
+    SetMigration,
+    AddLens,
+    AddView,
+}
+
+impl SchemaPermission {
+    pub const ALL: [Self; 4] = [
+        Self::PatchCollection,
+        Self::SetMigration,
+        Self::AddLens,
+        Self::AddView,
+    ];
+
+    pub fn node_permission(self) -> NodePermission {
+        match self {
+            Self::PatchCollection => NodePermission::CollectionPatch,
+            Self::SetMigration => NodePermission::MigrationSet,
+            Self::AddLens => NodePermission::LensCreate,
+            Self::AddView => NodePermission::ViewAdd,
+        }
+    }
+}
+
+fn defra_checks(call: SchemaCall) -> Vec<SchemaPermission> {
+    match call {
+        SchemaCall::Patch | SchemaCall::PatchWithMigration => {
+            vec![SchemaPermission::PatchCollection]
+        }
+        SchemaCall::SetMigration => vec![SchemaPermission::SetMigration],
+        SchemaCall::View => vec![SchemaPermission::AddView],
+        SchemaCall::ViewWithLens => vec![SchemaPermission::AddLens, SchemaPermission::AddView],
+    }
+}
+
+/// What Gents requires before it makes `call`.
+pub fn required(call: SchemaCall) -> Vec<SchemaPermission> {
+    match call {
+        SchemaCall::PatchWithMigration => vec![
+            SchemaPermission::PatchCollection,
+            SchemaPermission::SetMigration,
+        ],
+        call => defra_checks(call),
+    }
+}
+
+pub fn admitted<F>(call: SchemaCall, held: F) -> bool
+where
+    F: Fn(SchemaPermission) -> bool,
+{
+    required(call).into_iter().all(held)
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SchemaChangeError {
+    #[error(
+        "this {call:?} schema change needs node permissions the caller does not hold: {missing:?}"
+    )]
+    Refused {
+        call: SchemaCall,
+        missing: Vec<SchemaPermission>,
+    },
+    #[error(fmt = gents_protocol::error_chain::held)]
+    View(#[from] super::SchemaViewError),
+    #[error(fmt = gents_protocol::error_chain::held)]
+    Client(#[from] ConfigClientError),
+}
+
+impl From<defra_node::Error> for SchemaChangeError {
+    fn from(error: defra_node::Error) -> Self {
+        Self::Client(retry::native_operation_error(error))
+    }
+}
+
+impl super::TransactionFailure for SchemaChangeError {
+    fn config_client_error(&self) -> Option<&ConfigClientError> {
+        match self {
+            Self::Client(error) => Some(error),
+            Self::View(super::SchemaViewError::ConfigClient(error)) => Some(error),
+            Self::Refused { .. } | Self::View(_) => None,
+        }
+    }
+}
+
+impl SchemaChangeError {
+    /// The permissions the gate found missing, if `error` is its refusal.
+    pub fn refused_in<'e>(
+        error: &'e (dyn std::error::Error + 'static),
+    ) -> Option<&'e [SchemaPermission]> {
+        match gents_protocol::error_chain::find_source::<Self>(error)? {
+            Self::Refused { missing, .. } => Some(missing),
+            Self::View(_) | Self::Client(_) => None,
+        }
+    }
+}
+
+/// `lens` as DefraDB's `model.Lens` carries it.
+fn lens_json(modules: &[lens::LensModule]) -> Result<Value, ConfigClientError> {
+    Ok(json!({"Lenses": serde_json::to_value(modules)?}))
+}
+
+/// A view created with the lens it reads through.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LensBackedView {
+    pub lens_id: Option<String>,
+    pub versions: Vec<Value>,
+}
+
+/// One schema change in a DefraDB transaction its actor owns
+/// ([`ConfigAccess::transact_schema`]): the gate reads each permission in it
+/// and every change commits with it or not at all.
+pub struct SchemaChange<'n> {
+    txn: SchemaTxn<'n>,
+}
+
+impl SchemaChange<'_> {
+    /// Admits `call` when this transaction's actor holds every permission
+    /// it requires, each read in this transaction.
+    pub async fn gate(&self, call: SchemaCall) -> Result<(), SchemaChangeError> {
+        let mut held = Vec::new();
+        for permission in required(call) {
+            match self
+                .txn
+                .check_node_access(permission.node_permission())
+                .await
+            {
+                Ok(()) => held.push(permission),
+                Err(query::error::QueryError::Transaction(query::TransactionError::Operation(
+                    message,
+                ))) if gents_protocol::database_error::is_node_access_refusal_message(&message) => {
+                }
+                Err(error) => return Err(defra_node::Error::Query(error).into()),
+            }
+        }
+        if admitted(call, |permission| held.contains(&permission)) {
+            return Ok(());
+        }
+        Err(SchemaChangeError::Refused {
+            call,
+            missing: required(call)
+                .into_iter()
+                .filter(|permission| !held.contains(permission))
+                .collect(),
+        })
+    }
+
+    /// Patches a collection with `modules` as the migration to the version
+    /// the patch adds, once the gate admits a patch that carries one and the
+    /// resulting active views satisfy `SchemaView.changeRefusal`.
+    pub async fn patch_collection_with_migration(
+        &self,
+        patch: &Value,
+        modules: &[lens::LensModule],
+    ) -> Result<(), SchemaChangeError> {
+        self.gate(SchemaCall::PatchWithMigration).await?;
+        let before = self.txn.collections().await?;
+        let patch = serde_json::to_string(patch).map_err(ConfigClientError::from)?;
+        let migration = lens_json(modules)?;
+        self.txn
+            .patch_collection_with_migration(&patch, &migration)
+            .await?;
+        let after = self.txn.collections().await?;
+        super::schema_view::check_change_over(&before, &after)?;
+        Ok(())
+    }
+
+    /// Registers `modules` as one lens and returns its content ID. DefraDB
+    /// checks `add-lens`.
+    async fn add_lens(&self, modules: &[lens::LensModule]) -> Result<String, SchemaChangeError> {
+        let lens = lens_json(modules)?;
+        Ok(self.txn.add_lens(&lens).await?)
+    }
+
+    /// Creates the views `sdl` defines over `query`, read through the lens of
+    /// `modules` when there is one: refused views are rejected before creating
+    /// any lens or view, and no lens is left registered by a view that failed.
+    pub async fn add_lens_backed_view(
+        &self,
+        query: &str,
+        sdl: &str,
+        modules: Option<&[lens::LensModule]>,
+    ) -> Result<LensBackedView, SchemaChangeError> {
+        let call = if modules.is_some() {
+            SchemaCall::ViewWithLens
+        } else {
+            SchemaCall::View
+        };
+        self.gate(call).await?;
+        let live = self.txn.collections().await?;
+        super::schema_view::check_view_over(&live, query, sdl)?;
+        let lens_id = match modules {
+            Some(modules) => Some(self.add_lens(modules).await?),
+            None => None,
+        };
+        let versions = self.txn.add_view(query, sdl, lens_id.as_deref()).await?;
+        Ok(LensBackedView {
+            lens_id,
+            versions: versions
+                .into_iter()
+                .map(serde_json::to_value)
+                .collect::<Result<_, _>>()
+                .map_err(ConfigClientError::from)?,
+        })
+    }
+}
+
+/// Document reads in the schema change's own transaction, as its actor reads
+/// them: what a caller fences the change on commits with it or aborts it.
+#[async_trait::async_trait]
+impl ConfigRead for SchemaChange<'_> {
+    async fn execute_read(&self, document: &str) -> Result<Value, ConfigClientError> {
+        self.execute_read_with_variables(document, &json!({})).await
+    }
+
+    async fn execute_read_with_variables(
+        &self,
+        document: &str,
+        variables: &Value,
+    ) -> Result<Value, ConfigClientError> {
+        graphql::ensure_query_document(document)?;
+        if !variables.is_object() {
+            return Err(ConfigClientError::VariablesNotObject);
+        }
+        let response = self.txn.query(document, variables).await;
+        if response.is_transaction_conflict() {
+            return Err(retry::transaction_conflict(ConflictSource::StructuredCode));
+        }
+        if response.has_errors() {
+            return Err(ConfigClientError::EmbeddedGraphqlErrors {
+                errors: response.errors,
+            });
+        }
+        Ok(crate::graphql::into_data_envelope(response.data))
+    }
+}
+
+impl ConfigAccess {
+    /// Runs `change` in one DefraDB transaction this access's actor begins
+    /// and owns, committing it when `change` succeeds and discarding it
+    /// otherwise; `change` fails with its own error, which carries any
+    /// refusal of its own beside the gate's. A conflict is the typed
+    /// `TransactionConflict`, repeatable only when the commit was aborted; a
+    /// commit that failed otherwise is not known to have aborted.
+    ///
+    /// The change runs on a task of its own: dropping the returned future
+    /// does not cancel it, and it commits or discards as above. Its caller
+    /// learns nothing of a change whose future it dropped, so an effect it
+    /// owes after a commit is recovered by a later call, not by this one.
+    pub async fn transact_schema<T, E, F>(&self, change: F) -> Result<T, E>
+    where
+        T: Send + 'static,
+        E: From<SchemaChangeError> + Send + 'static,
+        F: for<'c> FnOnce(&'c SchemaChange<'c>) -> BoxFuture<'c, Result<T, E>> + Send + 'static,
+    {
+        let Self::Local(local) = self else {
+            return Err(SchemaChangeError::from(ConfigClientError::EmbeddedAccessRequired).into());
+        };
+        let window = self.schema_change_window().await;
+        let context = local.request_context();
+        local
+            .run_owned(move |node| async move {
+                let _window = window;
+                let schema = SchemaChange {
+                    txn: SchemaTxn::begin(&node, &context).await?,
+                };
+                match change(&schema).await {
+                    Ok(value) => {
+                        schema
+                            .txn
+                            .commit()
+                            .await
+                            .map_err(retry::native_commit_error)?;
+                        Ok(Ok(value))
+                    }
+                    Err(error) => {
+                        if let Err(discarded) = schema.txn.discard().await {
+                            tracing::warn!(%discarded, "a refused schema change was not discarded");
+                        }
+                        Ok(Err(error))
+                    }
+                }
+            })
+            .await
+            .map_err(E::from)?
+    }
+
+    /// Whether the gate admits `call` for this access's actor now: what an
+    /// install shows before it asks for the change.
+    pub async fn schema_change_admitted(
+        &self,
+        call: SchemaCall,
+    ) -> Result<bool, SchemaChangeError> {
+        let gated: Result<(), SchemaChangeError> = self
+            .transact_schema(move |schema| Box::pin(async move { schema.gate(call).await }))
+            .await;
+        match gated {
+            Ok(()) => Ok(true),
+            Err(SchemaChangeError::Refused { .. }) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn required_replays_the_model() {
+        gents_lean_vocab::families::identity_schema_migration_gate_required::replay::<
+            SchemaCall,
+            SchemaPermission,
+        >(|input| required(input.call));
+    }
+}

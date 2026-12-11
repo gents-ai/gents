@@ -1,0 +1,3 @@
+---- MODULE MCSourceWorkspaceInstallKeyedReceipts ----
+EXTENDS SourceWorkspaceInstall
+====

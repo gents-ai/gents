@@ -97,6 +97,41 @@ pub(crate) fn access_owner<'a>(
         .or_else(|| as_owner::<GraphqlResponseError>(cause)?.config_client_error())
 }
 
+/// Whether the native node reported `error` as a transaction it aborted
+/// because another committed first.
+pub(super) fn is_native_conflict(error: &defra_node::Error) -> bool {
+    match error {
+        defra_node::Error::TransactionConflict(_)
+        | defra_node::Error::Query(query::error::QueryError::TransactionConflict(_))
+        | defra_node::Error::Transaction(query::TransactionError::Conflict(_)) => true,
+        defra_node::Error::Db(error) => error.is_txn_conflict(),
+        _ => false,
+    }
+}
+
+/// A native call's failure inside a transaction its caller owns: a lost race
+/// is the typed conflict, anything else the node's own error.
+pub(super) fn native_operation_error(error: defra_node::Error) -> ConfigClientError {
+    if is_native_conflict(&error) {
+        transaction_conflict(ConflictSource::TypedError)
+    } else {
+        error.into()
+    }
+}
+
+/// A native commit's failure: a conflict aborted the transaction, so it may
+/// be repeated; any other failed commit is not known to have aborted and is
+/// never repeated (Lean `TransactionReplay.clientMayRepeat`).
+pub(super) fn native_commit_error(error: defra_node::Error) -> ConfigClientError {
+    if is_native_conflict(&error) {
+        transaction_conflict_with_detail(ConflictSource::TypedError, error.to_string())
+    } else {
+        ConfigClientError::CommitTransaction {
+            source: crate::node_scope::transaction_error(error),
+        }
+    }
+}
+
 pub(super) fn transaction_conflict(origin: ConflictSource) -> ConfigClientError {
     ConfigClientError::TransactionConflict(TransactionConflict {
         origin,
@@ -140,6 +175,22 @@ impl ConfigClientError {
             _ => self.database_failure().is_some_and(
                 gents_protocol::database_error::GraphqlFailure::is_missing_or_denied_write,
             ),
+        }
+    }
+
+    /// The access policy refused a create to its creator, whichever owner
+    /// carried DefraDB's answer.
+    pub fn is_create_refused(&self) -> bool {
+        match self {
+            ConfigClientError::EmbeddedGraphqlErrors { errors } => errors.iter().any(|item| {
+                gents_protocol::database_error::is_create_refusal_message(&item.message)
+            }),
+            ConfigClientError::Response(GraphqlResponseError::Access(error))
+            | ConfigClientError::StorageFailure(error)
+            | ConfigClientError::HttpQuery { source: error, .. } => error.is_create_refused(),
+            _ => self
+                .database_failure()
+                .is_some_and(gents_protocol::database_error::GraphqlFailure::is_create_refusal),
         }
     }
 

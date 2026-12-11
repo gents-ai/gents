@@ -23,6 +23,26 @@ impl PackInstaller {
         distribution: &Distribution,
         commit: bool,
     ) -> Result<String, node_packs::InstallError> {
+        self.plugins_pack_guarded(
+            operation,
+            args,
+            distribution,
+            commit,
+            node_packs::PublicationGuards::default(),
+        )
+        .await
+    }
+
+    /// [`Self::plugins_pack_final`] under `guards`, which the publication's
+    /// own transaction checks before it writes.
+    pub(super) async fn plugins_pack_guarded(
+        &self,
+        operation: &str,
+        args: &PackChangeInput,
+        distribution: &Distribution,
+        commit: bool,
+        guards: node_packs::PublicationGuards,
+    ) -> Result<String, node_packs::InstallError> {
         let access = self.core.access()?;
         let packs = self.packs(&access);
         let node_binding = self.core.refresh_node_binding().await?;
@@ -55,12 +75,13 @@ impl PackInstaller {
             .await?;
         self.fence_bindings(&inference.bindings).await?;
         let installed = packs
-            .install_plugins(
+            .install_plugins_moving_pins(
                 distribution,
                 &inference.bindings,
                 self.core.identity().ok(),
                 node_binding,
                 &gents_inference::resolved::ProviderProfilePolicy,
+                guards,
             )
             .await?;
         let discovery = installed

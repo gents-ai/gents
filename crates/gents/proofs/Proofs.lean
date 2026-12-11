@@ -12,9 +12,14 @@ import Proofs.Shared.ToolPolicy.CommandVerbs
 import Proofs.Automation.Process
 import Proofs.Store.Persistence
 import Proofs.Store.SchemaInstall
+import Proofs.Store.SchemaView
 import Proofs.Store.StorageObservation
 import Proofs.Store.StorageWriteGate
 import Proofs.Store.TransactionFence
+import Proofs.Store.Scratch
+import Proofs.Store.Identity.SourceWorkspaceAccess
+import Proofs.Store.Identity.SchemaMigrationGate
+import Proofs.Documents.SourceWorkspace
 import Proofs.Store.NativeCompletion
 import Proofs.Store.NativeClaimLifetime
 import Proofs.Store.StoreHandoff
@@ -182,11 +187,13 @@ import Proofs.Shared.ToolExecution.Parallel
 import Proofs.Automation.Hooks
 import Proofs.Pack.Operations
 import Proofs.Pack.PinMigration
+import Proofs.Pack.SourceBuild
 import Proofs.Pack.CorePacks
 import Proofs.Pack.HostedRefusal
 import Proofs.Pack.CollectionOwnership
 import Proofs.Pack.CollectionPolicy
 import Proofs.Pack.PluginActor
+import Proofs.Pack.EmbeddedScript
 import Proofs.Pack.SandboxDbBudget
 
 import Proofs.Session.Request.PreclaimBoundary
@@ -198,3 +205,4 @@ import Proofs.Clients.RepairBackups
 import Proofs.Clients.DesktopConnect
 import Proofs.Clients.IdentityMetadata
 import Proofs.Tools.ExternalImport
+import Proofs.Tools.SourceInstall

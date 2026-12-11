@@ -34,6 +34,8 @@ mod pack_wiring;
 mod read;
 mod rebinding;
 mod requests;
+pub mod source_admission;
+pub(crate) mod source_install;
 pub mod tools_operation;
 use requests::{
     anchored_request, automation_request, automation_target, backend_request,
@@ -350,6 +352,7 @@ pub fn build_self_config_tools_with_runtime(
         ux_preview_assets: config.ux_preview_assets.clone(),
         skill_pointers,
         memory_enabled: config.memory_enabled,
+        schema_tool: config.enable_schema_tool,
         experience: None,
         batch_item: None,
         envelope: gents_loop::tool::ToolCallEnvelope::default(),

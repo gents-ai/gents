@@ -595,7 +595,7 @@ async fn workspace_edit_preflights_every_file_before_writing_any_file() {
         super::edits::PreparedEdit {
             path: std::fs::canonicalize(&first).unwrap(),
             new_bytes: b"fn rewritten() {}\n".to_vec(),
-            expected_hash: Some(gents_session::file_contents::content_hash(
+            expected_hash: Some(gents_protocol::file_changes::content_hash(
                 b"fn first() {}\n",
             )),
             version: None,

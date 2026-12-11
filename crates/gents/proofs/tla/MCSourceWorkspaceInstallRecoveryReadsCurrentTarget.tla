@@ -1,0 +1,3 @@
+---- MODULE MCSourceWorkspaceInstallRecoveryReadsCurrentTarget ----
+EXTENDS SourceWorkspaceInstall
+====

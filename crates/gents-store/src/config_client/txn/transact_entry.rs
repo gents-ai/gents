@@ -8,6 +8,7 @@ use identity::Did;
 
 use super::apply_txn::EmbeddedTransactionPurpose;
 use super::native::NativeOperationTracker;
+use super::rollback::begin_http_detached;
 use super::telemetry::backend_for_access;
 use super::transact::TransactionFinalityError;
 #[cfg(test)]
@@ -19,6 +20,8 @@ use super::{
     ConfigAccess, ConfigApplyTxn, ConfigClientError, IdempotentTransactionRetry, Result,
     TransactionFailure,
 };
+use crate::config_client::schema_management::{staged_locally, staged_over_http};
+use crate::config_client::schema_view::SchemaChange;
 use crate::config_client::write_telemetry::{WriteBackend, WriteOperation};
 
 impl ConfigAccess {
@@ -474,5 +477,50 @@ impl ConfigAccess {
         )
         .await
         .map(expect_committed)
+    }
+
+    /// The collection versions `change` would leave, from DefraDB applying it
+    /// in a transaction that is then discarded.
+    ///
+    /// External premise (pinned DefraDB `patch_collection_in_txn_as`,
+    /// `set_collection_active_in_txn_as`, `get_collections_in_txn_as`): a
+    /// patch or an activation in a transaction runs the checks and writes it
+    /// runs alone, its definitions are visible to that transaction's reads,
+    /// and discarding the transaction leaves none of them.
+    pub(in crate::config_client) async fn collection_versions_after(
+        &self,
+        change: SchemaChange,
+    ) -> Result<Vec<serde_json::Value>> {
+        match self {
+            Self::Local(local) => {
+                let context = local.request_context();
+                local
+                    .run_owned(move |node| async move {
+                        let transaction = crate::node_scope::scoped(&node, &context)?
+                            .new_txn(false)
+                            .await?;
+                        let staged = staged_locally(&node, &context, &transaction, &change).await;
+                        let discarded = transaction.discard().await;
+                        let staged = staged?;
+                        discarded?;
+                        Ok::<_, ConfigClientError>(staged)
+                    })
+                    .await
+            }
+            Self::Graphql(endpoint) => {
+                let (client, transaction, _, mut rollback) =
+                    begin_http_detached(endpoint, Arc::new(AtomicBool::new(false)), false).await?;
+                let staged = staged_over_http(endpoint, &client, &transaction, change).await;
+                let discarded =
+                    crate::config_client::graphql::txn_discard(endpoint, &transaction, &client)
+                        .await;
+                if discarded.is_ok() {
+                    rollback.disarm();
+                }
+                let staged = staged?;
+                discarded?;
+                Ok(staged)
+            }
+        }
     }
 }

@@ -12,12 +12,14 @@ pub mod plugin_delete_source;
 pub mod postponed_device_group;
 mod projection_policy;
 pub mod runtime_document_projection;
+pub mod scratch;
 pub mod storage_backend;
 pub mod store_compat;
 pub mod store_key;
 pub mod store_migration;
 pub mod tool_permission_projection;
 mod tool_projection_index;
+pub mod unserved;
 
 pub use projection_policy::{
     ProjectedOperationSource, ProjectedPlugin, ProjectedPluginRef, ToolSourcePolicy,

@@ -1,0 +1,3 @@
+---- MODULE MCSourceWorkspaceInstallHandRolledPins ----
+EXTENDS SourceWorkspaceInstall
+====

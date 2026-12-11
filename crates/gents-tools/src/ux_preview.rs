@@ -84,7 +84,7 @@ pub struct PreviewRequest {
     pub assets: Option<PathBuf>,
 }
 
-/// A page ready to preview: a `Page` document on the node, or a draft `.js`
+/// A page ready to preview: a `Page` document on the node, or a draft page
 /// file that borrows the grants of the `Page` document its module's `id` names.
 pub struct PreviewTarget {
     pub label: String,
@@ -135,7 +135,7 @@ async fn page_listing_named(
 }
 
 /// Resolves `target` (a `page/<id>` listing id, a page's snake_case id, or a
-/// local `.js` path) into a [`PreviewTarget`].
+/// local page file path) into a [`PreviewTarget`].
 pub async fn resolve_target(
     access: &ConfigAccess,
     node_did: &str,
@@ -149,12 +149,12 @@ pub async fn resolve_target(
     let path = Path::new(target);
     anyhow::ensure!(
         path.is_file(),
-        "no page {target:?} on node {node_did} and no such file; pass `page/<id>` or the path to a page.js"
+        "no page {target:?} on node {node_did} and no such file; pass `page/<id>` or the path to a page file"
     );
     draft_target(&Located::at(path, Intent::Existing)?)
 }
 
-/// A draft plugin.js resolved beneath a root: its module is read through the
+/// A draft page file resolved beneath a root: its module is read through the
 /// handle of the directory it was resolved in.
 pub fn draft_target(entry: &Located) -> Result<PreviewTarget> {
     let file = entry.path().to_string_lossy().into_owned();

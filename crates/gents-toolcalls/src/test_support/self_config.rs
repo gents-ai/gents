@@ -22,6 +22,7 @@ pub fn config(categories: &[&str]) -> SelfConfigToolConfig {
         preview: false,
         enable_pack_install: false,
         enable_pack_authority: false,
+        enable_schema_tool: false,
         process_ceiling: Default::default(),
         selected_plugins: Vec::new(),
         ceiling_plugins: None,
@@ -335,27 +336,50 @@ impl SelfConfigFixture {
     }
 
     pub async fn grant_agent_schema(&self) {
-        let admin = gents_store::config_client::ConfigAccess::local_as(
-            self.db.node.clone(),
-            identity::Did::new(self.db.node_identity.did()).unwrap(),
-        );
-        let actor = identity::Did::new(&self.agent_did).unwrap();
-        for permission in [
+        self.grant_agent_node_permissions(&[
             gents_store::config_client::NodePermission::CollectionGet,
             gents_store::config_client::NodePermission::CollectionPatch,
-        ] {
+        ])
+        .await;
+    }
+
+    /// Grants the agent each node permission, as the Node.
+    pub async fn grant_agent_node_permissions(
+        &self,
+        permissions: &[gents_store::config_client::NodePermission],
+    ) {
+        let admin = self.node_access();
+        let actor = identity::Did::new(&self.agent_did).unwrap();
+        for permission in permissions {
             admin
-                .grant_node_permission(&actor, permission)
+                .grant_node_permission(&actor, *permission)
                 .await
                 .unwrap();
         }
     }
 
+    /// The Node's own access to the store.
+    pub fn node_access(&self) -> gents_store::config_client::ConfigAccess {
+        gents_store::config_client::ConfigAccess::local_as(
+            self.db.node.clone(),
+            identity::Did::new(self.db.node_identity.did()).unwrap(),
+        )
+    }
+
     pub fn schema_tool(&self) -> gents_tools::builtin::schema_help::SchemaTool {
+        self.schema_tool_at(None)
+    }
+
+    /// The agent's schema tool over the plugin home `home`, where verified
+    /// source builds are kept.
+    pub fn schema_tool_at(
+        &self,
+        home: Option<&std::path::Path>,
+    ) -> gents_tools::builtin::schema_help::SchemaTool {
         gents_tools::builtin::schema_help::SchemaTool::for_managed_agent(
             self.db.node.clone(),
             self.db.node_identity.did(),
-            None,
+            home,
             self.agent.as_ref(),
         )
         .unwrap()
@@ -569,13 +593,10 @@ impl SelfConfigFixture {
     }
 
     pub async fn add_collection(&self, sdl: &str) {
-        gents_store::config_client::ConfigAccess::local_as(
-            self.db.node.clone(),
-            identity::Did::new(self.db.node_identity.did()).unwrap(),
-        )
-        .add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(sdl))
-        .await
-        .unwrap();
+        self.node_access()
+            .add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(sdl))
+            .await
+            .unwrap();
     }
 
     pub fn tools(&self, categories: &[&str]) -> Vec<Box<dyn ToolDyn>> {

@@ -1,7 +1,7 @@
 use super::*;
 use crate::native::file_tools::file_mutation_lock_for;
 use crate::plugin::approval::workspace::{self, Mode, Reviewer, WorkspaceKey};
-use gents_session::file_contents::content_hash;
+use gents_protocol::file_changes::content_hash;
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicUsize, Ordering},

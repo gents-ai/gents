@@ -2432,7 +2432,7 @@ async fn write_file_guards_existing_content_by_hash_or_explicit_overwrite() {
     let stale = stale.to_string();
     assert!(stale.contains("has changed since it was read"), "{stale}");
     assert!(
-        !stale.contains(&gents_session::file_contents::content_hash(
+        !stale.contains(&gents_protocol::file_changes::content_hash(
             b"changed by operator\n"
         )),
         "the stale refusal must not disclose the current hash: {stale}"
@@ -2443,7 +2443,7 @@ async fn write_file_guards_existing_content_by_hash_or_explicit_overwrite() {
     );
 
     let mut current = write_args("notes.txt", "two\n");
-    current.expected_content_hash = Some(gents_session::file_contents::content_hash(
+    current.expected_content_hash = Some(gents_protocol::file_changes::content_hash(
         b"changed by operator\n",
     ));
     let current = gents_loop::tool::Tool::call(
@@ -2469,7 +2469,7 @@ async fn write_file_guards_existing_content_by_hash_or_explicit_overwrite() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "three\n");
 
     let mut both = write_args("notes.txt", "four\n");
-    both.expected_content_hash = Some(gents_session::file_contents::content_hash(b"three\n"));
+    both.expected_content_hash = Some(gents_protocol::file_changes::content_hash(b"three\n"));
     both.overwrite = true;
     let both = gents_loop::tool::Tool::call(
         &writer,
@@ -2567,7 +2567,7 @@ async fn edit_file_stale_hash_rejects_before_matching_without_disclosing_current
     let text = err.to_string();
     assert!(text.contains("changed since"), "{text}");
     assert!(
-        !text.contains(&gents_session::file_contents::content_hash(b"dup\ndup\n")),
+        !text.contains(&gents_protocol::file_changes::content_hash(b"dup\ndup\n")),
         "the stale refusal must not disclose the current hash: {text}"
     );
     assert!(

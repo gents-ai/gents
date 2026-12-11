@@ -6,7 +6,9 @@ use crate::config_client::access_classification_fixture::{
 use crate::config_client::authored_document::AuthoredDocumentCreateError;
 use crate::config_client::document_decide::DocumentDecideError;
 use crate::config_client::node_deferred_operation::DeferredOperationError;
-use crate::config_client::{AgentSelfConfigPermissionError, PackEvidenceError, SchemaInstallError};
+use crate::config_client::{
+    AgentSelfConfigPermissionError, PackEvidenceError, SchemaInstallError, SchemaViewError,
+};
 use crate::graphql::GraphqlResponseError;
 use crate::identity::{
     AgentAdmissionObservationError, AgentProvisionError, EnrollmentApprovalError,
@@ -63,6 +65,13 @@ fn wrapped(wrapper: &str, failure: AccessFailure, erasure: Erasure) -> AccessCla
         }
         "schema_install_error_config_client" => {
             classify_erased(erasure, SchemaInstallError::ConfigClient(access))
+        }
+        "schema_change_error_client" => classify_erased(
+            erasure,
+            crate::config_client::schema_gate::SchemaChangeError::Client(access),
+        ),
+        "schema_view_error_config_client" => {
+            classify_erased(erasure, SchemaViewError::ConfigClient(access))
         }
         "agent_self_config_permission_error_access" => {
             classify_owner(erasure, AgentSelfConfigPermissionError::Access(access))

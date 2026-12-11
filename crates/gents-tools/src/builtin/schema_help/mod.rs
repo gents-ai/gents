@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 mod correction;
 mod help;
+mod migration;
 #[cfg(test)]
 mod tests;
 
@@ -135,6 +136,10 @@ enum SchemaCommandError {
     DigestMismatch,
     #[error("SDL definition is invalid")]
     Sdl(#[source] anyhow::Error),
+    #[error("{}", view_guidance(.0))]
+    View(#[source] gents_store::config_client::SchemaViewError),
+    #[error("{}", view_change_guidance(.0))]
+    ViewChange(#[source] gents_store::config_client::SchemaViewError),
     #[error(fmt = gents_protocol::error_chain::held)]
     Other(#[from] anyhow::Error),
 }
@@ -145,15 +150,85 @@ impl SchemaCommandError {
     fn chain(&self) -> &(dyn std::error::Error + 'static) {
         match self {
             Self::Other(error) => error.as_ref(),
-            Self::DigestMismatch | Self::Sdl(_) => self,
+            Self::DigestMismatch | Self::Sdl(_) | Self::View(_) | Self::ViewChange(_) => self,
         }
     }
 
     fn into_anyhow(self) -> anyhow::Error {
         match self {
             Self::Other(error) => error,
-            Self::DigestMismatch | Self::Sdl(_) => anyhow::Error::new(self),
+            Self::DigestMismatch | Self::Sdl(_) | Self::View(_) | Self::ViewChange(_) => {
+                anyhow::Error::new(self)
+            }
         }
+    }
+}
+
+fn view_refused(
+    error: &gents_store::config_client::SchemaViewError,
+) -> Option<&gents_store::config_client::SchemaViewRefused> {
+    match error {
+        gents_store::config_client::SchemaViewError::Refused(refused) => Some(refused),
+        _ => None,
+    }
+}
+
+const VIRTUAL_VIEW_HELP: [&str; 4] = ["help", "schema", "views", "virtual"];
+
+/// What to tell a refused `view create` caller and the call that helps next
+/// (Lean `SchemaView.sourceRefusal`): only a materialized view becomes
+/// admissible by `@materialized(if: false)`; a `@downsample` target stays a
+/// downsample with it, a view reading a protected collection through an
+/// existing copy is refused whatever its own storage, and no storage makes a
+/// view's own `@policy` admissible.
+fn view_advice(
+    error: &gents_store::config_client::SchemaViewError,
+) -> Option<(&'static str, Vec<&'static str>)> {
+    use gents_store::config_client::{SchemaViewRefusal, ViewStorage};
+    let refused = view_refused(error)?;
+    Some(match (refused.refusal, refused.storage, refused.behind_copy) {
+        (SchemaViewRefusal::ProtectedSource, _, true) => ("The source query reads a collection that has a @policy through an existing materialized view or downsample, which holds a copy of it that every reader gets. No view may read that copy. Select the protected collection itself in the source query of a virtual view (@materialized(if: false)), which shows each reader only what its @policy lets that reader read. Then preview again", VIRTUAL_VIEW_HELP.to_vec()),
+        (SchemaViewRefusal::ProtectedSource, ViewStorage::Downsample, false) => ("A @downsample stores windows computed from its source without access control, so its source may not read a collection that has a @policy. @materialized(if: false) does not change that: a @downsample target is always stored. Downsample a collection without a @policy, or read the protected collection per reader through a virtual view that is not a downsample. Then preview again", vec!["help", "schema", "collections", "downsample"]),
+        (SchemaViewRefusal::ProtectedSource, _, false) => ("A materialized view stores a copy of its source that every reader of the view gets, so it may not read a collection that has a @policy. Add @materialized(if: false) to the view's type: a virtual view is computed on each read and shows each reader only what the source's @policy lets that reader read. Then preview again", VIRTUAL_VIEW_HELP.to_vec()),
+        (SchemaViewRefusal::TargetPolicy, ViewStorage::Downsample, _) => ("A @policy on a @downsample target keeps no reader from its windows, so it is refused. Remove it from the target's type, and downsample only a collection whose aggregates every reader of this node may see. Then preview again", vec!["help", "schema", "collections", "downsample"]),
+        (SchemaViewRefusal::TargetPolicy, _, _) => ("A @policy on a view is never checked when the view is read. Remove it from the view's type; a virtual view (@materialized(if: false)) already limits each reader to what the source collection's @policy allows. Then preview again", VIRTUAL_VIEW_HELP.to_vec()),
+        (SchemaViewRefusal::RuntimeSource, _, _) => ("A view reads application collections only. Name one from the recovery call's listing as the source", vec!["schema", "collection", "list"]),
+        (SchemaViewRefusal::SourceUnknown, _, _) => ("The source query reads a collection this node does not hold. Name one from the recovery call's listing, or create it first with schema collection create", vec!["schema", "collection", "list"]),
+    })
+}
+
+fn view_guidance(error: &gents_store::config_client::SchemaViewError) -> &'static str {
+    view_advice(error).map_or(
+        "The view could not be checked against its source",
+        |advice| advice.0,
+    )
+}
+
+fn view_recovery(
+    error: &gents_store::config_client::SchemaViewError,
+    args: &SchemaParams,
+) -> Value {
+    match view_advice(error) {
+        Some((_, argv)) => json!({"tool":DB_TOOL_NAME,"args":{"argv":argv}}),
+        None => help_call(args),
+    }
+}
+
+fn view_change_guidance(error: &gents_store::config_client::SchemaViewError) -> &'static str {
+    match view_refused(error) {
+        Some(_) => "This change would leave a view the node may not hold; the view and the collection it is refused over are named below. A view that stores a copy of its source (a materialized view or a @downsample) may not read a collection that has a @policy, a view reads application collections only, and no view carries a @policy of its own. Keep the collection as it is, or first replace that view with a virtual one (@materialized(if: false)). Then preview again",
+        None => "The change could not be checked against the views it would leave",
+    }
+}
+
+/// A store failure of a schema change: a refused view as its own refusal,
+/// anything else as the store reported it.
+fn view_change_failure(error: gents_store::config_client::SchemaViewError) -> SchemaCommandError {
+    match error {
+        gents_store::config_client::SchemaViewError::ConfigClient(error) => {
+            SchemaCommandError::Other(error.into())
+        }
+        error => SchemaCommandError::ViewChange(error),
     }
 }
 
@@ -192,7 +267,7 @@ pub struct SchemaTool {
     home: Option<std::path::PathBuf>,
     /// The calling agent and whether it holds the `tools` category of
     /// `config`: what a create receipt needs to say how the new collection
-    /// becomes writable.
+    /// becomes writable, and one of the grants binding a lens needs.
     caller: Option<(String, bool)>,
     skill_pointers: Arc<crate::skill_pointer::SkillPointers>,
 }
@@ -240,6 +315,20 @@ impl SchemaTool {
             *holds_tools = held;
         }
         self
+    }
+
+    /// Whether the caller holds the grants binding a lens needs
+    /// (`source_install::install_grants`): this tool is the schema tool, and
+    /// the tools category is the caller's.
+    fn lens_grants_held(&self) -> bool {
+        use crate::builtin::self_config::source_install::{install_grants, Grant};
+        install_grants(gents_documents::source_workspace::SourceKind::Lens)
+            .into_iter()
+            .all(|grant| match grant {
+                Grant::SchemaTool => true,
+                Grant::ToolsCategory => self.caller.as_ref().is_some_and(|(_, held)| *held),
+                Grant::PackAuthority | Grant::PackInstall => false,
+            })
     }
 
     /// The skills in the caller's catalog its help pages and failures name.
@@ -380,7 +469,7 @@ impl SchemaTool {
         };
         let allowed: &[&str] = match words.as_slice() {
             ["collection", "create"] => &["sdl"],
-            ["collection", "update"] => &["patch"],
+            ["collection", "update"] => &["patch", "migration"],
             ["view", "create"] => &["query", "sdl"],
             ["migration", "set"] => &["config"],
             ["collection", "list"] => &["scope"],
@@ -472,6 +561,19 @@ impl SchemaTool {
             "preview returns a digest; omit options.digest while previewing"
         );
         let mut sdl_warnings = Vec::new();
+        let migration = match (words.as_slice(), args.options.get("migration")) {
+            (["collection", "update"], Some(migration)) => Some(
+                migration::observe(
+                    access,
+                    &self.node_did,
+                    self.home.as_deref(),
+                    migration,
+                    self.lens_grants_held(),
+                )
+                .await?,
+            ),
+            _ => None,
+        };
         let before = match words.as_slice() {
             ["collection", "create"] | ["view", "create"] => {
                 if words[0] == "view" {
@@ -501,6 +603,12 @@ impl SchemaTool {
                             .await?
                             .unwrap_or(Value::Null),
                     );
+                }
+                if words[0] == "view" {
+                    if let Err(error) = access.check_schema_view(text("query")?, text("sdl")?).await
+                    {
+                        return Ok(Err(SchemaCommandError::View(error)));
+                    }
                 }
                 if words[0] == "collection" {
                     if let Err(error) = gents_store::config_client::preview_client_schema_install(
@@ -552,6 +660,11 @@ impl SchemaTool {
                     .context("collection not found; use collection list")?;
                 if words[1] == "update" {
                     validate_patch(name, option("patch")?)?;
+                    if let Err(error @ gents_store::config_client::SchemaViewError::Refused(_)) =
+                        access.check_schema_patch(option("patch")?).await
+                    {
+                        return Ok(Err(SchemaCommandError::ViewChange(error)));
+                    }
                 }
                 current
             }
@@ -571,6 +684,11 @@ impl SchemaTool {
                     .as_str()
                     .context("version has no collection name")?;
                 ensure_application_collection(name)?;
+                if let Err(error @ gents_store::config_client::SchemaViewError::Refused(_)) =
+                    access.check_schema_activation(target()?).await
+                {
+                    return Ok(Err(SchemaCommandError::ViewChange(error)));
+                }
                 json!({"destination":version,"active":access.collection_version(name).await?})
             }
             ["migration", "set"] => {
@@ -599,17 +717,19 @@ impl SchemaTool {
             _ => unreachable!(),
         };
         let intent = args;
-        let digest = format!(
-            "sha256:{:x}",
-            Sha256::digest(serde_json::to_vec(
-                &json!({"intent":intent,"before":before})
-            )?)
-        );
+        let mut bound = json!({"intent":intent,"before":before});
+        if let Some(migration) = &migration {
+            bound["migration"] = migration.seen();
+        }
+        let digest = format!("sha256:{:x}", Sha256::digest(serde_json::to_vec(&bound)?));
         if command.preview {
             let mut preview = json!({"committed":false,"digest":digest,"command":args.argv,"target_id":args.target_id,"before":before,
                 "effect":help::effect(&words),
                 "validation":"Input shape and observed schema checked. DefraDB validates and authorizes publication when applied; preview is not a transaction.",
                 "next_call":{"tool":DB_TOOL_NAME,"args":db_schema_args(&apply_call(args, &digest))}});
+            if let Some(migration) = &migration {
+                preview["migration"] = migration.seen();
+            }
             if !sdl_warnings.is_empty() {
                 preview["warnings"] = json!(sdl_warnings);
             }
@@ -653,12 +773,34 @@ impl SchemaTool {
                     .context("patch must be an array")?
                     .clone();
                 patch.insert(0,json!({"op":"test","path":format!("/{}/VersionID",target()?),"value":before["VersionID"]}));
-                access
-                    .patch_collection_schema(target()?, &Value::Array(patch))
-                    .await?
+                match &migration {
+                    Some(migration) => {
+                        match migration
+                            .apply(access, target()?, &Value::Array(patch))
+                            .await
+                        {
+                            Ok(()) => {
+                                json!({"collection":access.collection_version(target()?).await?,"migration":migration.seen()})
+                            }
+                            Err(migration::MigrationApplyError::View(error)) => {
+                                return Ok(Err(view_change_failure(error)))
+                            }
+                            Err(migration::MigrationApplyError::Other(error)) => return Err(error),
+                        }
+                    }
+                    None => match access
+                        .patch_collection_schema(target()?, &Value::Array(patch))
+                        .await
+                    {
+                        Ok(receipt) => receipt,
+                        Err(error) => return Ok(Err(view_change_failure(error))),
+                    },
+                }
             }
             ["version", "activate"] => {
-                access.activate_collection_version(target()?).await?;
+                if let Err(error) = access.activate_collection_version(target()?).await {
+                    return Ok(Err(view_change_failure(error)));
+                }
                 json!({"version_id":target()?})
             }
             ["migration", "set"] => {
@@ -962,6 +1104,10 @@ impl SchemaTool {
                     .and_then(|refusal| refusal.recovery())
                 {
                     db_schema_help_call(&[resource, verb])
+                } else if let SchemaCommandError::View(error) = &failure {
+                    view_recovery(error, args)
+                } else if let SchemaCommandError::ViewChange(_) = &failure {
+                    json!({"tool":DB_TOOL_NAME,"args":{"argv":["help","schema","views"]}})
                 } else if let SchemaCommandError::Sdl(_) = failure {
                     sdl_help_call(
                         args,

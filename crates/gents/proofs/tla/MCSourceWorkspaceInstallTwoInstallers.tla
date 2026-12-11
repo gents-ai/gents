@@ -1,0 +1,3 @@
+---- MODULE MCSourceWorkspaceInstallTwoInstallers ----
+EXTENDS SourceWorkspaceInstall
+====

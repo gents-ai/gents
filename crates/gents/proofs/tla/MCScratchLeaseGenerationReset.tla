@@ -1,0 +1,3 @@
+---- MODULE MCScratchLeaseGenerationReset ----
+EXTENDS ScratchLease
+====

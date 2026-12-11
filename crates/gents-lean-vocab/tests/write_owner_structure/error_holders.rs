@@ -38,6 +38,7 @@ const ACCESS_HOLDER_FAMILIES: &[(&str, &str)] = &[
         "access_classification_desktop_bridge_wrapped",
     ),
     ("gents-store", "access_classification_store_wrapped"),
+    ("gents-documents", "access_classification_documents_wrapped"),
     ("gents-inference", "access_classification_inference_wrapped"),
     ("gents-session", "access_classification_session_wrapped"),
     ("gents-p2p", "access_classification_p2p_wrapped"),

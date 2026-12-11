@@ -310,7 +310,6 @@ async fn job_promote_report(args: &JobPromoteArgs, text: bool) -> Result<promote
             agent: args.agent.as_deref(),
             registry: args.registry.as_deref(),
         },
-        &args.javy,
         &mut |step| {
             if text {
                 println!("{}", step.name());

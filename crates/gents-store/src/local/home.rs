@@ -388,6 +388,10 @@ pub const PLUGIN_BUILDS_DIR_NAME: &str = "plugin-builds";
 /// Screenshots and `report.json` that `config ux preview` writes, one
 /// directory per previewed page; each preview replaces its own.
 pub const UX_PREVIEW_DIR_NAME: &str = "ux-preview";
+/// Managed scratch (`local::scratch`): the registry and each owner's leased
+/// directory, by class and key.
+pub const SCRATCH_DIR_NAME: &str = "scratch";
+pub const SCRATCH_LOCK_FILE_NAME: &str = "scratch.lock";
 /// Present from when `init` records key custody until it publishes configuration. A home in
 /// that window has `init.json` but no default agent, and a service started on it exits at once
 /// and is restarted forever.
@@ -435,6 +439,7 @@ pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     PACK_INSTALLS_DIR_NAME,
     PLUGIN_BUILDS_DIR_NAME,
     UX_PREVIEW_DIR_NAME,
+    SCRATCH_DIR_NAME,
 ];
 
 /// Lock files stay in place when state is retired: replacing a held lock file
@@ -446,6 +451,7 @@ pub const RUNTIME_HOME_LOCK_FILES: &[&str] = &[
     ALLOWED_DIRS_LOCK_FILE_NAME,
     WORKSPACE_APPROVALS_LOCK_FILE_NAME,
     PLUGIN_APPROVALS_LOCK_FILE_NAME,
+    SCRATCH_LOCK_FILE_NAME,
 ];
 
 /// Independently supervised maintenance retains its receipts, executables and

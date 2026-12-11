@@ -39,6 +39,7 @@ import Proofs.Conformance.NodePort
 import Proofs.Conformance.ClientShellPackReview
 import Proofs.Conformance.ClientNotifyPermission
 import Proofs.Conformance.PackPinMigration
+import Proofs.Conformance.PackEmbeddedScript
 import Proofs.Conformance.PluginActor
 import Proofs.Conformance.RouterRestart
 import Proofs.Conformance.ParkedUnassigned
@@ -49,6 +50,11 @@ import Proofs.Conformance.ReceiptStubIds
 import Proofs.Conformance.AgentReadTarget
 import Proofs.Conformance.Identity.PackIdentity
 import Proofs.Conformance.SandboxDbBudget
+import Proofs.Conformance.SourceWorkspace.DataModel
+import Proofs.Conformance.SourceWorkspace.Plugin
+import Proofs.Conformance.SourceWorkspace.Lens
+import Proofs.Conformance.SourceWorkspace.Page
+import Proofs.Conformance.SourceWorkspace.View
 import Proofs.Conformance.PruneCursor
 
 namespace Conformance.Contracts

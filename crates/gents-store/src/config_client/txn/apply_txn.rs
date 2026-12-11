@@ -10,7 +10,7 @@ use super::native::NativeOperationTracker;
 #[cfg(test)]
 use super::rollback::RollbackDropCleanupPause;
 use super::rollback::{
-    begin_embedded_owned, begin_http_owned, EmbeddedBegin, EmbeddedOwnerHandles, RollbackOnDrop,
+    begin_embedded_owned, begin_http_detached, EmbeddedBegin, EmbeddedOwnerHandles, RollbackOnDrop,
 };
 use super::{ConfigClientError, GraphqlEndpoint, Result};
 use crate::config_client::write_telemetry::WriteOperation;
@@ -507,20 +507,8 @@ impl<'a> ConfigApplyTxn<'a> {
                 operation: None,
             });
         }
-        let (done_tx, done_rx) = nuclei::sync::oneshot::channel();
-        let begin_endpoint = endpoint.clone();
-        nuclei::spawn(async move {
-            let outcome =
-                begin_http_owned(begin_endpoint, cancellation_rollback_scheduled, read_only).await;
-            // If the caller dropped before receiving the handle, `send` drops
-            // `RollbackOnDrop` immediately so the server-side transaction rolls back.
-            let _ = done_tx.send(outcome);
-        })
-        .detach();
         let (client, id, relationship_fence_epoch, rollback_on_drop) =
-            done_rx.await.map_err(|_| {
-                ConfigClientError::BeginTask("transaction begin task did not complete".to_owned())
-            })??;
+            begin_http_detached(endpoint, cancellation_rollback_scheduled, read_only).await?;
         let txn = Self {
             backend: TxnBackend::Http {
                 endpoint,

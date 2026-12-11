@@ -372,18 +372,78 @@ fn packed_manifest<'a>(stamped: Option<&'a [u8]>, path: &str) -> Option<&'a [u8]
     stamped.filter(|_| path == "manifest.json")
 }
 
+/// The files a pack is written from: a directory, or entries already held.
+trait PackFiles {
+    fn manifest(&self) -> Result<Vec<u8>>;
+    fn declared(&self, path: &str) -> Result<(Box<dyn Read + '_>, u64)>;
+    fn shown(&self) -> String;
+}
+
+impl PackFiles for RootDir {
+    fn manifest(&self) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        crate::pack::open_pack_asset(self, "manifest.json")?
+            .read_to_end(&mut bytes)
+            .context("reading manifest.json")?;
+        Ok(bytes)
+    }
+
+    fn declared(&self, path: &str) -> Result<(Box<dyn Read + '_>, u64)> {
+        let (file, len) = open_declared(self, path)?;
+        Ok((Box::new(file), len))
+    }
+
+    fn shown(&self) -> String {
+        self.path().display().to_string()
+    }
+}
+
+impl PackFiles for std::collections::BTreeMap<String, Vec<u8>> {
+    fn manifest(&self) -> Result<Vec<u8>> {
+        self.get("manifest.json")
+            .cloned()
+            .context("the pack holds no manifest.json")
+    }
+
+    fn declared(&self, path: &str) -> Result<(Box<dyn Read + '_>, u64)> {
+        let bytes = self
+            .get(path)
+            .with_context(|| format!("the pack declares {path:?} and holds no such file"))?;
+        Ok((Box::new(bytes.as_slice()), bytes.len() as u64))
+    }
+
+    fn shown(&self) -> String {
+        "the held pack files".to_owned()
+    }
+}
+
+/// [`write_built_pack`] from files already held in memory, keyed by their
+/// path in the pack: nothing is read from a directory, so nothing a process
+/// writes while the pack is written reaches it. Every declared file must be
+/// held, and a held file the manifest does not declare is refused.
+pub fn write_built_pack_files(
+    files: &std::collections::BTreeMap<String, Vec<u8>>,
+    out: impl Write,
+    release: &Release,
+) -> Result<PackHeader> {
+    write_pack_validated(files, out, Bounds::default(), Some(release), |manifest| {
+        validate_manifest(&manifest.name, manifest)?;
+        let declared = declared_paths(manifest);
+        if let Some(extra) = files.keys().find(|path| !declared.contains(path)) {
+            anyhow::bail!("the pack holds {extra:?}, which its manifest does not declare");
+        }
+        Ok(())
+    })
+}
+
 fn write_pack_validated(
-    dir: &RootDir,
+    dir: &impl PackFiles,
     out: impl Write,
     bounds: Bounds,
     stamp: Option<&Release>,
     validate: impl FnOnce(&PackManifest) -> Result<()>,
 ) -> Result<PackHeader> {
-    let mut manifest_file = crate::pack::open_pack_asset(dir, "manifest.json")?;
-    let mut manifest_bytes = Vec::new();
-    manifest_file
-        .read_to_end(&mut manifest_bytes)
-        .context("reading manifest.json")?;
+    let manifest_bytes = dir.manifest()?;
     let mut manifest =
         PackManifest::from_slice(&manifest_bytes).context("parsing manifest.json")?;
     let stamped = match stamp {
@@ -411,7 +471,7 @@ fn write_pack_validated(
             digest.update(bytes);
             continue;
         }
-        let (mut file, len) = open_declared(dir, path)?;
+        let (mut file, len) = dir.declared(path)?;
         total += len;
         ensure!(
             total <= bounds.decompressed,
@@ -450,7 +510,7 @@ fn write_pack_validated(
             append_entry(&mut builder, path, len, hashing)?;
             continue;
         }
-        let (file, len) = open_declared(dir, path)?;
+        let (file, len) = dir.declared(path)?;
         again.begin_entry(path, len);
         let hashing = HashingReader {
             inner: file.take(len),
@@ -461,7 +521,7 @@ fn write_pack_validated(
     ensure!(
         again.finish() == header.digest,
         "a file in {} changed while the pack was being written; build it again",
-        dir.path().display()
+        dir.shown()
     );
     let counted = builder
         .into_inner()

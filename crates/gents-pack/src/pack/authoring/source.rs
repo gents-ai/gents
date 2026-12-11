@@ -131,7 +131,7 @@ pub struct PreparedPluginSource {
 
 /// The version of the next build, so each install is a distinct, ordered
 /// version of the one-plugin pack.
-fn next_version(installed: Option<&str>) -> String {
+pub(crate) fn next_version(installed: Option<&str>) -> String {
     let patch = installed
         .and_then(|version| version.rsplit('.').next())
         .and_then(|patch| patch.parse::<u64>().ok())

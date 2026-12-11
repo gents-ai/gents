@@ -15,12 +15,26 @@ mod tool_fixture;
 #[serde(deny_unknown_fields)]
 pub struct PluginCase {
     pub input: Value,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present_expectation")]
     pub expect: Option<Value>,
     #[serde(default)]
     pub bind: Option<String>,
     #[serde(default)]
     pub tools: Option<tool_fixture::ToolFixture>,
+}
+
+/// A present `expect`, `null` included, is an expectation; only an omitted
+/// one leaves a case checking that the plugin succeeded.
+fn present_expectation<'de, D>(deserializer: D) -> std::result::Result<Option<Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Value::deserialize(deserializer).map(Some)
+}
+
+/// The expectation `output` does not meet.
+fn unmet_expectation(output: &Value, expect: Option<Value>) -> Option<Value> {
+    expect.filter(|expect| output != expect)
 }
 
 #[derive(Debug, Serialize)]
@@ -208,6 +222,70 @@ fn collect_differences<'a>(
     }
 }
 
+/// One case of a source workspace run against a sealed plugin artifact by
+/// the production executor: one round, no database and no bound directory.
+/// A case that cannot run is `errored`, one stopped at its deadline
+/// `timed_out`, and one whose output is not its `expect` `failed`.
+pub async fn run_sealed_case(
+    plugin: gents_pack::source::SealedPlugin<'_>,
+    case: &gents_pack::source::SourceCase,
+) -> gents_pack::source::CaseResult {
+    use gents_pack::source::{CaseOutcome, CaseResult};
+    let finished = |outcome, detail: Option<String>, output| CaseResult {
+        name: case.name.clone(),
+        outcome,
+        detail,
+        output,
+    };
+    let ran = async {
+        let parsed: PluginCase = serde_json::from_str(&case.text)
+            .context("a case is {\"input\": ..., \"expect\": ...}")?;
+        anyhow::ensure!(
+            parsed.bind.is_none(),
+            "a workspace case binds no directory; remove \"bind\""
+        );
+        let runner = Arc::new(PluginRunner::compile_within(
+            plugin.artifact,
+            plugin.plugin,
+            &gents_pack::plugin::authority::resolved_manifold(
+                plugin.plugin,
+                &std::collections::BTreeMap::new(),
+            )?,
+        )?);
+        let budget = PluginBudget::for_plugin(
+            &afterburner_afb::Afb::from_bytes(plugin.artifact)
+                .context("the sealed artifact is not a readable plugin")?,
+            plugin.plugin,
+        );
+        let outcome = match parsed.tools {
+            Some(tools) => tools.run(runner, parsed.input, budget, None).await?,
+            None => call_runner(plugin.coordinate, runner, parsed.input, budget, None).await?,
+        };
+        anyhow::Ok((outcome, parsed.expect))
+    };
+    match ran.await {
+        Err(error) => finished(CaseOutcome::Errored, Some(format!("{error:#}")), None),
+        Ok((outcome, _)) if outcome.verdict == PluginVerdict::Timeout => finished(
+            CaseOutcome::TimedOut,
+            Some(outcome.diagnostics),
+            Some(outcome.output),
+        ),
+        Ok((outcome, _)) if outcome.verdict != PluginVerdict::Success => finished(
+            CaseOutcome::Errored,
+            Some(format!("{:?}: {}", outcome.verdict, outcome.diagnostics)),
+            Some(outcome.output),
+        ),
+        Ok((outcome, expect)) => match unmet_expectation(&outcome.output, expect) {
+            Some(expect) => finished(
+                CaseOutcome::Failed,
+                Some(describe_mismatch(&outcome.output, &expect).0),
+                Some(outcome.output),
+            ),
+            None => finished(CaseOutcome::Passed, None, Some(outcome.output)),
+        },
+    }
+}
+
 async fn run_case(
     coordinate: &str,
     runner: &Arc<PluginRunner>,
@@ -239,16 +317,40 @@ async fn run_case(
         outcome.verdict,
         outcome.diagnostics
     );
-    Ok(case
-        .expect
-        .filter(|expect| outcome.output != *expect)
-        .map(|expect| (outcome.output, expect)))
+    Ok(unmet_expectation(&outcome.output, case.expect).map(|expect| (outcome.output, expect)))
 }
 
 #[cfg(test)]
 mod mismatch_tests {
-    use super::describe_mismatch;
+    use super::{describe_mismatch, unmet_expectation, PluginCase};
     use serde_json::json;
+
+    fn expectation(case: &str) -> Option<serde_json::Value> {
+        serde_json::from_str::<PluginCase>(case).unwrap().expect
+    }
+
+    #[test]
+    fn an_omitted_expect_compares_nothing() {
+        let expect = expectation(r#"{"input":{}}"#);
+        assert_eq!(expect, None);
+        assert_eq!(unmet_expectation(&json!({"ok":true}), expect), None);
+    }
+
+    #[test]
+    fn an_explicit_null_expect_fails_non_null_output() {
+        let expect = expectation(r#"{"input":{},"expect":null}"#);
+        assert_eq!(expect, Some(serde_json::Value::Null));
+        assert_eq!(
+            unmet_expectation(&json!({"ok":true}), expect),
+            Some(serde_json::Value::Null)
+        );
+    }
+
+    #[test]
+    fn an_explicit_null_expect_passes_null_output() {
+        let expect = expectation(r#"{"input":{},"expect":null}"#);
+        assert_eq!(unmet_expectation(&serde_json::Value::Null, expect), None);
+    }
 
     #[test]
     fn a_small_mismatch_is_reported_whole() {

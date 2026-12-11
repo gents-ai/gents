@@ -37,6 +37,7 @@ crypto.workspace = true
 cursor.workspace = true
 defra-core.workspace = true
 defra-http.workspace = true
+gents-fs-runner = { path = "../gents-fs-runner" }
 gents-loop.workspace = true
 gents-protocol.workspace = true
 gents-schemas.workspace = true

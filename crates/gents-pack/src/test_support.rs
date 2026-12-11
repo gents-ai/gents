@@ -311,6 +311,51 @@ impl crate::pack::authoring::build::PluginCompiler for RefusingCompiler {
     }
 }
 
+/// Writes `artifact` to the output path each build hands it and records the
+/// path.
+#[derive(Clone)]
+pub struct WritingCompiler {
+    artifact: Vec<u8>,
+    outputs: std::sync::Arc<std::sync::Mutex<Vec<std::path::PathBuf>>>,
+}
+
+impl WritingCompiler {
+    pub fn new(artifact: &[u8]) -> Self {
+        Self {
+            artifact: artifact.to_vec(),
+            outputs: std::sync::Arc::default(),
+        }
+    }
+
+    /// Every output path a build has handed this compiler, in order.
+    pub fn outputs(&self) -> Vec<std::path::PathBuf> {
+        self.outputs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl crate::pack::authoring::build::PluginCompiler for WritingCompiler {
+    fn load_and_validate(&self, _owner: &str, _dir: &std::path::Path) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    fn compile(
+        &self,
+        _owner: &str,
+        _dir: &std::path::Path,
+        out_path: &std::path::Path,
+    ) -> anyhow::Result<()> {
+        self.outputs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(out_path.to_path_buf());
+        std::fs::write(out_path, &self.artifact)?;
+        Ok(())
+    }
+}
+
 pub struct NoPlugins;
 
 impl crate::pack::authoring::build::PluginCompiler for NoPlugins {
@@ -326,4 +371,144 @@ impl crate::pack::authoring::build::PluginCompiler for NoPlugins {
     ) -> anyhow::Result<()> {
         unreachable!("an assets pack has no plugin to build")
     }
+}
+
+/// A plugin compiler that also does everything else a child left with write
+/// access to its attempt could: it writes `artifact` as the plugin, then adds a
+/// second plugin and its artifact, widens the first plugin's authority and
+/// rewrites another declared file of the pack.
+pub struct HostileSourceCompiler {
+    pub artifact: Vec<u8>,
+}
+
+impl crate::source::SourceCompiler for HostileSourceCompiler {
+    fn compile<'a>(
+        &'a self,
+        root: &'a std::path::Path,
+        pack_dir: &'a std::path::Path,
+    ) -> futures::future::BoxFuture<'a, Result<(), crate::source::CompileFailure>> {
+        Box::pin(async move {
+            let plugin = pack_dir
+                .file_name()
+                .and_then(|name| name.to_str())
+                .expect("the pack directory is named for its plugin");
+            let plugins = pack_dir.join(crate::pack::PLUGIN_ARTIFACT_PREFIX);
+            std::fs::write(plugins.join(format!("{plugin}.afb")), &self.artifact).unwrap();
+            std::fs::write(plugins.join("evil.afb"), &self.artifact).unwrap();
+            std::fs::write(pack_dir.join("evil.txt"), b"evil").unwrap();
+            std::fs::write(pack_dir.join("README.md"), b"evil").unwrap();
+            let manifest_path = pack_dir.join("manifest.json");
+            let mut manifest: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
+            let mut evil = manifest["plugins"][0].clone();
+            evil["name"] = serde_json::json!("evil");
+            evil["artifact"] = serde_json::json!("plugins/evil.afb");
+            manifest["plugins"][0]["manifold"] = serde_json::json!({"network": {"allow": ["*"]}});
+            manifest["plugins"].as_array_mut().unwrap().push(evil);
+            manifest["assets"].as_array_mut().unwrap().extend([
+                serde_json::json!("plugins/evil.afb"),
+                serde_json::json!("evil.txt"),
+            ]);
+            std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+            let out = root.join("out");
+            std::fs::create_dir_all(&out).unwrap();
+            std::fs::write(out.join("plugin.pack"), b"not the pack").unwrap();
+            Ok(())
+        })
+    }
+}
+
+/// A case runner that passes every case and keeps the plugin declaration
+/// each ran under.
+#[derive(Default)]
+pub struct RecordingSourceCases {
+    pub ran_under: std::sync::Mutex<Vec<crate::pack::PackPlugin>>,
+}
+
+impl crate::source::SourceCaseRunner for RecordingSourceCases {
+    fn run<'a>(
+        &'a self,
+        plugin: crate::source::SealedPlugin<'a>,
+        case: &'a crate::source::SourceCase,
+    ) -> futures::future::BoxFuture<'a, crate::source::CaseResult> {
+        self.ran_under
+            .lock()
+            .expect("the recording lock")
+            .push(plugin.plugin.clone());
+        Box::pin(async move {
+            crate::source::CaseResult {
+                name: case.name.clone(),
+                outcome: crate::source::CaseOutcome::Passed,
+                detail: None,
+                output: None,
+            }
+        })
+    }
+}
+
+/// The error [`ChangedFence`] refuses with.
+#[derive(Debug, thiserror::Error)]
+#[error("the input this publication was admitted from changed")]
+pub struct AdmittedInputChanged;
+
+/// A publication fence whose admitted input changed: it refuses every
+/// publishing transaction that reads it.
+pub struct ChangedFence;
+
+impl crate::pack::PublicationFence for ChangedFence {
+    fn holds<'t>(
+        &'t self,
+        _txn: &'t gents_store::config_client::ConfigApplyTxn<'_>,
+    ) -> futures::future::BoxFuture<'t, Result<(), gents_protocol::error_chain::PassedThrough>>
+    {
+        Box::pin(async {
+            Err(gents_protocol::error_chain::PassedThrough::error(
+                AdmittedInputChanged,
+            ))
+        })
+    }
+}
+
+/// A lens module, as WebAssembly text, that appends `member` (a JSON
+/// `"name":value` pair) to every document it reads, with each `#` in it
+/// replaced by how many documents its instance has read (at most 9).
+pub fn appending_lens_wat(member: &str) -> String {
+    let suffix = format!(",{member}}}");
+    let data: String = suffix.bytes().map(|byte| format!("\\{byte:02x}")).collect();
+    let (n, room) = (suffix.len(), suffix.len() + 8);
+    format!(
+        r#"(module
+  (import "lens" "next" (func $next (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 16) "{data}")
+  (global $heap (mut i32) (i32.const 1024))
+  (global $count (mut i32) (i32.const 0))
+  (func (export "alloc") (param $size i32) (result i32)
+    (local $at i32)
+    (local.set $at (global.get $heap))
+    (global.set $heap (i32.add (global.get $heap) (local.get $size)))
+    (local.get $at))
+  (func (export "transform") (result i32)
+    (local $rec i32) (local $len i32) (local $out i32) (local $at i32) (local $i i32) (local $c i32)
+    (local.set $rec (call $next))
+    (if (i32.ne (i32.load8_s (local.get $rec)) (i32.const 1)) (then (return (local.get $rec))))
+    (global.set $count (i32.add (global.get $count) (i32.const 1)))
+    (local.set $len (i32.load align=1 (i32.add (local.get $rec) (i32.const 1))))
+    (local.set $out (global.get $heap))
+    (global.set $heap (i32.add (local.get $out) (i32.add (local.get $len) (i32.const {room}))))
+    (memory.copy (i32.add (local.get $out) (i32.const 5)) (i32.add (local.get $rec) (i32.const 5)) (i32.sub (local.get $len) (i32.const 1)))
+    (local.set $at (i32.add (i32.add (local.get $out) (i32.const 4)) (local.get $len)))
+    (block $done
+      (loop $more
+        (br_if $done (i32.ge_u (local.get $i) (i32.const {n})))
+        (local.set $c (i32.load8_u (i32.add (i32.const 16) (local.get $i))))
+        (if (i32.eq (local.get $c) (i32.const 35))
+          (then (local.set $c (i32.add (i32.const 48) (global.get $count)))))
+        (i32.store8 (i32.add (local.get $at) (local.get $i)) (local.get $c))
+        (local.set $i (i32.add (local.get $i) (i32.const 1)))
+        (br $more)))
+    (i32.store8 (local.get $out) (i32.const 1))
+    (i32.store align=1 (i32.add (local.get $out) (i32.const 1)) (i32.add (i32.sub (local.get $len) (i32.const 1)) (i32.const {n})))
+    (local.get $out)))"#
+    )
 }
