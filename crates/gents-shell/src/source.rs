@@ -130,6 +130,13 @@ pub enum Intent {
     },
     /// The choices the user changed, for the next start.
     SavePrefs(Prefs),
+    /// Starts a hands-free conversation with `agent` in the tab's session, or stops the one
+    /// running. A tab with no session gets one with its first spoken turn, as `Send`.
+    Voice {
+        tab: u64,
+        session: Option<String>,
+        agent: String,
+    },
     Act {
         menu: MenuId,
         act: MenuAct,
@@ -273,6 +280,27 @@ pub struct Context {
     pub threshold: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VoiceState {
+    Listening,
+    Hearing,
+    Thinking,
+    Speaking,
+    Asking,
+}
+
+impl VoiceState {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Listening => "listening",
+            Self::Hearing => "hearing you",
+            Self::Thinking => "thinking",
+            Self::Speaking => "speaking",
+            Self::Asking => "asking",
+        }
+    }
+}
+
 /// What the source tells the shell. One for a session no tab shows is dropped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Update {
@@ -283,6 +311,8 @@ pub enum Update {
     Connection(Connection),
     /// The working directory's git branch, told once after `Ready`.
     Branch(String),
+    /// Where the hands-free conversation is; `None` once it stopped.
+    Voice(Option<VoiceState>),
     /// The node the next run is on, told before that run starts.
     Node(NodeRef),
     Agents(Vec<Agent>),
