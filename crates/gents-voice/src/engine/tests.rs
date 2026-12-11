@@ -25,6 +25,18 @@ async fn speech_service(text: &'static str) -> (String, Arc<AtomicUsize>) {
 /// A speech service that reads `text` from audio longer than `min_bytes` and
 /// nothing from shorter audio; it counts its transcriptions.
 async fn speech_service_over(text: &'static str, min_bytes: usize) -> (String, Arc<AtomicUsize>) {
+    speech_service_reading(Arc::new(
+        move |length| if length > min_bytes { text } else { "" },
+    ))
+    .await
+}
+
+/// What a test speech service reads from a request body this many bytes long.
+type Reading = Arc<dyn Fn(usize) -> &'static str + Send + Sync>;
+
+/// A speech service whose transcriptions read what `read` makes of their
+/// length; it counts them.
+async fn speech_service_reading(read: Reading) -> (String, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let transcriptions = Arc::new(AtomicUsize::new(0));
@@ -33,6 +45,7 @@ async fn speech_service_over(text: &'static str, min_bytes: usize) -> (String, A
         loop {
             let (mut socket, _) = listener.accept().await.unwrap();
             let counted = counted.clone();
+            let read = read.clone();
             tokio::spawn(async move {
                 let mut buffer = Vec::new();
                 loop {
@@ -62,8 +75,7 @@ async fn speech_service_over(text: &'static str, min_bytes: usize) -> (String, A
                     }
                     let body = if head.contains("/transcriptions") {
                         counted.fetch_add(1, Ordering::SeqCst);
-                        let text = if length > min_bytes { text } else { "" };
-                        json!({ "text": text }).to_string().into_bytes()
+                        json!({ "text": read(length) }).to_string().into_bytes()
                     } else {
                         vec![0; 9600]
                     };
@@ -309,8 +321,8 @@ async fn speech_transcribed_as_nothing_returns_to_listening() {
     reaches(&mut phase, Phase::Listening).await;
     assert!(agent.sent.lock().unwrap().is_empty());
     assert!(
-        transcriptions.load(Ordering::SeqCst) <= 2,
-        "the warm-up and the turn's one transcription"
+        transcriptions.load(Ordering::SeqCst) <= 3,
+        "the warm-up, one live and the turn's one transcription"
     );
 }
 
@@ -402,8 +414,8 @@ async fn a_voice_too_quiet_to_be_the_users_is_never_heard() {
     assert_eq!(*phase.borrow(), Phase::Listening);
     assert_eq!(agent.sent.lock().unwrap().len(), 1);
     assert!(
-        transcriptions.load(Ordering::SeqCst) <= 2,
-        "the warm-up and the question"
+        transcriptions.load(Ordering::SeqCst) <= 3,
+        "the warm-up, and the question live and at its pause"
     );
 }
 
@@ -487,4 +499,65 @@ async fn words_over_a_reply_hush_it_stop_the_turn_and_are_sent() {
     let sent = agent.sent.lock().unwrap();
     assert_eq!(sent.len(), 2);
     assert!(sent[1].starts_with("[voice: you were cut off"), "{sent:?}");
+}
+
+/// Every value `heard` takes from now on.
+fn record(mut heard: watch::Receiver<String>) -> Arc<std::sync::Mutex<Vec<String>>> {
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seeing = seen.clone();
+    tokio::spawn(async move {
+        while heard.changed().await.is_ok() {
+            let now = heard.borrow_and_update().clone();
+            seeing.lock().unwrap().push(now);
+        }
+    });
+    seen
+}
+
+/// Reads more of the question the more of it the request holds: a second of
+/// it, two, or all three.
+fn by_length(length: usize) -> &'static str {
+    match length {
+        0..50_000 => "What is",
+        50_000..85_000 => "What is two",
+        _ => "What is two plus two?",
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_the_user_says_shows_as_they_speak_and_clears_once_sent() {
+    let (base, _) = speech_service_reading(Arc::new(by_length)).await;
+    let agent = Recorder::default();
+    let (media, heard, _) = media_host(after_silence(&vowel(48_000)));
+    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
+        .await
+        .unwrap();
+    let seen = record(voice.heard());
+    let mut phase = voice.phase();
+    reaches(&mut phase, Phase::Hearing).await;
+    reaches(&mut phase, Phase::Listening).await;
+    assert_eq!(*agent.sent.lock().unwrap(), ["What is two plus two?"]);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        ["What is", "What is two", "What is two plus two?", ""]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_blip_never_shows_words() {
+    let (base, _) = speech_service("Thank you.").await;
+    let agent = Recorder::default();
+    let (media, heard, _) = media_host(after_silence(&vowel(1_600)));
+    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
+        .await
+        .unwrap();
+    let seen = record(voice.heard());
+    let mut phase = voice.phase();
+    reaches(&mut phase, Phase::Hearing).await;
+    reaches(&mut phase, Phase::Listening).await;
+    assert!(
+        seen.lock().unwrap().is_empty(),
+        "{:?}",
+        seen.lock().unwrap()
+    );
 }
