@@ -4,7 +4,7 @@
 \* models: CanonicalOutput.Execution.WorkerLevels.level, CanonicalOutput.Execution.WorkerLevels.admit, CanonicalOutput.Execution.WorkerLevels.lane, CanonicalOutput.Execution.WorkerCapacity.wait, CanonicalOutput.Execution.WorkerCapacity.beginWait, CanonicalOutput.Execution.WorkerCapacity.endWait, CanonicalOutput.Execution.WorkerCapacity.releasesWhileWaiting, CanonicalOutput.Execution.WorkerCapacity.mayWaitWorkerless, Triggers.Durable.observedClaimAllowed
 \* Turns of one Agent that each start a delegate of the same Agent and wait
 \* for its result, against the Agent's request workers and its backend's
-\* admission pool (#4191).
+\* admission pool.
 \*
 \* A request takes a worker when the runtime dequeues it from the Agent's
 \* executor queue for its level (`AgentDispatcher`, `run_slot_workers`). With
@@ -23,9 +23,8 @@
 \* daemon and no process per waiting request (Lean
 \* `WorkerCapacity.mayWaitWorkerless`). Without `ReleaseOnWait` the request
 \* holds its worker from admission until it ends, its tool calls included
-\* (`AgentDaemon::run`, which the configs written before this rule pin). A
-\* request's level is its causal hop, capped at the last level (Lean
-\* `WorkerLevels.level`); each level has `LevelWorkers`
+\* (`AgentDaemon::run`). A request's level is its causal hop, capped at the
+\* last level (Lean `WorkerLevels.level`); each level has `LevelWorkers`
 \* workers and admits a request only while one is free (Lean
 \* `WorkerLevels.admit`). Every model call also takes a permit from the
 \* backend's admission pool (`BackendAdmissionController::acquire`), shared
@@ -56,8 +55,8 @@
 \*
 \* A delegate that ends wakes its turn's session with its result (a request
 \* at hop zero on that session). A worker may dequeue the wake while the turn
-\* still runs, since workers no longer serialize one Agent's requests. The
-\* claim decides whether it runs (`claim_queue_allows`, Lean
+\* still runs, since one Agent's requests are not serialized. The claim
+\* decides whether it runs (`claim_queue_allows`, Lean
 \* `Triggers.Durable.observedClaimAllowed`): a request runs its session's turn
 \* only while no other request of the session is running or arrived before
 \* it. Both claims write the session's document, so two concurrent claims of
@@ -65,12 +64,12 @@
 \* wake returns to pending, freeing its worker, and is offered again.
 \* `SessionGate` FALSE claims without that decision.
 \*
-\* `Levels = 1` with `LevelWorkers = BackendLimit` is the rule before #4191:
-\* the Agent's workers were its backend's `max_concurrent`, one level for every
-\* hop. `PermitAcrossTools` keeps a turn's permit while its tool calls run.
-\* `PluginOwnLimiter` gives plugin calls a limiter of their own sized like the
-\* backend, as `ModelCallLimiters` did. `AuxiliaryLane` FALSE is the rule before
-\* #4191 for auxiliary requests.
+\* `Levels = 1` with `LevelWorkers = BackendLimit` pins one level for every hop,
+\* sized by the backend's `max_concurrent`. `PermitAcrossTools` keeps a turn's
+\* permit while its tool calls run. `PluginOwnLimiter` gives plugin calls a
+\* limiter of their own sized like the backend, as `ModelCallLimiters` did.
+\* `AuxiliaryLane` FALSE pins an auxiliary request waiting on the first level
+\* for a worker no request holds.
 \*
 \* Chains deeper than `Levels` share the last level, where a turn waiting on
 \* its own delegate can again hold the worker the delegate needs; that bound is
@@ -127,9 +126,8 @@ Parent(c) == c - Roots
 Hop(q) == IF q \in RootIds THEN 0 ELSE 1
 Level(q) == IF Hop(q) < Levels - 1 THEN Hop(q) ELSE Levels - 1
 
-\* `returning` and `working` are the phases #4649 adds; without `ReleaseOnWait`
-\* a request holds its worker across its waits and the phases it can be in are
-\* exactly the ones before #4649.
+\* `returning` and `working` exist only where `ReleaseOnWait` does; without it
+\* a request holds its worker across its waits and never takes either phase.
 Phases == {"idle", "queued", "ready", "calling", "tools", "plugin", "waiting", "done"}
            \cup (IF ReleaseOnWait THEN {"held", "returning", "working"} ELSE {})
 TitlePhases == {"idle", "queued", "started", "calling", "done"}
@@ -350,9 +348,8 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 \* The server never runs more of the backend's calls than it admits.
 ServerWithinLimit == ServerInFlight <= BackendLimit
 
-\* The phases #4649 adds are the only new behaviour, so with `ReleaseOnWait`
-\* off no request is ever in one of them: the behaviour a config pins is then
-\* exactly the behaviour it pinned before #4649.
+\* A config with `ReleaseOnWait` off pins a request that holds its worker from
+\* admission to its end, so no request is ever in a phase only the release has.
 OldPhasesOnly == ~ReleaseOnWait => \A q \in Requests : phase[q] \notin {"returning", "working"}
 
 WorkersWithinLevels == \A l \in 0..(Levels - 1) : Live(l) <= LevelWorkers

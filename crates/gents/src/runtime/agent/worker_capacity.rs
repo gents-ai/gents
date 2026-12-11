@@ -30,10 +30,7 @@ pub(crate) enum CapacityError {
     OwnershipLost,
 }
 
-/// The worker pool of one level, in the shape of
-/// `CanonicalOutput.Execution.WorkerCapacity.State`: the tickets holding a
-/// worker, the tickets whose request waits, and the tickets whose wait ended
-/// in the order they ended, each queued for a worker.
+/// One level's worker pool: `CanonicalOutput.Execution.WorkerCapacity.State`.
 #[derive(Default)]
 struct Inner {
     active: RapidHashMap<WorkerTicket, Arc<()>>,
@@ -42,9 +39,7 @@ struct Inner {
     /// Workers held by a request that has no ticket yet: the permit taken
     /// after dequeue and before the claim supplies an execution generation.
     unbound: usize,
-    /// Requests this level has in hand, working or waiting. A daemon owns one
-    /// request at a time, so this is the number of busy daemons: permits bound
-    /// active work, this bounds how many daemons are occupied.
+    /// Requests this level has in hand, working or waiting: one per busy daemon.
     busy: usize,
 }
 
@@ -183,11 +178,8 @@ impl WorkerCapacity {
         self.changed.notify_waiters();
     }
 
-    /// Lean `WorkerCapacity.daemonNeeded`: resolves once every daemon of this
-    /// level has a request in hand and a worker permit is free, so the requests
-    /// its queue holds need another one. Permits bound active work and
-    /// `wait_ticket` bounds the waits given back, so a level's daemons grow
-    /// within its workers and its cap rather than with its requests.
+    /// Lean `WorkerCapacity.daemonNeeded`: resolves once this level's queue
+    /// holds requests that no daemon of it can take.
     pub(crate) async fn needs_daemon(&self, daemons: usize) {
         loop {
             let changed = self.changed.notified();
@@ -203,10 +195,8 @@ impl WorkerCapacity {
         }
     }
 
-    /// Lean `WorkerCapacity.acquire` for a request that has no permit yet: the
-    /// daemon has taken it from the queue and claims it next. A request that
-    /// waits on a tool call holds none of these either — waiting counts toward
-    /// `busy`, which bounds daemons, not toward `held`, which bounds work.
+    /// Lean `WorkerCapacity.acquire` for a request whose daemon has just taken
+    /// it from the queue: it occupies the daemon, not a worker.
     pub(crate) fn begin_request(self: &Arc<Self>) -> RequestSlot {
         let mut inner = self.inner();
         inner.busy += 1;
@@ -661,8 +651,7 @@ mod tests {
         })
     }
 
-    /// The state Lean's `beginWait s ⟨depth⟩ ticket toolName` reports, where
-    /// `depth` is the waits the request already had in flight.
+    /// The state Lean's `beginWait` reports after adding this wait at `depth`.
     async fn begin_wait_state(
         capacity: &Arc<WorkerCapacity>,
         lease: &Arc<WorkerLease>,
@@ -684,9 +673,8 @@ mod tests {
         state.expect("the last wait of the case ran its work")
     }
 
-    /// The state Lean's `endWait s ⟨depth⟩ ticket` reports, where `depth` is the
-    /// waits the request had in flight before this one ended. `endWait` carries
-    /// no tool name, so the waits the case drives are the ones that release.
+    /// The state Lean's `endWait` reports at `depth`. `endWait` carries no tool
+    /// name, so the waits the case drives are the ones that release.
     async fn end_wait_state(
         capacity: &Arc<WorkerCapacity>,
         lease: &Arc<WorkerLease>,
@@ -1010,9 +998,8 @@ mod tests {
         );
     }
 
-    /// A daemon handles one request at a time, so a level whose daemons are all
-    /// busy needs another one whenever a worker is free: a request that only
-    /// waits frees a worker without freeing its daemon (Lean
+    /// A waiting request frees a worker without freeing its daemon, so a level
+    /// with a free worker needs another daemon (Lean
     /// `WorkerCapacity.daemonNeeded`).
     #[test]
     fn daemon_needed_follows_the_lean_model() {
@@ -1041,9 +1028,8 @@ mod tests {
         );
     }
 
-    /// A daemon handles one request at a time, so a level whose daemons are all
-    /// busy needs another one whenever a worker is free: a request that only
-    /// waits frees a worker without freeing its daemon (#4649).
+    /// A daemon whose request only waits is still busy, so the level grows
+    /// another one for the worker that request gave back.
     #[nuclei::test]
     async fn a_waiting_request_lets_its_level_grow_a_daemon() {
         use futures::FutureExt;
@@ -1075,7 +1061,7 @@ mod tests {
     /// its worker instead of waiting without one, so a burst of long bash calls
     /// starts the level's workers and its cap of daemons, not one daemon per
     /// request (Lean `WorkerCapacity.daemons_within_workers_and_waits`).
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_wait_cap_bounds_the_daemons_of_a_level() {
         let level_workers = 8;
         let capped = WorkerCapacity::new(level_workers, level_workers);

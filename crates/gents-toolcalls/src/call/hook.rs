@@ -1134,10 +1134,9 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
             .as_ref()
             .and_then(std::sync::Weak::upgrade)
             .map(|owner| owner.begin_tool(internal_id));
-        // A tool call that waits on another process gives the request's worker
-        // back for the wait; one that works inside the request's process keeps
-        // it (Lean `WorkerCapacity.releasesWhileWaiting`). The permit is
-        // borrowed, so a hook clone handed to a background owner holds none.
+        // A call that waits on another process gives the request's worker back;
+        // one that works in the request's process keeps it (Lean
+        // `WorkerCapacity.releasesWhileWaiting`).
         let work: gents_loop::session_hook::WorkerlessForeground<'_> =
             Box::pin(self.run_backgroundable_foreground(name, internal_id, call, context));
         match self

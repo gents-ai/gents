@@ -601,10 +601,6 @@ where
     }
     let mut first_error = None;
     loop {
-        // A daemon handles one request at a time, so a busy level with a free
-        // permit is one whose queue needs another daemon: permits bound active
-        // work, not daemons. Growth stops once no permit is free or no daemon
-        // is left without a request.
         let growing = lanes[..layout.levels]
             .iter()
             .zip(&spawned)
@@ -613,10 +609,9 @@ where
                 let capacity = runtime.capacity.clone();
                 let spawned = *spawned;
                 Box::pin(async move {
-                    // A daemon holding a request cannot take another, whether it
-                    // works or waits, so this counts requests in hand. Counting
-                    // held permits instead would stall the lane whenever a
-                    // request waited on a tool call.
+                    // A daemon holds one request at a time, so a level whose
+                    // daemons are all busy needs another one whenever a worker
+                    // is free: permits bound active work, not daemons.
                     capacity.needs_daemon(spawned).await;
                     level
                 })

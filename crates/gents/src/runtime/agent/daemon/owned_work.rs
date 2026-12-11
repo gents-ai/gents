@@ -318,8 +318,7 @@ async fn lost_execution_ownership(lifecycle: &RequestLifecycle, error: &anyhow::
 
 /// What one request's owned work observes besides its own lifecycle: the
 /// runtime's stop signals, the task-hook record it reports progress to, and the
-/// worker permit it lends back around its waits. Grouped so the work entry
-/// point keeps a readable signature as the request scope grows.
+/// worker permit it lends back around its waits.
 pub(super) struct OwnedWorkScope<'a> {
     pub(super) shutdown: nuclei::sync::watch::Receiver<bool>,
     pub(super) interrupt_rx:

@@ -408,13 +408,9 @@ async fn delegates_start_while_their_turn_holds_the_backend() {
 }
 
 /// A request gives its worker back while it only waits on a foreground tool
-/// call, so an Agent with one worker per level still claims the second
-/// session's request instead of leaving it queued behind the first (#4649,
-/// Lean `WorkerCapacity.wait`/`wake`, TLA+ `MCAgentWorkersReleaseOnWait`).
-///
-/// The first turn's model call streams a `bash` call that reads a fifo no one
-/// has written to, so the request sits in the tool call — a wait, not work.
-/// The second session's request is only claimed once that worker is free.
+/// call, so a level with one worker admits a second request while the first
+/// sits in that call (Lean `WorkerCapacity.wait`/`wake`, TLA+
+/// `MCAgentWorkersReleaseOnWait`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_request_waiting_on_a_tool_call_gives_its_worker_back() {
     use gents_store::test_support::snapshot_reader::SnapshotReader;

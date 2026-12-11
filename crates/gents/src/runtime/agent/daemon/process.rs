@@ -234,9 +234,7 @@ where
             ),
         );
 
-        // The lease the request releases around its waits, once the claim has
-        // bound it. Taken before the task-hook closure so the closure only
-        // borrows it.
+        // Taken before the task-hook closure so the closure only borrows it.
         let worker_lease = capacity.as_ref().and_then(|guard| guard.lease()).cloned();
 
         let mut owned_work = None;

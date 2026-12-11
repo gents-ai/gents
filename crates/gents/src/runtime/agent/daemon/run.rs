@@ -83,9 +83,9 @@ where
                 continue;
             }
 
-            // The daemon now owns a request until this iteration ends, whether
-            // it works or only waits, so the level is one daemon busier. Its
-            // worker permit is a separate thing and is taken just below.
+            // The daemon owns this request until the iteration ends, whether it
+            // works or only waits, so the level is one daemon busier; the worker
+            // permit is separate and taken below.
             let _slot = capacity.begin_request();
 
             let trace_attrs = RequestTraceAttrs::from_request(&request);
