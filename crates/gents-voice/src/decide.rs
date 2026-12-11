@@ -69,6 +69,7 @@ pub enum Phase {
     Speaking,
     Asking,
     Answering,
+    Interjecting,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,6 +95,8 @@ pub enum Action {
     Answer,
     Say,
     Ask,
+    Hold,
+    Release,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,11 +113,11 @@ pub fn step(phase: Phase, event: Event) -> Transition {
         (P::Listening, E::Speech) => (P::Hearing, &[]),
         (P::Hearing, E::Words) => (P::Thinking, &[Send]),
         (P::Hearing, E::Noise) => (P::Listening, &[]),
-        (P::Thinking, E::Speech) => (P::Hearing, &[Interrupt]),
+        (P::Thinking, E::Speech) => (P::Interjecting, &[]),
         (P::Thinking, E::Sentence) => (P::Speaking, &[Say]),
         (P::Thinking, E::Done) => (P::Listening, &[]),
         (P::Thinking, E::Approval) => (P::Asking, &[Ask]),
-        (P::Speaking, E::Speech) => (P::Hearing, &[Hush, Interrupt]),
+        (P::Speaking, E::Speech) => (P::Interjecting, &[Hush]),
         (P::Speaking, E::Sentence) => (P::Speaking, &[Say]),
         (P::Speaking, E::Done) => (P::Listening, &[]),
         (P::Speaking, E::Approval) => (P::Asking, &[Ask]),
@@ -125,6 +128,9 @@ pub fn step(phase: Phase, event: Event) -> Transition {
         (P::Answering, E::Understood) => (P::Thinking, &[]),
         (P::Answering, E::Misheard) => (P::Asking, &[Ask]),
         (P::Answering, E::Settled) => (P::Thinking, &[]),
+        (P::Interjecting, E::Words) => (P::Thinking, &[Interrupt, Send]),
+        (P::Interjecting, E::Noise) => (P::Thinking, &[Release]),
+        (P::Interjecting, E::Sentence) => (P::Interjecting, &[Hold]),
         (phase, _) => (phase, &[]),
     };
     Transition { phase, actions }

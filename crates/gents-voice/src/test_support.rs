@@ -5,11 +5,14 @@ use tokio::sync::mpsc;
 use crate::{Agent, Turn, TurnEvent, VoiceError};
 
 /// An agent that records what it is sent and answers each turn at once:
-/// with `reply`, a turn that stays open, else an empty finished one.
+/// with `reply`, a turn that stays open; `working`, one that stays open and
+/// silent; else an empty finished one. It records the turns it is told to stop.
 #[derive(Clone, Default)]
 pub(crate) struct Recorder {
     pub(crate) sent: Arc<Mutex<Vec<String>>>,
     reply: Option<&'static str>,
+    working: bool,
+    pub(crate) interrupted: Arc<Mutex<Vec<String>>>,
     open: Arc<Mutex<Vec<mpsc::Sender<TurnEvent>>>>,
 }
 
@@ -17,6 +20,13 @@ impl Recorder {
     pub(crate) fn replying(reply: &'static str) -> Self {
         Self {
             reply: Some(reply),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn working() -> Self {
+        Self {
+            working: true,
             ..Self::default()
         }
     }
@@ -31,6 +41,7 @@ impl Agent for Recorder {
                 events.send(TurnEvent::Text(reply.into())).await.unwrap();
                 self.open.lock().unwrap().push(events);
             }
+            None if self.working => self.open.lock().unwrap().push(events),
             None => events.send(TurnEvent::Done).await.unwrap(),
         }
         Ok(Turn {
@@ -39,7 +50,8 @@ impl Agent for Recorder {
         })
     }
 
-    async fn interrupt(&self, _turn: String) -> Result<(), VoiceError> {
+    async fn interrupt(&self, turn: String) -> Result<(), VoiceError> {
+        self.interrupted.lock().unwrap().push(turn);
         Ok(())
     }
 
