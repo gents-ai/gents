@@ -1194,7 +1194,6 @@ pub(crate) mod tests {
             "sessions",
             "goal",
             "memory",
-            "external_import",
             "provider_limits",
             "mailbox",
         ];
@@ -1203,7 +1202,23 @@ pub(crate) mod tests {
             expected_hidden,
             "script wired after web hides browser_exec, mailbox, and default-hidden built-ins"
         );
-        let (explained, context, _) = explained_engineer(home.path()).await;
+        let (explained, context, tools) = explained_engineer(home.path()).await;
+        assert_eq!(
+            tools
+                .built_ins
+                .as_ref()
+                .and_then(|built_ins| built_ins.enable_external_import_tool),
+            None,
+            "default Engineer leaves enable_external_import_tool unset"
+        );
+        assert!(
+            !explained
+                .tool_names
+                .iter()
+                .any(|name| name == gents_protocol::tool_names::EXTERNAL_IMPORT_TOOL_NAME),
+            "external_import is not granted to the default Engineer: {:?}",
+            explained.tool_names
+        );
         assert!(
             !explained
                 .tool_names
@@ -1319,6 +1334,47 @@ pub(crate) mod tests {
                     receipt["before"]["dynamic"] == "check" && receipt["after"]["dynamic"] == "run"
                 }),
             "the enable receipt shows each block before and after: {workflows}"
+        );
+
+        let mut opt_in_built_ins = tools.built_ins.clone().unwrap_or_default();
+        opt_in_built_ins.enable_external_import_tool = Some(true);
+        let (access, owner) = command::resolve_scope_owner(&scope(home.path()))
+            .await
+            .unwrap();
+        gents::operations::tools::save(
+            &access,
+            &owner,
+            &gents_protocol::operations::tools::ToolsSaveInput {
+                tools_id: tools.tools_id.clone(),
+                mode: gents_protocol::operations::document::WriteMode::Update,
+                patch: vec![(
+                    "built_ins".to_owned(),
+                    Some(serde_json::to_value(&opt_in_built_ins).unwrap()),
+                )],
+                allow_drop: std::collections::BTreeSet::new(),
+                shared_acknowledged: false,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        release(access).await;
+        let (opt_in_explained, _, opt_in_tools) = explained_engineer(home.path()).await;
+        assert_eq!(
+            opt_in_tools
+                .built_ins
+                .as_ref()
+                .and_then(|built_ins| built_ins.enable_external_import_tool),
+            Some(true),
+            "explicit Tools save persists enable_external_import_tool=true"
+        );
+        assert!(
+            opt_in_explained
+                .tool_names
+                .iter()
+                .any(|name| name == gents_protocol::tool_names::EXTERNAL_IMPORT_TOOL_NAME),
+            "explicit opt-in grants external_import to the Engineer: {:?}",
+            opt_in_explained.tool_names
         );
     }
 
