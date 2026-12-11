@@ -3,21 +3,21 @@ use anyhow::{Context, Result};
 use gents_pack::pack::archive::PackArchive;
 #[cfg(test)]
 use gents_pack::pack::registry::verify_pack_coordinate;
-pub(crate) use gents_pack::pack::registry::{
+pub use gents_pack::pack::registry::{
     fetch_pack, resolve_pack_coordinate, resolve_registry_url_for_home, RegistryClient,
 };
 #[cfg(test)]
 use serde_json::Value;
 
-use crate::cli::args::{PackFetchArgs, PackPublishArgs, PackSearchArgs};
+use crate::args::{PackFetchArgs, PackPublishArgs, PackSearchArgs};
 
 const REGISTRY_TOKEN_ENV_VAR: &str = "GENTS_REGISTRY_TOKEN";
 
-pub(crate) fn environment_registry_token() -> Option<String> {
+pub fn environment_registry_token() -> Option<String> {
     std::env::var(REGISTRY_TOKEN_ENV_VAR).ok()
 }
 
-pub(crate) fn resolve_registry_token(
+pub fn resolve_registry_token(
     explicit: Option<&str>,
     environment: Option<String>,
 ) -> Option<String> {
@@ -27,7 +27,7 @@ pub(crate) fn resolve_registry_token(
         .or_else(|| environment.filter(|value| !value.trim().is_empty()))
 }
 
-pub(crate) fn read_stdin_line(what: &str) -> Result<String> {
+pub fn read_stdin_line(what: &str) -> Result<String> {
     use std::io::BufRead;
     let mut line = String::new();
     std::io::stdin()
@@ -37,10 +37,7 @@ pub(crate) fn read_stdin_line(what: &str) -> Result<String> {
     Ok(line.trim_end_matches(['\r', '\n']).to_owned())
 }
 
-pub(crate) fn resolve_token_flag(
-    token: Option<String>,
-    token_stdin: bool,
-) -> Result<Option<String>> {
+pub fn resolve_token_flag(token: Option<String>, token_stdin: bool) -> Result<Option<String>> {
     if token_stdin {
         Ok(Some(read_stdin_line("registry token")?))
     } else {
@@ -48,7 +45,7 @@ pub(crate) fn resolve_token_flag(
     }
 }
 
-pub(crate) async fn fetch(args: PackFetchArgs) -> Result<()> {
+pub async fn fetch(args: PackFetchArgs) -> Result<()> {
     if args.store {
         return fetch_into_store(args).await;
     }
@@ -95,7 +92,7 @@ pub(crate) async fn fetch(args: PackFetchArgs) -> Result<()> {
         .map_err(|error| error.error)
         .with_context(|| format!("writing {}", out.display()))?;
 
-    crate::print_json(&serde_json::json!({
+    crate::report::print_json(&serde_json::json!({
         "pack": name,
         "namespace": namespace,
         "version": coordinate.version,
@@ -115,7 +112,7 @@ async fn fetch_into_store(args: PackFetchArgs) -> Result<()> {
         );
         let archive = gents_pack::pack::local::open(&local, &home)?;
         let manifest = archive.manifest();
-        return crate::print_json(&serde_json::json!({
+        return crate::report::print_json(&serde_json::json!({
             "pack": manifest.name,
             "namespace": manifest.metadata.namespace,
             "version": manifest.version,
@@ -140,7 +137,7 @@ async fn fetch_into_store(args: PackFetchArgs) -> Result<()> {
         gents_pack::pack::resolve::ResolvedFrom::Registry { .. } => "registry",
     };
     let manifest = resolved.archive.manifest();
-    crate::print_json(&serde_json::json!({
+    crate::report::print_json(&serde_json::json!({
         "pack": manifest.name,
         "namespace": manifest.metadata.namespace,
         "version": manifest.version,
@@ -158,7 +155,7 @@ fn verify_digest_hex(computed: &str, advertised: &str, version: &str) -> Result<
     Ok(())
 }
 
-pub(crate) async fn search(args: PackSearchArgs) -> Result<()> {
+pub async fn search(args: PackSearchArgs) -> Result<()> {
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
     search_for_home(
         args.registry.as_deref(),
@@ -169,7 +166,7 @@ pub(crate) async fn search(args: PackSearchArgs) -> Result<()> {
     .await
 }
 
-pub(crate) async fn search_for_home_value(
+pub async fn search_for_home_value(
     registry: Option<&str>,
     home: Option<&std::path::Path>,
     query: &str,
@@ -179,16 +176,16 @@ pub(crate) async fn search_for_home_value(
     client.search(query, page.max(1)).await
 }
 
-pub(crate) async fn search_for_home(
+pub async fn search_for_home(
     registry: Option<&str>,
     home: Option<&std::path::Path>,
     query: &str,
     page: u32,
 ) -> Result<()> {
-    crate::print_json(&search_for_home_value(registry, home, query, page).await?)
+    crate::report::print_json(&search_for_home_value(registry, home, query, page).await?)
 }
 
-pub(crate) async fn publish(args: PackPublishArgs) -> Result<()> {
+pub async fn publish(args: PackPublishArgs) -> Result<()> {
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
     let registry = resolve_registry_url_for_home(args.registry.as_deref(), Some(&home));
     let token_flag = resolve_token_flag(args.token, args.token_stdin)?;
@@ -198,7 +195,7 @@ pub(crate) async fn publish(args: PackPublishArgs) -> Result<()> {
     anyhow::ensure!(!bytes.is_empty(), "{} is empty", args.file.display());
     let client = RegistryClient::new(registry);
     let result = client.publish(&token, bytes).await?;
-    crate::print_json(&result)
+    crate::report::print_json(&result)
 }
 
 #[cfg(test)]

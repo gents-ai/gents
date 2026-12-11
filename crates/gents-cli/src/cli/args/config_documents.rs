@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clap::{Subcommand, ValueEnum};
+use clap::Subcommand;
 
 use super::{ConfigListArgs, ConfigShowArgs, McpCommand};
 
@@ -217,11 +217,7 @@ pub(crate) struct ConfigApplyArgs {
     pub(crate) prune: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-pub(crate) enum ManifestNodeDidBindingArg {
-    Home,
-    Live,
-}
+pub(crate) use gents_client_ops::args::ManifestNodeDidBindingArg;
 
 #[derive(Subcommand)]
 pub(crate) enum SchemaCommand {

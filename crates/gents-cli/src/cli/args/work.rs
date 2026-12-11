@@ -87,27 +87,7 @@ pub(crate) struct JobControlArgs {
     pub(crate) session: Option<String>,
 }
 
-#[derive(clap::Args)]
-pub(crate) struct JobPromoteArgs {
-    #[command(flatten)]
-    pub(crate) scope: ScopeArgs,
-    #[arg(help = "A dynamic job address (SESSION_ID:TOOL_CALL_ID) or a tool call id")]
-    pub(crate) selector: String,
-    #[arg(
-        long,
-        help = "The tool's snake_case name, installed as gents/<name>; defaults to the run's handle when it is one"
-    )]
-    pub(crate) name: Option<String>,
-    #[arg(
-        long,
-        help = "Agent to wire the tool into; defaults to the agent that ran the workflow"
-    )]
-    pub(crate) agent: Option<String>,
-    #[arg(long, help = "Pack registry base URL. Defaults to the public registry")]
-    pub(crate) registry: Option<String>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
-    pub(crate) output: OutputFormat,
-}
+pub(crate) use gents_client_ops::args::JobPromoteArgs;
 
 #[derive(clap::Args)]
 pub(crate) struct JobWatchArgs {

@@ -3,9 +3,21 @@ use serde_json::json;
 
 use gents_pack::pack::materialize::{lock_exclusive, prune_stale_asset_cache};
 
-use crate::cli::PackPruneArgs;
+use crate::args::PackPruneArgs;
 
-pub(super) async fn prune(args: PackPruneArgs) -> Result<()> {
+pub fn asset_cache_root(
+    home: &std::path::Path,
+    pack: &gents_pack::pack::resolved_pack::ResolvedPack,
+) -> Result<std::path::PathBuf> {
+    gents_pack::pack::materialize::cache_root(
+        home,
+        &pack.manifest().metadata.namespace,
+        &pack.manifest().name,
+        pack.digest(),
+    )
+}
+
+pub async fn prune(args: PackPruneArgs) -> Result<()> {
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
     let pack = gents_pack::pack::resolved_pack::resolve_pack_source(
         &args.package,
@@ -27,7 +39,7 @@ pub(super) async fn prune(args: PackPruneArgs) -> Result<()> {
     let current = super::asset_cache_root(&home, &pack)?;
     let parent = current.parent().context("pack cache parent")?;
     if !parent.is_dir() {
-        return crate::print_json(&json!({
+        return crate::report::print_json(&json!({
             "pack": pack.manifest().name,
             "current_digest": pack.digest(),
             "removed_digests": [],
@@ -35,7 +47,7 @@ pub(super) async fn prune(args: PackPruneArgs) -> Result<()> {
     }
     let _lock = lock_exclusive(parent)?;
     let removed = prune_stale_asset_cache(parent, &current)?;
-    crate::print_json(&json!({
+    crate::report::print_json(&json!({
         "pack": pack.manifest().name,
         "current_digest": pack.digest(),
         "removed_digests": removed,
@@ -67,7 +79,7 @@ mod tests {
         let _other_lease =
             FileLock::shared(cache_lock(sources[2].1.parent().unwrap()).unwrap()).unwrap();
 
-        let report = crate::request_helpers::capture_report(prune(PackPruneArgs {
+        let report = crate::report::capture_report(prune(PackPruneArgs {
             package: "acme/tools".to_owned(),
             home: Some(home.path().to_owned()),
             registry: None,

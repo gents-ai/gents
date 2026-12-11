@@ -6,13 +6,9 @@ use gents_pack::pack::PackChangeError;
 use serde_json::{json, Value};
 
 use super::registry::{resolve_registry_url_for_home, RegistryClient};
-use crate::cli::{PackInstallArgs, PackOutdatedArgs, PackUpdateArgs};
-use crate::output_format::OutputFormat;
+use crate::args::{OutputFormat, PackInstallArgs, PackOutdatedArgs, PackUpdateArgs, ScopeArgs};
 
-pub(crate) async fn outdated_packs(
-    scope: &crate::cli::ScopeArgs,
-    registry: Option<&str>,
-) -> Result<Vec<Value>> {
+pub async fn outdated_packs(scope: &ScopeArgs, registry: Option<&str>) -> Result<Vec<Value>> {
     let home = gents_service::home_state::resolve_home_dir(scope.home.as_deref());
     let node =
         if scope.graphql.is_some() || gents_store::local::home::init_config_path(&home).is_file() {
@@ -37,7 +33,7 @@ pub(crate) async fn outdated_packs(
     report
 }
 
-pub(crate) async fn outdated_packs_on(
+pub async fn outdated_packs_on(
     home: Option<&std::path::Path>,
     node: Option<(&gents_store::config_client::ConfigAccess, &str)>,
     registry: Option<&str>,
@@ -199,10 +195,10 @@ fn select_packs<'a>(packs: &'a [Value], package: Option<&str>) -> Result<Vec<&'a
     Ok(selected)
 }
 
-pub(crate) async fn outdated(args: PackOutdatedArgs) -> Result<()> {
+pub async fn outdated(args: PackOutdatedArgs) -> Result<()> {
     let packs = outdated_packs(&args.scope, args.registry.as_deref()).await?;
     let failed = packs.iter().any(|pack| !pack["error"].is_null());
-    crate::print_json(&json!({ "packs": packs }))?;
+    crate::report::print_json(&json!({ "packs": packs }))?;
     anyhow::ensure!(
         !failed,
         "the registry lookup failed for at least one installed pack; see \"error\" in the report above"
@@ -210,21 +206,19 @@ pub(crate) async fn outdated(args: PackOutdatedArgs) -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn update(args: PackUpdateArgs) -> Result<(), PackChangeError> {
+pub async fn update(args: PackUpdateArgs) -> Result<(), PackChangeError> {
     let (report, error) = update_report(args).await?;
-    crate::print_json(&report)?;
+    crate::report::print_json(&report)?;
     match error {
         Some(error) => Err(error),
         None => Ok(()),
     }
 }
 
-pub(crate) async fn update_value(args: PackUpdateArgs) -> Result<Value, PackChangeError> {
+pub async fn update_value(args: PackUpdateArgs) -> Result<Value, PackChangeError> {
     let (report, error) = update_report(args).await?;
     match error {
-        Some(error) => Err(crate::request_helpers::pack_change_error_with_report(
-            error, report,
-        )),
+        Some(error) => Err(crate::report::pack_change_error_with_report(error, report)),
         None => Ok(report),
     }
 }
@@ -389,7 +383,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let home_path = home.path().to_path_buf();
 
-        let cli = crate::cli::Cli::try_parse_from([
+        let cli = crate::runtime_cli::RuntimeCli::try_parse_from([
             "gents",
             "init",
             "--store-key-custody",
@@ -400,27 +394,22 @@ mod tests {
             home_path.to_str().unwrap(),
         ])
         .unwrap();
-        let Some(crate::cli::Command::Init(init_args)) = cli.command else {
+        let crate::runtime_cli::RuntimeCommand::Init(init_args) = cli.command else {
             panic!("expected init")
         };
-        crate::commands::init::init(init_args)
+        crate::init::init(*init_args, &crate::init::NoopInitHooks)
             .await
             .expect("identity-only init");
 
-        let scope = crate::cli::ScopeArgs {
+        let scope = crate::args::ScopeArgs {
             home: Some(home_path),
             graphql: None,
             node_did: None,
         };
 
-        let (registry_a, _state_a) = crate::commands::pack::registry::tests::serve_fake_pack(
-            "demo_pack",
-            "1.0.0",
-            old_bytes,
-            old_digest,
-        )
-        .await;
-        crate::request_helpers::capture_report(super::super::install(PackInstallArgs {
+        let (registry_a, _state_a) =
+            crate::test_support::serve_fake_pack("demo_pack", "1.0.0", old_bytes, old_digest).await;
+        crate::report::capture_report(super::super::install(PackInstallArgs {
             package: "demo_pack".to_owned(),
             inference_slots: Vec::new(),
             dependency_variables: Vec::new(),
@@ -430,7 +419,7 @@ mod tests {
             output: OutputFormat::Json,
             force_rebind_concrete_did: false,
             registry: Some(registry_a),
-            drift: crate::cli::PackDriftArgs::default(),
+            drift: crate::args::PackDriftArgs::default(),
             grant_authority: false,
             wire: Vec::new(),
             expect_digest: None,
@@ -441,20 +430,15 @@ mod tests {
         .await
         .expect("installing the old version");
 
-        let (registry_b, _state_b) = crate::commands::pack::registry::tests::serve_fake_pack(
-            "demo_pack",
-            "1.1.0",
-            new_bytes,
-            new_digest,
-        )
-        .await;
-        let report = crate::request_helpers::capture_report(update(PackUpdateArgs {
+        let (registry_b, _state_b) =
+            crate::test_support::serve_fake_pack("demo_pack", "1.1.0", new_bytes, new_digest).await;
+        let report = crate::report::capture_report(update(PackUpdateArgs {
             move_pin_tools: Vec::new(),
             package: None,
             inference_slots: Vec::new(),
             scope,
             registry: Some(registry_b),
-            drift: crate::cli::PackDriftArgs::default(),
+            drift: crate::args::PackDriftArgs::default(),
             grant_authority: false,
         }))
         .await
@@ -482,7 +466,11 @@ mod tests {
     }
 
     async fn check_pin_update(owns_tools: bool, move_pin: Option<&str>) {
-        use crate::cli::{Cli, Command, ConfigCommand, PackCommand};
+        #[derive(clap::Parser)]
+        struct ParseUpdate {
+            #[command(flatten)]
+            args: PackUpdateArgs,
+        }
         use gents_documents::Tools;
         use gents_inference::resolved::ProviderProfilePolicy;
         use gents_store::collection::Collection;
@@ -491,7 +479,7 @@ mod tests {
         let build = |version, response| {
             let directory = tempfile::tempdir().unwrap();
             std::fs::create_dir(directory.path().join("plugins")).unwrap();
-            let mut manifest = serde_json::to_value(super::super::tests::plugin_manifest(
+            let mut manifest = serde_json::to_value(crate::test_support::plugin_manifest(
                 "gents", name, "echo", version,
             ))
             .unwrap();
@@ -532,16 +520,11 @@ mod tests {
         };
         let (old, old_archive_digest, old_pin) = build("1.0.0", br#"{"version":1}"#);
         let (new, new_archive_digest, new_pin) = build("1.1.0", br#"{"version":2}"#);
-        let home = super::super::tests::initialized_home().await;
+        let home = crate::test_support::initialized_home().await;
         let scope = home_scope(home.path());
-        let (old_registry, _) = crate::commands::pack::registry::tests::serve_fake_pack(
-            name,
-            "1.0.0",
-            old,
-            old_archive_digest,
-        )
-        .await;
-        crate::request_helpers::capture_report(super::super::install(install_from(
+        let (old_registry, _) =
+            crate::test_support::serve_fake_pack(name, "1.0.0", old, old_archive_digest).await;
+        crate::report::capture_report(super::super::install(install_from(
             name.into(),
             &scope,
             Some(old_registry),
@@ -596,17 +579,9 @@ mod tests {
         access.local_node().unwrap().shutdown().await.unwrap();
         drop(access);
 
-        let (registry, _) = crate::commands::pack::registry::tests::serve_fake_pack(
-            name,
-            "1.1.0",
-            new,
-            new_archive_digest,
-        )
-        .await;
+        let (registry, _) =
+            crate::test_support::serve_fake_pack(name, "1.1.0", new, new_archive_digest).await;
         let mut argv = vec![
-            "gents",
-            "config",
-            "pack",
             "update",
             "gents/pin_move_fixture",
             "--home",
@@ -617,17 +592,8 @@ mod tests {
         if let Some(tools_id) = move_pin {
             argv.extend(["--move-pin-tools", tools_id]);
         }
-        let cli = Cli::try_parse_from(argv).unwrap();
-        let Some(Command::Config {
-            command:
-                ConfigCommand::Pack {
-                    command: PackCommand::Update(command),
-                },
-        }) = cli.command
-        else {
-            panic!("expected the pack update command");
-        };
-        let report = crate::request_helpers::capture_report(update(command))
+        let command = ParseUpdate::try_parse_from(argv).unwrap().args;
+        let report = crate::report::capture_report(update(command))
             .await
             .unwrap();
         assert_eq!(report["updated"], json!(["gents/pin_move_fixture"]));
@@ -659,12 +625,12 @@ mod tests {
     #[nuclei::test]
     async fn an_update_keeps_a_documents_dependency_released_with_its_dependent() {
         let home = tempfile::tempdir().unwrap();
-        let scope = crate::cli::ScopeArgs {
+        let scope = crate::args::ScopeArgs {
             home: Some(home.path().to_path_buf()),
             graphql: None,
             node_did: None,
         };
-        let cli = crate::cli::Cli::try_parse_from([
+        let cli = crate::runtime_cli::RuntimeCli::try_parse_from([
             "gents",
             "init",
             "--store-key-custody",
@@ -675,10 +641,10 @@ mod tests {
             home.path().to_str().unwrap(),
         ])
         .unwrap();
-        let Some(crate::cli::Command::Init(init_args)) = cli.command else {
+        let crate::runtime_cli::RuntimeCommand::Init(init_args) = cli.command else {
             panic!("expected init")
         };
-        crate::commands::init::init(init_args)
+        crate::init::init(*init_args, &crate::init::NoopInitHooks)
             .await
             .expect("identity-only init");
         let node_did =
@@ -689,7 +655,7 @@ mod tests {
         {
             use gents_documents::apply_desired_state_plan;
             use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
-            let (access, _) = crate::resolve_config_access(Some(home.path()), None)
+            let (access, _) = crate::access::resolve_config_access(Some(home.path()), None)
                 .await
                 .unwrap();
             let backend_id = format!("{node_did}:default-backend");
@@ -750,7 +716,7 @@ mod tests {
                 .to_str()
                 .unwrap()
                 .to_owned();
-            crate::request_helpers::capture_report(super::super::install(PackInstallArgs {
+            crate::report::capture_report(super::super::install(PackInstallArgs {
                 package,
                 inference_slots: vec![slot.clone()],
                 dependency_variables: Vec::new(),
@@ -760,7 +726,7 @@ mod tests {
                 output: OutputFormat::Json,
                 force_rebind_concrete_did: false,
                 registry: Some("http://127.0.0.1:9".to_owned()),
-                drift: crate::cli::PackDriftArgs::default(),
+                drift: crate::args::PackDriftArgs::default(),
                 grant_authority: false,
                 wire: Vec::new(),
                 expect_digest: None,
@@ -772,11 +738,11 @@ mod tests {
         install("dependent_fixture", true).await.unwrap();
         install("dependee_fixture", false).await.unwrap();
 
-        let removed = crate::request_helpers::capture_report(super::super::remove::remove(
-            crate::cli::PackRemoveArgs {
+        let removed = crate::report::capture_report(super::super::remove::remove(
+            crate::args::PackRemoveArgs {
                 package: "fixture/dependent_fixture".to_owned(),
                 scope,
-                drift: crate::cli::PackDriftArgs::default(),
+                drift: crate::args::PackDriftArgs::default(),
             },
         ))
         .await
@@ -795,13 +761,13 @@ mod tests {
     #[nuclei::test]
     async fn a_named_update_tells_its_own_failure() {
         let home = tempfile::tempdir().unwrap();
-        let scope = crate::cli::ScopeArgs {
+        let scope = crate::args::ScopeArgs {
             home: Some(home.path().to_path_buf()),
             graphql: None,
             node_did: None,
         };
         let fixture = super::super::test_support::fixture_dir("assets_fixture");
-        crate::request_helpers::capture_report(super::super::install(PackInstallArgs {
+        crate::report::capture_report(super::super::install(PackInstallArgs {
             package: fixture.to_str().unwrap().to_owned(),
             dependency_variables: Vec::new(),
             bind_agents: Vec::new(),
@@ -811,7 +777,7 @@ mod tests {
             output: OutputFormat::Json,
             force_rebind_concrete_did: false,
             registry: None,
-            drift: crate::cli::PackDriftArgs::default(),
+            drift: crate::args::PackDriftArgs::default(),
             grant_authority: false,
             wire: Vec::new(),
             expect_digest: None,
@@ -824,18 +790,18 @@ mod tests {
         let serve = |name: &'static str| {
             let digest = "0".repeat(64);
             let broken = b"not a pack".to_vec();
-            crate::commands::pack::registry::tests::serve_fake_pack(name, "1.1.0", broken, digest)
+            crate::test_support::serve_fake_pack(name, "1.1.0", broken, digest)
         };
         let (broken, _broken) = serve("assets_fixture").await;
         let (elsewhere, _elsewhere) = serve("another_pack").await;
         let update_from = |registry| {
-            let failed = crate::request_helpers::capture_report(update(PackUpdateArgs {
+            let failed = crate::report::capture_report(update(PackUpdateArgs {
                 move_pin_tools: Vec::new(),
                 package: Some("fixture/assets_fixture".to_owned()),
                 inference_slots: Vec::new(),
                 scope: scope.clone(),
                 registry: Some(registry),
-                drift: crate::cli::PackDriftArgs::default(),
+                drift: crate::args::PackDriftArgs::default(),
                 grant_authority: false,
             }));
             async move { format!("{:#}", failed.await.expect_err("the update fails")) }
@@ -850,7 +816,7 @@ mod tests {
 
     fn install_from(
         package: String,
-        scope: &crate::cli::ScopeArgs,
+        scope: &crate::args::ScopeArgs,
         registry: Option<String>,
     ) -> PackInstallArgs {
         PackInstallArgs {
@@ -863,7 +829,7 @@ mod tests {
             output: OutputFormat::Json,
             force_rebind_concrete_did: false,
             registry,
-            drift: crate::cli::PackDriftArgs::default(),
+            drift: crate::args::PackDriftArgs::default(),
             grant_authority: false,
             wire: Vec::new(),
             expect_digest: None,
@@ -873,8 +839,8 @@ mod tests {
         }
     }
 
-    fn home_scope(home: &std::path::Path) -> crate::cli::ScopeArgs {
-        crate::cli::ScopeArgs {
+    fn home_scope(home: &std::path::Path) -> crate::args::ScopeArgs {
+        crate::args::ScopeArgs {
             home: Some(home.to_path_buf()),
             graphql: None,
             node_did: None,
@@ -927,7 +893,7 @@ mod tests {
                 let home = tempfile::tempdir().unwrap();
                 let scope = home_scope(home.path());
                 let installed = assets_pack_declaring("1.0.0", None);
-                crate::request_helpers::capture_report(super::super::install(install_from(
+                crate::report::capture_report(super::super::install(install_from(
                     installed.path().to_str().unwrap().to_owned(),
                     &scope,
                     None,
@@ -943,22 +909,21 @@ mod tests {
                     use sha2::Digest;
                     format!("{:x}", sha2::Sha256::digest(&bytes))
                 };
-                let (registry, state) =
-                    crate::commands::pack::registry::tests::serve_fake_pack_built_for(
-                        "assets_fixture",
-                        "1.1.0",
-                        bytes,
-                        digest,
-                        advertised.then(|| declared.to_string()),
-                    )
-                    .await;
-                let report = crate::request_helpers::capture_report(update(PackUpdateArgs {
+                let (registry, state) = crate::test_support::serve_fake_pack_built_for(
+                    "assets_fixture",
+                    "1.1.0",
+                    bytes,
+                    digest,
+                    advertised.then(|| declared.to_string()),
+                )
+                .await;
+                let report = crate::report::capture_report(update(PackUpdateArgs {
                     move_pin_tools: Vec::new(),
                     package: None,
                     inference_slots: Vec::new(),
                     scope,
                     registry: Some(registry),
-                    drift: crate::cli::PackDriftArgs::default(),
+                    drift: crate::args::PackDriftArgs::default(),
                     grant_authority: false,
                 }))
                 .await
@@ -1038,7 +1003,7 @@ mod tests {
         .await
         .unwrap();
 
-        let (registry, _state) = crate::commands::pack::registry::tests::serve_fake_pack(
+        let (registry, _state) = crate::test_support::serve_fake_pack(
             "shared_fixture",
             &identity.version,
             Vec::new(),
@@ -1065,13 +1030,13 @@ mod tests {
     #[nuclei::test]
     async fn outdated_lists_home_recorded_installs_without_opening_a_node() {
         let home = tempfile::tempdir().unwrap();
-        let scope = crate::cli::ScopeArgs {
+        let scope = crate::args::ScopeArgs {
             home: Some(home.path().to_path_buf()),
             graphql: None,
             node_did: None,
         };
         let fixture = super::super::test_support::fixture_dir("assets_fixture");
-        crate::request_helpers::capture_report(super::super::install(PackInstallArgs {
+        crate::report::capture_report(super::super::install(PackInstallArgs {
             package: fixture.to_str().unwrap().to_owned(),
             inference_slots: Vec::new(),
             dependency_variables: Vec::new(),
@@ -1081,7 +1046,7 @@ mod tests {
             output: OutputFormat::Json,
             force_rebind_concrete_did: false,
             registry: None,
-            drift: crate::cli::PackDriftArgs::default(),
+            drift: crate::args::PackDriftArgs::default(),
             grant_authority: false,
             wire: Vec::new(),
             expect_digest: None,
@@ -1096,14 +1061,14 @@ mod tests {
             "an assets install never initializes the home"
         );
 
-        let (registry, _state) = crate::commands::pack::registry::tests::serve_fake_pack(
+        let (registry, _state) = crate::test_support::serve_fake_pack(
             "assets_fixture",
             "1.0.0",
             Vec::new(),
             format!("sha256:{}", "a".repeat(64)),
         )
         .await;
-        let report = crate::request_helpers::capture_report(outdated(PackOutdatedArgs {
+        let report = crate::report::capture_report(outdated(PackOutdatedArgs {
             scope,
             registry: Some(registry),
         }))

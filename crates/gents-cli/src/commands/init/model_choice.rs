@@ -9,25 +9,12 @@ use gents_inference::backends::setup::{
 };
 use gents_shell::picker::Choice;
 
+use gents_client_ops::args::{ModelChoice, PickedConnection};
+
 use crate::config_writes::ConfigAccess;
-use crate::interactive_backend::{
-    interactive, pick, prompt_line, prompt_line_default, PickedConnection,
-};
+use crate::interactive_backend::{interactive, pick, prompt_line, prompt_line_default};
 
 const MODELS_SHOWN: usize = 15;
-
-/// What the desktop's inference setup saves for a connection. Values no one is asked about keep
-/// the recommendation, as there.
-#[derive(Debug, Default, PartialEq)]
-pub(super) struct ModelChoice {
-    pub(super) model_name: String,
-    pub(super) reasoning_effort: Option<ReasoningEffort>,
-    pub(super) temperature: Option<f64>,
-    pub(super) top_p: Option<f64>,
-    pub(super) context_window: Option<i64>,
-    pub(super) max_output_tokens: Option<i64>,
-    pub(super) max_concurrent: Option<i64>,
-}
 
 /// Runs after sign-in, because a sign-in connection can only list its models with the credential
 /// that sign-in stores.

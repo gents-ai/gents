@@ -1,46 +1,8 @@
-use gents_inference::backends::provider::BackendProviderKind;
-use gents_loop::openai_wire::OpenAiWireApi;
 use gents_store::collection::Collection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::desired_state;
-
-use gents_service::args::ToolCeilingArg;
-use gents_service::args::ToolPackageArg;
-
-#[derive(Debug, Clone)]
-pub(crate) struct ResolvedBackendConfig {
-    pub(crate) provider_kind: BackendProviderKind,
-    pub(crate) openai_wire_api: Option<OpenAiWireApi>,
-    pub(crate) endpoint: String,
-    pub(crate) api_key: Option<String>,
-    pub(crate) api_key_env_var: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub(crate) struct InitSummary {
-    pub(crate) backend_id: String,
-    pub(crate) backend_name: String,
-    pub(crate) provider_kind: BackendProviderKind,
-    pub(crate) endpoint: String,
-    pub(crate) api_key: Option<String>,
-    pub(crate) api_key_env_var: Option<String>,
-    pub(crate) model_name: String,
-    pub(crate) max_concurrent: i64,
-    pub(crate) max_queue_depth: i64,
-    pub(crate) default_agent_did: String,
-    pub(crate) tools_id: String,
-    pub(crate) wide_open_preset_id: String,
-    pub(crate) inference_profile_id: String,
-    pub(crate) tool_package: ToolPackageArg,
-    pub(crate) tool_ceiling: ToolCeilingArg,
-    pub(crate) tool_root: Option<String>,
-    pub(crate) enable_defra_query: bool,
-    pub(crate) defra_query_collections: Vec<String>,
-    pub(crate) created_node: bool,
-    pub(crate) created_default_agent: bool,
-}
 
 #[derive(Debug, Serialize)]
 pub(crate) struct P2pReplicatorRequest {

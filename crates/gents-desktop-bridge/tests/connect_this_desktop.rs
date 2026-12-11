@@ -51,9 +51,9 @@ fn free_port() -> u16 {
 /// another node on this machine. Its administrator key is `desktop`'s CLI
 /// client, which the home records.
 fn terminal_home(home: &Path, desktop: &Path) {
-    run(gents_server::server_host::ensure_standard_home(
+    run(gents_client_ops::server_host::ensure_standard_home(
         gents_desktop_bridge::runtime_setup::desktop_edge(),
-        gents_server::server_host::ProvisionOptions {
+        gents_client_ops::server_host::ProvisionOptions {
             home: home.to_path_buf(),
             desktop_root: desktop.to_path_buf(),
             node_name: "Anvil".to_owned(),

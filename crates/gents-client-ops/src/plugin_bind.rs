@@ -3,10 +3,10 @@ use gents_pack::plugin::install::set_model_binding;
 use gents_pack::plugin::model_binding::{AccessModels, ModelBinding, ModelResolver};
 use serde_json::json;
 
-use super::store;
-use crate::cli::args::{PluginBindArgs, PluginUnbindArgs};
+use crate::args::{PluginBindArgs, PluginUnbindArgs};
+use gents_pack::plugin::store;
 
-pub(crate) async fn bind_value(args: PluginBindArgs) -> Result<serde_json::Value> {
+pub async fn bind_value(args: PluginBindArgs) -> Result<serde_json::Value> {
     anyhow::ensure!(
         args.scope.graphql.is_none(),
         "plugin model bindings run on the local host; bind there with --home instead of --graphql"
@@ -20,7 +20,7 @@ pub(crate) async fn bind_value(args: PluginBindArgs) -> Result<serde_json::Value
         record.declaration.model_slot.is_some(),
         "{coordinate} does not call a model, so it has no slot to bind"
     );
-    let (access, owner) = crate::commands::pack::resolve_scope_owner(&args.scope).await?;
+    let (access, owner) = crate::pack::resolve_scope_owner(&args.scope).await?;
     let binding = ModelBinding {
         node_did: owner,
         profile_id: args.profile,
@@ -33,11 +33,11 @@ pub(crate) async fn bind_value(args: PluginBindArgs) -> Result<serde_json::Value
     Ok(json!({ "bound": record.model_binding, "plugin": coordinate }))
 }
 
-pub(super) async fn bind(args: PluginBindArgs) -> Result<()> {
-    crate::print_json(&bind_value(args).await?)
+pub async fn bind(args: PluginBindArgs) -> Result<()> {
+    crate::report::print_json(&bind_value(args).await?)
 }
 
-pub(crate) fn unbind_value(args: PluginUnbindArgs) -> Result<serde_json::Value> {
+pub fn unbind_value(args: PluginUnbindArgs) -> Result<serde_json::Value> {
     let (namespace, name) = gents_pack::pack::registry::split_pack_coordinate(&args.name);
     let coordinate = format!("{namespace}/{name}");
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
@@ -45,8 +45,8 @@ pub(crate) fn unbind_value(args: PluginUnbindArgs) -> Result<serde_json::Value> 
     Ok(json!({ "bound": null, "plugin": coordinate }))
 }
 
-pub(super) fn unbind(args: PluginUnbindArgs) -> Result<()> {
-    crate::print_json(&unbind_value(args)?)
+pub fn unbind(args: PluginUnbindArgs) -> Result<()> {
+    crate::report::print_json(&unbind_value(args)?)
 }
 
 #[cfg(test)]
@@ -92,7 +92,7 @@ mod tests {
         let error = bind(PluginBindArgs {
             name: "team/ocr".to_owned(),
             profile: "chandra".to_owned(),
-            scope: crate::cli::args::ScopeArgs {
+            scope: crate::args::ScopeArgs {
                 home: Some(home.path().to_owned()),
                 graphql: Some("http://127.0.0.1:1/graphql".to_owned()),
                 node_did: None,
@@ -115,7 +115,7 @@ mod tests {
         let error = bind(PluginBindArgs {
             name: "team/ocr".to_owned(),
             profile: "chandra".to_owned(),
-            scope: crate::cli::args::ScopeArgs {
+            scope: crate::args::ScopeArgs {
                 home: Some(home.path().to_owned()),
                 graphql: None,
                 node_did: None,

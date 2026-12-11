@@ -641,9 +641,9 @@ async fn provision_as_the_desktop(
 ) -> Result<()> {
     let root = home.with_file_name("root");
     fs::create_dir_all(&root)?;
-    gents_server::server_host::ensure_standard_home_with_core_packs(
+    gents_client_ops::server_host::ensure_standard_home_with_core_packs(
         &gents_store::test_support::test_edge(),
-        gents_server::server_host::ProvisionOptions {
+        gents_client_ops::server_host::ProvisionOptions {
             home,
             desktop_root,
             node_name: "Forge".to_owned(),

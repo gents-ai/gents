@@ -8,7 +8,7 @@ use syn::visit::{self, Visit};
 /// rule is about what a request carries, so these are not counted, provided
 /// the static's own docstring says what it holds instead.
 const AMBIENT_NOT_REQUEST_CONTEXT: &[(&str, &str)] = &[
-    ("crates/gents-cli/src/request_helpers.rs", "CAPTURED_REPORT"),
+    ("crates/gents-client-ops/src/report.rs", "CAPTURED_REPORT"),
     (
         "crates/gents-store/src/config_client/txn/native.rs",
         "ACTIVE_EMBEDDED_TRANSACTION",

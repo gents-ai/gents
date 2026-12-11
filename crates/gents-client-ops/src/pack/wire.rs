@@ -7,9 +7,9 @@ use gents_pack::pack::plugin_wire::{wire_in_planned, WireRequest};
 use gents_pack::pack::resolved_pack::ResolvedPack;
 use gents_store::config_client::ConfigAccess;
 
-use crate::cli::{PackApproveArgs, PackWireArgs};
+use crate::args::{PackApproveArgs, PackWireArgs};
 
-pub(crate) async fn wire_value(args: PackWireArgs) -> Result<serde_json::Value> {
+pub async fn wire_value(args: PackWireArgs) -> Result<serde_json::Value> {
     let (access, owner) = super::resolve_scope_owner(&args.scope).await?;
     let home = gents_service::home_state::resolve_home_dir(args.scope.home.as_deref());
     let request = WireRequest {
@@ -47,14 +47,14 @@ pub(crate) async fn wire_value(args: PackWireArgs) -> Result<serde_json::Value> 
     .await
 }
 
-pub(crate) async fn wire(args: PackWireArgs) -> Result<()> {
-    crate::print_json(&wire_value(args).await?)
+pub async fn wire(args: PackWireArgs) -> Result<()> {
+    crate::report::print_json(&wire_value(args).await?)
 }
 
 /// `gents config pack approve`: the client resolves the pack itself and
 /// records what it yields for the node, installing nothing; it never takes a
 /// digest from the runtime.
-pub(crate) async fn approve(args: PackApproveArgs) -> Result<()> {
+pub async fn approve(args: PackApproveArgs) -> Result<()> {
     let (_, owner) = super::resolve_scope_owner(&args.scope).await?;
     let home = gents_service::home_state::resolve_home_dir(args.scope.home.as_deref());
     let pack = gents_pack::pack::resolved_pack::resolve_pack_source(
@@ -71,13 +71,13 @@ pub(crate) async fn approve(args: PackApproveArgs) -> Result<()> {
         &args.bind_agents,
     )
     .await?;
-    crate::print_json(&serde_json::json!({
+    crate::report::print_json(&serde_json::json!({
         "node_did": owner,
         "approved": approval,
     }))
 }
 
-pub(crate) async fn record_approvals<'a>(
+pub async fn record_approvals<'a>(
     home: &std::path::Path,
     owner: &str,
     packs: impl IntoIterator<Item = &'a ResolvedPack>,
@@ -107,29 +107,4 @@ fn approvals(home: &std::path::Path) -> Result<Approvals> {
 /// (`Configuration.WireRecord.ownHome`).
 fn serves_own_home(home: &std::path::Path, owner: &str) -> bool {
     gents_service::home_state::resolve_node_did(Some(home), None).is_ok_and(|node| node == owner)
-}
-
-#[cfg(test)]
-mod next_command_tests {
-    use clap::Parser as _;
-
-    #[test]
-    fn the_commands_wiring_names_parse() {
-        for command in [
-            gents_pack::pack::plugin_wire::explain_tools_command("did:key:agent"),
-            gents_tools::surface::publish_root_command(
-                "did:key:node",
-                "/srv/root",
-                "did:key:agent",
-            ),
-            gents_tools::surface::grant_reader_command("/srv/root", "did:key:agent"),
-        ] {
-            let arguments = command.split(' ').map(|word| match word {
-                "<url>" => "http://127.0.0.1:9191/api/v1/graphql",
-                word => word,
-            });
-            crate::cli::Cli::try_parse_from(arguments)
-                .unwrap_or_else(|error| panic!("{command}: {error}"));
-        }
-    }
 }

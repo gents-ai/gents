@@ -21,6 +21,7 @@ members = [
     "crates/gents-claude",
     "crates/gents-claude-login",
     "crates/gents-cli",
+    "crates/gents-client-ops",
     "crates/gents-core-packs",
     "crates/gents-service",
     "crates/gents-host",
@@ -60,6 +61,7 @@ default-members = [
     "crates/gents-claude",
     "crates/gents-claude-login",
     "crates/gents-cli",
+    "crates/gents-client-ops",
     "crates/gents-service",
     "crates/gents-host",
     "crates/gents-client-host",
@@ -142,6 +144,7 @@ gents-schemas = { path = "crates/gents-schemas" }
 gents-desktop-core = { path = "crates/gents-desktop-core" }
 gents-service = { path = "crates/gents-service" }
 gents-host = { path = "crates/gents-host" }
+gents-client-ops = { path = "crates/gents-client-ops" }
 gents-desktop-bridge = { path = "crates/gents-desktop-bridge" }
 gents-lean-contract = { path = "crates/gents-lean-contract" }
 gents-lean-vocab = { path = "crates/gents-lean-vocab" }

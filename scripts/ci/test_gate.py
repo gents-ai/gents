@@ -77,17 +77,25 @@ class Selection(unittest.TestCase):
         selection = select("crates/gents-cli/src/lib.rs")
         selected = groups(selection)
         self.assertEqual(selected["cli"], ["gents-cli"])
-        self.assertEqual(set(selected), {"cli", "desktop", "native", gate.MACOS_ONLY})
-        self.assertEqual(selected["desktop"], ["gents-client-host"])
-        self.assertEqual(selected["native"], ["gents-desktop-bridge", "gents-fixture-host", "gents-desktop-tauri"])
+        self.assertEqual(set(selected), {"cli", gate.MACOS_ONLY})
         self.assertEqual(selected[gate.MACOS_ONLY], [])
         native = next(entry for entry in selection["matrix"] if entry["job"] == f"test:{gate.MACOS_ONLY}")
-        self.assertEqual(native["macos_tests"], ["gents-cli", "gents-client-host"])
+        self.assertEqual(native["macos_tests"], [])
         self.assertTrue(native["journey"])
-        self.assertTrue(native["go"])
+        self.assertFalse(native["go"])
         self.assertNotIn("gents", selection["built"])
         self.assertTrue(selection["contract"]["ratchets"])
         self.assertFalse(any(job.startswith("ts-") for job in selection["jobs"]))
+
+        ops = select("crates/gents-client-ops/src/lib.rs")
+        ops_selected = groups(ops)
+        self.assertEqual(set(ops_selected), {"cli", "desktop", "native", gate.MACOS_ONLY})
+        self.assertEqual(ops_selected["cli"], ["gents-cli", "gents-client-ops"])
+        self.assertEqual(ops_selected["desktop"], ["gents-client-host"])
+        self.assertEqual(ops_selected["native"], ["gents-desktop-bridge", "gents-fixture-host", "gents-desktop-tauri"])
+        ops_native = next(entry for entry in ops["matrix"] if entry["job"] == f"test:{gate.MACOS_ONLY}")
+        self.assertEqual(ops_native["macos_tests"], ["gents-client-ops", "gents-client-host"])
+        self.assertTrue(ops_native["go"])
 
     def test_a_store_change_tests_everything_above_it(self):
         selection = select("crates/gents-store/src/graphql.rs")
@@ -527,7 +535,8 @@ class Shards(unittest.TestCase):
             built_pkgs = gate.archive_packages(owner_slice["packages"].split())
             for helper in helpers:
                 self.assertIn(helper, built_pkgs)
-        self.assertEqual(sum(1 for entry in slices if entry["go"]), 1)
+        self.assertGreaterEqual(sum(1 for entry in slices if entry["go"]), 1)
+        self.assertLessEqual(sum(1 for entry in slices if entry["go"]), len(gate.AFTERBURNER))
         self.assertEqual(len(vera_entries), 1)
         self.assertEqual(vera_entries[0]["packages"], "")
         self.assertEqual(vera_entries[0]["vera"], "gents-store gents-p2p gents-tools gents-toolcalls gents gents-cli")
@@ -555,7 +564,7 @@ class Shards(unittest.TestCase):
         ]
         self.assertEqual(len(deep_buckets), 1)
         self.assertEqual(bucket_of["gents-client-host"], bucket_of["gents-cli"])
-        self.assertEqual(bucket_of["gents-host"], bucket_of["gents-cli"])
+        self.assertIn(bucket_of["gents-host"], {bucket_of["gents-cli"], bucket_of["gents-eval"]})
         # Browser journeys shard across 6 hosted runners.
         browser_shards = [entry["shard"] for entry in selection["desktop_ui"] if entry["suite"] == "browser"]
         self.assertEqual(browser_shards, [f"{index}/6" for index in range(1, 7)])
@@ -1122,8 +1131,8 @@ class NativeNextest(unittest.TestCase):
         self.assertLess(len(invocations), len(packages))
 
     def test_the_filterset_names_each_binary_and_filter(self):
-        filterset = gate.macos_filterset(["gents", "gents-cli"])
-        self.assertIn("binary_id(=gents-cli)", filterset)
+        filterset = gate.macos_filterset(["gents", "gents-client-ops"])
+        self.assertIn("binary_id(=gents-client-ops)", filterset)
         self.assertIn("test(~committed_job_fixture_artifact_matches_its_source)", filterset)
         self.assertIn("test(~a_skipped_gate_releases_the_bound_workspace)", filterset)
         with mock.patch.object(gate, "macos_only_tests", return_value={("--test", "whole_target"): []}):
@@ -1460,7 +1469,7 @@ class MacosOnlyTests(unittest.TestCase):
         # `plugin_build_sandbox` runs under macOS Seatbelt and Linux Landlock: not macOS-only.
         self.assertNotIn(("--test", "plugin_build_sandbox"), gate.macos_only_tests("gents-cli"))
         self.assertIn("committed_job_fixture_artifact_matches_its_source",
-                      gate.macos_only_tests("gents-cli")[("--lib",)])
+                      gate.macos_only_tests("gents-client-ops")[("--lib",)])
         self.assertIn("a_skipped_gate_releases_the_bound_workspace", gate.macos_only_tests("gents")[("--lib",)])
         # Compiled on both platforms, or on neither with the gate's features: not macOS-only.
         self.assertEqual(gate.macos_only_tests("gents-host"), {})

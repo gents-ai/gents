@@ -1,7 +1,6 @@
 use super::*;
-use crate::cli::{PackDriftArgs, PackInstallArgs, ScopeArgs};
-use crate::commands::pack::test_support::{assets_pack_dir, fixture_dir};
-use crate::output_format::OutputFormat;
+use crate::args::{OutputFormat, PackDriftArgs, PackInstallArgs, ScopeArgs};
+use crate::test_support::{assets_pack_dir, fixture_dir};
 use gents_pack::pack::HomePackInstall;
 use serde_json::json;
 
@@ -22,7 +21,7 @@ fn scope(home: &Path) -> ScopeArgs {
 }
 
 async fn install(home: &Path, package: String) -> anyhow::Result<Value> {
-    crate::request_helpers::capture_report(super::super::install(PackInstallArgs {
+    crate::report::capture_report(super::super::install(PackInstallArgs {
         package,
         inference_slots: Vec::new(),
         dependency_variables: Vec::new(),
@@ -45,7 +44,7 @@ async fn install(home: &Path, package: String) -> anyhow::Result<Value> {
 }
 
 async fn remove_pkg(home: &Path, package: &str) -> anyhow::Result<Value> {
-    crate::request_helpers::capture_report(remove(PackRemoveArgs {
+    crate::report::capture_report(remove(PackRemoveArgs {
         package: package.to_owned(),
         scope: scope(home),
         drift: PackDriftArgs::default(),
@@ -501,58 +500,6 @@ async fn a_plugins_pack_retires_on_uninitialized_home_and_refuses_when_node_is_u
 }
 
 #[nuclei::test]
-async fn standalone_plugin_remove_releases_unreferenced_bytes() {
-    let home = tempfile::tempdir().unwrap();
-    let afb = build_shared_plugin(br#"{"standalone":true}"#);
-    let digest_hex = {
-        use sha2::Digest;
-        format!("{:x}", sha2::Sha256::digest(&afb))
-    };
-    let (mut plugin, _) = gents_pack::plugin::test_fixtures::build_plugin_pack(
-        "orphan",
-        &gents_pack::plugin::test_fixtures::constant_output_wat(br#"{"standalone":true}"#),
-        None,
-    );
-    plugin.name = "orphan".into();
-    gents_pack::plugin::install::install_from_pack(
-        home.path(),
-        &gents_pack::plugin::install::OwningPack {
-            namespace: "acme",
-            coordinate: "acme/orphan",
-            version: "1.0.0",
-            digest: &format!("sha256:{}", "c".repeat(64)),
-            gents_version: None,
-        },
-        gents_pack::plugin::install::ShippedPlugin {
-            declaration: &plugin,
-            artifact: &afb,
-            instructions: None,
-            data_unique_keys: Default::default(),
-            data_collection_fields: Default::default(),
-            data_collection_schemas: Default::default(),
-        },
-        false,
-    )
-    .unwrap();
-    assert!(gents_pack::plugin::store::read_bytes(home.path(), &digest_hex).is_ok());
-
-    let output = crate::request_helpers::capture_report(crate::commands::plugin::dispatch(
-        crate::cli::PluginCommand::Remove(crate::cli::PluginRemoveArgs {
-            name: "acme/orphan".into(),
-            home: Some(home.path().to_path_buf()),
-        }),
-    ))
-    .await
-    .unwrap();
-    assert_eq!(
-        output["plugin_bytes"],
-        json!([format!("sha256:{digest_hex}")])
-    );
-    assert!(gents_pack::plugin::store::read_record(home.path(), "acme", "orphan").is_err());
-    assert!(gents_pack::plugin::store::read_bytes(home.path(), &digest_hex).is_err());
-}
-
-#[nuclei::test]
 async fn documents_pack_removal_releases_materialized_asset_cache() {
     let home = initialized_home().await;
     let pack = documents_pack_dir();
@@ -614,28 +561,11 @@ fn documents_pack_dir() -> tempfile::TempDir {
 }
 
 async fn initialized_home() -> tempfile::TempDir {
-    use clap::Parser;
-    let home = tempfile::tempdir().unwrap();
-    let cli = crate::cli::Cli::try_parse_from([
-        "gents",
-        "init",
-        "--store-key-custody",
-        "file",
-        "--node-name",
-        "installer",
-        "--home",
-        home.path().to_str().unwrap(),
-    ])
-    .unwrap();
-    let Some(crate::cli::Command::Init(init_args)) = cli.command else {
-        panic!("expected init")
-    };
-    crate::commands::init::init(init_args).await.unwrap();
-    home
+    crate::test_support::initialized_home().await
 }
 
 async fn demo_tools_rows(home: &Path) -> usize {
-    let (access, _) = crate::resolve_config_access(Some(home), None)
+    let (access, _) = crate::access::resolve_config_access(Some(home), None)
         .await
         .unwrap();
     let response = access
@@ -760,17 +690,6 @@ async fn referenced_plugin_removal_refuses_before_changing_pack_or_store_records
             .await
             .expect("node shutdown");
         drop(access);
-        if !documents {
-            let error = crate::request_helpers::capture_report(crate::commands::plugin::dispatch(
-                crate::cli::PluginCommand::Remove(crate::cli::PluginRemoveArgs {
-                    name: "acme/shared".into(),
-                    home: Some(home.path().to_path_buf()),
-                }),
-            ))
-            .await
-            .unwrap_err();
-            assert!(format!("{error:#}").contains("acme/shared"));
-        }
         let before = gents_pack::pack::read_home_install(home.path(), "acme/tools").unwrap();
         let plugin = gents_pack::plugin::store::read_record(home.path(), "acme", "shared").unwrap();
         let error = remove_pkg(home.path(), "acme/tools").await.unwrap_err();

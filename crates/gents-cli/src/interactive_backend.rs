@@ -8,21 +8,12 @@ use gents_inference::backends::setup::{
 };
 use gents_shell::picker::{Choice, Picked};
 
+pub(crate) use gents_client_ops::args::PickedConnection;
+
 use crate::cli::args::{BackendPresetArg, InitArgs, OpenAiWireApiArg};
 
 const OPENAI_DEFAULT_MODEL: &str = "gpt-5.4-mini";
 const LOCAL_PROBE_URLS: [&str; 2] = ["http://127.0.0.1:8080/v1", "http://127.0.0.1:11434/v1"];
-
-/// The menu's answer, kept so `init` can list the connection's models once it is signed in.
-pub(crate) struct PickedConnection {
-    pub(crate) provider: InferenceProviderId,
-    pub(crate) method: InferenceAuthMethod,
-    pub(crate) provider_name: String,
-    pub(crate) endpoint: String,
-    pub(crate) api_key: Option<String>,
-    pub(crate) fallback_model: Option<String>,
-    pub(crate) next_screen: fn(),
-}
 
 struct BackendSelection {
     inference_url: Option<String>,

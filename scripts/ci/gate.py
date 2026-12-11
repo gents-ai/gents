@@ -114,7 +114,7 @@ GROUPS = [
     Group("runtime", "portable", ["gents", "gents-eval"], timeout=150, macos="runtime"),
     # CLI tests spawn Cargo for plugin builds, which must not inherit the
     # job's target directory. They run at the default thread count (#3778).
-    Group("cli", "portable", ["gents-cli", "gents-host"],
+    Group("cli", "portable", ["gents-cli", "gents-host", "gents-client-ops"],
           nocapture=True, isolate_target=True, timeout=180, macos="cli"),
     Group("desktop", "portable", [
         "gents-desktop-core", "gents-desktop", "gents-client-host", "gents-media-host", "fixture-domain-plugin",
@@ -128,9 +128,9 @@ NATIVE = "native"
 # the native client journey, beside the job that tests the `native` crates.
 MACOS_ONLY = "macos-only"
 # Crates whose change selects the native client journey, which runs in `native`.
-JOURNEY = {"gents-cli", "gents-client-host", "gents-media-host"}
+JOURNEY = {"gents-cli", "gents-client-ops", "gents-client-host", "gents-media-host"}
 # Portable crates whose tests need the Afterburner compilers (Go, Javy, Binaryen).
-AFTERBURNER = {"gents-cli"}
+AFTERBURNER = {"gents-cli", "gents-client-ops"}
 
 # The system libraries a Linux build of the portable crates links, by the
 # pkg-config module that finds each (module -> Ubuntu package): Tauri's GTK and
@@ -829,6 +829,7 @@ PORTABLE_PARTITION_WEIGHTS = {
     "gents-loop": 130,
     "gents-protocol": 125,
     "gents-host": 90,
+    "gents-client-ops": 90,
     "gents-p2p": 85,
     "gents-claude": 60,
     "gents-lean-contract": 25,
