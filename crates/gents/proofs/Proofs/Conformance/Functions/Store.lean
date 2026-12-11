@@ -136,6 +136,6 @@ namespace Identity.SchemaMigrationGate
 
 deriving instance Lean.ToJson for Call, Permission
 
-attribute [conformance_function] admitted required
+attribute [conformance_function] admitted required txnCommits
 
 end Identity.SchemaMigrationGate

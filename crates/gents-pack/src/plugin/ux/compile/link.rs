@@ -74,8 +74,8 @@ struct Edit {
     replacement: Replacement,
 }
 
-/// Bounded output buffer that fails with [`PageCompileError::TooLarge`] before
-/// allocating past `limit` bytes.
+/// Output buffer bounded to `limit` emitted bytes; appending past `limit`
+/// fails fast with [`PageCompileError::TooLarge`].
 struct Output {
     buf: String,
     limit: usize,

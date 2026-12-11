@@ -597,16 +597,6 @@ context_calls! {
     }
 }
 
-/// A transaction the context's caller began and owns, for schema calls and
-/// the document reads that fence them. Only `schema_gate::SchemaChange`
-/// reaches it, so a migration is never patched in without its gate.
-///
-/// External premise (the pinned defradb.rs, `txn/registry` `in_txn`): a lens,
-/// view, patch or node access call in a transaction runs only for the
-/// transaction's owner, so these calls cannot join a transaction the node
-/// owns on another caller's behalf. A query in it runs as that owner, under
-/// its document access, on the transaction's snapshot (`Self::query`). Dropping the
-/// transaction unfinished abandons its writes (`TxnNode`).
 /// RAII guard covering a staged mutation in [`SchemaTxn`] until all
 /// post-mutation checks complete. Dropping or leaking this guard without
 /// [`Self::disarm`] keeps the transaction poisoned so commit is refused.
@@ -631,8 +621,16 @@ impl Drop for TxnMutationGuard<'_, '_> {
     }
 }
 
-/// One DefraDB transaction begun under a request context for schema changes
-/// whose view ACP rules cannot be checked until DefraDB applies them.
+/// A transaction the context's caller began and owns, for schema calls and
+/// the document reads that fence them. Only `schema_gate::SchemaChange`
+/// reaches it, so a migration is never patched in without its gate.
+///
+/// External premise (the pinned defradb.rs, `txn/registry` `in_txn`): a lens,
+/// view, patch or node access call in a transaction runs only for the
+/// transaction's owner, so these calls cannot join a transaction the node
+/// owns on another caller's behalf. A query in it runs as that owner, under
+/// its document access, on the transaction's snapshot (`Self::query`). Dropping the
+/// transaction unfinished abandons its writes (`TxnNode`).
 pub(crate) struct SchemaTxn<'n> {
     node: &'n Node,
     context: RequestContext,
@@ -708,6 +706,10 @@ impl<'n> SchemaTxn<'n> {
             .await
     }
 
+    pub(crate) async fn patch_collection(&self, patch: &str) -> defra_node::Result<()> {
+        self.txn.patch_collection(patch, None).await
+    }
+
     pub(crate) async fn patch_collection_with_migration(
         &self,
         patch: &str,
@@ -749,7 +751,9 @@ impl<'n> SchemaTxn<'n> {
 
     pub(crate) async fn commit(self) -> defra_node::Result<()> {
         if self.is_poisoned() {
-            let _ = self.txn.discard().await;
+            if let Err(discarded) = self.txn.discard().await {
+                tracing::warn!(%discarded, "a poisoned schema transaction was not discarded");
+            }
             return Err(defra_node::Error::Transaction(
                 query::TransactionError::Operation(
                     "schema transaction was poisoned by a refused or unfinished change".into(),

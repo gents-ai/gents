@@ -42,21 +42,45 @@ impl ConfigAccess {
         }
     }
 
-    /// Native DefraDB patch semantics; DefraDB owns version creation,
-    /// activation, validation and node authorization. A patch
-    /// [`Self::check_schema_patch`] refuses is not published, and the
-    /// node's schema-change window is held from that decision until the
-    /// patch is published.
+    /// Patches a collection definition after checking `SchemaView.changeRefusal`.
+    /// Embedded access executes the gate (`SchemaCall::Patch`: `get-collection`
+    /// and `patch-collection`), patch, and view check inside one
+    /// [`ConfigAccess::transact_schema`] transaction; HTTP access routes through
+    /// DefraDB's collections endpoints under `SchemaView` checking.
     pub async fn patch_collection_schema(
         &self,
         collection: &str,
         patch: &Value,
     ) -> Result<Value, SchemaViewError> {
-        let window = self.schema_change_window().await;
-        self.check_schema_patch(patch).await?;
-        Ok(self
-            .publish_collection_patch(collection, patch, window)
-            .await?)
+        match self {
+            Self::Local(_) => {
+                let collection = collection.to_owned();
+                let patch = patch.clone();
+                let applied: Result<(), super::schema_gate::SchemaChangeError> = self
+                    .transact_schema(move |schema| {
+                        Box::pin(async move { schema.patch_collection(&patch).await })
+                    })
+                    .await;
+                match applied {
+                    Ok(()) => Ok(json!({
+                        "committed": true, "collection": collection, "VersionID": null,
+                        "note": "Schema publication returns no version ID; inspect collection versions for the resulting definition"
+                    })),
+                    Err(super::schema_gate::SchemaChangeError::View(error)) => Err(error),
+                    Err(super::schema_gate::SchemaChangeError::Client(error)) => {
+                        Err(SchemaViewError::ConfigClient(error))
+                    }
+                    Err(error) => Err(SchemaViewError::Permission(Box::new(error))),
+                }
+            }
+            Self::Graphql(_) => {
+                let window = self.schema_change_window().await;
+                self.check_schema_patch(patch).await?;
+                Ok(self
+                    .publish_collection_patch(collection, patch, window)
+                    .await?)
+            }
+        }
     }
 
     pub(super) async fn publish_collection_patch(

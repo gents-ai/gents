@@ -54,4 +54,3 @@ gents-workspace-hack = { workspace = true }
 gents-store = { workspace = true, features = ["test-fixtures"] }
 gents-lean-vocab.workspace = true
 lens.workspace = true
-wat = "1.254"

@@ -96,6 +96,8 @@ pub enum SchemaViewError {
     NoTarget,
     #[error(transparent)]
     Json(#[from] serde_json::Error),
+    #[error(fmt = gents_protocol::error_chain::held)]
+    Permission(#[source] Box<super::schema_gate::SchemaChangeError>),
     #[error("{0}")]
     ConfigClient(#[from] ConfigClientError),
 }

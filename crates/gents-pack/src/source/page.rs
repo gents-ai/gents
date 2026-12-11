@@ -590,5 +590,73 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(reexported.verdict, Verdict::Verified, "{reexported:?}");
+
+        let jsx_in_js = make_snapshot(&[(
+            "src/page.js",
+            "export default { id: 'plain', name: 'Plain', register() { return <span />; } };\n",
+        )]);
+        let jsx_rejected = build_page_workspace(PageBuildRequest {
+            scratch: &scratch,
+            snapshot: &jsx_in_js,
+            holder: "test5",
+            single_case: None,
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            jsx_rejected.verdict,
+            Verdict::CompileFailed,
+            "{jsx_rejected:?}"
+        );
+
+        let missing_binding = make_snapshot(&[("src/page.js", "export { missing as default };\n")]);
+        let missing_rejected = build_page_workspace(PageBuildRequest {
+            scratch: &scratch,
+            snapshot: &missing_binding,
+            holder: "test6",
+            single_case: None,
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            missing_rejected.verdict,
+            Verdict::CompileFailed,
+            "{missing_rejected:?}"
+        );
+        assert!(
+            missing_rejected
+                .diagnostics
+                .as_deref()
+                .is_some_and(|diag| diag.contains("Export 'missing' is not defined")),
+            "{missing_rejected:?}"
+        );
+
+        let dynamic_relative = make_snapshot(&[
+            (
+                "src/page.js",
+                "export default { id: 'plain', name: 'Plain', register() { return import('./helper'); } };\n",
+            ),
+            ("src/helper.js", "export const x = 1;\n"),
+        ]);
+        let dynamic_rejected = build_page_workspace(PageBuildRequest {
+            scratch: &scratch,
+            snapshot: &dynamic_relative,
+            holder: "test7",
+            single_case: None,
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            dynamic_rejected.verdict,
+            Verdict::CompileFailed,
+            "{dynamic_rejected:?}"
+        );
+        assert!(
+            dynamic_rejected
+                .diagnostics
+                .as_deref()
+                .is_some_and(|diag| diag.contains("dynamic import()")),
+            "{dynamic_rejected:?}"
+        );
     }
 }
