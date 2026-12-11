@@ -259,9 +259,8 @@ theorem grant_revision_bump_reenables_observation (rev rev' : Nat) (hBumped : re
 /-- Explicit snapshot/revision ordering observation for a single probe:
 - `observedAuthRev`: revision tag recorded by the trigger for this probe
 - `snapshotAuthRev`: ACP revision visible inside the DefraDB read snapshot
-- `grantCommitRev`: ACP revision at which a concurrent read grant commits
-- `invalidationDelivered`: whether the delayed ACP wake carrying `grantCommitRev`
-  has arrived at the trigger. -/
+- `grantCommitRev`: ACP revision at which a concurrent read grant commits.
+(Invalidation delivery scheduling is modeled in `tla/MultiTenantIsolation.tla`.) -/
 structure ProbeSnapshot where
   observedAuthRev : Nat
   snapshotAuthRev : Nat

@@ -611,17 +611,22 @@ def effectiveToolSurface (ps : AgentProvenanceState) (cat : TrustedCatalog)
     (tenantCatalogEnforced : Bool) : Option ToolsProfile :=
   match docParentTenant ps.acp "tenant_agents" agentDocId, ps.selectedToolsOf agentDocId with
   | some t, some (toolsDocRes, toolsDocId) =>
+      let nodeOwnedTools :=
+        toolsDocRes == "tool_service_registries" &&
+        docParentIsNode ps.acp toolsDocRes toolsDocId hostingNodeId
+      let tenantOwnedTools :=
+        toolsDocRes == "tenant_configuration" &&
+        docParentTenant ps.acp "tenant_configuration" toolsDocId == some t
       if !tenantActive ps.acp hostingNodeId t then none
       else if !(allowed 6 ps.acp agentDid "tenant_agents" agentDocId "executor" &&
           allowed 6 ps.acp agentDid "tenants" t "read") then none
-      else if !(ps.acp.objects.any (fun o => o.resource == toolsDocRes && o.id == toolsDocId)) then none
+      else if !(ps.acp.objects.any (fun o => o.resource == toolsDocRes && o.id == toolsDocId) &&
+          allowed 6 ps.acp agentDid toolsDocRes toolsDocId "read" &&
+          (nodeOwnedTools || tenantOwnedTools)) then none
       else
         match ps.toolsDocOf toolsDocRes toolsDocId with
         | none => none
         | some stored =>
-            let nodeOwnedTools :=
-              toolsDocRes == "tool_service_registries" &&
-              docParentIsNode ps.acp toolsDocRes toolsDocId hostingNodeId
             if isAdminProvisionedAgent ps agentDocId &&
                 isPinnedHostingNodeAdmin ps.acp hostingNodeId t agentDid &&
                 nodeOwnedTools then
@@ -744,25 +749,106 @@ def taskSpecAllowedForSurface (s : State) (hostingNodeId : String)
       | none => false
   identityOk && hostExecOk && wasmOk
 
+def taskDocAccessibleForAgent (s : State) (hostingNodeId : String) (t : TenantId)
+    (agentDid : DID) (taskDocRes taskDocId : String) : Bool :=
+  allowed 6 s agentDid taskDocRes taskDocId "read" &&
+  ((taskDocRes == "command_task_runs" && docParentIsNode s taskDocRes taskDocId hostingNodeId) ||
+    (taskDocRes == "tenant_configuration" &&
+      docParentTenant s "tenant_configuration" taskDocId == some t))
+
 def decideTaskAuthoring (ps : AgentProvenanceState) (cat : TrustedCatalog)
     (hostingNodeId : String) (agentDocId : String) (actor : DID)
     (tenantCatalogEnforced : Bool) (taskDocRes taskDocId expectedRevision : String)
     (task : TaskSpec) : Bool :=
-  match effectiveToolSurface ps cat hostingNodeId agentDocId actor tenantCatalogEnforced with
-  | some eff => taskSpecAllowedForSurface ps.acp hostingNodeId eff taskDocRes taskDocId expectedRevision task
-  | none => false
+  match docParentTenant ps.acp "tenant_agents" agentDocId,
+        effectiveToolSurface ps cat hostingNodeId agentDocId actor tenantCatalogEnforced with
+  | some t, some eff =>
+      actor == task.taskAuthor &&
+      allowed 6 ps.acp actor taskDocRes taskDocId "update" &&
+      taskDocAccessibleForAgent ps.acp hostingNodeId t actor taskDocRes taskDocId &&
+      taskSpecAllowedForSurface ps.acp hostingNodeId eff taskDocRes taskDocId expectedRevision task
+  | _, _ => false
 
 /-- Physically grounded Task launch gate: reads `task` directly from
 `ps.taskDocOf taskDocRes taskDocId` (NO caller-supplied `TaskSpec`!), verifying
-exact revision `expectedRevision` and physical document ownership! -/
+ACP `read` + same-tenant/node-tier scope (`taskDocAccessibleForAgent`), exact
+revision `expectedRevision`, and physical document ownership! -/
 def decideTaskLaunch (ps : AgentProvenanceState) (cat : TrustedCatalog)
     (hostingNodeId : String) (agentDocId : String) (agentDid : DID)
     (tenantCatalogEnforced : Bool) (taskDocRes taskDocId expectedRevision : String) : Bool :=
-  match effectiveToolSurface ps cat hostingNodeId agentDocId agentDid tenantCatalogEnforced,
+  match docParentTenant ps.acp "tenant_agents" agentDocId,
+        effectiveToolSurface ps cat hostingNodeId agentDocId agentDid tenantCatalogEnforced,
         ps.taskDocOf taskDocRes taskDocId with
-  | some eff, some task =>
+  | some t, some eff, some task =>
+      taskDocAccessibleForAgent ps.acp hostingNodeId t agentDid taskDocRes taskDocId &&
       taskSpecAllowedForSurface ps.acp hostingNodeId eff taskDocRes taskDocId expectedRevision task
-  | _, _ => false
+  | _, _, _ => false
+
+/-- **Unreadable or Cross-Tenant Tools & Task Documents Refused (Codex H6):**
+1. If `agentDid` lacks ACP `"read"` on its selected Tools doc (or a tenant Tools
+   doc belongs to another tenant), `effectiveToolSurface` returns `none`.
+2. If `agentDid` lacks ACP `"read"` on the Task doc (or a tenant Task doc belongs
+   to another tenant), `decideTaskLaunch` returns `false`! -/
+theorem unreadable_or_cross_tenant_tools_and_task_refused
+    (ps : AgentProvenanceState) (cat : TrustedCatalog) (hostingNodeId : String)
+    (agentDocId : String) (agentDid : DID) (tenantCatalogEnforced : Bool) (t : TenantId)
+    (hAgentTen : docParentTenant ps.acp "tenant_agents" agentDocId = some t) :
+    (∀ toolsDocRes toolsDocId,
+      ps.selectedToolsOf agentDocId = some (toolsDocRes, toolsDocId) →
+      (allowed 6 ps.acp agentDid toolsDocRes toolsDocId "read" = false ∨
+        (toolsDocRes = "tenant_configuration" ∧
+          docParentTenant ps.acp "tenant_configuration" toolsDocId ≠ some t)) →
+      effectiveToolSurface ps cat hostingNodeId agentDocId agentDid tenantCatalogEnforced = none) ∧
+    (∀ taskDocRes taskDocId expectedRevision,
+      (allowed 6 ps.acp agentDid taskDocRes taskDocId "read" = false ∨
+        (taskDocRes = "tenant_configuration" ∧
+          docParentTenant ps.acp "tenant_configuration" taskDocId ≠ some t)) →
+      decideTaskLaunch ps cat hostingNodeId agentDocId agentDid
+        tenantCatalogEnforced taskDocRes taskDocId expectedRevision = false) := by
+  constructor
+  · intro toolsDocRes toolsDocId hSel hBad
+    unfold effectiveToolSurface
+    rw [hAgentTen, hSel]
+    dsimp only
+    split
+    · rfl
+    · split
+      · rfl
+      · rcases hBad with hNoRead | ⟨rfl, hCross⟩
+        · simp [hNoRead]
+        · have hNe : (docParentTenant ps.acp "tenant_configuration" toolsDocId == some t) = false :=
+            beq_false_of_ne hCross
+          simp [hNe]
+  · intro taskDocRes taskDocId expectedRevision hBad
+    unfold decideTaskLaunch
+    rw [hAgentTen]
+    cases effectiveToolSurface ps cat hostingNodeId agentDocId agentDid tenantCatalogEnforced with
+    | none => rfl
+    | some eff =>
+      cases ps.taskDocOf taskDocRes taskDocId with
+      | none => rfl
+      | some task =>
+        rcases hBad with hNoRead | ⟨rfl, hCross⟩
+        · simp [taskDocAccessibleForAgent, hNoRead]
+        · have hNe : (docParentTenant ps.acp "tenant_configuration" taskDocId == some t) = false :=
+            beq_false_of_ne hCross
+          simp [taskDocAccessibleForAgent, hNe]
+
+/-- **Theorem (`task_authoring_requires_author_and_update`):**
+Any admitted `decideTaskAuthoring` call entails BOTH `actor = task.taskAuthor`
+AND live ACP `"update"` permission for `actor` on `(taskDocRes, taskDocId)`! -/
+theorem task_authoring_requires_author_and_update
+    (ps : AgentProvenanceState) (cat : TrustedCatalog) (hostingNodeId : String)
+    (agentDocId : String) (actor : DID) (tenantCatalogEnforced : Bool)
+    (taskDocRes taskDocId expectedRevision : String) (task : TaskSpec)
+    (h : decideTaskAuthoring ps cat hostingNodeId agentDocId actor
+           tenantCatalogEnforced taskDocRes taskDocId expectedRevision task = true) :
+    actor = task.taskAuthor ∧ allowed 6 ps.acp actor taskDocRes taskDocId "update" = true := by
+  unfold decideTaskAuthoring at h
+  split at h
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    exact h.1.1
+  · cases h
 
 /-- **Theorem (`non_bash_agent_cannot_author_or_launch_task_command_or_hooks`):**
 For ANY tenant-bounded agent, BOTH `decideTaskAuthoring` AND `decideTaskLaunch`
@@ -781,26 +867,47 @@ theorem non_bash_agent_cannot_author_or_launch_task_command_or_hooks
       tenantCatalogEnforced taskDocRes taskDocId expectedRevision = false := by
   have hOr : (task.hasCommand || task.hasHooks) = true := by
     rcases hHostExec with h | h <;> simp [h]
-  have hOne : (match effectiveToolSurface ps cat hostingNodeId agentDocId agentDid
-      tenantCatalogEnforced with
-    | some eff => taskSpecAllowedForSurface ps.acp hostingNodeId eff taskDocRes taskDocId expectedRevision task
-    | none => false) = false := by
-    cases hEff : effectiveToolSurface ps cat hostingNodeId agentDocId agentDid
-        tenantCatalogEnforced with
+  have hOne : (match docParentTenant ps.acp "tenant_agents" agentDocId,
+      effectiveToolSurface ps cat hostingNodeId agentDocId agentDid tenantCatalogEnforced with
+    | some t, some eff =>
+        taskDocAccessibleForAgent ps.acp hostingNodeId t agentDid taskDocRes taskDocId &&
+        taskSpecAllowedForSurface ps.acp hostingNodeId eff taskDocRes taskDocId expectedRevision task
+    | _, _ => false) = false := by
+    cases hT : docParentTenant ps.acp "tenant_agents" agentDocId with
     | none => rfl
-    | some eff =>
-      have ⟨t, _, hCeil⟩ := effective_tool_surface_clamped_when_non_admin_or_tenant_provenance
-        ps cat hostingNodeId agentDocId agentDid hTenantBounded tenantCatalogEnforced eff hEff
-      have hNoBash : eff.hostBash = false := by
-        simp only [tenantToolCeiling, Bool.and_eq_true, Bool.not_eq_true'] at hCeil
-        exact hCeil.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.2
-      simp [taskSpecAllowedForSurface, hOr, hNoBash]
-  refine ⟨hOne, ?_⟩
-  unfold decideTaskLaunch
-  rw [hStored]
-  cases hEff : effectiveToolSurface ps cat hostingNodeId agentDocId agentDid tenantCatalogEnforced with
-  | none => rfl
-  | some eff => simpa [hEff] using hOne
+    | some t0 =>
+      cases hEff : effectiveToolSurface ps cat hostingNodeId agentDocId agentDid
+          tenantCatalogEnforced with
+      | none => rfl
+      | some eff =>
+        have ⟨t, _, hCeil⟩ := effective_tool_surface_clamped_when_non_admin_or_tenant_provenance
+          ps cat hostingNodeId agentDocId agentDid hTenantBounded tenantCatalogEnforced eff hEff
+        have hNoBash : eff.hostBash = false := by
+          simp only [tenantToolCeiling, Bool.and_eq_true, Bool.not_eq_true'] at hCeil
+          exact hCeil.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.2
+        simp [taskSpecAllowedForSurface, hOr, hNoBash]
+  refine ⟨?_, ?_⟩
+  · unfold decideTaskAuthoring
+    cases hT : docParentTenant ps.acp "tenant_agents" agentDocId with
+    | none => rfl
+    | some t0 =>
+      cases hEff : effectiveToolSurface ps cat hostingNodeId agentDocId agentDid tenantCatalogEnforced with
+      | none => rfl
+      | some eff =>
+        have hSub : (taskDocAccessibleForAgent ps.acp hostingNodeId t0 agentDid taskDocRes taskDocId &&
+            taskSpecAllowedForSurface ps.acp hostingNodeId eff taskDocRes taskDocId expectedRevision task) = false := by
+          simpa [hT, hEff] using hOne
+        dsimp only
+        rw [Bool.and_assoc, Bool.and_assoc]
+        simp [hSub]
+  · unfold decideTaskLaunch
+    rw [hStored]
+    cases hT : docParentTenant ps.acp "tenant_agents" agentDocId with
+    | none => rfl
+    | some t0 =>
+      cases hEff : effectiveToolSurface ps cat hostingNodeId agentDocId agentDid tenantCatalogEnforced with
+      | none => rfl
+      | some eff => simpa [hT, hEff] using hOne
 
 /-- **Theorem (`tenant_authored_command_or_hook_task_refused_even_for_admin_engineer`):**
 Even when presented to a bash-capable `AdminEngineer` with `eff.hostBash = true`,
@@ -821,15 +928,18 @@ theorem tenant_authored_command_or_hook_task_refused_even_for_admin_engineer
     rcases hHostExec with h | h <;> simp [h]
   unfold decideTaskLaunch
   rw [hStored]
-  cases effectiveToolSurface ps cat hostingNodeId agentDocId agentDid tenantCatalogEnforced with
+  cases docParentTenant ps.acp "tenant_agents" agentDocId with
   | none => rfl
-  | some eff =>
-    rcases hBad with hNotRes | hNotAuth | hBadRev
-    · have hF : (taskDocRes == "command_task_runs") = false := beq_false_of_ne hNotRes
-      simp [taskSpecAllowedForSurface, hOr, hF]
-    · simp [taskSpecAllowedForSurface, hOr, hNotAuth]
-    · have hF : (task.taskRevision == expectedRevision) = false := beq_false_of_ne hBadRev
-      simp [taskSpecAllowedForSurface, hF]
+  | some t =>
+    cases effectiveToolSurface ps cat hostingNodeId agentDocId agentDid tenantCatalogEnforced with
+    | none => rfl
+    | some eff =>
+      rcases hBad with hNotRes | hNotAuth | hBadRev
+      · have hF : (taskDocRes == "command_task_runs") = false := beq_false_of_ne hNotRes
+        simp [taskSpecAllowedForSurface, hOr, hF]
+      · simp [taskSpecAllowedForSurface, hOr, hNotAuth]
+      · have hF : (task.taskRevision == expectedRevision) = false := beq_false_of_ne hBadRev
+        simp [taskSpecAllowedForSurface, hF]
 
 /-! ## Normal & One-Off Plugin Invocation Gate (Exact Non-Empty Pinned Digest + Trusted Manifest!) -/
 
@@ -1120,22 +1230,26 @@ def decideTenantToolsSave (s : State) (cat : TrustedCatalog) (hostingNodeId : St
                 .saved merged
           | other => .refusedBase other
 
-def decideTenantToolsBinding (s : State) (cat : TrustedCatalog) (hostingNodeId : String)
-    (actor : DID) (actingTenant : Option TenantId)
-    (targetAgentDocId toolsDocId : String)
-    (tenantCatalogEnforced : Bool) (selectedTools : ToolsProfile) : Bool :=
+/-- State-grounded Tools-document binding check: reads `selectedTools` directly
+from `ps.toolsDocOf "tenant_configuration" toolsDocId` (never caller-supplied!)
+and verifies same-tenant, active-tenant, pinned hosting node, and tenant ceiling! -/
+def decideTenantToolsBinding (ps : AgentProvenanceState) (cat : TrustedCatalog)
+    (hostingNodeId : String) (actor : DID) (actingTenant : Option TenantId)
+    (targetAgentDocId toolsDocId : String) (tenantCatalogEnforced : Bool) : Bool :=
+  let s := ps.acp
   actorTenantActive s hostingNodeId actor actingTenant &&
   allowed 6 s actor "tenant_agents" targetAgentDocId "update" &&
   allowed 6 s actor "tenant_configuration" toolsDocId "read" &&
-    match docParentTenant s "tenant_agents" targetAgentDocId,
+    match ps.toolsDocOf "tenant_configuration" toolsDocId,
+          docParentTenant s "tenant_agents" targetAgentDocId,
           docParentTenant s "tenant_configuration" toolsDocId with
-    | some tAg, some tTools =>
+    | some selectedTools, some tAg, some tTools =>
         (tAg == tTools) &&
         (tenantNodeId s tAg == some hostingNodeId) &&
         tenantActive s hostingNodeId tAg &&
         (isPinnedHostingNodeAdmin s hostingNodeId tAg actor ||
           tenantToolCeiling s cat tAg tenantCatalogEnforced selectedTools)
-    | _, _ => false
+    | _, _, _ => false
 
 theorem tenant_engineer_cannot_self_escalate
     (s : State) (cat : TrustedCatalog) (hostingNodeId : String) (actor : DID)
@@ -1276,8 +1390,22 @@ theorem two_tenant_tools_ceiling_and_fake_node_witness :
         provisionedAsNodeAdmin := fun inc => inc == 5 }
     let psDeleted := deleteAgentWithProvenance psCleanAg "node-1" "user-a" "adm-temp"
     let psRecreatedByTenant := createAgentWithProvenance psDeleted "node-1" "user-a" "adm-temp" "tenant-a"
+    let psCrossTools : AgentProvenanceState :=
+      { ps0 with
+        selectedToolsOf := fun id => if id == "eng-a" then some ("tenant_configuration", "tools-b") else none
+        toolsDocOf := fun res id =>
+          if res == "tenant_configuration" && id == "tools-b" then some pureDbTools else none }
+    let psCrossTask : AgentProvenanceState :=
+      { ps0 with
+        taskDocOf := fun res id =>
+          if res == "tenant_configuration" && id == "tools-b" then
+            some ⟨"tenant_configuration", "tools-b", "eng-b", "rev-1", false, false, true, some "sha256:w1"⟩
+          else none }
     let delta := projectNativeToolPermissions psPromotedAdminTools cat "node-1" "eng-a" "eng-a"
       false ["patch-collection", "read-document", "delete-document"]
+    -- Cross-tenant Tools and cross-tenant Task documents refused (Codex H6)!
+    effectiveToolSurface psCrossTools cat "node-1" "eng-a" "eng-a" false = none ∧
+    decideTaskLaunch psCrossTask cat "node-1" "eng-a" "eng-a" false "tenant_configuration" "tools-b" "rev-1" = false ∧
     -- Unapproved, empty-digest, and host-effect plugins refused!
     decidePluginInvocation ps0 cat "node-1" "eng-a" "eng-a" false ⟨"calc", some "", true⟩ = false ∧
     decidePluginInvocation ps0 cat "node-1" "eng-a" "eng-a" false ⟨"calc", none, true⟩ = false ∧
