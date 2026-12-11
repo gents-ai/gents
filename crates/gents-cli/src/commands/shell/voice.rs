@@ -8,8 +8,8 @@ use gents_shell::app::transcript::ChatLine;
 use gents_shell::sample::Tone;
 use gents_shell::source::VoiceState;
 use gents_voice::{Agent, Phase, Turn, TurnEvent, VoiceError};
+use nuclei::sync::{mpsc, oneshot};
 use rapidhash::{HashMapExt, RapidHashMap, RapidHashSet};
-use tokio::sync::{mpsc, oneshot};
 
 /// What the conversation asks of the source loop, which alone may send and stop turns.
 pub(super) enum VoiceCall {
