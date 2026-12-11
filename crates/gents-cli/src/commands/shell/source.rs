@@ -225,7 +225,7 @@ struct Runnable {
 
 /// Resolves when the watched approval queue reports a change, or never while
 /// no conversation runs.
-async fn waiting_approval(watch: &mut Option<tokio::sync::watch::Receiver<Option<ApprovalAsk>>>) {
+async fn waiting_approval(watch: &mut Option<nuclei::sync::watch::Receiver<Option<ApprovalAsk>>>) {
     match watch {
         Some(receiver) => {
             let _ = receiver.changed().await;

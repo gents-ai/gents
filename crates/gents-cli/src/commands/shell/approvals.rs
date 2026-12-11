@@ -2,7 +2,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use gents_tools::plugin::approval;
-use tokio::sync::{mpsc, watch};
+use nuclei::sync::{mpsc, watch};
+use nuclei::task::{spawn_blocking, Task};
 
 /// How often the shell renews its approval listener mark, so a waiting plugin
 /// call knows a client here will answer. The desktop's is five seconds.
@@ -27,19 +28,12 @@ pub(super) struct ApprovalAsk {
 /// Every call into the queue is blocking filesystem work, so each runs on the
 /// blocking pool and never on a runtime worker.
 ///
-/// Dropping it stops the watch and the renewal, so a closed conversation stops
-/// claiming it will answer.
+/// Dropping it cancels the watch and the renewal, so a closed conversation
+/// stops claiming it will answer.
 pub(super) struct Approvals {
     asked: watch::Receiver<Option<ApprovalAsk>>,
-    stop: watch::Sender<bool>,
-    task: tokio::task::JoinHandle<()>,
-}
-
-impl Drop for Approvals {
-    fn drop(&mut self) {
-        let _ = self.stop.send(true);
-        self.task.abort();
-    }
+    /// Cancelled when dropped.
+    _task: Task<()>,
 }
 
 impl Approvals {
@@ -115,80 +109,63 @@ mod queue {
 /// `Approvals` is dropped.
 pub(super) fn follow(home: &Path, session: Option<String>) -> Approvals {
     let (asked, questions) = watch::channel(None);
-    let (stop, mut stopped) = watch::channel(false);
     let home = home.to_path_buf();
-    let task = tokio::spawn(async move {
+    let task = nuclei::spawn(async move {
         let (changed, mut changes) = mpsc::channel(1);
         let watched = home.clone();
-        let started = tokio::task::spawn_blocking(move || Wakener::start(&watched, changed)).await;
+        let started = spawn_blocking(move || Wakener::start(&watched, changed)).await;
         let mut watcher = match started {
-            Ok(Ok(watcher)) => watcher,
-            Ok(Err(error)) => {
-                tracing::warn!("voice approvals: {error}");
-                return;
-            }
+            Ok(watcher) => watcher,
             Err(error) => {
                 tracing::warn!("voice approvals: {error}");
                 return;
             }
         };
-        let mut heartbeat = tokio::time::interval(HEARTBEAT);
-        heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut heartbeat = nuclei::time::interval(HEARTBEAT);
+        heartbeat.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Skip);
         loop {
             // Only the heartbeat renews the listener mark; a read after a change
             // leaves the folder alone, so the read never wakes its own watch.
-            let read = tokio::select! {
-                _ = heartbeat.tick() => Some(true),
+            let mark = nuclei::select! {
+                _ = heartbeat.tick() => true,
                 Some(()) = changes.recv() => {
-                    tokio::time::sleep(COALESCE).await;
-                    Some(false)
+                    nuclei::time::sleep(COALESCE).await;
+                    false
                 }
-                changed = stopped.changed() => { if changed.is_err() { return; } None }
             };
-            let Some(mark) = read else { return };
             let reading = home.clone();
             let mine = session.clone();
             let waiting =
-                tokio::task::spawn_blocking(move || queue::read(&reading, mine.as_deref(), mark))
-                    .await
-                    .unwrap_or_else(|error| {
-                        tracing::warn!("voice approvals: {error}");
-                        None
-                    });
+                spawn_blocking(move || queue::read(&reading, mine.as_deref(), mark)).await;
             let reattaching = home.clone();
-            let reattached = tokio::task::spawn_blocking(move || {
+            let reattached = spawn_blocking(move || {
                 watcher.reattach(&reattaching)?;
                 Ok::<_, anyhow::Error>(watcher)
             })
             .await;
             watcher = match reattached {
-                Ok(Ok(watcher)) => watcher,
-                Ok(Err(error)) => {
-                    tracing::warn!("voice approvals: {error}");
-                    return;
-                }
+                Ok(watcher) => watcher,
                 Err(error) => {
                     tracing::warn!("voice approvals: {error}");
                     return;
                 }
             };
-            let next = waiting.map(|waiting| ApprovalAsk {
+            let mut next = Some(waiting.map(|waiting| ApprovalAsk {
                 id: waiting.id,
                 question: waiting.question,
-            });
-            asked.send_if_modified(|current| {
-                if *current == next {
-                    return false;
+            }));
+            asked.send_if_modified(|current| match next.take() {
+                Some(next) if *current != next => {
+                    *current = next;
+                    true
                 }
-                *current = next;
-                true
+                _ => false,
             });
         }
     });
     Approvals {
         asked: questions,
-        stop,
-        task,
+        _task: task,
     }
 }
 
@@ -196,7 +173,7 @@ pub(super) fn follow(home: &Path, session: Option<String>) -> Approvals {
 /// write happen off the runtime's worker threads, as the chat caller does.
 pub(super) async fn decide(home: &Path, id: String, allow: bool) -> anyhow::Result<()> {
     let home = home.to_path_buf();
-    tokio::task::spawn_blocking(move || queue::decide(&home, &id, allow)).await?
+    spawn_blocking(move || queue::decide(&home, &id, allow)).await
 }
 
 /// A filesystem watch over the approval queue, renewed as the queue is
@@ -337,13 +314,13 @@ mod tests {
     /// A question that arrives after one is waiting settles the old one before
     /// the new is asked, so the new one is never answered by words said to the
     /// old, and the conversation moves on rather than wedge on the first.
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_replacing_question_settles_the_one_before_it_is_asked() {
         let home = tempfile::tempdir().unwrap();
         write_question(home.path(), "first1");
         let approvals = follow(home.path(), None);
         let mut watching = approvals.watch();
-        let waited = tokio::time::timeout(
+        let waited = nuclei::time::timeout(
             std::time::Duration::from_secs(10),
             watching.wait_for(|now| now.is_some()),
         )
@@ -352,7 +329,7 @@ mod tests {
         .expect("the watch stays open");
         assert_eq!(waited.as_ref().map(|ask| ask.id.as_str()), Some("first1"));
         drop(waited);
-        let (events, _) = tokio::sync::mpsc::channel(4);
+        let (events, _) = nuclei::sync::mpsc::channel(4);
         let mut following = crate::commands::shell::voice::Following::new(
             "request".to_owned(),
             events,
@@ -365,7 +342,7 @@ mod tests {
         assert_eq!(first.len(), 1, "the first question is asked");
         queue::decide(home.path(), "first1", false).unwrap();
         write_question(home.path(), "second");
-        let reported = tokio::time::timeout(
+        let reported = nuclei::time::timeout(
             std::time::Duration::from_secs(10),
             watching.wait_for(|now| now.as_ref().is_some_and(|ask| ask.id == "second")),
         )
