@@ -20,7 +20,13 @@ use crate::VoiceError;
 
 /// A voiced run over playing speech counts as the user once it lasts this
 /// long; residual echo the media host leaves arrives in shorter runs.
-const CONFIRM_MILLIS: u32 = 160;
+const CONFIRM_MILLIS: u32 = 240;
+/// A turn voiced for less than this is noise: a breath, a click or a blip of
+/// echo, which transcription turns into words nobody said.
+const MIN_SPEECH_MILLIS: u32 = 200;
+/// Bluetooth headphones play audio this long after the device takes it, so
+/// echo outlasts the reported end of playback by as much.
+const OUTPUT_DELAY_MILLIS: u64 = 400;
 /// A turn longer than this ends as if the user paused.
 const MAX_TURN_SAMPLES: usize = RATE as usize * 60;
 
@@ -47,30 +53,22 @@ pub enum TurnEvent {
     /// More of the reply's text.
     Text(String),
     /// The turn waits on a tool approval; `question` reads as "Can I …?".
-    Approval {
-        id: String,
-        question: String,
-    },
+    Approval { id: String, question: String },
     /// That approval was answered elsewhere or expired.
-    Settled {
-        id: String,
-    },
+    Settled { id: String },
+    /// The turn ended, finished or not.
     Done,
-    Failed(String),
 }
 
 /// A running conversation. Dropping it stops the conversation.
 pub struct Voice {
     phase: watch::Receiver<Phase>,
+    notices: Option<mpsc::UnboundedReceiver<String>>,
     stop: Option<oneshot::Sender<()>>,
     task: JoinHandle<Result<(), VoiceError>>,
 }
 
 impl Voice {
-    pub fn is_finished(&self) -> bool {
-        self.task.is_finished()
-    }
-
     pub fn phase(&self) -> watch::Receiver<Phase> {
         self.phase.clone()
     }
@@ -83,10 +81,10 @@ impl Voice {
         (&mut self.task).await.unwrap_or(Ok(()))
     }
 
-    /// Resolves when the conversation ended on its own: a device or service
-    /// failure.
-    pub async fn ended(&mut self) -> Result<(), VoiceError> {
-        (&mut self.task).await.unwrap_or(Ok(()))
+    /// What went wrong without ending the conversation, such as a failed
+    /// transcription; taken once.
+    pub fn notices(&mut self) -> Option<mpsc::UnboundedReceiver<String>> {
+        self.notices.take()
     }
 }
 
@@ -121,10 +119,24 @@ where
         })
         .collect::<Result<Vec<_>, _>>()?;
     let (media, heard) = Media::spawn(media_host).await?;
+    converse(agent, profile, corrections, media, heard).await
+}
+
+async fn converse<A>(
+    agent: A,
+    profile: VoiceProfile,
+    corrections: Vec<(Regex, String)>,
+    media: Media,
+    heard: mpsc::Receiver<Result<Heard, VoiceError>>,
+) -> Result<Voice, VoiceError>
+where
+    A: Agent,
+{
     let media = Arc::new(media);
     media.open(RATE, profile.speech.sample_rate).await?;
     let services = Services::default();
-    warm(&services, &profile);
+    let (notices, noticed) = mpsc::unbounded_channel();
+    warm(&services, &profile, &notices);
     let (speaker, said) = Speaker::start(media.clone(), services.clone(), profile.speech.clone());
     let (phase_sender, phase) = watch::channel(Phase::Listening);
     let (stop, stopped) = oneshot::channel();
@@ -152,10 +164,12 @@ where
         note: None,
         approval: None,
         asked: false,
+        notices,
     };
     let task = tokio::spawn(conversation.run(heard, said, stopped));
     Ok(Voice {
         phase,
+        notices: Some(noticed),
         stop: Some(stop),
         task,
     })
@@ -163,13 +177,14 @@ where
 
 /// A local model server loads a model on its first request, seconds the first
 /// turn would otherwise wait.
-fn warm(services: &Services, profile: &VoiceProfile) {
+fn warm(services: &Services, profile: &VoiceProfile, notices: &mpsc::UnboundedSender<String>) {
     let (services, transcription, speech) = (
         services.clone(),
         profile.transcription.clone(),
         profile.speech.clone(),
     );
     let language = profile.language.clone();
+    let notices = notices.clone();
     tokio::spawn(async move {
         let silence = vec![0; RATE as usize / 2];
         let (pieces, _) = mpsc::channel(1);
@@ -178,7 +193,7 @@ fn warm(services: &Services, profile: &VoiceProfile) {
             services.synthesize(&speech, "Okay.", &pieces),
         );
         for error in [heard.err(), said.err()].into_iter().flatten() {
-            tracing::warn!("voice: {error}");
+            let _ = notices.send(error.to_string());
         }
     });
 }
@@ -202,7 +217,8 @@ struct Conversation<A> {
     /// Transcripts are keyed by the listener's run count: one is current
     /// while no voiced run started after its audio was taken.
     transcribing: Option<u64>,
-    transcript: Option<(u64, String)>,
+    /// The open turn's latest transcript, by the run count it covers.
+    transcript: Option<(u64, String, Ending)>,
     transcripts: (
         mpsc::Sender<(u64, Result<String, VoiceError>)>,
         mpsc::Receiver<(u64, Result<String, VoiceError>)>,
@@ -220,6 +236,7 @@ struct Conversation<A> {
     note: Option<String>,
     approval: Option<(String, String)>,
     asked: bool,
+    notices: mpsc::UnboundedSender<String>,
 }
 
 impl<A> Conversation<A>
@@ -249,6 +266,17 @@ where
         let _ = self.speaker.hush(&self.media).await;
         let _ = self.media.close().await;
         outcome
+    }
+
+    fn echo_end(&self) -> Instant {
+        Instant::now()
+            + Duration::from_millis(
+                u64::from(self.profile.turn.echo_guard_millis) + OUTPUT_DELAY_MILLIS,
+            )
+    }
+
+    fn notice(&self, error: impl std::fmt::Display) {
+        let _ = self.notices.send(error.to_string());
     }
 
     fn phase(&self) -> Phase {
@@ -301,9 +329,18 @@ where
         if pause == Pause::Short {
             return Ok(());
         }
+        if self.listener.voiced_millis() < MIN_SPEECH_MILLIS {
+            if pause == Pause::Full {
+                self.listener.close_turn();
+                self.transcript = None;
+                self.transcribing = None;
+                self.apply(Event::Noise).await?;
+            }
+            return Ok(());
+        }
         let runs = self.listener.runs();
         let ending = match &self.transcript {
-            Some((transcribed, text)) if *transcribed == runs => Ending::of(text),
+            Some((transcribed, _, ending)) if *transcribed == runs => *ending,
             _ => Ending::Unknown,
         };
         if ending == Ending::Unknown {
@@ -351,7 +388,7 @@ where
         let text = match result {
             Ok(text) => text,
             Err(error) => {
-                tracing::warn!("voice: {error}");
+                self.notice(error);
                 String::new()
             }
         };
@@ -363,12 +400,12 @@ where
         } else {
             Pause::Short
         };
-        let ending = if text.is_empty() {
+        let ending = if text.trim().is_empty() {
             Ending::Closed
         } else {
             Ending::of(&text)
         };
-        self.transcript = Some((runs, text));
+        self.transcript = Some((runs, text, ending));
         if decide::turn_ends(pause, ending) {
             self.end_turn().await?;
         }
@@ -379,7 +416,7 @@ where
         let text = self
             .transcript
             .take()
-            .map(|(_, text)| text)
+            .map(|(_, text, _)| text)
             .unwrap_or_default();
         self.listener.close_turn();
         self.transcribing = None;
@@ -457,8 +494,7 @@ where
         }
         self.utterances.clear();
         self.said_order.clear();
-        self.echo_until =
-            Instant::now() + Duration::from_millis(u64::from(self.profile.turn.echo_guard_millis));
+        self.echo_until = self.echo_end();
         Ok(())
     }
 
@@ -467,10 +503,10 @@ where
             if self.note.is_none() {
                 self.note = Some("[voice: you were cut off; the user heard none of it]".to_owned());
             }
-            let agent = self.agent.clone();
+            let (agent, notices) = (self.agent.clone(), self.notices.clone());
             tokio::spawn(async move {
                 if let Err(error) = agent.interrupt(turn.id).await {
-                    tracing::warn!("voice: {error}");
+                    let _ = notices.send(error.to_string());
                 }
             });
         }
@@ -492,7 +528,7 @@ where
                 None
             }
             Err(error) => {
-                tracing::warn!("voice: {error}");
+                self.notice(error);
                 Some(Event::Done)
             }
         }
@@ -507,7 +543,7 @@ where
             Answer::Other => Some(Event::Misheard),
             Answer::Yes | Answer::No => {
                 if let Err(error) = self.agent.decide(approval, verdict == Answer::Yes).await {
-                    tracing::warn!("voice: {error}");
+                    self.notice(error);
                 }
                 self.approval = None;
                 self.asked = false;
@@ -557,8 +593,7 @@ where
         if let Some(said) = self.utterances.get_mut(utterance) {
             said.spoken = true;
         }
-        self.echo_until =
-            Instant::now() + Duration::from_millis(u64::from(self.profile.turn.echo_guard_millis));
+        self.echo_until = self.echo_end();
         self.check_done().await
     }
 
@@ -571,7 +606,7 @@ where
                 Ok(())
             }
             Said::Failed { utterance, error } => {
-                tracing::warn!("voice: {error}");
+                self.notice(error);
                 if let Some(said) = self.utterances.get_mut(&utterance) {
                     said.spoken = true;
                 }
@@ -603,10 +638,6 @@ where
                     self.asked = false;
                     self.apply(Event::Settled).await?;
                 }
-            }
-            TurnEvent::Failed(reason) => {
-                tracing::warn!("voice: {reason}");
-                self.finish_turn().await?;
             }
             TurnEvent::Done => self.finish_turn().await?,
         }
@@ -644,3 +675,6 @@ async fn next_turn_event(turn: &mut Option<Turn>) -> Option<TurnEvent> {
         None => std::future::pending().await,
     }
 }
+
+#[cfg(test)]
+mod tests;

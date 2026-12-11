@@ -30,6 +30,8 @@ pub struct Listener {
     runs: u64,
     preroll: VecDeque<i16>,
     turn: Option<Vec<i16>>,
+    /// Voiced frames since the turn opened, counting the run that opened it.
+    voiced: u32,
 }
 
 impl Default for Listener {
@@ -42,6 +44,7 @@ impl Default for Listener {
             runs: 0,
             preroll: VecDeque::with_capacity(PREROLL),
             turn: None,
+            voiced: 0,
         }
     }
 }
@@ -67,6 +70,9 @@ impl Listener {
                 let voiced = self.detector.predict(self.leftover.as_slice()).as_f32() >= VOICED;
                 self.leftover.clear();
                 self.run = if voiced { self.run + 1 } else { 0 };
+                if voiced && self.turn.is_some() {
+                    self.voiced += 1;
+                }
                 if self.run == RUN_FRAMES {
                     self.runs += 1;
                 }
@@ -99,6 +105,12 @@ impl Listener {
     /// Starts recording a turn, from the preroll on.
     pub fn open_turn(&mut self) {
         self.turn = Some(self.preroll.drain(..).collect());
+        self.voiced = self.run;
+    }
+
+    /// How much of the open turn was voiced.
+    pub fn voiced_millis(&self) -> u32 {
+        self.voiced * FRAME_MILLIS
     }
 
     pub fn turn(&self) -> Option<&[i16]> {

@@ -10,6 +10,8 @@ mod media;
 mod sentences;
 mod speaker;
 mod speech;
+#[cfg(test)]
+mod test_support;
 
 pub use decide::Phase;
 pub use engine::{start, Agent, Turn, TurnEvent, Voice};
