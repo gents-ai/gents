@@ -31,7 +31,7 @@ pub(crate) const NEXT: &str =
 
 const PLUGIN: &str = "source plugin: a workspace of kind plugin builds to the plugin node/ID.
 spec: {language: js|ts|rust|..., entry?: PATH (default src/main.EXT), description?, input_schema?: JSON Schema, data?: {collections: [application collections], ops: [query|insert|update|delete], stamped?: {FIELD: caller_did|session_id|request_doc_id|tool_call_doc_id|job_row_doc_id|chain_root_doc_id}}}
-Files: the entry file; other files under src/ are its modules; tests/NAME.json is one case: {\"input\": JSON, \"expect\": JSON}, compared with the plugin's whole output.
+Files: the entry file; other files under src/ are its modules; tests/NAME.json is one case: {\"input\": JSON, \"expect\": JSON}, compared with the plugin's whole output. JS/TS plugins compile in-process without external javy and accept module.exports, export default, or export function main.
 Verdicts: verified (installable); no_cases (add a case); compile_failed; checks_failed; cases_failed; restricted (options.case ran one case: never installable).
 Compiling needs self_config.enable_pack_authority; installing needs self_config.enable_pack_install.
 Recipe:
@@ -48,14 +48,16 @@ tests/NAME.json: {\"input\": [DOC], \"expect\": [DOC], \"roundtrip\"?: true}. A 
 The build checks the module's imports and exports, seals it, then runs the cases against the sealed module. Its artifact_digest is the lens ID a view or migration pins.
 Use: a view binds it with spec.lens {source, cid}; the schema tool applies a migration lens with collection update options.migration {\"Lenses\":[{\"Source\":ID}]}. source install does not install a lens alone: the view or migration that binds it publishes it.";
 
-const PAGE: &str = "source page: one ES module (and stylesheet) installed as the Page document ID.
+const PAGE: &str = "source page: an ES module, TypeScript, or JSX page (and stylesheet) installed as the Page document ID.
 spec: {entry: PATH, css?: PATH, display_name?, data?: [{surface, tools}]}
-The module's default export is {id: ID, name, register}; it imports only the page SDK; at most 1 MiB. No case is required.
+entry may be .js, .mjs, .tsx, .ts, .jsx or .mts and import relative files in the workspace; non-plain entries and multi-file graphs compile in-process via oxc into one flat ESM module (no dynamic import(), cycle, or top-level await).
+The module's default export is {id: ID, name, register}; external imports allow only @gents/ux-sdk, react and react/jsx-runtime; compiled module and css are each at most 1 MiB. No case is required.
 source build ID with options.install installs a verified build at once; source install replaces the page's module and css.";
 
 const VIEW: &str = "source view: a DefraDB view over application collections, optionally read through a lens.
 spec: {query: GRAPHQL, sdl: SDL, lens?: {source: LENS, cid: LENS_ID}} with the lens built for use view.
 tests/NAME.json: {\"documents\": {COLLECTION: [DOC]}, \"expect\": [DOC]}, run against a private copy of the source collections.
+ACP rules: no view or @downsample target may carry @policy. Over a source (or joined/parent/@chunk) collection with @policy, only a virtual view (@materialized(if: false)) is admitted (never materialized, @downsample, or reading through an existing materialized/downsample copy).
 Install creates the lens and the view in one transaction and needs the add-view (and add-lens) node permissions.";
 
 /// The help topic a workspace kind names.

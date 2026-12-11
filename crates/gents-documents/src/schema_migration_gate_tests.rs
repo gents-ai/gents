@@ -103,6 +103,12 @@ async fn a_migration_publishes_only_through_the_gate(
     node.add_collection(&format!("type {collection} {{ body: String }}"))
         .await
         .unwrap();
+    node.grant_node_permission(
+        actor,
+        gents_store::config_client::NodePermission::CollectionGet,
+    )
+    .await
+    .unwrap();
     node.grant_node_permission(actor, SchemaPermission::PatchCollection.node_permission())
         .await
         .unwrap();

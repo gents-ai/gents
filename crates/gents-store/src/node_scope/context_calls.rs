@@ -687,6 +687,22 @@ impl<'n> SchemaTxn<'n> {
         self.txn.add_view(source_query, target_sdl, transform).await
     }
 
+    pub(crate) async fn collections(&self) -> defra_node::Result<Vec<schema::CollectionVersion>> {
+        let selector = schema::CollectionSelector {
+            get_inactive: true,
+            ..Default::default()
+        };
+        match self.context.identity() {
+            Some(_) => self.txn.get_collections(&selector).await,
+            None => {
+                self.node
+                    .with_transaction(self.txn.id())
+                    .get_collections(&selector)
+                    .await
+            }
+        }
+    }
+
     pub(crate) async fn commit(self) -> defra_node::Result<()> {
         self.txn.commit().await
     }

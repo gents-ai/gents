@@ -3,6 +3,7 @@
 //! the page owner would store them. A page is verified by its checks; this
 //! runtime evaluates no page case.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -135,35 +136,37 @@ fn text_of(snapshot: &SourceSnapshot, path: &str) -> Result<String, String> {
 }
 
 /// The entry module and stylesheet, or why they are no bundle: a compile
-/// failure. This runtime bundles no module graph, so every source file but
-/// the entry and the stylesheet is refused.
+/// failure. TypeScript, JSX, and multi-file graphs compile in process via `oxc`;
+/// a single plain `.js`/`.mjs` entry stays as written.
 fn bundle_of(spec: &PageSpec, snapshot: &SourceSnapshot) -> Result<Sealed, String> {
-    let others: Vec<&str> = snapshot
-        .tree
-        .files
-        .iter()
-        .map(|file| file.document.path.as_str())
-        .filter(|path| {
-            role_of(path) == Role::Source
-                && *path != spec.entry
-                && Some(*path) != spec.css.as_deref()
-        })
-        .collect();
-    if !others.is_empty() {
-        return Err(format!(
-            "this runtime bundles a page from its entry module alone; {} would need a bundler it does not ship. Inline them into {}",
-            others.join(", "),
-            spec.entry
-        ));
+    let css = spec
+        .css
+        .as_deref()
+        .map(|path| text_of(snapshot, path))
+        .transpose()?;
+    let mut scripts = BTreeMap::new();
+    for file in &snapshot.tree.files {
+        let path = file.document.path.as_str();
+        if role_of(path) != Role::Source || Some(path) == spec.css.as_deref() {
+            continue;
+        }
+        if path == spec.entry || crate::plugin::ux::compile::is_page_source(path) {
+            scripts.insert(path.to_owned(), text_of(snapshot, path)?);
+        }
     }
-    Ok(Sealed {
-        module: text_of(snapshot, &spec.entry)?,
-        css: spec
-            .css
-            .as_deref()
-            .map(|path| text_of(snapshot, path))
-            .transpose()?,
-    })
+    if !scripts.contains_key(&spec.entry) {
+        text_of(snapshot, &spec.entry)?;
+    }
+    let module = if crate::plugin::ux::is_compiled_entry(std::path::Path::new(&spec.entry))
+        || scripts.len() > 1
+    {
+        crate::plugin::ux::compile::bundle_page_esm(&scripts, &spec.entry)
+            .map_err(|error| error.to_string())?
+            .module
+    } else {
+        text_of(snapshot, &spec.entry)?
+    };
+    Ok(Sealed { module, css })
 }
 
 fn bundle_check(sealed: &SealedPage) -> CheckResult {
@@ -330,5 +333,96 @@ mod tests {
         }
         let check = bundle_check(&sealed("import x from\"react\"\nexport default {}"));
         assert!(check.passed, "{check:?}");
+    }
+
+    #[nuclei::test]
+    async fn a_multifile_tsx_page_workspace_compiles_in_process() {
+        use gents_documents::source_workspace::{
+            SourceFileDocument, SourceTree, SourceWorkspaceDocument, StoredFile,
+        };
+
+        let home = tempfile::tempdir().unwrap();
+        let scratch = ScratchRoot::open(home.path()).unwrap();
+        let now = "2026-12-11T00:00:00.000Z".to_owned();
+        let files = [
+            (
+                "src/page.tsx",
+                "import { Badge } from './components/Badge';\n\
+                 export default { id: 'tsx-demo', name: 'TSX Demo', register(ctx: any) { ctx.registerMany([{ id: 'main', area: 'plugin.pages', render: () => <Badge label=\"ok\" /> }]); } };\n",
+            ),
+            (
+                "src/components/Badge.tsx",
+                "interface Props { label: string }\nexport function Badge({ label }: Props) { return <span>{label}</span>; }\n",
+            ),
+            ("src/page.css", ".badge { color: var(--text); }\n"),
+        ];
+        let snapshot = SourceSnapshot {
+            workspace_doc_id: "bae-page-tsx".to_owned(),
+            tree: SourceTree {
+                header: SourceWorkspaceDocument {
+                    workspace_id: "tsx-demo".to_owned(),
+                    node_did: "did:key:z6MkNode".to_owned(),
+                    kind: SourceKind::Page,
+                    display_name: Some("TSX Demo".to_owned()),
+                    description: None,
+                    spec: json!({"entry":"src/page.tsx","css":"src/page.css"}),
+                    tags: Vec::new(),
+                    membership_rev: 0,
+                    file_count: files.len() as u64,
+                    created_at: now.clone(),
+                    updated_at: now.clone(),
+                },
+                files: files
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (path, text))| StoredFile {
+                        doc_id: format!("bae-file-{index}"),
+                        document: SourceFileDocument {
+                            workspace_doc_id: "bae-page-tsx".to_owned(),
+                            path: (*path).to_owned(),
+                            created_at: now.clone(),
+                            text: Some((*text).to_owned()),
+                            blob: None,
+                        },
+                    })
+                    .collect(),
+            },
+            source_digest: "sha256:page-tsx".to_owned(),
+        };
+        let build = build_page_workspace(PageBuildRequest {
+            scratch: &scratch,
+            snapshot: &snapshot,
+            holder: "test",
+            single_case: None,
+        })
+        .await
+        .unwrap();
+        assert_eq!(build.verdict, Verdict::Verified, "{build:?}");
+        assert!(build.checks.iter().all(|c| c.passed), "{:?}", build.checks);
+        let lease = scratch
+            .acquire(
+                gents_store::local::scratch::ScratchClass::Source,
+                "bae-page-tsx",
+                "test",
+            )
+            .unwrap();
+        let sealed = open_sealed_page(&lease, build.archive_digest.as_deref().unwrap())
+            .unwrap()
+            .unwrap();
+        assert!(
+            sealed.module.contains("react/jsx-runtime"),
+            "{}",
+            sealed.module
+        );
+        assert!(
+            !sealed.module.contains("interface Props"),
+            "{}",
+            sealed.module
+        );
+        assert_eq!(
+            sealed.css.as_deref(),
+            Some(".badge { color: var(--text); }\n")
+        );
+        lease.release().unwrap();
     }
 }

@@ -48,6 +48,23 @@ pub(super) struct MigrationLenses {
     node: identity::Did,
 }
 
+/// Why [`MigrationLenses::apply`] did not commit.
+pub(super) enum MigrationApplyError {
+    View(gents_store::config_client::SchemaViewError),
+    Other(anyhow::Error),
+}
+
+enum ApplyTxnError {
+    Fence(anyhow::Error),
+    Change(SchemaChangeError),
+}
+
+impl From<SchemaChangeError> for ApplyTxnError {
+    fn from(error: SchemaChangeError) -> Self {
+        Self::Change(error)
+    }
+}
+
 impl MigrationLenses {
     /// What the preview shows and its digest covers: each lens's receipt
     /// and lens ID.
@@ -73,12 +90,13 @@ impl MigrationLenses {
         access: &ConfigAccess,
         collection: &str,
         patch: &Value,
-    ) -> Result<()> {
+    ) -> std::result::Result<(), MigrationApplyError> {
         let modules: Vec<lens::LensModule> = self
             .reads
             .iter()
             .map(|lens| lens.modules().context("an admitted lens has modules"))
-            .collect::<Result<Vec<_>>>()?
+            .collect::<Result<Vec<_>>>()
+            .map_err(MigrationApplyError::Other)?
             .into_iter()
             .flatten()
             .collect();
@@ -89,38 +107,50 @@ impl MigrationLenses {
                 lens.fence(&self.node)
                     .context("an admitted lens has a fence")
             })
-            .collect::<Result<_>>()?;
+            .collect::<Result<_>>()
+            .map_err(MigrationApplyError::Other)?;
         let patch = patch.clone();
         let patched = match read_fences(access, &fences).await {
             Ok(held) => {
                 access
                     .transact_schema(move |schema| {
                         Box::pin(async move {
-                            hold_in(schema, &held).await?;
+                            hold_in(schema, &held).await.map_err(ApplyTxnError::Fence)?;
                             schema
                                 .patch_collection_with_migration(&patch, &modules)
                                 .await?;
-                            Ok::<_, anyhow::Error>(())
+                            Ok::<_, ApplyTxnError>(())
                         })
                     })
                     .await
             }
-            Err(error) => Err(error),
+            Err(error) => Err(ApplyTxnError::Fence(error)),
         };
-        patched.map_err(|error| {
-                if let Some(missing) = SchemaChangeError::refused_in(error.as_ref()) {
-                    return anyhow::anyhow!(
-                        "{collection} was not patched: a patch that carries a migration needs both the patch-collection and set-migration node permissions, and this agent lacks {}; the node's administrator grants them",
-                        json!(missing)
-                    );
-                }
+        match patched {
+            Ok(()) => Ok(()),
+            Err(ApplyTxnError::Change(SchemaChangeError::View(error))) => {
+                Err(MigrationApplyError::View(error))
+            }
+            Err(ApplyTxnError::Change(SchemaChangeError::Refused { missing, .. })) => {
+                Err(MigrationApplyError::Other(anyhow::anyhow!(
+                    "{collection} was not patched: a patch that carries a migration needs both the patch-collection and set-migration node permissions, and this agent lacks {}; the node's administrator grants them",
+                    json!(missing)
+                )))
+            }
+            Err(ApplyTxnError::Change(error)) => Err(MigrationApplyError::Other(
+                anyhow::Error::new(error).context(format!("{collection} was not patched")),
+            )),
+            Err(ApplyTxnError::Fence(error)) => {
                 if SourceFenceRefusal::in_chain(error.as_ref()).is_some() {
-                    return anyhow::anyhow!(
+                    return Err(MigrationApplyError::Other(anyhow::anyhow!(
                         "{collection} was not patched: a migration lens changed after the preview; preview the update again"
-                    );
+                    )));
                 }
-                error.context(format!("{collection} was not patched"))
-            })
+                Err(MigrationApplyError::Other(
+                    error.context(format!("{collection} was not patched")),
+                ))
+            }
+        }
     }
 }
 

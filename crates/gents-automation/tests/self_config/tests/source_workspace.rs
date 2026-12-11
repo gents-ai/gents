@@ -1213,3 +1213,121 @@ async fn a_lens_changed_after_its_fence_is_read_refuses_the_view() {
         "a refused view publishes nothing"
     );
 }
+
+#[nuclei::test]
+async fn a_materialized_view_workspace_over_a_policy_collection_is_refused_while_virtual_is_admitted(
+) {
+    let home = tempfile::tempdir().unwrap();
+    let home_path = std::fs::canonicalize(home.path()).unwrap();
+    let (fixture, tools) = fileless_schema_tool("source-view-acp", &home_path).await;
+    fixture
+        .grant_agent_node_permissions(&SCHEMA_PERMISSIONS)
+        .await;
+    let node_access = fixture.node_access();
+    let policy_id = node_access
+        .add_document_policy(
+            "name: SecretNote access\nresources:\n  - name: secret_notes\n    relations:\n      - name: reader\n        types: [actor]\n    permissions:\n      - name: read\n        expr: reader\n      - name: update\n      - name: delete\n",
+        )
+        .await
+        .unwrap();
+    node_access
+        .add_collection(&format!(
+            "type SecretNote @policy(id: \"{policy_id}\", resource: \"secret_notes\") {{ body: String }}"
+        ))
+        .await
+        .unwrap();
+    node_access
+        .write(
+            "source_view_acp.seed",
+            r#"mutation { create_SecretNote(input: {body: "classified"}) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+
+    let case = json!({"documents":{"SecretNote":[{"body":"classified"}]},"expect":[{"body":"classified"}]}).to_string();
+    ok(
+        &tools,
+        json!({"argv":["source","create"],"target_id":"secret_copy","set":{
+            "kind":"view",
+            "spec":{"query":"SecretNote { body }","sdl":"type SecretCopy { body: String }"},
+            "files":{"tests/one.json":case}}}),
+    )
+    .await;
+    verified(&tools, "secret_copy").await;
+    let refused = call(
+        &tools,
+        json!({"argv":["source","preview","install","secret_copy"]}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        refused.contains("SecretNote") && refused.contains("@policy"),
+        "{refused}"
+    );
+    assert!(node_access
+        .collection_version("SecretCopy")
+        .await
+        .unwrap()
+        .is_none());
+
+    ok(
+        &tools,
+        json!({"argv":["source","create"],"target_id":"secret_virtual","set":{
+            "kind":"view",
+            "spec":{"query":"SecretNote { body }","sdl":"type SecretVirtual @materialized(if: false) { body: String }"},
+            "files":{"tests/one.json":case}}}),
+    )
+    .await;
+    let built = verified(&tools, "secret_virtual").await;
+    assert_eq!(built["failed"], 0, "{built}");
+    install(&tools, "secret_virtual").await;
+    let agent_rows = fixture
+        .agent_access()
+        .execute("{ SecretVirtual { body } }")
+        .await
+        .unwrap()["data"]["SecretVirtual"]
+        .clone();
+    assert_eq!(
+        agent_rows,
+        json!([]),
+        "agent without document reader grant sees no SecretNote rows through the virtual view"
+    );
+    assert_eq!(
+        rows(&fixture, "SecretVirtual", "body").await,
+        json!([{"body":"classified"}])
+    );
+}
+
+#[nuclei::test]
+async fn a_multifile_tsx_page_workspace_builds_and_installs_in_process() {
+    let home = tempfile::tempdir().unwrap();
+    let home_path = std::fs::canonicalize(home.path()).unwrap();
+    let (_fixture, tools) = fileless_tool("source-page-tsx", &home_path).await;
+    ok(
+        &tools,
+        json!({"argv":["source","create"],"target_id":"tsx_notes","set":{
+            "kind":"page",
+            "spec":{"entry":"src/page.tsx","css":"src/page.css","display_name":"TSX Notes"},
+            "files":{
+                "src/page.tsx":"import { NoteCard } from './components/NoteCard';\nexport default { id: 'tsx_notes', name: 'TSX Notes', register(ctx: any) { ctx.registerMany([{ id: 'main', area: 'plugin.pages', render: () => <NoteCard title=\"Hi\" /> }]); } };\n",
+                "src/components/NoteCard.tsx":"interface NoteProps { title: string }\nexport function NoteCard({ title }: NoteProps) { return <div className=\"note\">{title}</div>; }\n",
+                "src/page.css":".note { color: var(--text); }\n"
+            }}}),
+    )
+    .await;
+    let built = verified(&tools, "tsx_notes").await;
+    assert_eq!(built["passed"], 0, "{built}");
+    assert_eq!(built["failed"], 0, "{built}");
+    let installed = install(&tools, "tsx_notes").await;
+    assert_eq!(installed["page"], "tsx_notes", "{installed}");
+    let lint = ok(&tools, json!({"argv":["page","lint","tsx_notes"]})).await;
+    assert_eq!(lint["admitted"], true, "{lint}");
+    let page = ok(
+        &tools,
+        json!({"argv":["page","get"],"target_id":"tsx_notes"}),
+    )
+    .await;
+    let module = page["document"]["module"].as_str().unwrap();
+    assert!(module.contains("react/jsx-runtime"), "{module}");
+    assert!(!module.contains("interface NoteProps"), "{module}");
+}

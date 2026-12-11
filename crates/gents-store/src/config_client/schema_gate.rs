@@ -91,6 +91,8 @@ pub enum SchemaChangeError {
         missing: Vec<SchemaPermission>,
     },
     #[error(fmt = gents_protocol::error_chain::held)]
+    View(#[from] super::SchemaViewError),
+    #[error(fmt = gents_protocol::error_chain::held)]
     Client(#[from] ConfigClientError),
 }
 
@@ -104,7 +106,8 @@ impl super::TransactionFailure for SchemaChangeError {
     fn config_client_error(&self) -> Option<&ConfigClientError> {
         match self {
             Self::Client(error) => Some(error),
-            Self::Refused { .. } => None,
+            Self::View(super::SchemaViewError::ConfigClient(error)) => Some(error),
+            Self::Refused { .. } | Self::View(_) => None,
         }
     }
 }
@@ -116,7 +119,7 @@ impl SchemaChangeError {
     ) -> Option<&'e [SchemaPermission]> {
         match gents_protocol::error_chain::find_source::<Self>(error)? {
             Self::Refused { missing, .. } => Some(missing),
-            Self::Client(_) => None,
+            Self::View(_) | Self::Client(_) => None,
         }
     }
 }
@@ -172,18 +175,22 @@ impl SchemaChange<'_> {
     }
 
     /// Patches a collection with `modules` as the migration to the version
-    /// the patch adds, once the gate admits a patch that carries one.
+    /// the patch adds, once the gate admits a patch that carries one and the
+    /// resulting active views satisfy `SchemaView.changeRefusal`.
     pub async fn patch_collection_with_migration(
         &self,
         patch: &Value,
         modules: &[lens::LensModule],
     ) -> Result<(), SchemaChangeError> {
         self.gate(SchemaCall::PatchWithMigration).await?;
+        let before = self.txn.collections().await?;
         let patch = serde_json::to_string(patch).map_err(ConfigClientError::from)?;
         let migration = lens_json(modules)?;
         self.txn
             .patch_collection_with_migration(&patch, &migration)
             .await?;
+        let after = self.txn.collections().await?;
+        super::schema_view::check_change_over(&before, &after)?;
         Ok(())
     }
 
@@ -195,8 +202,8 @@ impl SchemaChange<'_> {
     }
 
     /// Creates the views `sdl` defines over `query`, read through the lens of
-    /// `modules` when there is one: no lens is left registered by a view
-    /// that failed.
+    /// `modules` when there is one: refused views are rejected before creating
+    /// any lens or view, and no lens is left registered by a view that failed.
     pub async fn add_lens_backed_view(
         &self,
         query: &str,
@@ -209,6 +216,8 @@ impl SchemaChange<'_> {
             SchemaCall::View
         };
         self.gate(call).await?;
+        let live = self.txn.collections().await?;
+        super::schema_view::check_view_over(&live, query, sdl)?;
         let lens_id = match modules {
             Some(modules) => Some(self.add_lens(modules).await?),
             None => None,
@@ -276,9 +285,11 @@ impl ConfigAccess {
         let Self::Local(local) = self else {
             return Err(SchemaChangeError::from(ConfigClientError::EmbeddedAccessRequired).into());
         };
+        let window = self.schema_change_window().await;
         let context = local.request_context();
         local
             .run_owned(move |node| async move {
+                let _window = window;
                 let schema = SchemaChange {
                     txn: SchemaTxn::begin(&node, &context).await?,
                 };

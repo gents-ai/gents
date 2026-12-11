@@ -15,7 +15,7 @@ use crate::builtin::self_config::source_install::{
 };
 use futures::future::BoxFuture;
 use gents_documents::source_workspace::{LensBinding, SourceSpec, StoredReceipt, ViewSpec};
-use gents_pack::pack::authoring::export::collection_sdl;
+use gents_pack::pack::authoring::export::{collection_sdl, collection_sdl_without_policy};
 use gents_pack::source::lens::{build_lens_workspace, lens_modules, run_lens, LensBuildRequest};
 use gents_pack::source::page::{build_page_workspace, PageBuildRequest};
 use gents_pack::source::view::{
@@ -163,7 +163,7 @@ impl ConfigCommandTool {
             } else if access.collection_version(&collection).await?.is_none() {
                 Err(format!("{collection} is not a collection on this node"))
             } else {
-                Ok(collection_sdl(&access, &collection).await?)
+                Ok(collection_sdl_without_policy(&access, &collection).await?)
             };
             sources.insert(collection, sdl);
         }
@@ -451,6 +451,7 @@ impl ConfigCommandTool {
                     "digest": build.archive_digest,
                     "artifact_digest": build.artifact_digest,
                     "passed": build.cases.len(),
+                    "failed": 0,
                     "checks": build.checks,
                     "next_call": json!({"argv":["source","preview","install",id]}),
                     "note": (install && kind == SourceKind::Lens).then_some("A verified lens is not installed by its build or by source install: the view or migration that binds it publishes it."),

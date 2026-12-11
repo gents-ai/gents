@@ -70,7 +70,7 @@ pub struct ReachedCollection {
     pub behind_copy: bool,
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 #[error("view {view} is refused over {collection}: {refusal}")]
 pub struct SchemaViewRefused {
     pub view: String,
@@ -219,6 +219,58 @@ fn decoded(versions: Vec<Value>) -> Result<Vec<CollectionVersion>, serde_json::E
     versions.into_iter().map(serde_json::from_value).collect()
 }
 
+/// Refuses a view over `live` that this node must not hold (Lean
+/// `SchemaView.refusal`).
+pub(super) fn check_view_over(
+    live: &[CollectionVersion],
+    query: &str,
+    sdl: &str,
+) -> Result<(), SchemaViewError> {
+    let wrapped = format!("query {{ {} }}", query.trim());
+    let selects =
+        query::parse_query(&wrapped).map_err(|error| SchemaViewError::Query(Box::new(error)))?;
+    let [select] = selects.as_slice() else {
+        return Err(SchemaViewError::SourceCount(selects.len()));
+    };
+    let mut known = RapidHashMap::default();
+    for active in [false, true] {
+        known.extend(
+            live.iter()
+                .filter(|held| held.is_active == active)
+                .map(|held| (held.name.clone(), held.collection_id.clone())),
+        );
+    }
+    let targets = query::parse_sdl_with_known_collections(sdl, known)
+        .map_err(|error| SchemaViewError::Sdl(Box::new(error)))?;
+    if targets.is_empty() {
+        return Err(SchemaViewError::NoTarget);
+    }
+    let reach = reach::reach(&query::select_to_go_json(select), live);
+    match targets.iter().find_map(|target| {
+        refused_view(
+            target,
+            ViewStorage::of(target),
+            target.policy.is_some(),
+            &reach,
+        )
+    }) {
+        Some(refused) => Err(refused.into()),
+        None => Ok(()),
+    }
+}
+
+/// Refuses a schema change leaving `after` from `before` when it introduces or
+/// widens an unpermitted view (Lean `SchemaView.changeRefusal`).
+pub(super) fn check_change_over(
+    before: &[CollectionVersion],
+    after: &[CollectionVersion],
+) -> Result<(), SchemaViewError> {
+    match schema_change_refusal(before, after) {
+        Some(refused) => Err(refused.into()),
+        None => Ok(()),
+    }
+}
+
 impl ConfigAccess {
     /// Refuses a view this node must not hold (Lean `SchemaView.refusal`),
     /// before DefraDB is asked to create it.
@@ -235,38 +287,8 @@ impl ConfigAccess {
     /// rows. The stored source query is
     /// `select_to_go_json` of the one selection the query text parses to.
     pub async fn check_schema_view(&self, query: &str, sdl: &str) -> Result<(), SchemaViewError> {
-        let wrapped = format!("query {{ {} }}", query.trim());
-        let selects = query::parse_query(&wrapped)
-            .map_err(|error| SchemaViewError::Query(Box::new(error)))?;
-        let [select] = selects.as_slice() else {
-            return Err(SchemaViewError::SourceCount(selects.len()));
-        };
         let live = decoded(self.collection_versions().await?)?;
-        let mut known = RapidHashMap::default();
-        for active in [false, true] {
-            known.extend(
-                live.iter()
-                    .filter(|held| held.is_active == active)
-                    .map(|held| (held.name.clone(), held.collection_id.clone())),
-            );
-        }
-        let targets = query::parse_sdl_with_known_collections(sdl, known)
-            .map_err(|error| SchemaViewError::Sdl(Box::new(error)))?;
-        if targets.is_empty() {
-            return Err(SchemaViewError::NoTarget);
-        }
-        let reach = reach::reach(&query::select_to_go_json(select), &live);
-        match targets.iter().find_map(|target| {
-            refused_view(
-                target,
-                ViewStorage::of(target),
-                target.policy.is_some(),
-                &reach,
-            )
-        }) {
-            Some(refused) => Err(refused.into()),
-            None => Ok(()),
-        }
+        check_view_over(&live, query, sdl)
     }
 
     /// Refuses a collection patch that would leave a view this node must not
@@ -286,10 +308,7 @@ impl ConfigAccess {
     async fn check_schema_change(&self, change: SchemaChange) -> Result<(), SchemaViewError> {
         let before = decoded(self.collection_versions().await?)?;
         let after = decoded(self.collection_versions_after(change).await?)?;
-        match schema_change_refusal(&before, &after) {
-            Some(refused) => Err(refused.into()),
-            None => Ok(()),
-        }
+        check_change_over(&before, &after)
     }
 }
 

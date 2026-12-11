@@ -4,20 +4,18 @@ pub(super) fn page(path: &[&str]) -> Option<&'static str> {
     Some(match path {
         ["migration", "workflow"] => {
             r#"A lens transforms existing document values between collection versions. Use one for a derived field or representation change; a nullable field addition alone usually needs none.
-1. Inspect collection get NAME and version list NAME. Record the source VersionID.
-2. Compile and test the lens outside this tool. Read db help schema migration authoring.
-3. Preview collection update with the destination fields and /NAME/IsActive=false in the same patch. Apply next_call and record the new VersionID.
-4. Preview migration set with source, destination and compiled module; apply next_call.
-5. Inspect version get DESTINATION, then preview/apply version activate DESTINATION and collection materialize NAME.
-6. Verify representative documents through an authorized data/query tool.
-Schema preview inspects intent; it does not execute the transform on sample documents. This tool can register modules, but cannot write source files, compile code or query document values. Those steps require separately available tools.
-Next: db help schema migration build; db help schema migration verify."#
+Primary workflow (`config source` + `collection update options.migration`, all in-process):
+1. Author a `config source` workspace with `kind: "lens"` and `spec.use: "migration"` (a preset such as copy/rename/remove/set_default or a `.wat`/`.wasm` module) plus `tests/*.json` cases (config `["help","source","lens"]`).
+2. Run `config source build LENS` (and optionally `config source run LENS`) to test and seal the lens in DefraDB's lens runtime.
+3. Preview `db schema collection preview update NAME` with `options.patch` and `options.migration: {"Lenses":[{"Source":LENS}]}`.
+4. Apply the returned `next_call` with `options.digest` (requires `patch-collection` and `set-migration`), then run `collection materialize NAME` if advancing cached rows and verify via an authorized query tool.
+External fallback (`schema migration set` for an externally compiled Rust `lens_sdk` WASM module): inspect `version list NAME`, preview `collection update` with `/NAME/IsActive=false`, apply `schema migration set` with inline base64 WASM, then `version activate` and `collection materialize`.
+Next: db help schema migration authoring; db help schema migration verify."#
         }
         ["migration", "authoring"] => {
             r#"Write a deterministic transformation from one document object to one document object. Preserve _docID, _deleted and unrelated fields. Define how missing, null and unexpected input values are handled; do not invent historical business values.
-The Rust lens_sdk supplies allocation, stream handling and exported entry points. Keep transformation logic separate enough to test with ordinary JSON before compiling WASM. A reverse transformation is optional, but required if documents must be read through the transition in reverse.
-Discover: db help schema migration authoring rust for complete source; db help schema migration build for its Cargo manifest and build commands; db help schema migration arguments for configurable modules; db help schema migration inverse for reverse semantics.
-The schema tool accepts compiled bytes only. If file editing and compilation tools are unavailable, obtain a tested module from the user or an authorized build agent; do not fabricate base64 or substitute source code for WASM."#
+Primary path (`config source` with `kind: "lens"`, `use: "migration"`): use built-in presets (`copy`, `rename`, `remove`, `set_default`; `copy` and `rename` include `inverse`) or a WAT/WASM module at `src/lens.wat` with `tests/*.json` cases (`{"input":[DOC],"expect":[DOC],"roundtrip"?:true}`); see config `["help","source","lens"]`. Each migration case runs each document alone and enforces `_docID` preservation.
+External fallback (standalone Rust WASM): use `lens_sdk` (`db help schema migration authoring rust`, `build`, `arguments`, `inverse`). Do not fabricate base64 or pass source text to `schema migration set`."#
         }
         ["migration", "authoring", "rust"] => {
             r#"Complete src/lib.rs example: the source has name: String; the destination adds label: String. Forward copies name into label; inverse drops label. Both preserve other keys, including document identity. Supply actual source/destination VersionIDs when registering.
@@ -70,7 +68,8 @@ Adapt the business transformation and test its accepted input domain. This examp
 Next: db help schema migration build; db help schema migration verify."#
         }
         ["migration", "build"] => {
-            r#"For the source in db help schema migration authoring rust, create a standalone Cargo project with this Cargo.toml:
+            r#"Primary path (`config source build LENS`): for a `config source` workspace (`kind: "lens"`, `use: "migration"`), `config source build LENS` validates presets or compiles `.wat`/`.wasm` in-process, seals the artifact, and runs every `tests/*.json` case in DefraDB's lens runtime with no bash or external toolchain required; then pass `{"Lenses":[{"Source":LENS}]}` to `db schema collection update` `options.migration`.
+External Rust `lens_sdk` fallback: for the source in db help schema migration authoring rust, create a standalone Cargo project with this Cargo.toml:
 ```toml
 [package]
 name = "schema_lens"
@@ -91,8 +90,8 @@ cargo test
 cargo build --target wasm32-unknown-unknown
 python3 -c 'import base64,pathlib; print(base64.b64encode(pathlib.Path("target/wasm32-unknown-unknown/debug/schema_lens.wasm").read_bytes()).decode())' > lens.b64
 ```
-Use the actual base64 file contents as Module. Keep the source and Cargo.lock with the artifact. Add tests before relying on cargo test: the template contains no tests by itself. Use debug WASM with lens_sdk 0.8; optimized builds have a known transport-buffer defect. No WASI filesystem, network or console imports are supplied by this lens host.
-Next: db ["schema","migration","set","--help"]; db help schema migration verify."#
+Use the actual base64 file contents as Module for `schema migration set`. Use debug WASM with lens_sdk 0.8 (optimized builds have a known transport-buffer defect). No WASI filesystem, network or console imports are supplied by this lens host.
+Next: db ["schema","collection","update","--help"]; db help schema migration verify."#
         }
         ["migration", "contract"] => {
             r#"A lens module consumes a stream of JSON values and returns one framed result per call. DefraDB schema migration uses document objects; design one output object for each input document.
@@ -146,10 +145,9 @@ Changing the active version does not undo document edits. Reverse traversal requ
 Next: db help schema migration workflow; db help schema migration inverse."#
         }
         ["migration", "verify"] => {
-            r#"Verify the module before publication with ordinary unit tests over JSON objects. Cover missing/null/wrong-type inputs, already-populated destination fields, unrelated fields and _docID preservation. If reverse traversal is required, test inverse(forward(source)) over the intended source domain.
-Also exercise the compiled WASM through a native lens host against representative documents; read db help schema migration verify host for commands. Pure Rust tests cannot detect missing WASM exports, invalid memory framing or SDK build-mode defects. Use an isolated collection/version pair for integration checks before changing production data.
-migration set success proves registration, not successful transformation of every row. version get confirms definitions and transform links; it does not inspect document values. Activation, materialization and data queries may execute transforms and expose data-dependent errors. Read outputs through an authorized data/query tool when execution is in scope.
-If only configuration is requested, inspect the saved definition and state which runtime verification remains undone.
+            r#"Primary path: `config source build LENS` runs every `tests/*.json` case in-process against the sealed WASM module with DefraDB's per-document migration rules (each document runs alone and must keep its `_docID`, plus `roundtrip: true` when testing `inverse`), and `config source run LENS` dry-runs ad-hoc JSON documents (with `options.inverse` for backward).
+Cover missing/null/wrong-type inputs, already-populated destination fields, unrelated fields and _docID preservation. After `collection update` (`options.migration` or `migration set`), `version get` confirms transform links; run `collection materialize` and read outputs through an authorized query tool to verify live documents.
+External fallback: for standalone Rust `lens_sdk` modules, run `cargo test` over JSON objects and exercise compiled WASM with `lens-host` (db help schema migration verify host).
 Next: db help schema migration recovery; db help schema migration contract."#
         }
         ["migration", "verify", "host"] => {

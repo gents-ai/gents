@@ -663,6 +663,33 @@ impl ConfigCommandTool {
         at: &Installing<'_>,
         sealed: &SealedView,
     ) -> Result<String> {
+        enum ViewTxnError {
+            Fence(anyhow::Error),
+            Change(SchemaChangeError),
+        }
+        impl From<SchemaChangeError> for ViewTxnError {
+            fn from(error: SchemaChangeError) -> Self {
+                Self::Change(error)
+            }
+        }
+        let view_refusal = |error: gents_store::config_client::SchemaViewError| -> anyhow::Error {
+            use gents_store::config_client::{SchemaViewError, ViewStorage};
+            let next_call = match &error {
+                SchemaViewError::ConfigClient(_) => return at.failed(error.into()),
+                SchemaViewError::Refused(refused) if refused.storage == ViewStorage::Downsample => {
+                    json!({"tool": gents_protocol::tool_names::DB_TOOL_NAME, "args": {"argv": ["help", "schema", "collections", "downsample"]}})
+                }
+                SchemaViewError::Refused(_) => {
+                    json!({"tool": gents_protocol::tool_names::DB_TOOL_NAME, "args": {"argv": ["help", "schema", "views", "virtual"]}})
+                }
+                _ => Value::Null,
+            };
+            CommandGuidance {
+                message: format!("source {} was not installed: {error}", at.id),
+                next_call,
+            }
+            .into()
+        };
         let definition = &sealed.definition;
         let lens = at.admission.bound.lens.as_ref();
         let call = if definition.lens.is_some() {
@@ -676,6 +703,12 @@ impl ConfigCommandTool {
                 .schema_change_admitted(call)
                 .await
                 .map_err(|error| at.failed(error.into()))?;
+            if let Err(error) = access
+                .check_schema_view(&definition.query, &definition.sdl)
+                .await
+            {
+                return Err(view_refusal(error));
+            }
             return preview_of(
                 at,
                 gate,
@@ -723,8 +756,8 @@ impl ConfigCommandTool {
         let created = access
             .transact_schema(move |schema| {
                 Box::pin(async move {
-                    hold_in(schema, &held).await?;
-                    Ok::<_, anyhow::Error>(
+                    hold_in(schema, &held).await.map_err(ViewTxnError::Fence)?;
+                    Ok::<_, ViewTxnError>(
                         schema
                             .add_lens_backed_view(&query, &sdl, modules.as_deref())
                             .await?,
@@ -732,7 +765,11 @@ impl ConfigCommandTool {
                 })
             })
             .await
-            .map_err(lens_failed)?;
+            .map_err(|error| match error {
+                ViewTxnError::Fence(error) => lens_failed(error),
+                ViewTxnError::Change(SchemaChangeError::View(error)) => view_refusal(error),
+                ViewTxnError::Change(error) => at.failed(error.into()),
+            })?;
         let collections: Vec<Value> = created
             .versions
             .iter()

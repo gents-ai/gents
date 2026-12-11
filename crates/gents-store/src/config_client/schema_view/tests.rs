@@ -1056,3 +1056,104 @@ async fn a_dropped_schema_change_decision_discards_its_staging_transaction() {
         .expect("the dropped decision's transaction is discarded");
     server.abort();
 }
+
+const IDENTITY_LENS_WASM: &[u8] = &[
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x0a, 0x02, 0x60, 0x00, 0x01, 0x7f, 0x60,
+    0x01, 0x7f, 0x01, 0x7f, 0x02, 0x0d, 0x01, 0x04, b'l', b'e', b'n', b's', 0x04, b'n', b'e', b'x',
+    b't', 0x00, 0x00, 0x03, 0x03, 0x02, 0x01, 0x00, 0x05, 0x03, 0x01, 0x00, 0x01, 0x07, 0x1e, 0x03,
+    0x06, b'm', b'e', b'm', b'o', b'r', b'y', 0x02, 0x00, 0x05, b'a', b'l', b'l', b'o', b'c', 0x00,
+    0x01, 0x09, b't', b'r', b'a', b'n', b's', b'f', b'o', b'r', b'm', 0x00, 0x02, 0x0a, 0x0c, 0x02,
+    0x05, 0x00, 0x41, 0x80, 0x08, 0x0b, 0x04, 0x00, 0x10, 0x00, 0x0b,
+];
+
+#[nuclei::test]
+async fn schema_change_enforces_view_acp_for_lens_backed_views_and_migrations() {
+    use crate::config_client::schema_gate::SchemaChangeError;
+
+    let Ledgers { store, owner, .. } = ledgers("schema-change-view-acp").await;
+    let stranger = unrelated_document_reader(&store.node).await;
+    let modules = vec![lens::LensModule::from_bytes(IDENTITY_LENS_WASM.to_vec())];
+
+    let refused = owner
+        .transact_schema({
+            let modules = modules.clone();
+            move |schema| {
+                Box::pin(async move {
+                    schema
+                        .add_lens_backed_view(
+                            "Ledger { entry }",
+                            "type LedgerMat { entry: String }",
+                            Some(&modules),
+                        )
+                        .await
+                })
+            }
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            refused,
+            SchemaChangeError::View(SchemaViewError::Refused(ref r))
+                if r.collection == "Ledger" && r.refusal == SchemaViewRefusal::ProtectedSource
+        ),
+        "{refused:?}"
+    );
+    assert!(owner
+        .collection_version("LedgerMat")
+        .await
+        .unwrap()
+        .is_none());
+
+    let created = owner
+        .transact_schema({
+            let modules = modules.clone();
+            move |schema| {
+                Box::pin(async move {
+                    schema
+                        .add_lens_backed_view(
+                            "Ledger { entry }",
+                            "type LedgerVirtual @materialized(if: false) { entry: String }",
+                            Some(&modules),
+                        )
+                        .await
+                })
+            }
+        })
+        .await
+        .unwrap();
+    assert!(created.lens_id.is_some());
+    assert_eq!(rows(&owner, "LedgerVirtual", "entry").await.len(), 1);
+    assert_eq!(
+        rows(&stranger, "LedgerVirtual", "entry").await,
+        [] as [Value; 0]
+    );
+
+    let Readings { owner, repoint, .. } = readings("schema-change-migration-view-acp").await;
+    copy_readings(owner.clone()).await.unwrap();
+    let before_query = versions_of(&owner, "Readings").await[0]["Query"].clone();
+    let refused = owner
+        .transact_schema(move |schema| {
+            Box::pin(async move {
+                schema
+                    .patch_collection_with_migration(&repoint, &modules)
+                    .await
+            })
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            refused,
+            SchemaChangeError::View(SchemaViewError::Refused(ref r))
+                if r.view == "ReadingsCopy"
+                    && r.collection == "Meter"
+                    && r.refusal == SchemaViewRefusal::ProtectedSource
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(
+        versions_of(&owner, "Readings").await[0]["Query"],
+        before_query
+    );
+}

@@ -775,10 +775,18 @@ impl SchemaTool {
                 patch.insert(0,json!({"op":"test","path":format!("/{}/VersionID",target()?),"value":before["VersionID"]}));
                 match &migration {
                     Some(migration) => {
-                        migration
+                        match migration
                             .apply(access, target()?, &Value::Array(patch))
-                            .await?;
-                        json!({"collection":access.collection_version(target()?).await?,"migration":migration.seen()})
+                            .await
+                        {
+                            Ok(()) => {
+                                json!({"collection":access.collection_version(target()?).await?,"migration":migration.seen()})
+                            }
+                            Err(migration::MigrationApplyError::View(error)) => {
+                                return Ok(Err(view_change_failure(error)))
+                            }
+                            Err(migration::MigrationApplyError::Other(error)) => return Err(error),
+                        }
                     }
                     None => match access
                         .patch_collection_schema(target()?, &Value::Array(patch))
