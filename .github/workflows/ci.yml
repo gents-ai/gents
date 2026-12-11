@@ -128,6 +128,7 @@ jobs:
       archives: ${{ steps.plan.outputs.archives }}
       shards: ${{ steps.plan.outputs.shards }}
       desktop_ui: ${{ steps.plan.outputs.desktop_ui }}
+      lint_variants: ${{ steps.plan.outputs.lint_variants }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -501,18 +502,22 @@ jobs:
         with:
           unit: lint
 
-  # The builds beside the product's: clippy over the live suites, the CLI's
-  # Vera feature and gents-loop for WASI each in their own incremental tree,
-  # plus the desktop app's native-e2e capability check, for the crates the
-  # change reaches.
+  # The builds beside the product's: clippy over the live suites, the CLI and
+  # desktop-bridge Vera checks, gents-loop for WASI and the desktop app's
+  # native-e2e capability check. Each selected variant runs as its own matrix
+  # job in its own incremental side tree so the heavy checks run in parallel.
   lint-variants:
+    name: lint-variants (${{ matrix.variant }})
     needs: plan
     if: >-
       (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository) &&
       contains(fromJSON(needs.plan.outputs.jobs), 'lint-variants')
     runs-on: ${{ fromJSON(needs.plan.outputs.plan).runs_on.portable }}
-    timeout-minutes: 90
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.lint_variants) }}
     env:
       GATE_PLAN: ${{ needs.plan.outputs.plan }}
       CARGO_BUILD_JOBS: ${{ fromJSON(needs.plan.outputs.plan).build_jobs.portable || vars.CARGO_BUILD_JOBS || '12' }}
@@ -525,15 +530,16 @@ jobs:
         if: runner.os == 'macOS' && runner.environment == 'self-hosted'
         run: .github/scripts/host-runtime-service.sh record
 
-      - uses: ./.github/actions/rust-runner
+      - if: matrix.variant != 'desktop-capabilities'
+        uses: ./.github/actions/rust-runner
         with:
           role: portable
 
-      - name: Check the live suites, the Vera and WASI builds and the desktop capabilities
-        run: make gate-run JOB=lint-variants
+      - name: Check ${{ matrix.variant }}
+        run: make gate-run JOB="lint-variants:${{ matrix.variant }}"
 
       - name: Show Rust build cache stats
-        if: always()
+        if: always() && matrix.variant != 'desktop-capabilities'
         run: .github/scripts/show-sccache-stats.sh
 
       # Read-only; fails the job when one of its steps stopped the host's live node.
@@ -545,7 +551,7 @@ jobs:
         if: success()
         uses: ./.github/actions/gate-record
         with:
-          unit: lint-variants
+          unit: ${{ matrix.unit }}
 
   # Proofs, the files generated from them, the one-consumer-per-family scan
   # and, when the foundation group does not run them, the structure ratchets.
