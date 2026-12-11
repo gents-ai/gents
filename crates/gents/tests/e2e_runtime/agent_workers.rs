@@ -536,38 +536,32 @@ async fn a_request_waiting_on_a_tool_call_gives_its_worker_back() {
     )
     .await;
 
-    // One worker per level: the second request is claimed only because the
-    // first gave its worker back for the wait.
-    let second = read_when_changed(
+    // One worker per level: the second request runs to its end while the first
+    // only waits, which the level allows only because the first gave its worker
+    // back for the wait.
+    let second = crate::support::live_inference::wait_for_request_terminal(
         &agent_access,
-        "AgentRequest",
-        "the second request claimed while the first only waits",
-        async || {
-            let rows = agent_access
-                .read_data(
-                    r#"{ AgentRequest(filter: { request_id: { _eq: "agent-workers-second" } }) { lifecycle_state } }"#,
-                )
-                .await;
-            let state = rows["AgentRequest"]
-                .as_array()
-                .and_then(|rows| rows.first())
-                .and_then(|row| row["lifecycle_state"].as_str())
-                .unwrap_or_default()
-                .to_owned();
-            if matches!(state.as_str(), "claimed" | "processing") {
-                Ok(state)
-            } else {
-                Err(format!("{rows}"))
-            }
-        },
+        "agent-workers-second",
     )
     .await;
+    assert_eq!(
+        second, "completed",
+        "the level ran the second request while the first waits: {second}"
+    );
+    let tool_calls = agent_access
+        .read_data(&format!(
+            r#"{{ AgentToolCall(filter: {{ request_id: {{ _eq: "{escaped}" }}, tool_name: {{ _eq: "bash" }} }}) {{ started_at completed_at }} }}"#
+        ))
+        .await;
+    let waiting = tool_calls["AgentToolCall"].as_array().is_some_and(|rows| {
+        rows.iter()
+            .any(|row| !row["started_at"].is_null() && row["completed_at"].is_null())
+    });
     assert!(
-        matches!(second.as_str(), "claimed" | "processing"),
-        "the level admitted the second request while the first only waits: {second}"
+        waiting,
+        "the first request left its foreground tool call before the second ended: {tool_calls}"
     );
 
-    backend.wait_for_in_flight(1).await;
     held.release_line().await;
     backend.release(SECOND_HELD);
     for id in &request_ids {
