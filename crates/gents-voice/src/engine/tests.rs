@@ -664,6 +664,60 @@ async fn a_lone_thank_you_over_the_agents_work_leaves_it_running_but_a_deliberat
     assert_eq!(agent.sent.lock().unwrap().len(), 1);
 }
 
+/// The live retest: a sniff came back as "sigh" and was sent as a turn.
+#[tokio::test(start_paused = true)]
+async fn a_sound_is_never_sent_however_long_it_was_voiced() {
+    let (base, _) = speech_service("Sigh.").await;
+    let agent = Recorder::default();
+    let (media, heard, _) = media_host(after_silence(&vowel(16_000)));
+    let voice = converse(
+        agent.clone(),
+        profile(&base),
+        Vec::new(),
+        media,
+        heard,
+        VoiceLog::off(),
+    )
+    .await
+    .unwrap();
+    let mut phase = voice.phase();
+    reaches(&mut phase, Phase::Hearing).await;
+    reaches(&mut phase, Phase::Listening).await;
+    assert!(
+        agent.sent.lock().unwrap().is_empty(),
+        "{:?}",
+        agent.sent.lock().unwrap()
+    );
+}
+
+#[test]
+fn sounds_are_tags_or_sound_words_alone() {
+    for said in [
+        "sigh",
+        "Sigh.",
+        "[sniff]",
+        "(coughs)",
+        "*sighs*",
+        "[sniff] (cough)",
+        "Heh heh heh.",
+        "Ha, ha!",
+        "Clears throat.",
+    ] {
+        assert!(super::sound(said), "{said}");
+    }
+    for said in [
+        "Sigh, that broke again.",
+        "[sniff] Stop.",
+        "Laugh at this one.",
+        "Okay.",
+        "",
+        "(",
+        "Thank you.",
+    ] {
+        assert!(!super::sound(said), "{said}");
+    }
+}
+
 #[test]
 fn phantoms_are_whole_transcripts_only() {
     for said in [

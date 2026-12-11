@@ -1,6 +1,6 @@
 use std::future::Future;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use gents_documents::VoiceProfile;
@@ -57,6 +57,32 @@ const PHANTOMS: &[&str] = &[
 ];
 /// Saying "thank you" voices about half a second; a phantom comes from less.
 const PHANTOM_VOICED_MILLIS: u32 = 400;
+/// What transcription writes for a sound that was no speech: a sniff heard
+/// over a reply came back as "sigh". Unlike a phantom, nobody says one of
+/// these as a request, so a transcript of nothing else is never a turn.
+const SOUNDS: &[&str] = &[
+    "sigh",
+    "sighs",
+    "sniff",
+    "sniffs",
+    "sniffle",
+    "sniffles",
+    "cough",
+    "coughs",
+    "breath",
+    "breathing",
+    "inhale",
+    "exhale",
+    "laugh",
+    "laughs",
+    "laughter",
+    "heh",
+    "ha",
+    "haha",
+    "hah",
+    "ahem",
+    "clears throat",
+];
 /// A transcript ending in one of these trails off, however it is punctuated:
 /// transcription closes nearly every pause with a period.
 const TRAILING: &[&str] = &[
@@ -69,6 +95,24 @@ const TRAILING: &[&str] = &[
 fn phantom(text: &str) -> bool {
     let heard = decide::words(text).join(" ");
     PHANTOMS.contains(&heard.as_str())
+}
+
+/// Whether `text` is nothing but sounds: tags transcription writes for them
+/// ("[sniff]", "(coughs)", "*sighs*"), or one of `SOUNDS`, repeated or not
+/// ("heh heh heh").
+fn sound(text: &str) -> bool {
+    static TAGS: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*").expect("tag pattern"));
+    let untagged = TAGS.replace_all(text, " ");
+    if untagged != text && !untagged.chars().any(char::is_alphanumeric) {
+        return true;
+    }
+    let words = decide::words(text);
+    let heard = words.join(" ");
+    SOUNDS.contains(&heard.as_str())
+        || words.len() > 1
+            && words.iter().all(|word| *word == words[0])
+            && SOUNDS.contains(&words[0].as_str())
 }
 
 /// Whether `text` stops mid-thought: on a trailing word, an ellipsis, a comma
@@ -699,6 +743,12 @@ where
         self.show(String::new());
         let text = self.correct(text);
         if text.trim().is_empty() {
+            return self.apply(Event::Noise).await;
+        }
+        if sound(&text) {
+            self.log.line(format_args!(
+                "dropped {text:?} ({voiced}ms voiced): a sound, not speech"
+            ));
             return self.apply(Event::Noise).await;
         }
         if phantom(&text) {
