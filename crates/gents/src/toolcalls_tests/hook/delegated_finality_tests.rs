@@ -445,7 +445,7 @@ async fn child_claim(fixture: &Fixture, doc: &str) -> String {
     else {
         return "unavailable".into();
     };
-    let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+    let authority = gents_store::test_support::no_enrollment_authority();
     let verifier = AgentRequestAdmissionVerifier::new(
         fixture.node.clone(),
         fixture.runtime.clone(),
@@ -774,7 +774,7 @@ async fn child_claim_raced(fixture: &Fixture, doc: &str, races: &[String]) -> St
         .into_iter()
         .find(|request| request.doc_id == doc)
         .expect("the published child request is pending for the child");
-    let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+    let authority = gents_store::test_support::no_enrollment_authority();
     let verifier = AgentRequestAdmissionVerifier::new(
         fixture.node.clone(),
         fixture.runtime.clone(),
@@ -928,7 +928,7 @@ async fn dropped_commit_ack_recovery_matches_the_lean_model() {
             .into_iter()
             .find(|request| request.doc_id == doc)
             .expect("child sees its published opening");
-        let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+        let authority = gents_store::test_support::no_enrollment_authority();
         let verifier = AgentRequestAdmissionVerifier::new(
             fixture.node.clone(),
             fixture.runtime.clone(),

@@ -265,7 +265,7 @@ async fn interrupt_latched_at_the_claim_terminalizes_before_execution_begins() {
     let (_, client_claim) = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
         node.clone(),
         agent_config.node_identity().clone(),
-        gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
+        gents_store::test_support::no_enrollment_authority(),
     )
     .verify_fresh_for_claim_with_identity(&request, agent_config.agent_identity.as_ref())
     .await

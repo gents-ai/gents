@@ -110,7 +110,7 @@ impl LoopbackEndpoint {
             generate_seed().expect("generate loopback pinc seed"),
             std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
         );
-        let edge = gents_store::test_support::test_edge();
+        let edge = crate::test_support::test_edge();
         let (transport, events, _, task) = spawn_endpoint(config, edge.clone()).await.unwrap();
         Self {
             transport,

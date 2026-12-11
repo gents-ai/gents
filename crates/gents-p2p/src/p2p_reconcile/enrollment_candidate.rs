@@ -47,7 +47,8 @@ pub async fn request_renewal_offer(
         admin_pinned(node, network_id, admin_did).await?,
         "renewal owner is not pinned"
     );
-    let p2p = crate::node_access::operations(node).context("this node has no P2P transport")?;
+    let p2p =
+        gents_store::node_access::operations(node).context("this node has no P2P transport")?;
     let (ticket_peer, _) = parse_public_peer_addr(server_ticket)?;
     anyhow::ensure!(
         ticket_peer.to_string() == server_peer,
@@ -155,7 +156,8 @@ pub async fn request_enrollment_sealed_to(
     listen: Option<std::net::SocketAddr>,
 ) -> Result<EnrollmentRequestRecord> {
     let listen = listen.map(|address| address.to_string());
-    let p2p = crate::node_access::operations(node).context("this node has no P2P transport")?;
+    let p2p =
+        gents_store::node_access::operations(node).context("this node has no P2P transport")?;
     let offer = decode_offer(offer_token).context("decoding server enrollment offer")?;
     verify_enrollment_offer(&p2p, identity, &offer).await?;
     // A sealed pairing request bootstraps a joining device that has not yet

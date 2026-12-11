@@ -37,8 +37,8 @@ async fn served_home(
                     identity.clone(),
                 )),
         )
-        .with_pinc(gents_p2p::test_support::transport::test_p2p_config(
-            &gents_p2p::test_support::transport::TestP2pAdmission::default(),
+        .with_pinc(gents_store::test_support::transport::test_p2p_config(
+            &gents_store::test_support::transport::TestP2pAdmission::default(),
             data_dir,
         ))
         .with_node_identity_did(principal)
@@ -135,7 +135,7 @@ async fn assert_access_control(
         admitted.is_err(),
         "P2P admits exactly the application collections the model admits: {outcome:?}"
     );
-    let replicated = gents_p2p::node_access::operations(node)
+    let replicated = gents_store::node_access::operations(node)
         .expect("P2P transport")
         .get_collections()
         .await

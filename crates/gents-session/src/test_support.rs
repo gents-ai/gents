@@ -741,7 +741,7 @@ pub async fn test_p2p_home(name: &str) -> gents_documents::test_support::SignedH
         name,
         crate::test_support::no_lifecycle_plugins(),
         std::sync::Arc::new(|home, builder| {
-            builder.with_pinc(gents_p2p::test_support::transport::test_p2p_config(
+            builder.with_pinc(gents_store::test_support::transport::test_p2p_config(
                 &Default::default(),
                 &home.join("data"),
             ))

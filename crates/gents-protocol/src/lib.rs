@@ -21,6 +21,7 @@ pub mod error_chain;
 pub mod event_delivery;
 pub mod file_changes;
 pub mod file_inventory;
+pub mod flush_while_polling;
 pub mod goal;
 pub mod goal_control;
 pub mod goal_names;

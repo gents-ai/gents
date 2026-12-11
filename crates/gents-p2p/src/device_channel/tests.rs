@@ -14,7 +14,9 @@ use super::letter::{Answer, Ask, Letter, Sealed};
 use super::{admit, fresh, remembered, takes_answer, AskKind, DeviceChannelHandler, Verdict};
 use super::{Desk as _, RemoteDevice, PROTOCOL};
 use crate::test_support::device_desk::MemoryDesk;
-use crate::test_support::transport::{test_p2p_config, wait_for_listen_addr, TestP2pAdmission};
+use gents_store::test_support::transport::{
+    test_p2p_config, wait_for_listen_addr, TestP2pAdmission,
+};
 
 const HOME: &str = "home";
 

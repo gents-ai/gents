@@ -22,6 +22,7 @@ default = [
     "defra-node/http",
     "defra-node/p2p",
     "defra-node/wasmtime-runtime",
+    "gents-store/p2p",
 ]
 vera = ["gents-store/vera", "gents-p2p/vera", "dep:objc2-core-foundation", "dep:objc2-io-kit", "dep:zbus"]
 typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-inference/typescript", "gents-p2p/typescript", "gents-pack/typescript", "gents-session/typescript", "gents-tools/typescript", "gents-toolcalls/typescript", "gents-automation/typescript", "gents-observe/typescript"]
@@ -93,11 +94,7 @@ security-framework = { version = "3.7.0", features = ["OSX_10_15"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFRunLoop"], optional = true }
 objc2-io-kit = { version = "0.3.2", default-features = false, features = ["std", "libc", "pwr_mgt"], optional = true }
 
-[target.'cfg(target_vendor = "apple")'.dependencies]
-tracing-oslog = "0.3"
-
 [target.'cfg(target_os = "linux")'.dependencies]
-tracing-journald = "0.3"
 zbus = { version = "5.9", optional = true }
 
 [target.'cfg(windows)'.dependencies]

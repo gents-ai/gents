@@ -104,7 +104,7 @@ async fn serve_with(
         }
     });
     let p2p = transport_account.map(|_| {
-        gents_p2p::test_support::transport::test_p2p_config(&Default::default(), &home.data)
+        gents_store::test_support::transport::test_p2p_config(&Default::default(), &home.data)
     });
     let store = ProtectedBackendStore::open(&home.data, &home.key, &home.lock).await?;
     let store = match owing {

@@ -352,11 +352,11 @@ async fn author_authority(
     let [context] = contexts.as_slice() else {
         return Ok(AuthorAuthority::LacksGrant);
     };
-    let mut fields = context.clone();
-    if let Some(object) = fields.as_object_mut() {
-        object.remove("_docID");
-    }
-    let Some(tools_id) = selected_tools(node_did, &fields) else {
+    let Some(tools_id) = context[gents_store::collection::Collection::Tools.unique_field()]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+    else {
         return Ok(AuthorAuthority::LacksGrant);
     };
     let tools = access
@@ -430,19 +430,6 @@ pub async fn operator_pairing_statuses(access: &ConfigAccess) -> anyhow::Result<
         }
     }
     Ok(pairings)
-}
-
-fn selected_tools(node: &str, context: &Value) -> Option<String> {
-    gents_documents::references_of(
-        gents_store::collection::Collection::AgentContext,
-        context,
-        node,
-    )
-    .ok()?
-    .into_iter()
-    .find(|reference| reference.collection == gents_store::collection::Collection::Tools)
-    .map(|reference| reference.id)
-    .filter(|id| !id.is_empty())
 }
 
 #[cfg(test)]

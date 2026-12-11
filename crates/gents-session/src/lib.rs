@@ -5,6 +5,7 @@
 pub mod exec;
 pub mod file_contents;
 pub mod log_rate;
+pub mod native_logging;
 pub mod operations;
 pub mod request;
 pub mod session;

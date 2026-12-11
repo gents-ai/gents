@@ -174,7 +174,7 @@ fn bs58_sig(signature: &[u8]) -> String {
 }
 
 pub async fn wait_for_peer_identity(node: &EmbeddedNode) -> (String, String) {
-    let p2p = crate::node_access::operations(node).expect("p2p enabled");
+    let p2p = gents_store::node_access::operations(node).expect("p2p enabled");
     let peer_id = nuclei::time::timeout(Duration::from_secs(15), p2p.local_peer_id())
         .await
         .expect("P2P peer id deadline")
@@ -273,7 +273,7 @@ pub async fn signed_enrollment_offer(
         response.errors
     );
 
-    let p2p = crate::node_access::operations(node).expect("p2p enabled");
+    let p2p = gents_store::node_access::operations(node).expect("p2p enabled");
     let server_peer = p2p.local_peer_id().await.expect("server peer id");
     let server_ticket = p2p
         .shareable_address()

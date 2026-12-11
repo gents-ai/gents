@@ -40,8 +40,8 @@ impl GraphqlEnrollmentStore {
                 .await?,
             "renewal intent signature is invalid"
         );
-        let p2p =
-            crate::node_access::operations(&self.node).context("runtime P2P is unavailable")?;
+        let p2p = gents_store::node_access::operations(&self.node)
+            .context("runtime P2P is unavailable")?;
         let local_peer = timeout(Duration::from_secs(20), p2p.local_peer_id())
             .await?
             .map_err(anyhow::Error::msg)?;

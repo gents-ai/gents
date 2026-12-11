@@ -540,7 +540,7 @@ async fn serve_foreground(
         .as_deref()
         .map(read_metrics_auth_token)
         .transpose()?;
-    let stderr = gents::runtime::native_logging::Stderr::new(args.system_log);
+    let stderr = gents_session::native_logging::Stderr::new(args.system_log);
     let home_dir = resolve_home_dir(args.home.as_deref());
     if !nuclei::fs::try_exists(&home_dir).await? {
         stderr.write(&format!("Error: {} does not exist", home_dir.display()));
@@ -1154,7 +1154,7 @@ async fn serve_foreground(
                 None => enrollment_network_once_active(&node, identity.as_ref(), &node_name).await?,
             };
             if let (Some(p2p), Some(network)) =
-                (gents_p2p::node_access::operations(&node), enrollment_network)
+                (gents_store::node_access::operations(&node), enrollment_network)
             {
                 *enrollment_offer_issuer.write().await =
                     Some(gents_p2p::p2p_reconcile::EnrollmentOfferIssuer::new(
@@ -2193,7 +2193,7 @@ async fn load_local_server_p2p_status(
             "p2p_admission": admission,
         })),
         P2pTransportArg::Pinc => {
-            let p2p = gents_p2p::node_access::operations(node).ok_or_else(|| {
+            let p2p = gents_store::node_access::operations(node).ok_or_else(|| {
                 anyhow::anyhow!(
                     "P2P transport was requested but is not available on the embedded node"
                 )

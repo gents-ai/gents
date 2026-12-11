@@ -9,7 +9,7 @@ use gents_store::local::document_acp::{DevicePart, HomeDevice};
 use gents_store::test_support::found_on_node;
 
 use super::{node_hubs, run_device_hub, DeviceHubError, MAX_HUBS};
-use crate::test_support::transport::{
+use gents_store::test_support::transport::{
     test_p2p_config, wait_for_connected_peer, wait_for_listen_addr, TestP2pAdmission,
 };
 

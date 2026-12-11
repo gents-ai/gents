@@ -193,10 +193,10 @@ mod tests {
         PluginActorDeclaration,
     };
     use crate::plugin::test_fixtures::build_plugin_afb;
-    use gents_p2p::test_support::transport::{test_p2p_config, TestP2pAdmission};
     use gents_store::local::home::NodeConfigure;
     use gents_store::local::pack_kv::PackKvStore;
     use gents_store::node_extension::Extensions;
+    use gents_store::test_support::transport::{test_p2p_config, TestP2pAdmission};
     use gents_store::test_support::TestStore;
     use serde_json::json;
 
@@ -388,7 +388,7 @@ mod tests {
 
     #[nuclei::test(threads = 4)]
     async fn two_node_p2p_wasm_actors_exchange_verified_frames_and_persist_kv() {
-        use gents_p2p::test_support::transport::wait_for_listen_addr;
+        use gents_store::test_support::transport::wait_for_listen_addr;
 
         let dir_a = tempfile::tempdir().expect("dir_a");
         let dir_b = tempfile::tempdir().expect("dir_b");
@@ -573,7 +573,7 @@ mod tests {
 
     #[nuclei::test(threads = 4)]
     async fn unreachable_peer_does_not_head_of_line_block_live_peer_p2p_send() {
-        use gents_p2p::test_support::transport::wait_for_listen_addr;
+        use gents_store::test_support::transport::wait_for_listen_addr;
         use gents_store::test_support::STALL_CEILING;
 
         let dir_a = tempfile::tempdir().expect("tempdir a");

@@ -172,9 +172,10 @@ async fn lean_stream_waiter_schedules_match_the_canonical_write_gate() {
                         let flush = flush_future.take().expect("queued flush future");
                         let stream_ref = stream.as_mut().expect("stream generator is alive");
                         let progress = stream_ref.next();
-                        let mut combined = Box::pin(
-                            gents_loop::stream_processor::flush_while_polling(flush, progress),
-                        );
+                        let mut combined =
+                            Box::pin(gents_protocol::flush_while_polling::flush_while_polling(
+                                flush, progress,
+                            ));
                         assert!(poll_once(combined.as_mut()).is_pending());
                         assert!(
                             stream_acquired.load(Ordering::Acquire),

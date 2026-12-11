@@ -13,7 +13,8 @@ test-home-guard = ["gents-store/test-home-guard"]
 test-fixtures = ["test-home-guard"]
 
 [dependencies]
-gents = { path = "../gents" }
+defra-node = { workspace = true, features = ["p2p"] }
+gents-automation = { workspace = true }
 gents-store = { workspace = true }
 gents-session = { workspace = true }
 gents-desktop-core.workspace = true
@@ -61,5 +62,4 @@ gents-service = { path = ".", features = ["test-home-guard", "test-fixtures"] }
 gents-desktop-core = { workspace = true, features = ["test-fixtures", "typescript"] }
 gents-workspace-hack = { workspace = true }
 gents-lean-vocab.workspace = true
-gents = { path = "../gents", features = ["test-fixtures", "typescript"] }
 gents-store = { workspace = true, features = ["test-fixtures"] }

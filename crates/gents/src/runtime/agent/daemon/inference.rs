@@ -827,7 +827,7 @@ pub(super) mod tests {
         member_access: &gents_store::config_client::ConfigAccess,
         agent_config: &ResolvedAgent,
         member: &dyn NodeIdentity,
-        fence: &gents_p2p::p2p_reconcile::enrollment_reconcile::EnrollmentAuthorizationFence,
+        fence: &gents_protocol::enrollment::EnrollmentAuthorizationFence,
         suffix: &str,
     ) -> AgentRequest {
         let mut create = gents_protocol::request_admission::AgentRequestCreate::base(
@@ -1515,7 +1515,7 @@ pub(super) mod tests {
             held_daemon_fixture("daemon-enrollment-final-claim").await;
         let node = db.node.clone();
         let fence = |sequence: u64, request_id: &str| {
-            gents_p2p::p2p_reconcile::enrollment_reconcile::EnrollmentAuthorizationFence {
+            gents_protocol::enrollment::EnrollmentAuthorizationFence {
                 network_id: "network-1".into(),
                 request_id: request_id.into(),
                 admin_did: agent_config.node_did().to_string(),
@@ -1550,7 +1550,7 @@ pub(super) mod tests {
                 gents_session::request::admission::AgentRequestAdmissionVerifier::new(
                     node.clone(),
                     agent_config.node_identity().clone(),
-                    authority_handle,
+                    std::sync::Arc::new(authority_handle),
                 ),
             ..AgentDaemonInit::for_test(&node, agent_config.clone(), calls.clone())
         })

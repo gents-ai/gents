@@ -160,7 +160,7 @@ where
                 let stream = &mut stream;
                 let (flushed, item) = box_stream_branch(move || async move {
                     let progress = stream.next();
-                    crate::runtime::agent::stream_processor::flush_while_polling(
+                    gents_protocol::flush_while_polling::flush_while_polling(
                         processor.flush_pending(), progress,
                     ).await
                 }).await;

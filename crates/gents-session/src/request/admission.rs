@@ -15,12 +15,11 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::{AgentRequest, AgentRequestRow};
 use serde::Deserialize;
 
-use gents_p2p::p2p_reconcile::EnrollmentAuthorityHandle;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::request_receipt::{
     row_admission, row_signing_fields, verify_auxiliary_request_shape,
 };
-use gents_store::identity::NodeIdentity;
+use gents_store::identity::{EnrollmentAuthorizationLookup, NodeIdentity};
 
 #[derive(Debug)]
 pub enum AgentRequestAdmissionError {
@@ -634,7 +633,7 @@ impl ClientClaimAdmission {
 pub struct AgentRequestAdmissionVerifier {
     node: Arc<EmbeddedNode>,
     identity: Arc<dyn NodeIdentity>,
-    enrollment: EnrollmentAuthorityHandle,
+    enrollment: Arc<dyn EnrollmentAuthorizationLookup>,
     operator_tool_root: Option<std::path::PathBuf>,
 }
 
@@ -642,7 +641,7 @@ impl AgentRequestAdmissionVerifier {
     pub fn new(
         node: Arc<EmbeddedNode>,
         identity: Arc<dyn NodeIdentity>,
-        enrollment: EnrollmentAuthorityHandle,
+        enrollment: Arc<dyn EnrollmentAuthorizationLookup>,
     ) -> Self {
         Self {
             node,
@@ -1744,7 +1743,6 @@ mod tests {
 
     use super::AgentRequestAdmissionVerifier;
     use crate::request::lifecycle::{ExecutionOrigin, RequestIdentity};
-    use gents_p2p::p2p_reconcile::enrollment_authority_channel;
     use gents_protocol::request_admission::{
         AgentRequestAdmissionRecord, AgentRequestCreate, RequestScope,
     };
@@ -1756,7 +1754,7 @@ mod tests {
         let verifier = AgentRequestAdmissionVerifier::new(
             fixture.node().clone(),
             fixture.runtime().clone(),
-            enrollment_authority_channel().1,
+            gents_store::test_support::no_enrollment_authority(),
         );
         let default_did = fixture.agent().did().to_owned();
         let node_did = fixture.runtime().did().to_owned();
@@ -2958,7 +2956,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let (_authority_owner, authority) = enrollment_authority_channel();
+        let authority = gents_store::test_support::no_enrollment_authority();
         let verifier = AgentRequestAdmissionVerifier::new(
             fixture.node().clone(),
             fixture.runtime().clone(),

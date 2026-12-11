@@ -8,7 +8,7 @@
 //! dynamically binds/unbinds pack actors as packs are installed or removed.
 //!
 //! Every inbound frame undergoes cryptographic `PeerId <-> DID` verification
-//! via `gents_p2p::node_access::operations` (`resolve_peer_identity`) before
+//! via `gents_store::node_access::operations` (`resolve_peer_identity`) before
 //! delivery; unverified peers, undeclared protocols, and unregistered actors
 //! are dropped fail-closed per Lean `Pack.PluginActor.routeInboundStream`.
 
@@ -183,7 +183,7 @@ impl PackStreamRouter {
             }
         }
         let node = self.node.read().ok()?.upgrade()?;
-        let p2p = gents_p2p::node_access::operations(&node)?;
+        let p2p = gents_store::node_access::operations(&node)?;
         let transport_peer = TransportPeerId::new(peer_id).ok()?;
         match p2p.resolve_peer_identity(&transport_peer).await {
             Ok(Some(did)) => {

@@ -112,7 +112,7 @@ pub async fn desktop_owned_session(
 pub fn admission_verifier(
     db: &AgentHome,
 ) -> gents_session::request::admission::AgentRequestAdmissionVerifier {
-    let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+    let authority = gents_store::test_support::no_enrollment_authority();
     gents_session::request::admission::AgentRequestAdmissionVerifier::new(
         db.node.clone(),
         db.node_identity.clone(),

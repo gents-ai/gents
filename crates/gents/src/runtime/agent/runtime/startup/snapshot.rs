@@ -91,7 +91,7 @@ pub(in crate::runtime::agent::runtime) async fn demote_unbuildable_agents(
                 diagnostic = %reason.diagnostic,
                 "agent_config tool surface unavailable; running without it"
             );
-            crate::runtime::native_logging::mirror_service_diagnostic(
+            gents_session::native_logging::mirror_service_diagnostic(
                 system_log,
                 &format!(
                     "gents runtime: agent_config {agent_did} unavailable: {}",
@@ -173,7 +173,7 @@ pub(in crate::runtime::agent::runtime) async fn validate_startup_snapshot(
                     diagnostic = %reason.diagnostic,
                     "agent_config unavailable at startup blocks the agent from starting"
                 );
-                crate::runtime::native_logging::mirror_service_diagnostic(
+                gents_session::native_logging::mirror_service_diagnostic(
                     agent.system_log,
                     &format!(
                         "gents runtime: agent_config {agent_did} unavailable at startup: {}",

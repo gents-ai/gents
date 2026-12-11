@@ -1968,7 +1968,7 @@ async fn dirty_native_flush_completes_before_the_turn_barrier_or_is_recovered_af
                 .0
             }
         };
-        let mut combined = Box::pin(gents_loop::stream_processor::flush_while_polling(
+        let mut combined = Box::pin(gents_protocol::flush_while_polling::flush_while_polling(
             flush,
             progress.next(),
         ));

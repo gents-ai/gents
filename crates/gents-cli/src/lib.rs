@@ -333,7 +333,7 @@ pub fn without_keychain_prompts<T>(operation: impl FnOnce() -> Result<T>) -> Res
 
 /// What the CLI did, and the stderr its entry point reports a failure on.
 pub struct CliExit {
-    pub stderr: gents::runtime::native_logging::Stderr,
+    pub stderr: gents_session::native_logging::Stderr,
     pub result: Result<()>,
 }
 
@@ -372,7 +372,7 @@ pub fn refused_exit_code(error: &(dyn std::error::Error + 'static)) -> Option<i3
 /// one (Lean `CustomCrdts.registers_exactly_the_carried_names`).
 pub fn run_cli(crdts: gents_store::local::crdt_extension::CrdtExtensions) -> CliExit {
     if let Err(error) = gents_store::local::crdt_extension::compose(crdts) {
-        let stderr = gents::runtime::native_logging::Stderr::new(false);
+        let stderr = gents_session::native_logging::Stderr::new(false);
         stderr.install_panic_hook();
         stderr.write(&format!("Error: {error}"));
         return CliExit {
@@ -381,7 +381,7 @@ pub fn run_cli(crdts: gents_store::local::crdt_extension::CrdtExtensions) -> Cli
         };
     }
     let cli = Cli::parse();
-    let stderr = gents::runtime::native_logging::Stderr::new(system_log(cli.command.as_ref()));
+    let stderr = gents_session::native_logging::Stderr::new(system_log(cli.command.as_ref()));
     stderr.install_panic_hook();
     let result = std::thread::Builder::new()
         .name("gents-cli".into())

@@ -56,7 +56,7 @@ async fn claimed_client_tool_context(
     let row: gents_protocol::row::AgentRequestRow =
         serde_json::from_value(response["data"]["AgentRequest"][0].clone())?;
     let request = gents_protocol::row::AgentRequest::try_from(row)?;
-    let (_authority_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+    let authority = gents_store::test_support::no_enrollment_authority();
     let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
         node.clone(),
         runtime.clone(),

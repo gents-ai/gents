@@ -9,7 +9,6 @@ use gents_protocol::request_input::RequestInput;
 use super::{AgentRequestAdmissionError, AgentRequestAdmissionVerifier};
 type LeanTitleRequestAdmissionCase =
     gents_lean_vocab::families::contracts_title_admission_fresh_verifier::TitleAdmissionInput;
-use gents_p2p::p2p_reconcile::enrollment_authority_channel;
 use gents_store::identity::{KeyIdentity, NodeIdentity};
 
 fn native_purpose(purpose: &str) -> RequestPurpose {
@@ -463,7 +462,7 @@ async fn replay_case(case: &LeanTitleRequestAdmissionCase, variation: Variation)
     if !variation.pending_deadline_absent {
         update_request_field(&node, &doc_id, "deadline", &case.request.created_at).await;
     }
-    let (_owner, enrollment) = enrollment_authority_channel();
+    let enrollment = gents_store::test_support::no_enrollment_authority();
     let verifier = AgentRequestAdmissionVerifier::new(node.clone(), identity, enrollment);
     let parent_state_before = lifecycle_state(&node, &parent_doc_id).await;
     let session_agent = modeled_agent_did(&case.session_agent);
