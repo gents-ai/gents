@@ -14,7 +14,14 @@ async fn config_apply_updates_backend_from_canonical_bundle_over_graphql() -> Re
     let home = runtime.home_dir();
     run_cli_text(
         home,
-        &["config", "export", "--root", root.to_str().unwrap()],
+        &[
+            "config",
+            "export",
+            "--root",
+            root.to_str().unwrap(),
+            "--graphql",
+            runtime.graphql(),
+        ],
     )?;
     let path = root.join("pack_config.json");
     let mut config = read_json_file(&path)?;
