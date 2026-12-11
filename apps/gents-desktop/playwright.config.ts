@@ -1,18 +1,67 @@
 import { defineConfig, devices } from "@playwright/test";
+import { readdirSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { OWN_VIEWPORT } from "./tests/playwright/ownViewport";
 
+const appDir = dirname(fileURLToPath(import.meta.url));
 const viteBin = join(
   dirname(createRequire(import.meta.url).resolve("vite/package.json")),
   "bin/vite.js",
 );
 
+function newestMtimeMs(target: string): number {
+  const stat = statSync(target);
+  if (!stat.isDirectory()) {
+    return stat.mtimeMs;
+  }
+  let newest = stat.mtimeMs;
+  for (const entry of readdirSync(target, { withFileTypes: true })) {
+    const mtime = newestMtimeMs(join(target, entry.name));
+    if (mtime > newest) {
+      newest = mtime;
+    }
+  }
+  return newest;
+}
+
+function sandboxRuntimeIsCurrent(): boolean {
+  if (process.env.DESKTOP_UI_REBUILD_SANDBOX === "1") {
+    return false;
+  }
+  const outputs = [
+    join(appDir, "public/ux-sandbox/runtime.js"),
+    join(appDir, "public/ux-sandbox/runtime.css"),
+  ];
+  let oldestOutput = Infinity;
+  for (const output of outputs) {
+    try {
+      const mtime = statSync(output).mtimeMs;
+      if (mtime < oldestOutput) {
+        oldestOutput = mtime;
+      }
+    } catch {
+      return false;
+    }
+  }
+  const inputs = [
+    join(appDir, "vite.sandbox.config.ts"),
+    join(appDir, "src/ui/sandbox"),
+    join(appDir, "src/ui/sdk"),
+  ];
+  return inputs.every((input) => newestMtimeMs(input) <= oldestOutput);
+}
+
 const port = Number(process.env.DESKTOP_UI_E2E_PORT ?? 1421);
 /* CI splits the journeys across runners: "1/3" runs the first third */
 const shard = /^(\d+)\/(\d+)$/.exec(process.env.DESKTOP_UI_E2E_SHARD ?? "");
 const baseURL = process.env.DESKTOP_UI_E2E_BASE_URL ?? `http://127.0.0.1:${port}`;
+const serveCommand = `node ${viteBin} --host 127.0.0.1 --port ${port} --strictPort --clearScreen false --mode browser-test`;
+const webServerCommand = sandboxRuntimeIsCurrent()
+  ? serveCommand
+  : `node ${viteBin} build -c vite.sandbox.config.ts --logLevel warn && ${serveCommand}`;
 
 export default defineConfig({
   testDir: "./tests/playwright",
@@ -39,8 +88,9 @@ export default defineConfig({
     video: "retain-on-failure",
   },
   webServer: {
-    /* the plugin frames inline a prebuilt runtime; build it before serving */
-    command: `node ${viteBin} build -c vite.sandbox.config.ts --logLevel warn && node ${viteBin} --host 127.0.0.1 --port ${port} --strictPort --clearScreen false --mode browser-test`,
+    /* the plugin frames inline a prebuilt runtime; reuse a current build when
+       `npm run build` already produced it, otherwise build it before serving */
+    command: webServerCommand,
     url: `${baseURL}/tests/ui-harness/harness.html`,
     reuseExistingServer: false,
     timeout: 30_000,

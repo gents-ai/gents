@@ -30,7 +30,6 @@ base64.workspace = true
 crc32fast = "1"
 hmac.workspace = true
 kovan-map = "0.2.2"
-rand.workspace = true
 rapidhash.workspace = true
 serde.workspace = true
 # Key order comes from types and raw JSON, never from serde_json's map feature,
@@ -58,6 +57,7 @@ zstd = { version = "0.14", optional = true }
 
 [dev-dependencies]
 proptest = "1"
+rand.workspace = true
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
 # Loopback reset fixtures use zero-duration `SO_LINGER` for abortive close via

@@ -159,14 +159,12 @@ fn embed_engineer(manifest_dir: &Path, out_dir: &Path) {
                 config_path.display()
             )
         });
-    let prompt = prompt
-        .canonicalize()
+    std::fs::metadata(&prompt)
         .unwrap_or_else(|error| panic!("reading {}: {error}", prompt.display()));
     std::fs::write(
         out_dir.join("engineer.rs"),
         format!(
-            "pub static PROMPT: &str = include_str!({:?});\npub static SELF_CONFIG_JSON: &str = {:?};\n",
-            prompt.display().to_string(),
+            "pub static PROMPT: &str = include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/engineer/prompts/engineer.md\"));\npub static SELF_CONFIG_JSON: &str = {:?};\n",
             self_config.to_string()
         ),
     )
@@ -215,6 +213,7 @@ fn main() {
         check_archives_source(&dir, &manifest_path, &manifest_bytes);
     }
 
+    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("out dir"));
     let mut coordinates = Vec::new();
     let mut archives = Vec::new();
     let mut metas = Vec::new();
@@ -266,15 +265,23 @@ fn main() {
             field("purpose"),
             field("without"),
         ));
-        let path = dir.join(format!("{}.pack", coordinate.replace('/', ".")));
+        let file_name = format!("{}.pack", coordinate.replace('/', "."));
+        let path = dir.join(&file_name);
+        let staged = out_dir.join(&file_name);
         if path.is_file() {
             println!("cargo:rerun-if-changed={}", path.display());
-            let path = path.canonicalize().expect("canonical core pack path");
+            std::fs::copy(&path, &staged).unwrap_or_else(|error| {
+                panic!(
+                    "copying {} to {}: {error}",
+                    path.display(),
+                    staged.display()
+                )
+            });
             archives.push(format!(
-                "    ({coordinate:?}, include_bytes!({:?})),\n",
-                path.display().to_string()
+                "    ({coordinate:?}, include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{file_name}\"))),\n",
             ));
         } else {
+            let _ = std::fs::remove_file(&staged);
             missing.push(path.display().to_string());
         }
     }
@@ -283,7 +290,6 @@ fn main() {
         "GENTS_REQUIRE_CORE_PACKS=1 but these core packs are not built: {}; run `make core-packs`",
         missing.join(", ")
     );
-    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("out dir"));
     embed_engineer(&manifest_dir, &out_dir);
     std::fs::write(
         out_dir.join("archives.rs"),

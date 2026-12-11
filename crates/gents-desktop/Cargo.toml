@@ -18,5 +18,4 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
-gents-workspace-hack = { workspace = true }
 gents = { path = "../gents", features = ["test-fixtures", "typescript"] }
