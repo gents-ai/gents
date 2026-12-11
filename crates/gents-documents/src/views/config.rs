@@ -269,6 +269,7 @@ configuration_view!(
         REST,
         PHANTOMS,
         TRAILING,
+        SOUNDS,
         CORRECTIONS,
         REWRITES,
         NUMBERS,
@@ -342,5 +343,46 @@ impl View for ContextsUsingTools {
             .filter(Filter::eq(fields::agent_context::NODE_DID, &self.node_did))
             .filter(Filter::eq(fields::agent_context::TOOLS_ID, &self.tools_id))
             .order_by(fields::agent_context::CONTEXT_ID, Direction::Asc)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every top-level field `T` has is named in `document`'s selection. A
+    /// field the view leaves out arrives as its default, silently.
+    fn selects_every_field<T>(document: &str)
+    where
+        T: schemars::JsonSchema,
+    {
+        let schema = schemars::schema_for!(T).to_value();
+        let properties = schema["properties"]
+            .as_object()
+            .expect("a document schema has properties");
+        let selected: std::collections::BTreeSet<&str> = document
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .collect();
+        let missing: Vec<&String> = properties
+            .keys()
+            .filter(|key| !selected.contains(key.as_str()))
+            .collect();
+        assert!(missing.is_empty(), "{document} leaves out {missing:?}");
+    }
+
+    #[test]
+    fn the_voice_views_read_every_field_their_documents_have() {
+        selects_every_field::<crate::VoiceDictionary>(
+            &VoiceDictionaryList::new("did:key:n")
+                .query("did:key:r")
+                .render()
+                .document,
+        );
+        selects_every_field::<crate::VoiceProfile>(
+            &VoiceProfileList::new("did:key:n")
+                .query("did:key:r")
+                .render()
+                .document,
+        );
     }
 }
