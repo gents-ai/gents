@@ -43,7 +43,7 @@ pub(crate) struct CallbackEngine {
         >,
     >,
     ceiling: Option<PathBuf>,
-    plugins: Arc<gents_toolcalls::plugin::executor::PluginExecutor>,
+    plugins: Arc<gents_plugin_exec::executor::PluginExecutor>,
     subscription_source: Arc<dyn UpdateSubscriptionSource>,
     subscription: Option<gents_store::subscription_source::ChangeSubscription>,
     subscribed_collections: RapidHashSet<String>,
@@ -194,7 +194,7 @@ pub async fn run_callback_engine(
     node: Arc<EmbeddedNode>,
     node_did: String,
     ceiling: Option<PathBuf>,
-    plugins: Arc<gents_toolcalls::plugin::executor::PluginExecutor>,
+    plugins: Arc<gents_plugin_exec::executor::PluginExecutor>,
     snapshots: nuclei::sync::watch::Receiver<
         Arc<crate::triggers::runtime_snapshot::ActiveRuntimeSnapshot>,
     >,

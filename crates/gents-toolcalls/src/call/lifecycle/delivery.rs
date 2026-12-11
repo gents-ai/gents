@@ -38,15 +38,6 @@ pub enum ToolDispatchRejection {
     LostRequestOwnership,
 }
 
-/// Data writes a plugin tool returned beside its output, deferred to the
-/// terminal of the tool call that returned them.
-#[derive(Clone)]
-pub(crate) struct PluginToolWrites {
-    pub(crate) actor: identity::Did,
-    pub(crate) grant: gents_pack::plugin::store::PluginData,
-    pub(crate) writes: Vec<gents_protocol::job::DataWrite>,
-}
-
 #[cfg(any(test, feature = "test-fixtures"))]
 static FAIL_NEXT_TERMINAL: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 

@@ -111,7 +111,7 @@ async fn read_legacy_question_sources<'a>(
     for (node, ids) in sources {
         let ids = ids.into_iter().collect::<Vec<_>>();
         for batch in ids.chunks(128) {
-            let view = gents_automation::views::MailboxRows::new(&node)
+            let view = gents_documents::views::automation::MailboxRows::new(&node)
                 .doc_ids(batch.to_vec())
                 .for_reader();
             count += 1;

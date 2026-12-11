@@ -62,7 +62,7 @@ pub async fn fetch_doc_patch(
         ),
         AGENT_REQUEST_NAME => read!(RequestRows::new(scope).doc_ids(ids), requests, |row| row),
         MAILBOX_ITEM_NAME => read!(
-            gents_automation::views::MailboxRows::new(node_did)
+            gents_documents::views::automation::MailboxRows::new(node_did)
                 .doc_ids(ids)
                 .for_reader(),
             mailbox_items,
@@ -91,7 +91,7 @@ pub async fn fetch_doc_patch(
             read!(view, sessions, |row| row.session);
         }
         GOAL_NAME => read!(
-            gents_automation::views::GoalRows::new(node_did).doc_ids(ids),
+            gents_documents::views::automation::GoalRows::new(node_did).doc_ids(ids),
             goals,
             |row| row
         ),
@@ -194,7 +194,7 @@ pub async fn fetch_doc_patch(
             |row| row.profile
         ),
         TOOL_SERVICE_REGISTRY_NAME => read!(
-            gents_tools::mcp::views::ServiceDocuments {
+            gents_documents::views::mcp::ServiceDocuments {
                 node_did,
                 doc_ids: &ids
             },

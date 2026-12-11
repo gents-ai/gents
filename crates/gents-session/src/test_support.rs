@@ -964,3 +964,135 @@ pub async fn record_running_request_as(
         .await
         .unwrap();
 }
+
+pub async fn pending_client_fixture_request(
+    node: &std::sync::Arc<defra_node::Node>,
+    client: &gents_store::config_client::ConfigAccess,
+    runtime: std::sync::Arc<dyn gents_store::identity::NodeIdentity>,
+    requester: &dyn gents_store::identity::NodeIdentity,
+    agent: &dyn gents_store::identity::NodeIdentity,
+    mut create: gents_protocol::request_admission::AgentRequestCreate,
+) -> anyhow::Result<crate::request::lifecycle::RequestLifecycle> {
+    anyhow::ensure!(client.actor_did().as_deref() == Some(requester.did()));
+    anyhow::ensure!(create.requester_did == requester.did() && create.agent_did == agent.did());
+    create.session_doc_id =
+        Some(crate::request::lifecycle::reserve_goal_session(client, &create).await?);
+    let did = gents_store::graphql::escape_graphql_string(agent.did());
+    let response = client
+        .execute(&format!(
+            r#"{{ Agent(filter: {{ agent_did: {{ _eq: "{did}" }} }}) {{ _docID }} }}"#
+        ))
+        .await?;
+    let [row] = response["data"]["Agent"]
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("missing Agent rows"))?
+        .as_slice()
+    else {
+        anyhow::bail!("client must see exactly one selected Agent");
+    };
+    create.agent_doc_id = Some(
+        row["_docID"]
+            .as_str()
+            .ok_or_else(|| anyhow::anyhow!("Agent has no ID"))?
+            .to_owned(),
+    );
+    crate::request::admission::sign_agent_request_create(requester, &mut create).await?;
+    crate::request::lifecycle::submit_client_request(client, &create).await?;
+    let agent_access = gents_store::config_client::ConfigAccess::local_managed_agent(
+        node.clone(),
+        identity::Did::new(agent.did())?,
+        agent,
+    )?;
+    let request_id = gents_store::graphql::escape_graphql_string(&create.request_id);
+    let response = agent_access
+        .execute(&format!(
+            r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "{request_id}" }} }}) {{ {} }} }}"#,
+            gents_protocol::row::AGENT_REQUEST_FIELDS
+        ))
+        .await?;
+    let row: gents_protocol::row::AgentRequestRow =
+        serde_json::from_value(response["data"]["AgentRequest"][0].clone())?;
+    let request = row.try_into()?;
+    let authority = gents_store::test_support::no_enrollment_authority();
+    let verifier = crate::request::admission::AgentRequestAdmissionVerifier::new(
+        node.clone(),
+        runtime.clone(),
+        authority,
+    );
+    let (request, admission) = verifier
+        .verify_fresh_for_claim_with_identity(&request, agent)
+        .await?;
+    anyhow::ensure!(
+        admission.is_some(),
+        "fixture client request lacks native claim admission"
+    );
+    let mut lifecycle = crate::request::lifecycle::RequestLifecycle::new_with_node_did(
+        node.clone(),
+        request,
+        gents_store::test_support::UNREACHED_DEADLINE.as_secs(),
+    );
+    lifecycle.bind_managed_agent(agent)?;
+    lifecycle.set_client_claim_admission(admission);
+    Ok(lifecycle)
+}
+
+pub struct MeasuredRead<'a> {
+    access: &'a gents_store::config_client::ConfigAccess,
+    pub queries: std::sync::atomic::AtomicUsize,
+    pub max_bytes: std::sync::atomic::AtomicUsize,
+    pub total_bytes: std::sync::atomic::AtomicUsize,
+}
+
+impl<'a> MeasuredRead<'a> {
+    pub fn new(access: &'a gents_store::config_client::ConfigAccess) -> Self {
+        Self {
+            access,
+            queries: std::sync::atomic::AtomicUsize::new(0),
+            max_bytes: std::sync::atomic::AtomicUsize::new(0),
+            total_bytes: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+
+    fn record_input(&self, bytes: usize) {
+        self.queries
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.max_bytes
+            .fetch_max(bytes, std::sync::atomic::Ordering::Relaxed);
+        self.total_bytes
+            .fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn snapshot(&self) -> serde_json::Value {
+        serde_json::json!({
+            "queries": self.queries.load(std::sync::atomic::Ordering::Relaxed),
+            "max_query_bytes": self.max_bytes.load(std::sync::atomic::Ordering::Relaxed),
+            "total_query_bytes": self.total_bytes.load(std::sync::atomic::Ordering::Relaxed),
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl gents_store::config_client::ConfigRead for MeasuredRead<'_> {
+    async fn execute_read(
+        &self,
+        document: &str,
+    ) -> Result<serde_json::Value, gents_store::config_client::ConfigClientError> {
+        self.record_input(document.len());
+        self.access.execute(document).await
+    }
+
+    fn reader_did(&self) -> Option<String> {
+        self.access.actor_did()
+    }
+
+    async fn execute_read_with_variables(
+        &self,
+        document: &str,
+        variables: &serde_json::Value,
+    ) -> Result<serde_json::Value, gents_store::config_client::ConfigClientError> {
+        self.record_input(document.len() + variables.to_string().len());
+        self.access
+            .execute_with_variables(document, variables)
+            .await
+    }
+}

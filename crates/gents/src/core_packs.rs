@@ -451,7 +451,7 @@ pub async fn engineer_config(
         },
         {
             let mut executor =
-                gents_toolcalls::plugin::executor::PluginExecutor::new(Some(home.to_owned()));
+                gents_plugin_exec::executor::PluginExecutor::new(Some(home.to_owned()));
             if let Some(edge) = target
                 .access
                 .local_node()

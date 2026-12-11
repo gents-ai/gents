@@ -387,7 +387,7 @@ async fn restart_before_claim_preserves_pending_input_until_the_wake_completes()
         .await
         .unwrap();
     assert_eq!(recovery.background_wakes_redriven, 0);
-    let before = gents_toolcalls::background::diagnostics::load_background_completion_diagnostics(
+    let before = gents_session::background_diagnostics::load_background_completion_diagnostics(
         &db.agent_access,
         db.node_did(),
     )
@@ -420,7 +420,7 @@ async fn restart_before_claim_preserves_pending_input_until_the_wake_completes()
         .await
         .unwrap();
 
-    let after = gents_toolcalls::background::diagnostics::load_background_completion_diagnostics(
+    let after = gents_session::background_diagnostics::load_background_completion_diagnostics(
         &db.agent_access,
         db.node_did(),
     )
@@ -496,7 +496,7 @@ async fn canonical_terminal_commit_makes_acknowledgement_restart_atomic() {
         .await
         .unwrap();
     let unpublished_terminal =
-        gents_toolcalls::background::diagnostics::load_background_completion_diagnostics(
+        gents_session::background_diagnostics::load_background_completion_diagnostics(
             &db.agent_access,
             db.node_did(),
         )
@@ -540,7 +540,7 @@ async fn canonical_terminal_commit_makes_acknowledgement_restart_atomic() {
         .await
         .unwrap();
     assert_eq!(first_repair.repaired, 0);
-    let first = gents_toolcalls::background::diagnostics::load_background_completion_diagnostics(
+    let first = gents_session::background_diagnostics::load_background_completion_diagnostics(
         &db.agent_access,
         db.node_did(),
     )
@@ -559,7 +559,7 @@ async fn canonical_terminal_commit_makes_acknowledgement_restart_atomic() {
         .await
         .unwrap();
     assert_eq!(second_repair.repaired, 0);
-    let second = gents_toolcalls::background::diagnostics::load_background_completion_diagnostics(
+    let second = gents_session::background_diagnostics::load_background_completion_diagnostics(
         &db.agent_access,
         db.node_did(),
     )
@@ -655,7 +655,7 @@ impl PublishedWake {
             })
             .unwrap_or_default();
         let diagnostics =
-            gents_toolcalls::background::diagnostics::load_background_completion_diagnostics(
+            gents_session::background_diagnostics::load_background_completion_diagnostics(
                 &self.db.agent_access,
                 self.db.node_did(),
             )

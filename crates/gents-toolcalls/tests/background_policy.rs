@@ -8,10 +8,10 @@ use gents_toolcalls::call::hook::fixtures::*;
 use gents_toolcalls::call::hook::*;
 
 use chrono::{SubsecRound, Utc};
+use gents_plugin_exec::test_support::doubles::{PendingTool, StaticTool};
 use gents_toolcalls::test_support::background_hook::{
     budget_hook_fixture, invoke, tool_row, BudgetHookFixture,
 };
-use gents_toolcalls::test_support::doubles::{PendingTool, StaticTool};
 
 #[nuclei::test]
 async fn configured_background_lifetimes_and_waits_follow_the_target() {

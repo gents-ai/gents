@@ -16,7 +16,7 @@ use gents_documents::task_delivery::{validate_command_delivery, TriggerKind};
 use gents_documents::{
     CommandRun, CommandRunState, ConcurrencyMode, TaskCommand, TaskHook, TaskHookPhase,
 };
-use gents_toolcalls::call::task_hooks::{
+use gents_tools::task_hooks::{
     HookCommandResult, ManagedTaskHookExec, TaskHookCancellation, TaskHookExec,
 };
 

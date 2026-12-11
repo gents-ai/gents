@@ -2,11 +2,6 @@ use gents_protocol::tool_names::SESSION_HISTORY_TOOL_NAME;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-#[cfg(any(test, feature = "test-fixtures"))]
-pub mod context_calls;
-#[cfg(not(any(test, feature = "test-fixtures")))]
-mod context_calls;
-pub use context_calls::load_latest_session_context_calls;
 mod context_details;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod discovery;
@@ -20,7 +15,6 @@ use investigation::{
     AgentDetailRow, CompactionConfigDetailRow, ContextDetailRow, ProfileDetailRow,
     ToolCallDetailRow,
 };
-mod observation;
 mod retrieval;
 mod snapshot;
 pub use snapshot::load_session_history_snapshot_with_access;

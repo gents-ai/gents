@@ -2651,10 +2651,10 @@ async fn owned_input_handoff_publishes_context_and_prompt_once_before_provider_o
 
 #[nuclei::test]
 async fn deferred_write_doc_id_constraints_surface_tool_failure_without_terminating_hook() {
-    use crate::call::lifecycle::delivery::PluginToolWrites;
     use gents_loop::live_output::DeferredToolWrites;
     use gents_loop::tool_call_lifecycle::{FailureClass, ToolOutcome};
     use gents_loop::SessionHook;
+    use gents_plugin_exec::tool::PluginToolWrites;
     use gents_protocol::job::{DataOp, DataWrite, PluginDataDeclaration};
     use std::collections::BTreeMap;
 

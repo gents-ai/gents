@@ -5,13 +5,13 @@ use crate::background::job::control::KillAction;
 use crate::background::job::dispatch::{Delivery, ToolCallView};
 use crate::background::status::ProcessControlScope;
 use crate::call::lifecycle::ToolRowKind;
-use crate::plugin::data::StampContext;
 use gents_lean_vocab::{
     LeanPluginJobCeiling, LeanPluginJobContext, LeanPluginJobExtras, LeanPluginJobGuestPin,
     LeanPluginJobHostFacts, LeanPluginJobKill, LeanPluginJobOutput, LeanPluginJobPin,
     LeanPluginJobPolicy, LeanPluginJobProcessScope, LeanPluginJobResume, LeanPluginJobRootCall,
     LeanPluginJobRow, LeanPluginJobScope, LeanPluginJobTarget,
 };
+use gents_plugin_exec::data::StampContext;
 use gents_protocol::job::{
     DataOp, DataWrite, JobBudget, JobCeiling, JobControlRequest, JobEffects, JobFailure,
     JobGuestPin, JobInterrupt, JobMessage, JobPin, JobPolicy, JobProgress, JobResume,

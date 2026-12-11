@@ -375,10 +375,10 @@ mod instruction_tests {
 
         let record = store::read_record(home.path(), "team", "echo").unwrap();
         assert_eq!(record.instructions.as_deref(), Some(markdown));
-        let executor = std::sync::Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(
-            Some(home.path().to_owned()),
-        ));
-        let tool = gents_toolcalls::plugin::tool::PluginTool::resolve(
+        let executor = std::sync::Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+            home.path().to_owned(),
+        )));
+        let tool = gents_plugin_exec::tool::PluginTool::resolve(
             executor,
             &gents_documents::PluginToolRef {
                 tool_calls: false,

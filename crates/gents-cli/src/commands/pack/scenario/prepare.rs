@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use gents_pack::plugin::authority::{describe_manifold, resolved_manifold};
 use gents_pack::plugin::{BoundDir, PluginBudget, PluginRunner, PluginVerdict};
-use gents_toolcalls::plugin::executor::call_runner;
+use gents_plugin_exec::executor::call_runner;
 
 use super::manifest::ScenarioManifest;
 

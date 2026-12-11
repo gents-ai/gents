@@ -152,7 +152,7 @@ impl CallbackWorkers {
         invocation: &CallbackInvocationDoc,
         callback: &gents_documents::Callback,
         ceiling: Option<std::path::PathBuf>,
-        plugins: Arc<gents_toolcalls::plugin::executor::PluginExecutor>,
+        plugins: Arc<gents_plugin_exec::executor::PluginExecutor>,
     ) {
         let id = invocation.invocation_id.clone();
         let owner = invocation.owner_node_did.clone();

@@ -1123,10 +1123,10 @@ async fn a_subject_packs_plugins_are_published_to_the_trial_home() {
         .integrations
         .and_then(|integrations| integrations.plugins)
         .expect("the subject's Tools select the plugin");
-    let executor = std::sync::Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(
-        Some(home.path().to_owned()),
-    ));
-    let tool = gents_toolcalls::plugin::tool::PluginTool::resolve(executor, &selected[0], None)
+    let executor = std::sync::Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+        home.path().to_owned(),
+    )));
+    let tool = gents_plugin_exec::tool::PluginTool::resolve(executor, &selected[0], None)
         .expect("the trial runtime resolves the subject's plugin tool");
     assert_eq!(gents_loop::tool::ToolDyn::name(&tool), "native_echo");
     home.node.shutdown().await.expect("shutdown node");

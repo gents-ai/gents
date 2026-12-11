@@ -5,7 +5,7 @@ use super::exposition::{push_metric_prelude, push_metric_sample};
 pub(super) fn render_background_completion_metrics(
     lines: &mut Vec<String>,
     node_did: &str,
-    diagnostics: Option<&gents_toolcalls::background::diagnostics::BackgroundCompletionDiagnostics>,
+    diagnostics: Option<&gents_session::background_diagnostics::BackgroundCompletionDiagnostics>,
 ) {
     let labels = [("node_did", node_did.to_string())];
     push_metric_prelude(

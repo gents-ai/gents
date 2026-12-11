@@ -29,8 +29,8 @@ use super::{
 };
 use gents_documents::callback_secret_fields::strip_secret_fields;
 use gents_documents::CallbackModule as CallbackModuleDoc;
+use gents_plugin_exec::executor::PluginExecutor;
 use gents_session::workspace::flush_workspace_docs;
-use gents_toolcalls::plugin::executor::PluginExecutor;
 
 /// Action N+1 must not enter Executing until N is ResultDocsWritten.
 pub fn can_start_executing(journal: &[ActionJournalEntry], index: u32) -> bool {

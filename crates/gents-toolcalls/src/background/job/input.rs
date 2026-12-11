@@ -25,8 +25,8 @@ use crate::background::job::records::{read_pin, read_progress, read_step_state};
 use crate::background::job::JobBinding;
 use crate::background::status::caused_request_terminals_in_txn;
 use crate::call::lifecycle::CausedRequestTerminal;
-use crate::plugin::job_calls::job_state;
 use gents_loop::provider_usage::{sum_charged_from_persisted_parts, sum_persisted_usage_columns};
+use gents_plugin_exec::job_calls::job_state;
 use gents_protocol::job::keys::decode_job_retry_key;
 use gents_protocol::job_settings::effective_ceiling;
 use gents_protocol::row::AgentRequest;
@@ -807,7 +807,7 @@ pub(crate) mod tests {
         node
     }
 
-    pub(crate) use crate::test_support::insert_as;
+    pub(crate) use gents_plugin_exec::test_support::insert_as;
 
     pub(crate) async fn doc_id_of(
         access: &ConfigAccess,
@@ -1495,9 +1495,9 @@ pub(crate) mod tests {
     use crate::call::lifecycle::admission_fixture::{
         fixture_job_pin, publish_accepted_on_claimed_request, AcceptedFixtureCall,
     };
-    use crate::plugin::executor::PluginExecutor;
     use gents_documents::Tools;
     use gents_pack::plugin::store::InstalledPlugin;
+    use gents_plugin_exec::executor::PluginExecutor;
     use gents_protocol::tool_call::AwaitMode;
     use gents_session::request::lifecycle::{ClaimOutcome, RequestLifecycle};
 

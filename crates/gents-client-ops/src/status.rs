@@ -202,7 +202,7 @@ pub async fn load_runtime_status_output(
     let p2p_status =
         gents_host::p2p_status::load_live_http_p2p_status(Some(&home_dir), graphql).await;
     let background_completion =
-        match gents_toolcalls::background::diagnostics::load_background_completion_diagnostics(
+        match gents_session::background_diagnostics::load_background_completion_diagnostics(
             &ConfigAccess::Graphql(graphql.clone()),
             node_did,
         )

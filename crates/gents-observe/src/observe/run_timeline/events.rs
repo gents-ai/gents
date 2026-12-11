@@ -26,7 +26,7 @@ pub struct RunTimeline {
     pub rendered_request_refs: Vec<TimelineRenderedRequestRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub background_completions:
-        Vec<gents_toolcalls::background::diagnostics::BackgroundCompletionEpochDiagnostic>,
+        Vec<gents_session::background_diagnostics::BackgroundCompletionEpochDiagnostic>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background_completion_diagnostics_error: Option<String>,
     pub events: Vec<RunTimelineEvent>,

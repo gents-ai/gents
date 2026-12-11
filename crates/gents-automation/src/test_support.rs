@@ -1,6 +1,5 @@
 #[cfg(test)]
 pub(crate) mod doubles;
-pub mod goal_hook;
 
 use std::sync::Arc;
 
@@ -152,14 +151,12 @@ pub mod self_config_text;
 
 pub async fn self_config_fixture(
     name: &str,
-) -> gents_toolcalls::test_support::self_config::SelfConfigFixture {
+) -> gents_plugin_exec::test_support::self_config::SelfConfigFixture {
     let db = gents_store::test_support::TestStore::start_with_tool_policy(
         name,
         crate::lifecycle_hooks::composition(),
         std::sync::Arc::new(gents_tools::surface::ToolCeiling::meta_only()),
     )
     .await;
-    gents_toolcalls::test_support::self_config::SelfConfigFixture::from_db(db, name).await
+    gents_plugin_exec::test_support::self_config::SelfConfigFixture::from_db(db, name).await
 }
-
-pub mod loop_stream;

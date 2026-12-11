@@ -19,10 +19,9 @@ owns everything it uses.
 | Inference, P2P | `gents-inference`, `gents-p2p` | Backends and accounts; peers, enrollment, sync |
 | Packs | `gents-pack` | Packs, the plugin runner |
 | Session | `gents-session` | Requests, sessions, the lifecycle hook seam |
-| Tools | `gents-tools` | The tool surface, the Engineer's self-config |
-| Tool calls | `gents-toolcalls` | Tool-call lifecycle, background jobs |
-| Automation | `gents-automation` | Triggers, tasks, callbacks, Goals |
-| Observe | `gents-observe` | Timelines, trace export |
+| Tools, Observe | `gents-tools`, `gents-observe` | The tool surface, the Engineer's self-config; timelines, trace export, file inventory |
+| Plugin exec | `gents-plugin-exec` | Plugin executor, host call dispatch, plugin data writes |
+| Tool calls, Automation | `gents-toolcalls`, `gents-automation` | Tool-call lifecycle, background jobs; triggers, tasks, callbacks, Goals |
 | Root | `gents` | The runtime and its composition |
 | Host, clients | `gents-host`, `gents-service`, `gents-client-ops`, `gents-cli`, `gents-shell`, `gents-eval`, `gents-desktop*`, `gents-client-host`, `gents-media-host`, `apps/`, `packages/` | Serving, service supervision, adapters, presentation |
 | Unlayered leaves | `gents-chatgpt-login`, `gents-claude-login`, `gents-login-ui`, `gents-fs-runner`, `gents-core-packs`, `gents-lean-contract`, `gents-workspace-hack` | Login flows, the filesystem runner, core pack archives, the Lean contract loader, hakari feature unification |

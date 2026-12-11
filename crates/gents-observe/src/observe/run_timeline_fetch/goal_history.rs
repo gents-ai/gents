@@ -6,7 +6,7 @@ pub(super) async fn load_timeline_goal_versions_for_session(
     session_id: &str,
 ) -> Result<Vec<TimelineGoalVersionRow>> {
     Ok(
-        gents_automation::goal::load_goal_versions_for_session(access, node_did, session_id)
+        gents_session::goal_history::load_goal_versions_for_session(access, node_did, session_id)
             .await?
             .into_iter()
             .map(|version| {

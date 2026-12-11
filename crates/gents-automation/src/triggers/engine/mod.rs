@@ -134,18 +134,18 @@ impl FireIntent {
 
 #[derive(Debug, thiserror::Error)]
 #[error("{reason}")]
-pub(crate) struct MaterializeBudgetExhausted {
+pub struct MaterializeBudgetExhausted {
     pub reason: String,
 }
 
 #[derive(Debug, thiserror::Error)]
 #[error("fire already admitted as {request_id}")]
-pub(crate) struct MaterializeDuplicate {
+pub struct MaterializeDuplicate {
     pub request_id: String,
 }
 
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum MaterializeError {
+pub enum MaterializeError {
     #[error(transparent)]
     BudgetExhausted(#[from] MaterializeBudgetExhausted),
     #[error(transparent)]
@@ -208,22 +208,22 @@ pub trait TriggerSource: Send + Sync {
 /// One fire a materializer turns into a request: the Task and its rendered
 /// prompt, the trigger and source that caused it, and the fire's durable
 /// identity, prepared delivery and reserved request and session ids.
-pub(crate) struct FireMaterialization<'a> {
-    pub(crate) task: &'a gents_documents::automation::ResolvedTask,
-    pub(crate) trigger_id: Option<&'a str>,
-    pub(crate) trigger_kind: TriggerKind,
-    pub(crate) trigger_doc_id: Option<&'a str>,
-    pub(crate) source_doc_id: Option<&'a str>,
-    pub(crate) correlation: Option<&'a str>,
-    pub(crate) trigger_context: Option<&'a str>,
-    pub(crate) rendered_prompt: &'a str,
-    pub(crate) rendered_goal_objective: Option<&'a str>,
-    pub(crate) durable_fire_key: &'a str,
-    pub(crate) delivery: Option<&'a durable::PreparedFire>,
-    pub(crate) prepared_ids: Option<(&'a str, &'a str)>,
+pub struct FireMaterialization<'a> {
+    pub task: &'a gents_documents::automation::ResolvedTask,
+    pub trigger_id: Option<&'a str>,
+    pub trigger_kind: TriggerKind,
+    pub trigger_doc_id: Option<&'a str>,
+    pub source_doc_id: Option<&'a str>,
+    pub correlation: Option<&'a str>,
+    pub trigger_context: Option<&'a str>,
+    pub rendered_prompt: &'a str,
+    pub rendered_goal_objective: Option<&'a str>,
+    pub durable_fire_key: &'a str,
+    pub delivery: Option<&'a durable::PreparedFire>,
+    pub prepared_ids: Option<(&'a str, &'a str)>,
 }
 
-pub(crate) trait MaterializerHandle: Send + Sync {
+pub trait MaterializerHandle: Send + Sync {
     fn materialize(
         &self,
         fire: FireMaterialization<'_>,

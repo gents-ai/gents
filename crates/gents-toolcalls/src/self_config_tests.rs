@@ -1,10 +1,10 @@
-use crate::test_support::self_config::{
-    config, config_call, config_request, node_identity, test_plugins, SelfConfigFixture,
-};
 use anyhow::Result;
 use gents_documents::patch::SelfConfigTarget;
 use gents_lean_vocab::families::self_config_structured_trace::TraceOutput;
 use gents_loop::tool::ToolDyn;
+use gents_plugin_exec::test_support::self_config::{
+    config, config_call, config_request, node_identity, test_plugins, SelfConfigFixture,
+};
 use gents_protocol::tool_names::CONFIG_TOOL_NAME;
 use gents_tools::builtin::self_config::agent_management::agent_mutate;
 use gents_tools::builtin::self_config::command::agents::agent_params;
@@ -65,14 +65,14 @@ async fn selected_configuration_requires_and_observes_user_grant() {
 
 async fn signed_pack_tool(
     label: &str,
-    plugins: Arc<crate::plugin::executor::PluginExecutor>,
+    plugins: Arc<gents_plugin_exec::executor::PluginExecutor>,
 ) -> (SelfConfigFixture, Vec<Box<dyn ToolDyn>>) {
     signed_pack_tool_with_registry(label, plugins, None).await
 }
 
 async fn signed_pack_tool_with_registry(
     label: &str,
-    plugins: Arc<crate::plugin::executor::PluginExecutor>,
+    plugins: Arc<gents_plugin_exec::executor::PluginExecutor>,
     registry_url: Option<String>,
 ) -> (SelfConfigFixture, Vec<Box<dyn ToolDyn>>) {
     let fixture = SelfConfigFixture::new(label).await;
@@ -89,7 +89,8 @@ async fn signed_pack_tool_with_registry(
 
 #[nuclei::test]
 async fn a_digest_the_store_does_not_hold_points_at_the_built_pack_file() {
-    let (home, plugins) = crate::test_support::home_with_fixture_pack("documents_fixture");
+    let (home, plugins) =
+        gents_plugin_exec::test_support::home_with_fixture_pack("documents_fixture");
     let (_fixture, tools) = signed_pack_tool("pack-absent-digest", plugins).await;
     let absent = format!("sha256:{}", "ab".repeat(32));
     for verb in ["update", "install"] {
@@ -118,7 +119,8 @@ async fn a_digest_the_store_does_not_hold_points_at_the_built_pack_file() {
 
 #[nuclei::test]
 async fn pack_list_pages_the_packs_the_home_store_holds() {
-    let (_home, plugins) = crate::test_support::home_with_fixture_pack("documents_fixture");
+    let (_home, plugins) =
+        gents_plugin_exec::test_support::home_with_fixture_pack("documents_fixture");
     let (_fixture, tools) = signed_pack_tool("pack-list", plugins).await;
     let page: Value =
         serde_json::from_str(&config_call(&tools, &["pack", "list"]).await.unwrap()).unwrap();
@@ -168,7 +170,7 @@ async fn pack_list_reports_a_damaged_archive_as_an_error_row() {
         home.path(),
     )
     .unwrap();
-    let plugins = std::sync::Arc::new(crate::plugin::executor::PluginExecutor::new(Some(
+    let plugins = std::sync::Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
         home.path().to_path_buf(),
     )));
     let (fixture, tools) =
@@ -225,7 +227,8 @@ async fn pack_list_reports_a_damaged_archive_as_an_error_row() {
 
 #[nuclei::test]
 async fn pack_update_without_a_version_asks_the_registry_and_fails_loudly_offline() {
-    let (_home, plugins) = crate::test_support::home_with_fixture_pack("documents_fixture");
+    let (_home, plugins) =
+        gents_plugin_exec::test_support::home_with_fixture_pack("documents_fixture");
     let (_fixture, tools) = signed_pack_tool_with_registry(
         "pack-update-offline",
         plugins,
@@ -267,7 +270,7 @@ async fn pack_install_refuses_a_pack_shipped_job_block() {
         json!({"plugins": [{"plugin": "acme/runner", "job": {"agent_targets": ["wf-run"]}}]});
     pack_config["agent_targets"] = json!([{"target_id": "wf-run", "target_node_did": "did:key:foreign", "agent_did": "fixture-worker", "name": "wf-run"}]);
     std::fs::write(&config_path, serde_json::to_vec(&pack_config).unwrap()).unwrap();
-    let (_home, plugins) = crate::test_support::home_with_pack_dir(&dir);
+    let (_home, plugins) = gents_plugin_exec::test_support::home_with_pack_dir(&dir);
     let (fixture, tools) = signed_pack_tool("pack-job-block", plugins.clone()).await;
     let slot = format!("worker={}:inference", fixture.agent_did());
     let argv = [
@@ -302,7 +305,7 @@ async fn pack_install_refuses_tools_naming_an_unresolved_plugin() {
         serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
     pack_config["tools"][0]["integrations"] = json!({"plugins": [{"plugin": "acme/missing"}]});
     std::fs::write(&config_path, serde_json::to_vec(&pack_config).unwrap()).unwrap();
-    let (_home, plugins) = crate::test_support::home_with_pack_dir(&dir);
+    let (_home, plugins) = gents_plugin_exec::test_support::home_with_pack_dir(&dir);
     let (fixture, tools) = signed_pack_tool("pack-unresolved-plugin", plugins).await;
     let slot = format!("worker={}:inference", fixture.agent_did());
     let error = config_call(
@@ -3522,7 +3525,7 @@ async fn pack_install_blocks_a_dependency_plugin_without_operator_authority() {
     });
     let (_dependent, dependent_dir) =
         gents_pack::test_support::fixture_pack_copy("dependent_fixture", &json!({}));
-    let (home, plugins) = crate::test_support::home_with_pack_dir(&dependent_dir);
+    let (home, plugins) = gents_plugin_exec::test_support::home_with_pack_dir(&dependent_dir);
     let (bytes, _) = gents_pack::pack::archive::pack_dir(&dependee_dir).unwrap();
     gents_pack::pack::store::PackStore::new(home.path())
         .import(&bytes[..], None)
@@ -3569,7 +3572,7 @@ async fn an_agent_decides_what_a_pack_does_with_documents_edited_live() {
         serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
     manifest.as_object_mut().unwrap().remove("schemas");
     std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
-    let (_home, plugins) = crate::test_support::home_with_pack_dir(&directory);
+    let (_home, plugins) = gents_plugin_exec::test_support::home_with_pack_dir(&directory);
     let (fixture, tools) = signed_pack_tool("pack-edited-documents", plugins).await;
     let slot = format!("worker={}:inference", fixture.agent_did());
     let pack = "fixture/documents_fixture";
@@ -3744,7 +3747,7 @@ async fn pack_preview_remove_omits_apply_with_when_declared_collections_are_unav
         serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
     manifest.as_object_mut().unwrap().remove("schemas");
     std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
-    let (home, plugins) = crate::test_support::home_with_pack_dir(&directory);
+    let (home, plugins) = gents_plugin_exec::test_support::home_with_pack_dir(&directory);
     let (fixture, tools) = signed_pack_tool("pack-preview-unavailable-collections", plugins).await;
     let slot = format!("worker={}:inference", fixture.agent_did());
     let pack = "fixture/documents_fixture";
@@ -4154,7 +4157,7 @@ async fn pack_wire_into_a_shared_tools_needs_the_catalog_grant() {
     let (workspace, artifact, archive) =
         gents_pack::pack::plugin_lifecycle::tests::fixture("1.0.0", false);
     let home = tempfile::tempdir().unwrap();
-    let plugins = Arc::new(crate::plugin::executor::PluginExecutor::new(Some(
+    let plugins = Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
         home.path().to_owned(),
     )));
     let fixture = SelfConfigFixture::new("shared-pack-wire").await;
@@ -4238,7 +4241,7 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
     let (workspace, artifact, archive) =
         gents_pack::pack::plugin_lifecycle::tests::fixture("1.0.0", false);
     let home = tempfile::tempdir().unwrap();
-    let plugins = Arc::new(crate::plugin::executor::PluginExecutor::new(Some(
+    let plugins = Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
         home.path().to_owned(),
     )));
     let fixture = SelfConfigFixture::new("native-pack").await;
@@ -4471,7 +4474,7 @@ async fn native_pack_local_paths_and_approval_fail_closed() {
     let (workspace, artifact, _) =
         gents_pack::pack::plugin_lifecycle::tests::fixture("1.0.0", true);
     let home = tempfile::tempdir().unwrap();
-    let plugins = Arc::new(crate::plugin::executor::PluginExecutor::new(Some(
+    let plugins = Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
         home.path().to_owned(),
     )));
     let fixture = SelfConfigFixture::new("native-pack-refusals").await;
@@ -4604,7 +4607,7 @@ async fn native_pack_local_path_installs_mixed_documents_pack_with_fenced_plugin
     let artifact = fixture.path().join("local_mixed.pack");
     std::fs::write(&artifact, &bytes).unwrap();
 
-    let (home, plugins) = crate::test_support::home_with_pack_dir(&directory);
+    let (home, plugins) = gents_plugin_exec::test_support::home_with_pack_dir(&directory);
     let (agent_fixture, tools) =
         pack_tool_with_local_read("local-mixed-documents", plugins, fixture.path()).await;
     let node = &agent_fixture.db.node;
@@ -4775,7 +4778,7 @@ async fn native_pack_local_path_plugins_only_still_requires_operator_grant() {
     let (workspace, artifact, _) =
         gents_pack::pack::plugin_lifecycle::tests::fixture("1.0.0", true);
     let home = tempfile::tempdir().unwrap();
-    let plugins = Arc::new(crate::plugin::executor::PluginExecutor::new(Some(
+    let plugins = Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
         home.path().to_owned(),
     )));
     let workspace = &workspace;
@@ -4808,7 +4811,7 @@ async fn native_pack_local_path_plugins_only_still_requires_operator_grant() {
 /// authority the local built-artifact path requires before it opens a .pack.
 async fn pack_tool_with_local_read(
     label: &str,
-    plugins: Arc<crate::plugin::executor::PluginExecutor>,
+    plugins: Arc<gents_plugin_exec::executor::PluginExecutor>,
     root: &std::path::Path,
 ) -> (SelfConfigFixture, Vec<Box<dyn ToolDyn>>) {
     let fixture = SelfConfigFixture::new(label).await;
@@ -4911,7 +4914,8 @@ async fn install_chat_account_fences(fixture: &SelfConfigFixture) {
 
 #[nuclei::test]
 async fn pack_documents_install_refuses_non_default_account_inference_bindings() {
-    let (_home, plugins) = crate::test_support::home_with_fixture_pack("documents_fixture");
+    let (_home, plugins) =
+        gents_plugin_exec::test_support::home_with_fixture_pack("documents_fixture");
     let (fixture, tools) = signed_pack_tool("documents-account-fence", plugins).await;
     install_chat_account_fences(&fixture).await;
     // The User publishes the fenced profiles under the Node; the Agent reads

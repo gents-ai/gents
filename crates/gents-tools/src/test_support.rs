@@ -5,67 +5,6 @@ pub fn tool_policy(ceiling: &crate::surface::ToolCeiling) -> &crate::surface::To
 #[cfg(feature = "vera")]
 pub mod vera_test_home;
 
-pub struct MeasuredRead<'a> {
-    access: &'a gents_store::config_client::ConfigAccess,
-    pub queries: std::sync::atomic::AtomicUsize,
-    pub max_bytes: std::sync::atomic::AtomicUsize,
-    pub total_bytes: std::sync::atomic::AtomicUsize,
-}
-
-impl<'a> MeasuredRead<'a> {
-    pub fn new(access: &'a gents_store::config_client::ConfigAccess) -> Self {
-        Self {
-            access,
-            queries: std::sync::atomic::AtomicUsize::new(0),
-            max_bytes: std::sync::atomic::AtomicUsize::new(0),
-            total_bytes: std::sync::atomic::AtomicUsize::new(0),
-        }
-    }
-
-    fn record_input(&self, bytes: usize) {
-        self.queries
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.max_bytes
-            .fetch_max(bytes, std::sync::atomic::Ordering::Relaxed);
-        self.total_bytes
-            .fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    pub fn snapshot(&self) -> serde_json::Value {
-        serde_json::json!({
-            "queries": self.queries.load(std::sync::atomic::Ordering::Relaxed),
-            "max_query_bytes": self.max_bytes.load(std::sync::atomic::Ordering::Relaxed),
-            "total_query_bytes": self.total_bytes.load(std::sync::atomic::Ordering::Relaxed),
-        })
-    }
-}
-
-#[async_trait::async_trait]
-impl gents_store::config_client::ConfigRead for MeasuredRead<'_> {
-    async fn execute_read(
-        &self,
-        document: &str,
-    ) -> Result<serde_json::Value, gents_store::config_client::ConfigClientError> {
-        self.record_input(document.len());
-        self.access.execute(document).await
-    }
-
-    fn reader_did(&self) -> Option<String> {
-        self.access.actor_did()
-    }
-
-    async fn execute_read_with_variables(
-        &self,
-        document: &str,
-        variables: &serde_json::Value,
-    ) -> Result<serde_json::Value, gents_store::config_client::ConfigClientError> {
-        self.record_input(document.len() + variables.to_string().len());
-        self.access
-            .execute_with_variables(document, variables)
-            .await
-    }
-}
-
 /// A host that carries a home and delegates everything else, so a test sees the
 /// runtime's home reach the guard exactly as `serve` gives it.
 pub struct HomePluginHost(pub crate::plugin_host::NoPluginHost, pub std::path::PathBuf);

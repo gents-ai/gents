@@ -15,10 +15,10 @@ use nuclei::sync::{mpsc, Notify};
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde_json::{json, Value};
 
-use crate::goal::history::{GoalCompositeCommit, ReuseFacts};
 use crate::triggers::engine::command::CommandHost;
 use crate::triggers::engine::{FireMaterialization, MaterializeError, MaterializerHandle};
 use crate::triggers::snapshot_observer::RuntimeSnapshotObserver;
+use gents_session::goal_history::{GoalCompositeCommit, ReuseFacts};
 
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 

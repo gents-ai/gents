@@ -42,11 +42,7 @@ mod intent_phases;
 
 const GOAL_RESCAN_INTERVAL: Duration = Duration::from_secs(30);
 
-pub(crate) fn goal_candidate_in_scope(
-    observer: &str,
-    session_agent: &str,
-    parent_agent: &str,
-) -> bool {
+pub fn goal_candidate_in_scope(observer: &str, session_agent: &str, parent_agent: &str) -> bool {
     observer == session_agent && parent_agent == session_agent
 }
 
@@ -478,7 +474,7 @@ impl GoalSource {
                 agent.observation,
                 agent.settled,
                 child_exists,
-                &goal.state().context("claimed Goal has an unknown status")?,
+                &crate::goal::GoalState::of(&goal).context("claimed Goal has an unknown status")?,
             ) {
                 GoalClaimedDecision::Materialize => {}
                 GoalClaimedDecision::AwaitReadiness | GoalClaimedDecision::Inactive => {
@@ -1384,7 +1380,7 @@ impl GoalSource {
         } else {
             GoalAction::WrapupAbandoned
         };
-        goal.state()
+        crate::goal::GoalState::of(goal)
             .and_then(|state| state.step(action))
             .context("unavailable-agent transition must be legal for a publishing Goal")?;
         tracing::warn!(

@@ -390,7 +390,7 @@ pub(super) async fn lookup_service(
                 };
                 anyhow::ensure!(remote == ctx.remote_tools, "MCP tool selection changed");
             }
-            let services = txn.read_view(&crate::mcp::views::Services {
+            let services = txn.read_view(&gents_documents::views::mcp::Services {
                 node_did: &ctx.node_did,
                 service_id: Some(service_id),
                 enabled_only: true,

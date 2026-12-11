@@ -432,7 +432,7 @@ pub async fn measured_available_mcp_service_ids(
         return Ok(Vec::new());
     }
     let rows = access
-        .read_view(&crate::mcp::views::Health { node_did })
+        .read_view(&gents_documents::views::mcp::Health { node_did })
         .await?;
     let hostname = hostname::get()
         .ok()
@@ -450,7 +450,7 @@ pub async fn measured_mcp_services_for_access(
         return Ok(Vec::new());
     }
     let rows = access
-        .read_view(&crate::mcp::views::Health { node_did })
+        .read_view(&gents_documents::views::mcp::Health { node_did })
         .await?;
     let hostname = match access {
         gents_store::config_client::ConfigAccess::Local(_) => hostname::get()

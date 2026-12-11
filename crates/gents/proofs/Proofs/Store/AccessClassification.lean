@@ -411,10 +411,16 @@ inductive EvalWrapper where
 
 def EvalWrapper.holding (_ : EvalWrapper) : Holding := .sourced
 
+/-- `gents-plugin-exec`. -/
+inductive PluginExecWrapper where
+  | writeFailureAccess
+  deriving DecidableEq, Repr
+
+def PluginExecWrapper.holding (_ : PluginExecWrapper) : Holding := .sourced
+
 /-- `gents-toolcalls`. -/
 inductive ToolcallsWrapper where
   | terminalWriteErrorAccess
-  | writeFailureAccess
   deriving DecidableEq, Repr
 
 def ToolcallsWrapper.holding (_ : ToolcallsWrapper) : Holding := .sourced
@@ -467,6 +473,10 @@ def evalWrapped (wrapper : EvalWrapper) (failure : Failure) (erasure : Erasure) 
     Classification :=
   Error.held wrapper.holding failure erasure
 
+def pluginExecWrapped (wrapper : PluginExecWrapper) (failure : Failure) (erasure : Erasure) :
+    Classification :=
+  Error.held wrapper.holding failure erasure
+
 def toolcallsWrapped (wrapper : ToolcallsWrapper) (failure : Failure) (erasure : Erasure) :
     Classification :=
   Error.held wrapper.holding failure erasure
@@ -482,6 +492,11 @@ theorem documents_wrapping_preserves_classification (wrapper : DocumentsWrapper)
 
 theorem eval_wrapping_preserves_classification (wrapper : EvalWrapper) (failure : Failure)
     (erasure : Erasure) : evalWrapped wrapper failure erasure = failure.classification :=
+  Error.held_preserves_classification wrapper.holding (by cases wrapper <;> decide) failure erasure
+
+theorem pluginExec_wrapping_preserves_classification (wrapper : PluginExecWrapper)
+    (failure : Failure) (erasure : Erasure) :
+    pluginExecWrapped wrapper failure erasure = failure.classification :=
   Error.held_preserves_classification wrapper.holding (by cases wrapper <;> decide) failure erasure
 
 theorem toolcalls_wrapping_preserves_classification (wrapper : ToolcallsWrapper)

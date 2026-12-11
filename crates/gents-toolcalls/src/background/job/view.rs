@@ -11,8 +11,8 @@ use serde_json::Value;
 use crate::background::job::admit::StepChild;
 use crate::background::job::input::{chain_of, derive_children, derive_children_for_jobs};
 use crate::background::status::ProcessControlScope;
-use crate::plugin::job_calls::job_state;
 use crate::views::jobs::{JobFields, JobRow, Jobs};
+use gents_plugin_exec::job_calls::job_state;
 use gents_protocol::job::keys::job_spawn_key;
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::session::tool_output_rows::{

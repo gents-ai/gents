@@ -18,7 +18,6 @@ mod client_submission;
 pub mod continuation;
 mod controller;
 mod creation;
-mod document;
 mod first_request_binding;
 pub(crate) mod history;
 pub mod lifecycle_hooks;
@@ -36,11 +35,15 @@ pub mod session_message;
 mod state;
 mod task_fire;
 #[cfg(any(test, feature = "test-fixtures"))]
-pub(crate) mod test_helpers;
+pub mod test_helpers;
 mod tool_context;
 mod transition;
 mod usage;
 mod write;
+#[cfg(any(test, feature = "test-fixtures"))]
+pub use claimed_publication::{
+    publish_claimed_continuation, stage_claimed_continuation, ClaimedPublication,
+};
 pub use claimed_publication::{
     publish_claimed_continuation_with_identity,
     stop_claimed_continuation_for_unavailable_agent_from_access,
@@ -57,7 +60,6 @@ pub use first_request_binding::bind_goal_first_request_in_txn;
 pub use first_request_binding::task_assignment_goal_id;
 pub(crate) use first_request_binding::validate_task_goal_identity_in_txn;
 use first_request_binding::{continuation_assignment, continuation_reference_matches};
-pub use history::load_goal_versions_for_session;
 pub(crate) use history::{load_assignment_versions_for_session, GoalAssignmentVersion};
 pub use observation::{
     bind_goal_input, load_client_session_goal_observation_state, load_session_goal_observation,
@@ -83,6 +85,8 @@ pub use readiness_gate::{
     goal_reconcile_settled, live_goal_reconcile_settled, GoalReconcileSettled,
 };
 pub(crate) use request_assignment::latest_assignment_goals;
+#[cfg(any(test, feature = "test-fixtures"))]
+pub use request_assignment::load_request_assignment_in_txn;
 pub use request_assignment::RequestAssignmentObservation;
 pub use request_assignment::{load_request_assignment, load_request_assignment_scopes};
 pub use request_head::authenticated_goal_request_members;
@@ -112,8 +116,8 @@ pub use creation::{
     CreateGoalForSessionOutcome, GoalCreationIdentity,
 };
 use creation::{stage_goal_and_claim, GoalStaging};
-pub use document::{snapshot, GoalDocument};
 use gents_protocol::goal::{deterministic_goal_creation_key, deterministic_goal_id, GOAL_FIELDS};
+pub use gents_session::goal_history::{snapshot, GoalDocument, MAX_INFRASTRUCTURE_RETRIES};
 pub use load::load_canonical_goal_in_txn;
 pub(crate) use load::sort_goals_canonical;
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -144,10 +148,6 @@ pub(crate) use usage::{refresh_goal_usage_observed, GoalUsageObservation};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use write::seed_goal_from_access;
 pub use write::{delete_goal_from_access, delete_goals_for_session_from_access};
-
-/// Lean `Goals.maxInfrastructureRetries`: the limit of a Goal whose Task
-/// declares no `goal_max_infrastructure_retries`.
-pub const MAX_INFRASTRUCTURE_RETRIES: i64 = 2;
 
 pub use gents_protocol::goal::GoalSnapshot;
 

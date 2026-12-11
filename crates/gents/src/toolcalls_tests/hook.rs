@@ -50,7 +50,7 @@ async fn goal_completion_shares_output_gate_and_preserves_operator_override() {
         HookAction::Continue
     ));
     let session = hook.session_id().await.unwrap();
-    gents_automation::test_support::goal_hook::set_goal_as_session_owner(
+    super::goal_hook::set_goal_as_session_owner(
         &node,
         &identity,
         &session,
@@ -60,7 +60,7 @@ async fn goal_completion_shares_output_gate_and_preserves_operator_override() {
     )
     .await
     .unwrap();
-    gents_automation::test_support::goal_hook::bind_signed_request(
+    super::goal_hook::bind_signed_request(
         &node,
         &hook,
         &identity,
@@ -189,7 +189,7 @@ async fn goal_completion_shares_output_gate_and_preserves_operator_override() {
         .unwrap();
     assert_eq!(complete.parsed_status(), Some(GoalStatus::Complete));
 
-    gents_automation::test_support::goal_hook::set_goal_as_session_owner(
+    super::goal_hook::set_goal_as_session_owner(
         &node,
         &identity,
         "operator-output-session",
@@ -213,7 +213,7 @@ async fn goal_completion_shares_output_gate_and_preserves_operator_override() {
         }],
     );
     assert_eq!(empty_gate.unmet().await.unwrap().len(), 1);
-    gents_automation::test_support::goal_hook::set_goal_as_session_owner(
+    super::goal_hook::set_goal_as_session_owner(
         &node,
         &identity,
         "operator-output-session",

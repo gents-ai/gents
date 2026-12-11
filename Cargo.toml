@@ -13,6 +13,7 @@ members = [
     "crates/gents-pack",
     "crates/gents-session",
     "crates/gents-tools",
+    "crates/gents-plugin-exec",
     "crates/gents-toolcalls",
     "crates/gents-automation",
     "crates/gents-observe",
@@ -53,6 +54,7 @@ default-members = [
     "crates/gents-pack",
     "crates/gents-session",
     "crates/gents-tools",
+    "crates/gents-plugin-exec",
     "crates/gents-toolcalls",
     "crates/gents-automation",
     "crates/gents-observe",
@@ -130,6 +132,7 @@ gents-pack = { path = "crates/gents-pack" }
 gents-core-packs = { path = "crates/gents-core-packs" }
 gents-session = { path = "crates/gents-session" }
 gents-tools = { path = "crates/gents-tools" }
+gents-plugin-exec = { path = "crates/gents-plugin-exec" }
 gents-toolcalls = { path = "crates/gents-toolcalls" }
 gents-automation = { path = "crates/gents-automation" }
 gents-observe = { path = "crates/gents-observe" }

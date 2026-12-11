@@ -157,7 +157,7 @@ impl PauseOnHalt {
         let Some((goal, row)) = canonical_goal(&event.session_id, sessions, goals)? else {
             return Ok(Vec::new());
         };
-        let state = goal.state().context("Goal has an unknown status")?;
+        let state = crate::goal::GoalState::of(&goal).context("Goal has an unknown status")?;
         let now = match halt_verdict(Some(state), goal.updated_at.as_deref(), &event.at) {
             HaltVerdict::Inactive | HaltVerdict::ChangedAfter => return Ok(Vec::new()),
             HaltVerdict::UnreadableHalt => bail!("halt time is not RFC 3339"),
@@ -232,7 +232,7 @@ impl RestageOnResume {
         let Some((goal, row)) = canonical_goal(&event.session_id, sessions, goals)? else {
             return Ok(Vec::new());
         };
-        let state = goal.state().context("Goal has an unknown status")?;
+        let state = crate::goal::GoalState::of(&goal).context("Goal has an unknown status")?;
         if state.status != GoalStatus::Paused {
             return Ok(Vec::new());
         }
@@ -691,9 +691,8 @@ impl TaskGoalAssignment {
                     let now = DateTime::parse_from_rfc3339(at)
                         .context("claim time is not RFC 3339")?
                         .with_timezone(&Utc);
-                    let pre = goal
-                        .state()
-                        .context("existing Goal has an unknown status")?;
+                    let pre =
+                        GoalState::of(&goal).context("existing Goal has an unknown status")?;
                     let post = apply_operator_status_transition(pre, GoalStatus::Active)?;
                     serde_json::json!({
                         "tokens_used": goal.tokens_used.unwrap_or_default().max(0),
@@ -831,9 +830,7 @@ impl ResumeOnMessage {
                 doc_id,
                 event.request.input.goal_assignment.as_ref(),
             );
-        let Some(post) = goal
-            .state()
-            .and_then(|state| state.resume_on_message(belongs))
+        let Some(post) = GoalState::of(&goal).and_then(|state| state.resume_on_message(belongs))
         else {
             return Ok(Vec::new());
         };

@@ -96,6 +96,8 @@ pub mod __test_internals {
 #[cfg(test)]
 mod automation_tests;
 #[cfg(test)]
+mod observe_tests;
+#[cfg(test)]
 mod toolcalls_tests;
 
 #[cfg(test)]

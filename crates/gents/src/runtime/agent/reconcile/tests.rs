@@ -1849,9 +1849,9 @@ async fn plugin_resolution_surfaces(
     );
 
     let absent_home = tempfile::tempdir().unwrap();
-    let absent_plugins = Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(
-        Some(absent_home.path().to_path_buf()),
-    ));
+    let absent_plugins = Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+        absent_home.path().to_path_buf(),
+    )));
     let installed_home = tempfile::tempdir().unwrap();
     let record: gents_pack::plugin::store::InstalledPlugin =
         serde_json::from_value(serde_json::json!({
@@ -1870,9 +1870,9 @@ async fn plugin_resolution_surfaces(
         }))
         .unwrap();
     gents_pack::plugin::store::write_record(installed_home.path(), &record).unwrap();
-    let installed_plugins = Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(
-        Some(installed_home.path().to_path_buf()),
-    ));
+    let installed_plugins = Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+        installed_home.path().to_path_buf(),
+    )));
 
     let node_did = node
         .node_identity_did()
@@ -1968,8 +1968,7 @@ async fn a_changed_plugin_resolution_changes_the_fingerprint_and_recreates_the_s
     reinstalled.declaration.description = "lists files, reworded".to_owned();
     let home = tempfile::tempdir().unwrap();
     gents_pack::plugin::store::write_record(home.path(), &reinstalled).unwrap();
-    let plugins =
-        gents_toolcalls::plugin::executor::PluginExecutor::new(Some(home.path().to_path_buf()));
+    let plugins = gents_plugin_exec::executor::PluginExecutor::new(Some(home.path().to_path_buf()));
     let reinstalled_surface = Arc::new(
         agent_config
             .tools
