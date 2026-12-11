@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
@@ -52,7 +52,12 @@ impl Device {
         self.input_config.sample_rate()
     }
 
-    pub fn start(&mut self, feed: Feed, render: Render, playback_rate: u32) -> Result<()> {
+    pub fn start(
+        &mut self,
+        feed: Feed,
+        render: Arc<Mutex<Render>>,
+        playback_rate: u32,
+    ) -> Result<()> {
         let output = cpal::default_host()
             .default_output_device()
             .context("No speaker is available. Connect one and start voice again.")?;
@@ -117,7 +122,7 @@ impl Device {
 
 /// The speech queue at the device's rate.
 struct Voice {
-    render: Render,
+    render: Arc<Mutex<Render>>,
     resampler: Option<Async<f32>>,
     input: Vec<f32>,
     output: Vec<f32>,
@@ -126,7 +131,7 @@ struct Voice {
 }
 
 impl Voice {
-    fn new(render: Render, playback_rate: u32, device_rate: u32) -> Result<Self> {
+    fn new(render: Arc<Mutex<Render>>, playback_rate: u32, device_rate: u32) -> Result<Self> {
         let resampler = (playback_rate != device_rate)
             .then(|| {
                 Async::<f32>::new_sinc(
@@ -156,17 +161,18 @@ impl Voice {
         })
     }
 
-    /// Runs on the device's real-time thread: it neither locks nor allocates.
+    /// Runs on the device's real-time thread: it never waits on a lock and
+    /// never allocates.
     fn next(&mut self) -> f32 {
         if self.taken == self.ready {
             self.ready = match self.resampler.as_mut() {
                 None => {
-                    self.render.fill(&mut self.output);
+                    fill(&self.render, &mut self.output);
                     self.output.len()
                 }
                 Some(resampler) => {
                     let needed = resampler.input_frames_next();
-                    self.render.fill(&mut self.input[..needed]);
+                    fill(&self.render, &mut self.input[..needed]);
                     let room = self.output.len();
                     match (
                         InterleavedSlice::new(&self.input[..needed], 1, needed),
@@ -186,6 +192,14 @@ impl Voice {
         }
         self.taken += 1;
         self.output[self.taken - 1]
+    }
+}
+
+/// Silence while another device's stream still holds the queue.
+fn fill(render: &Mutex<Render>, output: &mut [f32]) {
+    match render.try_lock() {
+        Ok(mut render) => render.fill(output),
+        Err(_) => output.fill(0.0),
     }
 }
 
@@ -223,7 +237,7 @@ mod tests {
             .map(|index| (2.0 * std::f32::consts::PI * 440.0 * index as f32 / 24_000.0).sin() * 0.5)
             .collect();
         speaker.speak("a".into(), &tone, true).unwrap();
-        let mut voice = Voice::new(render, 24_000, 48_000).unwrap();
+        let mut voice = Voice::new(Arc::new(Mutex::new(render)), 24_000, 48_000).unwrap();
         let played: Vec<f32> = (0..49_000).map(|_| voice.next()).collect();
         assert_eq!(speaker.spoken(), ["a"]);
         let peak = played[2_000..46_000]
