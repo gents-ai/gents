@@ -71,8 +71,11 @@ pub struct VoiceSpeech {
     pub sample_rate: u32,
 }
 
-/// When a turn ends. `quick_pause_millis` ends a short turn, `pause_millis` a
-/// long one, and `echo_guard_millis` ignores the speaker's own tail.
+/// When a turn ends. `quick_pause_millis` ends a turn whose words read as
+/// finished, `pause_millis` any turn, and `echo_guard_millis` ignores the
+/// speaker's own tail. Transcription punctuates nearly every pause as a
+/// finished sentence, so `quick_pause_millis` must outlast a breath or a
+/// moment's thought.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -85,8 +88,8 @@ pub struct VoiceTurn {
 impl Default for VoiceTurn {
     fn default() -> Self {
         Self {
-            pause_millis: 700,
-            quick_pause_millis: 250,
+            pause_millis: 1_500,
+            quick_pause_millis: 800,
             echo_guard_millis: 250,
         }
     }
@@ -347,8 +350,8 @@ mod tests {
         assert_eq!(
             document.turn,
             VoiceTurn {
-                pause_millis: 700,
-                quick_pause_millis: 250,
+                pause_millis: 1_500,
+                quick_pause_millis: 800,
                 echo_guard_millis: 250
             }
         );
