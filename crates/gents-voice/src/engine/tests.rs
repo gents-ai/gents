@@ -13,6 +13,7 @@ use tokio::sync::{mpsc, watch};
 
 use super::converse;
 use crate::decide::Phase;
+use crate::log::VoiceLog;
 use crate::media::Media;
 use crate::test_support::Recorder;
 use crate::VoiceError;
@@ -299,9 +300,16 @@ async fn a_pause_after_speech_sends_the_transcript() {
     let (base, _) = speech_service("What is two plus two?").await;
     let agent = Recorder::default();
     let (media, heard, _) = media_host(after_silence(&vowel(24_000)));
-    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
-        .await
-        .unwrap();
+    let voice = converse(
+        agent.clone(),
+        profile(&base),
+        Vec::new(),
+        media,
+        heard,
+        VoiceLog::off(),
+    )
+    .await
+    .unwrap();
     let mut phase = voice.phase();
     reaches(&mut phase, Phase::Hearing).await;
     reaches(&mut phase, Phase::Listening).await;
@@ -313,16 +321,24 @@ async fn speech_transcribed_as_nothing_returns_to_listening() {
     let (base, transcriptions) = speech_service("").await;
     let agent = Recorder::default();
     let (media, heard, _) = media_host(after_silence(&vowel(24_000)));
-    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
-        .await
-        .unwrap();
+    let voice = converse(
+        agent.clone(),
+        profile(&base),
+        Vec::new(),
+        media,
+        heard,
+        VoiceLog::off(),
+    )
+    .await
+    .unwrap();
     let mut phase = voice.phase();
     reaches(&mut phase, Phase::Hearing).await;
     reaches(&mut phase, Phase::Listening).await;
     assert!(agent.sent.lock().unwrap().is_empty());
+    // Live every second while the turn is open: twice over a second and a half.
     assert!(
-        transcriptions.load(Ordering::SeqCst) <= 3,
-        "the warm-up, one live and the turn's one transcription"
+        transcriptions.load(Ordering::SeqCst) <= 4,
+        "the warm-up, two live and the turn's one transcription"
     );
 }
 
@@ -331,9 +347,16 @@ async fn a_blip_too_short_for_speech_is_never_transcribed() {
     let (base, transcriptions) = speech_service("Thank you.").await;
     let agent = Recorder::default();
     let (media, heard, _) = media_host(after_silence(&vowel(1_600)));
-    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
-        .await
-        .unwrap();
+    let voice = converse(
+        agent.clone(),
+        profile(&base),
+        Vec::new(),
+        media,
+        heard,
+        VoiceLog::off(),
+    )
+    .await
+    .unwrap();
     let mut phase = voice.phase();
     reaches(&mut phase, Phase::Hearing).await;
     reaches(&mut phase, Phase::Listening).await;
@@ -352,9 +375,16 @@ async fn a_short_run_during_playback_does_not_cut_the_reply_off() {
     audio.resize(16_000 * 6, 0);
     audio.extend_from_slice(&vowel(4_480));
     let (media, heard, mut host) = media_host(audio);
-    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
-        .await
-        .unwrap();
+    let voice = converse(
+        agent.clone(),
+        profile(&base),
+        Vec::new(),
+        media,
+        heard,
+        VoiceLog::off(),
+    )
+    .await
+    .unwrap();
     let mut phase = voice.phase();
     reaches(&mut phase, Phase::Speaking).await;
     let blip_heard = tokio::time::timeout(
@@ -379,9 +409,10 @@ fn question_then(interjection: &[i16]) -> Vec<i16> {
 }
 
 async fn two_seconds_after_the_interjection(host: &mut Host) {
+    // The interjection ends at 7 s, frame 350; 20 ms frames.
     let heard = tokio::time::timeout(
         Duration::from_secs(30),
-        host.frames.wait_for(|sent| *sent >= 400),
+        host.frames.wait_for(|sent| *sent >= 450),
     )
     .await;
     assert!(
@@ -406,16 +437,23 @@ async fn a_voice_too_quiet_to_be_the_users_is_never_heard() {
         .map(|sample| (f64::from(*sample) * 150.0 / rms) as i16)
         .collect();
     let (media, heard, mut host) = media_host(question_then(&quiet));
-    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
-        .await
-        .unwrap();
+    let voice = converse(
+        agent.clone(),
+        profile(&base),
+        Vec::new(),
+        media,
+        heard,
+        VoiceLog::off(),
+    )
+    .await
+    .unwrap();
     let phase = voice.phase();
     two_seconds_after_the_interjection(&mut host).await;
     assert_eq!(*phase.borrow(), Phase::Listening);
     assert_eq!(agent.sent.lock().unwrap().len(), 1);
     assert!(
-        transcriptions.load(Ordering::SeqCst) <= 3,
-        "the warm-up, and the question live and at its pause"
+        transcriptions.load(Ordering::SeqCst) <= 4,
+        "the warm-up, and the question twice live and at its pause"
     );
 }
 
@@ -424,9 +462,16 @@ async fn noise_over_the_agents_work_leaves_its_turn_running() {
     let (base, _) = speech_service("What is two plus two?").await;
     let agent = Recorder::working();
     let (media, heard, mut host) = media_host(question_then(&vowel(3_200)));
-    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
-        .await
-        .unwrap();
+    let voice = converse(
+        agent.clone(),
+        profile(&base),
+        Vec::new(),
+        media,
+        heard,
+        VoiceLog::off(),
+    )
+    .await
+    .unwrap();
     let mut phase = voice.phase();
     reaches(&mut phase, Phase::Thinking).await;
     two_seconds_after_the_interjection(&mut host).await;
@@ -440,9 +485,16 @@ async fn words_over_the_agents_work_stop_it_and_are_sent() {
     let (base, _) = speech_service("What is two plus two?").await;
     let agent = Recorder::working();
     let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
-    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
-        .await
-        .unwrap();
+    let voice = converse(
+        agent.clone(),
+        profile(&base),
+        Vec::new(),
+        media,
+        heard,
+        VoiceLog::off(),
+    )
+    .await
+    .unwrap();
     let mut phase = voice.phase();
     reaches(&mut phase, Phase::Thinking).await;
     reaches(&mut phase, Phase::Interjecting).await;
@@ -460,9 +512,16 @@ async fn noise_over_a_reply_pauses_it_and_plays_it_on() {
     let (base, _) = speech_service_over("What is two plus two?", QUESTION_BYTES).await;
     let agent = Recorder::replying("Two plus two is four, and that is the whole answer. ");
     let (media, heard, mut host) = media_host(question_then(&vowel(8_000)));
-    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
-        .await
-        .unwrap();
+    let voice = converse(
+        agent.clone(),
+        profile(&base),
+        Vec::new(),
+        media,
+        heard,
+        VoiceLog::off(),
+    )
+    .await
+    .unwrap();
     let mut phase = voice.phase();
     reaches(&mut phase, Phase::Speaking).await;
     reaches(&mut phase, Phase::Interjecting).await;
@@ -480,9 +539,16 @@ async fn words_over_a_reply_hush_it_stop_the_turn_and_are_sent() {
     let (base, _) = speech_service("What is two plus two?").await;
     let agent = Recorder::replying("Two plus two is four, and that is the whole answer. ");
     let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
-    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
-        .await
-        .unwrap();
+    let voice = converse(
+        agent.clone(),
+        profile(&base),
+        Vec::new(),
+        media,
+        heard,
+        VoiceLog::off(),
+    )
+    .await
+    .unwrap();
     let mut phase = voice.phase();
     reaches(&mut phase, Phase::Speaking).await;
     reaches(&mut phase, Phase::Interjecting).await;
@@ -529,9 +595,16 @@ async fn what_the_user_says_shows_as_they_speak_and_clears_once_sent() {
     let (base, _) = speech_service_reading(Arc::new(by_length)).await;
     let agent = Recorder::default();
     let (media, heard, _) = media_host(after_silence(&vowel(48_000)));
-    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
-        .await
-        .unwrap();
+    let voice = converse(
+        agent.clone(),
+        profile(&base),
+        Vec::new(),
+        media,
+        heard,
+        VoiceLog::off(),
+    )
+    .await
+    .unwrap();
     let seen = record(voice.heard());
     let mut phase = voice.phase();
     reaches(&mut phase, Phase::Hearing).await;
@@ -548,9 +621,16 @@ async fn a_blip_never_shows_words() {
     let (base, _) = speech_service("Thank you.").await;
     let agent = Recorder::default();
     let (media, heard, _) = media_host(after_silence(&vowel(1_600)));
-    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard)
-        .await
-        .unwrap();
+    let voice = converse(
+        agent.clone(),
+        profile(&base),
+        Vec::new(),
+        media,
+        heard,
+        VoiceLog::off(),
+    )
+    .await
+    .unwrap();
     let seen = record(voice.heard());
     let mut phase = voice.phase();
     reaches(&mut phase, Phase::Hearing).await;
@@ -560,4 +640,81 @@ async fn a_blip_never_shows_words() {
         "{:?}",
         seen.lock().unwrap()
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lone_thank_you_over_the_agents_work_leaves_it_running_but_a_deliberate_one_is_sent() {
+    let (base, _) = speech_service("Thank you.").await;
+    let agent = Recorder::working();
+    let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
+    let voice = converse(
+        agent.clone(),
+        profile(&base),
+        Vec::new(),
+        media,
+        heard,
+        VoiceLog::off(),
+    )
+    .await
+    .unwrap();
+    let mut phase = voice.phase();
+    reaches(&mut phase, Phase::Thinking).await;
+    assert_eq!(
+        *agent.sent.lock().unwrap(),
+        ["Thank you."],
+        "a second and a half of speech is meant"
+    );
+    reaches(&mut phase, Phase::Interjecting).await;
+    two_seconds_after_the_interjection(&mut host).await;
+    reaches(&mut phase, Phase::Thinking).await;
+    assert!(agent.interrupted.lock().unwrap().is_empty());
+    assert_eq!(agent.sent.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn phantoms_are_whole_transcripts_only() {
+    for said in [
+        "Thank you.",
+        "thank you",
+        "Thanks!",
+        "You",
+        "  you.  ",
+        "Okay.",
+        "Thank you for watching!",
+    ] {
+        assert!(super::phantom(said), "{said}");
+    }
+    for said in [
+        "Thank you, that fixed it.",
+        "Stop.",
+        "Okay, go ahead.",
+        "",
+        "Yeah.",
+    ] {
+        assert!(!super::phantom(said), "{said}");
+    }
+}
+
+#[test]
+fn a_transcript_that_trails_off_is_not_finished_whatever_its_period() {
+    use crate::decide::Ending;
+    for said in [
+        "I'm going to.",
+        "Yeah, maybe who can do that, or maybe...",
+        "and the",
+        "So I was thinking,",
+        "It took me a minute —",
+        "Check the logs and.",
+    ] {
+        assert_eq!(super::ending_of(said), Ending::Open, "{said}");
+    }
+    for said in [
+        "Yeah, let's time them both.",
+        "What is two plus two?",
+        "Go for it!",
+        "I think so.",
+    ] {
+        assert_eq!(super::ending_of(said), Ending::Closed, "{said}");
+    }
+    assert_eq!(super::ending_of(""), Ending::Closed);
 }

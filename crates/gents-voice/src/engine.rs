@@ -12,6 +12,7 @@ use tokio::time::Instant;
 
 use crate::decide::{self, Action, Answer, Ending, Event, Pause, Phase, Playback, Run};
 use crate::listen::{speech_span, Listener, RATE};
+use crate::log::VoiceLog;
 use crate::media::{Heard, Media};
 use crate::sentences::Sentences;
 use crate::speaker::{Said, Speaker};
@@ -33,6 +34,65 @@ const MAX_TURN_SAMPLES: usize = RATE as usize * 60;
 /// While the user speaks, what they said so far is transcribed again this
 /// often, so it shows as they talk. One such transcription runs at a time.
 const LIVE_EVERY: Duration = Duration::from_millis(1000);
+/// What transcription makes of a cough, a click or silence ("Thank you." from
+/// pure silence, every time), and backchannel that is no request. Said alone,
+/// it never stops a reply or the agent's work, and a turn that voiced it for
+/// less than `PHANTOM_VOICED_MILLIS` is dropped; said deliberately, it is sent.
+const PHANTOMS: &[&str] = &[
+    "thank you",
+    "thank you very much",
+    "thank you for watching",
+    "thanks",
+    "thanks for watching",
+    "you",
+    "bye",
+    "okay",
+    "ok",
+    "oh",
+    "uh",
+    "um",
+    "hmm",
+    "mm",
+    "mhm",
+];
+/// Saying "thank you" voices about half a second; a phantom comes from less.
+const PHANTOM_VOICED_MILLIS: u32 = 400;
+/// A transcript ending in one of these trails off, however it is punctuated:
+/// transcription closes nearly every pause with a period.
+const TRAILING: &[&str] = &[
+    "and", "or", "but", "because", "um", "uh", "like", "the", "a", "an", "to", "of", "with", "if",
+    "then", "maybe", "that", "which", "i", "i'm", "we", "my", "your", "is", "are", "was", "for",
+    "just",
+];
+
+/// Whether `text` is nothing but a phrase transcription invents from noise.
+fn phantom(text: &str) -> bool {
+    let heard = decide::words(text).join(" ");
+    PHANTOMS.contains(&heard.as_str())
+}
+
+/// Whether `text` stops mid-thought: on a trailing word, an ellipsis, a comma
+/// or a dash.
+fn trails_off(text: &str) -> bool {
+    let text = text.trim_end();
+    if text.ends_with("...") || text.ends_with(['\u{2026}', ',', '-', '\u{2014}']) {
+        return true;
+    }
+    decide::words(text)
+        .last()
+        .is_some_and(|word| TRAILING.contains(&word.as_str()))
+}
+
+/// How a transcript ends for `decide::turn_ends`.
+fn ending_of(text: &str) -> Ending {
+    if text.trim().is_empty() {
+        Ending::Closed
+    } else if trails_off(text) {
+        Ending::Open
+    } else {
+        Ending::of(text)
+    }
+}
 
 /// The agent a conversation talks to.
 pub trait Agent: Send + Sync + 'static {
@@ -130,7 +190,7 @@ where
         })
         .collect::<Result<Vec<_>, _>>()?;
     let (media, heard) = Media::spawn(media_host).await?;
-    converse(agent, profile, corrections, media, heard).await
+    converse(agent, profile, corrections, media, heard, VoiceLog::open()).await
 }
 
 async fn converse<A>(
@@ -139,16 +199,33 @@ async fn converse<A>(
     corrections: Vec<(Regex, String)>,
     media: Media,
     heard: mpsc::Receiver<Result<Heard, VoiceError>>,
+    log: VoiceLog,
 ) -> Result<Voice, VoiceError>
 where
     A: Agent,
 {
     let media = Arc::new(media);
     media.open(RATE, profile.speech.sample_rate).await?;
+    let turn = &profile.turn;
+    log.line(format_args!(
+        "conversation started: transcription {} at {}, speech {} at {}, pause {}ms, quick pause {}ms, echo guard {}ms",
+        profile.transcription.model,
+        profile.transcription.url,
+        profile.speech.model,
+        profile.speech.url,
+        turn.pause_millis,
+        turn.quick_pause_millis,
+        turn.echo_guard_millis
+    ));
     let services = Services::default();
     let (notices, noticed) = mpsc::unbounded_channel();
     warm(&services, &profile, &notices);
-    let (speaker, said) = Speaker::start(media.clone(), services.clone(), profile.speech.clone());
+    let (speaker, said) = Speaker::start(
+        media.clone(),
+        services.clone(),
+        profile.speech.clone(),
+        log.clone(),
+    );
     let (phase_sender, phase) = watch::channel(Phase::Listening);
     let (heard_sender, heard_words) = watch::channel(String::new());
     let (stop, stopped) = oneshot::channel();
@@ -188,6 +265,8 @@ where
         approval: None,
         asked: false,
         notices,
+        log,
+        timing: Timing::default(),
     };
     let task = tokio::spawn(conversation.run(heard, said, stopped));
     Ok(Voice {
@@ -232,7 +311,8 @@ type Lived = (u64, u64, Result<String, VoiceError>);
 /// Transcriptions of the open turn taken while the user speaks, only to show
 /// it; whether a turn ends rests on the transcripts taken at its pauses.
 struct Live {
-    /// When the latest one was taken, and how long the turn was then.
+    /// When the latest one was taken, and how long the turn's speech was
+    /// then: silence after it is no more to read.
     at: Instant,
     len: usize,
     /// The one running, by issue number.
@@ -249,6 +329,30 @@ struct Utterance {
     samples: u64,
     spoken: bool,
     reply: bool,
+}
+
+/// When the latest turn was sent, and which of its milestones the log has
+/// recorded: the reply's first text, its first audio handed to the media
+/// host and its first sentence played to the end.
+#[derive(Default)]
+struct Timing {
+    sent: Option<Instant>,
+    text: bool,
+    audio: bool,
+    spoken: bool,
+}
+
+impl Timing {
+    /// Milliseconds since the turn was sent, once per milestone.
+    fn first(&mut self, milestone: fn(&mut Self) -> &mut bool) -> Option<u128> {
+        let sent = self.sent?;
+        let seen = milestone(self);
+        if *seen {
+            return None;
+        }
+        *seen = true;
+        Some(sent.elapsed().as_millis())
+    }
 }
 
 struct Conversation<A> {
@@ -286,6 +390,8 @@ struct Conversation<A> {
     approval: Option<(String, String)>,
     asked: bool,
     notices: mpsc::UnboundedSender<String>,
+    log: VoiceLog,
+    timing: Timing,
 }
 
 impl<A> Conversation<A>
@@ -326,7 +432,9 @@ where
     }
 
     fn notice(&self, error: impl std::fmt::Display) {
-        let _ = self.notices.send(error.to_string());
+        let error = error.to_string();
+        self.log.line(format_args!("notice: {error}"));
+        let _ = self.notices.send(error);
     }
 
     fn phase(&self) -> Phase {
@@ -359,7 +467,12 @@ where
                 } else {
                     Run::Brief
                 };
-                if decide::user_speaks(self.playback(), run) {
+                let playback = self.playback();
+                if decide::user_speaks(playback, run) {
+                    self.log.line(format_args!(
+                        "sound over {phase:?} ({playback:?}) for {}ms: opening a turn",
+                        observation.run_millis
+                    ));
                     self.listener.open_turn();
                     self.transcript = None;
                     self.transcribing = None;
@@ -390,6 +503,10 @@ where
         }
         if self.listener.voiced_millis() < MIN_SPEECH_MILLIS {
             if pause == Pause::Full {
+                self.log.line(format_args!(
+                    "dropped a turn of {}ms voiced, too short to be speech",
+                    self.listener.voiced_millis()
+                ));
                 self.listener.close_turn();
                 self.transcript = None;
                 self.transcribing = None;
@@ -450,14 +567,15 @@ where
         let Some(turn) = self.listener.turn() else {
             return;
         };
-        if turn.len() == self.live.len {
-            return;
-        }
-        let Some(audio) = speech_span(turn).map(<[i16]>::to_vec) else {
+        let Some(speech) = speech_span(turn) else {
             return;
         };
+        if speech.len() == self.live.len {
+            return;
+        }
+        let audio = speech.to_vec();
         self.live.at = Instant::now();
-        self.live.len = turn.len();
+        self.live.len = audio.len();
         self.live.issued += 1;
         let (turns, issue) = (self.turns, self.live.issued);
         self.live.running = Some(issue);
@@ -543,11 +661,19 @@ where
         } else {
             Pause::Short
         };
-        let ending = if text.trim().is_empty() {
-            Ending::Closed
-        } else {
-            Ending::of(&text)
-        };
+        let ending = ending_of(&text);
+        let ends = decide::turn_ends(pause, ending);
+        self.log.line(format_args!(
+            "transcribed {:?} ({}ms voiced) after a {}ms pause: {ending:?}, {}",
+            text,
+            self.listener.voiced_millis(),
+            observation.pause_millis,
+            if ends {
+                "turn ends"
+            } else {
+                "waiting for more"
+            }
+        ));
         // It covers all the turn's speech: no run started since its audio was
         // taken, so no live transcript taken before it says more.
         self.live.shown = self.live.issued;
@@ -555,7 +681,7 @@ where
             self.show(text.clone());
         }
         self.transcript = Some((runs, text, ending));
-        if decide::turn_ends(pause, ending) {
+        if ends {
             self.end_turn().await?;
         }
         Ok(())
@@ -567,12 +693,28 @@ where
             .take()
             .map(|(_, text, _)| text)
             .unwrap_or_default();
+        let voiced = self.listener.voiced_millis();
         self.listener.close_turn();
         self.transcribing = None;
         self.show(String::new());
         let text = self.correct(text);
         if text.trim().is_empty() {
             return self.apply(Event::Noise).await;
+        }
+        if phantom(&text) {
+            let phase = self.phase();
+            let over_the_agent = phase == Phase::Interjecting;
+            if over_the_agent || (phase == Phase::Hearing && voiced < PHANTOM_VOICED_MILLIS) {
+                self.log.line(format_args!(
+                    "dropped {text:?} ({voiced}ms voiced) {}: likely a transcription phantom",
+                    if over_the_agent {
+                        "said over the agent"
+                    } else {
+                        "from a short turn"
+                    }
+                ));
+                return self.apply(Event::Noise).await;
+            }
         }
         self.pending_words = Some(text);
         self.apply(Event::Words).await
@@ -581,7 +723,14 @@ where
     async fn apply(&mut self, event: Event) -> Result<(), VoiceError> {
         let mut next = Some(event);
         while let Some(event) = next.take() {
-            let transition = decide::step(self.phase(), event);
+            let before = self.phase();
+            let transition = decide::step(before, event);
+            if transition.phase != before || !transition.actions.is_empty() {
+                self.log.line(format_args!(
+                    "{before:?} --{event:?}--> {:?} {:?}",
+                    transition.phase, transition.actions
+                ));
+            }
             self.phase.send_replace(transition.phase);
             for action in transition.actions {
                 let follows = match action {
@@ -609,6 +758,11 @@ where
 
     async fn hush(&mut self) -> Result<(), VoiceError> {
         let hushed = self.speaker.hush(&self.media).await?;
+        self.log.line(format_args!(
+            "hushed {} after {}ms of it played",
+            hushed.utterance.as_deref().unwrap_or("nothing"),
+            hushed.played_millis
+        ));
         let mut heard: Vec<String> = Vec::new();
         for id in &self.said_order {
             let Some(utterance) = self.utterances.get(id) else {
@@ -688,6 +842,11 @@ where
         };
         self.reply = Sentences::default();
         self.turn_done = false;
+        self.log.line(format_args!("sent {text:?}"));
+        self.timing = Timing {
+            sent: Some(Instant::now()),
+            ..Timing::default()
+        };
         match self.agent.send(text).await {
             Ok(turn) => {
                 self.turn = Some(turn);
@@ -743,6 +902,7 @@ where
     async fn say(&mut self, text: String, reply: bool) -> Result<(), VoiceError> {
         self.next_utterance += 1;
         let id = format!("u{}", self.next_utterance);
+        self.log.line(format_args!("saying {id}: {text:?}"));
         self.utterances.insert(
             id.clone(),
             Utterance {
@@ -760,6 +920,12 @@ where
         if let Some(said) = self.utterances.get_mut(utterance) {
             said.spoken = true;
         }
+        self.log.line(format_args!("spoken {utterance}"));
+        if let Some(millis) = self.timing.first(|timing| &mut timing.spoken) {
+            self.log.line(format_args!(
+                "first sentence played through {millis}ms after the turn was sent"
+            ));
+        }
         self.echo_until = self.echo_end();
         self.check_done().await
     }
@@ -770,9 +936,15 @@ where
                 if let Some(said) = self.utterances.get_mut(&utterance) {
                     said.samples = samples;
                 }
+                if let Some(millis) = self.timing.first(|timing| &mut timing.audio) {
+                    self.log.line(format_args!(
+                        "first audio reached the speaker {millis}ms after the turn was sent"
+                    ));
+                }
                 Ok(())
             }
             Said::Failed { utterance, error } => {
+                self.log.line(format_args!("speech {utterance} failed"));
                 self.notice(error);
                 if let Some(said) = self.utterances.get_mut(&utterance) {
                     said.spoken = true;
@@ -785,6 +957,11 @@ where
     async fn turn_event(&mut self, event: Option<TurnEvent>) -> Result<(), VoiceError> {
         match event.unwrap_or(TurnEvent::Done) {
             TurnEvent::Text(delta) => {
+                if let Some(millis) = self.timing.first(|timing| &mut timing.text) {
+                    self.log.line(format_args!(
+                        "first reply text {millis}ms after the turn was sent"
+                    ));
+                }
                 for sentence in self.reply.push(&delta) {
                     self.pending_sentence = Some(sentence);
                     self.apply(Event::Sentence).await?;
@@ -806,7 +983,15 @@ where
                     self.apply(Event::Settled).await?;
                 }
             }
-            TurnEvent::Done => self.finish_turn().await?,
+            TurnEvent::Done => {
+                if let Some(sent) = self.timing.sent {
+                    self.log.line(format_args!(
+                        "agent turn done {}ms after it was sent",
+                        sent.elapsed().as_millis()
+                    ));
+                }
+                self.finish_turn().await?;
+            }
         }
         Ok(())
     }

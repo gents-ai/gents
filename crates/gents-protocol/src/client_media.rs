@@ -11,6 +11,9 @@ pub const MAX_SECONDS: u32 = 30;
 pub const FRAME_MILLIS: u32 = 20;
 /// Speech queued and not yet played is bounded to this duration.
 pub const MAX_QUEUED_SECONDS: u32 = 60;
+/// The error a `speak` call fails with while the queue is full; it succeeds
+/// once enough of the queue has played, so a client waits and sends it again.
+pub const QUEUE_FULL: &str = "Too much speech is queued. Hush or wait for it to play.";
 pub const MIN_SAMPLE_RATE: u32 = 8_000;
 pub const MAX_SAMPLE_RATE: u32 = 48_000;
 
