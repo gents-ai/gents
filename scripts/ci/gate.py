@@ -306,10 +306,10 @@ TS_JOBS = {
         "npm --prefix apps/gents-desktop run test:ui:fuzz -- --time-limit 30s",
     ],
 }
-# The browser journeys run as this many shards of the desktop-ui job: on two
-# Playwright workers they take 24 to 37 minutes on a hosted four-core runner
-# (#3786); each third takes about 9 to 12.
-BROWSER_SHARDS = 3
+# The browser journeys run as this many shards of the desktop-ui job on hosted
+# ubuntu-latest runners: at 3 shards each ran 11 to 17 minutes (runs
+# 48849008783, 48856096266, 48867130878); 6 shards roughly halves wall-clock.
+BROWSER_SHARDS = 6
 TS_LEAN = [
     "npm run build --workspace @source-inc/gents-desktop-client",
     "npm run build --workspace @source-inc/gents-desktop-ui",
@@ -808,44 +808,88 @@ def scope(tags, members, everything=False, tier="full"):
             "ts_packages": ts or "ts-packages" in tags, "proofs": everything or "proofs" in tags}
 
 
-# Relative weights for LPT bin-packing of disjoint portable crate partitions.
-# Any unlisted tested crate defaults to DEFAULT_PARTITION_WEIGHT so adding a
-# crate balances automatically without manual edits.
+# Measured test CPU-seconds per crate (averaged across main CI runs 48836978827
+# and 48858135050) for LPT bin-packing of disjoint portable crate partitions.
+# Any unlisted tested crate (under ~10 CPU-s) defaults to
+# DEFAULT_PARTITION_WEIGHT so adding a crate balances automatically.
 PORTABLE_PARTITION_WEIGHTS = {
-    "gents-cli": 100,
-    "gents": 85,
-    "gents-tools": 80,
-    "gents-toolcalls": 70,
-    "gents-store": 65,
-    "gents-session": 60,
-    "gents-automation": 55,
-    "gents-pack": 45,
-    "gents-eval": 45,
-    "gents-shell": 40,
-    "gents-inference": 35,
-    "gents-client-host": 30,
-    "gents-desktop-core": 25,
-    "gents-documents": 25,
-    "gents-p2p": 25,
-    "gents-observe": 20,
-    "gents-host": 20,
-    "gents-loop": 15,
-    "gents-claude": 15,
-    "gents-protocol": 15,
-    "gents-lean-vocab": 15,
+    "gents-toolcalls": 2360,
+    "gents": 2350,
+    "gents-cli": 1800,
+    "gents-session": 1670,
+    "gents-automation": 1490,
+    "gents-eval": 1290,
+    "gents-tools": 890,
+    "gents-inference": 540,
+    "gents-store": 415,
+    "gents-pack": 410,
+    "gents-documents": 265,
+    "gents-observe": 220,
+    "gents-lean-vocab": 205,
+    "gents-loop": 130,
+    "gents-protocol": 125,
+    "gents-host": 90,
+    "gents-p2p": 85,
+    "gents-claude": 60,
+    "gents-lean-contract": 25,
+    "gents-client-host": 25,
+    "gents-shell": 15,
 }
 DEFAULT_PARTITION_WEIGHT = 5
+# Test-CPU-second equivalent penalty per extra serial workspace dependency
+# layer added to a bucket: keeps lightweight upper-layer crates (e.g.
+# gents-client-host, gents-host, gents-desktop) in buckets that already compile
+# deep dependency chains instead of dragging lower-layer buckets up the DAG.
+PARTITION_DEPTH_PENALTY = 150
 
 
-def partition_crates(packages, count):
+def parse_depths(metadata):
+    """Longest non-dev workspace dependency chain length per crate."""
+    names = {package["name"] for package in metadata["packages"]}
+    deps = {
+        package["name"]: {
+            dep["name"] for dep in package["dependencies"]
+            if dep.get("path") and dep["name"] in names and dep["name"] != package["name"]
+            and dep.get("kind") != "dev"
+        }
+        for package in metadata["packages"]
+    }
+    depths = {}
+
+    def depth(name, visiting):
+        if name in depths:
+            return depths[name]
+        if name in visiting:
+            return 0
+        visiting.add(name)
+        value = 0 if not deps[name] else 1 + max(depth(child, visiting) for child in deps[name])
+        visiting.remove(name)
+        depths[name] = value
+        return value
+
+    for name in names:
+        depth(name, set())
+    return depths
+
+
+@functools.cache
+def workspace_depths():
+    """Cached non-dev workspace dependency depths for compile-depth-aware packing."""
+    return parse_depths(workspace_metadata())
+
+
+def partition_crates(packages, count, depths=None):
     """Split `packages` into `count` disjoint, load-balanced crate buckets.
 
     Each tested crate (not in NO_TESTS) is placed by Longest-Processing-Time
-    bin-packing; helper crates from TEST_HELPER_PACKAGES stay with their owner
-    when both are selected so helper binaries and tests are not built twice;
-    NO_TESTS crates are assigned to the lightest bucket so `check_listing`
-    still verifies every package once. Original package order is preserved
-    inside each bucket.
+    bin-packing; when `depths` (crate -> non-dev workspace dependency depth) is
+    provided, placing a crate into a shallower bucket incurs
+    PARTITION_DEPTH_PENALTY per extra compile layer so lightweight upper-layer
+    crates stay with buckets already compiling deep chains. Helper crates from
+    TEST_HELPER_PACKAGES stay with their owner when both are selected so helper
+    binaries and tests are not built twice; NO_TESTS crates are assigned to the
+    lightest compatible bucket so `check_listing` still verifies every package
+    once. Original package order is preserved inside each bucket.
     """
     if count <= 1:
         return [list(packages)]
@@ -869,19 +913,39 @@ def partition_crates(packages, count):
             continue
         members = [package, *co_located.get(package, ())]
         weight = sum(PORTABLE_PARTITION_WEIGHTS.get(member, DEFAULT_PARTITION_WEIGHT) for member in members)
-        units.append((weight, order[package], members))
+        depth = max((depths.get(member, 0) for member in members), default=0) if depths else 0
+        units.append((weight, depth, order[package], members))
     bucket_count = min(count, len(units))
     if bucket_count <= 1:
         return [list(packages)]
     buckets = [[] for _ in range(bucket_count)]
     loads = [0] * bucket_count
-    for weight, _, members in sorted(units, key=lambda item: (-item[0], item[1])):
-        target = min(range(bucket_count), key=lambda idx: (loads[idx], idx))
+    max_depths = [-1] * bucket_count
+    for weight, depth, _, members in sorted(units, key=lambda item: (-item[0], -item[1], item[2])):
+        _, _, _, target = min(
+            (0, 0, 0, idx) if loads[idx] == 0 else (
+                loads[idx] + (extra := max(0, depth - max_depths[idx]) if depths else 0) * PARTITION_DEPTH_PENALTY,
+                extra,
+                loads[idx],
+                idx,
+            )
+            for idx in range(bucket_count)
+        )
         buckets[target].extend(members)
         loads[target] += weight
+        max_depths[target] = max(max_depths[target], depth)
     for package in no_tests:
-        target = min(range(bucket_count), key=lambda idx: (loads[idx], len(buckets[idx]), idx))
+        depth = depths.get(package, 0) if depths else 0
+        _, _, target = min(
+            (
+                loads[idx] + (max(0, depth - max_depths[idx]) * PARTITION_DEPTH_PENALTY if depths else 0),
+                len(buckets[idx]),
+                idx,
+            )
+            for idx in range(bucket_count)
+        )
         buckets[target].append(package)
+        max_depths[target] = max(max_depths[target], depth)
     return [sorted(bucket, key=order.__getitem__) for bucket in buckets]
 
 
@@ -987,7 +1051,7 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
             # partition against the runner's shared target tree and compiler
             # cache instead of adding a serial tail onto partition 1.
             count_partitions = min(partitions("portable"), tested_crates) if single else 0
-            buckets = partition_crates(archived, count_partitions) if count_partitions > 1 else []
+            buckets = partition_crates(archived, count_partitions, workspace_depths()) if count_partitions > 1 else []
             if len(buckets) > 1:
                 archives += [{**entry, **placement("portable"),
                               "packages": " ".join(bucket),

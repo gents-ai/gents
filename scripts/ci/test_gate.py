@@ -533,6 +533,43 @@ class Shards(unittest.TestCase):
         self.assertEqual(vera_entries[0]["vera"], "gents-store gents-p2p gents-tools gents-toolcalls gents gents-cli")
         self.assertEqual(vera_entries[0]["unit"], "build:portable:vera")
 
+    def test_six_portable_partitions_isolate_heavy_crates_and_deep_compile_chains(self):
+        self.assertEqual(ROLES["portable"]["partitions"], 6)
+        self.assertEqual(gate.BROWSER_SHARDS, 6)
+        selection = sharded(1, everything=True)
+        slices = [entry for entry in selection["archives"] if entry.get("partition") != "vera"]
+        heavy = ("gents", "gents-toolcalls", "gents-cli", "gents-session", "gents-automation", "gents-eval")
+        bucket_of = {
+            pkg: entry["partition"]
+            for entry in slices
+            for pkg in entry["packages"].split()
+        }
+        # Each of the 6 heaviest crates seeds its own disjoint partition.
+        self.assertEqual(len({bucket_of[crate] for crate in heavy}), len(heavy))
+        # Depth-aware packing keeps upper-layer lightweight crates out of shallower buckets.
+        depths = gate.workspace_depths()
+        deep_buckets = [
+            entry["partition"]
+            for entry in slices
+            if max(depths.get(pkg, 0) for pkg in entry["packages"].split()) > 12
+        ]
+        self.assertEqual(len(deep_buckets), 1)
+        self.assertEqual(bucket_of["gents-client-host"], bucket_of["gents-cli"])
+        self.assertEqual(bucket_of["gents-host"], bucket_of["gents-cli"])
+        # Browser journeys shard across 6 hosted runners.
+        browser_shards = [entry["shard"] for entry in selection["desktop_ui"] if entry["suite"] == "browser"]
+        self.assertEqual(browser_shards, [f"{index}/6" for index in range(1, 7)])
+
+    def test_parse_depths_ignores_dev_dependency_cycles(self):
+        metadata = {
+            "packages": [
+                {"name": "base", "dependencies": [{"name": "top", "path": "../top", "kind": "dev"}]},
+                {"name": "mid", "dependencies": [{"name": "base", "path": "../base", "kind": None}]},
+                {"name": "top", "dependencies": [{"name": "mid", "path": "../mid", "kind": None}]},
+            ],
+        }
+        self.assertEqual(gate.parse_depths(metadata), {"base": 0, "mid": 1, "top": 2})
+
     def test_forks_and_fallbacks_build_one_partition(self):
         self.assertEqual(gate.partitions("portable", fork=True, fallback=False), 1)
         self.assertEqual(gate.partitions("portable", fork=False, fallback=True), 1)
