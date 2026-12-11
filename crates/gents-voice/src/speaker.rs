@@ -11,8 +11,6 @@ use crate::media::Media;
 use crate::speech::Services;
 use crate::VoiceError;
 
-/// Sentences waiting for synthesis; a reply rarely queues more than a few.
-const QUEUED_SENTENCES: usize = 64;
 /// Synthesized pieces waiting to be handed to the media host.
 const QUEUED_PIECES: usize = 16;
 /// Synthesis runs far faster than speech, so a long reply fills the media
@@ -48,7 +46,10 @@ enum Handoff {
 /// Speaks sentences one after another. A hush takes the same lock as each
 /// handoff to the media host, so nothing queued before a hush plays after it.
 pub struct Speaker {
-    queue: mpsc::Sender<Say>,
+    /// Unbounded: a sentence is text of the reply being said, which the
+    /// session already holds whole, and a full queue would stall the
+    /// conversation, deaf to the microphone, behind a long reply.
+    queue: mpsc::UnboundedSender<Say>,
     handoff: Arc<Mutex<u64>>,
 }
 
@@ -59,7 +60,7 @@ impl Speaker {
         speech: VoiceSpeech,
         log: VoiceLog,
     ) -> (Self, mpsc::UnboundedReceiver<Said>) {
-        let (queue, mut sentences) = mpsc::channel::<Say>(QUEUED_SENTENCES);
+        let (queue, mut sentences) = mpsc::unbounded_channel::<Say>();
         let (said, reports) = mpsc::unbounded_channel();
         let handoff = Arc::new(Mutex::new(0u64));
         let generation = handoff.clone();
@@ -151,7 +152,6 @@ impl Speaker {
                 utterance,
                 text,
             })
-            .await
             .map_err(|_| VoiceError::Speech("The speaker stopped.".into()))
     }
 
@@ -394,6 +394,27 @@ mod tests {
                 "a full queue is not a failure"
             );
         }
+    }
+
+    /// A long story streamed faster than it could be said: the conversation
+    /// must keep handing over sentences, and stay free to hear the
+    /// microphone, however far behind the speaker falls.
+    #[tokio::test]
+    async fn saying_never_waits_for_the_speaker_to_catch_up() {
+        let url = speech_service(9_600).await;
+        let (media, _calls) = media_host(usize::MAX, None);
+        let (speaker, _said) =
+            Speaker::start(media, Services::default(), speech(url), VoiceLog::off());
+        tokio::time::timeout(Duration::from_secs(5), async {
+            for sentence in 0..200 {
+                speaker
+                    .say(format!("u{sentence}"), "A sentence of the story.".into())
+                    .await
+                    .unwrap();
+            }
+        })
+        .await
+        .expect("saying waited on a speaker that had fallen behind");
     }
 
     #[tokio::test]

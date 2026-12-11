@@ -9,14 +9,13 @@ use gents_documents::{
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
 
 use super::converse;
 use crate::decide::Phase;
 use crate::log::VoiceLog;
-use crate::media::Media;
+use crate::media::{HeardQueue, Media};
 use crate::test_support::Recorder;
-use crate::VoiceError;
 
 /// A speech service whose transcriptions all read `text`; it counts them.
 async fn speech_service(text: &'static str) -> (String, Arc<AtomicUsize>) {
@@ -174,13 +173,7 @@ fn after_silence(speech: &[i16]) -> Vec<i16> {
 
 /// A media host that hears `audio`, then silence, one 20 ms frame each 20 ms,
 /// and answers every call; it never reports an utterance spoken.
-fn media_host(
-    audio: Vec<i16>,
-) -> (
-    Media,
-    mpsc::Receiver<Result<crate::media::Heard, VoiceError>>,
-    Host,
-) {
+fn media_host(audio: Vec<i16>) -> (Media, HeardQueue, Host) {
     let (engine_side, host_side) = tokio::io::duplex(1 << 20);
     let (engine_read, engine_write) = tokio::io::split(engine_side);
     let (mut host_read, host_write) = tokio::io::split(host_side);
