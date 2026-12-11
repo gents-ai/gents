@@ -29,6 +29,9 @@ const MIN_SPEECH_MILLIS: u32 = 200;
 const OUTPUT_DELAY_MILLIS: u64 = 400;
 /// A turn longer than this ends as if the user paused.
 const MAX_TURN_SAMPLES: usize = RATE as usize * 60;
+/// While the user speaks, what they said so far is transcribed again this
+/// often, so it shows as they talk. One such transcription runs at a time.
+const LIVE_EVERY: Duration = Duration::from_millis(1000);
 
 /// The agent a conversation talks to.
 pub trait Agent: Send + Sync + 'static {
@@ -63,6 +66,7 @@ pub enum TurnEvent {
 /// A running conversation. Dropping it stops the conversation.
 pub struct Voice {
     phase: watch::Receiver<Phase>,
+    heard: watch::Receiver<String>,
     notices: Option<mpsc::UnboundedReceiver<String>>,
     stop: Option<oneshot::Sender<()>>,
     task: JoinHandle<Result<(), VoiceError>>,
@@ -71,6 +75,12 @@ pub struct Voice {
 impl Voice {
     pub fn phase(&self) -> watch::Receiver<Phase> {
         self.phase.clone()
+    }
+
+    /// What the user has said in the turn they are speaking, as transcribed
+    /// so far; empty while no turn is open and once it is sent.
+    pub fn heard(&self) -> watch::Receiver<String> {
+        self.heard.clone()
     }
 
     /// Stops listening and speaking; a running agent turn carries on.
@@ -139,6 +149,7 @@ where
     warm(&services, &profile, &notices);
     let (speaker, said) = Speaker::start(media.clone(), services.clone(), profile.speech.clone());
     let (phase_sender, phase) = watch::channel(Phase::Listening);
+    let (heard_sender, heard_words) = watch::channel(String::new());
     let (stop, stopped) = oneshot::channel();
     let conversation = Conversation {
         agent: Arc::new(agent),
@@ -148,6 +159,16 @@ where
         services,
         speaker,
         phase: phase_sender,
+        heard: heard_sender,
+        turns: 0,
+        live: Live {
+            at: Instant::now(),
+            len: 0,
+            running: None,
+            issued: 0,
+            shown: 0,
+            results: mpsc::channel(4),
+        },
         listener: Listener::default(),
         pending_words: None,
         pending_sentence: None,
@@ -170,6 +191,7 @@ where
     let task = tokio::spawn(conversation.run(heard, said, stopped));
     Ok(Voice {
         phase,
+        heard: heard_words,
         notices: Some(noticed),
         stop: Some(stop),
         task,
@@ -202,6 +224,25 @@ fn warm(services: &Services, profile: &VoiceProfile, notices: &mpsc::UnboundedSe
 /// A transcript and the listener's run count it covers.
 type Transcribed = (u64, Result<String, VoiceError>);
 
+/// A live transcription's result: the turn it is of, its issue number and
+/// what it read.
+type Lived = (u64, u64, Result<String, VoiceError>);
+
+/// Transcriptions of the open turn taken while the user speaks, only to show
+/// it; whether a turn ends rests on the transcripts taken at its pauses.
+struct Live {
+    /// When the latest one was taken, and how long the turn was then.
+    at: Instant,
+    len: usize,
+    /// The one running, by issue number.
+    running: Option<u64>,
+    /// The latest issue number, and the latest shown: an older one that
+    /// arrives late is dropped, as is any taken before a pause's transcript.
+    issued: u64,
+    shown: u64,
+    results: (mpsc::Sender<Lived>, mpsc::Receiver<Lived>),
+}
+
 struct Utterance {
     text: String,
     samples: u64,
@@ -217,6 +258,10 @@ struct Conversation<A> {
     services: Services,
     speaker: Speaker,
     phase: watch::Sender<Phase>,
+    heard: watch::Sender<String>,
+    /// Counts the turns opened, so a transcript of an earlier one is dropped.
+    turns: u64,
+    live: Live,
     listener: Listener,
     /// Transcripts are keyed by the listener's run count: one is current
     /// while no voiced run started after its audio was taken.
@@ -263,6 +308,7 @@ where
                 },
                 Some(report) = said.recv() => self.said(report).await?,
                 Some((runs, result)) = self.transcripts.1.recv() => self.transcribed(runs, result).await?,
+                Some((turn, issue, result)) = self.live.results.1.recv() => self.lived(turn, issue, result),
                 event = next_turn_event(&mut self.turn) => self.turn_event(event).await?,
             }
         };
@@ -302,6 +348,9 @@ where
             phase,
             Phase::Hearing | Phase::Answering | Phase::Interjecting
         );
+        if !listening && observation.pause_millis < self.profile.turn.quick_pause_millis {
+            self.transcribe_live();
+        }
         if observation.run_millis > 0 {
             if listening && observation.loud {
                 let run = if observation.run_millis >= CONFIRM_MILLIS {
@@ -313,6 +362,9 @@ where
                     self.listener.open_turn();
                     self.transcript = None;
                     self.transcribing = None;
+                    self.turns += 1;
+                    self.live.at = Instant::now();
+                    self.live.len = 0;
                     self.apply(Event::Speech).await?;
                 }
             }
@@ -340,6 +392,7 @@ where
                 self.listener.close_turn();
                 self.transcript = None;
                 self.transcribing = None;
+                self.show(String::new());
                 self.apply(Event::Noise).await?;
             }
             return Ok(());
@@ -381,6 +434,83 @@ where
         });
     }
 
+    /// Transcribes the open turn so far to show it, once `LIVE_EVERY` passed
+    /// since the last time and the user said more, unless a transcription is
+    /// already running.
+    fn transcribe_live(&mut self) {
+        if self.live.running.is_some() || self.transcribing.is_some() {
+            return;
+        }
+        if self.listener.voiced_millis() < MIN_SPEECH_MILLIS
+            || Instant::now() < self.live.at + LIVE_EVERY
+        {
+            return;
+        }
+        let Some(turn) = self.listener.turn() else {
+            return;
+        };
+        if turn.len() == self.live.len {
+            return;
+        }
+        let Some(audio) = speech_span(turn).map(<[i16]>::to_vec) else {
+            return;
+        };
+        self.live.at = Instant::now();
+        self.live.len = turn.len();
+        self.live.issued += 1;
+        let (turns, issue) = (self.turns, self.live.issued);
+        self.live.running = Some(issue);
+        let services = self.services.clone();
+        let service = self.profile.transcription.clone();
+        let language = self.profile.language.clone();
+        let results = self.live.results.0.clone();
+        tokio::spawn(async move {
+            let result = services.transcribe(&service, &language, &audio).await;
+            let _ = results.send((turns, issue, result)).await;
+        });
+    }
+
+    /// Shows a live transcript unless the turn moved on or a later one shows.
+    /// A failed one shows nothing new; the pause's transcription reports.
+    fn lived(&mut self, turn: u64, issue: u64, result: Result<String, VoiceError>) {
+        if self.live.running == Some(issue) {
+            self.live.running = None;
+        }
+        if turn != self.turns || issue <= self.live.shown || self.listener.turn().is_none() {
+            return;
+        }
+        match result {
+            Ok(text) if !text.trim().is_empty() => {
+                self.live.shown = issue;
+                self.show(text);
+            }
+            Ok(_) => {}
+            Err(error) => tracing::debug!("live transcription: {error}"),
+        }
+    }
+
+    /// Shows what the user said in the open turn, corrected as it is sent.
+    fn show(&self, text: String) {
+        let text = self.correct(text);
+        self.heard.send_if_modified(|shown| {
+            if *shown == text {
+                return false;
+            }
+            *shown = text;
+            true
+        });
+    }
+
+    fn correct(&self, text: String) -> String {
+        self.corrections
+            .iter()
+            .fold(text, |text, (pattern, replacement)| {
+                pattern
+                    .replace_all(&text, replacement.as_str())
+                    .into_owned()
+            })
+    }
+
     async fn transcribed(
         &mut self,
         runs: u64,
@@ -417,6 +547,12 @@ where
         } else {
             Ending::of(&text)
         };
+        // It covers all the turn's speech: no run started since its audio was
+        // taken, so no live transcript taken before it says more.
+        self.live.shown = self.live.issued;
+        if !text.trim().is_empty() {
+            self.show(text.clone());
+        }
         self.transcript = Some((runs, text, ending));
         if decide::turn_ends(pause, ending) {
             self.end_turn().await?;
@@ -432,14 +568,8 @@ where
             .unwrap_or_default();
         self.listener.close_turn();
         self.transcribing = None;
-        let text = self
-            .corrections
-            .iter()
-            .fold(text, |text, (pattern, replacement)| {
-                pattern
-                    .replace_all(&text, replacement.as_str())
-                    .into_owned()
-            });
+        self.show(String::new());
+        let text = self.correct(text);
         if text.trim().is_empty() {
             return self.apply(Event::Noise).await;
         }
