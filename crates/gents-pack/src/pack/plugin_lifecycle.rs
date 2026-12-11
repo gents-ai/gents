@@ -695,7 +695,7 @@ pub mod tests {
     async fn a_plugins_only_version_keeps_the_binding_of_a_documents_install() {
         let home = crate::test_support::initialized_home("node");
         let runtime = gents_store::identity::KeyIdentity::load_existing(
-            &gents_store::local::home::default_key_path(home.path(), "node"),
+            gents_store::local::home::default_key_path(home.path(), "node"),
             None,
         )
         .unwrap();

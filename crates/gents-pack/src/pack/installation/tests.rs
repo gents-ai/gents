@@ -1979,7 +1979,7 @@ async fn a_prepared_install_ships_a_command_task_only_under_the_grant() {
             &[],
             &prepared,
             DocumentPackInstallOptions {
-                grant_authority: grant_authority,
+                grant_authority,
                 installed_via: InstalledVia::SelfConfig,
                 policy: crate::pack::DocumentGraphPolicy {
                     drift: DriftPolicy::Refuse,
