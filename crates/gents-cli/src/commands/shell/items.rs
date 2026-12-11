@@ -481,7 +481,7 @@ pub(super) fn transcript(
                 match held.and_then(|held| opening(held, &body, &id)) {
                     Some(opening) => lines.extend(opening),
                     None => {
-                        // A voice turn's cut-off note is for the agent only.
+                        // A voice turn's note (opening or cut-off) is for the agent only.
                         let said = gents_protocol::voice_note::without_note(&body);
                         if !said.trim().is_empty() {
                             lines.push(ChatLine {

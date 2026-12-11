@@ -46,7 +46,9 @@ pub(crate) fn generic_dictionary() -> gents_documents::VoiceDictionary {
             "no_answer": "Sorry, I didn't get an answer to that.",
             "more": "That was a lot. Want the rest?",
             "note_cut_off": "[voice-note] you were cut off; the user heard up to \"{heard}\"",
-            "note_cut_off_early": "[voice-note] you were cut off before the user heard any of your reply"
+            "note_cut_off_early": "[voice-note] you were cut off before the user heard any of your reply",
+            "note_voice": "[voice-note] this conversation is spoken: the user's words are transcribed speech",
+            "note_glossary": "Names they may say: {terms}."
         },
         "yes": ["yes", "yeah", "yep", "yup", "sure", "go ahead", "do it", "run it", "allow", "approve"],
         "no": ["no", "nope", "don't", "not", "wait", "stop", "cancel"],
@@ -194,7 +196,8 @@ mod tests {
                 "approval": "{question}", "approval_again": "{question}",
                 "approved": "ok", "denied": "no", "no_answer": "hmm",
                 "more": "more?", "note_cut_off": "[voice-note] {heard}",
-                "note_cut_off_early": "[voice-note] cut"
+                "note_cut_off_early": "[voice-note] cut",
+                "note_voice": "[voice-note] spoken", "note_glossary": "{terms}"
             },
             "yes": ["yes"], "no": ["no"], "fillers": [], "rest": ["rest"],
             "numbers": {"chunk_chars": 0, "min_sentence_chars": 8, "live_every_millis": 250}
@@ -217,7 +220,8 @@ mod tests {
             "say": {
                 "approval": "{question}", "approval_again": "{question}",
                 "approved": "ok", "denied": "no", "no_answer": "hmm",
-                "more": "more?", "note_cut_off": "[voice-note] {heard}", "note_cut_off_early": "[voice-note] cut"
+                "more": "more?", "note_cut_off": "[voice-note] {heard}", "note_cut_off_early": "[voice-note] cut",
+                "note_voice": "[voice-note] spoken", "note_glossary": "{terms}"
             },
             "yes": ["yes"], "no": ["no"], "fillers": [], "rest": ["rest"],
             "rewrites": [{"pattern": "\\b[0-9a-f]{7,40}\\b", "replacement": "hash $0",
@@ -254,7 +258,8 @@ mod tests {
             "say": {
                 "approval": "{question}", "approval_again": "{question}",
                 "approved": "ok", "denied": "no", "no_answer": "hmm",
-                "more": "more?", "note_cut_off": "[voice-note] {heard}", "note_cut_off_early": "[voice-note] cut"
+                "more": "more?", "note_cut_off": "[voice-note] {heard}", "note_cut_off_early": "[voice-note] cut",
+                "note_voice": "[voice-note] spoken", "note_glossary": "{terms}"
             },
             "yes": ["yes"], "no": ["no"], "fillers": [], "rest": ["rest"],
             "rewrites": [

@@ -38,4 +38,14 @@ note_cut_off?: string | null,
 /**
  * The note for a turn cut off before any of the reply was heard.
  */
-note_cut_off_early?: string | null, };
+note_cut_off_early?: string | null,
+/**
+ * The note the first turn of a conversation opens with: that the user's
+ * words are transcribed speech, and how to answer for the ear.
+ */
+note_voice?: string | null,
+/**
+ * Follows `note_voice` when the script has a glossary, with `{terms}`
+ * where the terms go.
+ */
+note_glossary?: string | null, };

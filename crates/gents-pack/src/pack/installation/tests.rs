@@ -520,7 +520,9 @@ async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
                     "no_answer": "No answer.",
                     "more": "Want the rest?",
                     "note_cut_off": "[voice-note] cut off at {heard}",
-                    "note_cut_off_early": "[voice-note] cut off early"
+                    "note_cut_off_early": "[voice-note] cut off early",
+                    "note_voice": "[voice-note] spoken",
+                    "note_glossary": "Names: {terms}."
                 },
                 "yes": ["yes"],
                 "no": ["no"],
@@ -531,7 +533,8 @@ async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
                 "dictionary_id": "fred-voice",
                 "say": {"approved": "Right."},
                 "phantoms": [],
-                "corrections": [{"pattern": r"\bherder\b", "replacement": "herdr"}]
+                "corrections": [{"pattern": r"\bherder\b", "replacement": "herdr"}],
+                "glossary": [{"term": "sagax", "heard_as": ["Saga X"]}]
             }
         ]
     });
@@ -604,6 +607,19 @@ async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
         "an explicit empty overlay list survives storage and clears inherited entries"
     );
     assert_eq!(layered.corrections.len(), 1, "corrections append");
+    assert_eq!(
+        layered.opening_note(),
+        "[voice-note] spoken Names: \"Saga X\" = sagax."
+    );
+    let live = access
+        .execute("{ VoiceDictionary(filter: {dictionary_id: {_eq: \"fred-voice\"}}) { glossary } }")
+        .await
+        .unwrap();
+    assert_eq!(
+        live["data"]["VoiceDictionary"],
+        json!([{"glossary": [{"term": "sagax", "heard_as": ["Saga X"]}]}]),
+        "the glossary installs with its dictionary"
+    );
 
     let removed = remove_pack(
         &access,

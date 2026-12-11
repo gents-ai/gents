@@ -14,12 +14,16 @@ pub(crate) fn services() -> Services {
 /// An agent that records what it is sent and answers each turn at once:
 /// with `reply`, a turn that stays open; `working`, one that stays open and
 /// silent; `asking`, one that requests an approval and stays open; else an
-/// empty finished one. It records the turns it is told to stop and the
-/// approvals it is told to decide.
+/// empty finished one. It records each turn's words and the note it opened
+/// with apart, the turns it is told to stop and the approvals it is told to
+/// decide.
 #[derive(Clone)]
 pub(crate) struct Recorder {
+    /// Each turn's words, without the note it opened with.
     pub(crate) sent: Arc<Mutex<Vec<String>>>,
     sent_watch: watch::Sender<Vec<String>>,
+    /// The note each turn opened with, if any.
+    pub(crate) notes: Arc<Mutex<Vec<Option<String>>>>,
     reply: Option<&'static str>,
     working: bool,
     approval: Option<(&'static str, &'static str)>,
@@ -37,6 +41,7 @@ impl Default for Recorder {
         Self {
             sent: Arc::default(),
             sent_watch,
+            notes: Arc::default(),
             reply: None,
             working: false,
             approval: None,
@@ -115,10 +120,15 @@ impl Recorder {
 
 impl Agent for Recorder {
     async fn send(&self, text: String) -> Result<Turn, VoiceError> {
-        self.sent.lock().unwrap().push(text.clone());
-        let mut text = Some(text);
+        let words = gents_protocol::voice_note::without_note(&text);
+        let note = (words.len() < text.len())
+            .then(|| text[..text.len() - words.len()].trim_end().to_owned());
+        self.notes.lock().unwrap().push(note);
+        let words = words.to_owned();
+        self.sent.lock().unwrap().push(words.clone());
+        let mut words = Some(words);
         self.sent_watch
-            .send_modify(|turns| turns.extend(text.take()));
+            .send_modify(|turns| turns.extend(words.take()));
         let (events, received) = mpsc::channel(8);
         let mut keep_open = self.working;
         if let Some(reply) = self.reply {

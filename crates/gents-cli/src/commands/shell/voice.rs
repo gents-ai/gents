@@ -265,7 +265,9 @@ mod tests {
                 "no_answer": "No answer.",
                 "more": "Want the rest?",
                 "note_cut_off": "[voice-note] cut off at {heard}",
-                "note_cut_off_early": "[voice-note] cut off"
+                "note_cut_off_early": "[voice-note] cut off",
+                "note_voice": "[voice-note] spoken",
+                "note_glossary": "Names: {terms}."
             },
             "yes": ["yes"],
             "no": ["no"],

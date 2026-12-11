@@ -170,7 +170,7 @@ pub(super) fn build_rendered_timeline(
         let automated = message.origin.clone().filter(|_| is_user);
         let is_background_control = is_user && message.runtime_control;
         let unresolved = message.reconstruction_state != ReconstructionState::Ready;
-        // A voice turn's cut-off note is for the agent only.
+        // A voice turn's note (opening or cut-off) is for the agent only.
         let display_content = message.display_content.as_deref().map(|content| {
             if is_user && automated.is_none() {
                 without_note(content)

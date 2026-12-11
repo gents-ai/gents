@@ -500,7 +500,7 @@ where
                 )
                 .await
                 .unwrap_or_default();
-                let source = gents_session::session::title_text::generation_input(
+                let source = gents_session::session::title_text::request_generation_input(
                     &parent.content,
                     &parent.input.captured_context,
                 );

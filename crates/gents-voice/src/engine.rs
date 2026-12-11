@@ -297,7 +297,7 @@ where
         said_order: Vec::new(),
         next_utterance: 0,
         echo_until: Instant::now(),
-        note: None,
+        note: Some(script.script.opening_note()),
         approval: None,
         prompt_utterance: None,
         asked: false,
@@ -446,7 +446,8 @@ struct Conversation<A> {
     said_order: Vec<String>,
     next_utterance: u64,
     echo_until: Instant,
-    /// The cut-off note the next turn starts with.
+    /// The note the next turn opens with: the voice note on the first turn,
+    /// then a cut-off note after the user stops a reply.
     note: Option<String>,
     approval: Option<(String, String)>,
     /// The active approval question or rest-offer utterance; the conversation
@@ -1017,8 +1018,9 @@ where
 
     async fn send(&mut self) -> Option<Event> {
         let words = self.pending_words.take().unwrap_or_default();
-        let text = match self.note.take() {
-            Some(note) => note::opening(&note, &words),
+        let note = self.note.take();
+        let text = match &note {
+            Some(note) => note::opening(note, &words),
             None => words,
         };
         self.reply.reset();
@@ -1036,6 +1038,8 @@ where
                 None
             }
             Err(error) => {
+                // The agent never saw the note, so the next turn carries it.
+                self.note = note;
                 self.notice(error);
                 Some(Event::Done)
             }
