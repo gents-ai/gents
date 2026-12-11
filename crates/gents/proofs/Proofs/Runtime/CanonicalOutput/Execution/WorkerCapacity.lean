@@ -67,12 +67,6 @@ theorem settle_grant_card_le (s : State) :
   rw [List.length_take] at h
   exact le_trans h (le_trans (Nat.min_le_left _ _) (Nat.min_le_right _ _))
 
-theorem settle_grants_nothing_when_owed (s : State) (h : s.activeLimit ≤ s.active.card) :
-    (s.resuming.take (min s.resuming.length (s.activeLimit - s.active.card))).toFinset = ∅ := by
-  have h0 : s.activeLimit - s.active.card = 0 := Nat.sub_eq_zero_of_le h
-  rw [h0, Nat.min_zero, List.take_zero]
-  rfl
-
 theorem settle_safe {s : State} (hs : Safe s) : Safe (settle s) := by
   unfold Safe at hs ⊢
   rw [settle_activeLimit, settle_active_eq]
