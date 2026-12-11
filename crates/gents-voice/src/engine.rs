@@ -1,6 +1,6 @@
 use std::future::Future;
 use std::path::Path;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 use gents_documents::VoiceProfile;
@@ -101,10 +101,7 @@ fn phantom(text: &str) -> bool {
 /// ("[sniff]", "(coughs)", "*sighs*"), or one of `SOUNDS`, repeated or not
 /// ("heh heh heh").
 fn sound(text: &str) -> bool {
-    static TAGS: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*").expect("tag pattern"));
-    let untagged = TAGS.replace_all(text, " ");
-    if untagged != text && !untagged.chars().any(char::is_alphanumeric) {
+    if sound_tags_only(text) {
         return true;
     }
     let words = decide::words(text);
@@ -113,6 +110,30 @@ fn sound(text: &str) -> bool {
         || words.len() > 1
             && words.iter().all(|word| *word == words[0])
             && SOUNDS.contains(&words[0].as_str())
+}
+
+/// Whether `text` holds tags in brackets, parentheses or asterisks and
+/// nothing else that reads as a word.
+fn sound_tags_only(text: &str) -> bool {
+    let mut tagged = false;
+    let mut close = None;
+    for c in text.chars() {
+        match close {
+            Some(end) if c == end => {
+                close = None;
+                tagged = true;
+            }
+            Some(_) => {}
+            None => match c {
+                '[' => close = Some(']'),
+                '(' => close = Some(')'),
+                '*' => close = Some('*'),
+                c if c.is_alphanumeric() => return false,
+                _ => {}
+            },
+        }
+    }
+    tagged && close.is_none()
 }
 
 /// Whether `text` stops mid-thought: on a trailing word, an ellipsis, a comma

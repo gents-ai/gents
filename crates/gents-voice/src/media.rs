@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use base64::Engine as _;
 use gents_protocol::client_media::{
     MediaCall, MediaEvent, MediaHushed, MediaMessage, MediaOpened, MediaOperation, MAX_FRAME_BYTES,
-    VERSION,
+    QUEUE_FULL, VERSION,
 };
 use rapidhash::RapidHashMap;
 use serde::de::DeserializeOwned;
@@ -42,7 +42,7 @@ impl HeardQueue {
     }
 }
 
-type Pending = Arc<Mutex<RapidHashMap<u32, oneshot::Sender<Result<Value, String>>>>>;
+type Pending = Arc<Mutex<RapidHashMap<u32, oneshot::Sender<Result<Value, VoiceError>>>>>;
 
 /// A client of `gents-media-host` over its framed JSON protocol.
 pub struct Media {
@@ -119,8 +119,7 @@ impl Media {
         }
         let value = answer
             .await
-            .map_err(|_| VoiceError::Media("The media host stopped.".into()))?
-            .map_err(VoiceError::Media)?;
+            .map_err(|_| VoiceError::Media("The media host stopped.".into()))??;
         serde_json::from_value(value).map_err(|error| VoiceError::Media(error.to_string()))
     }
 
@@ -213,7 +212,10 @@ async fn read(
                     let waiting = pending.lock().expect("pending calls").remove(&reply.id);
                     if let Some(waiting) = waiting {
                         let _ = waiting.send(match reply.error {
-                            Some(error) => Err(error),
+                            Some(error) if speaks_queue_full(&error) => {
+                                Err(VoiceError::QueueFull(error))
+                            }
+                            Some(error) => Err(VoiceError::Media(error)),
                             None => Ok(reply.result),
                         });
                     }
@@ -257,11 +259,19 @@ async fn read(
     }
 }
 
+/// Whether the media host refused a call because its speech queue was full,
+/// which a `speak` succeeds once enough of the queue has played.
+///
+/// External premise: the media host names a full queue only in the reply's
+/// error text, the `QUEUE_FULL` wording `gents_protocol::client_media` fixes.
+fn speaks_queue_full(error: &str) -> bool {
+    error.contains(QUEUE_FULL)
+}
+
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use serde_json::json;
+    use std::time::Duration;
 
     use super::*;
 

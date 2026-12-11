@@ -2,7 +2,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gents_documents::VoiceSpeech;
-use gents_protocol::client_media::QUEUE_FULL;
 use tokio::sync::{mpsc, Mutex};
 use tokio::time::Instant;
 
@@ -192,7 +191,7 @@ async fn hand_off(
                 }
                 return Handoff::Taken;
             }
-            Err(error) if queue_full(&error) => {
+            Err(VoiceError::QueueFull(_)) => {
                 drop(current);
                 if waited.is_none() {
                     log.line(format_args!(
@@ -214,17 +213,15 @@ async fn hand_off(
     }
 }
 
-fn queue_full(error: &VoiceError) -> bool {
-    matches!(error, VoiceError::Media(message) if message.contains(QUEUE_FULL))
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    use gents_protocol::client_media::QUEUE_FULL;
     use serde_json::{json, Value};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+    use tokio::sync::watch;
 
     use super::*;
 
@@ -279,15 +276,40 @@ mod tests {
     /// The speak calls a fake media host received: utterance, samples, end.
     type Calls = Arc<std::sync::Mutex<Vec<(String, usize, bool)>>>;
 
+    /// A fake media host: what it took, and a tick per call it took, so a
+    /// test waits on the host rather than polling a clock.
+    struct Host {
+        calls: Calls,
+        taken: watch::Receiver<u64>,
+    }
+
+    impl Host {
+        /// Waits until `ready` holds, on the host taking a call.
+        async fn waits_for(&self, mut ready: impl FnMut() -> bool) {
+            let mut taken = self.taken.clone();
+            while !ready() {
+                taken
+                    .changed()
+                    .await
+                    .expect("the media host stopped taking calls");
+            }
+        }
+
+        fn calls(&self) -> Vec<(String, usize, bool)> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+
     /// A media host that refuses the first `full` audio pieces as a full
     /// queue and, if `broken`, every piece of utterance `broken` with
     /// another error; it records the speak calls it takes.
-    fn media_host(full: usize, broken: Option<&'static str>) -> (Arc<Media>, Calls) {
+    fn media_host(full: usize, broken: Option<&'static str>) -> (Arc<Media>, Host) {
         let (engine_side, host_side) = tokio::io::duplex(1 << 20);
         let (engine_read, engine_write) = tokio::io::split(engine_side);
         let (mut host_read, mut host_write) = tokio::io::split(host_side);
         let calls: Calls = Arc::default();
         let taken = calls.clone();
+        let (ticked, ticks) = watch::channel(0u64);
         let refusals = Arc::new(AtomicUsize::new(full));
         tokio::spawn(async move {
             loop {
@@ -310,7 +332,12 @@ mod tests {
                     } else if samples > 0 && refuse(&refusals) {
                         error = json!(QUEUE_FULL);
                     } else {
-                        taken.lock().unwrap().push((utterance, samples, end));
+                        let tick = {
+                            let mut taken = taken.lock().unwrap();
+                            taken.push((utterance, samples, end));
+                            taken.len() as u64
+                        };
+                        let _ = ticked.send(tick);
                     }
                 }
                 let reply = json!({ "id": call["id"], "result": null, "error": error })
@@ -327,7 +354,13 @@ mod tests {
             }
         });
         let (media, _heard) = Media::connect(engine_read, engine_write);
-        (Arc::new(media), calls)
+        (
+            Arc::new(media),
+            Host {
+                calls,
+                taken: ticks,
+            },
+        )
     }
 
     /// Takes one refusal if any are left.
@@ -365,19 +398,19 @@ mod tests {
             .say("u2".into(), "Second sentence.".into())
             .await
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while calls
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|(_, _, end)| *end)
-            .count()
-            < 2
-        {
-            assert!(Instant::now() < deadline, "{:?}", calls.lock().unwrap());
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        let calls = calls.lock().unwrap().clone();
+        calls
+            .waits_for(|| {
+                calls
+                    .calls
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|(_, _, end)| *end)
+                    .count()
+                    >= 2
+            })
+            .await;
+        let calls = calls.calls();
         let audio = |utterance: &str| -> usize {
             calls
                 .iter()
@@ -441,15 +474,15 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(failed, "u1");
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !calls
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|(said, _, end)| said == "u2" && *end)
-        {
-            assert!(Instant::now() < deadline, "{:?}", calls.lock().unwrap());
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+        calls
+            .waits_for(|| {
+                calls
+                    .calls
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|(said, _, end)| said == "u2" && *end)
+            })
+            .await;
     }
 }

@@ -21,6 +21,10 @@ pub use engine::{start, Agent, Turn, TurnEvent, Voice};
 pub enum VoiceError {
     #[error("voice audio: {0}")]
     Media(String),
+    /// The media host's speech queue is full; the piece can be offered again
+    /// as the queue plays.
+    #[error("speech queue full: {0}")]
+    QueueFull(String),
     #[error("voice audio: {0}")]
     Io(#[from] std::io::Error),
     #[error("transcription: {0}")]
