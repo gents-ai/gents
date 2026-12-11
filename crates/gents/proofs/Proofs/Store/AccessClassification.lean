@@ -417,6 +417,13 @@ inductive ToolcallsWrapper where
 
 def ToolcallsWrapper.holding (_ : ToolcallsWrapper) : Holding := .sourced
 
+/-- `gents-documents`. -/
+inductive DocumentsWrapper where
+  | sourceWorkspaceErrorStore
+  deriving DecidableEq, Repr
+
+def DocumentsWrapper.holding (_ : DocumentsWrapper) : Holding := .sourced
+
 /-- The classification of `failure` held by a store owner variant. -/
 def storeWrapped (wrapper : StoreWrapper) (failure : Failure) (erasure : Erasure) :
     Classification :=
@@ -461,6 +468,15 @@ def evalWrapped (wrapper : EvalWrapper) (failure : Failure) (erasure : Erasure) 
 def toolcallsWrapped (wrapper : ToolcallsWrapper) (failure : Failure) (erasure : Erasure) :
     Classification :=
   Error.held wrapper.holding failure erasure
+
+def documentsWrapped (wrapper : DocumentsWrapper) (failure : Failure) (erasure : Erasure) :
+    Classification :=
+  Error.held wrapper.holding failure erasure
+
+theorem documents_wrapping_preserves_classification (wrapper : DocumentsWrapper)
+    (failure : Failure) (erasure : Erasure) :
+    documentsWrapped wrapper failure erasure = failure.classification :=
+  Error.held_preserves_classification wrapper.holding (by cases wrapper <;> decide) failure erasure
 
 theorem eval_wrapping_preserves_classification (wrapper : EvalWrapper) (failure : Failure)
     (erasure : Erasure) : evalWrapped wrapper failure erasure = failure.classification :=

@@ -1,0 +1,19 @@
+# One authoring unit: the header of a tree of `SourceFile` documents that a
+# build snapshots, compiles, tests and attests. A put of a new file or a
+# delete of one writes `membership_rev` and `file_count` in the same
+# transaction, and a grant or withdrawal of a `reader` writes `membership_rev`;
+# an edit of an existing file writes neither. `file_count` is advisory: the
+# files a snapshot finds are the count that decides.
+type SourceWorkspace @policy(id: "$household", resource: "source_workspaces") @index(fields: ["node_did", "workspace_id"], unique: true) {
+    workspace_id: String @index @immutable
+    node_did: String @index @immutable
+    kind: String @index @immutable
+    display_name: String
+    description: String
+    spec: JSON
+    tags: [String!] @index
+    membership_rev: Int
+    file_count: Int
+    created_at: String @immutable
+    updated_at: DateTime @index(direction: DESC)
+}

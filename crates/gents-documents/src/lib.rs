@@ -49,6 +49,7 @@ pub mod schedule_cron;
 mod serde_helpers;
 mod skill;
 pub mod skills;
+pub mod source_workspace;
 mod surface_tool;
 mod task;
 pub mod task_delivery;

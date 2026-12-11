@@ -130,6 +130,11 @@ async fn node_doc_id(txn: &ConfigApplyTxn<'_>, node_did: &str) -> Result<String>
         .with_context(|| format!("Node {node_did:?} is unavailable to the Node relation grant"))
 }
 
+/// What a Node's owner grants the Node's own key when it publishes the Node:
+/// reading the Node's documents, and attesting for it (Lean
+/// `Identity.SourceWorkspaceAccess`, `an_attestor_grants_only_attest`).
+const NODE_KEY_RELATIONS: [&str; 2] = ["runtime_reader", "attestor"];
+
 pub(crate) async fn find_node_doc_id(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
@@ -357,21 +362,23 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
             if created {
                 match document.collection {
                     Collection::Node => {
-                        if txn.has_pack_interpreter() {
-                            txn.add_actor_relationship(
-                                name,
-                                &doc_id,
-                                "runtime_reader",
-                                &identity::Did::new(owner)?,
-                            )
-                            .await?;
-                        } else {
-                            txn.queue_relationship_grant(ConfigRelationshipGrant::Actor {
-                                collection: name.to_owned(),
-                                doc_id,
-                                relation: "runtime_reader".to_owned(),
-                                target: owner.to_owned(),
-                            })?;
+                        for relation in NODE_KEY_RELATIONS {
+                            if txn.has_pack_interpreter() {
+                                txn.add_actor_relationship(
+                                    name,
+                                    &doc_id,
+                                    relation,
+                                    &identity::Did::new(owner)?,
+                                )
+                                .await?;
+                            } else {
+                                txn.queue_relationship_grant(ConfigRelationshipGrant::Actor {
+                                    collection: name.to_owned(),
+                                    doc_id: doc_id.clone(),
+                                    relation: relation.to_owned(),
+                                    target: owner.to_owned(),
+                                })?;
+                            }
                         }
                     }
                     Collection::Agent => {

@@ -3,9 +3,10 @@ import Proofs.Store.Identity.SourceWorkspaceAccess
 import Proofs.Conformance.Functions.Documents
 import Proofs.Conformance.Functions.Store
 
-/-! The hand-chosen families of the data-model and access slice. Every input
-carries the whole case on the wire: the paths, the specs as stored, each
-file's content with its hash, and the ACP state a case starts from. -/
+/-! The hand-chosen families of the data-model and access slice and of the
+managed-scratch registry. Every input carries the whole case on the wire: the
+paths, the specs as stored, each file's content with its hash, and the ACP
+state a case starts from. -/
 
 namespace Conformance.SourceWorkspace
 
@@ -66,6 +67,118 @@ each file, each limit at its edge and one past it. -/
 def budgets : Family BudgetInput Budget where
   inputs := budgetCases.map fun files => { files }
   model := fun input => workspaceBudgetsAdmitted input.files
+
+structure SpecInput where
+  spec : String
+  deriving ToJson
+
+/-- `SourceWorkspace.canonicalSpec` over JSON texts as a client writes them:
+key order and spacing, what is no object, and every kind of number, at both
+ends of the integer range and one past each. -/
+@[conformance_family]
+def canonicalSpecs : Family SpecInput (Option String) where
+  inputs := (["{ \"b\": {\"z\": 1, \"a\": [true, null]},\n  \"a\": \"x\" }",
+    "{\"language\":\"js\",\"entry\":\"src/main.js\"}", "[\"js\"]", "\"js\"", "7",
+    "{\"language\":"] ++ numberCases).map fun spec => { spec }
+  model := fun input => canonicalSpec input.spec
+
+deriving instance ToJson for IndexRow
+
+structure IndexInput where
+  rows : List IndexRow
+  deriving ToJson
+
+structure IndexedFile where
+  docId : String
+  path : String
+  deriving ToJson
+
+structure IndexOutput where
+  files : Option (List IndexedFile)
+  deletable : List String
+  deriving ToJson
+
+/-- `SourceWorkspace.indexedFiles` and `deletableFiles` over the rows a store
+returns: none, whole rows, a row without its path first, last and alone, and
+a row without its document id. -/
+@[conformance_family]
+def fileIndex : Family IndexInput IndexOutput where
+  inputs :=
+    [[], [⟨some "a", some "src/a.js"⟩],
+      [⟨some "a", some "src/a.js"⟩, ⟨some "b", some "assets/b.bin"⟩],
+      [⟨some "a", some "src/a.js"⟩, ⟨some "b", none⟩],
+      [⟨some "b", none⟩, ⟨some "a", some "src/a.js"⟩], [⟨some "b", none⟩],
+      [⟨none, some "src/a.js"⟩, ⟨some "b", some "assets/b.bin"⟩]].map fun rows => { rows }
+  model := fun input =>
+    { files := (indexedFiles input.rows).map fun files =>
+        files.map fun (docId, path) => { docId, path }
+      deletable := deletableFiles input.rows }
+
+theorem file_index_cases :
+    fileIndex.inputs.map (fun input =>
+      let output := fileIndex.model input
+      (output.files.isSome, output.deletable)) =
+    [(true, []), (true, ["a"]), (true, ["a", "b"]), (false, ["a", "b"]), (false, ["b", "a"]),
+     (false, ["b"]), (false, ["b"])] := by native_decide
+
+/-- One writer of a workspace that holds the files `a` and `b`. -/
+inductive Writer where
+  | putNew
+  | removeA
+  | editA
+  | editB
+  | grantReader
+  | revokeReader
+  | deleteWorkspace
+  deriving DecidableEq, Repr, ToJson
+
+structure FenceInput where
+  later : Writer
+  earlier : Writer
+  deriving ToJson
+
+/-- What a writer reads and writes, over the header `0` and the files `1` and
+`2`; `fresh` is the document and path of the file a put creates. -/
+def Writer.footprint (fresh : Nat) : Writer → TransactionFence.Footprint
+  | .putNew => put 0 fresh fresh [1, 2]
+  | .removeA => removeFile 0 1
+  | .editA => edit 0 1
+  | .editB => edit 0 2
+  | .grantReader => changeReaders 0
+  | .revokeReader => changeReaders 0
+  | .deleteWorkspace => _root_.SourceWorkspace.deleteWorkspace 0 [1, 2]
+
+/-- `SourceWorkspace.put`, `removeFile`, `edit`, `changeReaders` and
+`deleteWorkspace` under `TransactionFence.fencedAgainst`: whether `later`,
+which began first, runs again because `earlier` committed beside it. Two
+edits of different files commit side by side, and so does a change of the
+readers beside an edit; a put runs again over an edit of a file it found;
+every change of the files or the readers is ordered against every other and
+against the workspace's delete. -/
+@[conformance_family]
+def writerFence : Family FenceInput Bool where
+  inputs :=
+    [⟨.editA, .editB⟩, ⟨.editB, .editA⟩, ⟨.editA, .editA⟩, ⟨.editA, .putNew⟩, ⟨.putNew, .editA⟩,
+      ⟨.editA, .removeA⟩, ⟨.editB, .removeA⟩, ⟨.removeA, .editB⟩, ⟨.putNew, .putNew⟩,
+      ⟨.putNew, .removeA⟩, ⟨.removeA, .putNew⟩, ⟨.grantReader, .deleteWorkspace⟩,
+      ⟨.deleteWorkspace, .grantReader⟩, ⟨.revokeReader, .deleteWorkspace⟩,
+      ⟨.deleteWorkspace, .revokeReader⟩, ⟨.grantReader, .putNew⟩, ⟨.putNew, .grantReader⟩,
+      ⟨.grantReader, .editA⟩, ⟨.editA, .grantReader⟩, ⟨.grantReader, .grantReader⟩,
+      ⟨.deleteWorkspace, .editA⟩, ⟨.editA, .deleteWorkspace⟩, ⟨.deleteWorkspace, .putNew⟩,
+      ⟨.putNew, .deleteWorkspace⟩]
+  model := fun input =>
+    TransactionFence.fencedAgainst (input.later.footprint 3) (input.earlier.footprint 4)
+
+theorem writer_fence_cases :
+    writerFence.inputs.map writerFence.model =
+    [false, false, true, true, true,
+     true, true, false, true,
+     true, true, true,
+     true, true,
+     true, true, true,
+     false, true, true,
+     true, true, true,
+     true] := by native_decide
 
 /-- One file of a digest case: its content, and the content hash production
 computes for it (`sha256:` and the lowercase hex of the SHA-256 of `text`). -/
@@ -173,6 +286,14 @@ def digestCases : List DigestInput :=
       right := { plugin with spec :=
         "{\"language\":\"js\",\"entry\":\"src/main.js\",\"description\":\"Doubles n.\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"number\"}},\"required\":[\"m\",\"n\"]}}" } }
   , { name := "spec_not_an_object", left := { plugin with spec := "[\"js\"]" }, right := plugin }
+  , { name := "spec_fractional_number",
+      left := { plugin with spec := "{\"language\":\"js\",\"scale\":1.5}" },
+      right := { plugin with spec := "{\"language\":\"js\",\"scale\":1.5}" } }
+  , { name := "spec_string_escapes",
+      left := { plugin with spec :=
+        "{\"language\":\"js\",\"description\":\"a\\tb\\\"c\\\\d\\be\\ff\\ng\\rh\\u0001i\\u007fj é\\u00e9 😀\",\"n\":-12}" },
+      right := { plugin with spec :=
+        "{ \"n\": -12, \"description\": \"a\\u0009b\\u0022c\\u005cd\\u0008e\\u000cf\\u000ag\\u000dh\\u0001i\u007fj \\u00e9é 😀\", \"language\": \"js\" }" } }
   , { name := "content_changed", left := plugin,
       right := { plugin with files := [mainJsTripled, caseJson] } }
   , { name := "path_changed", left := plugin,
@@ -207,7 +328,7 @@ def sameDigest : Family DigestInput DigestOutput where
 
 theorem digest_cases :
     digestCases.map (fun input => (sameDigest.model input).same) =
-    [true, true, true, true, true, true, true, true, false, false, false, false,
+    [true, true, true, true, true, true, true, true, false, false, false, false, false, true,
      false, false, false, false, false, false, true, false, false] := by native_decide
 
 end Conformance.SourceWorkspace
@@ -224,8 +345,9 @@ structure ObjectCase where
   owner : String
   deriving ToJson
 
-/-- One relationship. Its subject is an actor (`actor`) or a document
-(`subjectResource` and `subjectId`). -/
+/-- One relationship. Its subject is an actor (`actor`), a document
+(`subjectResource` and `subjectId`) or the holders of a relation on a
+document (those and `subjectRelation`). -/
 structure RelationCase where
   resource : String
   id : String
@@ -233,6 +355,7 @@ structure RelationCase where
   actor : Option String
   subjectResource : Option String
   subjectId : Option String
+  subjectRelation : Option String
   deriving ToJson
 
 structure StateCase where
@@ -244,19 +367,25 @@ def stateCase (state : State) : StateCase :=
   { objects := state.objects.map fun object => ⟨object.resource, object.id, object.owner⟩
     relations := state.relations.filterMap fun relation =>
       match relation.subject with
-      | .actor did => some ⟨relation.resource, relation.id, relation.relation, some did, none, none⟩
+      | .actor did =>
+        some ⟨relation.resource, relation.id, relation.relation, some did, none, none, none⟩
       | .object resource id =>
-        some ⟨relation.resource, relation.id, relation.relation, none, some resource, some id⟩
-      | _ => none }
+        some ⟨relation.resource, relation.id, relation.relation, none, some resource, some id, none⟩
+      | .entitySet resource id held =>
+        some ⟨relation.resource, relation.id, relation.relation, none, some resource, some id,
+          some held⟩
+      | .wildcard => none }
 
 def StateCase.state (state : StateCase) : State :=
   { objects := state.objects.map fun object => ⟨object.resource, object.id, object.owner⟩
     relations := state.relations.filterMap fun relation =>
-      match relation.actor, relation.subjectResource, relation.subjectId with
-      | some did, _, _ => some ⟨relation.resource, relation.id, relation.relation, .actor did⟩
-      | none, some resource, some id =>
+      match relation.actor, relation.subjectResource, relation.subjectId, relation.subjectRelation with
+      | some did, _, _, _ => some ⟨relation.resource, relation.id, relation.relation, .actor did⟩
+      | none, some resource, some id, none =>
         some ⟨relation.resource, relation.id, relation.relation, .object resource id⟩
-      | _, _, _ => none
+      | none, some resource, some id, some held =>
+        some ⟨relation.resource, relation.id, relation.relation, .entitySet resource id held⟩
+      | _, _, _, _ => none
     enrolled := [] }
 
 /-- What happens to the home before the question is asked, through the
@@ -276,8 +405,8 @@ inductive Operation where
   deriving DecidableEq, Repr, ToJson
 
 /-- One question. `id` is the document, or for a create the parent the new
-document is filed under. `bypass` is whether the actor's request holds the
-`bypass-dac` read, as the hosting Node's own key does. -/
+document is filed under. No actor of the fixture holds the `bypass-dac` read,
+the hosting Node's own key included. -/
 structure Input where
   name : String
   state : StateCase
@@ -286,7 +415,6 @@ structure Input where
   files : List String
   revoked : String
   actor : String
-  bypass : Bool
   operation : Operation
   resource : String
   id : String
@@ -299,14 +427,15 @@ def homeAfter (input : Input) : Home :=
   | .deleteWorkspace =>
     afterDelete .retains { acp := input.state.state } input.workspace input.files
 
-/-- What the operation observes: a read and a create answer the bypass before
-the policy; an update and a delete are the named permission on a document
-that still exists. -/
+/-- What the operation observes, by a request without the bypass: a read and
+a create are the policy's answer about a document that still exists and about
+the gate; an update and a delete are the named permission on a document that
+still exists. -/
 def observed (input : Input) : Bool :=
   let home := homeAfter input
   match input.operation with
-  | .read => reads input.bypass home input.actor input.resource input.id
-  | .create => creates input.bypass home input.actor input.resource input.id
+  | .read => reads false home input.actor input.resource input.id
+  | .create => creates false home input.actor input.resource input.id
   | .update =>
     home.live input.resource input.id &&
       holds home.acp input.actor input.resource input.id "update"
@@ -318,7 +447,7 @@ def question (event : Event) (revoked actor : String) (operation : Operation)
     (resource id : String) : Input :=
   { name := s!"{(toJson event).compress}_{actor}_{(toJson operation).compress}_{resource}_{id}"
     state := stateCase fixture, event, workspace := "ws", files := ["file"], revoked, actor
-    bypass := actor == "runtime", operation, resource, id }
+    operation, resource, id }
 
 def accessCases : List Input :=
   (["author", "admin", "user", "peer", "runtime", "stranger"].flatMap fun actor =>
@@ -346,15 +475,61 @@ def accessCases : List Input :=
     question .revokeReader "admin" "admin" .read "source_receipts" "attested"]
 
 /-- `Identity.SourceWorkspaceAccess.reads`, `creates` and the named update and
-delete permissions over `sourcePolicy`, as operations observe them: the
+delete permissions over `Household.policy`, as operations observe them: the
 single writing principal, the readers, the Node-parented receipt gate, the
-hosting Node's key answering its bypass, and all of it after the workspace's
+hosting Node's key answering the policy, and all of it after the workspace's
 delete and after a reader's revocation, each performed by the production
 operation. -/
 @[conformance_family]
 def access : Family Input Bool where
   inputs := accessCases
   model := observed
+
+structure DeleteInput where
+  name : String
+  state : StateCase
+  workspace : String
+  files : List String
+  actor : String
+  deriving ToJson
+
+/-- What the delete answered, whether the workspace is still there, and which
+of the fixture's actors read the receipt `attested` afterwards. -/
+structure DeleteOutput where
+  result : DeleteResult
+  live : Bool
+  receiptReaders : List String
+  deriving ToJson
+
+def deleteCases : List DeleteInput :=
+  ["author", "user", "admin", "peer", "runtime", "stranger"].map fun actor =>
+    ⟨s!"{actor}_deletes", stateCase fixture, "ws", ["file"], actor⟩
+
+/-- `Identity.SourceWorkspaceAccess.workspaceDelete` and `afterDelete`: the
+workspace's delete performed by each actor of the fixture through the
+production operation, the Node's owner and a Node administrator who do not
+own the workspace included. A delete that is not performed changes nothing;
+one that is leaves no reader on the receipt. -/
+@[conformance_family]
+def workspaceDeletion : Family DeleteInput DeleteOutput where
+  inputs := deleteCases
+  model := fun input =>
+    let state := input.state.state
+    let result := workspaceDelete state input.actor input.workspace input.files
+    let home : Home :=
+      if result = .deleted then afterDelete .retains { acp := state } input.workspace input.files
+      else { acp := state }
+    { result
+      live := home.live "source_workspaces" input.workspace
+      receiptReaders := ["author", "user", "admin", "runtime", "peer", "stranger"].filter
+        fun reader => reads false home reader "source_receipts" "attested" }
+
+theorem delete_cases :
+    deleteCases.map (fun input =>
+      let output := workspaceDeletion.model input
+      (output.result, output.live, output.receiptReaders.contains "peer")) =
+    [(.deleted, false, false), (.deleted, false, false), (.deleted, false, false),
+     (.refused, true, true), (.refused, true, true), (.notFound, true, true)] := by native_decide
 
 inductive Route where
   | embedded
@@ -439,3 +614,37 @@ theorem writer_cases :
   native_decide
 
 end Conformance.SourceWorkspaceAccess
+
+namespace Conformance.Scratch
+
+open Lean _root_.Scratch
+
+structure SettleInput where
+  raised : Nat
+  settled : Nat
+  seen : Nat
+  staysDue : Bool
+  deriving ToJson
+
+structure SettleOutput where
+  settled : Nat
+  due : Bool
+  deriving ToJson
+
+/-- `Scratch.Request.settle`: a pass's last step on the request it read, over
+a pass that decided and one that stays due, with nothing raised since its
+read, with a request raised since, and after another pass settled more. -/
+@[conformance_family]
+def requestSettled : Family SettleInput SettleOutput where
+  inputs :=
+    [⟨1, 0, 1, false⟩, ⟨1, 0, 1, true⟩, ⟨2, 0, 1, false⟩, ⟨2, 0, 1, true⟩, ⟨3, 2, 1, false⟩,
+      ⟨3, 3, 2, false⟩, ⟨3, 1, 3, false⟩, ⟨0, 0, 0, false⟩, ⟨5, 2, 2, true⟩]
+  model := fun input =>
+    let request := (Request.mk input.raised input.settled).settle input.seen input.staysDue
+    { settled := request.settled, due := request.due }
+
+theorem request_cases :
+    requestSettled.inputs.map (fun input => (requestSettled.model input).due) =
+    [false, true, true, true, true, false, false, false, true] := by native_decide
+
+end Conformance.Scratch

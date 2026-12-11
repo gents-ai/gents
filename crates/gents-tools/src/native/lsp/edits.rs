@@ -6,7 +6,7 @@ use super::super::file_tools::{file_content_hash, file_mutation_lock_for};
 use crate::native::shared::{ToolContext, ToolError};
 use gents_fs_runner::beneath::Intent;
 use gents_loop::tool_call_lifecycle::FailureClass;
-use gents_session::file_contents::content_hash;
+use gents_protocol::file_changes::content_hash;
 
 use super::client::LspClient;
 use super::encoding::{position_to_byte_offset, PositionEncoding};

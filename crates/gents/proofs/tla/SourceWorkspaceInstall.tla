@@ -1,7 +1,7 @@
 ---- MODULE SourceWorkspaceInstall ----
-\* lean: SourceInstall.admission, SourceInstall.selectStep, SourceInstall.pinHandoff, Pack.SourceBuild.verdict, Pack.SourceBuild.casesRequired, Identity.SourceWorkspaceAccess.nodePassesReceiptGate, PackPinMigration.stage
+\* lean: SourceInstall.admission, SourceInstall.selectStep, SourceInstall.pinHandoff, Pack.SourceBuild.verdict, Pack.SourceBuild.casesRequired, Identity.SourceWorkspaceAccess.passesReceiptGate, PackPinMigration.stage
 \* crates: gents-documents, gents-pack, gents-store, gents-tools
-\* models: SourceInstall.selectReceipt, SourceInstall.artifactRead, SourceInstall.attemptPublished, Identity.SourceWorkspaceAccess.ownerRead
+\* models: SourceInstall.selectReceipt, SourceInstall.artifactRead, SourceInstall.attemptPublished, Identity.SourceWorkspaceAccess.ownerRead, Identity.SourceWorkspaceAccess.nodePassesReceiptGate
 EXTENDS Naturals, FiniteSets, Sequences, LeanDecision_SourceInstall, LeanDecision_Pack_SourceBuild,
         LeanDecision_Identity_SourceWorkspaceAccess, LeanDecision_PackPinMigration
 
@@ -107,8 +107,14 @@ Prepared == [pin : Pin, art : Art]
 NoPrepared == [pin |-> [kind |-> "digest", art |-> NoArt], art |-> NoArt]
 Attempt == (Installers \cup {"base"}) \X (0..MaxInstalls)
 
-Parent == IF ReceiptParentSurvives THEN "node" ELSE "workspace"
 Registered == TRUE
+
+\* Whether the Node writes a receipt (Lean `nodePassesReceiptGate`). Under the
+\* Node the gate is the Node's `attest`, which the Node holds as its attestor.
+\* Under the workspace it is open while ACP holds the workspace and its owner
+\* leaves the Node its grant (`a_workspace_parented_gate_can_be_withdrawn`).
+ReceiptGate == IF ReceiptParentSurvives THEN passesReceiptGate(TRUE, Registered)
+               ELSE Registered /\ granted
 
 TypeOK ==
   /\ ver \in 0..MaxEdits /\ alive \in BOOLEAN /\ granted \in BOOLEAN
@@ -226,7 +232,7 @@ Attest(b) ==
   /\ bpc' = [bpc EXCEPT ![b] = "done"]
   /\ LET bytes == IF SealBeforeTest THEN sealed[b] ELSE dirOut[DirOf(b)]
          ranOn == IF SealBeforeTest THEN sealed[b] ELSE tested[b]
-         written == nodePassesReceiptGate(Parent, Registered, granted)
+         written == ReceiptGate
                       /\ (ReceiptsUnkeyed \/ b \notin occupied)
      IN /\ store' = IF SealBeforeTest THEN store ELSE store \cup {bytes}
         /\ refused' = IF written THEN refused ELSE refused \cup {"build"}
@@ -381,7 +387,7 @@ InstallReceipt(i) ==
   /\ LET attempt == <<i, tries[i]>>
          said == IF RecoveryReadsHistory THEN attempt \in history
                  ELSE installed.attempt = attempt
-         written == nodePassesReceiptGate(Parent, Registered, granted)
+         written == ReceiptGate
      IN /\ refused' = IF written THEN refused ELSE refused \cup {"install"}
         /\ misreported' = (misreported \/ (written /\ said # did[i]))
   /\ ipc' = [ipc EXCEPT ![i] = "idle"]

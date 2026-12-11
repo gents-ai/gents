@@ -12,7 +12,7 @@ use super::super::args::{GlobArgs, GrepArgs, ListFilesArgs, ReadFileArgs};
 use super::super::native_runner::NativeFsRunner;
 use super::super::shared::{cap_output, on_blocking, render_file_contents, ToolContext, ToolError};
 use super::render_tool_output;
-use gents_session::file_contents::content_hash;
+use gents_protocol::file_changes::content_hash;
 
 #[derive(Clone)]
 pub(in crate::native) struct ListFilesTool {

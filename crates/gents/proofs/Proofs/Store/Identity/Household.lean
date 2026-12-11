@@ -182,14 +182,22 @@ the Agent document, never one per row, and grants nothing else
 `memory_fact_reader_grants_only_memory_fact_read`). Decision (operator, Q2):
 `administrator` manages `memory_reader`, and so does `executor`, so an Agent
 may share its own experience; an executor manages no other relation, and only
-on its own Agent document (`an_executor_shares_only_its_own_memory`). -/
+on its own Agent document (`an_executor_shares_only_its_own_memory`).
+
+`source_workspaces`, `source_files` and `source_receipts` hold a source
+workspace's header, its files and what a Node attests about its builds and
+installs; `attestor` on a Node names the key that attests for it and grants
+only `attest`, the receipt create gate. Their decisions and theorems are
+`Identity.SourceWorkspaceAccess`. -/
 def policy : List ResourceDefinition :=
   [ { name := "nodes"
       relations := [⟨"administrator", ["actor"], ["administrator", "runtime_reader", "agent_manager"]⟩,
-        ⟨"runtime_reader", ["actor"], []⟩, ⟨"agent_manager", ["nodes->administrator"], []⟩]
+        ⟨"runtime_reader", ["actor"], []⟩, ⟨"agent_manager", ["nodes->administrator"], []⟩,
+        ⟨"attestor", ["actor"], []⟩]
       permissions := [permission "read" ["administrator", "runtime_reader"] [],
         permission "update" ["administrator"] [], permission "delete" ["administrator"] [],
-        permission "manage_agents" ["administrator", "agent_manager"] []] }
+        permission "manage_agents" ["administrator", "agent_manager"] [],
+        permission "attest" ["attestor"] []] }
   , { name := "default_agent_selections"
       relations := [⟨"parent", ["nodes"], []⟩]
       permissions := [permission "read" [] [("parent", "read"), ("parent", "manage_agents")],
@@ -332,7 +340,25 @@ def policy : List ResourceDefinition :=
       permissions := [permission "read" ["runtime_writer"] [("parent", "update")],
         permission "update" ["runtime_writer"] [],
         permission "delete" [] [("parent", "delete")]]
-      create := some ("parent", "update") } ]
+      create := some ("parent", "update") }
+  , { name := "source_workspaces"
+      relations := [⟨"parent", ["nodes"], []⟩, ⟨"reader", ["actor"], []⟩,
+        ⟨"reader_manager", ["nodes->owner", "nodes->administrator"], ["reader"]⟩]
+      permissions := [permission "read" ["reader"] [("parent", "read")],
+        permission "update" [] [("parent", "update")],
+        permission "delete" [] [("parent", "delete")]] }
+  , { name := "source_files"
+      relations := [⟨"parent", ["source_workspaces"], []⟩]
+      permissions := [permission "read" [] [("parent", "read")],
+        permission "update" [] [("parent", "update")],
+        permission "delete" [] [("parent", "update")]]
+      create := some ("parent", "update") }
+  , { name := "source_receipts"
+      relations := [⟨"parent", ["nodes"], []⟩, ⟨"workspace", ["source_workspaces"], []⟩]
+      permissions := [permission "read" [] [("parent", "read"), ("workspace", "read")],
+        permission "update" [] [],
+        permission "delete" [] [("parent", "delete")]]
+      create := some ("parent", "attest") } ]
 
 def transportV2Policy : List ResourceDefinition := policy.map fun resource =>
   if resource.name == "nodes" then

@@ -2,12 +2,12 @@ use super::*;
 use base64::Engine as _;
 use gents_loop::live_output::LiveToolOutputRegistry;
 use gents_loop::tool::Tool;
+use gents_protocol::file_changes::content_hash;
 use gents_protocol::file_changes::{FileChangeImages, FileImage, FilePermissions, ImageFailure};
 use gents_protocol::file_inventory::FileInventoryRequest;
 use gents_protocol::file_inventory::{
     FileChangeMetadata, FileImageMetadata, FileInventoryAdmission,
 };
-use gents_session::file_contents::content_hash;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::{KeyIdentity, NodeIdentity};

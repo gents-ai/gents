@@ -1,6 +1,4 @@
-use anyhow::Result;
-
-use super::ConfigApplyTxn;
+use super::{ConfigApplyTxn, ConfigClientError};
 
 /// Publish exact Node manager usersets only while creating their document.
 pub async fn publish_node_managers_in_txn(
@@ -9,7 +7,7 @@ pub async fn publish_node_managers_in_txn(
     doc_id: &str,
     manager_relation: &str,
     node_doc_id: &str,
-) -> Result<()> {
+) -> Result<(), ConfigClientError> {
     for relation in ["owner", "administrator"] {
         txn.add_entity_set_relationship(
             collection,

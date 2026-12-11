@@ -2,13 +2,11 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use gents_protocol::file_changes::{
-    FileImage, ToolFileChanges as ChangeBatch, FILE_CHANGES_VERSION,
+    content_hash, FileImage, ToolFileChanges as ChangeBatch, FILE_CHANGES_VERSION,
     MAX_FILE_IMAGE_BYTES as MAX_IMAGE_BYTES,
 };
 use rapidhash::{HashSetExt, RapidHashSet};
 use serde::{Serialize, Serializer};
-
-use super::content_hash;
 
 /// Only native file operations whose implementation cannot mutate files emit
 /// this witness. Dispatch binds it to the accepted physical invocation; its

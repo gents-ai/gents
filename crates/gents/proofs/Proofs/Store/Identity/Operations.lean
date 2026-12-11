@@ -365,6 +365,9 @@ def networkProtocolResource : String → Option String
   | "TriggerFire" => some "children"
   | "FireOutcome" => some "children"
   | "CommandTaskRun" => some "command_task_runs"
+  | "SourceWorkspace" => some "source_workspaces"
+  | "SourceFile" => some "source_files"
+  | "SourceReceipt" => some "source_receipts"
   | _ => none
 
 /-- PeerRegistry visibility is an explicit wildcard relationship on each published

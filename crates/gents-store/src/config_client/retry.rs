@@ -143,6 +143,22 @@ impl ConfigClientError {
         }
     }
 
+    /// The access policy refused a create to its creator, whichever owner
+    /// carried DefraDB's answer.
+    pub fn is_create_refused(&self) -> bool {
+        match self {
+            ConfigClientError::EmbeddedGraphqlErrors { errors } => errors.iter().any(|item| {
+                gents_protocol::database_error::is_create_refusal_message(&item.message)
+            }),
+            ConfigClientError::Response(GraphqlResponseError::Access(error))
+            | ConfigClientError::StorageFailure(error)
+            | ConfigClientError::HttpQuery { source: error, .. } => error.is_create_refused(),
+            _ => self
+                .database_failure()
+                .is_some_and(gents_protocol::database_error::GraphqlFailure::is_create_refusal),
+        }
+    }
+
     /// External premise: the pinned DefraDB execution layer reports permanent
     /// document identity and unique-index constraint rejections as unstructured
     /// `QueryError::Execution` GraphQL errors (`"a document with the given ID

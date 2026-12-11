@@ -9,7 +9,8 @@ use gents_protocol::file_changes::{
 };
 
 use gents_fs_runner::beneath::{Access, BeneathError, Located};
-use gents_session::file_contents::{content_hash, FileChanges, VerifiedUnchanged};
+use gents_protocol::file_changes::content_hash;
+use gents_session::file_contents::{FileChanges, VerifiedUnchanged};
 
 pub(super) fn unchanged_output() -> DeferredToolWrites {
     DeferredToolWrites::new(VerifiedUnchanged::witness())

@@ -3,11 +3,18 @@ import Proofs.Store.Identity.Household
 /-!
 # Source workspace access
 
-The access rules of the three source-workspace collections, stated over the
-household policy extended with their resources.
+The access rules of the three source-workspace collections, stated over their
+resources in the household policy (`Household.policy`).
 
 `source_workspaces` is the authoring unit: its parent is the Node, its creator
-owns it, and `reader` is its only grantable relation. Decision: a workspace has
+owns it, and `reader` is the only relation that grants anything. Decision:
+`reader` is managed by the workspace's owner and, through `reader_manager`,
+by the Node's owner and administrators, so whoever the policy lets delete the
+workspace can also withdraw its readers, which the delete must
+(`deletesWorkspace`, `whoever_holds_delete_performs_the_delete`). The
+workspace's creator writes `reader_manager` with the header. It is named by
+no permission, and its holders already read the workspace through the Node
+(`a_reader_manager_grants_no_permission`). Decision: a workspace has
 one writing principal. `update` names no relation, so only the workspace's
 owner and whoever updates the Node (its owner and administrators) change the
 header or its files; there is no co-author relation to revoke, because a
@@ -41,58 +48,26 @@ so the gate alone does not make a receipt the Node's: the installer trusts a
 receipt only when its owner is this runtime's Node (`receiptAttestedBy`).
 
 What this module states is the named document permission: what document ACP
-answers for an actor whose request denies itself the `bypass-dac` read, as
-every request of a managed Agent does (`Household.readObserved`). What an
-operation observes also depends on whether the document still exists and on
-the bypass; `reads` and `creates` state that, and the conformance family says
-for each case which of the two it is.
-
-Adding these resources changes the household policy's ID, so they join
-`Household.policy` in the change that adds their SDL and bindings; until then
-this module carries them (`the_extension_is_exactly_the_node_delta`).
+answers for an actor whose request holds no `bypass-dac` read. That is every
+actor of a home's source documents: a managed Agent's request denies itself
+the bypass (`Household.readObserved`), and the Node's own key is not granted
+it (`GrantSets.node_runtime_does_not_read_past_dac`). What an operation
+observes also depends on whether the document still exists; `reads` and
+`creates` state that, and what a request holding the bypass would observe.
 -/
 
 namespace Identity.SourceWorkspaceAccess
 
 open Identity.Household
 
-def sourceResources : List ResourceDefinition :=
-  [ { name := "source_workspaces"
-      relations := [⟨"parent", ["nodes"], []⟩, ⟨"reader", ["actor"], []⟩]
-      permissions := [permission "read" ["reader"] [("parent", "read")],
-        permission "update" [] [("parent", "update")],
-        permission "delete" [] [("parent", "delete")]] }
-  , { name := "source_files"
-      relations := [⟨"parent", ["source_workspaces"], []⟩]
-      permissions := [permission "read" [] [("parent", "read")],
-        permission "update" [] [("parent", "update")],
-        permission "delete" [] [("parent", "update")]]
-      create := some ("parent", "update") }
-  , { name := "source_receipts"
-      relations := [⟨"parent", ["nodes"], []⟩, ⟨"workspace", ["source_workspaces"], []⟩]
-      permissions := [permission "read" [] [("parent", "read"), ("workspace", "read")],
-        permission "update" [] [],
-        permission "delete" [] [("parent", "delete")]]
-      create := some ("parent", "attest") } ]
-
-/-- A policy with the Node's `attestor` relation and `attest` permission and
-the three source resources. -/
-def extended (base : List ResourceDefinition) : List ResourceDefinition :=
-  (base.map fun resource =>
-    if resource.name == "nodes" then
-      { resource with
-        relations := resource.relations ++ [⟨"attestor", ["actor"], []⟩]
-        permissions := resource.permissions ++ [permission "attest" ["attestor"] []] }
-    else resource) ++ sourceResources
-
-/-- The household policy so extended. -/
-def sourcePolicy : List ResourceDefinition := extended policy
+/-- The source resources of the household policy. -/
+def sourceResourceNames : List String := ["source_workspaces", "source_files", "source_receipts"]
 
 def holds (state : State) (actor resource id permission : String) : Bool :=
-  allowedIn sourcePolicy 5 state actor resource id permission
+  allowedIn policy 5 state actor resource id permission
 
 def createAllowed (state : State) (actor resource parentResource parentId : String) : Bool :=
-  gatedCreateAllowed sourcePolicy state actor resource parentResource parentId
+  gatedCreateAllowed policy state actor resource parentResource parentId
 
 /-- The resource a gated document's parent belongs to: the one type of the
 relation its create gate reads. The SDL binds that relation to an `@immutable`
@@ -108,12 +83,12 @@ def gateParent (definitions : List ResourceDefinition) (resource : String) : Opt
 /-- A file is filed under a workspace and a receipt under a Node, by the
 policy's own relation types. -/
 theorem the_gates_name_their_parents :
-    ["source_workspaces", "source_files", "source_receipts"].map (gateParent sourcePolicy) =
+    sourceResourceNames.map (gateParent policy) =
       [none, some "source_workspaces", some "nodes"] := by native_decide
 
 /-- A create of a gated document under the parent it names. -/
 def createUnder (state : State) (actor resource parentId : String) : Bool :=
-  match gateParent sourcePolicy resource with
+  match gateParent policy resource with
   | some parentResource => createAllowed state actor resource parentResource parentId
   | none => true
 
@@ -134,6 +109,8 @@ def fixture : State :=
       ⟨"nodes", "node", "attestor", .actor "runtime"⟩,
       ⟨"nodes", "other_node", "attestor", .actor "other_runtime"⟩,
       ⟨"source_workspaces", "ws", "parent", .object "nodes" "node"⟩,
+      ⟨"source_workspaces", "ws", "reader_manager", .entitySet "nodes" "node" "owner"⟩,
+      ⟨"source_workspaces", "ws", "reader_manager", .entitySet "nodes" "node" "administrator"⟩,
       ⟨"source_workspaces", "ws", "reader", .actor "peer"⟩,
       ⟨"source_workspaces", "ws", "reader", .actor "admin"⟩,
       ⟨"source_files", "file", "parent", .object "source_workspaces" "ws"⟩,
@@ -193,7 +170,10 @@ def afterBareDelete (semantics : DeleteSemantics) (home : Home) (workspace : Str
 /-- The workspace's delete. Decision: the deleting transaction withdraws every
 `reader` of the workspace before it deletes the header and the files, because
 a local delete keeps the workspace's object and a reader left on it would go
-on reading the workspace's receipts (`a_bare_delete_leaves_readers_reading`). -/
+on reading the workspace's receipts (`a_bare_delete_leaves_readers_reading`).
+Every reader is withdrawn, one granted while the delete runs included: a
+grant writes the header, so the delete's transaction is ordered against it
+(`SourceWorkspace.a_delete_misses_no_reader_change`). -/
 def afterDelete (semantics : DeleteSemantics) (home : Home) (workspace : String)
     (files : List String) : Home :=
   afterBareDelete semantics
@@ -206,6 +186,81 @@ def afterDelete (semantics : DeleteSemantics) (home : Home) (workspace : String)
 
 def fixtureHome : Home := { acp := fixture }
 
+/-- Whether `actor` grants and withdraws a `reader` of the workspace: its
+owner, and whoever holds its `reader_manager` (`Household.mayManage`). -/
+def managesReaders (state : State) (actor workspace : String) : Bool :=
+  mayManage state actor ⟨"source_workspaces", workspace, "reader", .wildcard⟩
+
+/-- Whether `actor` performs the workspace's delete (`afterDelete`): it
+withdraws every `reader`, writes the header, and deletes the header and each
+file. An actor that lacks any of these performs none of it: the delete is one
+transaction. -/
+def deletesWorkspace (state : State) (actor workspace : String) (files : List String) : Bool :=
+  managesReaders state actor workspace &&
+    holds state actor "source_workspaces" workspace "update" &&
+    holds state actor "source_workspaces" workspace "delete" &&
+    files.all fun file => holds state actor "source_files" file "delete"
+
+/-- What the workspace's delete answers an actor. -/
+inductive DeleteResult where
+  | deleted
+  | notFound
+  | refused
+  deriving DecidableEq, Repr
+
+/-- An actor that does not read the workspace is told there is none; one that
+reads it and may not delete it is refused; nothing changes for either. -/
+def workspaceDelete (state : State) (actor workspace : String) (files : List String) :
+    DeleteResult :=
+  if !holds state actor "source_workspaces" workspace "read" then .notFound
+  else if deletesWorkspace state actor workspace files then .deleted
+  else .refused
+
+/-- The policy's `delete` and the delete operation name the same actors: the
+workspace's owner and the Node's owner and administrators. A reader and the
+Node's key read the workspace and are refused; a stranger finds none. -/
+theorem whoever_holds_delete_performs_the_delete :
+    (["author", "user", "admin", "peer", "runtime", "stranger"].map fun actor =>
+      (holds fixture actor "source_workspaces" "ws" "delete",
+       deletesWorkspace fixture actor "ws" ["file"],
+       workspaceDelete fixture actor "ws" ["file"])) =
+    [(true, true, .deleted), (true, true, .deleted), (true, true, .deleted),
+     (false, false, .refused), (false, false, .refused), (false, false, .notFound)] := by
+  native_decide
+
+/-- The fixture whose workspace was created without `reader_manager`. -/
+def unmanagedFixture : State :=
+  { fixture with
+    relations := fixture.relations.filter (·.relation != "reader_manager") }
+
+/-- Why the workspace's creator writes `reader_manager`: without it the Node's
+owner and administrators hold the policy's `delete` and cannot withdraw a
+reader, so they could delete the header only by leaving its readers on the
+receipts (`a_bare_delete_leaves_readers_reading`). -/
+theorem without_reader_manager_only_the_owner_deletes :
+    (["author", "user", "admin"].map fun actor =>
+      (holds unmanagedFixture actor "source_workspaces" "ws" "delete",
+       workspaceDelete unmanagedFixture actor "ws" ["file"])) =
+    [(true, .deleted), (true, .refused), (true, .refused)] := by native_decide
+
+/-- `reader_manager` is named by no permission and manages `reader` alone, and
+whoever manages a workspace's readers already reads the workspace, its files
+and its receipts. -/
+theorem a_reader_manager_grants_no_permission :
+    policy.all (fun resource =>
+      resource.permissions.all (fun permission =>
+        !(resource.name == "source_workspaces" &&
+          permission.relations.contains "reader_manager")) &&
+      resource.relations.all (fun relation =>
+        !(resource.name == "source_workspaces" && relation.name == "reader_manager") ||
+          relation.manages == ["reader"])) = true ∧
+    (["author", "user", "admin", "peer", "runtime", "stranger"].all fun actor =>
+      !managesReaders fixture actor "ws" ||
+        (holds fixture actor "source_workspaces" "ws" "read" &&
+          holds fixture actor "source_files" "file" "read" &&
+          holds fixture actor "source_receipts" "attested" "read")) = true := by
+  native_decide
+
 /-- What a read observes: nothing of a document that no longer exists;
 otherwise the bypass or the named permission (`Household.readObserved`). -/
 def reads (bypass : Bool) (home : Home) (actor resource id : String) : Bool :=
@@ -213,10 +268,10 @@ def reads (bypass : Bool) (home : Home) (actor resource id : String) : Bool :=
 
 /-- What a create observes under the parent it names.
 
-External premise (the pinned defradb.rs, `write/autocommit/helpers.rs`
-`register_created_doc`): the local engine skips the create gate of a request
-that holds the `bypass-dac` read, so the hosting Node's own key passes every
-gate on its node; every other request is decided by the gate. -/
+External premise (the pinned defradb.rs, `write/create/gate.rs` `create_gate`
+and `write/autocommit/helpers.rs` `register_created_doc`): the local engine
+skips the create gate of a request that holds the `bypass-dac` read; every
+other request is decided by the gate. -/
 def creates (bypass : Bool) (home : Home) (actor resource parentId : String) : Bool :=
   bypass || createUnder home.acp actor resource parentId
 
@@ -251,20 +306,23 @@ theorem only_the_attestor_and_the_node_owner_pass_the_receipt_gate :
       createUnder fixture actor "source_receipts" "node") =
     [true, true, false, false, false, false, false] := by native_decide
 
-/-- What the hosting Node's own key observes beyond its named permissions:
-with the bypass it reads a document it holds no read on and passes a gate it
-does not hold, so a case replayed as that key answers the bypass, not the
-policy. -/
-theorem the_hosting_nodes_key_observes_past_the_policy :
+/-- The hosting Node's own key answers the policy on its node, like every
+other actor: it reads a workspace's documents only through its
+`runtime_reader`, and files nothing under a workspace. Decision: the Node
+attests through `attestor` and reads through `runtime_reader`; it is not
+granted the `bypass-dac` read (`GrantSets.node_runtime_does_not_read_past_dac`),
+which alone would read a document it holds no read on and pass a gate it does
+not hold. -/
+theorem the_hosting_nodes_key_answers_the_policy :
     let unshared : Home := { acp := { fixture with
       relations := fixture.relations.filter (·.relation != "runtime_reader") } }
-    (holds unshared.acp "runtime" "source_files" "file" "read",
-     reads true unshared "runtime" "source_files" "file",
+    (reads false fixtureHome "runtime" "source_files" "file",
      reads false unshared "runtime" "source_files" "file",
-     createUnder fixture "runtime" "source_files" "ws",
-     creates true fixtureHome "runtime" "source_files" "ws",
-     creates false fixtureHome "runtime" "source_files" "ws") =
-      (false, true, false, false, true, false) := by native_decide
+     creates false fixtureHome "runtime" "source_files" "ws",
+     creates false fixtureHome "runtime" "source_receipts" "node",
+     reads true unshared "runtime" "source_files" "file",
+     creates true fixtureHome "runtime" "source_files" "ws") =
+      (true, false, false, true, true, true) := by native_decide
 
 /-- What a receipt's fields admit.
 
@@ -356,7 +414,7 @@ theorem a_local_bare_delete_changes_no_named_permission :
 workspace and the gate its `attest`, held by the Node as the workspace's
 `runtime_writer`. -/
 def workspaceParentedPolicy : List ResourceDefinition :=
-  policy ++
+  policy.filter (fun resource => !sourceResourceNames.contains resource.name) ++
   [ { name := "source_workspaces"
       relations := [⟨"parent", ["nodes"], []⟩, ⟨"runtime_writer", ["actor"], []⟩]
       permissions := [permission "read" ["runtime_writer"] [("parent", "read")],
@@ -384,7 +442,7 @@ def nodePassesReceiptGate (parent : ReceiptParent) (workspaceRegistered writerGr
     if workspaceRegistered then [⟨"source_workspaces", "ws", "author"⟩] else []
   match parent with
   | .node =>
-    gatedCreateAllowed sourcePolicy
+    gatedCreateAllowed policy
       { objects := ⟨"nodes", "node", "user"⟩ :: workspace,
         relations := [⟨"nodes", "node", "attestor", .actor "runtime"⟩,
           ⟨"source_workspaces", "ws", "parent", .object "nodes" "node"⟩],
@@ -412,6 +470,36 @@ and the receipt of an install that published first. -/
 theorem a_workspace_parented_gate_can_be_withdrawn (workspaceRegistered writerGranted : Bool) :
     nodePassesReceiptGate .workspace workspaceRegistered writerGranted =
       (workspaceRegistered && writerGranted) := by
+  cases workspaceRegistered <;> cases writerGranted <;> native_decide
+
+/-- The receipt create gate of the household policy, as an actor meets it:
+`attestor` is whether the Node's owner has granted the actor the Node's
+`attestor`, and `workspaceRegistered` whether ACP holds the workspace the
+receipt names.
+
+Decision: no home deploys `workspaceParentedPolicy`. Its gate is a design
+this module compares against (`a_workspace_parented_gate_can_be_withdrawn`)
+and a configuration of `tla/SourceWorkspaceInstall.tla`; what production
+decides, and a home replays, is this gate. -/
+def passesReceiptGate (attestor workspaceRegistered : Bool) : Bool :=
+  let workspace : List Object :=
+    if workspaceRegistered then [⟨"source_workspaces", "ws", "author"⟩] else []
+  gatedCreateAllowed policy
+    { objects := ⟨"nodes", "node", "user"⟩ :: workspace,
+      relations := ⟨"source_workspaces", "ws", "parent", .object "nodes" "node"⟩ ::
+        (if attestor then [⟨"nodes", "node", "attestor", .actor "gatekeeper"⟩] else []),
+      enrolled := [] }
+    "gatekeeper" "source_receipts" "nodes" "node"
+
+/-- The gate is the Node's `attest` and nothing about the workspace. -/
+theorem the_receipt_gate_is_the_nodes_attest (attestor workspaceRegistered : Bool) :
+    passesReceiptGate attestor workspaceRegistered = attestor := by
+  cases attestor <;> cases workspaceRegistered <;> native_decide
+
+/-- Under the Node, the Node's key passes as any attestor does. -/
+theorem the_node_passes_as_an_attestor (workspaceRegistered writerGranted : Bool) :
+    nodePassesReceiptGate .node workspaceRegistered writerGranted =
+      passesReceiptGate true workspaceRegistered := by
   cases workspaceRegistered <;> cases writerGranted <;> native_decide
 
 /-- Withdrawing `reader` withdraws what `reader` gave and nothing else. The
@@ -614,7 +702,7 @@ private def namesResource (type resource : String) : Bool :=
 two child resources name `source_workspaces`, and no resource names
 `source_files` or `source_receipts`. -/
 theorem source_resources_are_reached_only_by_their_children :
-    sourcePolicy.all (fun resource => resource.relations.all fun relation =>
+    policy.all (fun resource => resource.relations.all fun relation =>
       relation.types.all fun type =>
         !(namesResource type "source_files" || namesResource type "source_receipts") &&
         (!namesResource type "source_workspaces" ||
@@ -624,56 +712,45 @@ theorem source_resources_are_reached_only_by_their_children :
 /-- `attestor` is named by `attest` alone and managed by no relation, so only
 the Node's owner grants it and holding it gives no other permission. -/
 theorem an_attestor_grants_only_attest :
-    sourcePolicy.all (fun resource =>
+    policy.all (fun resource =>
       resource.permissions.all (fun permission =>
         !permission.relations.contains "attestor" ||
           (resource.name == "nodes" && permission.name == "attest")) &&
       resource.relations.all (fun relation => !relation.manages.contains "attestor")) = true := by
   native_decide
 
-/-- The extension is exactly this and nothing more. Every existing resource
-but the Node is as it was. The Node, of which there is one, keeps its name
-and its create gate, and gains exactly the `attestor` relation and the
-`attest` permission, after the ones it had. The three source resources are
-new names, appended as `sourceResources` states them. -/
-theorem the_extension_is_exactly_the_node_delta :
-    ((sourcePolicy.filter fun resource =>
-        resource.name != "nodes" && !sourceResources.any (·.name == resource.name)) ==
-      policy.filter (·.name != "nodes")) = true ∧
-    (sourcePolicy.filter fun resource => sourceResources.any (·.name == resource.name)) ==
-      sourceResources ∧
-    sourceResources.all (fun added => !policy.any (·.name == added.name)) = true ∧
-    (policy.filter (·.name == "nodes")).length = 1 ∧
-    (sourcePolicy.filter (·.name == "nodes")).length = 1 ∧
-    ((sourcePolicy.find? (·.name == "nodes")).any fun extended =>
-      (policy.find? (·.name == "nodes")).any fun original =>
-        extended.relations == original.relations ++ [⟨"attestor", ["actor"], []⟩] &&
-          extended.permissions ==
-            original.permissions ++ [permission "attest" ["attestor"] []] &&
-          extended.create == original.create) = true := by
+/-- The policy holds each source resource once, and the Node gains exactly
+the `attestor` relation and the `attest` permission that names it: no other
+permission of the Node, and no relation's `manages`, mentions `attestor`. -/
+theorem the_policy_holds_the_source_resources_and_the_attestor :
+    sourceResourceNames.all (fun name => (policy.filter (·.name == name)).length == 1) = true ∧
+    ((policy.find? (·.name == "nodes")).any fun node =>
+      node.relations.contains ⟨"attestor", ["actor"], []⟩ &&
+        node.permissions.contains (permission "attest" ["attestor"] []) &&
+        (node.permissions.filter (·.relations.contains "attestor")).length == 1 &&
+        node.create == none) = true := by
   native_decide
 
-/-- The same extension over the transport policy of a v2 home, which makes
-its own addition to the Node: every other resource is as that policy has it,
-the Node carries both additions, and the source rules decide for every actor
-of the fixture as they do over the household policy. -/
-theorem the_extension_applies_over_the_transport_policy :
-    (((extended transportV2Policy).filter fun resource =>
-        resource.name != "nodes" && !sourceResources.any (·.name == resource.name)) ==
-      transportV2Policy.filter (·.name != "nodes")) = true ∧
-    (((extended transportV2Policy).find? (·.name == "nodes")).any fun node =>
+/-- The transport policy of a v2 home makes its own addition to the Node and
+leaves the source resources as the household policy has them: the Node carries
+both additions, and the source rules decide for every actor of the fixture as
+they do over the household policy. -/
+theorem the_source_rules_decide_alike_over_the_transport_policy :
+    ((transportV2Policy.filter fun resource => sourceResourceNames.contains resource.name) ==
+      policy.filter fun resource => sourceResourceNames.contains resource.name) = true ∧
+    ((transportV2Policy.find? (·.name == "nodes")).any fun node =>
       node.relations.any (·.name == "transport_publisher") &&
         node.relations.any (·.name == "attestor") &&
         node.permissions.any (·.name == "attest")) = true ∧
     (["author", "admin", "user", "peer", "runtime", "other_runtime", "stranger"].all fun actor =>
-      (gatedCreateAllowed (extended transportV2Policy) fixture actor "source_receipts" "nodes"
+      (gatedCreateAllowed transportV2Policy fixture actor "source_receipts" "nodes"
           "node" == createUnder fixture actor "source_receipts" "node") &&
-        (gatedCreateAllowed (extended transportV2Policy) fixture actor "source_files"
+        (gatedCreateAllowed transportV2Policy fixture actor "source_files"
           "source_workspaces" "ws" == createUnder fixture actor "source_files" "ws") &&
         [("source_workspaces", "ws"), ("source_files", "file"),
           ("source_receipts", "attested")].all fun document =>
           ["read", "update", "delete"].all fun operation =>
-            allowedIn (extended transportV2Policy) 5 fixture actor document.1 document.2
+            allowedIn transportV2Policy 5 fixture actor document.1 document.2
               operation == holds fixture actor document.1 document.2 operation) = true := by
   native_decide
 

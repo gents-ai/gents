@@ -102,6 +102,12 @@ pub const PAGE_NAME: &str = "Page";
 pub const PAGE: &str = include_str!("../schemas/agent/page.graphql");
 pub const PLUGIN_SOURCE_NAME: &str = "PluginSource";
 pub const PLUGIN_SOURCE: &str = include_str!("../schemas/agent/plugin_source.graphql");
+pub const SOURCE_WORKSPACE_NAME: &str = "SourceWorkspace";
+pub const SOURCE_WORKSPACE: &str = include_str!("../schemas/agent/source_workspace.graphql");
+pub const SOURCE_FILE_NAME: &str = "SourceFile";
+pub const SOURCE_FILE: &str = include_str!("../schemas/agent/source_file.graphql");
+pub const SOURCE_RECEIPT_NAME: &str = "SourceReceipt";
+pub const SOURCE_RECEIPT: &str = include_str!("../schemas/agent/source_receipt.graphql");
 pub const DATASTORE_TOOL_SURFACE_NAME: &str = "DatastoreToolSurface";
 pub const DATASTORE_TOOL_SURFACE: &str =
     include_str!("../schemas/agent/datastore_tool_surface.graphql");
@@ -279,6 +285,9 @@ pub const ALL: &[&str] = &[
     DATASTORE_TOOL_SURFACE,
     PAGE,
     PLUGIN_SOURCE,
+    SOURCE_WORKSPACE,
+    SOURCE_FILE,
+    SOURCE_RECEIPT,
     CLIENT_OUTBOX_SEQUENCE,
     CLIENT_AUTHORED_SUBMISSION,
     PENDING_CHAT_SUBMISSION,
@@ -381,6 +390,9 @@ pub const ALL_COLLECTION_NAMES: &[&str] = &[
     DATASTORE_TOOL_SURFACE_NAME,
     PAGE_NAME,
     PLUGIN_SOURCE_NAME,
+    SOURCE_WORKSPACE_NAME,
+    SOURCE_FILE_NAME,
+    SOURCE_RECEIPT_NAME,
     CLIENT_OUTBOX_SEQUENCE_NAME,
     CLIENT_AUTHORED_SUBMISSION_NAME,
     PENDING_CHAT_SUBMISSION_NAME,

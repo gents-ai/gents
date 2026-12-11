@@ -1,0 +1,13 @@
+# One file of a source workspace. Exactly one of `text` and `blob` is set.
+# `text` is a last-writer-wins scalar replaced whole by each put: a User-signed
+# write carries no other kind of field.
+type SourceFile
+  @governed(root: "gents")
+  @policy(id: "$household", resource: "source_files")
+  @index(fields: ["_workspaceID", "path"], unique: true) {
+    workspace: SourceWorkspace @immutable @policy(relation: "parent")
+    path: String @immutable
+    created_at: String @immutable
+    text: String
+    blob: Blob
+}

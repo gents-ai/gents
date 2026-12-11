@@ -9,6 +9,8 @@ resources:
         types: [actor]
       - name: agent_manager
         types: [nodes->administrator]
+      - name: attestor
+        types: [actor]
       - name: transport_publisher
         types: [actor]
     permissions:
@@ -20,6 +22,8 @@ resources:
         expr: administrator
       - name: manage_agents
         expr: administrator + agent_manager
+      - name: attest
+        expr: attestor
   - name: default_agent_selections
     relations:
       - name: parent
@@ -434,3 +438,46 @@ resources:
         expr: parent->delete
     collection:
       create: parent->update
+  - name: source_workspaces
+    relations:
+      - name: parent
+        types: [nodes]
+      - name: reader
+        types: [actor]
+      - name: reader_manager
+        types: [nodes->owner, nodes->administrator]
+        manages: [reader]
+    permissions:
+      - name: read
+        expr: reader + parent->read
+      - name: update
+        expr: parent->update
+      - name: delete
+        expr: parent->delete
+  - name: source_files
+    relations:
+      - name: parent
+        types: [source_workspaces]
+    permissions:
+      - name: read
+        expr: parent->read
+      - name: update
+        expr: parent->update
+      - name: delete
+        expr: parent->update
+    collection:
+      create: parent->update
+  - name: source_receipts
+    relations:
+      - name: parent
+        types: [nodes]
+      - name: workspace
+        types: [source_workspaces]
+    permissions:
+      - name: read
+        expr: parent->read + workspace->read
+      - name: update
+      - name: delete
+        expr: parent->delete
+    collection:
+      create: parent->attest

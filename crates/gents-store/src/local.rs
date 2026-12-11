@@ -12,6 +12,7 @@ pub mod plugin_delete_source;
 pub mod postponed_device_group;
 mod projection_policy;
 pub mod runtime_document_projection;
+pub mod scratch;
 pub mod storage_backend;
 pub mod store_compat;
 pub mod store_key;

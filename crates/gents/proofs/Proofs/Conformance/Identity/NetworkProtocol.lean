@@ -109,6 +109,9 @@ def resource : Family ResourceInput (Option String) where
     "TriggerFire",
     "FireOutcome",
     "CommandTaskRun",
+    "SourceWorkspace",
+    "SourceFile",
+    "SourceReceipt",
     "UnboundCollection"].map fun collection => { collection }
   model := fun i => networkProtocolResource i.collection
 
