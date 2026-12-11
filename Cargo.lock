@@ -6115,7 +6115,6 @@ dependencies = [
  "gents",
  "gents-session",
  "gents-store",
- "gents-workspace-hack",
  "nuclei",
  "serde_json",
  "tracing",
