@@ -95,6 +95,7 @@ pub struct SlashRow {
 /// What `send_as` sends the box's text as.
 enum Sending {
     Text,
+    Steer,
     Skill(String),
     Goal,
 }
@@ -470,6 +471,12 @@ impl App {
                     tab.set_running(rows);
                 }
             }
+            Update::Queue { session, entries } => self.queued(&session, entries),
+            Update::QueueChangeFailed {
+                tab,
+                change,
+                message,
+            } => self.queue_change_failed(tab, change, message),
             Update::Started { tab, session } => self.started(tab, session),
             Update::Ended {
                 session,
@@ -679,7 +686,7 @@ impl App {
             first.starting = true;
             first.following = true;
             first.since = Some(Instant::now());
-            let intent = self.compose(0, text, Vec::new());
+            let intent = self.compose(0, text, Vec::new(), false);
             self.emit(intent);
         }
     }
@@ -1071,7 +1078,7 @@ impl App {
     /// Whether the box's first row says which item its text answers, as `answering` words it.
     pub(crate) fn box_caption(&self) -> bool {
         let tab = &self.tabs[self.active];
-        tab.answering.is_some() && !tab.input.is_empty()
+        tab.answering.is_some() && !tab.input.is_empty() || tab.editing.is_some()
     }
 
     /// The pane less the rows the message box grew by, as the rows above the box see it. A box
@@ -1279,6 +1286,7 @@ impl App {
             | Action::NewLine => self.edit(action),
             Action::Submit if self.ctx() == KeyCtx::SearchLine => self.submit_search(),
             Action::Submit if self.in_running() => self.activate_running(),
+            Action::Submit if self.saves_edit() => self.save_edit(),
             Action::Next if self.in_running() => self.step_running(true),
             Action::Prev if self.in_running() => self.step_running(false),
             Action::Next if self.can_step_line(true) => {
@@ -1461,6 +1469,9 @@ impl App {
             SlashRun::Effect(Effect::Goal) if !argument.is_empty() => {
                 self.send_as(Sending::Goal, argument)
             }
+            SlashRun::Effect(Effect::Steer) if !argument.is_empty() => {
+                self.send_as(Sending::Steer, argument)
+            }
             SlashRun::Effect(effect) => {
                 self.tabs[self.active].input.clear();
                 self.slash = None;
@@ -1556,6 +1567,10 @@ impl App {
                 self.tabs[self.active].input.set("/goal ");
                 self.slash = Some(0);
             }
+            Effect::Steer => {
+                self.tabs[self.active].input.set("/steer ");
+                self.slash = Some(0);
+            }
             Effect::RetrySend => self.retry_send(),
             Effect::DiscardSend => self.discard_send(),
             Effect::Quit => self.quit = true,
@@ -1630,6 +1645,8 @@ impl App {
             if self.focus == Pane::Agent {
                 self.tabs[self.active].answering = None;
             }
+        } else if self.focus == Pane::Agent && self.tabs[self.active].editing.is_some() {
+            self.drop_edit();
         } else if self.focus == Pane::Agent && self.tabs[self.active].walk.is_some() {
             self.end_walk();
         } else if self.focus == Pane::Agent {
@@ -1641,7 +1658,10 @@ impl App {
     pub(crate) fn esc_stops(&self) -> bool {
         let tab = &self.tabs[self.active];
         let sidebar = self.diff.is_some() || self.subagent.is_some();
-        let agent = self.note_held() || tab.answering.is_some() || tab.walk.is_some();
+        let agent = self.note_held()
+            || tab.answering.is_some()
+            || tab.walk.is_some()
+            || tab.editing.is_some();
         let open = !self.layers.is_empty()
             || self.slash.is_some()
             || tab.running_sel.is_some()
@@ -1680,7 +1700,7 @@ impl App {
             return;
         }
         let images = self.tabs[self.active].input.images();
-        let message = matches!(sending, Sending::Text);
+        let message = matches!(sending, Sending::Text | Sending::Steer);
         let reply = message && self.prompt_reply().is_some();
         if !images.is_empty() && (matches!(sending, Sending::Goal) || reply) {
             self.notice = Some(IMAGES_ONLY_IN_MESSAGES.to_string());
@@ -1746,7 +1766,8 @@ impl App {
         tab.input.clear();
         tab.scroll = 0;
         let intent = match sending {
-            Sending::Text => self.compose(self.active, text, images),
+            Sending::Text => self.compose(self.active, text, images, false),
+            Sending::Steer => self.compose(self.active, text, images, true),
             Sending::Skill(skill) => Intent::SendSkill {
                 tab: id,
                 session,
@@ -2361,5 +2382,8 @@ fn image_path(pasted: &str) -> Option<String> {
     (image && file.is_absolute() && !path.contains('\n')).then_some(path)
 }
 
+mod queue;
+#[cfg(test)]
+mod queue_tests;
 #[cfg(test)]
 mod tests;

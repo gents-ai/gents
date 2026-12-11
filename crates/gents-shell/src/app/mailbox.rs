@@ -926,6 +926,7 @@ mod tests {
             text: text.to_string(),
             request,
             images: Vec::new(),
+            steer: false,
         };
         let (mut app, intended) = shown(Regular, vec![asking("q1")]);
         type_text(&mut app, "draft");
@@ -1028,6 +1029,7 @@ mod tests {
             text: "hi".to_string(),
             request: request_of(&sends),
             images: Vec::new(),
+            steer: false,
         };
         assert_eq!(sends, [hi]);
     }
@@ -1142,6 +1144,7 @@ mod tests {
             text: "hello".to_string(),
             request: request_of(&sends),
             images: Vec::new(),
+            steer: false,
         };
         assert_eq!(sends, [hello]);
     }

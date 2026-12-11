@@ -1,4 +1,4 @@
-use super::sent::{SEND_DEADLINE, UNSENT};
+use super::sent::SEND_DEADLINE;
 use super::strip::StripRow;
 use super::transcript::{blank, own_item, sample_chat, wrap};
 use super::*;
@@ -1188,6 +1188,7 @@ fn a_subagent_streams_into_the_sidebar_beside_its_parent() {
         text: "hi".to_string(),
         request: request_of(&sends),
         images: Vec::new(),
+        steer: false,
     };
     assert_eq!(sends, [send]);
 
@@ -2904,7 +2905,7 @@ fn next_and_prev_choose_what_runs() {
     for _ in 0..20 {
         press(&mut app, "ctrl-n");
     }
-    assert_eq!(app.slash, Some(10));
+    assert_eq!(app.slash, Some(11));
     type_text(&mut app, "c");
     assert_eq!(app.slash, Some(0));
     press(&mut app, "enter");
@@ -3029,7 +3030,7 @@ fn every_command_reachable_at_60_by_16() {
     let s = screen(&app);
     assert_eq!(find(&s, " Commands "), Some((4, 3)));
     assert_eq!(find(&s, "/quit"), None);
-    for _ in 0..6 {
+    for _ in 0..7 {
         press(&mut app, "ctrl-n");
     }
     let s = screen(&app);
@@ -3046,7 +3047,7 @@ fn every_command_reachable_at_60_by_16() {
 fn switch_key_set_is_not_a_slash_command() {
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     type_text(&mut app, "/");
-    assert_eq!(app.slash_matches().len(), 11);
+    assert_eq!(app.slash_matches().len(), 12);
     type_text(&mut app, "switch");
     assert!(app.slash_matches().is_empty());
     assert!(find(&screen(&app), "no matches").is_some());
@@ -3387,12 +3388,12 @@ fn a_row_told_under_the_live_text_shows_its_message_once() {
     assert_eq!(app.tabs[0].lines, [row_of("hi", "m1", &request), blank()]);
 }
 
-/// The tab's own line for `request`, marked not sent with its keys.
-fn unsent(text: &str, request: &str) -> ChatLine {
-    ChatLine {
-        text: format!("{text}\n{UNSENT}"),
-        ..own(text, request)
-    }
+/// The tab keeps its own line for `request` undrawn and shows the message as not sent in the
+/// strip.
+fn assert_unsent(app: &App, text: &str, request: &str) {
+    assert_eq!(app.tabs[0].lines, [own(text, request), blank()]);
+    let unsent = [(request.to_string(), text.to_string())];
+    assert_eq!(app.tabs[0].unsent, unsent);
 }
 
 /// A tab on session `s1` that sent "hi", and the identity it sent it under.
@@ -3419,26 +3420,24 @@ fn refused_hi() -> (App, std::sync::mpsc::Receiver<Intent>, String) {
 #[test]
 fn a_refused_send_leaves_your_line_marked_not_sent() {
     let (app, _intents, request) = refused_hi();
-    assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
+    assert_unsent(&app, "hi", &request);
 }
 
 /// A failure and its reason are in del: the row that says your message was not sent, not your
 /// message above it.
 #[test]
 fn the_not_sent_row_is_in_del_and_your_text_is_not() {
-    let (refused, _intents, _request) = refused_hi();
-    let (mut ended, _intents, request) = sent_hi();
-    ended.apply(ended_unclaimed(&request, Ending::Interrupted));
-    for (app, status) in [(refused, UNSENT), (ended, "not sent   interrupted")] {
-        let buf = buffer(&app);
-        let (y, x) = find(&screen(&app), status).expect("the not-sent row");
-        let ink = |x: u16, y: u16| buf[(x, y)].fg;
-        let written = status.char_indices().filter(|(_, ch)| *ch != ' ');
-        for (at, _) in written {
-            assert_eq!(ink(x + at as u16, y), theme::DEL, "{status} at {at}");
-        }
-        assert_eq!([ink(x, y - 1), ink(x + 1, y - 1)], [theme::DEFAULT; 2]);
+    let (mut app, _intents, request) = sent_hi();
+    app.apply(ended_unclaimed(&request, Ending::Interrupted));
+    let status = "not sent   interrupted";
+    let buf = buffer(&app);
+    let (y, x) = find(&screen(&app), status).expect("the not-sent row");
+    let ink = |x: u16, y: u16| buf[(x, y)].fg;
+    let written = status.char_indices().filter(|(_, ch)| *ch != ' ');
+    for (at, _) in written {
+        assert_eq!(ink(x + at as u16, y), theme::DEL, "{status} at {at}");
     }
+    assert_eq!([ink(x, y - 1), ink(x + 1, y - 1)], [theme::DEFAULT; 2]);
 }
 
 #[test]
@@ -3449,7 +3448,7 @@ fn a_send_with_no_reply_by_the_deadline_is_marked_not_sent() {
     app.tick(now);
     assert_eq!(app.tabs[0].lines, [own("hi", &request), blank()]);
     app.tick(now + SEND_DEADLINE);
-    assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
+    assert_unsent(&app, "hi", &request);
     assert!(!app.waiting());
 }
 
@@ -3463,7 +3462,7 @@ fn a_message_the_source_cannot_take_is_marked_not_sent() {
     type_text(&mut app, "hi");
     press(&mut app, "enter");
     let request = app.sent[0].request.clone();
-    assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
+    assert_unsent(&app, "hi", &request);
     assert!(app.tabs[0].input.is_empty(), "the line holds the message");
 }
 
@@ -3479,6 +3478,7 @@ fn retry_sends_the_same_message_under_the_same_identity() {
         text: "hi".to_string(),
         request: request.clone(),
         images: Vec::new(),
+        steer: false,
     };
     assert_eq!(sent(&intents), [again]);
     assert_eq!(app.tabs[0].lines, [own("hi", &request), blank()]);
@@ -3491,7 +3491,7 @@ fn retry_on_a_tab_still_starting_waits_again_and_sends_nothing() {
     press(&mut app, "enter");
     let request = request_of(&sent(&intents));
     app.tick(Instant::now() + SEND_DEADLINE);
-    assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
+    assert_unsent(&app, "hi", &request);
     type_text(&mut app, "/retry");
     press(&mut app, "enter");
     assert!(
@@ -3938,7 +3938,7 @@ fn an_unsent_line_retries_under_its_identity_after_a_switch_away_and_back() {
     app.apply(Update::Node(studio));
     app.apply(Update::Agents(crate::sample::agents()));
     sent(&intents);
-    assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
+    assert_unsent(&app, "hi", &request);
     press(&mut app, "i");
     type_text(&mut app, "/retry");
     press(&mut app, "enter");
@@ -3949,6 +3949,7 @@ fn an_unsent_line_retries_under_its_identity_after_a_switch_away_and_back() {
         text: "hi".to_string(),
         request,
         images: Vec::new(),
+        steer: false,
     };
     assert_eq!(sent(&intents), [again]);
 }
@@ -4513,7 +4514,7 @@ fn skills_for_another_agent_are_not_listed() {
     type_text(&mut app, "/");
     app.apply(commit_skill("other"));
     let rows = app.slash_matches();
-    assert_eq!(rows.len(), 11);
+    assert_eq!(rows.len(), 12);
     assert!(rows.iter().all(|row| row.name != "commit"));
 }
 
