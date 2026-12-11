@@ -13,7 +13,7 @@ use tokio::time::Instant;
 use crate::decide::{self, Action, Answer, Ending, Event, Pause, Phase, Playback, Run};
 use crate::listen::{speech_span, Listener, RATE};
 use crate::log::VoiceLog;
-use crate::media::{Heard, Media};
+use crate::media::{Heard, HeardQueue, Media};
 use crate::sentences::Sentences;
 use crate::speaker::{Said, Speaker};
 use crate::speech::Services;
@@ -198,7 +198,7 @@ async fn converse<A>(
     profile: VoiceProfile,
     corrections: Vec<(Regex, String)>,
     media: Media,
-    heard: mpsc::Receiver<Result<Heard, VoiceError>>,
+    heard: HeardQueue,
     log: VoiceLog,
 ) -> Result<Voice, VoiceError>
 where
@@ -400,7 +400,7 @@ where
 {
     async fn run(
         mut self,
-        mut heard: mpsc::Receiver<Result<Heard, VoiceError>>,
+        mut heard: HeardQueue,
         mut said: mpsc::UnboundedReceiver<Said>,
         mut stopped: oneshot::Receiver<()>,
     ) -> Result<(), VoiceError> {

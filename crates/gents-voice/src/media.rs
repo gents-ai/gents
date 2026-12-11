@@ -1,6 +1,6 @@
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
@@ -22,6 +22,26 @@ pub enum Heard {
     Spoken(String),
 }
 
+/// What the media host sent, in order. The reader never waits for the
+/// conversation to take any of it: a call's reply queues behind whatever came
+/// before it, so a reader that waited on a busy conversation would hold back
+/// the reply that conversation, or its speaker, waits on.
+pub struct HeardQueue {
+    messages: mpsc::UnboundedReceiver<Result<Heard, VoiceError>>,
+    frames: Arc<AtomicUsize>,
+}
+
+impl HeardQueue {
+    /// The next message, or `None` once the reader has stopped. Cancel-safe.
+    pub async fn recv(&mut self) -> Option<Result<Heard, VoiceError>> {
+        let message = self.messages.recv().await;
+        if let Some(Ok(Heard::Frame(_))) = message {
+            self.frames.fetch_sub(1, Ordering::Relaxed);
+        }
+        message
+    }
+}
+
 type Pending = Arc<Mutex<RapidHashMap<u32, oneshot::Sender<Result<Value, String>>>>>;
 
 /// A client of `gents-media-host` over its framed JSON protocol.
@@ -33,14 +53,12 @@ pub struct Media {
 }
 
 /// Microphone frames queued between the media host and the conversation,
-/// about five seconds; a frame that finds the queue full is dropped, so the
-/// reader never stalls the replies the conversation waits on.
+/// about five seconds; a frame that finds this many unread is dropped.
+/// Playback reports are never dropped: there is one per utterance said.
 const HEARD_FRAMES: usize = 256;
 
 impl Media {
-    pub async fn spawn(
-        program: &Path,
-    ) -> Result<(Self, mpsc::Receiver<Result<Heard, VoiceError>>), VoiceError> {
+    pub async fn spawn(program: &Path) -> Result<(Self, HeardQueue), VoiceError> {
         let mut child = tokio::process::Command::new(program)
             .arg("--stdio")
             .stdin(Stdio::piped())
@@ -63,10 +81,11 @@ impl Media {
     pub fn connect(
         reader: impl AsyncRead + Send + Unpin + 'static,
         writer: impl AsyncWrite + Send + Unpin + 'static,
-    ) -> (Self, mpsc::Receiver<Result<Heard, VoiceError>>) {
+    ) -> (Self, HeardQueue) {
         let pending: Pending = Arc::default();
-        let (sender, heard) = mpsc::channel(HEARD_FRAMES);
-        tokio::spawn(read(reader, pending.clone(), sender));
+        let (sender, messages) = mpsc::unbounded_channel();
+        let frames = Arc::new(AtomicUsize::new(0));
+        tokio::spawn(read(reader, pending.clone(), sender, frames.clone()));
         (
             Self {
                 writer: tokio::sync::Mutex::new(Box::new(writer)),
@@ -74,7 +93,7 @@ impl Media {
                 next: AtomicU32::new(1),
                 _child: None,
             },
-            heard,
+            HeardQueue { messages, frames },
         )
     }
 
@@ -166,7 +185,8 @@ impl Media {
 async fn read(
     mut reader: impl AsyncRead + Unpin,
     pending: Pending,
-    heard: mpsc::Sender<Result<Heard, VoiceError>>,
+    heard: mpsc::UnboundedSender<Result<Heard, VoiceError>>,
+    frames: Arc<AtomicUsize>,
 ) {
     let outcome = async {
         loop {
@@ -180,12 +200,14 @@ async fn read(
             }
             let length = u32::from_be_bytes(header) as usize;
             if !(1..=MAX_FRAME_BYTES).contains(&length) {
-                return Err(VoiceError::Media("The media host sent an invalid frame.".into()));
+                return Err(VoiceError::Media(
+                    "The media host sent an invalid frame.".into(),
+                ));
             }
             let mut body = vec![0; length];
             reader.read_exact(&mut body).await?;
-            let message: MediaMessage =
-                serde_json::from_slice(&body).map_err(|error| VoiceError::Media(error.to_string()))?;
+            let message: MediaMessage = serde_json::from_slice(&body)
+                .map_err(|error| VoiceError::Media(error.to_string()))?;
             match message {
                 MediaMessage::Reply(reply) => {
                     let waiting = pending.lock().expect("pending calls").remove(&reply.id);
@@ -206,16 +228,19 @@ async fn read(
                         .iter()
                         .map(|pair| i16::from_le_bytes(*pair))
                         .collect();
-                    match heard.try_send(Ok(Heard::Frame(samples))) {
-                        Err(mpsc::error::TrySendError::Closed(_)) => return Ok(()),
-                        Err(mpsc::error::TrySendError::Full(_)) => {
-                            tracing::warn!("voice: a microphone frame was dropped; the conversation fell behind");
-                        }
-                        Ok(()) => {}
+                    if frames.load(Ordering::Relaxed) >= HEARD_FRAMES {
+                        tracing::warn!(
+                            "voice: a microphone frame was dropped; the conversation fell behind"
+                        );
+                        continue;
+                    }
+                    frames.fetch_add(1, Ordering::Relaxed);
+                    if heard.send(Ok(Heard::Frame(samples))).is_err() {
+                        return Ok(());
                     }
                 }
                 MediaMessage::Event(MediaEvent::Spoken { utterance, .. }) => {
-                    if heard.send(Ok(Heard::Spoken(utterance))).await.is_err() {
+                    if heard.send(Ok(Heard::Spoken(utterance))).is_err() {
                         return Ok(());
                     }
                 }
@@ -228,6 +253,80 @@ async fn read(
     .await;
     pending.lock().expect("pending calls").clear();
     if let Err(error) = outcome {
-        let _ = heard.send(Err(error)).await;
+        let _ = heard.send(Err(error));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use serde_json::json;
+
+    use super::*;
+
+    async fn send(host: &mut (impl AsyncWrite + Unpin), message: Value) {
+        let bytes = message.to_string().into_bytes();
+        host.write_all(&(bytes.len() as u32).to_be_bytes())
+            .await
+            .unwrap();
+        host.write_all(&bytes).await.unwrap();
+    }
+
+    /// The hang from the live test: a long reply kept the conversation from
+    /// reading what the media host sent, frames filled the queue, and a
+    /// playback report then held the reader, and with it the reply the
+    /// speaker was waiting on.
+    #[tokio::test]
+    async fn a_reply_reaches_its_caller_while_the_conversation_reads_nothing() {
+        let (engine_side, host_side) = tokio::io::duplex(1 << 22);
+        let (engine_read, engine_write) = tokio::io::split(engine_side);
+        let (mut host_read, mut host_write) = tokio::io::split(host_side);
+        let (media, mut heard) = Media::connect(engine_read, engine_write);
+        tokio::spawn(async move {
+            let mut header = [0; 4];
+            host_read.read_exact(&mut header).await.unwrap();
+            let mut body = vec![0; u32::from_be_bytes(header) as usize];
+            host_read.read_exact(&mut body).await.unwrap();
+            let call: Value = serde_json::from_slice(&body).unwrap();
+            let pcm = base64::engine::general_purpose::STANDARD.encode([0u8; 640]);
+            for _ in 0..HEARD_FRAMES + 10 {
+                send(
+                    &mut host_write,
+                    json!({ "event": "heard", "token": "voice", "pcm": pcm }),
+                )
+                .await;
+            }
+            send(
+                &mut host_write,
+                json!({ "event": "spoken", "token": "voice", "utterance": "u1" }),
+            )
+            .await;
+            send(
+                &mut host_write,
+                json!({ "id": call["id"], "result": null, "error": null }),
+            )
+            .await;
+            std::future::pending::<()>().await;
+        });
+        tokio::time::timeout(Duration::from_secs(5), media.pause())
+            .await
+            .expect("the reply was held behind messages the conversation had not read")
+            .unwrap();
+        let mut frames = 0;
+        loop {
+            match heard.recv().await {
+                Some(Ok(Heard::Frame(_))) => frames += 1,
+                Some(Ok(Heard::Spoken(utterance))) => {
+                    assert_eq!(utterance, "u1");
+                    break;
+                }
+                _ => panic!("the playback report was lost"),
+            }
+        }
+        assert_eq!(
+            frames, HEARD_FRAMES,
+            "frames past the cap are dropped, the report is not"
+        );
     }
 }
