@@ -263,7 +263,8 @@ jobs:
       - name: Check the live node backstop
         run: |
           shellcheck .github/scripts/host-runtime-service.sh .github/scripts/setup-rust-build-cache.sh \
-            .github/scripts/setup-shellcheck.sh .github/scripts/setup-ruff.sh .github/scripts/install-browser-deps.sh
+            .github/scripts/show-sccache-stats.sh .github/scripts/setup-shellcheck.sh \
+            .github/scripts/setup-ruff.sh .github/scripts/install-browser-deps.sh
           python3 .github/scripts/test-host-runtime-service.py
 
       - name: Check Harbor runner syntax
@@ -303,8 +304,10 @@ jobs:
           echo "::notice title=Self-hosted jobs skipped for a fork::${message}"
           printf '### Self-hosted jobs skipped for a fork\n\n%s\n' "${message}" >> "${GITHUB_STEP_SUMMARY}"
 
-      - name: Check runner build-space reclamation
-        run: python3 .github/scripts/test-rust-build-space.py
+      - name: Check runner build-space reclamation and compiler cache setup
+        run: |
+          python3 .github/scripts/test-rust-build-space.py
+          python3 .github/scripts/test-rust-build-cache.py
 
       - name: Check the runner-local Lean cache link
         run: |
@@ -656,7 +659,10 @@ jobs:
 
       - name: Compile native tests directly with the runner's Cargo target cache
         if: matrix.job == 'test:native' && runner.os == 'macOS'
-        run: echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
+        run: |
+          if [[ "${GENTS_CI_COMPILER_CACHE:-sccache}" != "kache" ]] || ! kache --version >/dev/null 2>&1; then
+            echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
+          fi
 
       - uses: ./.github/actions/rust-runner
         with:

@@ -26,7 +26,11 @@ runs:
       if: runner.os == 'Linux'
       shell: bash
       run: |
-        for name in SCCACHE_DIR LEAN_CACHE_ROOT; do
+        cache_vars=(LEAN_CACHE_ROOT)
+        if [[ "${GENTS_CI_COMPILER_CACHE:-sccache}" != "kache" ]] || ! kache --version >/dev/null 2>&1; then
+          cache_vars=(SCCACHE_DIR "${cache_vars[@]}")
+        fi
+        for name in "${cache_vars[@]}"; do
           value="${!name:-}"
           if [[ -z "${value}" || "${value}" == /Users/* ]]; then
             case "${name}" in
