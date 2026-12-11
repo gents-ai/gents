@@ -206,3 +206,8 @@ import Proofs.Clients.DesktopConnect
 import Proofs.Clients.IdentityMetadata
 import Proofs.Tools.ExternalImport
 import Proofs.Tools.SourceInstall
+import Proofs.Store.Identity.Tenant
+import Proofs.Store.Identity.TenantEnrollment
+import Proofs.Store.Identity.TenantMailbox
+import Proofs.Tools.SelfConfig.TenantToolsCeiling
+import Proofs.Automation.EventDelivery.TenantProbe
