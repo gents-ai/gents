@@ -130,45 +130,17 @@ async fn interrupt_while_preparing_provider_input_terminalizes_through_the_owner
     let agent_config = pre_inference_agent(agent_config);
     let agent_access = held_daemon_agent_access(&db, &agent_config);
     let node_did = agent_config.node_did().to_owned();
-    let identity = agent_config.node_identity().clone();
-    let prompt = LayeredPromptBuilder::for_agent(
-        &agent_config.system_prompt,
-        &agent_config.agent_did,
-        &[],
-        false,
-        &[],
-    );
     let entered = Arc::new(nuclei::sync::Notify::new());
     let provider_calls = provider_call_counting_model();
     let mut daemon = AgentDaemon::new(AgentDaemonInit {
-        node: node.clone(),
-        tool_config: Arc::new(Default::default()),
-        agent_config: agent_config.clone(),
-        provider_family: None,
-        model: Arc::new(provider_calls.clone()),
-        preamble: prompt.preamble().to_owned(),
-        loop_tools: Arc::new(vec![Box::new(
-            crate::test_support::tools::PendingDefinitionTool::new(
+        loop_tools: Arc::new(vec![
+            Box::new(crate::test_support::tools::PendingDefinitionTool::new(
                 "pre_inference_block",
                 entered.clone(),
-            ),
-        ) as Box<dyn gents_loop::tool::ToolDyn>]),
-        prompt_builder: prompt,
-        hook_failure_policy: FailurePolicy::default(),
+            )) as Box<dyn gents_loop::tool::ToolDyn>,
+        ]),
         rendered_request_capture_factory: None,
-        background_tool_registry: BackgroundToolRegistry::default(),
-        background_execution_registry: BackgroundExecutionRegistry::default(),
-        startup_barrier: Arc::new(StartupBarrier::ready_for_test()),
-        runtime_status: crate::runtime::status::RuntimeStatusHandle::new(
-            node.clone(),
-            node_did.clone(),
-        ),
-        slot_generation: 1,
-        request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-            node.clone(),
-            identity,
-            gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
-        ),
+        ..AgentDaemonInit::for_test(&node, agent_config.clone(), provider_calls.clone())
     })
     .unwrap();
     let request = create_held_routed_request(
@@ -251,39 +223,10 @@ async fn interrupt_latched_at_the_claim_terminalizes_before_execution_begins() {
     let agent_config = pre_inference_agent(agent_config);
     let agent_access = held_daemon_agent_access(&db, &agent_config);
     let node_did = agent_config.node_did().to_owned();
-    let identity = agent_config.node_identity().clone();
-    let prompt = LayeredPromptBuilder::for_agent(
-        &agent_config.system_prompt,
-        &agent_config.agent_did,
-        &[],
-        false,
-        &[],
-    );
     let provider_calls = provider_call_counting_model();
     let mut daemon = AgentDaemon::new(AgentDaemonInit {
-        node: node.clone(),
-        tool_config: Arc::new(Default::default()),
-        agent_config: agent_config.clone(),
-        provider_family: None,
-        model: Arc::new(provider_calls.clone()),
-        preamble: prompt.preamble().to_owned(),
-        loop_tools: Arc::new(Vec::<Box<dyn gents_loop::tool::ToolDyn>>::new()),
-        prompt_builder: prompt,
-        hook_failure_policy: FailurePolicy::default(),
         rendered_request_capture_factory: None,
-        background_tool_registry: BackgroundToolRegistry::default(),
-        background_execution_registry: BackgroundExecutionRegistry::default(),
-        startup_barrier: Arc::new(StartupBarrier::ready_for_test()),
-        runtime_status: crate::runtime::status::RuntimeStatusHandle::new(
-            node.clone(),
-            node_did.clone(),
-        ),
-        slot_generation: 1,
-        request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-            node.clone(),
-            identity,
-            gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
-        ),
+        ..AgentDaemonInit::for_test(&node, agent_config.clone(), provider_calls.clone())
     })
     .unwrap();
     let request = create_held_routed_request(
@@ -452,39 +395,10 @@ async fn interrupt_while_restoring_the_provider_checkpoint_terminalizes_through_
     let agent_config = pre_inference_agent(agent_config);
     let agent_access = held_daemon_agent_access(&db, &agent_config);
     let node_did = agent_config.node_did().to_owned();
-    let identity = agent_config.node_identity().clone();
-    let prompt = LayeredPromptBuilder::for_agent(
-        &agent_config.system_prompt,
-        &agent_config.agent_did,
-        &[],
-        false,
-        &[],
-    );
     let provider_calls = provider_call_counting_model();
     let mut daemon = AgentDaemon::new(AgentDaemonInit {
-        node: node.clone(),
-        tool_config: Arc::new(Default::default()),
-        agent_config: agent_config.clone(),
-        provider_family: None,
-        model: Arc::new(provider_calls.clone()),
-        preamble: prompt.preamble().to_owned(),
-        loop_tools: Arc::new(Vec::<Box<dyn gents_loop::tool::ToolDyn>>::new()),
-        prompt_builder: prompt,
-        hook_failure_policy: FailurePolicy::default(),
         rendered_request_capture_factory: None,
-        background_tool_registry: BackgroundToolRegistry::default(),
-        background_execution_registry: BackgroundExecutionRegistry::default(),
-        startup_barrier: Arc::new(StartupBarrier::ready_for_test()),
-        runtime_status: crate::runtime::status::RuntimeStatusHandle::new(
-            node.clone(),
-            node_did.clone(),
-        ),
-        slot_generation: 1,
-        request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-            node.clone(),
-            identity,
-            gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
-        ),
+        ..AgentDaemonInit::for_test(&node, agent_config.clone(), provider_calls.clone())
     })
     .unwrap();
     let request = create_held_routed_request(

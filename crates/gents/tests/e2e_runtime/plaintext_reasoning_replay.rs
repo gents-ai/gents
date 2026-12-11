@@ -96,7 +96,14 @@ async fn opted_in_vllm_replays_plaintext_for_tool_continuations_in_one_request()
         assistant_reasoning(second),
         vec![("call-first", FIRST), ("call-second", SECOND)]
     );
-    assert_eq!(assistant_reasoning(later), vec![]);
+    assert_eq!(
+        assistant_reasoning(later),
+        vec![
+            ("call-first", FIRST),
+            ("call-second", SECOND),
+            ("Done.", "final private reasoning"),
+        ]
+    );
     assert!(later["messages"].as_array().unwrap().iter().any(|message| {
         message["role"] == "assistant" && message["tool_calls"][0]["id"] == "call-first"
     }));
@@ -111,8 +118,13 @@ fn assistant_reasoning(body: &Value) -> Vec<(&str, &str)> {
         .filter_map(|message| {
             let reasoning = message["reasoning"].as_str()?;
             assert_eq!(message["role"], "assistant");
-            assert!(message["content"].is_null(), "{message}");
-            Some((message["tool_calls"][0]["id"].as_str().unwrap(), reasoning))
+            let label = message["tool_calls"][0]["id"]
+                .as_str()
+                .or_else(|| message["content"][0]["text"].as_str())
+                .unwrap_or_else(|| {
+                    panic!("expected tool call or text alongside reasoning: {message}")
+                });
+            Some((label, reasoning))
         })
         .collect()
 }

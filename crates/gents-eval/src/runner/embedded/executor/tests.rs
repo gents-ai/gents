@@ -17,27 +17,112 @@ pub(super) fn bind_test_evaluator(
     identity
 }
 
+type PackWriter<'a> = Box<dyn Fn(&Path) + 'a>;
+type SpecEdit<'a> = Box<dyn Fn(&mut TrialSpec) + 'a>;
+
+/// The embedded trial a test asks for: its pack, definition and home, built
+/// from `directory` (the pack at `pack`, the workspace at `workspace`) under
+/// `name`.
+pub(super) struct EmbeddedTrial<'a> {
+    directory: &'a Path,
+    name: &'a str,
+    write_pack: Option<PackWriter<'a>>,
+    edit_spec: Option<SpecEdit<'a>>,
+    core_pack_archives: Vec<(String, Vec<u8>)>,
+}
+
+impl<'a> EmbeddedTrial<'a> {
+    pub(super) fn new(directory: &'a Path, name: &'a str) -> Self {
+        Self {
+            directory,
+            name,
+            write_pack: None,
+            edit_spec: None,
+            core_pack_archives: Vec::new(),
+        }
+    }
+
+    pub(super) fn with_pack(self, write_pack: impl Fn(&Path) + 'a) -> Self {
+        Self {
+            write_pack: Some(Box::new(write_pack)),
+            ..self
+        }
+    }
+
+    /// The pack under `directory/pack` is already written; the trial digests it as is.
+    pub(super) fn with_prepared_pack(self) -> Self {
+        Self {
+            write_pack: Some(Box::new(|_| {})),
+            ..self
+        }
+    }
+
+    pub(super) fn with_spec(self, edit_spec: impl Fn(&mut TrialSpec) + 'a) -> Self {
+        Self {
+            edit_spec: Some(Box::new(edit_spec)),
+            ..self
+        }
+    }
+
+    pub(super) fn with_core_pack_archives(
+        self,
+        core_pack_archives: Vec<(String, Vec<u8>)>,
+    ) -> Self {
+        Self {
+            core_pack_archives,
+            ..self
+        }
+    }
+
+    /// The trial's home and definition, bound to a fresh evaluator identity;
+    /// the subject's agent is not installed.
+    pub(super) async fn bind(&self) -> (EmbeddedHome, TrialSpec) {
+        let pack_dir = self.directory.join("pack");
+        match &self.write_pack {
+            Some(write_pack) => write_pack(&pack_dir),
+            None => write_slot_pack(&pack_dir, "gents:inference-slot:primary"),
+        }
+        std::fs::create_dir_all(self.directory.join("workspace")).unwrap();
+        let mut spec = TrialSpec {
+            pack_digest: materialized_digest(&pack_dir),
+            pack_dir,
+            agent_slot: "subject".into(),
+            inference: frozen_binding(json!("frozen-profile")),
+            ..TrialSpec::empty_for_tests(self.name)
+        };
+        if let Some(edit_spec) = &self.edit_spec {
+            edit_spec(&mut spec);
+        }
+        let mut home = EmbeddedHome::create_temp(self.name).await.unwrap();
+        bind_test_evaluator(&mut spec, &mut home);
+        (home, spec)
+    }
+
+    pub(super) async fn install(&self) -> (EmbeddedHome, TrialSpec, String) {
+        let (home, spec) = self.bind().await;
+        let archives: Vec<(&str, &[u8])> = self
+            .core_pack_archives
+            .iter()
+            .map(|(coordinate, bytes)| (coordinate.as_str(), bytes.as_slice()))
+            .collect();
+        let agent = install(
+            &spec,
+            &home,
+            &self.directory.join("workspace"),
+            &archives,
+            Isolation::Embedded,
+        )
+        .await
+        .unwrap();
+        (home, spec, agent)
+    }
+}
+
 pub(super) async fn configured_trial(
     directory: &Path,
     name: &str,
 ) -> (EmbeddedHome, TrialSpec, String) {
-    let pack_dir = directory.join("pack");
-    write_slot_pack(&pack_dir, "gents:inference-slot:primary");
-    let workspace = directory.join("workspace");
-    std::fs::create_dir_all(&workspace).unwrap();
-    let mut spec = TrialSpec {
-        pack_digest: materialized_digest(&pack_dir),
-        pack_dir,
-        agent_slot: "subject".into(),
-        inference: frozen_binding(json!("frozen-profile")),
-        ..TrialSpec::empty_for_tests(name)
-    };
-    let mut home = EmbeddedHome::create_temp(name).await.unwrap();
-    bind_test_evaluator(&mut spec, &mut home);
-    let agent = install(&spec, &home, &workspace, &[], Isolation::Embedded)
-        .await
-        .unwrap();
-    (home, spec, agent)
+    EmbeddedTrial::new(directory, name).install().await
 }
 
 pub(super) fn assert_failure_class(

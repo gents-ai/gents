@@ -1,3 +1,0 @@
----- MODULE MCScriptEffectBatchApproval ----
-EXTENDS ScriptEffectBatch
-====

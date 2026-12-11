@@ -1,4 +1,0 @@
----- MODULE MCCommitResponseWaitClientWindow ----
-EXTENDS CommitResponseWait
-
-====

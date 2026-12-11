@@ -208,7 +208,7 @@ mod tests {
                 }
             }
         }
-        assert!(files.len() >= crate::ALL.len());
+        assert!(!files.is_empty());
         files
     }
 

@@ -678,6 +678,8 @@ impl PendingAgent {
             summary_max_output_tokens: None,
             summary_file_list_max: None,
             inference_profile_id: None,
+            prune_mode: Default::default(),
+            prune_cache_ttl_seconds: None,
             tags: Vec::new(),
         };
         compaction.validate()?;

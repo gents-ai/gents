@@ -1,4 +1,0 @@
----- MODULE MCRuntimeConnectionBreakBeforeMake ----
-EXTENDS RuntimeConnectionTransport
-
-====

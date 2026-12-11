@@ -1,3 +1,0 @@
----- MODULE MCOfflineAccessRoutingHeld ----
-EXTENDS OfflineAccessRouting
-====

@@ -1,3 +1,0 @@
----- MODULE MCDeviceTakeoverRaceWitness ----
-EXTENDS DeviceTakeoverRace
-====

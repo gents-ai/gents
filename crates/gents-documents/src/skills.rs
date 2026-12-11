@@ -97,6 +97,13 @@ pub fn skill_label(skill: &Skill) -> &str {
     }
 }
 
+pub fn skill_short_name(skill_id: &str) -> &str {
+    match skill_id.split_once("::") {
+        Some((_, name)) if !name.is_empty() => name,
+        _ => skill_id,
+    }
+}
+
 pub fn render_skill_catalog(skills: &[Skill]) -> Option<String> {
     if skills.is_empty() {
         return None;
@@ -380,6 +387,14 @@ mod tests {
         assert!(rendered.contains("relative to this directory"));
         assert!(rendered.contains(&imported.instructions));
         assert_eq!(missing_tool_refs(&imported, &ceiling), vec!["bash"]);
+    }
+
+    #[test]
+    fn a_short_name_drops_only_the_namespace() {
+        assert_eq!(skill_short_name("gents::pages"), "pages");
+        assert_eq!(skill_short_name("acme::web::fetch"), "web::fetch");
+        assert_eq!(skill_short_name("commit"), "commit");
+        assert_eq!(skill_short_name("gents::"), "gents::");
     }
 
     #[test]

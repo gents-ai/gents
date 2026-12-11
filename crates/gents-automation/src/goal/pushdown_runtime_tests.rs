@@ -1,8 +1,10 @@
-use gents_store::node_scope::ContextCalls as _;
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::goal::test_helpers::{
+    grant_node_permissions, update_goal_fields, verified_block_signer_did,
+};
 use crate::goal::{
     seed_goal_from_access, session_token_usage, CreateGoalForSessionError,
     CreateGoalForSessionOutcome,
@@ -46,16 +48,16 @@ impl GoalFixture {
         let admin =
             ConfigAccess::local_as(home.node.clone(), home.node_identity.did().parse().unwrap());
         for actor in [home.user.did(), home.agent_did()] {
-            for permission in [
-                NodePermission::DocumentDelete,
-                NodePermission::CollectionGet,
-                NodePermission::DacRelationDelete,
-            ] {
-                admin
-                    .grant_node_permission(&actor.parse().unwrap(), permission)
-                    .await
-                    .unwrap();
-            }
+            grant_node_permissions(
+                &admin,
+                &actor.parse().unwrap(),
+                [
+                    NodePermission::DocumentDelete,
+                    NodePermission::CollectionGet,
+                    NodePermission::DacRelationDelete,
+                ],
+            )
+            .await;
         }
         Self { home }
     }
@@ -576,18 +578,6 @@ fn test_agent_with_identity(
     }
 }
 
-async fn verified_block_signer_as(node: &defra_node::Node, reader: &str, cid: &str) -> String {
-    let (block, signature) = node
-        .authorized_signed_block_bytes_by(cid, reader)
-        .await
-        .unwrap_or_else(|error| panic!("read {cid} as {reader}: {error:#}"));
-    let block = defra_core::block::Block::from_dag_cbor(&block).expect("decode signed block");
-    let signature =
-        defra_core::block::Signature::from_dag_cbor(&signature).expect("decode block signature");
-    db::block::verify::verified_signature_signer_did(&block, &signature)
-        .unwrap_or_else(|error| panic!("verify {cid}: {error}"))
-}
-
 #[derive(Debug, Deserialize)]
 struct ChildRow {
     #[serde(rename = "_docID")]
@@ -633,22 +623,6 @@ async fn goal_children_in_session(access: &ConfigAccess, session: &str) -> Vec<C
         .await
         .expect("query selected Agent's goal children");
     serde_json::from_value(response["data"]["AgentRequest"].clone()).expect("decode goal children")
-}
-
-async fn seed_goal_fields_from_access(
-    access: &ConfigAccess,
-    goal: &crate::goal::GoalDocument,
-    fields: &str,
-) {
-    let doc = escape_graphql_string(&goal.doc_id);
-    let response = access
-        .write(
-            "test.goal_fixture_fields",
-            &format!(r#"mutation {{update_Goal(docID: "{doc}", input: {{{fields}}}) {{_docID}}}}"#),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response["data"]["update_Goal"].as_array().unwrap().len(), 1);
 }
 
 async fn set_request_state_as(access: &ConfigAccess, doc: &str, state: &str) {
@@ -953,7 +927,7 @@ async fn seed_same_second_canonical_goal_child(
         .assignment_root_request_doc_id
         .clone()
         .unwrap_or_else(|| child_doc.clone());
-    seed_goal_fields_from_access(
+    update_goal_fields(
         f.agent_access(),
         &goal,
         &format!(
@@ -987,18 +961,18 @@ async fn create_visible_foreign_collision(
     .unwrap();
     let admin = ConfigAccess::local_as(f.home.node.clone(), f.did().parse().unwrap());
     for actor in [foreign_user.did(), foreign_agent.did()] {
-        for permission in [
-            NodePermission::DocumentRead,
-            NodePermission::DocumentUpdate,
-            NodePermission::CollectionGet,
-            NodePermission::DacRelationAdd,
-            NodePermission::DacRelationDelete,
-        ] {
-            admin
-                .grant_node_permission(&actor.parse().unwrap(), permission)
-                .await
-                .unwrap();
-        }
+        grant_node_permissions(
+            &admin,
+            &actor.parse().unwrap(),
+            [
+                NodePermission::DocumentRead,
+                NodePermission::DocumentUpdate,
+                NodePermission::CollectionGet,
+                NodePermission::DacRelationAdd,
+                NodePermission::DacRelationDelete,
+            ],
+        )
+        .await;
     }
     let client = f.home.client_access(&foreign_user);
     let backend_id = format!("{}:backend", foreign_agent.did());
@@ -1283,7 +1257,7 @@ async fn model_goal_create_is_idempotent_and_never_mutates_a_conflict() {
         let history = client.execute(&format!(r#"{{ _commits(docID: "{escaped}", filter: {{fieldName: {{_eq: "_C"}}}}, order: {{height: ASC}}, limit: 1) {{cid}} }}"#)).await.unwrap();
         let cid = history["data"]["_commits"][0]["cid"].as_str().unwrap();
         assert_eq!(
-            verified_block_signer_as(&f.home.node, f.home.user.did(), cid).await,
+            verified_block_signer_did(&f.home.node, f.home.user.did(), cid).await,
             f.home.user.did()
         );
     }
@@ -1370,7 +1344,7 @@ async fn set_goal_over_http_transactions_computes_the_same_baseline() {
     }
     let cid = rows["data"]["_commits"][0]["cid"].as_str().unwrap();
     assert_eq!(
-        verified_block_signer_as(&f.home.node, f.home.user.did(), cid).await,
+        verified_block_signer_did(&f.home.node, f.home.user.did(), cid).await,
         f.home.user.did()
     );
 
@@ -1415,7 +1389,7 @@ async fn set_goal_over_http_transactions_computes_the_same_baseline() {
         let history = access.execute(&format!(r#"{{_commits(docID: "{doc}", filter: {{fieldName: {{_eq: "_C"}}}}, order: {{height: ASC}}, limit: 1) {{cid}}}}"#)).await.unwrap();
         let cid = history["data"]["_commits"][0]["cid"].as_str().unwrap();
         assert_eq!(
-            verified_block_signer_as(&f.home.node, f.home.user.did(), cid).await,
+            verified_block_signer_did(&f.home.node, f.home.user.did(), cid).await,
             f.home.user.did()
         );
     }
@@ -2070,7 +2044,7 @@ async fn scenario_concurrent_create_exhaustion_and_time_accounting(f: &GoalFixtu
         )
         .await
         .unwrap();
-        seed_goal_fields_from_access(
+        update_goal_fields(
             f.agent_access(),
             &initial,
             &format!(
@@ -2144,7 +2118,7 @@ async fn scenario_concurrent_create_exhaustion_and_time_accounting(f: &GoalFixtu
     )
     .await
     .unwrap();
-    seed_goal_fields_from_access(
+    update_goal_fields(
         f.agent_access(),
         &initial,
         "active_time_seconds: 7, active_started_at: null",
@@ -2162,7 +2136,7 @@ async fn scenario_concurrent_create_exhaustion_and_time_accounting(f: &GoalFixtu
     )
     .await
     .unwrap();
-    seed_goal_fields_from_access(
+    update_goal_fields(
         f.agent_access(),
         &stale,
         "active_time_seconds: 73, active_started_at: null",
@@ -2253,7 +2227,7 @@ async fn scenario_operator_resume_variants(f: &GoalFixture) {
     )
     .await
     .unwrap();
-    seed_goal_fields_from_access(
+    update_goal_fields(
         f.agent_access(),
         &paused,
         "wrapup_requested: true, wrapup_completed: false",

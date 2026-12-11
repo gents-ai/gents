@@ -1,39 +1,17 @@
 use crate::support::*;
 
-use std::fs;
-use std::time::Duration;
-
 use anyhow::{Context, Result};
 use serde_json::Value;
-use uuid::Uuid;
 
 #[nuclei::test(threads = 2)]
 async fn mailbox_list_scopes_to_caller_and_dismisses_owned_item() -> Result<()> {
-    let tempdir = tempfile::tempdir().context("creating tempdir")?;
-    let home_dir = tempdir.path().join("home");
-    fs::create_dir_all(&home_dir)?;
-    let model_name = format!("mock-mailbox-cli-{}", Uuid::new_v4().simple());
-    let mock_endpoint =
-        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
-            .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
-            .start()?;
-    let port = allocate_port()?;
-    let graphql = graphql_url(port);
-    let init = run_init_json(
-        &home_dir,
-        &[
-            "--node-name",
-            "cli-mailbox",
-            "--model-name",
-            &model_name,
-            "--inference-url",
-            mock_endpoint.endpoint(),
-        ],
-    )?;
-    let node_did = node_did_from_init(&init)?;
-    let mut serve = spawn_server(&home_dir, port)?;
-    wait_for_port(port, &mut serve)?;
-    wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
+    let runtime = CliServedMockHome::builder("cli-mailbox")
+        .node_name("cli-mailbox")
+        .boot()
+        .await?;
+    let home_dir = runtime.home_dir().to_path_buf();
+    let graphql = runtime.graphql().to_owned();
+    let node_did = runtime.node_did().to_owned();
 
     let mutation = format!(
         r#"mutation {{ create_MailboxItem(input: {{
@@ -80,37 +58,18 @@ async fn mailbox_list_scopes_to_caller_and_dismisses_owned_item() -> Result<()> 
     )?;
     assert_eq!(open.as_array().map(Vec::len), Some(0));
 
-    serve.child.kill().ok();
     Ok(())
 }
 
 #[nuclei::test(threads = 2)]
 async fn mailbox_dismiss_refuses_a_question_that_needs_an_answer() -> Result<()> {
-    let tempdir = tempfile::tempdir().context("creating tempdir")?;
-    let home_dir = tempdir.path().join("home");
-    fs::create_dir_all(&home_dir)?;
-    let model_name = format!("mock-mailbox-question-{}", Uuid::new_v4().simple());
-    let mock_endpoint =
-        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
-            .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
-            .start()?;
-    let port = allocate_port()?;
-    let graphql = graphql_url(port);
-    let init = run_init_json(
-        &home_dir,
-        &[
-            "--node-name",
-            "cli-mailbox-question",
-            "--model-name",
-            &model_name,
-            "--inference-url",
-            mock_endpoint.endpoint(),
-        ],
-    )?;
-    let node_did = node_did_from_init(&init)?;
-    let mut serve = spawn_server(&home_dir, port)?;
-    wait_for_port(port, &mut serve)?;
-    wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
+    let runtime = CliServedMockHome::builder("cli-mailbox-question")
+        .node_name("cli-mailbox-question")
+        .boot()
+        .await?;
+    let home_dir = runtime.home_dir().to_path_buf();
+    let graphql = runtime.graphql().to_owned();
+    let node_did = runtime.node_did().to_owned();
 
     let question = serde_json::json!({
         "version": 3,
@@ -160,6 +119,5 @@ async fn mailbox_dismiss_refuses_a_question_that_needs_an_answer() -> Result<()>
     assert_eq!(rows.len(), 1, "the question is still open: {open}");
     assert_eq!(rows[0]["status"], "open");
 
-    serve.child.kill().ok();
     Ok(())
 }

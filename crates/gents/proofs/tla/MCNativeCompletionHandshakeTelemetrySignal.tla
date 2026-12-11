@@ -1,4 +1,0 @@
----- MODULE MCNativeCompletionHandshakeTelemetrySignal ----
-EXTENDS NativeCompletionHandshake
-
-====

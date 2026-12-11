@@ -6,6 +6,8 @@ pub mod device_peers;
 #[cfg(test)]
 pub(crate) mod doubles;
 pub mod embedded_conductor;
+#[cfg(all(test, feature = "vera"))]
+pub(crate) mod embedded_vera;
 #[cfg(unix)]
 mod executable_script;
 pub mod relationships;

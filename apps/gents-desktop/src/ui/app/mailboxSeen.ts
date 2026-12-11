@@ -1,10 +1,7 @@
-import { createJSONStorage, persist } from "zustand/middleware";
-import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
 import type { MailboxItemView } from "@source-inc/gents-desktop-client";
 
-import { browserStorage } from "@/lib/storage";
-import { shareUnchanged } from "../../hooks/fleetStore";
+import { earliest, joinList, sharedStore } from "@/lib/sharedStore";
 
 /** The mailbox items opened on this device, in the order first opened, the
     latest first, and when it started keeping them. An item is new until it is
@@ -33,23 +30,18 @@ export function restoreMailboxSeen(stored: unknown): MailboxSeen {
   };
 }
 
-const KEY = "gents-mailbox-seen";
-
-const store = createStore<MailboxSeen>()(
-  persist(initial, {
-    name: KEY,
-    version: 1,
-    storage: createJSONStorage(() => browserStorage),
-    /* a write from another window that changed nothing notifies no one */
-    merge: (stored, current) => shareUnchanged(current, restoreMailboxSeen(stored)),
+/* every window keeps its own copy; an item opened in one is opened in all,
+   and stays opened */
+const shared = sharedStore<MailboxSeen>({
+  key: "gents-mailbox-seen",
+  initial,
+  restore: restoreMailboxSeen,
+  join: (own, stored) => ({
+    opened: joinList(own.opened, stored.opened, KEPT),
+    since: earliest(own.since, stored.since),
   }),
-);
-
-/* every window keeps its own copy; an item opened in one is opened in all */
-if (typeof window !== "undefined")
-  window.addEventListener("storage", (event) => {
-    if (event.key === KEY) void store.persist.rehydrate();
-  });
+});
+const { store } = shared;
 
 export function isNewItem(
   item: Pick<MailboxItemView, "nodeDid" | "itemId" | "createdAt">,
@@ -65,18 +57,20 @@ export const useNewItem = (item: MailboxItemView) =>
 export const mailboxSeen = {
   /** items already opened keep their place; none new writes nothing */
   open(items: readonly Pick<MailboxItemView, "nodeDid" | "itemId">[]) {
-    const { opened } = store.getState();
-    const added = items.map(keyOf).filter((key) => !opened.includes(key));
-    if (!added.length) return;
-    store.setState({ opened: [...new Set(added), ...opened].slice(0, KEPT) });
+    shared.change(({ opened }) => {
+      const added = items.map(keyOf).filter((key) => !opened.includes(key));
+      return added.length
+        ? { opened: [...new Set(added), ...opened].slice(0, KEPT) }
+        : null;
+    });
   },
   state: () => store.getState(),
   /** calls `then` each time what was opened, or since when, changes */
   follow: (then: () => void) => store.subscribe(then),
   /** the first call on a device sets when it started keeping them */
   start(now: string) {
-    if (!store.getState().since) store.setState({ since: now });
+    shared.change(({ since }) => (since ? null : { since: now }));
   },
 };
 
-export const resetMailboxSeen = () => store.setState(initial(), true);
+export const resetMailboxSeen = shared.reset;

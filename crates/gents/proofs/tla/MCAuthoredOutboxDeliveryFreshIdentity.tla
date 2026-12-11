@@ -1,3 +1,0 @@
----- MODULE MCAuthoredOutboxDeliveryFreshIdentity ----
-EXTENDS AuthoredOutboxDelivery
-====

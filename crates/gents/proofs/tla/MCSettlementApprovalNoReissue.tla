@@ -1,4 +1,0 @@
----- MODULE MCSettlementApprovalNoReissue ----
-EXTENDS SettlementApproval
-
-====

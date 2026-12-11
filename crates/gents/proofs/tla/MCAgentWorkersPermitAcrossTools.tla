@@ -1,4 +1,0 @@
----- MODULE MCAgentWorkersPermitAcrossTools ----
-EXTENDS AgentWorkers
-
-====

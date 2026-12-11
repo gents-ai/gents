@@ -212,150 +212,6 @@ async fn a_failing_capture_sink_issues_no_provider_request() {
     fixture.runtime.shutdown().await;
 }
 
-#[nuclei::test]
-async fn stored_v2_delta_rows_still_decode_through_their_own_arm() {
-    let (db, agent, session) = stored_capture_fixture("rendered-request-stored-v2-delta").await;
-    let base = rendered_fixture(
-        &db,
-        agent.as_ref(),
-        serde_json::json!({
-            "model":"m", "messages":[{"role":"user","content": "base λ"}],
-            "padding": "x".repeat(8 * 1024)
-        }),
-    );
-    let base_container = serde_json::json!({
-        "gents_capture_json": 1,
-        "request_body": {"gents_lossless_json": 1, "kind": "full", "value": base.request_json},
-        "provenance_payload": {
-            "gents_lossless_json": 1, "kind": "full", "value": base.provenance_payload_json
-        }
-    });
-    insert_stored_capture(
-        &db,
-        agent.as_ref(),
-        &session,
-        &base,
-        2,
-        &base_container.to_string(),
-    )
-    .await;
-    let base_doc_id = capture_doc_id(db.node.as_ref(), &base.capture_key).await;
-    let base_cid = request_json_commit_cid(db.node.as_ref(), &base_doc_id).await;
-
-    let mut next_body = base.request_json.clone();
-    next_body["messages"]
-        .as_array_mut()
-        .unwrap()
-        .push(serde_json::json!({"role":"assistant","content":"tail"}));
-    let delta_container = serde_json::json!({
-        "gents_capture_json": 1,
-        "request_body": {
-            "gents_lossless_json": 1,
-            "kind": "object_delta",
-            "base": {
-                "doc_id": base_doc_id,
-                "field_commit_cid": base_cid,
-                "depth": 0,
-                "node_did": base.node_did,
-                "requester_did": base.requester_did,
-                "session_id": base.session_id,
-                "source": "openai_chat_completions",
-                "capture_scope": base.capture_scope,
-            },
-            "changed": {"messages": {"kind":"full","value": next_body["messages"]}},
-            "removed": []
-        },
-        "provenance_payload": {
-            "gents_lossless_json": 1, "kind": "full", "value": base.provenance_payload_json
-        }
-    });
-    let mut delta = rendered_fixture(&db, agent.as_ref(), next_body.clone());
-    delta.turn_index = 1;
-    delta.request_id = "req-stored-v2-delta".to_string();
-    delta.capture_key = gents_inference::rendered_request::capture_key(
-        &delta.node_did,
-        &delta.session_id,
-        &delta.request_doc_id,
-        &delta.capture_scope,
-        1,
-        delta.attempt,
-    )
-    .unwrap();
-    insert_stored_capture(
-        &db,
-        agent.as_ref(),
-        &session,
-        &delta,
-        2,
-        &delta_container.to_string(),
-    )
-    .await;
-
-    let stored = stored_request_json(db.node.as_ref(), &delta.capture_key).await;
-    assert_eq!(
-        gents_inference::rendered_request::decode_capture_json_embedded(
-            db.node.as_ref(),
-            2,
-            &stored,
-            gents_inference::rendered_request::CapturePayloadKind::RequestBody,
-        )
-        .await
-        .unwrap(),
-        canonical(&next_body)
-    );
-    assert!(
-        gents_inference::rendered_request::decode_capture_json_embedded(
-            db.node.as_ref(),
-            3,
-            &stored,
-            gents_inference::rendered_request::CapturePayloadKind::RequestBody,
-        )
-        .await
-        .is_err()
-    );
-}
-
-async fn insert_stored_capture(
-    db: &gents_store::test_support::TestStore,
-    agent: &dyn NodeIdentity,
-    session_doc: &str,
-    rendered: &RenderedCompletionRequest,
-    capture_version: u32,
-    request_json: &str,
-) {
-    let provenance =
-        gents_inference::rendered_request::canonical_json_string(&rendered.provenance_json)
-            .unwrap();
-    let source = serde_json::to_value(rendered.source).unwrap();
-    let mutation = format!(
-        r#"mutation {{ create_RenderedRequest(input: {{
-            capture_key:"{}", request_doc_id:"{}", request_commit_cid:"{}", request_id:"{}",
-            session_id:"{}", session_doc_id:"{}", node_did:"{}", requester_did:"{}", agent_did:"{}",
-            capture_scope:"{}", turn_index:{}, attempt:{}, capture_version:{},
-            model_name:"{}", source:"{}", request_json:"{}", provenance_json:"{}",
-            created_at:"2026-10-07T00:00:00Z"
-        }}) {{ _docID }} }}"#,
-        escape_graphql_string(&rendered.capture_key),
-        escape_graphql_string(&rendered.request_doc_id),
-        escape_graphql_string(&rendered.request_commit_cid),
-        escape_graphql_string(&rendered.request_id),
-        escape_graphql_string(&rendered.session_id),
-        escape_graphql_string(session_doc),
-        escape_graphql_string(&rendered.node_did),
-        escape_graphql_string(&rendered.requester_did),
-        escape_graphql_string(&rendered.agent_did),
-        escape_graphql_string(&rendered.capture_scope),
-        rendered.turn_index,
-        rendered.attempt,
-        capture_version,
-        escape_graphql_string(&rendered.model_name),
-        escape_graphql_string(source.as_str().unwrap()),
-        escape_graphql_string(request_json),
-        escape_graphql_string(&provenance),
-    );
-    write_stored_capture(db, agent, session_doc, &mutation).await;
-}
-
 async fn write_stored_capture(
     db: &gents_store::test_support::TestStore,
     agent: &dyn NodeIdentity,
@@ -369,7 +225,7 @@ async fn write_stored_capture(
     )
     .unwrap();
     access
-        .transact_write("test.capture.seed_legacy", |txn| {
+        .transact_write("test.capture.seed_stored", |txn| {
             Box::pin(async move {
                 let response = txn.execute(mutation).await?;
                 let doc = gents_store::graphql::created_doc_id(&response, "RenderedRequest")?;
@@ -388,55 +244,9 @@ async fn write_stored_capture(
         .unwrap();
 }
 
-async fn stored_request_json(node: &EmbeddedNode, capture_key: &str) -> String {
-    let query = format!(
-        r#"{{ RenderedRequest(filter:{{capture_key:{{_eq:"{}"}}}},limit:1){{request_json}} }}"#,
-        escape_graphql_string(capture_key)
-    );
-    let response = graphql_with_transaction_retry(node, &query, "test.capture_read")
-        .await
-        .unwrap();
-    response.data.unwrap()["RenderedRequest"][0]["request_json"]
-        .as_str()
-        .expect("stored request_json")
-        .to_owned()
-}
-
-async fn capture_doc_id(node: &EmbeddedNode, capture_key: &str) -> String {
-    let query = format!(
-        r#"{{ RenderedRequest(filter:{{capture_key:{{_eq:"{}"}}}},limit:1){{_docID}} }}"#,
-        escape_graphql_string(capture_key)
-    );
-    let response = graphql_with_transaction_retry(node, &query, "test.capture_read")
-        .await
-        .unwrap();
-    response.data.unwrap()["RenderedRequest"][0]["_docID"]
-        .as_str()
-        .expect("capture doc id")
-        .to_owned()
-}
-
-async fn request_json_commit_cid(node: &EmbeddedNode, doc_id: &str) -> String {
-    let query = format!(
-        r#"{{ _commits(docID:"{}") {{ cid fieldName }} }}"#,
-        escape_graphql_string(doc_id)
-    );
-    let response = graphql_with_transaction_retry(node, &query, "test.capture_read")
-        .await
-        .unwrap();
-    response.data.unwrap()["_commits"]
-        .as_array()
-        .expect("commits")
-        .iter()
-        .find(|commit| commit["fieldName"].as_str() == Some("request_json"))
-        .and_then(|commit| commit["cid"].as_str())
-        .expect("request_json field commit")
-        .to_owned()
-}
-
 #[nuclei::test]
-async fn legacy_capture_remains_readable_and_idempotent_after_format_upgrade() {
-    let (db, agent, session) = stored_capture_fixture("rendered-request-legacy-format").await;
+async fn a_retired_capture_version_is_refused_and_left_untouched() {
+    let (db, agent, session) = stored_capture_fixture("rendered-request-retired-version").await;
     let sink = gents_inference::rendered_request::DefraRenderedRequestSink::new_managed(
         db.node.clone(),
         agent.as_ref(),
@@ -446,16 +256,14 @@ async fn legacy_capture_remains_readable_and_idempotent_after_format_upgrade() {
         &db,
         agent.as_ref(),
         serde_json::json!({
-            "model": "m", "messages": [{"role": "user", "content": "legacy λ"}]
+            "model": "m", "messages": [{"role": "user", "content": "retired λ"}]
         }),
     );
-    let mut legacy_manifest = rendered.provenance_json.clone();
-    legacy_manifest["manifest_version"] = serde_json::json!(3);
-    legacy_manifest["assembly_trace"] = rendered.provenance_payload_json.clone();
     let body =
         gents_inference::rendered_request::canonical_json_string(&rendered.request_json).unwrap();
     let provenance =
-        gents_inference::rendered_request::canonical_json_string(&legacy_manifest).unwrap();
+        gents_inference::rendered_request::canonical_json_string(&rendered.provenance_json)
+            .unwrap();
     let source = serde_json::to_value(rendered.source).unwrap();
     let fields = [
         ("capture_key", rendered.capture_key.as_str()),
@@ -484,23 +292,14 @@ async fn legacy_capture_remains_readable_and_idempotent_after_format_upgrade() {
     write_stored_capture(&db, agent.as_ref(), &session, &mutation).await;
     let before = commit_set(db.node.as_ref(), &rendered.capture_key).await;
     assert!(!before.is_empty());
-    let rows = rendered_requests(db.node.as_ref(), &rendered.request_id).await;
-    assert_eq!(rows.len(), 1);
-    assert_eq!(parse_json(&rows[0]["request_json"]), rendered.request_json);
-    assert_eq!(
-        parse_json(&rows[0]["provenance_payload_json"]),
-        rendered.provenance_payload_json
-    );
-    sink.capture(rendered.clone())
+    let error = sink
+        .capture(rendered.clone())
         .await
-        .expect("format upgrade must not rebind an identical fact");
-    assert_eq!(
-        commit_set(db.node.as_ref(), &rendered.capture_key).await,
-        before
+        .expect_err("a retired capture version is refused, never converted");
+    assert!(
+        format!("{error:#}").contains("capture version 1"),
+        "{error:#}"
     );
-    let mut changed = rendered.clone();
-    changed.request_json["model"] = serde_json::json!("different");
-    assert!(sink.capture(changed).await.is_err());
     assert_eq!(
         commit_set(db.node.as_ref(), &rendered.capture_key).await,
         before
@@ -509,7 +308,7 @@ async fn legacy_capture_remains_readable_and_idempotent_after_format_upgrade() {
     unsupported.capture_version = 1;
     assert!(
         sink.capture(unsupported).await.is_err(),
-        "writer cannot stamp v2 bytes as v1"
+        "the writer stamps only the current version"
     );
     assert_eq!(
         commit_set(db.node.as_ref(), &rendered.capture_key).await,
@@ -1984,87 +1783,6 @@ async fn compaction_entries(
         .unwrap_or_default()
 }
 
-async fn rendered_requests(node: &EmbeddedNode, request_id: &str) -> Vec<Value> {
-    let query = format!(
-        r#"query {{
-            RenderedRequest(filter: {{ request_id: {{ _eq: "{request_id}" }} }}) {{
-                capture_key
-                request_doc_id
-                request_commit_cid
-                request_id
-                session_id
-                node_did
-                requester_did
-                agent_did
-                capture_scope
-                turn_index
-                attempt
-                capture_version
-                model_name
-                source
-                request_json
-                provenance_json
-            }}
-        }}"#,
-        request_id = escape_graphql_string(request_id),
-    );
-    let response = graphql_with_transaction_retry(node, &query, "test.capture_read")
-        .await
-        .unwrap();
-    let mut rows = response
-        .data
-        .and_then(|data| data.get("RenderedRequest").cloned())
-        .and_then(|value| value.as_array().cloned())
-        .unwrap_or_default();
-    for row in &mut rows {
-        let version = row["capture_version"]
-            .as_u64()
-            .and_then(|value| u32::try_from(value).ok())
-            .expect("numeric capture version");
-        let stored = row["request_json"]
-            .as_str()
-            .expect("stored request_json must be a string")
-            .to_owned();
-        for (field, kind) in [
-            (
-                "request_json",
-                gents_inference::rendered_request::CapturePayloadKind::RequestBody,
-            ),
-            (
-                "provenance_payload_json",
-                gents_inference::rendered_request::CapturePayloadKind::ProvenancePayload,
-            ),
-        ] {
-            let decoded = if version == 1
-                && kind == gents_inference::rendered_request::CapturePayloadKind::ProvenancePayload
-            {
-                parse_json(&row["provenance_json"])["assembly_trace"].clone()
-            } else {
-                gents_inference::rendered_request::decode_capture_json_embedded(
-                    node, version, &stored, kind,
-                )
-                .await
-                .unwrap_or_else(|error| panic!("decode {field}: {error:#}"))
-            };
-            row[field] = Value::String(
-                gents_inference::rendered_request::canonical_json_string(&decoded)
-                    .expect("canonical decoded capture JSON"),
-            );
-        }
-    }
-    rows.sort_by_key(|row| {
-        (
-            row["capture_scope"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string(),
-            row["turn_index"].as_i64().unwrap_or_default(),
-            row["attempt"].as_i64().unwrap_or_default(),
-        )
-    });
-    rows
-}
-
 /// Rendered requests as `reader` sees them, payloads decoded through that
 /// reader.
 async fn rendered_requests_as(
@@ -2081,29 +1799,17 @@ async fn rendered_requests_as(
         .unwrap()
         .clone();
     for row in &mut rows {
-        let version = row["capture_version"].as_u64().unwrap() as u32;
-        let stored = row["request_json"].as_str().unwrap().to_owned();
-        for (field, kind) in [
-            (
-                "request_json",
-                gents_inference::rendered_request::CapturePayloadKind::RequestBody,
-            ),
-            (
-                "provenance_payload_json",
-                gents_inference::rendered_request::CapturePayloadKind::ProvenancePayload,
-            ),
+        let (request, payload) = gents_inference::rendered_request::decode_capture_pair(
+            reader,
+            row["capture_version"].as_u64().unwrap() as u32,
+            row["request_json"].as_str().unwrap(),
+        )
+        .await
+        .unwrap();
+        for (field, decoded) in [
+            ("request_json", request),
+            ("provenance_payload_json", payload),
         ] {
-            let decoded = if version == 1
-                && kind == gents_inference::rendered_request::CapturePayloadKind::ProvenancePayload
-            {
-                parse_json(&row["provenance_json"])["assembly_trace"].clone()
-            } else {
-                gents_inference::rendered_request::decode_capture_json(
-                    reader, version, &stored, kind,
-                )
-                .await
-                .unwrap()
-            };
             row[field] = Value::String(
                 gents_inference::rendered_request::canonical_json_string(&decoded).unwrap(),
             );
@@ -2177,6 +1883,32 @@ async fn commit_set(node: &EmbeddedNode, capture_key: &str) -> Vec<(String, Stri
     );
     commits.sort();
     commits
+}
+
+/// Whether `access` sees rows of every collection `query` reads, or of none:
+/// an empty answer or a refused read, as for a disabled sibling that holds no
+/// baseline.
+async fn assert_visibility(
+    access: &gents_store::config_client::ConfigAccess,
+    query: &str,
+    collections: &[&str],
+    visible: bool,
+    actor: &str,
+) {
+    let response = match access.execute(query).await {
+        Ok(response) => response,
+        Err(error) if !visible && error.is_permission_denied() => return,
+        Err(error) => panic!("{actor}: {error:#}"),
+    };
+    for collection in collections {
+        assert_eq!(
+            response["data"][collection]
+                .as_array()
+                .is_some_and(|rows| !rows.is_empty()),
+            visible,
+            "{actor} visibility of {collection}: {response}"
+        );
+    }
 }
 
 async fn wait_for_rendered_requests(
@@ -2655,16 +2387,19 @@ impl OwnedCaptureFixture {
         );
     }
 
-    async fn assert_capture_isolation(&self, request_id: &str, session_id: &str) {
+    async fn session_doc(&self, session_id: &str) -> String {
         let query = format!(
             r#"{{ AgentSession(filter: {{ session_id: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
             escape_graphql_string(session_id)
         );
-        let session = self.access.execute(&query).await.unwrap()["data"]["AgentSession"][0]
-            ["_docID"]
+        self.access.execute(&query).await.unwrap()["data"]["AgentSession"][0]["_docID"]
             .as_str()
             .unwrap()
-            .to_owned();
+            .to_owned()
+    }
+
+    async fn assert_capture_isolation(&self, request_id: &str, session_id: &str) {
+        let session = self.session_doc(session_id).await;
         let query = format!(
             r#"{{ RenderedRequest(filter: {{ request_id: {{ _eq: "{}" }} }}) {{ _docID }} RenderedRequestBlock(filter: {{ session_doc_id: {{ _eq: "{}" }} }}) {{ _docID }} InferenceCall(filter: {{ request_id: {{ _eq: "{}" }} }}) {{ _docID }} GoalObservation(filter: {{ session_doc_id: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
             escape_graphql_string(request_id),
@@ -2672,86 +2407,66 @@ impl OwnedCaptureFixture {
             escape_graphql_string(request_id),
             escape_graphql_string(&session)
         );
-        let owned = self.access.execute(&query).await.unwrap();
-        for collection in [
-            "RenderedRequest",
-            "RenderedRequestBlock",
-            "InferenceCall",
-            "GoalObservation",
-        ] {
+        self.assert_session_acp(
+            &session,
+            &query,
+            &[
+                "RenderedRequest",
+                "RenderedRequestBlock",
+                "InferenceCall",
+                "GoalObservation",
+            ],
+        )
+        .await;
+    }
+
+    async fn assert_session_derived_isolation(&self, session_id: &str, collection: &str) {
+        assert!(matches!(
+            collection,
+            "CompactionEntry" | "ProviderContextReduction"
+        ));
+        let query = format!(
+            r#"{{ {collection}(filter: {{ session_id: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+            escape_graphql_string(session_id)
+        );
+        self.assert_session_acp(&self.session_doc(session_id).await, &query, &[collection])
+            .await;
+    }
+
+    /// The Agent signs every row `query` reads from `collections`; the User
+    /// and the Agent see them, a sibling Agent and an outsider do not, and
+    /// the outsider does exactly while it holds the session's reader relation.
+    async fn assert_session_acp(&self, session: &str, query: &str, collections: &[&str]) {
+        let owned = self.access.execute(query).await.unwrap();
+        for collection in collections {
             for row in owned["data"][collection].as_array().unwrap() {
                 self.assert_native_signer(row["_docID"].as_str().unwrap(), &self.agent_did)
                     .await;
             }
         }
-        for access in [&self.access, &self.agent_access] {
-            let response = access.execute(&query).await.unwrap();
-            for collection in [
-                "RenderedRequest",
-                "RenderedRequestBlock",
-                "InferenceCall",
-                "GoalObservation",
-            ] {
-                assert!(
-                    !response["data"][collection].as_array().unwrap().is_empty(),
-                    "authorized actor must see {collection}"
-                );
-            }
-        }
-        // The same query is authorized above; for an unrelated actor the
-        // collection is either empty or withheld outright (a disabled sibling
-        // holds no baseline).
-        for access in [&self.sibling_access, &self.outsider_access] {
-            let response = match access.execute(&query).await {
-                Ok(response) => response,
-                Err(error) if error.is_permission_denied() => continue,
-                Err(error) => panic!("{error:#}"),
-            };
-            for collection in [
-                "RenderedRequest",
-                "RenderedRequestBlock",
-                "InferenceCall",
-                "GoalObservation",
-            ] {
-                assert!(
-                    response["data"][collection]
-                        .as_array()
-                        .is_none_or(Vec::is_empty),
-                    "unrelated actor must not see {collection}: {response}"
-                );
-            }
+        for (actor, access, visible) in [
+            ("user", &self.access, true),
+            ("agent", &self.agent_access, true),
+            ("sibling", &self.sibling_access, false),
+            ("outsider", &self.outsider_access, false),
+        ] {
+            assert_visibility(access, query, collections, visible, actor).await;
         }
         let outsider = self._outsider.did().parse().unwrap();
         self.access
-            .add_actor_relationship("AgentSession", &session, "reader", &outsider)
+            .add_actor_relationship("AgentSession", session, "reader", &outsider)
             .await
             .unwrap();
-        let granted = self.outsider_access.execute(&query).await.unwrap();
-        for collection in [
-            "RenderedRequest",
-            "RenderedRequestBlock",
-            "InferenceCall",
-            "GoalObservation",
-        ] {
-            assert!(
-                !granted["data"][collection].as_array().unwrap().is_empty(),
-                "granted reader must see {collection}"
-            );
-        }
+        assert_visibility(&self.outsider_access, query, collections, true, "reader").await;
         self.access
-            .delete_actor_relationship("AgentSession", &session, "reader", &outsider)
+            .delete_actor_relationship("AgentSession", session, "reader", &outsider)
             .await
             .unwrap();
-        let revoked = self.outsider_access.execute(&query).await.unwrap();
-        for collection in [
-            "RenderedRequest",
-            "RenderedRequestBlock",
-            "InferenceCall",
-            "GoalObservation",
-        ] {
+        let revoked = self.outsider_access.execute(query).await.unwrap();
+        for collection in collections {
             assert!(
                 revoked["data"][collection].as_array().unwrap().is_empty(),
-                "revoked reader must not see {collection}"
+                "revoked reader must not see {collection}: {revoked}"
             );
         }
     }
@@ -2765,64 +2480,6 @@ impl OwnedCaptureFixture {
             .as_array()
             .unwrap()
             .clone()
-    }
-
-    async fn assert_session_derived_isolation(&self, session_id: &str, collection: &str) {
-        assert!(matches!(
-            collection,
-            "CompactionEntry" | "ProviderContextReduction"
-        ));
-        let session_query = format!(
-            r#"{{ AgentSession(filter: {{ session_id: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
-            escape_graphql_string(session_id)
-        );
-        let session = self.access.execute(&session_query).await.unwrap()["data"]["AgentSession"][0]
-            ["_docID"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        let query = format!(
-            r#"{{ {collection}(filter: {{ session_id: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
-            escape_graphql_string(session_id)
-        );
-        for access in [&self.access, &self.agent_access] {
-            let response = access.execute(&query).await.unwrap();
-            let rows = response["data"][collection].as_array().unwrap();
-            assert!(!rows.is_empty(), "authorized actor must see {collection}");
-            for row in rows {
-                self.assert_native_signer(row["_docID"].as_str().unwrap(), &self.agent_did)
-                    .await;
-            }
-        }
-        for access in [&self.sibling_access, &self.outsider_access] {
-            match access.execute(&query).await {
-                Ok(response) => assert!(response["data"][collection]
-                    .as_array()
-                    .is_none_or(Vec::is_empty)),
-                Err(error) => assert!(error.is_permission_denied(), "{error:#}"),
-            }
-        }
-        let outsider = self._outsider.did().parse().unwrap();
-        self.access
-            .add_actor_relationship("AgentSession", &session, "reader", &outsider)
-            .await
-            .unwrap();
-        assert!(
-            !self.outsider_access.execute(&query).await.unwrap()["data"][collection]
-                .as_array()
-                .unwrap()
-                .is_empty()
-        );
-        self.access
-            .delete_actor_relationship("AgentSession", &session, "reader", &outsider)
-            .await
-            .unwrap();
-        assert!(
-            self.outsider_access.execute(&query).await.unwrap()["data"][collection]
-                .as_array()
-                .unwrap()
-                .is_empty()
-        );
     }
 
     async fn inference_calls(&self, request_id: &str) -> Vec<Value> {

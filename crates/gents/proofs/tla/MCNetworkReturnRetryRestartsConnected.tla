@@ -1,4 +1,0 @@
----- MODULE MCNetworkReturnRetryRestartsConnected ----
-EXTENDS NetworkReturnRetry
-
-====

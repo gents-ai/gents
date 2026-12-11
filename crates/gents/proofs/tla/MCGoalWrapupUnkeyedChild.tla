@@ -1,4 +1,0 @@
----- MODULE MCGoalWrapupUnkeyedChild ----
-EXTENDS GoalWrapup
-
-====

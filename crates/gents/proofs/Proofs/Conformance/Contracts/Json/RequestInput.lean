@@ -34,6 +34,13 @@ private def attachmentProviderJson (a : RequestAttachment) : String :=
       ",\"encoded_text\":" ++ jsonString a.data ++ "}"
   else attachmentNativeJson a false
 
+private def attachmentClaudeJson (a : RequestAttachment) : String :=
+  match a.claudeBlock with
+  | .text => attachmentProviderJson a
+  | .base64 blockType mediaType data =>
+      "{\"type\":" ++ jsonString blockType ++ ",\"source\":{\"type\":\"base64\",\"media_type\":" ++
+        jsonString mediaType ++ ",\"data\":" ++ jsonString data ++ "}}"
+
 private def capturedNativeMessageJson (c : RequestInputCase) : String :=
   let message := PromptAssembly.CapturedContext.authoredMessage c.authoredText c.input.capturedContext
   let blocks := if c.authoredText.isEmpty && !c.input.attachments.isEmpty && c.input.capturedContext.isEmpty then [] else message.blocks.map capturedNativeBlockJson
@@ -257,6 +264,7 @@ structure ProviderParts where
   chatAttachmentsSupported : Bool
   providerParts : List String
   attachmentParts : Json
+  claudeAttachmentParts : Json
   deriving ToJson
 
 /-- The provider boundary converts only inputs whose attachments and captures
@@ -271,7 +279,8 @@ def provider : Family ProviderInput ProviderParts where
       providerParts :=
         if c.authoredText.isEmpty && !c.input.attachments.isEmpty && c.input.capturedContext.isEmpty
         then [] else PromptAssembly.CapturedContext.providerParts c.authoredText c.input.capturedContext
-      attachmentParts := parsed (jsonArray (c.input.attachments.map attachmentProviderJson)) }
+      attachmentParts := parsed (jsonArray (c.input.attachments.map attachmentProviderJson))
+      claudeAttachmentParts := parsed (jsonArray (c.input.attachments.map attachmentClaudeJson)) }
 
 structure ProviderRefused where
   chatAttachmentsSupported : Bool
@@ -433,6 +442,34 @@ def publishedCapture : Family ProviderInput Publication where
   inputs := publishedCaptureCases.map fun c =>
     { name := c.name, input := .ofModel c.input, authoredText := c.authoredText }
   model := fun i => { nativeInput := nativeInput (caseNamed i.name) }
+
+structure BytesInput where
+  name : String
+  bytes : List Nat
+  deriving ToJson
+
+private def bytesOf (text : String) : List Nat := text.toList.map Char.toNat
+
+/-- Each signature, a truncated or foreign one, and a name that lies about its bytes. -/
+def attachmentBytesCases : List BytesInput :=
+  [ ⟨"clipboard", [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13]⟩
+  , ⟨"photo.png", [0xFF, 0xD8, 0xFF, 0xE0, 0, 16]⟩
+  , ⟨"old.gif", bytesOf "GIF87a" ++ [1, 0]⟩
+  , ⟨"new.gif", bytesOf "GIF89a" ++ [1, 0]⟩
+  , ⟨"shot.webp", bytesOf "RIFF" ++ [36, 0, 0, 0] ++ bytesOf "WEBPVP8 "⟩
+  , ⟨"paper.pdf", bytesOf "%PDF-1.7\n"⟩
+  , ⟨"wsl.png", bytesOf "BM" ++ [54, 0, 0, 0]⟩
+  , ⟨"short.png", [0x89, 0x50, 0x4E, 0x47]⟩
+  , ⟨"short.jpg", [0xFF, 0xD8]⟩
+  , ⟨"sound.webp", bytesOf "RIFF" ++ [36, 0, 0, 0] ++ bytesOf "WAVEfmt "⟩
+  , ⟨"notes.txt", bytesOf "hello"⟩
+  , ⟨"empty.png", []⟩ ]
+
+/-- The media type an attachment frozen from the bytes carries; `none` is refused. -/
+@[conformance_family]
+def attachmentMediaType : Family BytesInput (Option String) where
+  inputs := attachmentBytesCases
+  model := fun i => sniffedMediaType (i.bytes.map Nat.toUInt8)
 
 example : requestInputCases.any (·.input.cwd.isSome) ∧
     requestInputCases.any (·.name == "captured-selection") := by native_decide

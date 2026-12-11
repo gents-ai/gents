@@ -2,8 +2,7 @@ use super::*;
 use crate::runner::embedded::executor::close;
 use crate::runner::embedded::executor::install::{install, install_schema};
 use crate::runner::embedded::executor::tests::{
-    assert_failure_class, bind_test_evaluator, configured_trial, frozen_binding,
-    materialized_digest, seed_request_with_state, write_slot_pack,
+    assert_failure_class, configured_trial, seed_request_with_state, write_slot_pack, EmbeddedTrial,
 };
 use crate::runner::embedded::executor::EventSourcesReady;
 use crate::runner::embedded::home::boot_runtime;
@@ -22,18 +21,14 @@ use std::sync::Arc;
 #[nuclei::test]
 async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
     let dir = tempfile::tempdir().unwrap();
-    let pack_dir = dir.path().join("pack");
-    write_slot_pack(&pack_dir, "gents:inference-slot:primary");
-    let mut spec = TrialSpec {
-        pack_digest: materialized_digest(&pack_dir),
-        pack_dir,
-        ..TrialSpec::empty_for_tests("t1")
-    };
-    spec.fixtures
-        .seed_schemas
-        .push("type NoSuchItem { label: String }".to_owned());
-    let mut home = EmbeddedHome::create_temp("seed-cancel").await.unwrap();
-    bind_test_evaluator(&mut spec, &mut home);
+    let (home, spec) = EmbeddedTrial::new(dir.path(), "seed-cancel")
+        .with_spec(|spec| {
+            spec.fixtures
+                .seed_schemas
+                .push("type NoSuchItem { label: String }".to_owned());
+        })
+        .bind()
+        .await;
     let cancel = CancellationToken::new();
     let stage = StageSpec {
         stage_id: "fire".into(),
@@ -111,26 +106,12 @@ async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease()
         )
         .unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let pack_dir = dir.path().join("pack");
-        write_slot_pack(&pack_dir, "gents:inference-slot:primary");
-        let mut inference = frozen_binding(json!("frozen-profile"));
-        inference.backend["endpoint"] = json!(backend.endpoint());
-        let mut spec = TrialSpec {
-            pack_digest: materialized_digest(&pack_dir),
-            pack_dir,
-            agent_slot: "subject".into(),
-            inference,
-            ..TrialSpec::empty_for_tests("scheduled-teardown")
-        };
-        let mut home = EmbeddedHome::create_temp("scheduled-teardown")
-            .await
-            .unwrap();
-        bind_test_evaluator(&mut spec, &mut home);
-        let workspace = dir.path().join("workspace");
-        std::fs::create_dir_all(&workspace).unwrap();
-        let agent_did = Box::pin(install(&spec, &home, &workspace, &[], Isolation::Embedded))
-            .await
-            .unwrap();
+        let (home, spec, agent_did) = Box::pin(
+            EmbeddedTrial::new(dir.path(), "scheduled-teardown")
+                .with_spec(|spec| spec.inference.backend["endpoint"] = json!(backend.endpoint()))
+                .install(),
+        )
+        .await;
         let (runtime, _agent) = Box::pin(boot_runtime(
             &home,
             home.node_identity.clone(),
@@ -226,9 +207,8 @@ async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease()
 #[nuclei::test]
 async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
     let dir = tempfile::tempdir().unwrap();
-    let workspace = dir.path().join("workspace");
-    std::fs::create_dir_all(&workspace).unwrap();
     let (home, spec, agent_did) = configured_trial(dir.path(), "submit-failure").await;
+    let workspace = dir.path().join("workspace");
     let locator = TrialLocator {
         trial_node_did: home.did().to_string(),
         session_id: "s-1".to_string(),
@@ -313,9 +293,8 @@ async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
 #[nuclei::test]
 async fn a_runtime_that_exits_mid_stage_fails_the_stage_as_runtime_at_once() {
     let dir = tempfile::tempdir().unwrap();
-    let workspace = dir.path().join("workspace");
-    std::fs::create_dir_all(&workspace).unwrap();
     let (home, spec, agent_did) = configured_trial(dir.path(), "runtime-exit").await;
+    let workspace = dir.path().join("workspace");
     let locator = TrialLocator {
         trial_node_did: home.did().to_string(),
         session_id: "s-1".to_string(),
@@ -368,8 +347,6 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
             Vec::new(),
         )
         .unwrap();
-    let mut inference = frozen_binding(json!("frozen-profile"));
-    inference.backend["endpoint"] = json!(backend.endpoint());
     let dir = tempfile::tempdir().unwrap();
     let pack_dir = dir.path().join("pack");
     write_slot_pack(&pack_dir, "gents:inference-slot:primary");
@@ -390,22 +367,17 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
         "source": {"kind": "event", "event_source_id": "seed-source"}
     }]);
     std::fs::write(path, serde_json::to_vec(&config).unwrap()).unwrap();
-    let mut spec = TrialSpec {
-        pack_digest: materialized_digest(&pack_dir),
-        pack_dir,
-        agent_slot: "subject".into(),
-        inference,
-        ..TrialSpec::empty_for_tests("seed-template-failure")
-    };
-    spec.fixtures
-        .seed_schemas
-        .push("type EvalSeed { payload: JSON }".to_owned());
-    let mut home = EmbeddedHome::create_temp("seed-template-failure")
-        .await
-        .unwrap();
-    bind_test_evaluator(&mut spec, &mut home);
+    let (home, spec) = EmbeddedTrial::new(dir.path(), "seed-template-failure")
+        .with_prepared_pack()
+        .with_spec(|spec| {
+            spec.inference.backend["endpoint"] = json!(backend.endpoint());
+            spec.fixtures
+                .seed_schemas
+                .push("type EvalSeed { payload: JSON }".to_owned());
+        })
+        .bind()
+        .await;
     let workspace = dir.path().join("workspace");
-    std::fs::create_dir_all(&workspace).unwrap();
     install_schema(
         &ConfigAccess::local(home.node.clone()),
         "type EvalSeed { payload: JSON }",

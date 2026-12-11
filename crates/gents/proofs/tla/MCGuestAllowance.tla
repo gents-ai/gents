@@ -1,4 +1,0 @@
----- MODULE MCGuestAllowance ----
-EXTENDS GuestAllowance
-
-====

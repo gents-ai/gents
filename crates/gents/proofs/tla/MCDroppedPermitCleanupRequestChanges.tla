@@ -1,4 +1,0 @@
----- MODULE MCDroppedPermitCleanupRequestChanges ----
-EXTENDS DroppedPermitCleanup
-
-====

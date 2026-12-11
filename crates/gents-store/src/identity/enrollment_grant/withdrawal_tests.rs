@@ -1,12 +1,9 @@
 use crate::node_scope::ContextCalls as _;
-use std::sync::Arc;
 #[cfg(feature = "vera")]
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-
-#[cfg(feature = "vera")]
-use defra_node::{EmbeddedVeraActor, EmbeddedVeraConfig, EmbeddedVeraDeployment};
+use defra_node::EmbeddedVeraConfig;
 use identity::RawIdentity;
 use serde_json::json;
+use std::sync::Arc;
 
 use super::*;
 use crate::config_client::client_authentication::{runtime_authentication, ClientAuthorization};
@@ -489,43 +486,6 @@ fn held_client() -> anyhow::Result<(RawIdentity, ClientSigningCapability)> {
     Ok((key, capability))
 }
 
-#[cfg(feature = "vera")]
-fn vera(
-    directory: &std::path::Path,
-    runtime: &crate::identity::KeyIdentity,
-) -> anyhow::Result<EmbeddedVeraConfig> {
-    Ok(EmbeddedVeraConfig {
-        device: defra_node::EmbeddedVeraDevice::Alone,
-        dialable: None,
-        data_dir: directory.join("vera"),
-        deployment: EmbeddedVeraDeployment {
-            chain_id: 9414,
-            threshold: 1,
-            devices: Vec::new(),
-            operator_keys: vec![
-                "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798".into(),
-            ],
-            created: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
-            policies: vec![crate::schema::catalog::vera_seed::seed(
-                &gents_protocol::schemas::BuiltInPolicy::Household,
-            )],
-        },
-        listen: "127.0.0.1:0".parse()?,
-        start_deadline: Duration::from_secs(60),
-        stop_deadline: Duration::from_secs(30),
-        actor: EmbeddedVeraActor::Signer(Arc::new(vera_delegation::Ed25519Signer::from_slice(
-            &runtime.identity.private_key_bytes(),
-        )?)),
-        rpc_listen: None,
-        worker_dir: directory.join("worker"),
-        keyring: Arc::new(defra_node::keyring::FileKeyring::open(
-            directory.join("keys"),
-            b"enrollment-withdrawal-fixture",
-        )?),
-        tuning: vera::AcpTuning::default(),
-    })
-}
-
 async fn home(provider: Provider) -> anyhow::Result<Home> {
     home_with_storage(provider, false).await
 }
@@ -615,7 +575,13 @@ async fn home_with_storage(provider: Provider, persistent: bool) -> anyhow::Resu
     let mut vera_config = None;
     #[cfg(feature = "vera")]
     if provider == Provider::Vera {
-        let config = vera(directory.path(), &runtime)?;
+        let config = crate::test_support::embedded_vera::alone(
+            directory.path(),
+            &runtime.identity.private_key_bytes(),
+            vec![crate::schema::catalog::vera_seed::seed(
+                &gents_protocol::schemas::BuiltInPolicy::Household,
+            )],
+        )?;
         builder = builder.with_embedded_vera(config.clone());
         vera_config = Some(config);
     }

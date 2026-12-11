@@ -1,4 +1,0 @@
----- MODULE MCGoalSourceObservationFixedWindow ----
-EXTENDS GoalSourceObservation
-
-====

@@ -3,9 +3,11 @@
 A spec here models the interleaving of concurrent actors; every decision an
 actor takes is a Lean owner the spec reads, never a restatement of its policy.
 A spec `X.tla` describes what it models in the comment below its header, and
-each configuration `MC*.cfg` (with its `MC*.tla` wrapper) is one checked
-instance. The headers are the index: they name each spec's Lean owners and
-crates and each configuration's expected result, and the scripts check them.
+each configuration `MC*.cfg` is one checked instance: TLC checks the `MC*.tla`
+module named after the config where one exists, and otherwise the spec the
+config's `\* spec: <Spec>` line names. The headers are the index: they name each
+spec's Lean owners and crates and each configuration's expected result, and the
+scripts check them.
 
 ## Headers
 
@@ -30,7 +32,16 @@ operator of the same name. A `models:` declaration is Lean the spec restates by
 hand, named so that changing it selects the spec. A `paths:` entry is a file or
 directory outside every crate that the spec models.
 
-A configuration's first line states the result TLC must report:
+A configuration with no `MC*.tla` module of its name opens with the spec TLC
+model-checks for it:
+
+```
+\* spec: <Spec>
+```
+
+A configuration whose module exists carries no such line, and TLC checks the
+module named after it. A configuration's next line states the result TLC must
+report:
 
 ```
 \* expect: holds
@@ -41,9 +52,9 @@ A configuration's first line states the result TLC must report:
 
 `<Name>` is one `INVARIANT` or `PROPERTY` the configuration checks; `initially`
 records that the initial state violates it. `deadlock` requires deadlock
-checking on. An optional second line `\* states: <N>` sets the fewest distinct
-states TLC must find (default 2), so a model whose initial predicate admits
-nothing, or that stops after its first state, does not pass.
+checking on. The line after expect, `\* states: <N>`, optionally sets the fewest
+distinct states TLC must find (default 2), so a model whose initial predicate
+admits nothing, or that stops after its first state, does not pass.
 
 ## Configurations
 
@@ -67,14 +78,16 @@ crates/gents/proofs/tla/scripts/run-tlc.sh <MC config>
 
 `check-headers` validates every header: each owner is in the snapshot, each
 `models:` declaration and path exists, each crate is a workspace package, each
-configuration has a header, and each `LeanDecision_*` module a spec extends
-exists and holds one of its owners. `run` (also `--all`, `--crate`, `--lean`,
-`--files`) model-checks breadth-first with one worker and a fixed fingerprint,
-compares each result with its header and fails on a mismatch, too few states, a
+configuration has a header, each `\* spec:` line names a spec here, and each
+`LeanDecision_*` module a spec extends exists and holds one of its owners.
+`run` (also `--all`, `--crate`, `--lean`, `--files`) model-checks breadth-first
+with one worker and a fixed fingerprint, compares each result with its header
+and fails on a mismatch, too few states, a
 missing header, a TLC error or a timeout. It records each outcome under a
 digest of the bytes TLC reads in the user cache and reuses it for the same
 digest; `--fresh` runs TLC anyway. `install` fetches the pinned JDK and
-`tla2tools.jar`. `run-tlc.sh` prints TLC's full output, counterexample
+`tla2tools.jar`. `run-tlc.sh` checks the module named after the config, or the
+spec its `\* spec:` line names, and prints TLC's full output, counterexample
 included.
 
 The gate runs the specs a change selects; the `TLA+ nightly` workflow runs

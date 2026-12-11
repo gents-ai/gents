@@ -32,7 +32,6 @@ pub mod request;
 pub mod retry;
 pub mod rotation;
 pub mod sigv4;
-pub mod sse;
 pub mod system;
 #[cfg(feature = "transport")]
 pub mod transport;

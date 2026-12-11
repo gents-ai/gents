@@ -1,4 +1,0 @@
----- MODULE MCStoreHandoffRefuseStopping ----
-EXTENDS StoreHandoff
-
-====

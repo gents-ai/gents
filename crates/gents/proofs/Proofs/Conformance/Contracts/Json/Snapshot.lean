@@ -54,6 +54,7 @@ import Proofs.Conformance.SourceWorkspace.Plugin
 import Proofs.Conformance.SourceWorkspace.Lens
 import Proofs.Conformance.SourceWorkspace.Page
 import Proofs.Conformance.SourceWorkspace.View
+import Proofs.Conformance.PruneCursor
 
 namespace Conformance.Contracts
 

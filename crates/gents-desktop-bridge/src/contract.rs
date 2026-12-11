@@ -16,7 +16,6 @@ pub const MANAGED_SERVER_UPDATED_EVENT: &str = "desktop://managed-server-updated
 pub const APP_QUIT_FAILED_EVENT: &str = "desktop://app-quit-failed";
 pub const MANAGED_SERVER_TRAY_START_EVENT: &str = "desktop://managed-server-tray-start";
 pub const MANAGED_SERVER_TRAY_STOP_EVENT: &str = "desktop://managed-server-tray-stop";
-pub const MANAGED_SERVER_TRAY_RESTART_EVENT: &str = "desktop://managed-server-tray-restart";
 pub const GROK_LOGIN_URL_EVENT: &str = "desktop://grok-login-url";
 pub const CLAUDE_LOGIN_URL_EVENT: &str = "desktop://claude-login-url";
 pub const PLUGIN_APPROVALS_CHANGED_EVENT: &str = "desktop://plugin-approvals-changed";
@@ -665,7 +664,6 @@ mod tests {
             APP_QUIT_FAILED_EVENT,
             MANAGED_SERVER_TRAY_START_EVENT,
             MANAGED_SERVER_TRAY_STOP_EVENT,
-            MANAGED_SERVER_TRAY_RESTART_EVENT,
             PLUGIN_APPROVALS_CHANGED_EVENT,
         ] {
             assert!(

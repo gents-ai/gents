@@ -15,11 +15,20 @@ struct TypeDef {
     fields: Vec<FieldDef>,
 }
 
+struct CollectionDef {
+    constant: String,
+    name: String,
+    path: PathBuf,
+}
+
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
+    let out_dir = PathBuf::from(env::var("OUT_DIR").expect("out dir"));
+    let agent_dir = manifest.join("schemas/agent");
     let mut types = BTreeMap::new();
+    let mut collections = Vec::new();
     let schema_dirs = [
-        manifest.join("schemas/agent"),
+        agent_dir.clone(),
         manifest.join("../gents-protocol/schemas/inference"),
         manifest.join("../gents-protocol/schemas/services"),
     ];
@@ -38,7 +47,11 @@ fn main() {
     paths.sort();
     for path in paths {
         track_schema(&path);
-        for parsed in parse_types(&path) {
+        let parsed = parse_types(&path);
+        if path.starts_with(&agent_dir) {
+            collections.push(collection(&path, &parsed));
+        }
+        for parsed in parsed {
             let name = parsed.name.clone();
             assert!(
                 types.insert(name.clone(), parsed).is_none(),
@@ -51,8 +64,41 @@ fn main() {
     for def in types.values() {
         render_type(&mut out, def);
     }
-    let dest = PathBuf::from(env::var("OUT_DIR").expect("out dir")).join("fields.rs");
-    fs::write(dest, out).expect("write generated fields");
+    fs::write(out_dir.join("fields.rs"), out).expect("write generated fields");
+    fs::write(
+        out_dir.join("collections.rs"),
+        render_collections(&collections),
+    )
+    .expect("write generated collections");
+}
+
+fn collection(path: &Path, types: &[TypeDef]) -> CollectionDef {
+    let [def] = types else {
+        panic!("{} must declare exactly one type", path.display());
+    };
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .expect("schema file stem");
+    CollectionDef {
+        constant: stem.to_ascii_uppercase(),
+        name: def.name.clone(),
+        path: path.to_path_buf(),
+    }
+}
+
+fn render_collections(collections: &[CollectionDef]) -> String {
+    let mut out = String::new();
+    for def in collections {
+        let path = def.path.to_str().expect("schema path is UTF-8");
+        writeln!(
+            out,
+            "pub const {}_NAME: &str = {:?};\npub const {}: &str = include_str!({path:?});",
+            def.constant, def.name, def.constant
+        )
+        .unwrap();
+    }
+    out
 }
 
 fn track_schema(path: &Path) {

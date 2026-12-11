@@ -54,7 +54,7 @@ resources:
         types:
           - actor
 ";
-const DECISION_QUERY: &str = "{ NetworkEnrollmentDecision { protocol_version decision_id \
+const DECISION_QUERY: &str = "{ NetworkEnrollmentDecision { _docID protocol_version decision_id \
      request_id request_digest network_id admin_did candidate_did candidate_peer owner_node_did \
      decision authorization_sequence authorization_expires_at decided_at signer_did \
      sealed_answer admin_sig } }";

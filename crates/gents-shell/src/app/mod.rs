@@ -31,7 +31,7 @@ use crate::commands::{Effect, COMMANDS};
 use crate::draw::agent::{slash_area, slash_rows};
 use crate::draw::panel::{self, Panel};
 use crate::draw::theme::Theme;
-use crate::filter::subsequence;
+use crate::filter::{rank, subsequence};
 use crate::keys::{in_line, Action, Dir, KeyCtx, KeySet, Keymap};
 use crate::layout::{
     conversation_area, layout, running_area, sessions_can_dock, sidebar_can_dock,
@@ -41,8 +41,8 @@ use crate::sample::{
     answer, note, MenuId, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
 };
 use crate::source::{
-    Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, NodeRef,
-    Prefs, Readiness, Session, Skill, Update, NOT_SENT,
+    Agent, BackgroundCall, Change, Connection, Day, Image, Intent, Job, MailboxEntry, MenuRow,
+    NodeRef, Prefs, Readiness, Session, Skill, Update, NOT_SENT,
 };
 use fields::Field;
 use form::FormState;
@@ -60,6 +60,8 @@ const STOPPING: &str = "stopping the turn";
 const NOTHING_RUNNING: &str = "nothing is running";
 const CTRL_C_AGAIN: &str = "ctrl-c again to quit";
 const STARTING: &str = "starting the session, try again in a moment";
+const READING_IMAGE: &str = "Reading the image.";
+const IMAGES_ONLY_IN_MESSAGES: &str = "Only a message carries images: remove them first.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
@@ -93,6 +95,7 @@ pub struct SlashRow {
 /// What `send_as` sends the box's text as.
 enum Sending {
     Text,
+    Steer,
     Skill(String),
     Goal,
 }
@@ -228,6 +231,8 @@ pub struct App {
     pub(crate) epoch: Instant,
     /// Text the terminal copies after this input.
     clipboard: Option<String>,
+    /// The tab whose image read is out, and the paste its box takes if the read fails.
+    reading: Option<(u64, String)>,
     /// The messages this shell sent whose own line shows, while they may still fail.
     pub(crate) sent: Vec<sent::Sent>,
     /// The request of each send the source has not answered, once per send (Lean `State.wire`).
@@ -366,6 +371,7 @@ impl App {
             now: None,
             epoch: Instant::now(),
             clipboard: None,
+            reading: None,
             sent: Vec::new(),
             unanswered: Vec::new(),
             accepted: Vec::new(),
@@ -465,6 +471,12 @@ impl App {
                     tab.set_running(rows);
                 }
             }
+            Update::Queue { session, entries } => self.queued(&session, entries),
+            Update::QueueChangeFailed {
+                tab,
+                change,
+                message,
+            } => self.queue_change_failed(tab, change, message),
             Update::Started { tab, session } => self.started(tab, session),
             Update::Ended {
                 session,
@@ -563,6 +575,7 @@ impl App {
             Update::Branch(branch) => self.branch = Some(branch),
             Update::Node(node) => self.switch_to(node),
             Update::Notice(notice) => self.notice = Some(notice),
+            Update::ImageRead { tab, image } => self.image_read(tab, image),
             Update::Prompts { session, prompts } => {
                 if let Some(tab) = self.showing(&session) {
                     tab.prompts = prompts;
@@ -673,7 +686,7 @@ impl App {
             first.starting = true;
             first.following = true;
             first.since = Some(Instant::now());
-            let intent = self.compose(0, text);
+            let intent = self.compose(0, text, Vec::new(), false);
             self.emit(intent);
         }
     }
@@ -1065,7 +1078,7 @@ impl App {
     /// Whether the box's first row says which item its text answers, as `answering` words it.
     pub(crate) fn box_caption(&self) -> bool {
         let tab = &self.tabs[self.active];
-        tab.answering.is_some() && !tab.input.is_empty()
+        tab.answering.is_some() && !tab.input.is_empty() || tab.editing.is_some()
     }
 
     /// The pane less the rows the message box grew by, as the rows above the box see it. A box
@@ -1154,6 +1167,9 @@ impl App {
                     self.act(Action::EnterInput);
                 }
                 self.focus = Pane::Agent;
+                if text.is_empty() || image_path(text).is_some() {
+                    return self.read_image(text);
+                }
                 let tab = &mut self.tabs[self.active];
                 tab.input.paste_message(text);
                 let starts_with_slash = tab.input.text().starts_with('/');
@@ -1165,6 +1181,41 @@ impl App {
                 } else {
                     self.slash = Some(0);
                 }
+            }
+        }
+    }
+
+    /// An empty paste, which terminals send for a clipboard holding only an image, reads the
+    /// clipboard's image; a pasted image path reads that file. One read is out at a time.
+    fn read_image(&mut self, pasted: &str) {
+        let tab = &mut self.tabs[self.active];
+        self.notice = Some(READING_IMAGE.to_string());
+        if self.reading.is_some() {
+            return tab.input.paste_message(pasted);
+        }
+        let tab = tab.id;
+        self.reading = Some((tab, pasted.to_string()));
+        let path = image_path(pasted);
+        self.emit(Intent::ReadImage { tab, path });
+    }
+
+    /// A failed read types in the paste that asked for it, so no text is lost. Only the read
+    /// out is answered: one a node switch left behind is not.
+    fn image_read(&mut self, id: u64, image: Result<Image, String>) {
+        let Some((_, pasted)) = self.reading.take_if(|(tab, _)| *tab == id) else {
+            return;
+        };
+        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) else {
+            return;
+        };
+        match image {
+            Ok(image) => {
+                tab.input.attach(image);
+                self.notice = None;
+            }
+            Err(why) => {
+                tab.input.paste_message(&pasted);
+                self.notice = Some(why);
             }
         }
     }
@@ -1235,6 +1286,7 @@ impl App {
             | Action::NewLine => self.edit(action),
             Action::Submit if self.ctx() == KeyCtx::SearchLine => self.submit_search(),
             Action::Submit if self.in_running() => self.activate_running(),
+            Action::Submit if self.saves_edit() => self.save_edit(),
             Action::Next if self.in_running() => self.step_running(true),
             Action::Prev if self.in_running() => self.step_running(false),
             Action::Next if self.can_step_line(true) => {
@@ -1264,6 +1316,7 @@ impl App {
             }
             Action::EnterInput if self.item_takes_text() => self.start_answer(),
             Action::EnterInput => self.enter_input(),
+            Action::PasteImage => self.paste(""),
             Action::MoveFocus(dir) => self.move_focus(dir),
             Action::NextPane => self.step_pane(true),
             Action::PrevPane => self.step_pane(false),
@@ -1371,7 +1424,10 @@ impl App {
         }
     }
 
-    /// The commands, then the tab agent's skills, that match the box's first word.
+    /// The commands, then the tab agent's skills, that match the box's first word, with an exact
+    /// name or full id first. A skill goes by its short name unless a command or another skill
+    /// has it; then it goes by its full id, which it alone matches by prefix, so the shared name
+    /// never picks one.
     pub fn slash_matches(&self) -> Vec<SlashRow> {
         let tab = &self.tabs[self.active];
         let text = tab.input.text();
@@ -1383,19 +1439,32 @@ impl App {
                 run: SlashRun::Effect(command.effect),
             })
         });
+        let commands = commands.filter(|row| subsequence(query, &row.name));
         let (agent, skills) = &self.skills;
-        let skills = skills
-            .iter()
-            .filter(|_| *agent == tab.agent_id)
-            .map(|skill| SlashRow {
-                name: skill.id.clone(),
+        let offered = skills.iter().filter(|_| *agent == tab.agent_id);
+        let names = COMMANDS.iter().filter_map(|command| command.slash);
+        let names = names.chain(offered.clone().map(|skill| skill.name.as_str()));
+        let taken = |name: &str| {
+            let same = |other: &&str| other.eq_ignore_ascii_case(name);
+            names.clone().filter(same).count() > 1
+        };
+        let lowered = query.to_lowercase();
+        let skills = offered.filter_map(|skill| {
+            let shared = taken(&skill.name);
+            let by_id = skill.id.to_lowercase().starts_with(&lowered);
+            let by_name = !shared && subsequence(query, &skill.name);
+            (by_id || by_name).then(|| SlashRow {
+                name: if shared { &skill.id } else { &skill.name }.clone(),
                 about: skill.about.clone(),
                 run: SlashRun::Skill(skill.id.clone()),
-            });
-        commands
-            .chain(skills)
-            .filter(|row| subsequence(query, &row.name))
-            .collect()
+            })
+        });
+        let mut rows: Vec<_> = commands.chain(skills).collect();
+        rows.sort_by_key(|row| match &row.run {
+            SlashRun::Skill(id) => rank(query, &row.name, &[id.as_str()]),
+            SlashRun::Effect(_) => rank(query, &row.name, &[]),
+        });
+        rows
     }
 
     fn selected_slash(&self) -> Option<SlashRow> {
@@ -1415,6 +1484,9 @@ impl App {
             SlashRun::Skill(skill) => self.send_as(Sending::Skill(skill), argument),
             SlashRun::Effect(Effect::Goal) if !argument.is_empty() => {
                 self.send_as(Sending::Goal, argument)
+            }
+            SlashRun::Effect(Effect::Steer) if !argument.is_empty() => {
+                self.send_as(Sending::Steer, argument)
             }
             SlashRun::Effect(effect) => {
                 self.tabs[self.active].input.clear();
@@ -1511,6 +1583,10 @@ impl App {
                 self.tabs[self.active].input.set("/goal ");
                 self.slash = Some(0);
             }
+            Effect::Steer => {
+                self.tabs[self.active].input.set("/steer ");
+                self.slash = Some(0);
+            }
             Effect::RetrySend => self.retry_send(),
             Effect::DiscardSend => self.discard_send(),
             Effect::Quit => self.quit = true,
@@ -1585,6 +1661,8 @@ impl App {
             if self.focus == Pane::Agent {
                 self.tabs[self.active].answering = None;
             }
+        } else if self.focus == Pane::Agent && self.tabs[self.active].editing.is_some() {
+            self.drop_edit();
         } else if self.focus == Pane::Agent && self.tabs[self.active].walk.is_some() {
             self.end_walk();
         } else if self.focus == Pane::Agent {
@@ -1596,7 +1674,10 @@ impl App {
     pub(crate) fn esc_stops(&self) -> bool {
         let tab = &self.tabs[self.active];
         let sidebar = self.diff.is_some() || self.subagent.is_some();
-        let agent = self.note_held() || tab.answering.is_some() || tab.walk.is_some();
+        let agent = self.note_held()
+            || tab.answering.is_some()
+            || tab.walk.is_some()
+            || tab.editing.is_some();
         let open = !self.layers.is_empty()
             || self.slash.is_some()
             || tab.running_sel.is_some()
@@ -1629,7 +1710,18 @@ impl App {
             self.notice = Some("Switching nodes. Your draft stays on this node.".into());
             return;
         }
-        let message = matches!(sending, Sending::Text);
+        let id = self.tabs[self.active].id;
+        if self.reading.as_ref().is_some_and(|(tab, _)| *tab == id) {
+            self.notice = Some(READING_IMAGE.to_string());
+            return;
+        }
+        let images = self.tabs[self.active].input.images();
+        let message = matches!(sending, Sending::Text | Sending::Steer);
+        let reply = message && self.prompt_reply().is_some();
+        if !images.is_empty() && (matches!(sending, Sending::Goal) || reply) {
+            self.notice = Some(IMAGES_ONLY_IN_MESSAGES.to_string());
+            return;
+        }
         let typed = !self.tabs[self.active].input.text().trim().is_empty();
         let typed = typed || !self.bound_ticks().is_empty();
         // A reply to a prompt is a mailbox request, not a turn, so it may answer a subagent's,
@@ -1690,13 +1782,15 @@ impl App {
         tab.input.clear();
         tab.scroll = 0;
         let intent = match sending {
-            Sending::Text => self.compose(self.active, text),
+            Sending::Text => self.compose(self.active, text, images, false),
+            Sending::Steer => self.compose(self.active, text, images, true),
             Sending::Skill(skill) => Intent::SendSkill {
                 tab: id,
                 session,
                 agent,
                 skill,
                 text,
+                images,
             },
             Sending::Goal => Intent::SetGoal {
                 tab: id,
@@ -2273,5 +2367,39 @@ impl App {
     }
 }
 
+/// The file a paste names when it is one absolute path to an image, as terminals paste a dropped
+/// or copied file: quoted, or bare with backslash escapes. The bytes still decide the type.
+fn image_path(pasted: &str) -> Option<String> {
+    let pasted = pasted.trim_end_matches(['\n', '\r']);
+    let quoted = ['\'', '"']
+        .into_iter()
+        .find_map(|quote| pasted.strip_prefix(quote)?.strip_suffix(quote));
+    let path: String = match quoted {
+        Some(path) => path.to_string(),
+        None if pasted.starts_with('/') => {
+            let (mut path, mut chars) = (String::new(), pasted.chars());
+            while let Some(c) = chars.next() {
+                path.push(if c == '\\' {
+                    chars.next().unwrap_or(c)
+                } else {
+                    c
+                });
+            }
+            path
+        }
+        None => pasted.to_string(),
+    };
+    let file = std::path::Path::new(&path);
+    let image = file.extension().is_some_and(|extension| {
+        ["png", "jpg", "jpeg", "gif", "webp"]
+            .iter()
+            .any(|kind| extension.eq_ignore_ascii_case(kind))
+    });
+    (image && file.is_absolute() && !path.contains('\n')).then_some(path)
+}
+
+mod queue;
+#[cfg(test)]
+mod queue_tests;
 #[cfg(test)]
 mod tests;

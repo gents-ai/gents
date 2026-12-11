@@ -9,6 +9,7 @@ pub enum Effect {
     ShowSidebar(View),
     ShowDiff(Scope),
     Goal,
+    Steer,
     RetrySend,
     DiscardSend,
     Quit,
@@ -62,6 +63,7 @@ const SIDEBAR_VIEW: &str = "right sidebar view";
 pub const COMMANDS: &[Command] = &[
     command(Some("new"), "New session", &["tabnew"], "pick an agent for a new session", Effect::OpenPicker),
     slash_only("goal", "/goal", "set a goal the agent works toward until it's met", Effect::Goal),
+    slash_only("steer", "/steer", "send into the running turn now", Effect::Steer),
     slash_only("clear", "/clear", "new session with this agent", Effect::ClearTab),
     slash_only("jobs", "/jobs", "show background jobs", Effect::ShowSidebar(View::Agents)),
     slash_only("usage", "/usage", "show your providers' usage limits", Effect::OpenMenu(MenuId::Usage)),

@@ -223,6 +223,8 @@ async fn seeded_replay_of_a_folded_turn_keeps_authored_input_through_checkpoint_
                     block_indices: Vec::new(),
                     stub_receipts: Vec::new(),
                     current_request_context: false,
+                    is_runtime_context: false,
+                    covered_by_prune_cursor: false,
                 };
             let signer = agent_config.agent_identity.managed_agent_signer().unwrap();
             gents_session::session::provider_context_reduction::persist(
@@ -281,46 +283,8 @@ async fn seeded_replay_of_a_folded_turn_keeps_authored_input_through_checkpoint_
         .await
         .unwrap();
 
-        let prompt_builder = LayeredPromptBuilder::for_agent(
-            &agent_config.system_prompt,
-            &agent_config.agent_did,
-            &[],
-            false,
-            &[],
-        );
-        let preamble = prompt_builder.preamble().to_string();
         let model = wake_input_model(None, None);
-        let request_identity = agent_config.node_identity().clone();
-        let mut daemon = AgentDaemon::new(AgentDaemonInit {
-            node: node.clone(),
-            tool_config: Arc::new(Default::default()),
-            agent_config: agent_config.clone(),
-            provider_family: None,
-            model: Arc::new(model.clone()),
-            preamble,
-            loop_tools: Arc::new(Vec::<Box<dyn ToolDyn>>::new()),
-            prompt_builder,
-            hook_failure_policy: FailurePolicy::default(),
-            rendered_request_capture_factory: Some(
-                gents_inference::rendered_request::defra_rendered_request_capture_factory_for_agent(
-                    node.clone(), agent_config.agent_identity.as_ref(),
-                ).unwrap(),
-            ),
-            background_tool_registry: BackgroundToolRegistry::default(),
-            background_execution_registry: BackgroundExecutionRegistry::default(),
-            startup_barrier: Arc::new(StartupBarrier::ready_for_test()),
-            runtime_status: crate::runtime::status::RuntimeStatusHandle::new(
-                node.clone(),
-                agent_config.node_did().to_string(),
-            ),
-            slot_generation: 1,
-            request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-                node.clone(),
-                request_identity,
-                gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
-            ),
-        })
-        .unwrap();
+        let mut daemon = scripted_daemon(&node, &agent_config, &model).await;
         let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
         daemon
             .process_request(reclaimed, shutdown_rx)
@@ -382,45 +346,11 @@ async fn scripted_daemon(
     agent_config: &Arc<ResolvedAgent>,
     model: &ScriptedProvider,
 ) -> AgentDaemon<ScriptedProvider> {
-    let prompt_builder = LayeredPromptBuilder::for_agent(
-        &agent_config.system_prompt,
-        &agent_config.agent_did,
-        &[],
-        false,
-        &[],
-    );
-    let preamble = prompt_builder.preamble().to_string();
-    AgentDaemon::new(AgentDaemonInit {
-        node: node.clone(),
-        tool_config: Arc::new(Default::default()),
-        agent_config: agent_config.clone(),
-        provider_family: None,
-        model: Arc::new(model.clone()),
-        preamble,
-        loop_tools: Arc::new(Vec::<Box<dyn ToolDyn>>::new()),
-        prompt_builder,
-        hook_failure_policy: FailurePolicy::default(),
-        rendered_request_capture_factory: Some(
-            gents_inference::rendered_request::defra_rendered_request_capture_factory_for_agent(
-                node.clone(),
-                agent_config.agent_identity.as_ref(),
-            )
-            .unwrap(),
-        ),
-        background_tool_registry: BackgroundToolRegistry::default(),
-        background_execution_registry: BackgroundExecutionRegistry::default(),
-        startup_barrier: Arc::new(StartupBarrier::ready_for_test()),
-        runtime_status: crate::runtime::status::RuntimeStatusHandle::new(
-            node.clone(),
-            agent_config.node_did().to_string(),
-        ),
-        slot_generation: 1,
-        request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-            node.clone(),
-            agent_config.node_identity().clone(),
-            gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
-        ),
-    })
+    AgentDaemon::new(AgentDaemonInit::for_test(
+        node,
+        agent_config.clone(),
+        model.clone(),
+    ))
     .unwrap()
 }
 

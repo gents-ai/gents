@@ -1,4 +1,0 @@
----- MODULE MCClientSubmissionContentionNoPayload ----
-EXTENDS ClientSubmissionContention
-
-====

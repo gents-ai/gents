@@ -1,4 +1,0 @@
----- MODULE MCInterruptLatchContentionSingleAttempt ----
-EXTENDS InterruptLatchContention
-
-====

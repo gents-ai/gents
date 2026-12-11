@@ -182,6 +182,13 @@ impl App {
                 self.open_subagent(session, name);
             }
             MenuAct::DismissSubagent { session } => self.settle_subagent(&session),
+            MenuAct::EditQueued { request_doc_id } => self.edit_queued(request_doc_id),
+            MenuAct::ChangeQueued {
+                request_doc_id,
+                change,
+            } => self.change_queued(request_doc_id, change),
+            MenuAct::RetrySend { request } => self.retry_request(&request),
+            MenuAct::DiscardSend { request } => self.discard_request(&request),
             act if !self.says_lost() => self.emit(Intent::Act { menu, act }),
             _ => {}
         }

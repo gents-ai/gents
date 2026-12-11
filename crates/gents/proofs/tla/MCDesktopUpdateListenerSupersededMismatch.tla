@@ -1,4 +1,0 @@
----- MODULE MCDesktopUpdateListenerSupersededMismatch ----
-EXTENDS DesktopUpdateListener
-
-====

@@ -1,4 +1,0 @@
----- MODULE MCShellOptimisticLineDropOnSwitch ----
-EXTENDS ShellOptimisticLine
-
-====

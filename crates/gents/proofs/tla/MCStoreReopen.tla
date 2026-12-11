@@ -1,4 +1,0 @@
----- MODULE MCStoreReopen ----
-EXTENDS StoreReopen
-
-====

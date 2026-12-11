@@ -1,4 +1,0 @@
----- MODULE MCObserverResync ----
-EXTENDS ObserverResync
-
-====

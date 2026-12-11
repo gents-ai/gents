@@ -1,4 +1,0 @@
----- MODULE MCEvalBackoffCancelFixedWindow ----
-EXTENDS EvalBackoffCancel
-
-====

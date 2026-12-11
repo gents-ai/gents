@@ -120,30 +120,34 @@ if [[ "${GENTS_DOCKER_INTEROP_SKIP_RUST:-0}" != "1" ]]; then
     --entrypoint python \
     -v "${out_dir}:/out" \
     -v "${export_dir}:/exports" \
+    -v "${script_dir}/verify_export.py:/fixture/verify_export.py:ro" \
     gents-autogen-fixture \
-    /fixture/verify_export.py --fixtures /out --exports /exports
+    /fixture/verify_export.py --adapter autogen --fixtures /out --exports /exports
 
   echo "verifying LangGraph Gents exports inside the LangGraph fixture image"
   docker run --rm \
     --entrypoint python \
     -v "${out_dir}:/out" \
     -v "${export_dir}:/exports" \
+    -v "${script_dir}/verify_export.py:/fixture/verify_export.py:ro" \
     gents-langgraph-fixture \
-    /fixture/verify_export.py --fixtures /out --exports /exports
+    /fixture/verify_export.py --adapter langgraph --fixtures /out --exports /exports
 
   echo "verifying CrewAI Gents exports inside the CrewAI fixture image"
   docker run --rm \
     --entrypoint python \
     -v "${out_dir}:/out" \
     -v "${export_dir}:/exports" \
+    -v "${script_dir}/verify_export.py:/fixture/verify_export.py:ro" \
     gents-crewai-fixture \
-    /fixture/verify_export.py --fixtures /out --exports /exports
+    /fixture/verify_export.py --adapter crewai --fixtures /out --exports /exports
 
   echo "verifying Microsoft Agent Framework Gents exports inside the fixture image"
   docker run --rm \
     --entrypoint python \
     -v "${out_dir}:/out" \
     -v "${export_dir}:/exports" \
+    -v "${script_dir}/verify_export.py:/fixture/verify_export.py:ro" \
     gents-msaf-fixture \
-    /fixture/verify_export.py --fixtures /out --exports /exports
+    /fixture/verify_export.py --adapter msaf --fixtures /out --exports /exports
 fi

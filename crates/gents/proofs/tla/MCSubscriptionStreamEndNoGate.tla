@@ -1,4 +1,0 @@
----- MODULE MCSubscriptionStreamEndNoGate ----
-EXTENDS SubscriptionStreamEnd
-
-====

@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "menu-bar-setting"
+description = "Allow a view to read and set whether the Gents icon shows in the menu bar."
+commands.allow = ["desktop_menu_bar_shown", "desktop_set_menu_bar_shown"]

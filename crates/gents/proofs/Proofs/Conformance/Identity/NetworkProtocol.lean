@@ -95,6 +95,7 @@ def resource : Family ResourceInput (Option String) where
     "RenderedRequestBlock",
     "ProviderContextReduction",
     "CompactionEntry",
+    "PruneEntry",
     "InferenceCall",
     "GoalObservation",
     "CallbackInvocation",

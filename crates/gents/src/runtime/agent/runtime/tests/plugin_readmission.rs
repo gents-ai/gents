@@ -63,21 +63,22 @@ async fn missing_and_removed_plugins_demote_then_readmit_the_agent() {
             .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Refuse)
             .start()
             .unwrap();
-    let fixture = plugin_runtime_fixture(
+    let fixture = AgentRuntimeHome::start(
         "plugin-readmission",
-        "backend-plugin-readmit",
+        None,
         endpoint.endpoint(),
+        1,
+        "healthy",
     )
-    .await
-    .unwrap();
-    let node = fixture.node.clone();
-    let identity = fixture.runtime.clone();
+    .await;
+    let node = fixture.home.node.clone();
+    let identity = fixture.home.node_identity.clone();
     let plugin_home = tempfile::tempdir().unwrap();
     let agent = crate::Gents::from_default_agent_documents(
         node.clone(),
         identity.clone(),
         crate::runtime::agent::DocumentRuntimeOptions {
-            backend_admission: Some(fixture.admission()),
+            backend_admission: Some(fixture.home.backend_admission()),
             tool_ceiling: ToolCeiling::meta_only(),
             plugin_home: Some(plugin_home.path().to_path_buf()),
             retry_policy: crate::runtime::agent::retry::RetryPolicy {
@@ -103,7 +104,7 @@ async fn missing_and_removed_plugins_demote_then_readmit_the_agent() {
     }))
     .unwrap();
     gents_documents::write_tools_document(
-        &fixture.user_access,
+        &fixture.home.user_access,
         &tools,
         &gents_inference::resolved::ProviderProfilePolicy,
     )
@@ -124,25 +125,7 @@ async fn missing_and_removed_plugins_demote_then_readmit_the_agent() {
     );
 
     let pack = install_fixture_plugin(plugin_home.path());
-    gents_pack::pack::record_plugin_store_change_as_with_node_binding(
-        &fixture.agent_access,
-        &node_did,
-        fixture
-            .agent_access
-            .actor_did()
-            .map(identity::Did::new)
-            .transpose()
-            .unwrap(),
-        gents_pack::pack::PluginStoreLocation {
-            home: plugin_home.path(),
-            coordinate: &pack.coordinate,
-        },
-        Some(&pack),
-        Some(&fixture.node_binding),
-        &gents_inference::resolved::ProviderProfilePolicy,
-    )
-    .await
-    .unwrap();
+    record_plugin_change(&fixture, plugin_home.path(), &pack.coordinate, Some(&pack)).await;
 
     let readmitted = wait_for_agent_state(
         node.as_ref(),
@@ -158,25 +141,7 @@ async fn missing_and_removed_plugins_demote_then_readmit_the_agent() {
     );
 
     gents_pack::plugin::store::remove_record(plugin_home.path(), "fixture", "list_files").unwrap();
-    gents_pack::pack::record_plugin_store_change_as_with_node_binding(
-        &fixture.agent_access,
-        &node_did,
-        fixture
-            .agent_access
-            .actor_did()
-            .map(identity::Did::new)
-            .transpose()
-            .unwrap(),
-        gents_pack::pack::PluginStoreLocation {
-            home: plugin_home.path(),
-            coordinate: &pack.coordinate,
-        },
-        None,
-        Some(&fixture.node_binding),
-        &gents_inference::resolved::ProviderProfilePolicy,
-    )
-    .await
-    .unwrap();
+    record_plugin_change(&fixture, plugin_home.path(), &pack.coordinate, None).await;
     let removed = wait_for_agent_state(
         node.as_ref(),
         &node_did,
@@ -189,25 +154,7 @@ async fn missing_and_removed_plugins_demote_then_readmit_the_agent() {
     assert!(removed.active_generation > readmitted.active_generation);
 
     let pack = install_fixture_plugin(plugin_home.path());
-    gents_pack::pack::record_plugin_store_change_as_with_node_binding(
-        &fixture.agent_access,
-        &node_did,
-        fixture
-            .agent_access
-            .actor_did()
-            .map(identity::Did::new)
-            .transpose()
-            .unwrap(),
-        gents_pack::pack::PluginStoreLocation {
-            home: plugin_home.path(),
-            coordinate: &pack.coordinate,
-        },
-        Some(&pack),
-        Some(&fixture.node_binding),
-        &gents_inference::resolved::ProviderProfilePolicy,
-    )
-    .await
-    .unwrap();
+    record_plugin_change(&fixture, plugin_home.path(), &pack.coordinate, Some(&pack)).await;
     let restored = wait_for_agent_state(
         node.as_ref(),
         &node_did,

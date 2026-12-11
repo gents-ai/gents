@@ -1,6 +1,7 @@
 /* The only app module that imports Tauri; the bridge's commands go through
    the client package. */
 import { invoke } from "@tauri-apps/api/core";
+import { emitTo } from "@tauri-apps/api/event";
 import { homeDir } from "@tauri-apps/api/path";
 import { getCurrentWindow, Window } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -35,10 +36,11 @@ export async function closePluginWindow(pluginId: string) {
 export const PLUGIN_WINDOW_EVENT = "desktop://plugin-window";
 export type PluginWindowChange = { pluginId: string; open: boolean };
 
-/** Sent to the main view with the place a plugin's page, in a window of its
-    own, asked to go to (`PLUGIN_NAVIGATE_EVENT` in `bridge/plugin_window.rs`). */
-export const PLUGIN_NAVIGATE_EVENT = "desktop://plugin-navigate";
-export type PluginNavigation = { path: string };
+/** Sent to the main view with a place to open, from a plugin's page in a
+    window of its own or from the menu bar menu (`MAIN_NAVIGATE_EVENT` in
+    `bridge/mod.rs`). */
+export const MAIN_NAVIGATE_EVENT = "desktop://main-navigate";
+export type MainNavigation = { path: string };
 
 /** From a plugin's own window: opens `path` in the main view, which comes
     forward. */
@@ -50,6 +52,14 @@ export function navigateMainWindow(path: string) {
     a plugin's own window has focus, where the person would not see it. */
 export function bringPluginPromptForward() {
   return invoke<boolean>("desktop_plugin_prompt_to_main");
+}
+
+/** Whether a window of the app that would show a notice itself has focus
+    (`desktop_app_in_front`): a plugin's own window counts only with
+    `pages`, since it shows one page. Only the main view and a plugin's own
+    window may ask. */
+export function appInFront(pages: boolean) {
+  return invoke<boolean>("desktop_app_in_front", { pages });
 }
 
 export function sendAppOpened() {
@@ -112,8 +122,12 @@ export function onWindowFocused(handler: () => void): () => void {
   };
 }
 
+/** Brings this view forward. The main view asks the shell, which first
+    unhides an app the system hid whole (a quiet login launch, Hide Gents);
+    a window alone cannot. */
 export async function showAndFocusWindow() {
   const appWindow = getCurrentWindow();
+  if (appWindow.label === "main") return invoke<void>("desktop_show_main");
   await appWindow.show();
   await appWindow.setFocus();
 }
@@ -227,8 +241,21 @@ export async function postNotification(options: { title: string; body?: string }
   await invoke("plugin:notification|notify", { options });
 }
 
-/** Tells a view its notification was clicked, with the id it posted it under. */
+/** Tells a view its notification was clicked, with the id it posted it under
+    and the view the click opens in, which the shell brought forward. */
 export const NOTIFICATION_CLICKED_EVENT = "desktop://notification-clicked";
+export type NotificationClick = { id: string; window?: string };
+
+/** Sent to a view to open one of the app's places there, from the window
+    that heard a notification's click. */
+export const OPEN_PLACE_EVENT = "desktop://open-place";
+export type OpenPlace = { path: string; nodeDid: string | null };
+
+/** Opens `path` in the view labelled `label`, on node `nodeDid`: each view
+    has a node of its own, and a place that names none is read against it. */
+export function openPlaceIn(label: string, path: string, nodeDid: string | null) {
+  return emitTo(label, OPEN_PLACE_EVENT, { path, nodeDid } satisfies OpenPlace);
+}
 
 /** Posts a notification whose click this view hears about, on macOS:
     `reportsClick` says whether it will. */
@@ -240,9 +267,34 @@ export function postClickableNotification(options: {
   return invoke("desktop_post_notification", options);
 }
 
-/** Marks the menu bar icon, or clears it. */
-export function setMenuBarAttention(lit: boolean) {
-  return invoke<void>("desktop_set_attention", { lit });
+/** What the menu bar icon and its menu show: how many things wait on the
+    person, which also marks the icon, and how many sessions are working. */
+export type MenuBarStatus = { waiting: number; working: number };
+
+export function setMenuBarStatus(status: MenuBarStatus) {
+  return invoke<void>("desktop_set_menu_bar_status", status);
+}
+
+/** Whether the Gents icon shows in the menu bar, a setting the macOS shell
+    keeps itself (`bridge/menu_bar.rs`). */
+export function menuBarShown() {
+  return invoke<boolean>("desktop_menu_bar_shown");
+}
+
+/** Shows or hides the menu bar icon at once and keeps the choice. */
+export function setMenuBarShown(shown: boolean) {
+  return invoke<void>("desktop_set_menu_bar_shown", { shown });
+}
+
+/** Whether Gents starts when the person signs in, read from the system's
+    login entry (`bridge/run_on_startup.rs`); null where this build can't. */
+export function runOnStartup() {
+  return invoke<boolean | null>("desktop_run_on_startup");
+}
+
+/** Makes or removes the login entry at once. */
+export function setRunOnStartup(on: boolean) {
+  return invoke<void>("desktop_set_run_on_startup", { on });
 }
 
 export async function homeFolder(): Promise<string | null> {

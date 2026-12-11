@@ -1,3 +1,0 @@
----- MODULE MCDeviceAddressBookGreen ----
-EXTENDS DeviceAddressBook
-====

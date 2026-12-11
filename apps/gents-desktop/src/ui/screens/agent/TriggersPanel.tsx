@@ -27,6 +27,7 @@ import {
 import { NewAutomationDialog } from "./NewAutomationDialog";
 import { NewReferenceDialog, type NewReference } from "./NewReferenceDialog";
 import { EditorSheet } from "./EditorSheet";
+// oxlint-disable-next-line import/no-cycle -- a task and its trigger each open the other's editor beside them
 import { TaskEditor } from "./TasksPanel";
 import { ScheduleEditor } from "./SchedulesPanel";
 import { EventSourceEditor } from "./EventSourcesPanel";

@@ -1,4 +1,0 @@
----- MODULE MCSessionPatchFenceReloadKeepsScope ----
-EXTENDS SessionPatchFence
-
-====

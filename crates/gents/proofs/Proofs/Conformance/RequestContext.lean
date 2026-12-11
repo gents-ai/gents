@@ -11,12 +11,6 @@ attribute [conformance_function] sections keepsStoredContext identityPreamble
 
 end PromptAssembly.RequestContext
 
-namespace PromptAssembly.CurrentInput
-
-attribute [conformance_function] preservesToolOutputOnResume
-
-end PromptAssembly.CurrentInput
-
 namespace Conformance.RequestContext
 
 open Lean

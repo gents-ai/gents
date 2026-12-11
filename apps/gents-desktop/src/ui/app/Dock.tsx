@@ -209,9 +209,10 @@ export function DockTabs({
   };
   const sessionTab = useRef<HTMLButtonElement>(null);
   const [tabWidth, setTabWidth] = useState(0);
+  const paneTabShown = paneTab !== null;
   useLayoutEffect(() => {
     if (sessionTab.current) setTabWidth(sessionTab.current.offsetWidth);
-  }, [paneTitle, paneTab !== null]);
+  }, [paneTitle, paneTabShown]);
   if (!view.shown) return null;
   return (
     <div

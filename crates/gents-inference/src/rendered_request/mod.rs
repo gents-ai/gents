@@ -121,92 +121,6 @@ pub async fn load_scope_allocations(
 mod tests {
     use super::*;
 
-    fn delta_capture() -> String {
-        let mut value = serde_json::json!({"model": "m", "stream": true});
-        value["padding"] = serde_json::json!("x".repeat(4096));
-        let mut base_value = value.clone();
-        base_value["stream"] = serde_json::json!(false);
-        let request = encoding::encode_against(
-            &value,
-            &base_value,
-            encoding::BaseWitness {
-                doc_id: "bae-base".into(),
-                field_commit_cid: "base-commit".into(),
-                depth: 0,
-                node_did: "did:test".into(),
-                requester_did: String::new(),
-                session_id: "session".into(),
-                source: "openai_responses".into(),
-                capture_scope: "inference.1".into(),
-            },
-        )
-        .unwrap();
-        let provenance = encoding::encode_full(&serde_json::json!({})).unwrap();
-        let stored = encoding::encode_container(&request, &provenance).unwrap();
-        assert!(stored.contains("base-commit"), "fixture must store a delta");
-        stored
-    }
-
-    #[nuclei::test]
-    async fn batched_base_read_decodes_through_local_and_embedded_access() {
-        use gents_store::config_client::ConfigAccess;
-        use gents_store::graphql::escape_graphql_string;
-        let node = std::sync::Arc::new(
-            gents_store::test_support::node_builder()
-                .build()
-                .await
-                .unwrap(),
-        );
-        gents_store::schema::ensure_runtime_schemas(&node)
-            .await
-            .unwrap();
-        let access = ConfigAccess::local(node.clone());
-        let value = serde_json::json!({"model":"m", "stream":false, "padding":"x".repeat(4096)});
-        let container = encoding::encode_container(
-            &encoding::encode_full(&value).unwrap(),
-            &encoding::encode_full(&serde_json::json!({})).unwrap(),
-        )
-        .unwrap();
-        let mutation = format!(
-            r#"mutation {{ create_RenderedRequest(input: {{
-                capture_key: "batched-base", capture_version: 2,
-                node_did: "did:test", requester_did: "", session_id: "session",
-                source: "openai_responses", capture_scope: "inference.1",
-                request_json: "{}"
-            }}) {{ _docID }} }}"#,
-            escape_graphql_string(&container),
-        );
-        let created = ConfigAccess::write_local_response(&node, "test.capture_base", &mutation)
-            .await
-            .unwrap();
-        let data = created.data.unwrap();
-        let doc_id = data.as_object().unwrap().values().next().unwrap()[0]["_docID"]
-            .as_str()
-            .unwrap();
-        let commit = commits::request_json_commit(&access, doc_id)
-            .await
-            .unwrap()
-            .unwrap();
-        let stored = delta_capture()
-            .replace("bae-base", doc_id)
-            .replace("base-commit", &commit.cid);
-        let mut expected = value;
-        expected["stream"] = serde_json::json!(true);
-        assert_eq!(
-            decode_capture_json(&access, 2, &stored, CapturePayloadKind::RequestBody)
-                .await
-                .unwrap(),
-            expected
-        );
-        assert_eq!(
-            decode_capture_json_embedded(&node, 2, &stored, CapturePayloadKind::RequestBody)
-                .await
-                .unwrap(),
-            expected
-        );
-        node.shutdown().await.expect("node shutdown");
-    }
-
     #[nuclei::test]
     async fn manifest_block_batch_reads_only_requested_physical_documents() {
         use gents_store::config_client::ConfigAccess;
@@ -264,7 +178,7 @@ mod tests {
 
         let mut cache = std::collections::BTreeMap::new();
         read_manifest_blocks(
-            node.as_ref(),
+            &ConfigAccess::local(node.clone()),
             &[requested_entry.clone(), missing_entry],
             &mut cache,
         )
@@ -299,11 +213,13 @@ mod tests {
         body
     }
 
+    /// A capture of `manifest_body()` whose blocks `block-{n}` are committed
+    /// as `witness-{n}`, under a root node stored as the last block.
     fn manifest_capture() -> (String, Vec<(String, String, Vec<u8>)>) {
         let canonical = canonical_json_string(&manifest_body()).unwrap();
         let chunks = encoding::chunk_capture_body(&canonical);
         assert!(chunks.len() > 1, "fixture must span several blocks");
-        let blocks = chunks
+        let mut blocks = chunks
             .into_iter()
             .enumerate()
             .map(|(index, chunk)| (format!("witness-{index}"), chunk.content_key, chunk.bytes))
@@ -318,44 +234,49 @@ mod tests {
                 byte_len: u64::try_from(bytes.len()).unwrap(),
             })
             .collect::<Vec<_>>();
-        let manifest = encoding::encode_manifest(&entries).unwrap();
-        let stored = encoding::encode_container(&manifest, &manifest).unwrap();
-        (stored, blocks)
+        let root = root_node(
+            format!("block-{}", blocks.len()),
+            format!("witness-{}", blocks.len()),
+            &entries,
+        );
+        blocks.push((
+            root.field_commit_cid.clone(),
+            root.content_key.clone(),
+            serde_json::to_vec(&entries).unwrap(),
+        ));
+        let tree = encode_root_tree(root, entries.len());
+        (encoding::encode_container(&tree, &tree).unwrap(), blocks)
     }
 
-    use crate::test_support::doubles::{
-        delta_base_value, DeltaBaseStore, ManifestStore, MisreferencingBlockStore,
-    };
-
-    fn delta_request_value() -> Value {
-        let mut value = delta_base_value();
-        value["stream"] = serde_json::json!(true);
-        value
+    /// The entry pinning a manifest node document holding `children`.
+    fn root_node(
+        doc_id: String,
+        field_commit_cid: String,
+        children: &[encoding::ManifestEntry],
+    ) -> encoding::ManifestEntry {
+        let bytes = serde_json::to_vec(children).unwrap();
+        encoding::ManifestEntry {
+            doc_id,
+            content_key: encoding::block_content_key(&bytes),
+            field_commit_cid,
+            byte_len: u64::try_from(bytes.len()).unwrap(),
+        }
     }
 
-    fn delta_request_capture() -> String {
-        let request = encoding::encode_against(
-            &delta_request_value(),
-            &delta_base_value(),
-            encoding::BaseWitness {
-                doc_id: "bae-base".into(),
-                field_commit_cid: "base-commit".into(),
-                depth: 0,
-                node_did: "did:test".into(),
-                requester_did: String::new(),
-                session_id: "session".into(),
-                source: "openai_responses".into(),
-                capture_scope: "inference.1".into(),
-            },
-        )
-        .unwrap();
-        let provenance = encoding::encode_full(&serde_json::json!({})).unwrap();
-        encoding::encode_container(&request, &provenance).unwrap()
+    fn encode_root_tree(root: encoding::ManifestEntry, leaves: usize) -> encoding::EncodedJson {
+        encoding::encode_tree(encoding::ManifestTree {
+            root,
+            height: 1,
+            leaves,
+        })
+        .unwrap()
     }
+
+    use crate::test_support::doubles::{ManifestStore, MisreferencingBlockStore};
 
     /// Decodes `stored` uncached and through a cache that already read
     /// `captured`, the unfaulted capture of `expected`, through the same
-    /// reader: a cached base or block must not skip the witness checks.
+    /// reader: a cached block must not skip the witness checks.
     async fn stored_decode_observation<R>(
         reader: &R,
         version: u32,
@@ -365,7 +286,7 @@ mod tests {
         kinds: &[CapturePayloadKind],
     ) -> (Option<u64>, Option<String>)
     where
-        R: CaptureBaseReader + Sync,
+        R: CaptureBlockReader + Sync,
     {
         let mut observed = Vec::new();
         for kind in kinds {
@@ -411,84 +332,47 @@ mod tests {
     async fn stored_capture_reads_match_the_lean_decode_model() {
         use std::collections::BTreeMap;
         let (manifest, blocks) = manifest_capture();
-        let delta = delta_request_capture();
         for case in gents_lean_vocab::families::contract_cases_rendered_capture_stored_decode::cases::<
             String,
             String,
-            String,
         >() {
-            let fault = case.input.fault.as_str();
-            let (decoded_request, failure) = match case.input.shape.as_str() {
-                "delta" => {
-                    let mut stored = delta.clone();
-                    let mut base = Some(("base-commit", "session"));
-                    let mut readable = true;
-                    match fault {
-                        "intact" => {}
-                        "store_unavailable" => readable = false,
-                        "absent" => base = None,
-                        "rewritten" => base = Some(("edited-base-commit", "session")),
-                        "repinned" => stored = stored.replace("base-commit", "foreign-commit"),
-                        "foreign_session" => base = Some(("base-commit", "foreign-session")),
-                        other => panic!("delta fault {other}"),
-                    }
-                    stored_decode_observation(
-                        &DeltaBaseStore { readable, base },
-                        2,
-                        &delta,
-                        &stored,
-                        &delta_request_value(),
-                        &[CapturePayloadKind::RequestBody],
-                    )
-                    .await
+            let byte_len = blocks[0].2.len();
+            let mut store = ManifestStore::healthy(&blocks);
+            match case.input.fault.as_str() {
+                "intact" => {}
+                "store_unavailable" => store.fail_queries = true,
+                "absent" => {
+                    store = ManifestStore::broken(&blocks, BTreeMap::from([(0usize, None)]))
                 }
-                "manifest" => {
-                    let byte_len = blocks[0].2.len();
-                    let mut store = ManifestStore::healthy(&blocks);
-                    match fault {
-                        "intact" => {}
-                        "store_unavailable" => store.fail_queries = true,
-                        "absent" => {
-                            store = ManifestStore::broken(&blocks, BTreeMap::from([(0usize, None)]))
-                        }
-                        "rewritten" => {
-                            store = ManifestStore::broken(
-                                &blocks,
-                                BTreeMap::from([(
-                                    0usize,
-                                    Some((blocks[0].2.clone(), "changed".into())),
-                                )]),
-                            )
-                        }
-                        "short" => {
-                            store = ManifestStore::broken(
-                                &blocks,
-                                BTreeMap::from([(
-                                    0usize,
-                                    Some((
-                                        blocks[0].2[..byte_len - 1].to_vec(),
-                                        blocks[0].0.clone(),
-                                    )),
-                                )]),
-                            )
-                        }
-                        other => panic!("manifest fault {other}"),
-                    }
-                    stored_decode_observation(
-                        &store,
-                        3,
-                        &manifest,
-                        &manifest,
-                        &manifest_body(),
-                        &[
-                            CapturePayloadKind::RequestBody,
-                            CapturePayloadKind::ProvenancePayload,
-                        ],
+                "rewritten" => {
+                    store = ManifestStore::broken(
+                        &blocks,
+                        BTreeMap::from([(0usize, Some((blocks[0].2.clone(), "changed".into())))]),
                     )
-                    .await
                 }
-                other => panic!("stored shape {other}"),
-            };
+                "short" => {
+                    store = ManifestStore::broken(
+                        &blocks,
+                        BTreeMap::from([(
+                            0usize,
+                            Some((blocks[0].2[..byte_len - 1].to_vec(), blocks[0].0.clone())),
+                        )]),
+                    )
+                }
+                other => panic!("stored decode fault {other}"),
+            }
+            let (decoded_request, failure) = stored_decode_observation(
+                &store,
+                CAPTURE_VERSION,
+                &manifest,
+                &manifest,
+                &manifest_body(),
+                &[
+                    CapturePayloadKind::RequestBody,
+                    CapturePayloadKind::ProvenancePayload,
+                ],
+            )
+            .await;
             case.check(gents_lean_vocab::families::contract_cases_rendered_capture_stored_decode::StoredDecodeOutput {
                 decoded_request,
                 failure,
@@ -531,24 +415,31 @@ mod tests {
                 }
             })
             .collect::<Vec<_>>();
-        let store = MisreferencingBlockStore { docs };
-        let encode_turn = |entries: &[encoding::ManifestEntry]| {
-            let manifest = encoding::encode_manifest(entries).unwrap();
-            encoding::encode_container(&manifest, &manifest).unwrap()
-        };
-        let turn_for = |state: &str| {
+        let mut turns = std::collections::BTreeMap::new();
+        for state in ["healthy", "wrong_payload", "absent"] {
             let mut entries = healthy.clone();
             match state {
-                "healthy" => {}
                 "wrong_payload" => {
                     entries[0].doc_id = "block-wrong".into();
                     entries[0].field_commit_cid = "wrong-commit".into();
                 }
                 "absent" => entries[0].doc_id = "block-absent".into(),
-                other => panic!("unknown block state {other}"),
+                _ => {}
             }
-            encode_turn(&entries)
-        };
+            let root = root_node(
+                format!("root-{state}"),
+                format!("root-{state}-commit"),
+                &entries,
+            );
+            docs.push((
+                root.doc_id.clone(),
+                serde_json::to_string(&entries).unwrap(),
+                root.field_commit_cid.clone(),
+            ));
+            let tree = encode_root_tree(root, entries.len());
+            turns.insert(state, encoding::encode_container(&tree, &tree).unwrap());
+        }
+        let store = MisreferencingBlockStore { docs };
         let outcome_of = |decoded: std::result::Result<Value, CaptureReadError>| -> String {
             match decoded {
                 Ok(value) if value == body => "verbatim".into(),
@@ -573,11 +464,13 @@ mod tests {
             let mut cache = CaptureReadCache::default();
             let mut outcomes = Vec::new();
             for state in [&case.input.first, &case.input.second, &case.input.third] {
-                let turn = turn_for(state.as_str());
+                let turn = turns
+                    .get(state.as_str())
+                    .unwrap_or_else(|| panic!("unknown block state {state}"));
                 let decoded = decode_capture_json_from_cached(
                     &store,
-                    3,
-                    &turn,
+                    CAPTURE_VERSION,
+                    turn,
                     CapturePayloadKind::RequestBody,
                     &mut cache,
                 )
@@ -696,16 +589,6 @@ use anyhow::{Context, Result};
 pub use encoding::CapturePayloadKind;
 use serde_json::Value;
 
-pub fn decode_inline_capture_json(capture_version: u32, stored: &str) -> Result<Value> {
-    encoding::resolve_capture_with(
-        capture_version,
-        stored,
-        CapturePayloadKind::RequestBody,
-        |_| anyhow::bail!("capture delta requires base resolution"),
-        |_| anyhow::bail!("capture manifest requires block resolution"),
-    )
-}
-
 #[derive(Debug, thiserror::Error)]
 #[error("reading a rendered-request capture dependency from the store: {0:#}")]
 pub struct CaptureStoreReadError(pub anyhow::Error);
@@ -731,35 +614,16 @@ impl CaptureReadError {
 }
 
 #[async_trait::async_trait]
-pub trait CaptureBaseReader {
+pub trait CaptureBlockReader {
     async fn execute_capture_query(&self, query: &str) -> Result<Value>;
 }
 
 #[async_trait::async_trait]
-impl CaptureBaseReader for gents_store::config_client::ConfigAccess {
+impl CaptureBlockReader for gents_store::config_client::ConfigAccess {
     async fn execute_capture_query(&self, query: &str) -> Result<Value> {
         Ok(self.execute(query).await?)
     }
 }
-
-#[async_trait::async_trait]
-impl CaptureBaseReader for defra_node::Node {
-    async fn execute_capture_query(&self, query: &str) -> Result<Value> {
-        let response = gents_store::graphql::graphql_with_transaction_retry(
-            self,
-            query,
-            "reading rendered-request capture dependency",
-        )
-        .await?;
-        gents_store::graphql::ensure_no_errors(
-            &response,
-            "reading rendered-request capture dependency",
-        )?;
-        Ok(serde_json::json!({"data": response.data}))
-    }
-}
-
-type CaptureBaseCache = std::collections::BTreeMap<String, (Value, String)>;
 
 pub struct CachedCaptureBlock {
     pub content_key: String,
@@ -769,7 +633,6 @@ pub struct CachedCaptureBlock {
 
 #[derive(Default)]
 pub struct CaptureReadCache {
-    bases: CaptureBaseCache,
     blocks: std::collections::BTreeMap<String, CachedCaptureBlock>,
 }
 
@@ -779,28 +642,15 @@ pub async fn load_shared_json<R>(
     cache: &mut CaptureReadCache,
 ) -> Result<String>
 where
-    R: CaptureBaseReader + Sync,
+    R: CaptureBlockReader + Sync,
 {
     if stored.trim_start().starts_with('[') {
         return Ok(stored.to_owned());
     }
-    let encoding::DecodedRecord::Tree(tree) = encoding::decode_record(stored)? else {
-        anyhow::bail!("shared JSON is not a pinned manifest tree");
-    };
-    read_manifest_tree(reader, &tree, &mut cache.blocks)
+    let tree = encoding::decode_tree_record(stored)?;
+    let value = resolve_cached_tree(reader, tree, cache)
         .await
         .map_err(CaptureReadError::into_anyhow)?;
-    let value = encoding::resolve_tree(tree, |entry| {
-        let block = cache
-            .blocks
-            .get(&entry.doc_id)
-            .context("shared JSON block was not read")?;
-        anyhow::ensure!(
-            block.content_key == entry.content_key,
-            "shared JSON block content key mismatch"
-        );
-        Ok((block.bytes.clone(), block.field_commit_cid.clone()))
-    })?;
     Ok(canonical_json_string(&value)?)
 }
 
@@ -812,122 +662,36 @@ pub async fn decode_capture_json_from_cached<R>(
     cache: &mut CaptureReadCache,
 ) -> std::result::Result<Value, CaptureReadError>
 where
-    R: CaptureBaseReader + Sync,
+    R: CaptureBlockReader + Sync,
 {
-    let mut next_version = capture_version;
-    let mut next_stored = stored.to_owned();
-    let mut bases = std::collections::BTreeMap::new();
-    for _ in 0..=encoding::MAX_DELTA_DEPTH {
-        match encoding::decode_capture_record(next_version, &next_stored, kind)? {
-            encoding::DecodedRecord::Legacy(_) | encoding::DecodedRecord::Full(_) => break,
-            encoding::DecodedRecord::Manifest { blocks } => {
-                read_manifest_blocks(reader, &blocks, &mut cache.blocks).await?;
-                break;
-            }
-            encoding::DecodedRecord::Tree(tree) => {
-                read_manifest_tree(reader, &tree, &mut cache.blocks).await?;
-                break;
-            }
-            encoding::DecodedRecord::Delta { base, .. } => {
-                if !cache.bases.contains_key(&base.doc_id) {
-                    let query = format!(
-                        r#"{{ RenderedRequest(filter: {{_docID: {{_eq: "{doc_id}"}}}}, limit: 2) {{
-                            capture_version node_did requester_did session_id source capture_scope request_json
-                        }}
-                        _commits(docID: "{doc_id}") {{ cid height fieldName }}
-                        }}"#,
-                        doc_id = gents_store::graphql::escape_graphql_string(&base.doc_id),
-                    );
-                    let response = reader
-                        .execute_capture_query(&query)
-                        .await
-                        .map_err(CaptureStoreReadError)?;
-                    let rows = response
-                        .get("data")
-                        .and_then(|data| data.get("RenderedRequest"))
-                        .and_then(Value::as_array)
-                        .context(
-                            "reading witnessed rendered-request base returned an unexpected shape",
-                        )?;
-                    let [row] = rows.as_slice() else {
-                        return Err(anyhow::anyhow!(
-                            "rendered-request delta base did not resolve uniquely"
-                        )
-                        .into());
-                    };
-                    let actual = commits::select_field_commit(&response, "request_json")
-                        .map_err(CaptureStoreReadError)?
-                        .context("rendered-request delta base lacks field commit")?
-                        .cid;
-                    cache
-                        .bases
-                        .insert(base.doc_id.clone(), (row.clone(), actual));
-                }
-                let (row, actual) = cache
-                    .bases
-                    .get(&base.doc_id)
-                    .context("rendered-request delta base cache was not populated")?;
-                for (name, expected) in [
-                    ("node_did", base.node_did.as_str()),
-                    ("requester_did", base.requester_did.as_str()),
-                    ("session_id", base.session_id.as_str()),
-                    ("source", base.source.as_str()),
-                    ("capture_scope", base.capture_scope.as_str()),
-                ] {
-                    if row.get(name).and_then(Value::as_str) != Some(expected) {
-                        return Err(anyhow::anyhow!(
-                            "rendered-request delta base changed {name} scope"
-                        )
-                        .into());
-                    }
-                }
-                let version = row
-                    .get("capture_version")
-                    .and_then(Value::as_u64)
-                    .and_then(|value| u32::try_from(value).ok())
-                    .context("rendered-request delta base lacks capture_version")?;
-                let encoded = row
-                    .get("request_json")
-                    .and_then(Value::as_str)
-                    .context("rendered-request delta base lacks encoded field")?
-                    .to_owned();
-                if encoding::capture_record_depth(version, &encoded, kind)? != base.depth {
-                    return Err(anyhow::anyhow!(
-                        "rendered-request delta base depth witness is inconsistent"
-                    )
-                    .into());
-                }
-                bases.insert(
-                    (base.doc_id.clone(), base.field_commit_cid.clone()),
-                    (version, encoded.clone(), actual.clone()),
-                );
-                next_version = version;
-                next_stored = encoded;
-            }
-        }
-    }
-    Ok(encoding::resolve_capture_with(
-        capture_version,
-        stored,
-        kind,
-        |base| {
-            bases
-                .remove(&(base.doc_id.clone(), base.field_commit_cid.clone()))
-                .context("capture delta chain exceeds maximum depth or contains a cycle")
-        },
-        |entry| {
-            let block = cache
-                .blocks
-                .get(&entry.doc_id)
-                .context("capture manifest block was not read")?;
-            anyhow::ensure!(
-                block.content_key == entry.content_key,
-                "capture manifest block {} was read under another content key",
-                entry.doc_id
-            );
-            Ok((block.bytes.clone(), block.field_commit_cid.clone()))
-        },
-    )?)
+    let tree = encoding::decode_capture_record(capture_version, stored, kind)?;
+    resolve_cached_tree(reader, tree, cache).await
+}
+
+/// Reads every block of `tree` not yet in `cache`, then reassembles its JSON
+/// from the cache: a cached block is still checked against the pin its
+/// parent holds.
+async fn resolve_cached_tree<R>(
+    reader: &R,
+    tree: encoding::ManifestTree,
+    cache: &mut CaptureReadCache,
+) -> std::result::Result<Value, CaptureReadError>
+where
+    R: CaptureBlockReader + Sync,
+{
+    read_manifest_tree(reader, &tree, &mut cache.blocks).await?;
+    Ok(encoding::resolve_tree(tree, |entry| {
+        let block = cache
+            .blocks
+            .get(&entry.doc_id)
+            .context("capture manifest block was not read")?;
+        anyhow::ensure!(
+            block.content_key == entry.content_key,
+            "capture manifest block {} was read under another content key",
+            entry.doc_id
+        );
+        Ok((block.bytes.clone(), block.field_commit_cid.clone()))
+    })?)
 }
 
 async fn read_manifest_tree<R>(
@@ -936,7 +700,7 @@ async fn read_manifest_tree<R>(
     cache: &mut std::collections::BTreeMap<String, CachedCaptureBlock>,
 ) -> std::result::Result<(), CaptureReadError>
 where
-    R: CaptureBaseReader + Sync,
+    R: CaptureBlockReader + Sync,
 {
     let leaves = manifest_tree_leaves(reader, tree, cache).await?;
     read_manifest_blocks(reader, &leaves, cache).await
@@ -948,7 +712,7 @@ pub async fn manifest_tree_leaves<R>(
     cache: &mut std::collections::BTreeMap<String, CachedCaptureBlock>,
 ) -> std::result::Result<Vec<encoding::ManifestEntry>, CaptureReadError>
 where
-    R: CaptureBaseReader + Sync,
+    R: CaptureBlockReader + Sync,
 {
     tree.validate()?;
     let mut entries = vec![tree.root.clone()];
@@ -992,7 +756,7 @@ async fn read_manifest_blocks<R>(
     cache: &mut std::collections::BTreeMap<String, CachedCaptureBlock>,
 ) -> std::result::Result<(), CaptureReadError>
 where
-    R: CaptureBaseReader + Sync,
+    R: CaptureBlockReader + Sync,
 {
     if entries.len() > encoding::MAX_MANIFEST_BLOCKS {
         return Err(anyhow::anyhow!(
@@ -1095,13 +859,13 @@ where
     Ok(())
 }
 
-pub async fn preload_manifest_blocks<R>(
+async fn preload_manifest_blocks<R>(
     reader: &R,
     manifests: &[Vec<encoding::ManifestEntry>],
     cache: &mut CaptureReadCache,
 ) -> Result<()>
 where
-    R: CaptureBaseReader + Sync,
+    R: CaptureBlockReader + Sync,
 {
     let mut union = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
@@ -1129,7 +893,7 @@ pub async fn preload_manifest_trees<R>(
     cache: &mut CaptureReadCache,
 ) -> Result<()>
 where
-    R: CaptureBaseReader + Sync,
+    R: CaptureBlockReader + Sync,
 {
     let mut pending = trees
         .iter()
@@ -1167,25 +931,6 @@ where
     Ok(())
 }
 
-#[cfg(any(test, feature = "test-fixtures"))]
-pub async fn manifest_leaf_entries<R>(
-    reader: &R,
-    record: encoding::DecodedRecord,
-) -> Result<Vec<encoding::ManifestEntry>>
-where
-    R: CaptureBaseReader + Sync,
-{
-    match record {
-        encoding::DecodedRecord::Manifest { blocks } => Ok(blocks),
-        encoding::DecodedRecord::Tree(tree) => {
-            manifest_tree_leaves(reader, &tree, &mut Default::default())
-                .await
-                .map_err(CaptureReadError::into_anyhow)
-        }
-        _ => Ok(Vec::new()),
-    }
-}
-
 async fn preload_isolate_verification_failures<R>(
     reader: &R,
     manifests: &[Vec<encoding::ManifestEntry>],
@@ -1193,7 +938,7 @@ async fn preload_isolate_verification_failures<R>(
     cache: &mut CaptureReadCache,
 ) -> Result<()>
 where
-    R: CaptureBaseReader + Sync,
+    R: CaptureBlockReader + Sync,
 {
     if let CaptureReadError::Store(error) = error {
         return Err(error.into());
@@ -1218,7 +963,7 @@ async fn decode_capture_json_from<R>(
     kind: CapturePayloadKind,
 ) -> std::result::Result<Value, CaptureReadError>
 where
-    R: CaptureBaseReader + Sync,
+    R: CaptureBlockReader + Sync,
 {
     decode_capture_json_from_cached(
         reader,
@@ -1238,7 +983,7 @@ async fn decode_capture_pair_selected_from<R>(
     want_provenance: bool,
 ) -> Result<(Option<Value>, Option<Value>)>
 where
-    R: CaptureBaseReader + Sync,
+    R: CaptureBlockReader + Sync,
 {
     let mut cache = CaptureReadCache::default();
     let request = if want_request {
@@ -1280,7 +1025,7 @@ async fn decode_capture_pair_from<R>(
     stored: &str,
 ) -> Result<(Value, Value)>
 where
-    R: CaptureBaseReader + Sync,
+    R: CaptureBlockReader + Sync,
 {
     let (request, provenance) =
         decode_capture_pair_selected_from(reader, capture_version, stored, true, true).await?;
@@ -1305,25 +1050,6 @@ pub async fn decode_capture_json(
     kind: CapturePayloadKind,
 ) -> Result<Value> {
     decode_capture_json_from(access, capture_version, stored, kind)
-        .await
-        .map_err(CaptureReadError::into_anyhow)
-}
-
-pub async fn decode_capture_pair_embedded(
-    node: &defra_node::Node,
-    capture_version: u32,
-    stored: &str,
-) -> Result<(Value, Value)> {
-    decode_capture_pair_from(node, capture_version, stored).await
-}
-
-pub async fn decode_capture_json_embedded(
-    node: &defra_node::Node,
-    capture_version: u32,
-    stored: &str,
-    kind: CapturePayloadKind,
-) -> Result<Value> {
-    decode_capture_json_from(node, capture_version, stored, kind)
         .await
         .map_err(CaptureReadError::into_anyhow)
 }

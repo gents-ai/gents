@@ -1,0 +1,4 @@
+---- MODULE MCShellOptimisticLineFailedOffStrip ----
+EXTENDS ShellOptimisticLine
+
+====

@@ -62,6 +62,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-session/src/request/streaming/canonical.rs", &["MessageKeyConflict::occurs_in"]),
     ("crates/gents-session/src/session/compaction_entries.rs", &["CompactionCursorNamesNoMessage::occurs_in", "CompactionCursorRegression::occurs_in", "CompactionIntegrityConflict::occurs_in", "StaleCompactionGeneration::occurs_in"]),
     ("crates/gents-session/src/session/output.rs", &["CanonicalOutputReadError::in_error"]),
+    ("crates/gents-session/src/session/prune_entries.rs", &["InvalidPruneCursor::occurs_in", "InvalidPruneSourceVersions::occurs_in", "PruneBelowReclaimFloor::occurs_in", "PruneIntegrityConflict::occurs_in", "StalePruneGeneration::occurs_in"]),
     ("crates/gents-store/src/config_client/error.rs", &["RerunRequest::note_in"]),
     ("crates/gents-store/src/config_client/retry.rs", &["access_owner"]),
     ("crates/gents-store/src/config_client/schema_gate.rs", &["SchemaChangeError::refused_in"]),

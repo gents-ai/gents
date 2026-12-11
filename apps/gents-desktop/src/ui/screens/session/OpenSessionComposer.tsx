@@ -207,7 +207,8 @@ export function OpenSessionComposer({
   const draftKey = useView((view) => view.draftKey);
   const [field, setField] = useDraftField(drafts, draftKey);
   const leaveHistory = history.leave;
-  useEffect(() => leaveHistory(), [draftKey, !!editing, leaveHistory]);
+  const isEditing = !!editing;
+  useEffect(() => leaveHistory(), [draftKey, isEditing, leaveHistory]);
   /* a phone opens a session to read it: the keyboard stays down until the
      person taps the field, as other chat apps behave; a narrow window with a
      pointer still focuses the composer */
@@ -235,7 +236,7 @@ export function OpenSessionComposer({
 
   const attachments = useAttachmentDraft(
     attachmentRoot,
-    blocked || readOnly !== null || !!editing,
+    blocked || readOnly !== null || isEditing,
     textarea,
   );
   const editAttachmentKey = `${draftKey}:queued-edit:${editing?.docId ?? "none"}`;
@@ -246,9 +247,9 @@ export function OpenSessionComposer({
     editAttachmentKey,
   );
   useEffect(() => {
-    if (!editing) return;
+    if (!isEditing) return;
     return () => writeAttachments(drafts, editAttachmentKey, () => []);
-  }, [drafts, editAttachmentKey, !!editing]);
+  }, [drafts, editAttachmentKey, isEditing]);
   const activeAttachments = editing ? editAttachments : attachments;
   const editAttachmentLimit =
     editing &&

@@ -1,4 +1,0 @@
----- MODULE MCTranscriptScrollObservation ----
-EXTENDS TranscriptScrollObservation
-
-====

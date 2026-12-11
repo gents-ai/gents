@@ -1,0 +1,7 @@
+{
+  "identifier": "run-on-startup",
+  "description": "The app's views read and set whether Gents starts when the person signs in, from Settings.",
+  "windows": ["main", "gents-view-*"],
+  "platforms": ["macOS", "linux", "windows"],
+  "permissions": ["run-on-startup"]
+}

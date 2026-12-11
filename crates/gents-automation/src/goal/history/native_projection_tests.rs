@@ -1,4 +1,5 @@
 use super::*;
+use crate::goal::test_helpers::grant_node_permissions;
 use crate::test_support::doubles::NativeReader;
 use gents_store::config_client::ConfigAccess;
 use std::io::Write;
@@ -54,16 +55,16 @@ async fn native_goal_projection_matches_full_history_with_fewer_reconstructions(
         gents_store::identity::resolve_agent_identity(db.node_identity.as_ref(), &binding).unwrap();
     let admin = ConfigAccess::local_as(node.clone(), ::identity::Did::new(owner).unwrap());
     let agent_did = ::identity::Did::new(agent.did()).unwrap();
-    for permission in [
-        gents_store::config_client::NodePermission::CollectionGet,
-        gents_store::config_client::NodePermission::DocumentRead,
-        gents_store::config_client::NodePermission::DocumentUpdate,
-    ] {
-        admin
-            .grant_node_permission(&agent_did, permission)
-            .await
-            .unwrap();
-    }
+    grant_node_permissions(
+        &admin,
+        &agent_did,
+        [
+            gents_store::config_client::NodePermission::CollectionGet,
+            gents_store::config_client::NodePermission::DocumentRead,
+            gents_store::config_client::NodePermission::DocumentUpdate,
+        ],
+    )
+    .await;
     let access =
         ConfigAccess::local_managed_agent(node.clone(), agent_did, agent.as_ref()).unwrap();
     let id = access.transact_write("test.goal_projection.seed", |txn| {

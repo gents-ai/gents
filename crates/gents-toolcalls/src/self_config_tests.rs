@@ -1,6 +1,5 @@
 use crate::test_support::self_config::{
-    call_config_tool, config, config_call, node_identity, take_agent_tool, test_plugins,
-    SelfConfigFixture,
+    config, config_call, config_request, node_identity, test_plugins, SelfConfigFixture,
 };
 use anyhow::Result;
 use gents_documents::patch::SelfConfigTarget;
@@ -21,27 +20,15 @@ use std::sync::Arc;
 async fn selected_configuration_requires_and_observes_user_grant() {
     let fixture = SelfConfigFixture::new("self-config-selected-grant").await;
     let tools = fixture.tools(&["tools"]);
-    let update =
-        |name| json!({"argv": ["tools", "update"], "set": {"display_name": name}}).to_string();
-    let tool = tools
-        .iter()
-        .find(|tool| tool.name() == CONFIG_TOOL_NAME)
-        .unwrap();
-    assert!(tool
-        .call(
-            update("Denied before grant"),
-            &gents_loop::tool::ToolCallEnvelope::default()
-        )
+    let update = |name| json!({"argv": ["tools", "update"], "set": {"display_name": name}});
+    assert!(config_request(&tools, update("Denied before grant"))
         .await
         .is_err());
 
     fixture.grant_selected_configuration().await;
-    tool.call(
-        update("Allowed"),
-        &gents_loop::tool::ToolCallEnvelope::default(),
-    )
-    .await
-    .expect("User grant permits the selected Agent update");
+    config_request(&tools, update("Allowed"))
+        .await
+        .expect("User grant permits the selected Agent update");
 
     let admin = gents_store::config_client::ConfigAccess::local_as(
         fixture.db.node.clone(),
@@ -71,11 +58,7 @@ async fn selected_configuration_requires_and_observes_user_grant() {
         )
         .await
         .unwrap();
-    assert!(tool
-        .call(
-            update("Denied after revocation"),
-            &gents_loop::tool::ToolCallEnvelope::default()
-        )
+    assert!(config_request(&tools, update("Denied after revocation"))
         .await
         .is_err());
 }
@@ -112,8 +95,7 @@ async fn a_digest_the_store_does_not_hold_points_at_the_built_pack_file() {
     for verb in ["update", "install"] {
         let error = config_call(&tools, &["pack", verb, &absent, "--digest", &absent])
             .await
-            .unwrap_err()
-            .to_string();
+            .unwrap_err();
         let failure: Value = serde_json::from_str(&error[error.find('{').unwrap()..]).unwrap();
         let message = failure["error"].as_str().unwrap();
         assert!(
@@ -167,7 +149,7 @@ async fn pack_list_pages_the_packs_the_home_store_holds() {
     let error = config_call(&tools, &["pack", "list", "--limit", "51"])
         .await
         .unwrap_err();
-    assert!(error.to_string().contains("between 1 and 50"), "{error}");
+    assert!(error.contains("between 1 and 50"), "{error}");
 
     let (_fixture, homeless) = signed_pack_tool("pack-list-homeless", test_plugins()).await;
     let page: Value =
@@ -255,8 +237,7 @@ async fn pack_update_without_a_version_asks_the_registry_and_fails_loudly_offlin
         &["pack", "preview", "update", "fixture/documents_fixture"],
     )
     .await
-    .unwrap_err()
-    .to_string();
+    .unwrap_err();
     assert!(
         error.contains("the newest version of fixture/documents_fixture could not be looked up"),
         "{error}"
@@ -271,8 +252,7 @@ async fn pack_update_without_a_version_asks_the_registry_and_fails_loudly_offlin
         ],
     )
     .await
-    .unwrap_err()
-    .to_string();
+    .unwrap_err();
     assert!(error.contains("is not installed"), "{error}");
 }
 
@@ -298,7 +278,7 @@ async fn pack_install_refuses_a_pack_shipped_job_block() {
         "--inference-slot",
         &slot,
     ];
-    let error = format!("{:#}", config_call(&tools, &argv).await.unwrap_err());
+    let error = config_call(&tools, &argv).await.unwrap_err();
     assert!(error.contains("operator install"), "{error}");
 
     // Under pack authority the block is judged as an operator install's: the
@@ -308,7 +288,7 @@ async fn pack_install_refuses_a_pack_shipped_job_block() {
     tool_config.enable_pack_install = true;
     tool_config.enable_pack_authority = true;
     let tools = fixture.tools_with_plugins(&tool_config, plugins);
-    let error = format!("{:#}", config_call(&tools, &argv).await.unwrap_err());
+    let error = config_call(&tools, &argv).await.unwrap_err();
     assert!(!error.contains("operator install"), "{error}");
     assert!(error.contains("acme/runner"), "{error}");
 }
@@ -325,22 +305,19 @@ async fn pack_install_refuses_tools_naming_an_unresolved_plugin() {
     let (_home, plugins) = crate::test_support::home_with_pack_dir(&dir);
     let (fixture, tools) = signed_pack_tool("pack-unresolved-plugin", plugins).await;
     let slot = format!("worker={}:inference", fixture.agent_did());
-    let error = format!(
-        "{:#}",
-        config_call(
-            &tools,
-            &[
-                "pack",
-                "preview",
-                "install",
-                "fixture/documents_fixture",
-                "--inference-slot",
-                &slot,
-            ],
-        )
-        .await
-        .unwrap_err()
-    );
+    let error = config_call(
+        &tools,
+        &[
+            "pack",
+            "preview",
+            "install",
+            "fixture/documents_fixture",
+            "--inference-slot",
+            &slot,
+        ],
+    )
+    .await
+    .unwrap_err();
     assert!(
         error.contains("acme/missing") && error.contains("fixture-worker-tools"),
         "{error}"
@@ -359,20 +336,20 @@ async fn automation_rejects_invalid_template_before_publication_and_can_recover(
     fixture.grant_selected_configuration().await;
     let tools = fixture.tools(&["automation"]);
     for verb in ["preview", "edit"] {
-        let error = call_config_tool(
+        let error = config_call(
             &tools,
-            vec![
-                "automation".into(),
-                verb.into(),
-                "task".into(),
-                "template-check".into(),
-                "--set".into(),
-                "prompt_template=\"{{.message}}\"".into(),
+            &[
+                "automation",
+                verb,
+                "task",
+                "template-check",
+                "--set",
+                "prompt_template=\"{{.message}}\"",
             ],
         )
         .await
         .unwrap_err();
-        assert!(format!("{error:#}").contains("MiniJinja"), "{error:#}");
+        assert!(error.contains("MiniJinja"), "{error}");
         let rows = fixture
             .user_access
             .execute("{ Task { task_id } }")
@@ -380,15 +357,15 @@ async fn automation_rejects_invalid_template_before_publication_and_can_recover(
             .unwrap();
         assert!(rows["data"]["Task"].as_array().unwrap().is_empty());
     }
-    call_config_tool(
+    config_call(
         &tools,
-        vec![
-            "automation".into(),
-            "edit".into(),
-            "task".into(),
-            "template-check".into(),
-            "--set".into(),
-            "prompt_template=\"Process {{ doc.message }}\"".into(),
+        &[
+            "automation",
+            "edit",
+            "task",
+            "template-check",
+            "--set",
+            "prompt_template=\"Process {{ doc.message }}\"",
         ],
     )
     .await
@@ -414,10 +391,6 @@ async fn automation_rejects_a_count_field_the_runtime_cannot_read_and_can_recove
         .add_collection("type SelfConfigProbe { batch: String flag: Boolean total: Int }")
         .await;
     let tools = fixture.tools(&["automation"]);
-    let tool = tools
-        .iter()
-        .find(|tool| tool.name() == CONFIG_TOOL_NAME)
-        .expect("config registered");
     let set = |count_field: &str| {
         json!({
             "argv": ["automation", "edit", "event-source"],
@@ -428,7 +401,6 @@ async fn automation_rejects_a_count_field_the_runtime_cannot_read_and_can_recove
                 "group": {"expected_count": {"source_field": count_field}}
             }
         })
-        .to_string()
     };
     for verb in ["preview", "edit"] {
         let argv = json!({
@@ -439,13 +411,8 @@ async fn automation_rejects_a_count_field_the_runtime_cannot_read_and_can_recove
                 "correlation_field": "batch",
                 "group": {"expected_count": {"source_field": "flag"}}
             }
-        })
-        .to_string();
-        let error = tool
-            .call(argv, &gents_loop::tool::ToolCallEnvelope::default())
-            .await
-            .unwrap_err();
-        let diagnostic = format!("{error:#}");
+        });
+        let diagnostic = config_request(&tools, argv).await.unwrap_err();
         assert!(
             diagnostic.contains("cannot carry the count"),
             "{diagnostic}"
@@ -461,9 +428,7 @@ async fn automation_rejects_a_count_field_the_runtime_cannot_read_and_can_recove
             "a refused event source publishes no row"
         );
     }
-    tool.call(set("total"), &gents_loop::tool::ToolCallEnvelope::default())
-        .await
-        .unwrap();
+    config_request(&tools, set("total")).await.unwrap();
     let rows = fixture
         .user_access
         .execute("{ EventSource { event_source_id group } }")
@@ -489,11 +454,10 @@ async fn skill_import_previews_without_writes_and_requires_file_authority() {
     let mut grants = config(&["tools", "agent"]);
     grants.agent_did = fixture.agent_did().to_owned();
     grants.preview = true;
-    let command = |args: &[&str]| args.iter().map(|s| (*s).to_owned()).collect();
     let denied_tools = fixture.tools_with_config(&grants);
-    let denied = call_config_tool(
+    let denied = config_call(
         &denied_tools,
-        command(&["skill", "import", "review", file.to_str().unwrap()]),
+        &["skill", "import", "review", file.to_str().unwrap()],
     )
     .await
     .unwrap_err();
@@ -522,14 +486,14 @@ async fn skill_import_previews_without_writes_and_requires_file_authority() {
         "Outside the effective root.",
     )
     .unwrap();
-    let rejected = call_config_tool(
+    let rejected = config_call(
         &tools,
-        command(&[
+        &[
             "skill",
             "import",
             "outside",
             outside.path().to_str().unwrap(),
-        ]),
+        ],
     )
     .await
     .unwrap_err();
@@ -537,20 +501,18 @@ async fn skill_import_previews_without_writes_and_requires_file_authority() {
         rejected.contains("outside the allowed tool root"),
         "{rejected}"
     );
-    assert!(
-        call_config_tool(&tools, command(&["skill", "get", "outside"]))
-            .await
-            .is_err()
-    );
-    let preview = call_config_tool(
+    assert!(config_call(&tools, &["skill", "get", "outside"])
+        .await
+        .is_err());
+    let preview = config_call(
         &tools,
-        command(&[
+        &[
             "skill",
             "preview",
             "import",
             "review",
             file.to_str().unwrap(),
-        ]),
+        ],
     )
     .await
     .unwrap();
@@ -558,38 +520,36 @@ async fn skill_import_previews_without_writes_and_requires_file_authority() {
         serde_json::from_str::<Value>(&preview).unwrap()["committed"],
         false
     );
-    assert!(
-        call_config_tool(&tools, command(&["skill", "get", "review"]))
-            .await
-            .is_err()
-    );
-    call_config_tool(
+    assert!(config_call(&tools, &["skill", "get", "review"])
+        .await
+        .is_err());
+    config_call(
         &tools,
-        command(&["skill", "import", "review", root.path().to_str().unwrap()]),
+        &["skill", "import", "review", root.path().to_str().unwrap()],
     )
     .await
     .unwrap();
-    assert!(call_config_tool(
+    assert!(config_call(
         &tools,
-        command(&["skill", "import", "review", file.to_str().unwrap()])
+        &["skill", "import", "review", file.to_str().unwrap()]
     )
     .await
     .is_err());
-    let read = call_config_tool(&tools, command(&["skill", "get", "review"]))
+    let read = config_call(&tools, &["skill", "get", "review"])
         .await
         .unwrap();
     assert!(read.contains("Check the diff carefully."));
     assert!(read.contains("source_directory"));
     assert!(read.contains(root.path().canonicalize().unwrap().to_str().unwrap()));
-    call_config_tool(
+    config_call(
         &tools,
-        command(&[
+        &[
             "agent",
             "context",
             "edit",
             "--set",
             "skill_ids=[\"review\"]",
-        ]),
+        ],
     )
     .await
     .unwrap();
@@ -626,21 +586,20 @@ async fn configuration_discovery_is_read_only_root_bounded_and_sanitized() {
     let mut grants = config(&["tools"]);
     grants.agent_did = fixture.agent_did().to_owned();
     let denied_tools = fixture.tools_with_config(&grants);
-    let command = |args: &[&str]| args.iter().map(|value| (*value).to_owned()).collect();
-    let help = call_config_tool(&denied_tools, command(&["help", "discovery"]))
+    let help = config_call(&denied_tools, &["help", "discovery"])
         .await
         .unwrap();
     assert!(help.starts_with("discovery: "), "{help}");
-    let legacy = call_config_tool(&denied_tools, command(&["discover", "scan"]))
+    let legacy = config_call(&denied_tools, &["discover", "scan"])
         .await
         .unwrap_err();
     assert!(
         legacy.contains("unknown config resource or command"),
         "{legacy}"
     );
-    let denied = call_config_tool(
+    let denied = config_call(
         &denied_tools,
-        command(&[
+        &[
             "discovery",
             "scan",
             "--source",
@@ -648,14 +607,14 @@ async fn configuration_discovery_is_read_only_root_bounded_and_sanitized() {
             "codex",
             "user",
             source.to_str().unwrap(),
-        ]),
+        ],
     )
     .await
     .unwrap_err();
     assert!(denied.contains("file read permission"), "{denied}");
-    let unsupported = call_config_tool(
+    let unsupported = config_call(
         &denied_tools,
-        command(&[
+        &[
             "discovery",
             "scan",
             "--source",
@@ -663,7 +622,7 @@ async fn configuration_discovery_is_read_only_root_bounded_and_sanitized() {
             "grok",
             "user",
             source.to_str().unwrap(),
-        ]),
+        ],
     )
     .await
     .unwrap_err();
@@ -695,9 +654,9 @@ async fn configuration_discovery_is_read_only_root_bounded_and_sanitized() {
         .unwrap();
     let tools = fixture.tools_with_config(&grants);
     let outside = tempfile::tempdir().unwrap();
-    let outside_error = call_config_tool(
+    let outside_error = config_call(
         &tools,
-        command(&[
+        &[
             "discovery",
             "scan",
             "--source",
@@ -705,7 +664,7 @@ async fn configuration_discovery_is_read_only_root_bounded_and_sanitized() {
             "codex",
             "user",
             outside.path().to_str().unwrap(),
-        ]),
+        ],
     )
     .await
     .unwrap_err();
@@ -713,9 +672,9 @@ async fn configuration_discovery_is_read_only_root_bounded_and_sanitized() {
         outside_error.contains("outside the allowed tool root"),
         "{outside_error}"
     );
-    let output = call_config_tool(
+    let output = config_call(
         &tools,
-        command(&[
+        &[
             "discovery",
             "scan",
             "--source",
@@ -723,7 +682,7 @@ async fn configuration_discovery_is_read_only_root_bounded_and_sanitized() {
             "codex",
             "user",
             source.to_str().unwrap(),
-        ]),
+        ],
     )
     .await
     .unwrap();
@@ -823,23 +782,23 @@ async fn setup_discovery_clarification_apply_and_verification_preserve_disabled_
     .await
     .unwrap();
     let tools = fixture.tools_with_config(&grants);
-    let scan = vec![
-        "discovery".into(),
-        "scan".into(),
-        "--source".into(),
-        "fixture-user-codex".into(),
-        "codex".into(),
-        "user".into(),
-        user_root.to_string_lossy().into_owned(),
-        "--source".into(),
-        "fixture-project-codex".into(),
-        "codex".into(),
-        "project".into(),
-        project_root.to_string_lossy().into_owned(),
+    let scan = [
+        "discovery",
+        "scan",
+        "--source",
+        "fixture-user-codex",
+        "codex",
+        "user",
+        &user_root.to_string_lossy(),
+        "--source",
+        "fixture-project-codex",
+        "codex",
+        "project",
+        &project_root.to_string_lossy(),
     ];
 
     let discovered: ConfigurationDiscoveryInventory =
-        serde_json::from_str(&call_config_tool(&tools, scan.clone()).await.unwrap()).unwrap();
+        serde_json::from_str(&config_call(&tools, &scan).await.unwrap()).unwrap();
     assert!(discovered
         .sources
         .iter()
@@ -881,13 +840,9 @@ async fn setup_discovery_clarification_apply_and_verification_preserve_disabled_
             >= 2
     );
 
-    let command = |args: &[&str]| args.iter().map(|value| (*value).to_owned()).collect();
-    let context_before = call_config_tool(
-        &tools,
-        command(&["agent", "context", "get", "--agent", &agent_did]),
-    )
-    .await
-    .unwrap();
+    let context_before = config_call(&tools, &["agent", "context", "get", "--agent", &agent_did])
+        .await
+        .unwrap();
     async fn runtime_backend(
         access: &gents_store::config_client::ConfigAccess,
         owner: &str,
@@ -929,16 +884,16 @@ async fn setup_discovery_clarification_apply_and_verification_preserve_disabled_
         serde_json::to_string(&approved_prompt).unwrap()
     );
     let preview: Value = serde_json::from_str(
-        &call_config_tool(
+        &config_call(
             &tools,
-            vec![
-                "agent".into(),
-                "context".into(),
-                "preview".into(),
-                "--agent".into(),
-                agent_did.clone(),
-                "--set".into(),
-                prompt_patch.clone(),
+            &[
+                "agent",
+                "context",
+                "preview",
+                "--agent",
+                &agent_did,
+                "--set",
+                &prompt_patch,
             ],
         )
         .await
@@ -947,38 +902,32 @@ async fn setup_discovery_clarification_apply_and_verification_preserve_disabled_
     .unwrap();
     assert_eq!(preview["committed"], false);
     assert_eq!(
-        call_config_tool(
-            &tools,
-            command(&["agent", "context", "get", "--agent", &agent_did]),
-        )
-        .await
-        .unwrap(),
+        config_call(&tools, &["agent", "context", "get", "--agent", &agent_did])
+            .await
+            .unwrap(),
         context_before,
         "preview must not apply the proposal"
     );
 
-    call_config_tool(
+    config_call(
         &tools,
-        vec![
-            "agent".into(),
-            "context".into(),
-            "edit".into(),
-            "--agent".into(),
-            agent_did.clone(),
-            "--set".into(),
-            prompt_patch,
+        &[
+            "agent",
+            "context",
+            "edit",
+            "--agent",
+            &agent_did,
+            "--set",
+            &prompt_patch,
         ],
     )
     .await
     .unwrap();
 
     let verified: Value = serde_json::from_str(
-        &call_config_tool(
-            &tools,
-            command(&["agent", "context", "get", "--agent", &agent_did]),
-        )
-        .await
-        .unwrap(),
+        &config_call(&tools, &["agent", "context", "get", "--agent", &agent_did])
+            .await
+            .unwrap(),
     )
     .unwrap();
     assert_eq!(verified["document"]["system_prompt"], approved_prompt);
@@ -997,7 +946,7 @@ async fn setup_discovery_clarification_apply_and_verification_preserve_disabled_
     );
 
     let verified_discovery: ConfigurationDiscoveryInventory =
-        serde_json::from_str(&call_config_tool(&tools, scan).await.unwrap()).unwrap();
+        serde_json::from_str(&config_call(&tools, &scan).await.unwrap()).unwrap();
     let verified_disabled = verified_discovery
         .items
         .iter()
@@ -1013,17 +962,12 @@ async fn datastore_preview_create_and_sparse_edit_use_owned_patch_path() {
     fixture.grant_selected_configuration().await;
     fixture.grant_engineer_tool_sources().await;
     let tools = fixture.tools(&["tools"]);
-    let command = |args: &[&str]| args.iter().map(|s| (*s).to_owned()).collect();
-    let expected_help = call_config_tool(&tools, command(&["help", "datastore"]))
-        .await
-        .unwrap();
+    let expected_help = config_call(&tools, &["help", "datastore"]).await.unwrap();
     assert_eq!(
-        call_config_tool(&tools, command(&["datastore", "--help"]))
-            .await
-            .unwrap(),
+        config_call(&tools, &["datastore", "--help"]).await.unwrap(),
         expected_help
     );
-    let create_help = call_config_tool(&tools, command(&["datastore", "preview", "create", "-h"]))
+    let create_help = config_call(&tools, &["datastore", "preview", "create", "-h"])
         .await
         .unwrap();
     assert!(
@@ -1036,7 +980,7 @@ async fn datastore_preview_create_and_sparse_edit_use_owned_patch_path() {
     );
     assert!(!create_help.contains("Recipe:"), "{create_help}");
     assert_eq!(
-        call_config_tool(&tools, command(&["datastore", "help", "create"]))
+        config_call(&tools, &["datastore", "help", "create"])
             .await
             .unwrap(),
         create_help
@@ -1051,19 +995,19 @@ async fn datastore_preview_create_and_sparse_edit_use_owned_patch_path() {
             "display_name=\"Test\"",
         ],
     ] {
-        let error = call_config_tool(&tools, command(&args)).await.unwrap_err();
+        let error = config_call(&tools, &args).await.unwrap_err();
         assert!(error.contains("missing SURFACE_ID"), "{error}");
     }
-    let preview = call_config_tool(
+    let preview = config_call(
         &tools,
-        command(&[
+        &[
             "datastore",
             "preview",
             "create",
             "jobs",
             "--set",
             "display_name=\"Jobs\"",
-        ]),
+        ],
     )
     .await
     .unwrap();
@@ -1071,54 +1015,32 @@ async fn datastore_preview_create_and_sparse_edit_use_owned_patch_path() {
         serde_json::from_str::<Value>(&preview).unwrap()["committed"],
         false
     );
-    let config_tool = tools
-        .iter()
-        .find(|tool| tool.name() == CONFIG_TOOL_NAME)
-        .unwrap();
-    let named_preview = config_tool
-        .call(
-            json!({
-                "argv":["datastore","preview","create"],
-                "target_id":"jobs",
-                "set":{"display_name":"Jobs"}
-            })
-            .to_string(),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
-        .await
-        .unwrap();
+    let named_preview = config_request(
+        &tools,
+        json!({
+            "argv":["datastore","preview","create"],
+            "target_id":"jobs",
+            "set":{"display_name":"Jobs"}
+        }),
+    )
+    .await
+    .unwrap();
     let mut mailbox_args = json!({
         "argv":["datastore","preview","create"],
         "target_id":"host-attention",
         "options":{"mailbox":{"identity":{"mode":"condition","key":"host-health"},"kind":"flag","action":"ack"}},
         "set":{"enabled":true}
     });
-    let mailbox_preview: Value = serde_json::from_str(
-        &config_tool
-            .call(
-                mailbox_args.to_string(),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
-            .await
-            .unwrap(),
-    )
-    .unwrap();
+    let mailbox_preview: Value =
+        serde_json::from_str(&config_request(&tools, mailbox_args.clone()).await.unwrap()).unwrap();
     assert_eq!(mailbox_preview["committed"], false);
-    assert!(
-        call_config_tool(&tools, command(&["datastore", "get", "host-attention"]))
-            .await
-            .is_err()
-    );
-    mailbox_args["argv"] = json!(["datastore", "create"]);
-    config_tool
-        .call(
-            mailbox_args.to_string(),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
+    assert!(config_call(&tools, &["datastore", "get", "host-attention"])
         .await
-        .unwrap();
+        .is_err());
+    mailbox_args["argv"] = json!(["datastore", "create"]);
+    config_request(&tools, mailbox_args).await.unwrap();
     let mailbox_created: Value = serde_json::from_str(
-        &call_config_tool(&tools, command(&["datastore", "get", "host-attention"]))
+        &config_call(&tools, &["datastore", "get", "host-attention"])
             .await
             .unwrap(),
     )
@@ -1135,56 +1057,53 @@ async fn datastore_preview_create_and_sparse_edit_use_owned_patch_path() {
         serde_json::from_str::<Value>(&named_preview).unwrap(),
         serde_json::from_str::<Value>(&preview).unwrap()
     );
-    let error = config_tool
-        .call(
-            json!({"argv":["datastore","create"],"set":{"display_name":"Test"}}).to_string(),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
-        .await
-        .unwrap_err();
-    assert!(error.to_string().contains("missing SURFACE_ID"));
-    assert!(
-        call_config_tool(&tools, command(&["datastore", "get", "jobs"]))
-            .await
-            .is_err()
-    );
-    call_config_tool(
+    let error = config_request(
         &tools,
-        command(&[
+        json!({"argv":["datastore","create"],"set":{"display_name":"Test"}}),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.contains("missing SURFACE_ID"));
+    assert!(config_call(&tools, &["datastore", "get", "jobs"])
+        .await
+        .is_err());
+    config_call(
+        &tools,
+        &[
             "datastore",
             "create",
             "jobs",
             "--set",
             "display_name=\"Jobs\"",
-        ]),
+        ],
     )
     .await
     .unwrap();
-    assert!(call_config_tool(
+    assert!(config_call(
         &tools,
-        command(&[
+        &[
             "datastore",
             "create",
             "jobs",
             "--set",
             "display_name=\"Duplicate\"",
-        ])
+        ]
     )
     .await
     .is_err());
-    assert!(call_config_tool(
+    assert!(config_call(
         &tools,
-        command(&["datastore", "edit", "jobs", "--set", "node_did=\"foreign\"",])
+        &["datastore", "edit", "jobs", "--set", "node_did=\"foreign\"",]
     )
     .await
     .is_err());
-    call_config_tool(
+    config_call(
         &tools,
-        command(&["datastore", "edit", "jobs", "--set", "tags=[\"user:keep\"]"]),
+        &["datastore", "edit", "jobs", "--set", "tags=[\"user:keep\"]"],
     )
     .await
     .unwrap();
-    let actual = call_config_tool(&tools, command(&["datastore", "get", "jobs"]))
+    let actual = config_call(&tools, &["datastore", "get", "jobs"])
         .await
         .unwrap();
     assert!(actual.contains("Jobs"));
@@ -1194,13 +1113,10 @@ async fn datastore_preview_create_and_sparse_edit_use_owned_patch_path() {
         .add_collection("type ConfiguredWork { message: String }")
         .await;
     let entries = r#"entries=[{"tool_name":"submit_work","collection":"ConfiguredWork","fields":[{"name":"message","required":true}]}]"#;
-    call_config_tool(
-        &tools,
-        command(&["datastore", "edit", "jobs", "--set", entries]),
-    )
-    .await
-    .unwrap();
-    let entry_read = call_config_tool(&tools, command(&["datastore", "get", "jobs"]))
+    config_call(&tools, &["datastore", "edit", "jobs", "--set", entries])
+        .await
+        .unwrap();
+    let entry_read = config_call(&tools, &["datastore", "get", "jobs"])
         .await
         .unwrap();
     let entry_read: Value = serde_json::from_str(&entry_read).unwrap();
@@ -1208,16 +1124,16 @@ async fn datastore_preview_create_and_sparse_edit_use_owned_patch_path() {
         entry_read["document"]["entries"]["entries"][0]["tool_name"],
         "submit_work"
     );
-    assert!(call_config_tool(
+    assert!(config_call(
         &tools,
-        command(&[
+        &[
             "datastore",
             "preview",
             "edit",
             "jobs",
             "--set",
             r#"entries=[{"tool_name":"submit_work","collection":"ConfiguredWork","fields":[{"name":"bad-name"}]}]"#
-        ])
+        ]
     )
     .await
     .is_err());
@@ -1248,9 +1164,9 @@ async fn datastore_preview_create_and_sparse_edit_use_owned_patch_path() {
         &["datastore", "preview", "edit"][..],
         &["datastore", "edit"],
     ] {
-        call_config_tool(
+        config_call(
             &tools,
-            command(&[verb, &["jobs", "--set", "display_name=\"Engineer jobs\""]].concat()),
+            &[verb, &["jobs", "--set", "display_name=\"Engineer jobs\""]].concat(),
         )
         .await
         .unwrap();
@@ -1263,77 +1179,34 @@ async fn structured_config_preview_and_apply_match_the_lean_model() {
         let fixture = SelfConfigFixture::new("structured-config").await;
         fixture.grant_selected_configuration().await;
         let tools = fixture.tools(&["agent"]);
-        let tool = tools
-            .iter()
-            .find(|tool| tool.name() == CONFIG_TOOL_NAME)
-            .unwrap();
-        let read = json!({"argv":["agent","context","get"]}).to_string();
-        let before = tool
-            .call(read.clone(), &gents_loop::tool::ToolCallEnvelope::default())
-            .await
-            .unwrap();
+        let read = ["agent", "context", "get"];
+        let before = config_call(&tools, &read).await.unwrap();
         let prompt = case.input.prompt.clone();
         let mut request =
             json!({"argv":["agent","context","preview"],"set":{"system_prompt":prompt}});
-        let preview: Value = serde_json::from_str(
-            &tool
-                .call(
-                    request.to_string(),
-                    &gents_loop::tool::ToolCallEnvelope::default(),
-                )
-                .await
-                .unwrap(),
-        )
-        .unwrap();
+        let preview: Value =
+            serde_json::from_str(&config_request(&tools, request.clone()).await.unwrap()).unwrap();
         let preview_committed = preview["committed"]
             .as_bool()
             .expect("preview reports whether it committed");
         let preview_mutation_entered = preview["config_execution"]["mutation_entered"]
             .as_bool()
             .expect("preview reports whether it entered the write path");
-        let unchanged_after_preview = tool
-            .call(read.clone(), &gents_loop::tool::ToolCallEnvelope::default())
-            .await
-            .unwrap()
-            == before;
+        let unchanged_after_preview = config_call(&tools, &read).await.unwrap() == before;
         request["argv"][2] = json!("edit");
-        let applied: Value = serde_json::from_str(
-            &tool
-                .call(
-                    request.to_string(),
-                    &gents_loop::tool::ToolCallEnvelope::default(),
-                )
-                .await
-                .unwrap(),
-        )
-        .unwrap();
+        let applied: Value =
+            serde_json::from_str(&config_request(&tools, request.clone()).await.unwrap()).unwrap();
         let applied_mutation_entered = applied["config_execution"]["mutation_entered"]
             .as_bool()
             .expect("apply reports whether it entered the write path");
-        let after: Value = serde_json::from_str(
-            &tool
-                .call(read.clone(), &gents_loop::tool::ToolCallEnvelope::default())
-                .await
-                .unwrap(),
-        )
-        .unwrap();
+        let after: Value =
+            serde_json::from_str(&config_call(&tools, &read).await.unwrap()).unwrap();
         let stored_prompt_matches =
             after["document"]["system_prompt"].as_str() == Some(prompt.as_str());
         request["set"] = json!({"node_did":"foreign"});
-        let foreign_refused = tool
-            .call(
-                request.to_string(),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
-            .await
-            .is_err();
-        let after_refusal: Value = serde_json::from_str(
-            &tool
-                .call(read, &gents_loop::tool::ToolCallEnvelope::default())
-                .await
-                .unwrap(),
-        )
-        .unwrap();
+        let foreign_refused = config_request(&tools, request).await.is_err();
+        let after_refusal: Value =
+            serde_json::from_str(&config_call(&tools, &read).await.unwrap()).unwrap();
         let unchanged_after_refusal = after_refusal == after;
         case.check(TraceOutput {
             preview_committed,
@@ -1384,12 +1257,7 @@ async fn outcome_schema_error_returns_an_executable_schema_recovery() {
         json!({"argv":["event-source","create","deliveries"],"set":{"source_collection":"Delivery","event_kind":"created"}}),
         json!({"argv":["task","create","handle"],"set":{"prompt_template":"Handle {{ doc.body }}","emit_outcome":true}}),
     ] {
-        tool.call(
-            call.to_string(),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
-        .await
-        .unwrap();
+        config_request(&tools, call).await.unwrap();
     }
     let trigger = json!({"argv":["trigger","create","on-delivery"],"set":{"task_id":"handle","source":{"kind":"event","event_source_id":"deliveries"}}});
     let error = tool
@@ -1434,12 +1302,7 @@ async fn outcome_schema_error_returns_an_executable_schema_recovery() {
     )
     .await
     .unwrap();
-    tool.call(
-        trigger.to_string(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
-    )
-    .await
-    .unwrap();
+    config_request(&tools, trigger).await.unwrap();
     let rows = fixture
         .user_access
         .execute("{ Trigger { trigger_id } }")
@@ -1493,12 +1356,9 @@ async fn config_errors_name_the_next_call() {
         skill["recovery"]["next_call"],
         json!({"argv":["skill","list"]})
     );
-    tool.call(
-        skill["recovery"]["next_call"].to_string(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
-    )
-    .await
-    .unwrap();
+    config_request(&tools, skill["recovery"]["next_call"].clone())
+        .await
+        .unwrap();
     assert_eq!(skill["config_execution"]["mutation_entered"], false);
 
     let tools_ref = failure(json!({"argv":["agent","context","preview"],"options":{"agent":builder},"set":{"tools_id":"proposed-tools"}})).await;
@@ -1512,17 +1372,16 @@ async fn config_errors_name_the_next_call() {
         tools_ref["recovery"]["next_call"],
         json!({"argv":["tools","list"]})
     );
-    tool.call(
-        tools_ref["recovery"]["next_call"].to_string(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
+    config_request(&tools, tools_ref["recovery"]["next_call"].clone())
+        .await
+        .unwrap();
+
+    let aliased = config_request(
+        &tools,
+        json!({"argv":["agent","context","preview","edit"],"options":{"agent":builder},"set":{"skill_ids":[]}}),
     )
     .await
     .unwrap();
-
-    let aliased = tool
-        .call(json!({"argv":["agent","context","preview","edit"],"options":{"agent":builder},"set":{"skill_ids":[]}}).to_string(), &gents_loop::tool::ToolCallEnvelope::default())
-        .await
-        .unwrap();
     assert!(aliased.contains("\"committed\": false"), "{aliased}");
     let stray =
         failure(json!({"argv":["agent","context","edit","builder"],"set":{"skill_ids":[]}})).await;
@@ -1640,13 +1499,12 @@ async fn config_execution_receipts_separate_rejected_syntax_from_write_dispatch(
         );
     }
     let read: Value = serde_json::from_str(
-        &tool
-            .call(
-                json!({"argv":["datastore","get"],"target_id":"notifications"}).to_string(),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
-            .await
-            .unwrap(),
+        &config_request(
+            &tools,
+            json!({"argv":["datastore","get"],"target_id":"notifications"}),
+        )
+        .await
+        .unwrap(),
     )
     .unwrap();
     assert_eq!(read["config_execution"]["mutation_entered"], false);
@@ -1662,7 +1520,7 @@ async fn config_execution_receipts_separate_rejected_syntax_from_write_dispatch(
 async fn agent_category_gates_the_tool() {
     let fixture = SelfConfigFixture::new("agent-gate").await;
     let without_agent = fixture.tools(&["tools"]);
-    let error = call_config_tool(&without_agent, vec!["agent".into(), "list".into()])
+    let error = config_call(&without_agent, &["agent", "list"])
         .await
         .expect_err("catalog read requires agent grant");
     assert!(error.contains("not granted"), "{error}");
@@ -1685,19 +1543,13 @@ async fn agent_only_grant_cannot_acquire_node_authority_and_writes_require_exact
     // The agent category exposes the Agent command (NodeProvisioning.agentCommandExposed);
     // catalog operations are refused before any write because the Agent does
     // not hold manage_agents (SelfConfig.catalog_refused_without_grants).
-    call_config_tool(&tools, vec!["agent".into(), "list".into()])
+    config_call(&tools, &["agent", "list"])
         .await
         .expect("agent authority can read the agent catalog");
     let preview: Value = serde_json::from_str(
-        &call_config_tool(
-            &tools,
-            ["agent", "preview", "default", current]
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-        )
-        .await
-        .expect("a refused preview is an answer"),
+        &config_call(&tools, &["agent", "preview", "default", current])
+            .await
+            .expect("a refused preview is an answer"),
     )
     .unwrap();
     assert_eq!(preview["refusal"], "catalog_not_held", "{preview}");
@@ -1715,19 +1567,19 @@ async fn agent_only_grant_cannot_acquire_node_authority_and_writes_require_exact
             "--default",
         ],
     ] {
-        let error = call_config_tool(&tools, argv.into_iter().map(str::to_owned).collect())
+        let error = config_call(&tools, &argv)
             .await
             .expect_err("agent-only authority cannot manage the node catalog");
         assert!(error.contains("manage_agents"), "{error}");
     }
-    let edited = call_config_tool(
+    let edited = config_call(
         &tools,
-        vec![
-            "agent".into(),
-            "update".into(),
-            current.into(),
-            "--set".into(),
-            r#"display_name="Renamed""#.into(),
+        &[
+            "agent",
+            "update",
+            current,
+            "--set",
+            r#"display_name="Renamed""#,
         ],
     )
     .await
@@ -1767,17 +1619,9 @@ async fn config_lists_are_bounded_paginated_and_inference_inventory_is_read_only
     // `agent get` of a listed row may name this Agent, whose own read needs the
     // agent category; the catalog alone reaches only other Agents.
     let tools = fixture.tools(&["node", "agent", "profile", "backend"]);
-    let config = tools
-        .iter()
-        .find(|tool| tool.name() == CONFIG_TOOL_NAME)
-        .unwrap();
 
     let first: Value = serde_json::from_str(
-        &config
-            .call(
-                json!({"argv":["agent", "list", "--limit", "1"]}).to_string(),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
+        &config_call(&tools, &["agent", "list", "--limit", "1"])
             .await
             .unwrap(),
     )
@@ -1786,24 +1630,19 @@ async fn config_lists_are_bounded_paginated_and_inference_inventory_is_read_only
     assert_eq!(first["page"]["truncated"], true);
     let cursor = first["page"]["next_cursor"].as_str().unwrap();
     let second: Value = serde_json::from_str(
-        &config
-            .call(
-                json!({"argv":["agent", "list", "--limit", "1", "--cursor", cursor]}).to_string(),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
-            .await
-            .unwrap(),
+        &config_call(
+            &tools,
+            &["agent", "list", "--limit", "1", "--cursor", cursor],
+        )
+        .await
+        .unwrap(),
     )
     .unwrap();
     assert_ne!(first["agents"][0], second["agents"][0]);
 
     let agent_did = first["agents"][0]["agent_did"].as_str().unwrap();
     let inspected: Value = serde_json::from_str(
-        &config
-            .call(
-                json!({"argv":["agent", "get", agent_did]}).to_string(),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
+        &config_call(&tools, &["agent", "get", agent_did])
             .await
             .unwrap(),
     )
@@ -1812,11 +1651,7 @@ async fn config_lists_are_bounded_paginated_and_inference_inventory_is_read_only
 
     for resource in ["profile", "backend"] {
         let inventory: Value = serde_json::from_str(
-            &config
-                .call(
-                    json!({"argv":[resource, "list", "--limit", "2"]}).to_string(),
-                    &gents_loop::tool::ToolCallEnvelope::default(),
-                )
+            &config_call(&tools, &[resource, "list", "--limit", "2"])
                 .await
                 .unwrap(),
         )
@@ -1862,72 +1697,57 @@ async fn config_creates_and_discovers_an_unauthenticated_local_backend() {
     let tools = fixture.tools(&["backend", "profile"]);
     let endpoint = format!("http://{address}/v1");
     let profiles_before: Value = serde_json::from_str(
-        &call_config_tool(
-            &tools,
-            vec![
-                "profile".into(),
-                "list".into(),
-                "--limit".into(),
-                "50".into(),
-            ],
-        )
-        .await
-        .unwrap(),
+        &config_call(&tools, &["profile", "list", "--limit", "50"])
+            .await
+            .unwrap(),
     )
     .unwrap();
-    let create = vec![
-        "backend".into(),
-        "preview".into(),
-        "create".into(),
-        "fixture-local".into(),
-        "--endpoint".into(),
-        endpoint.clone(),
-        "--name".into(),
-        "Fixture local".into(),
+    let create = [
+        "backend",
+        "preview",
+        "create",
+        "fixture-local",
+        "--endpoint",
+        &endpoint,
+        "--name",
+        "Fixture local",
     ];
     let preview: Value =
-        serde_json::from_str(&call_config_tool(&tools, create.clone()).await.unwrap()).unwrap();
+        serde_json::from_str(&config_call(&tools, &create).await.unwrap()).unwrap();
     assert_eq!(preview["committed"], false);
-    assert!(call_config_tool(
+    assert!(config_call(&tools, &["backend", "get", "fixture-local"])
+        .await
+        .is_err());
+    assert!(config_call(
         &tools,
-        vec!["backend".into(), "get".into(), "fixture-local".into()]
-    )
-    .await
-    .is_err());
-    assert!(call_config_tool(
-        &tools,
-        vec![
-            "backend".into(),
-            "preview".into(),
-            "create".into(),
-            "credential-backend".into(),
-            "--endpoint".into(),
-            endpoint.clone(),
-            "--auth".into(),
-            "secret".into(),
-        ],
+        &[
+            "backend",
+            "preview",
+            "create",
+            "credential-backend",
+            "--endpoint",
+            &endpoint,
+            "--auth",
+            "secret"
+        ]
     )
     .await
     .unwrap_err()
     .contains("unknown backend create option --auth"));
 
-    let mut apply = create;
+    let mut apply = create.to_vec();
     apply.remove(1);
-    let created: Value =
-        serde_json::from_str(&call_config_tool(&tools, apply.clone()).await.unwrap()).unwrap();
+    let created: Value = serde_json::from_str(&config_call(&tools, &apply).await.unwrap()).unwrap();
     assert_eq!(created["committed"], true);
-    assert!(call_config_tool(&tools, apply)
+    assert!(config_call(&tools, &apply)
         .await
         .unwrap_err()
         .contains("already exists"));
 
     let discovered: Value = serde_json::from_str(
-        &call_config_tool(
-            &tools,
-            vec!["backend".into(), "discover".into(), "fixture-local".into()],
-        )
-        .await
-        .unwrap(),
+        &config_call(&tools, &["backend", "discover", "fixture-local"])
+            .await
+            .unwrap(),
     )
     .unwrap();
     assert_eq!(discovered["endpoint"], endpoint);
@@ -1941,17 +1761,9 @@ async fn config_creates_and_discovers_an_unauthenticated_local_backend() {
         .unwrap()
         .contains("did not create a profile"));
     let profiles_after: Value = serde_json::from_str(
-        &call_config_tool(
-            &tools,
-            vec![
-                "profile".into(),
-                "list".into(),
-                "--limit".into(),
-                "50".into(),
-            ],
-        )
-        .await
-        .unwrap(),
+        &config_call(&tools, &["profile", "list", "--limit", "50"])
+            .await
+            .unwrap(),
     )
     .unwrap();
     assert_eq!(profiles_after["items"], profiles_before["items"]);
@@ -1998,69 +1810,66 @@ async fn config_targets_owned_working_agent_for_all_bound_documents() {
     tool_config.no_lockout = true;
     let tools = fixture.tools_with_config(&tool_config);
 
-    call_config_tool(
+    config_call(
         &tools,
-        vec![
-            "agent".into(),
-            "edit".into(),
-            working_did.clone(),
-            "--set".into(),
-            "tags=[\"ui:review\"]".into(),
+        &[
+            "agent",
+            "edit",
+            &working_did,
+            "--set",
+            "tags=[\"ui:review\"]",
         ],
     )
     .await
     .unwrap();
-    call_config_tool(
+    config_call(
         &tools,
-        vec![
-            "agent".into(),
-            "context".into(),
-            "edit".into(),
-            "--agent".into(),
-            working_did.clone(),
-            "--set".into(),
-            "system_prompt=\"Review carefully.\"".into(),
-            "--set".into(),
-            "skill_ids=[]".into(),
+        &[
+            "agent",
+            "context",
+            "edit",
+            "--agent",
+            &working_did,
+            "--set",
+            "system_prompt=\"Review carefully.\"",
+            "--set",
+            "skill_ids=[]",
         ],
     )
     .await
     .unwrap();
-    call_config_tool(
+    config_call(
         &tools,
-        vec![
-            "tools".into(),
-            "edit".into(),
-            format!("--agent={working_did}"),
-            "--set".into(),
-            "agents={\"target_ids\":[],\"enabled\":false}".into(),
-            "--set".into(),
-            "remote={\"services\":[]}".into(),
+        &[
+            "tools",
+            "edit",
+            &format!("--agent={working_did}"),
+            "--set",
+            "agents={\"target_ids\":[],\"enabled\":false}",
+            "--set",
+            "remote={\"services\":[]}",
         ],
     )
     .await
     .unwrap();
-    call_config_tool(
+    config_call(
         &tools,
-        vec![
-            "profile".into(),
-            "edit".into(),
-            "--agent".into(),
-            working_did.clone(),
-            "--set".into(),
-            "display_name=\"Working profile\"".into(),
+        &[
+            "profile",
+            "edit",
+            "--agent",
+            &working_did,
+            "--set",
+            "display_name=\"Working profile\"",
         ],
     )
     .await
     .unwrap();
 
     let working: Value = serde_json::from_str(
-        &call_config_tool(
-            &tools,
-            vec!["get".into(), "--agent".into(), working_did.clone()],
-        )
-        .await
-        .unwrap(),
+        &config_call(&tools, &["get", "--agent", &working_did])
+            .await
+            .unwrap(),
     )
     .unwrap();
     assert_eq!(working["agent"]["tags"], json!(["ui:review"]));
@@ -2091,15 +1900,15 @@ async fn config_targets_owned_working_agent_for_all_bound_documents() {
         ))
         .await
         .unwrap();
-    let shared_backend = call_config_tool(
+    let shared_backend = config_call(
         &tools,
-        vec![
-            "backend".into(),
-            "edit".into(),
-            "--agent".into(),
-            working_did.clone(),
-            "--set".into(),
-            "enabled=false".into(),
+        &[
+            "backend",
+            "edit",
+            "--agent",
+            &working_did,
+            "--set",
+            "enabled=false",
         ],
     )
     .await
@@ -2123,125 +1932,90 @@ async fn config_targets_owned_working_agent_for_all_bound_documents() {
         "Working profile"
     );
 
-    let help = call_config_tool(&tools, vec!["help".into(), "tools".into()])
-        .await
-        .unwrap();
+    let help = config_call(&tools, &["help", "tools"]).await.unwrap();
     assert!(
         help.contains("Fields of Tools:") && help.contains("agents"),
         "{help}"
     );
-    let shapes = call_config_tool(
-        &tools,
-        vec![
-            "tools".into(),
-            "edit".into(),
-            "--help".into(),
-            "agents".into(),
-        ],
-    )
-    .await
-    .unwrap();
+    let shapes = config_call(&tools, &["tools", "edit", "--help", "agents"])
+        .await
+        .unwrap();
     assert!(shapes.contains("Tools.agents: {\"enabled\""), "{shapes}");
     assert!(shapes.contains("target_ids"), "{shapes}");
 
-    let mailbox_help = call_config_tool(
-        &tools,
-        vec!["datastore".into(), "create".into(), "--help".into()],
-    )
-    .await
-    .unwrap();
+    let mailbox_help = config_call(&tools, &["datastore", "create", "--help"])
+        .await
+        .unwrap();
     assert!(
         mailbox_help.contains("{\"key\":\"monitor-summary\",\"mode\":\"condition\"}"),
         "{mailbox_help}"
     );
 
-    let create_profile_args = vec![
-        "profile".into(),
-        "preview".into(),
-        "create".into(),
-        "review-profile".into(),
-        "--set".into(),
-        format!("backend_id=\"{working_did}:backend\""),
-        "--set".into(),
-        "model_name=\"review-model\"".into(),
-        "--set".into(),
-        "display_name=\"Review profile\"".into(),
+    let backend_patch = format!("backend_id=\"{working_did}:backend\"");
+    let mut create_profile_args = vec![
+        "profile",
+        "preview",
+        "create",
+        "review-profile",
+        "--set",
+        &backend_patch,
+        "--set",
+        "model_name=\"review-model\"",
+        "--set",
+        "display_name=\"Review profile\"",
     ];
-    let preview: Value = serde_json::from_str(
-        &call_config_tool(&tools, create_profile_args.clone())
-            .await
-            .unwrap(),
-    )
-    .unwrap();
+    let preview: Value =
+        serde_json::from_str(&config_call(&tools, &create_profile_args).await.unwrap()).unwrap();
     assert_eq!(preview["committed"], false);
-    assert!(call_config_tool(
-        &tools,
-        vec!["profile".into(), "get".into(), "review-profile".into()]
-    )
-    .await
-    .is_err());
-    let mut create_profile_args = create_profile_args;
+    assert!(config_call(&tools, &["profile", "get", "review-profile"])
+        .await
+        .is_err());
     create_profile_args.remove(1);
-    let created: Value = serde_json::from_str(
-        &call_config_tool(&tools, create_profile_args.clone())
-            .await
-            .unwrap(),
-    )
-    .unwrap();
+    let created: Value =
+        serde_json::from_str(&config_call(&tools, &create_profile_args).await.unwrap()).unwrap();
     assert_eq!(created["committed"], true);
-    assert!(call_config_tool(&tools, create_profile_args)
+    assert!(config_call(&tools, &create_profile_args)
         .await
         .unwrap_err()
         .contains("already exists"));
     let profile: Value = serde_json::from_str(
-        &call_config_tool(
-            &tools,
-            vec!["profile".into(), "get".into(), "review-profile".into()],
-        )
-        .await
-        .unwrap(),
+        &config_call(&tools, &["profile", "get", "review-profile"])
+            .await
+            .unwrap(),
     )
     .unwrap();
     assert_eq!(profile["document"]["model_name"], "review-model");
 
     let default_preview: Value = serde_json::from_str(
-        &call_config_tool(
-            &tools,
-            vec![
-                "agent".into(),
-                "preview".into(),
-                "default".into(),
-                working_did.clone(),
-            ],
-        )
-        .await
-        .unwrap(),
+        &config_call(&tools, &["agent", "preview", "default", &working_did])
+            .await
+            .unwrap(),
     )
     .unwrap();
     assert_eq!(default_preview["committed"], false);
     assert_eq!(default_preview["admitted"], true);
     assert_eq!(default_preview["make_default"], true);
 
-    call_config_tool(
+    config_call(
         &tools,
-        vec![
-            "tools".into(),
-            "edit".into(),
-            "--agent".into(),
-            fixture.agent_did().to_owned(),
-            "--set".into(),
-            "tags=[\"changed\"]".into(),
+        &[
+            "tools",
+            "edit",
+            "--agent",
+            fixture.agent_did(),
+            "--set",
+            "tags=[\"changed\"]",
         ],
     )
     .await
     .unwrap();
-    let lockout = call_config_tool(
+    let lockout = config_call(
         &tools,
-        vec![
-            "tools".into(),
-            "edit".into(),
-            "--set".into(),
-            "self_config={\"enable_self_config\":false}".into(),
+        &[
+            "tools",
+            "edit",
+            "--set",
+            "self_config={\"enable_self_config\":false}",
         ],
     )
     .await
@@ -2262,15 +2036,15 @@ async fn config_targets_owned_working_agent_for_all_bound_documents() {
         ))
         .await
         .unwrap();
-    let shared_tools = call_config_tool(
+    let shared_tools = config_call(
         &tools,
-        vec![
-            "tools".into(),
-            "edit".into(),
-            "--agent".into(),
-            working_did.clone(),
-            "--set".into(),
-            "display_name=\"must not land\"".into(),
+        &[
+            "tools",
+            "edit",
+            "--agent",
+            &working_did,
+            "--set",
+            "display_name=\"must not land\"",
         ],
     )
     .await
@@ -2300,16 +2074,16 @@ async fn config_targets_owned_working_agent_for_all_bound_documents() {
         ))
         .await
         .unwrap();
-    let shared_context = call_config_tool(
+    let shared_context = config_call(
         &tools,
-        vec![
-            "agent".into(),
-            "context".into(),
-            "edit".into(),
-            "--agent".into(),
-            working_did.clone(),
-            "--set".into(),
-            "display_name=\"must not land\"".into(),
+        &[
+            "agent",
+            "context",
+            "edit",
+            "--agent",
+            &working_did,
+            "--set",
+            "display_name=\"must not land\"",
         ],
     )
     .await
@@ -2333,48 +2107,48 @@ async fn cleanup_previews_and_removes_exact_unreferenced_cycles_atomically() {
     tool_config.agent_did = fixture.agent_did().to_owned();
     tool_config.preview = true;
     let tools = fixture.tools_with_config(&tool_config);
-    call_config_tool(
+    config_call(
         &tools,
-        vec![
-            "backend".into(),
-            "create".into(),
-            "orphan-backend".into(),
-            "--set".into(),
-            "endpoint=\"http://127.0.0.1:1/v1\"".into(),
+        &[
+            "backend",
+            "create",
+            "orphan-backend",
+            "--set",
+            "endpoint=\"http://127.0.0.1:1/v1\"",
         ],
     )
     .await
     .expect("Agent creates the removable backend");
-    call_config_tool(
+    config_call(
         &tools,
-        vec![
-            "profile".into(),
-            "create".into(),
-            "orphan-profile".into(),
-            "--set".into(),
-            "backend_id=\"orphan-backend\"".into(),
-            "--set".into(),
-            "model_name=\"test-model\"".into(),
+        &[
+            "profile",
+            "create",
+            "orphan-profile",
+            "--set",
+            "backend_id=\"orphan-backend\"",
+            "--set",
+            "model_name=\"test-model\"",
         ],
     )
     .await
     .expect("Agent creates the removable profile");
     let created: Value = serde_json::from_str(
-        &call_config_tool(
+        &config_call(
             &tools,
-            vec![
-                "agent".into(),
-                "create".into(),
-                "--display-name".into(),
-                "Orphan".into(),
-                "--system-prompt".into(),
-                "Orphan fixture".into(),
-                "--preset".into(),
-                "readonly".into(),
-                "--root".into(),
-                root.clone(),
-                "--profile".into(),
-                "orphan-profile".into(),
+            &[
+                "agent",
+                "create",
+                "--display-name",
+                "Orphan",
+                "--system-prompt",
+                "Orphan fixture",
+                "--preset",
+                "readonly",
+                "--root",
+                &root,
+                "--profile",
+                "orphan-profile",
             ],
         )
         .await
@@ -2384,14 +2158,9 @@ async fn cleanup_previews_and_removes_exact_unreferenced_cycles_atomically() {
     let orphan = created["agent_did"].as_str().unwrap().to_owned();
 
     let referenced: Value = serde_json::from_str(
-        &call_config_tool(
+        &config_call(
             &tools,
-            vec![
-                "cleanup".into(),
-                "preview".into(),
-                "--target".into(),
-                "backend=orphan-backend".into(),
-            ],
+            &["cleanup", "preview", "--target", "backend=orphan-backend"],
         )
         .await
         .expect("a refused preview is an answer"),
@@ -2414,64 +2183,64 @@ async fn cleanup_previews_and_removes_exact_unreferenced_cycles_atomically() {
         "profile=orphan-profile".to_owned(),
         "backend=orphan-backend".to_owned(),
     ];
-    let argv = |verb: &str| {
-        let mut argv = vec!["cleanup".to_owned(), verb.to_owned()];
-        for target in &targets {
-            argv.push("--target".to_owned());
-            argv.push(target.clone());
-        }
-        argv
-    };
+    let target_args = targets
+        .iter()
+        .flat_map(|target| ["--target", target.as_str()])
+        .collect::<Vec<_>>();
+    let preview_argv = [&["cleanup", "preview"][..], &target_args[..]].concat();
     let preview: Value = serde_json::from_str(
-        &call_config_tool(&tools, argv("preview"))
+        &config_call(&tools, &preview_argv)
             .await
             .expect("complete unreferenced cycle previews"),
     )
     .unwrap();
     assert_eq!(preview["committed"], false);
     assert_eq!(preview["targets"].as_array().unwrap().len(), targets.len());
-    call_config_tool(&tools, vec!["agent".into(), "get".into(), orphan.clone()])
+    config_call(&tools, &["agent", "get", &orphan])
         .await
         .expect("preview performs no writes");
 
-    call_config_tool(
+    config_call(
         &tools,
-        vec![
-            "backend".into(),
-            "edit".into(),
-            "--agent".into(),
-            orphan.clone(),
-            "--set".into(),
-            "name=\"Changed after preview\"".into(),
+        &[
+            "backend",
+            "edit",
+            "--agent",
+            &orphan,
+            "--set",
+            "name=\"Changed after preview\"",
         ],
     )
     .await
     .expect("change one target after preview");
-    let mut stale_argv = argv("remove");
-    stale_argv.push("--digest".into());
-    stale_argv.push(preview["plan_digest"].as_str().unwrap().to_owned());
-    let stale = call_config_tool(&tools, stale_argv)
-        .await
-        .expect_err("cleanup refuses content that changed after preview");
+    let remove_argv = [&["cleanup", "remove"][..], &target_args[..]].concat();
+    let digest = preview["plan_digest"].as_str().unwrap();
+    let stale = config_call(
+        &tools,
+        &[&remove_argv[..], &["--digest", digest][..]].concat(),
+    )
+    .await
+    .expect_err("cleanup refuses content that changed after preview");
     assert!(stale.contains("preview again"), "{stale}");
 
     let refreshed: Value = serde_json::from_str(
-        &call_config_tool(&tools, argv("preview"))
+        &config_call(&tools, &preview_argv)
             .await
             .expect("changed target set can be previewed again"),
     )
     .unwrap();
-    let mut remove_argv = argv("remove");
-    remove_argv.push("--digest".into());
-    remove_argv.push(refreshed["plan_digest"].as_str().unwrap().to_owned());
+    let digest = refreshed["plan_digest"].as_str().unwrap();
     let removed: Value = serde_json::from_str(
-        &call_config_tool(&tools, remove_argv)
-            .await
-            .expect("complete unreferenced cycle removes atomically"),
+        &config_call(
+            &tools,
+            &[&remove_argv[..], &["--digest", digest][..]].concat(),
+        )
+        .await
+        .expect("complete unreferenced cycle removes atomically"),
     )
     .unwrap();
     assert_eq!(removed["committed"], true);
-    let missing = call_config_tool(&tools, vec!["agent".into(), "get".into(), orphan.clone()])
+    let missing = config_call(&tools, &["agent", "get", &orphan])
         .await
         .expect_err("removed agent is no longer inspectable");
     assert!(
@@ -2481,16 +2250,9 @@ async fn cleanup_previews_and_removes_exact_unreferenced_cycles_atomically() {
         "{missing}"
     );
 
-    call_config_tool(
-        &tools,
-        vec![
-            "get".into(),
-            "--agent".into(),
-            fixture.agent_did().to_owned(),
-        ],
-    )
-    .await
-    .expect("cleanup preserves unrelated configuration");
+    config_call(&tools, &["get", "--agent", fixture.agent_did()])
+        .await
+        .expect("cleanup preserves unrelated configuration");
 }
 
 /// Lean `SelfConfig.catalog_refused_without_grants`: choosing the default needs
@@ -2507,17 +2269,9 @@ async fn user_owned_node_default_rejects_agent_update_and_accepts_user() {
     let core = fixture.core();
     let tools = fixture.tools(&["node"]);
     let preview: Value = serde_json::from_str(
-        &call_config_tool(
-            &tools,
-            vec![
-                "agent".into(),
-                "preview".into(),
-                "default".into(),
-                working.clone(),
-            ],
-        )
-        .await
-        .unwrap(),
+        &config_call(&tools, &["agent", "preview", "default", &working])
+            .await
+            .unwrap(),
     )
     .unwrap();
     assert_eq!(preview["committed"], false);
@@ -2532,12 +2286,9 @@ async fn user_owned_node_default_rejects_agent_update_and_accepts_user() {
         node_default_agent(&core).await.unwrap().as_deref(),
         Some(seed)
     );
-    let agent_update = call_config_tool(
-        &tools,
-        vec!["agent".into(), "default".into(), working.clone()],
-    )
-    .await
-    .expect_err("an Agent without manage_agents cannot choose the default");
+    let agent_update = config_call(&tools, &["agent", "default", &working])
+        .await
+        .expect_err("an Agent without manage_agents cannot choose the default");
     assert!(agent_update.contains("manage_agents"), "{agent_update}");
     assert!(
         agent_update.contains(r#""next_call":{"argv":["agent","get"]}"#),
@@ -2576,21 +2327,14 @@ async fn agent_clone_accepts_sibling_agent_did() {
         .await;
     let profile_id = format!("{qualified_sibling_id}:inference");
     let tools = fixture.tools(&["node"]);
-    let tool = take_agent_tool(tools);
     let args = json!({"argv": [
         "agent", "clone",
         "--display-name", "Cloned Agent",
         "--from", qualified_sibling_id,
         "--profile", profile_id
-    ]})
-    .to_string();
-    let output: Value = serde_json::from_str(
-        &tool
-            .call(args, &gents_loop::tool::ToolCallEnvelope::default())
-            .await
-            .expect("clone commits"),
-    )
-    .unwrap();
+    ]});
+    let output: Value =
+        serde_json::from_str(&config_request(&tools, args).await.expect("clone commits")).unwrap();
     assert_eq!(output["committed"], true);
     let source = gents_documents::list_agents(node, node_did)
         .await
@@ -2620,18 +2364,10 @@ async fn the_engineer_clones_an_agent_and_an_agent_without_node_administration_i
         "--display-name", "Cloned Agent",
         "--from", sibling,
         "--profile", format!("{sibling}:inference")
-    ]})
-    .to_string();
-    let attempt = |tool: Box<dyn ToolDyn>, args: String| async move {
-        match tool
-            .call(args, &gents_loop::tool::ToolCallEnvelope::default())
-            .await
-        {
-            Ok(answer) => answer,
-            Err(error) => format!("{error:#}"),
-        }
-    };
-    let refused = attempt(take_agent_tool(fixture.tools(&["node"])), args.clone()).await;
+    ]});
+    let refused = config_request(&fixture.tools(&["node"]), args.clone())
+        .await
+        .unwrap_or_else(|error| error);
     assert!(
         refused.contains("adds this actor as administrator on the Node"),
         "{refused}"
@@ -2650,7 +2386,9 @@ async fn the_engineer_clones_an_agent_and_an_agent_without_node_administration_i
         direct.is_err(),
         "the Node's owner cannot add an actor as agent_manager"
     );
-    let still_refused = attempt(take_agent_tool(fixture.tools(&["node"])), args.clone()).await;
+    let still_refused = config_request(&fixture.tools(&["node"]), args.clone())
+        .await
+        .unwrap_or_else(|error| error);
     assert!(
         still_refused.contains("adds this actor as administrator on the Node"),
         "{still_refused}"
@@ -2667,7 +2405,9 @@ async fn the_engineer_clones_an_agent_and_an_agent_without_node_administration_i
         })
         .await
         .unwrap();
-    let cloned = attempt(take_agent_tool(fixture.tools(&["node"])), args).await;
+    let cloned = config_request(&fixture.tools(&["node"]), args)
+        .await
+        .unwrap_or_else(|error| error);
     let cloned: Value = serde_json::from_str(&cloned).unwrap_or_else(|_| panic!("{cloned}"));
     assert_eq!(cloned["committed"], true, "{cloned}");
 }
@@ -2691,7 +2431,7 @@ async fn agent_clone_never_copies_the_source_self_config_grants() {
     let mut tool_config = config(&["node"]);
     tool_config.agent_did = fixture.agent_did().to_owned();
     tool_config.preview = true;
-    let tool = take_agent_tool(fixture.tools_with_config(&tool_config));
+    let tools = fixture.tools_with_config(&tool_config);
     let argv = |preview: bool| {
         let mut argv = vec!["agent"];
         if preview {
@@ -2705,19 +2445,13 @@ async fn agent_clone_never_copies_the_source_self_config_grants() {
             &granted,
         ]);
         argv.extend(["--profile", &profile]);
-        json!({ "argv": argv }).to_string()
+        argv
     };
-    let preview: Value = serde_json::from_str(
-        &tool
-            .call(argv(true), &gents_loop::tool::ToolCallEnvelope::default())
-            .await
-            .unwrap(),
-    )
-    .unwrap();
+    let preview: Value =
+        serde_json::from_str(&config_call(&tools, &argv(true)).await.unwrap()).unwrap();
     assert_eq!(preview["admitted"], true, "{preview}");
     let output: Value = serde_json::from_str(
-        &tool
-            .call(argv(false), &gents_loop::tool::ToolCallEnvelope::default())
+        &config_call(&tools, &argv(false))
             .await
             .expect("the clone commits"),
     )
@@ -2767,21 +2501,17 @@ async fn agent_clone_by_holder_copies_granted_source() {
     tool_config.preview = true;
     tool_config.enable_pack_install = true;
     let tools = fixture.tools_with_config(&tool_config);
-    let tool = take_agent_tool(tools);
-    tool.call(
+    config_request(
+        &tools,
         json!({"argv": ["agent", "preview", "clone", "--display-name", "Granted Copy",
-                        "--from", granted, "--profile", profile]})
-        .to_string(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
+                        "--from", granted, "--profile", profile]}),
     )
     .await
     .expect("a holder may preview copying a granted source");
     let args = json!({"argv": ["agent", "clone", "--display-name", "Granted Copy",
-                               "--from", granted, "--profile", profile]})
-    .to_string();
+                               "--from", granted, "--profile", profile]});
     let output: Value = serde_json::from_str(
-        &tool
-            .call(args, &gents_loop::tool::ToolCallEnvelope::default())
+        &config_request(&tools, args)
             .await
             .expect("a holder's clone commits"),
     )
@@ -2803,14 +2533,8 @@ async fn foreign_agent_configuration_needs_the_catalog_grant() {
     fixture.grant_selected_configuration().await;
     let sibling = fixture.install_sibling("sibling-agent").await;
     let agent_only = fixture.tools(&["agent"]);
-    for argv in [vec![
-        "agent".into(),
-        "context".into(),
-        "get".into(),
-        "--agent".into(),
-        sibling.clone(),
-    ]] {
-        let error = call_config_tool(&agent_only, argv.clone())
+    for argv in [vec!["agent", "context", "get", "--agent", &sibling]] {
+        let error = config_call(&agent_only, &argv)
             .await
             .expect_err("an agent-category grant does not reach another Agent");
         assert!(error.contains("agent catalog grant"), "{argv:?}: {error}");
@@ -2822,35 +2546,20 @@ async fn explicit_tools_grant_preserves_lsp_settings_guard_for_preview_and_apply
     let fixture = SelfConfigFixture::new("self-config-lsp-guard").await;
     fixture.grant_selected_configuration().await;
     let tools = fixture.tools(&["tools"]);
-    let config = tools
-        .iter()
-        .find(|tool| tool.name() == CONFIG_TOOL_NAME)
-        .unwrap();
     // LSP is a host tool; on a signed Node it needs an admitted Tools.host.root.
     let root = fixture.admitted_workspace_root().await;
-    config
-        .call(json!({"argv":["tools","edit"],"set":{"host":{"root":root,"files":{"mode":"ReadOnly"},"bash":{"mode":"Off"}}}}).to_string(), &gents_loop::tool::ToolCallEnvelope::default())
+    config_request(&tools, json!({"argv":["tools","edit"],"set":{"host":{"root":root,"files":{"mode":"ReadOnly"},"bash":{"mode":"Off"}}}}))
         .await
         .unwrap();
     let safe = json!({"integrations":{"lsp":{"config":json!({"servers":{"rust-analyzer":{"disabled":true,"priority":2}}}).to_string()}}});
-    config
-        .call(json!({"argv":["tools", "preview", "--set", format!("integrations={}", safe["integrations"])]}).to_string(), &gents_loop::tool::ToolCallEnvelope::default())
-        .await
-        .unwrap();
-    config
-        .call(json!({"argv":["tools", "edit", "--set", format!("integrations={}", safe["integrations"])]}).to_string(), &gents_loop::tool::ToolCallEnvelope::default())
-        .await
-        .unwrap();
-    let baseline: Value = serde_json::from_str(
-        &config
-            .call(
-                json!({"argv":["get"]}).to_string(),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
+    let safe_patch = format!("integrations={}", safe["integrations"]);
+    for verb in ["preview", "edit"] {
+        config_call(&tools, &["tools", verb, "--set", &safe_patch])
             .await
-            .unwrap(),
-    )
-    .unwrap();
+            .unwrap();
+    }
+    let baseline: Value =
+        serde_json::from_str(&config_call(&tools, &["get"]).await.unwrap()).unwrap();
     assert_eq!(
         baseline["documents"]["Tools"]["integrations"],
         safe["integrations"]
@@ -2860,26 +2569,17 @@ async fn explicit_tools_grant_preserves_lsp_settings_guard_for_preview_and_apply
         let raw = json!({"servers":{"rust-analyzer":server}}).to_string();
         gents_documents::LspConfigDocument::parse_operator(Some(&raw)).unwrap();
         let patch = json!({"integrations":{"lsp":{"config":raw}}});
-        let preview = config
-            .call(json!({"argv":["tools", "preview", "--set", format!("integrations={}", patch["integrations"])]}).to_string(), &gents_loop::tool::ToolCallEnvelope::default())
+        let patch = format!("integrations={}", patch["integrations"]);
+        let preview = config_call(&tools, &["tools", "preview", "--set", &patch])
             .await
             .unwrap_err();
-        assert!(preview.to_string().contains(field), "{preview}");
-        let apply = config
-            .call(json!({"argv":["tools", "edit", "--set", format!("integrations={}", patch["integrations"])]}).to_string(), &gents_loop::tool::ToolCallEnvelope::default())
+        assert!(preview.contains(field), "{preview}");
+        let apply = config_call(&tools, &["tools", "edit", "--set", &patch])
             .await
             .unwrap_err();
-        assert!(apply.to_string().contains(field), "{apply}");
-        let after: Value = serde_json::from_str(
-            &config
-                .call(
-                    json!({"argv":["get"]}).to_string(),
-                    &gents_loop::tool::ToolCallEnvelope::default(),
-                )
-                .await
-                .unwrap(),
-        )
-        .unwrap();
+        assert!(apply.contains(field), "{apply}");
+        let after: Value =
+            serde_json::from_str(&config_call(&tools, &["get"]).await.unwrap()).unwrap();
         assert_eq!(after["documents"]["Tools"], baseline["documents"]["Tools"]);
     }
 }
@@ -2911,19 +2611,10 @@ async fn profile_edit_rejects_a_context_window_above_the_advertised_maximum() {
     .await
     .unwrap();
     let tools = fixture.tools(&["profile"]);
-    let edit = |verb: &str, window: u64| -> Vec<String> {
-        vec![
-            "profile".into(),
-            verb.into(),
-            "--agent".into(),
-            agent.into(),
-            "--set".into(),
-            format!("context_window={window}"),
-        ]
-    };
+    let edit = |verb, window| ["profile", verb, "--agent", agent, "--set", window];
 
     for verb in ["preview", "edit"] {
-        let error = call_config_tool(&tools, edit(verb, 900_000))
+        let error = config_call(&tools, &edit(verb, "context_window=900000"))
             .await
             .expect_err("a window above the advertised maximum must be refused");
         assert!(
@@ -2931,20 +2622,12 @@ async fn profile_edit_rejects_a_context_window_above_the_advertised_maximum() {
             "{verb}: {error}"
         );
     }
-    call_config_tool(&tools, edit("edit", 500_000))
+    config_call(&tools, &edit("edit", "context_window=500000"))
         .await
         .expect("a window within the advertised maximum is published");
-    let stored = call_config_tool(
-        &tools,
-        vec![
-            "profile".into(),
-            "get".into(),
-            "--agent".into(),
-            agent.into(),
-        ],
-    )
-    .await
-    .unwrap();
+    let stored = config_call(&tools, &["profile", "get", "--agent", agent])
+        .await
+        .unwrap();
     assert!(stored.contains("500000"), "{stored}");
 }
 
@@ -2992,7 +2675,6 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
     grants.preview = true;
     grants.no_lockout = true;
     let tools = fixture.tools_with_config(&grants);
-    let command = |args: &[&str]| args.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
     let ok = |result: Result<String, String>| -> Value {
         serde_json::from_str(&result.unwrap_or_else(|error| panic!("{error}"))).unwrap()
     };
@@ -3005,21 +2687,19 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
         "--set",
         &format!("agent_did={}", json!(lead)),
     ];
-    let preview = ok(call_config_tool(
+    let preview = ok(config_call(
         &tools,
-        command(
-            &[
-                &["agent-target", "preview", "create", "gatekeeper"][..],
-                &target_patch,
-            ]
-            .concat(),
-        ),
+        &[
+            &["agent-target", "preview", "create", "gatekeeper"][..],
+            &target_patch,
+        ]
+        .concat(),
     )
     .await);
     assert_eq!(preview["committed"], false);
-    let missing = call_config_tool(
+    let missing = config_call(
         &tools,
-        command(&[
+        &[
             "agent-target",
             "preview",
             "create",
@@ -3030,27 +2710,27 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
             &format!("target_node_did={}", json!(owner)),
             "--set",
             "agent_did=\"missing\"",
-        ]),
+        ],
     )
     .await
     .unwrap_err();
     assert!(missing.contains("missing"), "{missing}");
-    ok(call_config_tool(
+    ok(config_call(
         &tools,
-        command(&[&["agent-target", "create", "gatekeeper"][..], &target_patch].concat()),
+        &[&["agent-target", "create", "gatekeeper"][..], &target_patch].concat(),
     )
     .await);
-    let listed = ok(call_config_tool(&tools, command(&["agent-target", "list"])).await);
+    let listed = ok(config_call(&tools, &["agent-target", "list"]).await);
     assert_eq!(listed["items"][0]["target_id"], "gatekeeper");
-    ok(call_config_tool(
+    ok(config_call(
         &tools,
-        command(&[
+        &[
             "agent-target",
             "edit",
             "gatekeeper",
             "--set",
             "description=\"Reviews lead work\"",
-        ]),
+        ],
     )
     .await);
 
@@ -3058,9 +2738,9 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
         r#"agents={"target_ids":["gatekeeper"]}"#,
         r#"agents={"enabled":false,"target_ids":["gatekeeper"]}"#,
     ] {
-        let receipt = ok(call_config_tool(
+        let receipt = ok(config_call(
             &tools,
-            command(&["tools", "edit", "--agent", &caller, "--set", selection]),
+            &["tools", "edit", "--agent", &caller, "--set", selection],
         )
         .await);
         assert_eq!(receipt["committed"], true);
@@ -3068,8 +2748,7 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
             .as_str()
             .unwrap()
             .contains("Selected targets are inactive"));
-        let stored =
-            ok(call_config_tool(&tools, command(&["tools", "get", "--agent", &caller])).await);
+        let stored = ok(config_call(&tools, &["tools", "get", "--agent", &caller]).await);
         assert_ne!(stored["document"]["agents"]["enabled"], true);
         assert_eq!(
             stored["document"]["agents"]["target_ids"],
@@ -3077,16 +2756,16 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
         );
     }
 
-    let refused = call_config_tool(
+    let refused = config_call(
         &tools,
-        command(&[
+        &[
             "tools",
             "edit",
             "--agent",
             &caller,
             "--set",
             r#"agents={"enabled":true,"target_ids":["gatekeeper"]}"#,
-        ]),
+        ],
     )
     .await
     .unwrap_err();
@@ -3098,8 +2777,7 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
         refused.contains("held by the Node's owner and the Node's administrators"),
         "{refused}"
     );
-    let unchanged =
-        ok(call_config_tool(&tools, command(&["tools", "get", "--agent", &caller])).await);
+    let unchanged = ok(config_call(&tools, &["tools", "get", "--agent", &caller]).await);
     assert_ne!(unchanged["document"]["agents"]["enabled"], true);
     assert_eq!(
         unchanged["document"]["agents"]["target_ids"],
@@ -3109,33 +2787,32 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
     // declares `session_writer` on `lead`, so the Engineer must natively
     // manage that relation (`engineer_with_authority_applies_the_same_relation`).
     fixture.grant_agent_administration(&lead).await;
-    let recovery = ok(call_config_tool(
+    let recovery = ok(config_call(
         &tools,
-        command(&[
+        &[
             "tools",
             "edit",
             "--agent",
             &caller,
             "--set",
             r#"agents={"enabled":true,"target_ids":["gatekeeper"]}"#,
-        ]),
+        ],
     )
     .await);
     assert!(!recovery["effect"]
         .as_str()
         .unwrap()
         .contains("Selected targets are inactive"));
-    let recovered =
-        ok(call_config_tool(&tools, command(&["tools", "get", "--agent", &caller])).await);
+    let recovered = ok(config_call(&tools, &["tools", "get", "--agent", &caller]).await);
     assert_eq!(recovered["document"]["agents"]["enabled"], true);
     assert_eq!(
         recovered["document"]["agents"]["target_ids"],
         json!(["gatekeeper"])
     );
 
-    ok(call_config_tool(
+    ok(config_call(
         &tools,
-        command(&[
+        &[
             "tools",
             "edit",
             "--agent",
@@ -3144,13 +2821,13 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
             r#"agents={"enabled":true}"#,
             "--allow-drop",
             "agents",
-        ]),
+        ],
     )
     .await);
 
-    let enabled = ok(call_config_tool(
+    let enabled = ok(config_call(
         &tools,
-        command(&[
+        &[
             "tools",
             "edit",
             "--set",
@@ -3159,14 +2836,14 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
             r#"built_ins={"enable_session_history_tool":true}"#,
             "--set",
             r#"datastore={"enable_defra_query":true}"#,
-        ]),
+        ],
     )
     .await);
     assert!(!enabled["effect"]
         .as_str()
         .unwrap()
         .contains("Selected targets are inactive"));
-    let stored = ok(call_config_tool(&tools, command(&["tools", "get"])).await);
+    let stored = ok(config_call(&tools, &["tools", "get"]).await);
     assert_eq!(stored["document"]["agents"]["enabled"], true);
     for (patch, refusal) in [
         (
@@ -3187,35 +2864,35 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
         ),
     ] {
         for verb in ["preview", "edit"] {
-            let error = call_config_tool(&tools, command(&["tools", verb, "--set", patch]))
+            let error = config_call(&tools, &["tools", verb, "--set", patch])
                 .await
                 .unwrap_err();
             assert!(error.contains(refusal), "{verb} {patch}: {error}");
         }
     }
-    let disable = call_config_tool(
+    let disable = config_call(
         &tools,
-        command(&["agent", "edit", &setup_did, "--set", "enabled=false"]),
+        &["agent", "edit", &setup_did, "--set", "enabled=false"],
     )
     .await
     .unwrap_err();
     assert!(disable.contains("must stay enabled"), "{disable}");
     // Lean `SelfConfig.keepsReach`: the Engineer tag confers nothing, so
     // dropping it is an ordinary edit.
-    ok(call_config_tool(
+    ok(config_call(
         &tools,
-        command(&[
+        &[
             "agent",
             "edit",
             &setup_did,
             "--set",
             "tags=[\"ui:engineer\"]",
-        ]),
+        ],
     )
     .await);
-    ok(call_config_tool(
+    ok(config_call(
         &tools,
-        command(&[
+        &[
             "agent",
             "edit",
             &setup_did,
@@ -3227,51 +2904,48 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
                     "ui:engineer"
                 ])
             ),
-        ]),
+        ],
     )
     .await);
-    let agent_disable =
-        call_config_tool(&tools, command(&["agent", "disable", "--id", &setup_did]))
-            .await
-            .unwrap_err();
+    let agent_disable = config_call(&tools, &["agent", "disable", "--id", &setup_did])
+        .await
+        .unwrap_err();
     assert!(
         agent_disable.contains("must stay enabled"),
         "{agent_disable}"
     );
     for name in ["\"\"", "\"   \""] {
-        let blank = call_config_tool(
+        let blank = config_call(
             &tools,
-            command(&[
+            &[
                 "agent-target",
                 "edit",
                 "gatekeeper",
                 "--set",
                 &format!("name={name}"),
-            ]),
+            ],
         )
         .await
         .unwrap_err();
         assert!(blank.contains("invalid AgentTarget"), "{blank}");
     }
-    ok(call_config_tool(
+    ok(config_call(
         &tools,
-        command(
-            &[
-                &["agent-target", "create", "gatekeeper-twin"][..],
-                &target_patch,
-            ]
-            .concat(),
-        ),
+        &[
+            &["agent-target", "create", "gatekeeper-twin"][..],
+            &target_patch,
+        ]
+        .concat(),
     )
     .await);
-    let duplicate = call_config_tool(
+    let duplicate = config_call(
         &tools,
-        command(&[
+        &[
             "tools",
             "edit",
             "--set",
             r#"agents={"enabled":true,"target_ids":["gatekeeper","gatekeeper-twin"]}"#,
-        ]),
+        ],
     )
     .await
     .unwrap_err();
@@ -3284,10 +2958,9 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
         &["execution", "preview", "create"][..],
         &["execution", "create"],
     ] {
-        ok(call_config_tool(&tools, command(&[verb, &["default-execution"]].concat())).await);
+        ok(config_call(&tools, &[verb, &["default-execution"]].concat()).await);
     }
-    let defaults =
-        ok(call_config_tool(&tools, command(&["execution", "get", "default-execution"])).await);
+    let defaults = ok(config_call(&tools, &["execution", "get", "default-execution"]).await);
     assert_eq!(defaults["document"]["execution_id"], "default-execution");
     assert_eq!(
         defaults["effective"]["max_turns"],
@@ -3307,7 +2980,7 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
     );
     assert!(defaults["effective"]["max_total_tokens"].is_null());
     assert!(defaults["document"]["max_turns"].is_null());
-    let inventory = ok(call_config_tool(&tools, command(&["execution", "list"])).await);
+    let inventory = ok(config_call(&tools, &["execution", "list"]).await);
     let listed = inventory["items"]
         .as_array()
         .unwrap()
@@ -3316,49 +2989,49 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
         .unwrap();
     assert_eq!(listed["effective"], defaults["effective"]);
     assert!(
-        call_config_tool(&tools, command(&["execution", "edit", "default-execution"]))
+        config_call(&tools, &["execution", "edit", "default-execution"])
             .await
             .unwrap_err()
             .contains("empty patch")
     );
-    ok(call_config_tool(
+    ok(config_call(
         &tools,
-        command(&[
+        &[
             "execution",
             "preview",
             "create",
             "lead-execution",
             "--set",
             "max_turns=40",
-        ]),
+        ],
     )
     .await);
-    ok(call_config_tool(
+    ok(config_call(
         &tools,
-        command(&[
+        &[
             "execution",
             "create",
             "lead-execution",
             "--set",
             "max_turns=40",
-        ]),
+        ],
     )
     .await);
-    ok(call_config_tool(
+    ok(config_call(
         &tools,
-        command(&[
+        &[
             "profile",
             "edit",
             "--agent",
             &lead,
             "--set",
             "execution_id=\"lead-execution\"",
-        ]),
+        ],
     )
     .await);
-    ok(call_config_tool(
+    ok(config_call(
         &tools,
-        command(&[
+        &[
             "profile",
             "edit",
             "execution",
@@ -3366,23 +3039,18 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
             &lead,
             "--set",
             "max_turns=12",
-        ]),
+        ],
     )
     .await);
-    let execution =
-        ok(call_config_tool(&tools, command(&["execution", "get", "lead-execution"])).await);
+    let execution = ok(config_call(&tools, &["execution", "get", "lead-execution"]).await);
     assert_eq!(execution["document"]["max_turns"], 12);
     assert_eq!(execution["effective"]["max_turns"], 12);
-    let bound = ok(call_config_tool(
-        &tools,
-        command(&["profile", "get", "execution", "--agent", &lead]),
-    )
-    .await);
+    let bound = ok(config_call(&tools, &["profile", "get", "execution", "--agent", &lead]).await);
     assert_eq!(bound["effective"], execution["effective"]);
 
-    ok(call_config_tool(
+    ok(config_call(
         &tools,
-        command(&[
+        &[
             "automation",
             "edit",
             "task",
@@ -3391,21 +3059,21 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
             &setup_did,
             "--set",
             "prompt_template=\"Review {{ doc.message }}\"",
-        ]),
+        ],
     )
     .await);
 
     assert_eq!(
-        ok(call_config_tool(
+        ok(config_call(
             &tools,
-            command(&["cleanup", "preview", "--target", "agent-target=gatekeeper"]),
+            &["cleanup", "preview", "--target", "agent-target=gatekeeper"]
         )
         .await)["refusal"],
         "still_referenced"
     );
-    let refused = call_config_tool(
+    let refused = config_call(
         &tools,
-        command(&["tools", "edit", "--set", r#"agents={"enabled":true}"#]),
+        &["tools", "edit", "--set", r#"agents={"enabled":true}"#],
     )
     .await
     .unwrap_err();
@@ -3414,34 +3082,34 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
             && refused.contains("allow-drop"),
         "{refused}"
     );
-    ok(call_config_tool(
+    ok(config_call(
         &tools,
-        command(&[
+        &[
             "tools",
             "edit",
             "--allow-drop",
             "agents",
             "--set",
             r#"agents={"enabled":true}"#,
-        ]),
+        ],
     )
     .await);
-    let cleanup = ok(call_config_tool(
+    let cleanup = ok(config_call(
         &tools,
-        command(&["cleanup", "preview", "--target", "agent-target=gatekeeper"]),
+        &["cleanup", "preview", "--target", "agent-target=gatekeeper"],
     )
     .await);
     let digest = cleanup["plan_digest"].as_str().unwrap().to_owned();
-    ok(call_config_tool(
+    ok(config_call(
         &tools,
-        command(&[
+        &[
             "cleanup",
             "remove",
             "--digest",
             &digest,
             "--target",
             "agent-target=gatekeeper",
-        ]),
+        ],
     )
     .await);
 }
@@ -3531,13 +3199,11 @@ async fn backend_reads_expose_operator_catalogs_without_credentials_or_provider_
 
     let tools = fixture.tools(&["backend"]);
     let call = |argv: &[&str]| {
-        let argv = std::iter::once("backend")
-            .chain(argv.iter().copied())
-            .map(String::from)
-            .collect::<Vec<_>>();
+        let argv = [&["backend"][..], argv].concat();
+        let request = json!({ "argv": argv });
         let tools = &tools;
         async move {
-            let output = call_config_tool(tools, argv).await.unwrap();
+            let output = config_request(tools, request).await.unwrap();
             assert!(!output.contains(SECRET), "credential exposed: {output}");
             serde_json::from_str::<Value>(&output).unwrap()
         }
@@ -3625,37 +3291,22 @@ async fn modeled_resource_reads_use_resource_category_and_native_access() {
         let tools = fixture.tools(&categories);
         let commands = match case_input.resource.as_str() {
             "backend" => vec![
-                vec!["backend".to_owned(), "list".to_owned()],
-                vec!["backend".to_owned(), "get".to_owned(), backend_id.clone()],
-                vec!["backend".to_owned(), "get".to_owned()],
+                vec!["backend", "list"],
+                vec!["backend", "get", &backend_id],
+                vec!["backend", "get"],
             ],
-            "tools" => vec![vec!["tools".into(), "get".into()]],
-            "profile" => vec![
-                vec!["profile".into(), "list".into()],
-                vec!["profile".into(), "get".into()],
-            ],
+            "tools" => vec![vec!["tools", "get"]],
+            "profile" => vec![vec!["profile", "list"], vec!["profile", "get"]],
             "automation" => vec![
-                vec!["automation".into(), "list".into(), "task".into()],
-                vec![
-                    "automation".into(),
-                    "get".into(),
-                    "task".into(),
-                    "read-exposure-task".into(),
-                ],
+                vec!["automation", "list", "task"],
+                vec!["automation", "get", "task", "read-exposure-task"],
             ],
-            "effective" => vec![
-                vec!["get".into()],
-                vec![
-                    "get".into(),
-                    "--agent".into(),
-                    fixture.agent_did().to_owned(),
-                ],
-            ],
+            "effective" => vec![vec!["get"], vec!["get", "--agent", fixture.agent_did()]],
             other => panic!("unexpected modeled read resource {other}"),
         };
         let mut exposed = None;
         for command in commands {
-            let result = call_config_tool(&tools, command.clone()).await;
+            let result = config_call(&tools, &command).await;
             let allowed = result.is_ok();
             assert_eq!(
                 *exposed.get_or_insert(allowed),
@@ -3666,10 +3317,7 @@ async fn modeled_resource_reads_use_resource_category_and_native_access() {
                 let value: Value = serde_json::from_str(result.as_ref().unwrap()).unwrap();
                 assert_eq!(value["agent_did"], fixture.agent_did());
             }
-            if allowed
-                && command.first().is_some_and(|part| part == "automation")
-                && command.get(1).is_some_and(|part| part == "get")
-            {
+            if allowed && command.starts_with(&["automation", "get"]) {
                 let value: Value = serde_json::from_str(result.as_ref().unwrap()).unwrap();
                 assert_eq!(value["document"]["agent_did"], fixture.agent_did());
                 assert_eq!(value["document"]["task_id"], "read-exposure-task");
@@ -3727,15 +3375,15 @@ async fn automation_read_preserves_native_selected_agent_visibility() {
             .await
             .unwrap();
         let visible = !response["data"]["Task"].as_array().unwrap().is_empty();
-        let result = call_config_tool(
+        let result = config_call(
             &tools,
-            vec![
-                "automation".into(),
-                "get".into(),
-                "task".into(),
-                "other-agent-task".into(),
-                "--agent".into(),
-                sibling.clone(),
+            &[
+                "automation",
+                "get",
+                "task",
+                "other-agent-task",
+                "--agent",
+                &sibling,
             ],
         )
         .await;
@@ -3764,15 +3412,13 @@ async fn pack_search_uses_registry_pagination_without_installing() {
         Some(format!("http://{address}")),
     )
     .await;
-    let tool = tools.iter().find(|t| t.name() == CONFIG_TOOL_NAME).unwrap();
     let first: Value = serde_json::from_str(
-        &tool
-            .call(
-                json!({"argv":["pack","search"],"options":{"query":"code review"}}).to_string(),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
-            .await
-            .unwrap(),
+        &config_request(
+            &tools,
+            json!({"argv":["pack","search"],"options":{"query":"code review"}}),
+        )
+        .await
+        .unwrap(),
     )
     .unwrap();
     assert_eq!(
@@ -3780,11 +3426,7 @@ async fn pack_search_uses_registry_pagination_without_installing() {
         json!({"argv":["pack","get","fixture/documents_fixture"]})
     );
     let next: Value = serde_json::from_str(
-        &tool
-            .call(
-                first["next_call"].to_string(),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
+        &config_request(&tools, first["next_call"].clone())
             .await
             .unwrap(),
     )
@@ -3796,13 +3438,11 @@ async fn pack_search_uses_registry_pagination_without_installing() {
         json!({"page":"abc"}),
         json!({"registry":"http://untrusted"}),
     ] {
-        assert!(tool
-            .call(
-                json!({"argv":["pack","search"],"options":options}).to_string(),
-                &gents_loop::tool::ToolCallEnvelope::default()
-            )
-            .await
-            .is_err());
+        assert!(
+            config_request(&tools, json!({"argv":["pack","search"],"options":options}))
+                .await
+                .is_err()
+        );
     }
     assert!(gents_pack::pack::read_installed_pack(
         &fixture.user_access,
@@ -3879,10 +3519,7 @@ async fn pack_install_blocks_a_dependency_plugin_without_operator_authority() {
         digest,
     ];
     install_argv.extend(slots);
-    let error = format!(
-        "{:#}",
-        config_call(&tools, &install_argv).await.unwrap_err()
-    );
+    let error = config_call(&tools, &install_argv).await.unwrap_err();
     assert!(error.contains("api.example.com"), "{error}");
     assert!(
         gents_pack::plugin::store::read_record(home.path(), "fixture", "echo").is_err(),
@@ -3913,7 +3550,7 @@ async fn an_agent_decides_what_a_pack_does_with_documents_edited_live() {
         tools: &[Box<dyn ToolDyn>],
         slot: &str,
         words: &[&str],
-    ) -> Result<String, gents_loop::tool::ToolError> {
+    ) -> Result<String, String> {
         let mut argv = words.to_vec();
         argv.extend(["--inference-slot", slot]);
         config_call(tools, &argv).await
@@ -3988,8 +3625,7 @@ async fn an_agent_decides_what_a_pack_does_with_documents_edited_live() {
         &["pack", "update", pinned, "--digest", &digest],
     )
     .await
-    .unwrap_err()
-    .to_string();
+    .unwrap_err();
     let refused = refused.strip_prefix("ToolCallError: ").unwrap_or(&refused);
     let failure: Value = serde_json::from_str(&refused[refused.find('{').unwrap()..]).unwrap();
     assert!(
@@ -4010,14 +3646,7 @@ async fn an_agent_decides_what_a_pack_does_with_documents_edited_live() {
         let mut next = next.clone();
         next["options"]["edited"] = json!(decision);
         async move {
-            tools
-                .iter()
-                .find(|tool| tool.name() == CONFIG_TOOL_NAME)
-                .unwrap()
-                .call(
-                    next.to_string(),
-                    &gents_loop::tool::ToolCallEnvelope::default(),
-                )
+            config_request(tools, next)
                 .await
                 .unwrap_or_else(|error| panic!("{decision}: {error}"))
         }
@@ -4034,8 +3663,7 @@ async fn an_agent_decides_what_a_pack_does_with_documents_edited_live() {
 
     let bad = config_call(&tools, &["pack", "remove", pack, "--edited", "maybe"])
         .await
-        .unwrap_err()
-        .to_string();
+        .unwrap_err();
     assert!(bad.contains("overwrite") && bad.contains("keep"), "{bad}");
     let removal = json_of(
         config_call(&tools, &["pack", "preview", "remove", pack])
@@ -4341,19 +3969,9 @@ async fn config_backend_accounts_lists_accounts_and_usage_read_only() {
         &tool_config,
         Some(fixture.node_binding.clone()),
     );
-    let config = tools
-        .iter()
-        .find(|tool| tool.name() == CONFIG_TOOL_NAME)
-        .unwrap();
     let before = account_state_rows(&fixture).await;
 
-    let text = config
-        .call(
-            json!({"argv":["backend", "accounts"]}).to_string(),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
-        .await
-        .unwrap();
+    let text = config_call(&tools, &["backend", "accounts"]).await.unwrap();
 
     let view: Value = serde_json::from_str(&text).unwrap();
     let items = view["items"].as_array().expect("items");
@@ -4390,19 +4008,9 @@ async fn config_backend_accounts_lists_accounts_and_usage_read_only() {
     }
     assert_eq!(account_state_rows(&fixture).await, before);
 
-    let help = config
-        .call(
-            json!({"argv":["help", "backend"]}).to_string(),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
-        .await
-        .unwrap();
+    let help = config_call(&tools, &["help", "backend"]).await.unwrap();
     assert!(help.contains("backend accounts"), "{help}");
-    assert!(config
-        .call(
-            json!({"argv":["backend", "accounts", "--set", "x"]}).to_string(),
-            &gents_loop::tool::ToolCallEnvelope::default()
-        )
+    assert!(config_call(&tools, &["backend", "accounts", "--set", "x"])
         .await
         .is_err());
 }
@@ -4411,29 +4019,14 @@ async fn config_backend_accounts_lists_accounts_and_usage_read_only() {
 async fn config_backend_accounts_needs_the_backend_grant() {
     let fixture = SelfConfigFixture::new("config-accounts-grant").await;
     let tools = fixture.tools(&["node", "profile"]);
-    let config = tools
-        .iter()
-        .find(|tool| tool.name() == CONFIG_TOOL_NAME)
-        .unwrap();
-    let error = config
-        .call(
-            json!({"argv":["backend", "accounts"]}).to_string(),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
+    let error = config_call(&tools, &["backend", "accounts"])
         .await
-        .unwrap_err()
-        .to_string();
+        .unwrap_err();
     assert!(
         error.contains("backend configuration is not granted"),
         "{error}"
     );
-    assert!(config
-        .call(
-            json!({"argv":["backend", "list"]}).to_string(),
-            &gents_loop::tool::ToolCallEnvelope::default()
-        )
-        .await
-        .is_err());
+    assert!(config_call(&tools, &["backend", "list"]).await.is_err());
 }
 
 #[nuclei::test]
@@ -4456,28 +4049,16 @@ async fn no_lockout_rejects_current_agent_disable_in_preview_and_commit() {
     grants.preview = true;
     let tools = fixture.tools_with_config(&grants);
     let preview: Value = serde_json::from_str(
-        &call_config_tool(
-            &tools,
-            ["agent", "preview", "disable", "--id", current]
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-        )
-        .await
-        .unwrap(),
+        &config_call(&tools, &["agent", "preview", "disable", "--id", current])
+            .await
+            .unwrap(),
     )
     .unwrap();
     assert_eq!(preview["admitted"], false, "{preview}");
     assert_eq!(preview["refusal"], "self_lockout", "{preview}");
-    let error = call_config_tool(
-        &tools,
-        ["agent", "disable", "--id", current]
-            .into_iter()
-            .map(str::to_owned)
-            .collect(),
-    )
-    .await
-    .unwrap_err();
+    let error = config_call(&tools, &["agent", "disable", "--id", current])
+        .await
+        .unwrap_err();
     assert!(error.contains("an actor cannot disable itself"), "{error}");
     assert!(
         error.contains(&preview["message"].as_str().unwrap().replace('"', "\\\"")),
@@ -4507,26 +4088,22 @@ async fn agent_only_edits_preserve_an_optional_absent_context() {
         .await
         .unwrap();
     let tools = fixture.tools(&["agent"]);
-    for (prefix, committed) in [
+    let profile_patch = format!(
+        "inference_profile_id={}",
+        serde_json::to_string(&other_profile).unwrap()
+    );
+    for (mut argv, committed) in [
         (vec!["agent", "preview", "edit", current], false),
         (vec!["agent", "edit", current], true),
     ] {
-        let mut argv: Vec<String> = prefix.into_iter().map(str::to_owned).collect();
-        argv.extend(
-            [
-                "--set",
-                r#"display_name="Contextless""#,
-                "--set",
-                &format!(
-                    "inference_profile_id={}",
-                    serde_json::to_string(&other_profile).unwrap()
-                ),
-            ]
-            .into_iter()
-            .map(str::to_owned),
-        );
+        argv.extend([
+            "--set",
+            r#"display_name="Contextless""#,
+            "--set",
+            &profile_patch,
+        ]);
         let result: Value =
-            serde_json::from_str(&call_config_tool(&tools, argv).await.unwrap()).unwrap();
+            serde_json::from_str(&config_call(&tools, &argv).await.unwrap()).unwrap();
         assert_eq!(result["committed"], committed);
     }
     let current = gents_documents::list_agents(&fixture.db.node, fixture.node_did())
@@ -4568,13 +4145,7 @@ async fn pack_wire_into_a_shared_tools_needs_the_catalog_grant() {
     };
     let tools = tools_for(&["tools", "agent"]);
     // Reading the local pack file takes the agent's own file tools.
-    tools
-        .iter()
-        .find(|tool| tool.name() == CONFIG_TOOL_NAME)
-        .unwrap()
-        .call(json!({"argv":["tools","update"],"set":{"host":{"root":workspace.path(),"files":{"mode":"ReadOnly"},"bash":{"mode":"Off"}}}}).to_string(), &gents_loop::tool::ToolCallEnvelope::default())
-        .await
-        .unwrap();
+    config_request(&tools, json!({"argv":["tools","update"],"set":{"host":{"root":workspace.path(),"files":{"mode":"ReadOnly"},"bash":{"mode":"Off"}}}})).await.unwrap();
     config_call(
         &tools,
         &[
@@ -4622,7 +4193,7 @@ async fn pack_wire_into_a_shared_tools_needs_the_catalog_grant() {
         .unwrap();
 
     let wire = ["pack", "wire", "fixture/native_echo_pack"];
-    let refused = config_call(&tools, &wire).await.unwrap_err().to_string();
+    let refused = config_call(&tools, &wire).await.unwrap_err();
     assert!(refused.contains("agent catalog grant"), "{refused}");
     let unchanged = config_call(&tools, &["tools", "get"]).await.unwrap();
     assert!(!unchanged.contains("native_echo"), "{unchanged}");
@@ -4654,15 +4225,10 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
     cfg.process_ceiling.file_mode = gents_documents::FileToolMode::ReadOnly;
     cfg.process_ceiling.root = Some(workspace.path().to_owned());
     let tools = fixture.tools_with_plugins(&cfg, plugins.clone());
-    let tool = tools
-        .iter()
-        .find(|tool| tool.name() == CONFIG_TOOL_NAME)
-        .unwrap();
-    tool.call(json!({"argv":["tools","update"],"set":{"host":{"root":workspace.path(),"files":{"mode":"ReadOnly"},"bash":{"mode":"Off"}}}}).to_string(), &gents_loop::tool::ToolCallEnvelope::default()).await.unwrap();
-    tool.call(
-        json!({"argv":["tools","update"],"set":{"integrations":{"lsp":{"timeout_secs":31}}}})
-            .to_string(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
+    config_request(&tools, json!({"argv":["tools","update"],"set":{"host":{"root":workspace.path(),"files":{"mode":"ReadOnly"},"bash":{"mode":"Off"}}}})).await.unwrap();
+    config_request(
+        &tools,
+        json!({"argv":["tools","update"],"set":{"integrations":{"lsp":{"timeout_secs":31}}}}),
     )
     .await
     .unwrap();
@@ -4685,8 +4251,7 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
     let wrong = format!("sha256:{}", "0".repeat(64));
     let error = config_call(&tools, &["pack", "install", path, "--digest", &wrong])
         .await
-        .unwrap_err()
-        .to_string();
+        .unwrap_err();
     assert!(
         error.contains(&wrong) && error.contains("nothing was written"),
         "{error}"
@@ -4711,10 +4276,6 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
     )
     .unwrap();
     assert_eq!(inspect["selection"]["plugin"], "fixture/native_echo");
-    let tool = tools
-        .iter()
-        .find(|tool| tool.name() == CONFIG_TOOL_NAME)
-        .unwrap();
     let before: Value =
         serde_json::from_str(&config_call(&tools, &["tools", "get"]).await.unwrap()).unwrap();
     assert!(
@@ -4726,9 +4287,9 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
         .as_object_mut()
         .unwrap()
         .insert("plugins".into(), json!([inspect["selection"].clone()]));
-    tool.call(
-        json!({"argv":["tools","update"],"set":{"integrations":integrations}}).to_string(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
+    config_request(
+        &tools,
+        json!({"argv":["tools","update"],"set":{"integrations":integrations}}),
     )
     .await
     .unwrap();
@@ -4800,8 +4361,7 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
         &["pack", "update", path, "--digest", archive.digest()],
     )
     .await
-    .unwrap_err()
-    .to_string();
+    .unwrap_err();
     assert!(error.contains(archive.digest()) && error.contains("nothing was written"));
     config_call(&tools, &["pack", "update", path, "--digest", next.digest()])
         .await
@@ -4828,8 +4388,7 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
         &["pack", "update", path, "--digest", rebuilt.digest()],
     )
     .await
-    .unwrap_err()
-    .to_string();
+    .unwrap_err();
     let failure: Value = serde_json::from_str(&pinned[pinned.find('{').unwrap()..]).unwrap();
     let message = failure["error"].as_str().unwrap();
     assert!(
@@ -4849,12 +4408,7 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
             .version,
         "2.0.0"
     );
-    tool.call(
-        move_pin.to_string(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
-    )
-    .await
-    .unwrap();
+    config_request(&tools, move_pin.clone()).await.unwrap();
     config_call(
         &tools,
         &["pack", "update", path, "--digest", rebuilt.digest()],
@@ -4869,8 +4423,7 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
     );
     let removal = config_call(&tools, &["pack", "remove", "fixture/native_echo_pack"])
         .await
-        .unwrap_err()
-        .to_string();
+        .unwrap_err();
     assert!(
         removal.contains(
             "fixture/native_echo_pack was not removed (fixture/native_echo): selected by"
@@ -4906,20 +4459,14 @@ async fn native_pack_local_paths_and_approval_fail_closed() {
     assert!(config_call(&tools, &["pack", "get", path])
         .await
         .unwrap_err()
-        .to_string()
         .contains("effective file read permission"));
     cfg.process_ceiling.file_mode = gents_documents::FileToolMode::ReadOnly;
     let tools = fixture.tools_with_plugins(&cfg, plugins);
     assert!(config_call(&tools, &["pack", "get", path])
         .await
         .unwrap_err()
-        .to_string()
         .contains("effective file read permission"));
-    let tool = tools
-        .iter()
-        .find(|tool| tool.name() == CONFIG_TOOL_NAME)
-        .unwrap();
-    tool.call(json!({"argv":["tools","update"],"set":{"host":{"root":workspace.path(),"files":{"mode":"ReadOnly"},"bash":{"mode":"Off"}}}}).to_string(), &gents_loop::tool::ToolCallEnvelope::default()).await.unwrap();
+    config_request(&tools, json!({"argv":["tools","update"],"set":{"host":{"root":workspace.path(),"files":{"mode":"ReadOnly"},"bash":{"mode":"Off"}}}})).await.unwrap();
     let preview: Value = serde_json::from_str(
         &config_call(&tools, &["pack", "preview", "install", path])
             .await
@@ -4929,18 +4476,12 @@ async fn native_pack_local_paths_and_approval_fail_closed() {
     assert_eq!(preview["ready"], false);
     assert_eq!(preview["apply_with"], Value::Null);
     let digest = preview["artifact_digest"].as_str().unwrap();
-    let tool = tools
-        .iter()
-        .find(|tool| tool.name() == CONFIG_TOOL_NAME)
-        .unwrap();
-    assert!(tool
-        .call(
-            json!({"argv":["pack","install",path],"options":{"digest":digest,"approved":true}})
-                .to_string(),
-            &gents_loop::tool::ToolCallEnvelope::default()
-        )
-        .await
-        .is_err());
+    assert!(config_request(
+        &tools,
+        json!({"argv":["pack","install",path],"options":{"digest":digest,"approved":true}}),
+    )
+    .await
+    .is_err());
     assert!(
         config_call(&tools, &["pack", "install", path, "--digest", digest])
             .await
@@ -4954,8 +4495,7 @@ async fn native_pack_local_paths_and_approval_fail_closed() {
     std::fs::copy(&artifact, &outside_path).unwrap();
     let error = config_call(&tools, &["pack", "get", outside_path.to_str().unwrap()])
         .await
-        .unwrap_err()
-        .to_string();
+        .unwrap_err();
     assert!(error.contains("outside the allowed tool root"));
     #[cfg(unix)]
     {
@@ -4965,7 +4505,6 @@ async fn native_pack_local_paths_and_approval_fail_closed() {
             config_call(&tools, &["pack", "get", link.to_str().unwrap()])
                 .await
                 .unwrap_err()
-                .to_string()
                 .contains("outside the allowed tool root")
         );
     }
@@ -5128,10 +4667,7 @@ async fn native_pack_local_path_installs_mixed_documents_pack_with_fenced_plugin
     )
     .await
     .unwrap_err();
-    assert!(
-        refused.to_string().contains("operator authorization"),
-        "{refused}"
-    );
+    assert!(refused.contains("operator authorization"), "{refused}");
     let access = &agent_fixture.user_access;
     assert!(
         gents_pack::pack::read_installed_pack(access, did, "fixture/documents_fixture")
@@ -5259,11 +4795,7 @@ async fn pack_tool_with_local_read(
     tool_config.process_ceiling.file_mode = gents_documents::FileToolMode::ReadOnly;
     tool_config.process_ceiling.root = Some(root.to_owned());
     let tools = fixture.tools_with_plugins(&tool_config, plugins);
-    let tool = tools
-        .iter()
-        .find(|tool| tool.name() == CONFIG_TOOL_NAME)
-        .unwrap();
-    tool.call(json!({"argv":["tools","update"],"set":{"host":{"root":root,"files":{"mode":"ReadOnly"},"bash":{"mode":"Off"}}}}).to_string(), &gents_loop::tool::ToolCallEnvelope::default()).await.unwrap();
+    config_request(&tools, json!({"argv":["tools","update"],"set":{"host":{"root":root,"files":{"mode":"ReadOnly"},"bash":{"mode":"Off"}}}})).await.unwrap();
     (fixture, tools)
 }
 
@@ -5396,7 +4928,7 @@ async fn pack_documents_install_refuses_non_default_account_inference_bindings()
     )
     .await
     .unwrap_err();
-    assert!(refused.to_string().contains("selects another"), "{refused}");
+    assert!(refused.contains("selects another"), "{refused}");
     assert!(
         gents_pack::pack::read_installed_pack(access, did, "fixture/documents_fixture")
             .await
@@ -5423,7 +4955,7 @@ async fn pack_documents_install_refuses_non_default_account_inference_bindings()
     )
     .await
     .unwrap_err();
-    assert!(refused.to_string().contains("selects another"), "{refused}");
+    assert!(refused.contains("selects another"), "{refused}");
     assert!(
         gents_pack::pack::read_installed_pack(access, did, "fixture/documents_fixture")
             .await

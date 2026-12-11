@@ -1,3 +1,0 @@
----- MODULE MCDeviceChannelNoNonces ----
-EXTENDS DeviceChannel
-====

@@ -1,4 +1,0 @@
----- MODULE MCUpdateHelperRegistrationUnlocked ----
-EXTENDS UpdateHelperRegistration
-
-====

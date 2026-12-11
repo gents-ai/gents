@@ -9,7 +9,10 @@ use gents_protocol::network_token::NetworkRecord;
 use serde_json::Value;
 
 use super::super::enrollment::{DurableEnrollmentDocuments, NetworkAdminPin};
-use super::graphql::{DecisionRow, NetworkRow, RequestRow, RevisionRow, RouteReceiptRow};
+use super::super::enrollment_rows::{
+    EnrollmentDecisionRow, EnrollmentNetworkRow, EnrollmentRequestRow, EnrollmentRevisionRow,
+    EnrollmentRouteReceiptRow,
+};
 use super::projection::{
     ActiveEnrollment, DeniedEnrollment, EnrollmentProjection, PendingEnrollment, RevokedEnrollment,
 };
@@ -59,7 +62,7 @@ pub(super) struct VerifiedDocuments<'a> {
 impl GraphqlEnrollmentStore {
     pub(super) async fn verified_network(
         &self,
-        network_rows: &[NetworkRow],
+        network_rows: &[EnrollmentNetworkRow],
     ) -> Result<NetworkRecord> {
         let [network_row] = network_rows else {
             anyhow::bail!("expected exactly one Network, found {}", network_rows.len());
@@ -130,7 +133,7 @@ impl GraphqlEnrollmentStore {
                     );
                 }
             }
-            let row = match serde_json::from_value::<RequestRow>(raw) {
+            let row = match serde_json::from_value::<EnrollmentRequestRow>(raw) {
                 Ok(row) => row,
                 Err(error) => {
                     add_request_conflict(
@@ -218,7 +221,7 @@ impl GraphqlEnrollmentStore {
                 }
                 continue;
             };
-            let row = match serde_json::from_value::<DecisionRow>(raw) {
+            let row = match serde_json::from_value::<EnrollmentDecisionRow>(raw) {
                 Ok(row) => row,
                 Err(error) => {
                     if let Some(sequence) = observed_sequence {
@@ -333,7 +336,7 @@ impl GraphqlEnrollmentStore {
                 }
                 continue;
             };
-            let row = match serde_json::from_value::<RevisionRow>(raw) {
+            let row = match serde_json::from_value::<EnrollmentRevisionRow>(raw) {
                 Ok(row) => row,
                 Err(error) => {
                     if let Some(sequence) = observed_sequence {
@@ -441,7 +444,7 @@ impl GraphqlEnrollmentStore {
                 }
                 continue;
             };
-            let row = match serde_json::from_value::<RouteReceiptRow>(raw) {
+            let row = match serde_json::from_value::<EnrollmentRouteReceiptRow>(raw) {
                 Ok(row) => row,
                 Err(error) => {
                     if let Some(sequence) = sequence {

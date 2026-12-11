@@ -3,7 +3,10 @@ use std::path::PathBuf;
 use anyhow::Result;
 
 use super::terminal::request_failure_reason;
-use super::{AgentDaemon, HandleRequestOutcome, RequestInterruptionSource, ShutdownDrainFailure};
+use super::{
+    managed_agent_access, AgentDaemon, HandleRequestOutcome, RequestInterruptionSource,
+    ShutdownDrainFailure,
+};
 use gents_loop::provider::ProviderModel;
 use gents_observe::observe::runtime_trace::{
     record_current_failure_class, record_current_request_outcome,
@@ -27,11 +30,8 @@ where
         bool,
         Option<Vec<gents_toolcalls::call::task_hooks::HookAttempt>>,
     )> {
-        let access = gents_store::config_client::ConfigAccess::local_managed_agent(
-            self.node.clone(),
-            identity::Did::new(&self.agent_config.agent_did)?,
-            self.agent_config.agent_identity.as_ref(),
-        )?;
+        let access =
+            managed_agent_access(&self.node, &self.agent_config, &self.agent_config.agent_did)?;
         let (hooks, task_owned) =
             gents_toolcalls::call::task_hooks::resolve_request_task_hooks(&access, request).await?;
         if resumed_from_backend && task_owned {

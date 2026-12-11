@@ -1,41 +1,17 @@
 use crate::support::*;
 
-use std::fs;
-use std::time::Duration;
-
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde_json::Value;
 use uuid::Uuid;
 
 #[nuclei::test(threads = 2)]
 async fn request_show_expanded_view_surfaces_background_tools_and_child_lineage() -> Result<()> {
-    let tempdir = tempfile::tempdir().context("creating tempdir")?;
-    let home_dir = tempdir.path().join("home");
-    fs::create_dir_all(&home_dir)?;
-
-    let model_name = format!("mock-show-model-{}", Uuid::new_v4().simple());
-    let mock_endpoint =
-        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
-            .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
-            .start()?;
-    let port = allocate_port()?;
-    let agent_name = format!("cli-show-{}", Uuid::new_v4().simple());
-    let graphql = graphql_url(port);
-    let init = run_init_json(
-        &home_dir,
-        &[
-            "--node-name",
-            &agent_name,
-            "--model-name",
-            &model_name,
-            "--inference-url",
-            mock_endpoint.endpoint(),
-        ],
-    )?;
-    let node_did = node_did_from_init(&init)?;
-    let mut serve = spawn_server(&home_dir, port)?;
-    wait_for_port(port, &mut serve)?;
-    wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
+    let home = CliServedMockHome::builder("cli-show").initialize()?;
+    let init = home.init().clone();
+    let node_did = home.node_did().to_owned();
+    let served = home.serve().await?;
+    let home_dir = served.home_dir().to_path_buf();
+    let graphql = served.graphql().to_owned();
 
     let session_id = format!("show-session-{}", Uuid::new_v4().simple());
     let parent_request_id = format!("show-parent-{}", Uuid::new_v4().simple());

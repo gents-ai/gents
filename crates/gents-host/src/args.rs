@@ -115,7 +115,7 @@ pub struct ServeArgs {
     pub home: Option<PathBuf>,
     #[arg(
         long,
-        help = "Fail instead of displaying macOS Keychain access dialogs"
+        help = "Never display macOS Keychain access dialogs. A server the service manager starts waits for the Keychain instead; a server run by hand fails"
     )]
     pub no_keychain_prompts: bool,
     #[arg(

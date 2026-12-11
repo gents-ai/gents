@@ -51,22 +51,10 @@ export const FLAGS = [
     restart: false,
   },
   {
-    id: "notifications",
-    name: "Notifications",
-    description:
-      "Tells you through the system's notifications when a session finishes, fails or needs your answer, or the mailbox gets something new, while the app's window is in the background.",
-    default: false,
-    owner: "david-on-github",
-    removeBy: "2027-02-01",
-    removeWhen:
-      "Notifications ship to everyone once the app asks for system permission in context.",
-    restart: false,
-  },
-  {
     id: "pack-notifications",
     name: "Notifications from packs",
     description:
-      "Lets a pack's page tell you through the system's notifications, for each kind you turn on under Notifications. Needs Notifications on too.",
+      "Lets a pack's page tell you through the system's notifications, for each kind you turn on in Settings, under Notifications.",
     default: false,
     owner: "david-on-github",
     removeBy: "2027-02-01",

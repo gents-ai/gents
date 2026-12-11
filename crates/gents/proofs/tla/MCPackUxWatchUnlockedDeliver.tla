@@ -1,4 +1,0 @@
----- MODULE MCPackUxWatchUnlockedDeliver ----
-EXTENDS PackUxWatch
-
-====

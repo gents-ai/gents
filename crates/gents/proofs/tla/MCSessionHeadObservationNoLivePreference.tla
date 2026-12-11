@@ -1,4 +1,0 @@
----- MODULE MCSessionHeadObservationNoLivePreference ----
-EXTENDS SessionHeadObservation
-
-====

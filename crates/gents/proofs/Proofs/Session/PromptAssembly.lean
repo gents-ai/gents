@@ -15,6 +15,7 @@ import Proofs.Session.PromptAssembly.ClaudeAttribution
 import Proofs.Session.PromptAssembly.ClaudeCache
 import Proofs.Session.PromptAssembly.ClaudeOrigin
 import Proofs.Session.PromptAssembly.ClaudeBody
+import Proofs.Session.PromptAssembly.ClaudeImages
 import Proofs.Session.PromptAssembly.ReplayFrontier
 import Proofs.Session.PromptAssembly.ServiceTier
 import Proofs.Session.PromptAssembly.PlaintextReplay

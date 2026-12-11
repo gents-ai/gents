@@ -1,4 +1,0 @@
----- MODULE MCSessionHeadObservationRequestIdTieLiveness ----
-EXTENDS SessionHeadObservation
-
-====

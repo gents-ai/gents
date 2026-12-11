@@ -3,24 +3,27 @@ mod attention;
 #[cfg(target_os = "macos")]
 mod browser;
 #[cfg(desktop)]
+mod focus;
+#[cfg(desktop)]
 mod links;
+#[cfg(target_os = "macos")]
+mod menu_bar;
 #[cfg(target_os = "macos")]
 mod notifications;
 #[cfg(desktop)]
 mod plugin_window;
 mod product_telemetry;
+#[cfg(desktop)]
+mod run_on_startup;
 #[cfg(target_os = "macos")]
 mod swipe;
+#[cfg(desktop)]
+mod tray;
 #[cfg(desktop)]
 mod window_close;
 #[cfg(target_os = "macos")]
 mod windows;
 
-#[cfg(desktop)]
-use gents_desktop_bridge::contract::{
-    MANAGED_SERVER_TRAY_RESTART_EVENT, MANAGED_SERVER_TRAY_START_EVENT,
-    MANAGED_SERVER_TRAY_STOP_EVENT, MANAGED_SERVER_UPDATED_EVENT,
-};
 #[cfg(all(feature = "native-e2e", debug_assertions))]
 use gents_desktop_bridge::tauri_commands::e2e::NativeE2eLaunch;
 #[cfg(any(
@@ -36,13 +39,7 @@ use gents_desktop_bridge::{
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(desktop)]
 use std::sync::Arc;
-#[cfg(desktop)]
-use tauri::menu::{Menu, MenuItem};
-#[cfg(desktop)]
-use tauri::tray::TrayIconBuilder;
 use tauri::Manager;
-#[cfg(desktop)]
-use tauri::{Emitter, Listener};
 
 /// On a phone the default worker pool starts on the phone's settings before
 /// first use, returned for the app to hold; async I/O runs on `DESKTOP_EDGE`.
@@ -114,6 +111,13 @@ pub fn run() {
     let builder = builder
         .plugin(single_instance())
         .plugin(tauri_plugin_deep_link::init());
+    #[cfg(desktop)]
+    let builder = match run_on_startup::plugin(&context) {
+        Some(plugin) => builder.plugin(plugin),
+        None => builder,
+    };
+    #[cfg(desktop)]
+    let launched_at_login = run_on_startup::launched_at_login(std::env::args_os().skip(1));
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(browser_store_lock(webview_store_id));
     let bridge_config = platform_bridge_config();
@@ -135,18 +139,42 @@ pub fn run() {
                 .join("product-telemetry-consent");
             app.manage(product_telemetry::ProductTelemetry::new(telemetry_path));
             #[cfg(target_os = "macos")]
+            app.manage(menu_bar::MenuBarSetting::new(
+                app.path().app_config_dir()?.join("show-in-menu-bar"),
+            ));
+            #[cfg(target_os = "macos")]
             notifications::setup(app);
+            #[cfg(desktop)]
+            let main_opens =
+                window_close::opens_window_at_login(launched_at_login, tray::icon_reachable(app));
+            #[cfg(not(desktop))]
+            let main_opens = true;
             for config in &initial_windows {
-                gents_desktop_bridge::navigation::restrict_window(
+                let builder = gents_desktop_bridge::navigation::restrict_window(
                     tauri::WebviewWindowBuilder::from_config(app.handle(), config)?,
-                )
-                .build()?;
+                );
+                if main_opens || config.label != "main" {
+                    builder.build()?;
+                } else {
+                    builder.visible(false).build()?;
+                }
+            }
+            // The app is made frontmost on launch whatever it shows; with no
+            // window to show, it steps back to where the person was.
+            #[cfg(target_os = "macos")]
+            if !main_opens {
+                if let Err(error) = app.hide() {
+                    tracing::warn!(%error, "app left in front at a login launch");
+                }
             }
             #[cfg(desktop)]
             {
+                run_on_startup::refresh(app.handle());
+                #[cfg(target_os = "macos")]
+                focus::setup(app);
                 links::setup(app)?;
                 plugin_window::setup(app);
-                setup_tray(app)?;
+                tray::setup(app)?;
                 #[cfg(target_os = "macos")]
                 windows::setup(app)?;
                 #[cfg(target_os = "macos")]
@@ -170,7 +198,10 @@ pub fn run() {
         notifications::desktop_notification_permission,
         notifications::desktop_request_notifications,
         notifications::desktop_post_notification,
-        attention::desktop_set_attention,
+        tray::desktop_set_menu_bar_status,
+        menu_bar::desktop_menu_bar_shown,
+        menu_bar::desktop_set_menu_bar_shown,
+        focus::desktop_app_in_front,
         browser::browser_open,
         browser::browser_select,
         browser::browser_place,
@@ -180,7 +211,10 @@ pub fn run() {
         browser::browser_close,
         product_telemetry::product_telemetry_app_opened,
         product_telemetry::product_telemetry_status,
-        product_telemetry::product_telemetry_set_enabled
+        product_telemetry::product_telemetry_set_enabled,
+        run_on_startup::desktop_run_on_startup,
+        run_on_startup::desktop_set_run_on_startup,
+        desktop_show_main
     ]);
     #[cfg(all(desktop, not(target_os = "macos")))]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -188,18 +222,27 @@ pub fn run() {
         plugin_window::desktop_open_plugin_window,
         plugin_window::desktop_plugin_window_navigate,
         plugin_window::desktop_plugin_prompt_to_main,
+        focus::desktop_app_in_front,
+        run_on_startup::desktop_run_on_startup,
+        run_on_startup::desktop_set_run_on_startup,
+        desktop_show_main,
         product_telemetry::product_telemetry_app_opened,
         product_telemetry::product_telemetry_status,
         product_telemetry::product_telemetry_set_enabled
     ]);
     #[cfg(not(desktop))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        desktop_show_main,
         product_telemetry::product_telemetry_app_opened,
         product_telemetry::product_telemetry_status,
         product_telemetry::product_telemetry_set_enabled
     ]);
     #[cfg(desktop)]
     let builder = builder.on_window_event(|window, event| {
+        #[cfg(target_os = "macos")]
+        if matches!(event, tauri::WindowEvent::Focused(true)) {
+            focus::focused(window.app_handle(), window.label());
+        }
         if matches!(event, tauri::WindowEvent::Focused(true))
             && window.label() == "main"
             && matches!(window.is_visible(), Ok(true))
@@ -268,11 +311,16 @@ pub fn run() {
         .run(|app, event| {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen {
-                has_visible_windows: false,
+                has_visible_windows,
                 ..
             } = event
             {
-                show_main_window(app);
+                let main_closed = app
+                    .get_webview_window("main")
+                    .is_some_and(|main| main_closed_out_of_sight(app, &main));
+                if window_close::reopen_shows_main(has_visible_windows, main_closed) {
+                    show_main_window(app);
+                }
             }
             #[cfg(not(target_os = "macos"))]
             let _ = (app, event);
@@ -330,7 +378,12 @@ fn single_instance<R>() -> tauri::plugin::TauriPlugin<R>
 where
     R: tauri::Runtime,
 {
-    tauri_plugin_single_instance::init(|app, _args, _cwd| show_main_window(app))
+    tauri_plugin_single_instance::init(|app, args, _cwd| {
+        // The login entry starting an app already open asks for no window.
+        if !run_on_startup::launched_at_login(args) {
+            show_main_window(app);
+        }
+    })
 }
 
 /// The value after `flag` on the launch command line.
@@ -417,6 +470,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_place_for_the_main_view_is_sent_as_its_path() {
+        assert_eq!(
+            serde_json::to_value(MainNavigation { path: "/packs" }).unwrap(),
+            serde_json::json!({ "path": "/packs" })
+        );
+    }
+
+    #[test]
     fn native_tabs_reserve_chrome_outside_the_webview() {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
@@ -460,94 +521,6 @@ struct TrayRuntimeState {
 }
 
 #[cfg(desktop)]
-const TRAY_ID: &str = "gents-managed-server";
-
-#[cfg(target_os = "macos")]
-fn tray_icon(
-    _app: &tauri::App,
-) -> Result<tauri::image::Image<'static>, Box<dyn std::error::Error>> {
-    Ok(tauri::image::Image::from_bytes(attention::icon_for(false))?)
-}
-
-#[cfg(all(desktop, not(target_os = "macos")))]
-fn tray_icon<'a>(
-    app: &'a tauri::App,
-) -> Result<tauri::image::Image<'a>, Box<dyn std::error::Error>> {
-    Ok(app
-        .default_window_icon()
-        .cloned()
-        .ok_or("missing application icon")?)
-}
-
-#[cfg(desktop)]
-fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let show = MenuItem::with_id(app, "show", "Open Gents", true, None::<&str>)?;
-    let start = MenuItem::with_id(app, "start", "Start Node", true, None::<&str>)?;
-    let stop = MenuItem::with_id(app, "stop", "Stop Node", true, None::<&str>)?;
-    let restart = MenuItem::with_id(app, "restart", "Restart Node", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Desktop", true, None::<&str>)?;
-    let menu = if cfg!(any(target_os = "macos", target_os = "linux")) {
-        Menu::with_items(app, &[&show, &start, &stop, &restart, &quit])?
-    } else {
-        Menu::with_items(app, &[&show, &quit])?
-    };
-    app.manage(TrayRuntimeState {
-        active: Arc::new(AtomicBool::new(true)),
-        main_hidden_by_close: AtomicBool::new(false),
-    });
-    let tray = TrayIconBuilder::with_id(TRAY_ID)
-        .menu(&menu)
-        .tooltip("Gents local node")
-        .icon(tray_icon(app)?)
-        .icon_as_template(cfg!(target_os = "macos"))
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "show" => show_main_window(app),
-            "start" => {
-                let _ = app.emit_to("main", MANAGED_SERVER_TRAY_START_EVENT, ());
-            }
-            "stop" => {
-                let _ = app.emit_to("main", MANAGED_SERVER_TRAY_STOP_EVENT, ());
-            }
-            "restart" => {
-                let _ = app.emit_to("main", MANAGED_SERVER_TRAY_RESTART_EVENT, ());
-            }
-            "quit" => app.exit(0),
-            _ => {}
-        })
-        .build(app)?;
-    tray.set_visible(true)?;
-
-    let tray_id = tray.id().clone();
-    let app_handle = app.handle().clone();
-    app.listen(MANAGED_SERVER_UPDATED_EVENT, move |event| {
-        let state = serde_json::from_str::<serde_json::Value>(event.payload())
-            .ok()
-            .and_then(|value| {
-                value
-                    .get("state")
-                    .and_then(|state| state.as_str())
-                    .map(str::to_string)
-            });
-        if let Some(tray) = app_handle.tray_by_id(&tray_id) {
-            let _ = tray.set_tooltip(Some(managed_agent_tooltip(state.as_deref())));
-        }
-    });
-    Ok(())
-}
-
-#[cfg(desktop)]
-fn managed_agent_tooltip(state: Option<&str>) -> &'static str {
-    match state {
-        Some("running") => "Gents node service — running",
-        Some("starting") => "Gents node service — starting",
-        Some("stopped") | Some("disabled") => "Gents node service — stopped",
-        Some("external") => "Gents node — running outside the managed service",
-        Some("failed") | None => "Gents node service — status unavailable",
-        Some(_) => "Gents node service — status unavailable",
-    }
-}
-
-#[cfg(desktop)]
 fn main_closed_out_of_sight<R>(app: &tauri::AppHandle<R>, main: &tauri::WebviewWindow<R>) -> bool
 where
     R: tauri::Runtime,
@@ -564,6 +537,10 @@ where
     R: tauri::Runtime,
 {
     if let Some(window) = app.get_webview_window("main") {
+        // A login launch hides the whole app, which a window alone does not
+        // bring back.
+        #[cfg(target_os = "macos")]
+        let _ = app.show();
         if window.show().is_ok() {
             if let Some(state) = app.try_state::<TrayRuntimeState>() {
                 state.main_hidden_by_close.store(false, Ordering::SeqCst);
@@ -571,4 +548,46 @@ where
         }
         let _ = window.set_focus();
     }
+}
+
+/// Brings the main view forward for the view itself, as the shell's own ways
+/// back to it do: the window alone cannot unhide an app the system hid whole
+/// (a quiet login launch, Hide Gents). A phone app's one view has nowhere
+/// to come forward from.
+#[tauri::command]
+fn desktop_show_main<R>(app: tauri::AppHandle<R>)
+where
+    R: tauri::Runtime,
+{
+    #[cfg(desktop)]
+    show_main_window(&app);
+    #[cfg(not(desktop))]
+    let _ = app;
+}
+
+/// Sent to the main view with a place in the app to open, from a plugin's
+/// page in a window of its own or from the menu bar menu.
+#[cfg(desktop)]
+const MAIN_NAVIGATE_EVENT: &str = "desktop://main-navigate";
+
+#[cfg(desktop)]
+#[derive(Clone, Debug, serde::Serialize, PartialEq, Eq)]
+struct MainNavigation<'a> {
+    path: &'a str,
+}
+
+/// Opens a place in the main view and brings it forward. The path only names
+/// a place; the main view reads it as it reads any of its own.
+#[cfg(desktop)]
+fn open_in_main<R>(app: &tauri::AppHandle<R>, path: &str) -> Result<(), String>
+where
+    R: tauri::Runtime,
+{
+    use tauri::Emitter;
+    if app.get_webview_window("main").is_none() {
+        return Err("the main view is closed".into());
+    }
+    show_main_window(app);
+    app.emit_to("main", MAIN_NAVIGATE_EVENT, MainNavigation { path })
+        .map_err(|error| error.to_string())
 }

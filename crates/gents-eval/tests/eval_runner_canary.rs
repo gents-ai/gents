@@ -1341,7 +1341,9 @@ async fn a_responses_backend_runs_its_trial_without_a_sampling_seed() {
         for content in ["input", "tools"] {
             fields.remove(content);
         }
-        assert!(fields.remove("user").is_some_and(|user| user.is_string()));
+        assert!(fields
+            .remove("prompt_cache_key")
+            .is_some_and(|key| key.is_string()));
         assert_eq!(
             body,
             json!({

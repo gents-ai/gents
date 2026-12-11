@@ -594,21 +594,26 @@ structure CompactionRowWire where
   stubShaped : Option Bool
   deriving Lean.ToJson
 
+private def baseCompactionRow : CompactionRowWire :=
+  { role := "", kind := "ordinary", text := none, callIds := [], callId := none
+    originalBytes := none, stubBytes := none, stubShaped := none }
+
 def CompactionRowWire.ofModel (sizes : Compaction.ResultSizes) (row : Transcript.MessageRow) :
     CompactionRowWire :=
   match row.kind with
   | .ordinary =>
-      { role := row.role.toDefraDB, kind := "ordinary", text := some s!"ordinary-{row.messageId}"
-        callIds := [], callId := none, originalBytes := none, stubBytes := none
-        stubShaped := none }
+      { baseCompactionRow with
+        role := row.role.toDefraDB, text := some s!"ordinary-{row.messageId}" }
   | .assistantToolCalls calls =>
-      { role := row.role.toDefraDB, kind := "assistant_tool_calls", text := none
-        callIds := (calls.sort (· ≤ ·)).map Compaction.fixtureNativeCallKey, callId := none
-        originalBytes := none, stubBytes := none, stubShaped := none }
+      { baseCompactionRow with
+        role := row.role.toDefraDB, kind := "assistant_tool_calls"
+        callIds := (calls.sort (· ≤ ·)).map Compaction.fixtureNativeCallKey }
   | .toolResult call key =>
-      { role := row.role.toDefraDB, kind := "tool_result", text := none, callIds := []
+      { baseCompactionRow with
+        role := row.role.toDefraDB, kind := "tool_result"
         callId := some (Compaction.fixtureNativeCallKey call)
-        originalBytes := some (sizes key).originalBytes, stubBytes := some (sizes key).stubBytes
+        originalBytes := some (sizes key).originalBytes
+        stubBytes := some (sizes key).stubBytes
         stubShaped := some (sizes key).stubShaped }
 
 def compactionCallSymbol (key : String) : Nat :=

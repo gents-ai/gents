@@ -13,10 +13,24 @@ def reasoningProfileParams : Family ReasoningInput (Option String) :=
       [none, some "none", some "minimal", some "low", some "medium", some "high", some "xhigh", some "max", some "ultra"].map
         fun effort => ⟨provider, responses, effort⟩), reasoning⟩
 
+deriving instance ToJson for InferenceRoutingHeader
+
+structure HeaderInput where
+  provider : String
+  deriving ToJson
+
+@[conformance_family]
+def inferenceRoutingHeaderCases : Family HeaderInput InferenceRoutingHeader :=
+  ⟨["OpenAiCompatible", "Vllm", "OpenRouter", "ChatGptCodex", "XaiGrokOAuth",
+    "ClaudeCliSubscription", "AnthropicApiKey", "ClaudeBedrock", "ClaudeVertex",
+    "ClaudeFoundry", "ClaudeAnthropicAws", "ClaudeMantle", "ClaudeGoogleCloud", "ClaudeGateway"].map
+    fun provider => ⟨provider⟩, fun i => inferenceRoutingHeader i.provider⟩
+
 private def cacheInputs : List CacheInput :=
   ["OpenAiCompatible", "Vllm", "ChatGptCodex", "ClaudeCliSubscription", "OpenRouter", "AnthropicApiKey", "XaiGrokOAuth"].flatMap
-    fun provider => ["", "  ", " session-456 "].flatMap fun session =>
-      ["", "request-123", "next-request"].map fun request => ⟨provider, session, request⟩
+    fun provider => [false, true].flatMap fun responses =>
+      ["", "  ", " session-456 "].flatMap fun session =>
+        ["", "request-123", "next-request"].map fun request => ⟨provider, responses, session, request⟩
 
 @[conformance_family]
 def requestAdditionalParams : Family CacheInput (Option String) := ⟨cacheInputs, cache⟩

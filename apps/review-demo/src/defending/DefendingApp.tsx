@@ -43,8 +43,9 @@ export function DefendingApp() {
     };
   }, []);
 
+  const online = health !== "offline";
   useEffect(() => {
-    if (health === "offline") {
+    if (!online) {
       return;
     }
     let cancelled = false;
@@ -67,7 +68,7 @@ export function DefendingApp() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [health === "offline"]);
+  }, [online]);
 
   const graph = useMemo(
     () => projectDefenseGraph(snapshot, { pinnedRunId: followedRunId }),

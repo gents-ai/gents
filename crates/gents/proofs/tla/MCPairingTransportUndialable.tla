@@ -1,4 +1,0 @@
----- MODULE MCPairingTransportUndialable ----
-EXTENDS PairingTransport
-
-====

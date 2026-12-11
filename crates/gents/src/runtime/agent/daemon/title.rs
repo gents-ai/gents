@@ -7,7 +7,7 @@ use gents_protocol::output::TerminalOutput;
 use gents_protocol::request_admission::RequestPurpose;
 use nuclei::sync::watch;
 
-use super::{AgentDaemon, ShutdownDrainFailure};
+use super::{managed_agent_access, AgentDaemon, ShutdownDrainFailure};
 use gents_loop::provider_call::admission::{AdmissionCallContext, CallKind};
 use gents_loop::provider_call::ProviderCall;
 use gents_protocol::row::AgentRequest;
@@ -376,11 +376,8 @@ where
         }
         if terminal == TerminalizeResult::Won {
             if let Some((title, parent_requester_did)) = title {
-                let access = gents_store::config_client::ConfigAccess::local_managed_agent(
-                    self.node.clone(),
-                    identity::Did::new(&title_request.agent_did)?,
-                    self.agent_config.agent_identity.as_ref(),
-                )?;
+                let access =
+                    managed_agent_access(&self.node, &self.agent_config, &title_request.agent_did)?;
                 if let Err(error) = session::update_session_title_with_source(
                     &access,
                     &title_request.node_did,
@@ -411,11 +408,8 @@ where
         >,
         review: Option<review::ReviewExecution>,
     ) -> Result<AuxiliaryResult> {
-        let parent_access = gents_store::config_client::ConfigAccess::local_managed_agent(
-            self.node.clone(),
-            identity::Did::new(&request.agent_did)?,
-            self.agent_config.agent_identity.as_ref(),
-        )?;
+        let parent_access =
+            managed_agent_access(&self.node, &self.agent_config, &request.agent_did)?;
         let Some(parent) = super::request::prepare_unless_interrupted(
             &mut interrupt_rx,
             load_auxiliary_parent(&parent_access, &request),
@@ -474,11 +468,8 @@ where
                     .await;
             }
             let preparation = async {
-                let access = gents_store::config_client::ConfigAccess::local_managed_agent(
-                    self.node.clone(),
-                    identity::Did::new(&request.agent_did)?,
-                    self.agent_config.agent_identity.as_ref(),
-                )?;
+                let access =
+                    managed_agent_access(&self.node, &self.agent_config, &request.agent_did)?;
                 match session::session_needs_generated_title(
                     &access,
                     &request.node_did,
@@ -538,11 +529,8 @@ where
                     max_rate_limit_wait: config.retry_policy.max_rate_limit_wait,
                     ..gents_loop::completion_retry::CompletionRetryPolicy::no_retry()
                 };
-                let access = gents_store::config_client::ConfigAccess::local_managed_agent(
-                    self.node.clone(),
-                    identity::Did::new(request.agent_did.clone())?,
-                    self.agent_config.agent_identity.as_ref(),
-                )?;
+                let access =
+                    managed_agent_access(&self.node, &self.agent_config, &request.agent_did)?;
                 config.aggregate_token_budget =
                     crate::turn::completion_factory::aggregate_token_budget_for_request(
                         &access, &request,

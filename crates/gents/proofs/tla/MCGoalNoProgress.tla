@@ -1,4 +1,0 @@
----- MODULE MCGoalNoProgress ----
-EXTENDS GoalNoProgress
-
-====

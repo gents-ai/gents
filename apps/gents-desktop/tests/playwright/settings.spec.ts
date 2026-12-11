@@ -1,7 +1,7 @@
 import { expect, gotoHarness, OWN_VIEWPORT, test } from "./desktopTest";
 
 test.describe("the app's settings screen", { tag: OWN_VIEWPORT }, () => {
-  test("opens from the rail on its general section and applies a theme change", async ({
+  test("opens from the rail on its general section and applies a theme change from Appearance", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -13,6 +13,10 @@ test.describe("the app's settings screen", { tag: OWN_VIEWPORT }, () => {
     await expect(screen).toHaveAttribute("data-section", "general");
     await expect(links.first()).toHaveAttribute("aria-current", "page");
     await expect(links.last()).toHaveAttribute("aria-current", "page");
+    /* the side panel shows while the pointer is over the rail */
+    await page.mouse.move(900, 600);
+    await page.getByRole("link", { name: "Appearance" }).click();
+    await expect(screen).toHaveAttribute("data-section", "appearance");
     const theme = page.getByRole("group", { name: "Theme" });
     await theme.getByRole("button", { name: "Dark" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -37,10 +41,10 @@ test.describe("the app's settings screen", { tag: OWN_VIEWPORT }, () => {
     const section = page.getByRole("combobox", { name: "Section" });
     await expect(section).toBeVisible();
     await section.click();
-    await page.getByRole("option", { name: "General" }).click();
+    await page.getByRole("option", { name: "Appearance" }).click();
     await expect(page.getByTestId("settings-screen")).toHaveAttribute(
       "data-section",
-      "general",
+      "appearance",
     );
     await expect(page.getByRole("group", { name: "Theme" })).toBeVisible();
   });

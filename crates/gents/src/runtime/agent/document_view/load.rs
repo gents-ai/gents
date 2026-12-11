@@ -59,151 +59,40 @@ pub(crate) async fn load_document_runtime_view_as(
             let query = query.clone();
             Box::pin(async move {
                 let response = txn.execute(&query).await?;
-                let data = response.get("data");
-                let mut bodies = PlacementDocuments::new();
-                let mut ignored_unknown_kinds = RapidHashMap::new();
-                let mut principals = decode_collection_records_with_bodies(
-                    data,
-                    &owner,
-                    Collection::Node,
-                    &mut ignored_unknown_kinds,
-                    Some(&mut bodies),
-                )?;
-                let principal = principals
+                let mut decode = ViewDecoder {
+                    data: response.get("data"),
+                    owner: &owner,
+                    unknown_kind_backends: RapidHashMap::new(),
+                    bodies: PlacementDocuments::new(),
+                };
+                let principal = decode
+                    .records(Collection::Node)?
                     .remove(&owner)
                     .context("scoped principal is missing")?;
-                let mut unknown_kind_backends = RapidHashMap::new();
                 let mut view = DocumentRuntimeView {
                     node: principal,
-                    default_selection: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::DefaultAgentSelection,
-                        &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
-                    )?
-                    .remove(&owner),
-                    agents: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::Agent,
-                        &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
-                    )?,
-                    contexts: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::AgentContext,
-                        &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
-                    )?,
-                    compactions: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::Compaction,
-                        &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
-                    )?,
-                    tools: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::Tools,
-                        &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
-                    )?,
-                    agent_targets: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::AgentTarget,
-                        &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
-                    )?,
-                    skills: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::Skill,
-                        &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
-                    )?,
-                    datastore_tool_surfaces: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::DatastoreToolSurface,
-                        &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
-                    )?,
-                    inference_profiles: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::InferenceProfile,
-                        &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
-                    )?,
-                    inference_sampling: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::InferenceSampling,
-                        &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
-                    )?,
-                    inference_execution: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::InferenceExecution,
-                        &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
-                    )?,
-                    inference_retry_policies: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::InferenceRetryPolicy,
-                        &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
-                    )?,
-                    backends: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::InferenceBackend,
-                        &mut unknown_kind_backends,
-                        Some(&mut bodies),
-                    )?,
-                    tasks: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::Task,
-                        &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
-                    )?,
-                    schedules: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::Schedule,
-                        &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
-                    )?,
-                    triggers: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::Trigger,
-                        &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
-                    )?,
-                    event_sources: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::EventSource,
-                        &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
-                    )?,
-                    tool_services: decode_collection_records_with_bodies(
-                        data,
-                        &owner,
-                        Collection::ToolServiceRegistry,
-                        &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
-                    )?,
+                    default_selection: decode
+                        .records(Collection::DefaultAgentSelection)?
+                        .remove(&owner),
+                    agents: decode.records(Collection::Agent)?,
+                    contexts: decode.records(Collection::AgentContext)?,
+                    compactions: decode.records(Collection::Compaction)?,
+                    tools: decode.records(Collection::Tools)?,
+                    agent_targets: decode.records(Collection::AgentTarget)?,
+                    skills: decode.records(Collection::Skill)?,
+                    datastore_tool_surfaces: decode.records(Collection::DatastoreToolSurface)?,
+                    inference_profiles: decode.records(Collection::InferenceProfile)?,
+                    inference_sampling: decode.records(Collection::InferenceSampling)?,
+                    inference_execution: decode.records(Collection::InferenceExecution)?,
+                    inference_retry_policies: decode.records(Collection::InferenceRetryPolicy)?,
+                    backends: decode.records(Collection::InferenceBackend)?,
+                    tasks: decode.records(Collection::Task)?,
+                    schedules: decode.records(Collection::Schedule)?,
+                    triggers: decode.records(Collection::Trigger)?,
+                    event_sources: decode.records(Collection::EventSource)?,
+                    tool_services: decode.records(Collection::ToolServiceRegistry)?,
                     backend_observations: RapidHashMap::new(),
-                    unknown_kind_backends,
+                    unknown_kind_backends: decode.unknown_kind_backends,
                     oauth_accounts: gents_inference::auth::credential::NodeOAuthAccounts::default(),
                     placement_floors: gents_store::config_client::assignment_receiver::parse_placement_floors_response(&response)?,
                     placement_bodies: Default::default(),
@@ -239,7 +128,7 @@ pub(crate) async fn load_document_runtime_view_as(
                     .collect::<RapidHashMap<_, _>>();
                 view.backend_observations =
                     gents_inference::backends::registry::decode_backend_observations_from_data(
-                        data,
+                        decode.data,
                         &owner,
                         &metadata_docs,
                     )?;
@@ -249,7 +138,7 @@ pub(crate) async fn load_document_runtime_view_as(
                     .map(|(agent_did, record)| (agent_did.clone(), record.doc_id.clone()))
                     .collect::<Vec<_>>();
                 view.placement_bodies =
-                    gents_documents::placement_bodies(txn, &owner, &agents, &bodies).await?;
+                    gents_documents::placement_bodies(txn, &owner, &agents, &decode.bodies).await?;
                 Ok::<_, anyhow::Error>(view)
             })
         },
@@ -274,6 +163,31 @@ where
     T: DeserializeOwned,
 {
     T::deserialize(canonical).with_context(|| format!("decoding {name} {id:?}"))
+}
+
+struct ViewDecoder<'a> {
+    data: Option<&'a serde_json::Value>,
+    owner: &'a str,
+    unknown_kind_backends: RapidHashMap<String, String>,
+    bodies: PlacementDocuments,
+}
+
+impl ViewDecoder<'_> {
+    fn records<T>(
+        &mut self,
+        collection: Collection,
+    ) -> Result<RapidHashMap<String, DocumentRecord<T>>>
+    where
+        T: DeserializeOwned,
+    {
+        decode_collection_records_with_bodies(
+            self.data,
+            self.owner,
+            collection,
+            &mut self.unknown_kind_backends,
+            Some(&mut self.bodies),
+        )
+    }
 }
 
 fn collection_query_root(owner: &str, collection: Collection) -> Result<String> {

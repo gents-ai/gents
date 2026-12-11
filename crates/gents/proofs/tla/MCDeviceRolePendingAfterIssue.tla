@@ -1,3 +1,0 @@
----- MODULE MCDeviceRolePendingAfterIssue ----
-EXTENDS DeviceRole
-====
