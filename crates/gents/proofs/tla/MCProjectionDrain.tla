@@ -1,4 +1,0 @@
----- MODULE MCProjectionDrain ----
-EXTENDS ProjectionDrain
-
-====

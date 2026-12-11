@@ -1,4 +1,0 @@
----- MODULE MCRetryBackoffLeaseFenced ----
-EXTENDS RetryBackoffLease
-
-====

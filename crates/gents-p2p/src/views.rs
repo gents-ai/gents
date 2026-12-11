@@ -18,6 +18,7 @@ impl View for EnrollmentDecisions {
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         Query::select(
             Selection::new()
+                .field(fields::network_enrollment_decision::DOC_ID)
                 .field(fields::network_enrollment_decision::PROTOCOL_VERSION)
                 .field(fields::network_enrollment_decision::DECISION_ID)
                 .field(fields::network_enrollment_decision::REQUEST_ID)
@@ -46,6 +47,7 @@ impl View for EnrollmentRevisions {
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         Query::select(
             Selection::new()
+                .field(fields::network_authorization_revision::DOC_ID)
                 .field(fields::network_authorization_revision::PROTOCOL_VERSION)
                 .field(fields::network_authorization_revision::REVISION_ID)
                 .field(fields::network_authorization_revision::REQUEST_ID)

@@ -1,4 +1,0 @@
----- MODULE MCShellOptimisticLineIdleQueuedTurn ----
-EXTENDS ShellOptimisticLine
-
-====

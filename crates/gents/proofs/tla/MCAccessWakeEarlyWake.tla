@@ -1,3 +1,0 @@
----- MODULE MCAccessWakeEarlyWake ----
-EXTENDS AccessWake
-====

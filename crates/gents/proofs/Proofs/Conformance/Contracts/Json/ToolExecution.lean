@@ -13,15 +13,7 @@ namespace Conformance.Contracts
 
 open Conformance.ContractCases
 
-structure NativeFilesystemBoundaryInput where
-  name : String
-  toolName : String
-  workClass : String
-  boundary : String
-  innerPollBlocks : Bool
-  requestDeadlineMs : Nat
-  blockerMs : Nat
-  deriving Lean.ToJson
+deriving instance Lean.ToJson for NativeFilesystemBoundaryInput
 
 structure NativeFilesystemBoundaryOutput where
   terminal : String
@@ -33,10 +25,7 @@ poll in its runner is blocked. -/
 @[conformance_family]
 def nativeFilesystemBoundary :
     Family NativeFilesystemBoundaryInput NativeFilesystemBoundaryOutput where
-  inputs := nativeFilesystemBoundaryCases.map fun c =>
-    { name := c.name, toolName := c.toolName, workClass := c.workClass, boundary := c.boundary
-    , innerPollBlocks := c.innerPollBlocks, requestDeadlineMs := c.requestDeadlineMs
-    , blockerMs := c.blockerMs }
+  inputs := nativeFilesystemBoundaryCases
   model := fun i =>
     { terminal := (ToolExecution.NativeFilesystemBoundary.terminal i.innerPollBlocks
         i.requestDeadlineMs i.blockerMs).toDefraDB
@@ -61,24 +50,12 @@ def managedExecLivenessPre (execState toolState : String) : ManagedExec.ManagedE
             , deadline := 1, now := 2 }
   , now := 2 }
 
-deriving instance Lean.ToJson for ManagedExec.Trigger
+deriving instance Lean.ToJson for ManagedExec.Trigger, ManagedExecLivenessInput
 
-structure ManagedExecLivenessInput where
-  name : String
-  trigger : ManagedExec.Trigger
-  preExecState : String
-  preToolState : String
-  deriving Lean.ToJson
-
-def ManagedExecLivenessInput.post (i : ManagedExecLivenessInput) :
+def managedExecLivenessPost (i : ManagedExecLivenessInput) :
     ManagedExec.ManagedExecComposedState :=
   let pre := managedExecLivenessPre i.preExecState i.preToolState
   (ManagedExec.composedStep? pre i.trigger).getD pre
-
-def managedExecLivenessInputs : List ManagedExecLivenessInput :=
-  managedExecLivenessCases.map fun c =>
-    { name := c.name, trigger := c.trigger, preExecState := c.preExecState
-    , preToolState := c.preToolState }
 
 structure ManagedExecLivenessExecOutput where
   execState : String
@@ -89,9 +66,9 @@ structure ManagedExecLivenessExecOutput where
 it needed a signal to its process tree. -/
 @[conformance_family]
 def managedExecLivenessExec : Family ManagedExecLivenessInput ManagedExecLivenessExecOutput where
-  inputs := managedExecLivenessInputs
+  inputs := managedExecLivenessCases
   model := fun i =>
-    let post := i.post
+    let post := managedExecLivenessPost i
     { execState := post.exec.state.toDefraDB
     , killSignalRequired := post.exec.state == .killSignaled }
 
@@ -102,8 +79,8 @@ structure ManagedExecLivenessToolOutput where
 /-- The tool call's terminal after the trigger. -/
 @[conformance_family]
 def managedExecLivenessTool : Family ManagedExecLivenessInput ManagedExecLivenessToolOutput where
-  inputs := managedExecLivenessInputs
-  model := fun i => { toolState := i.post.tool.state.toDefraDB }
+  inputs := managedExecLivenessCases
+  model := fun i => { toolState := (managedExecLivenessPost i).tool.state.toDefraDB }
 
 deriving instance Lean.ToJson for ToolExecution.SchemaStatus, ToolExecution.ToolOperation,
   ToolExecution.RetryDisposition

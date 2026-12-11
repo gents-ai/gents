@@ -59,9 +59,9 @@ thiserror.workspace = true
 tracing.workspace = true
 tracing-opentelemetry.workspace = true
 uuid.workspace = true
-flate2 = "1"
 
 [dev-dependencies]
+flate2 = "1"
 gents-workspace-hack = { workspace = true }
 gents-inference = { path = ".", features = ["test-fixtures", "typescript"] }
 gents-store = { workspace = true, features = ["test-fixtures"] }

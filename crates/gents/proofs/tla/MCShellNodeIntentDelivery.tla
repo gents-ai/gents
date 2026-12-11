@@ -1,3 +1,0 @@
----- MODULE MCShellNodeIntentDelivery ----
-EXTENDS ShellNodeIntentDelivery
-====

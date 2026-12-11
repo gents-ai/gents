@@ -175,11 +175,15 @@ structure EventWire where
   admitted : List Nat
   deriving ToJson
 
+private def baseEventWire : EventWire :=
+  { kind := .finish, entry := none, admitted := [] }
+
 def EventWire.ofModel : Event → EventWire
-  | .enqueue entry => { kind := .enqueue, entry := some (EntryWire.ofModel entry), admitted := [] }
-  | .claim admitted => { kind := .claim, entry := none, admitted }
-  | .consume => { kind := .consume, entry := none, admitted := [] }
-  | .finish => { kind := .finish, entry := none, admitted := [] }
+  | .enqueue entry =>
+      { baseEventWire with kind := .enqueue, entry := some (EntryWire.ofModel entry) }
+  | .claim admitted => { baseEventWire with kind := .claim, admitted }
+  | .consume => { baseEventWire with kind := .consume }
+  | .finish => baseEventWire
 
 def EventWire.toModel (event : EventWire) : Option Event :=
   match event.kind with
@@ -466,14 +470,17 @@ structure OperationWire where
   replacements : List EntryWire
   deriving ToJson
 
+private def baseOperationWire : OperationWire :=
+  { kind := .intake, active := none, admitted := [], safeBoundary := none
+    caller := none, expected := [], offset := none, count := none, replacements := [] }
+
 def OperationWire.ofModel : Operation → OperationWire
   | .intake active admitted safe =>
-      { kind := .intake, active := some (EntryWire.ofModel active), admitted
-        safeBoundary := some safe, caller := none, expected := [], offset := none
-        count := none, replacements := [] }
+      { baseOperationWire with
+        active := some (EntryWire.ofModel active), admitted, safeBoundary := some safe }
   | .replace caller expected offset count replacements =>
-      { kind := .replace, active := none, admitted := [], safeBoundary := none, caller
-        expected, offset := some offset, count := some count
+      { baseOperationWire with
+        kind := .replace, caller, expected, offset := some offset, count := some count
         replacements := replacements.map EntryWire.ofModel }
 
 def OperationWire.toModel (operation : OperationWire) : Option Operation :=
@@ -653,15 +660,18 @@ structure InputEditStepWire where
   session : Option Nat
   deriving ToJson
 
+private def baseInputEditStepWire : InputEditStepWire :=
+  { kind := .loseReceipts, now := none, authority := none, command := none
+    session := none }
+
 def InputEditStepWire.ofModel : SessionQueue.InputEditCases.Step → InputEditStepWire
   | .apply now a c =>
-      { kind := .apply, now := some now, authority := some a
-        command := some (CommandWire.ofModel c), session := none }
-  | .loseReceipts =>
-      { kind := .loseReceipts, now := none, authority := none, command := none, session := none }
+      { baseInputEditStepWire with
+        kind := .apply, now := some now
+        authority := some a, command := some (CommandWire.ofModel c) }
+  | .loseReceipts => baseInputEditStepWire
   | .otherSession session =>
-      { kind := .otherSession, now := none, authority := none, command := none
-        session := some session }
+      { baseInputEditStepWire with kind := .otherSession, session := some session }
 
 def InputEditStepWire.toModel (step : InputEditStepWire) :
     Option SessionQueue.InputEditCases.Step :=

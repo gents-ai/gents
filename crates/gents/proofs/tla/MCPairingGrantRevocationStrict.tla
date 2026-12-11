@@ -1,4 +1,0 @@
----- MODULE MCPairingGrantRevocationStrict ----
-EXTENDS PairingGrantRevocation
-
-====

@@ -78,13 +78,12 @@ pub(super) async fn load_replay_capture_rows(
 /// cache observations only. A capture whose record does not decode locally is
 /// left to its verifier, which reports it per capture exactly as an unbatched
 /// read would; the shared block read isolates a verification failure per
-/// manifest the same way.
+/// tree the same way.
 pub(super) async fn preload_replay_capture_blocks(
     access: ReadAccess<'_, '_>,
     capture_rows: &BTreeMap<String, Vec<serde_json::Value>>,
     cache: &mut gents_inference::rendered_request::CaptureReadCache,
 ) -> Result<()> {
-    let mut manifests = Vec::new();
     let mut trees = Vec::new();
     for rows in capture_rows.values() {
         let [capture] = rows.as_slice() else {
@@ -102,21 +101,14 @@ pub(super) async fn preload_replay_capture_blocks(
         else {
             continue;
         };
-        match gents_inference::rendered_request::encoding::decode_capture_record(
+        if let Ok(tree) = gents_inference::rendered_request::encoding::decode_capture_record(
             version,
             stored,
             gents_inference::rendered_request::CapturePayloadKind::RequestBody,
         ) {
-            Ok(gents_inference::rendered_request::encoding::DecodedRecord::Manifest { blocks }) => {
-                manifests.push(blocks)
-            }
-            Ok(gents_inference::rendered_request::encoding::DecodedRecord::Tree(tree)) => {
-                trees.push(tree)
-            }
-            _ => {}
+            trees.push(tree);
         }
     }
-    gents_inference::rendered_request::preload_manifest_blocks(&access, &manifests, cache).await?;
     gents_inference::rendered_request::preload_manifest_trees(&access, &trees, cache).await
 }
 
@@ -172,11 +164,6 @@ fn warn_unverifiable_replay_capture(capture_key: &str, error: &anyhow::Error) {
     );
 }
 
-/// Capture versions whose stored request body can be decoded for reasoning
-/// replay. v1 rows keep their own readers and never carry a replayable
-/// provenance manifest; later versions decode through the versioned container.
-const REPLAY_CAPTURE_VERSIONS: &[u32] = &[2, 3, 4];
-
 async fn verify_replay_capture(
     access: ReadAccess<'_, '_>,
     capture: &serde_json::Value,
@@ -201,10 +188,6 @@ async fn verify_replay_capture(
         attempt,
     } = *coordinate;
     let capture_scope_label = capture_scope.to_string();
-    // Rows are immutable, so every container version ever written stays in the
-    // store; replay accepts the ones whose request body decodes through the
-    // versioned container. A v1 row never carries a replayable provenance
-    // manifest, and an unknown version is reported rather than reinterpreted.
     let capture_version = capture["capture_version"]
         .as_u64()
         .and_then(|value| u32::try_from(value).ok())
@@ -216,7 +199,6 @@ async fn verify_replay_capture(
         && required_row_str(capture, "node_did")? == node_did
         && required_row_str(capture, "requester_did")? == requester_did.unwrap_or("")
         && required_row_str(capture, "capture_scope")? == capture_scope_label
-        && REPLAY_CAPTURE_VERSIONS.contains(&capture_version)
         && capture["turn_index"].as_u64() == Some(u64::from(turn_index))
         && capture["attempt"].as_u64() == Some(u64::from(attempt));
     if !coordinate_matches {

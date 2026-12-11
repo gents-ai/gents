@@ -1,4 +1,0 @@
----- MODULE MCCommitResponseWaitWedged ----
-EXTENDS CommitResponseWait
-
-====

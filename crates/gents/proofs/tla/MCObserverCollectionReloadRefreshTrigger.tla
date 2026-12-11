@@ -1,4 +1,0 @@
----- MODULE MCObserverCollectionReloadRefreshTrigger ----
-EXTENDS ObserverCollectionReload
-
-====

@@ -1,6 +1,6 @@
 use super::*;
 use gents_automation::test_support::self_config_text::*;
-use gents_toolcalls::test_support::self_config::{call_config_tool, config, node_identity};
+use gents_toolcalls::test_support::self_config::{config, config_call, node_identity};
 use gents_tools::builtin::self_config::test_support::tools_request;
 
 #[nuclei::test]
@@ -579,7 +579,7 @@ async fn help_is_layered_and_its_recipes_run_as_written() {
     fixture.grant_agent_schema().await;
     fixture.grant_node_administration().await;
     let root = fixture.admitted_workspace_root().await;
-    let index = call_config_tool(&tools, vec!["help".into()]).await.unwrap();
+    let index = config_call(&tools, &["help"]).await.unwrap();
     assert!(index.len() < 2_000, "help index is {} chars", index.len());
     for resource in [
         "get",
@@ -595,9 +595,7 @@ async fn help_is_layered_and_its_recipes_run_as_written() {
         "discovery",
         "validate",
     ] {
-        let page = call_config_tool(&tools, vec!["help".into(), resource.into()])
-            .await
-            .unwrap();
+        let page = config_call(&tools, &["help", resource]).await.unwrap();
         assert!(page.starts_with(&format!("{resource}: ")), "{page}");
         assert!(page.contains("\nNext: "), "{resource}: {page}");
         assert!(!page.contains("config_execution") && !page.contains("config resources."));
@@ -608,7 +606,7 @@ async fn help_is_layered_and_its_recipes_run_as_written() {
         );
     }
     for alias in ["task", "trigger", "event-source", "agent"] {
-        call_config_tool(&tools, vec!["help".into(), alias.into()])
+        config_call(&tools, &["help", alias])
             .await
             .unwrap_or_else(|error| panic!("{alias}: {error}"));
     }
@@ -1446,9 +1444,7 @@ async fn shared_option_rejects_other_values_and_other_resources() {
 #[nuclei::test]
 async fn job_block_help_topic_states_bounds_defaults_and_policy() {
     let (_fixture, tools) = authenticated_setup("job-help", &["tools"]).await;
-    let page = call_config_tool(&tools, vec!["help".into(), "tools".into()])
-        .await
-        .unwrap();
+    let page = config_call(&tools, &["help", "tools"]).await.unwrap();
     assert!(
         page.contains("integrations.plugins[].job") && page.contains("non-job verbs only"),
         "{page}"
@@ -1457,17 +1453,9 @@ async fn job_block_help_topic_states_bounds_defaults_and_policy() {
         page.contains(r#"["tools","update","--help","integrations"]"#),
         "{page}"
     );
-    let shapes = call_config_tool(
-        &tools,
-        vec![
-            "tools".into(),
-            "edit".into(),
-            "--help".into(),
-            "integrations".into(),
-        ],
-    )
-    .await
-    .unwrap();
+    let shapes = config_call(&tools, &["tools", "edit", "--help", "integrations"])
+        .await
+        .unwrap();
     for detail in [
         "plugin must declare job: true",
         "max_live: 1..64; default 8",
@@ -1495,42 +1483,25 @@ async fn crud_help_exposes_parameters_for_the_named_resource_and_verb() {
         ("compaction", "threshold"),
         ("task", "prompt_template"),
     ] {
-        let text = call_config_tool(
-            &tools,
-            vec![resource.into(), "update".into(), "--help".into()],
-        )
-        .await
-        .unwrap();
+        let text = config_call(&tools, &[resource, "update", "--help"])
+            .await
+            .unwrap();
         assert!(text.contains(field), "{text}");
     }
-    let nested = call_config_tool(
-        &tools,
-        vec![
-            "agent".into(),
-            "context".into(),
-            "edit".into(),
-            "--help".into(),
-        ],
-    )
-    .await
-    .unwrap();
+    let nested = config_call(&tools, &["agent", "context", "edit", "--help"])
+        .await
+        .unwrap();
     assert!(
         nested.contains("system_prompt") && !nested.contains("inference_profile_id"),
         "{nested}"
     );
-    let delete = call_config_tool(
-        &tools,
-        vec!["skill".into(), "delete".into(), "--help".into()],
-    )
-    .await
-    .unwrap();
+    let delete = config_call(&tools, &["skill", "delete", "--help"])
+        .await
+        .unwrap();
     assert!(delete.contains("options.digest"));
-    let list = call_config_tool(
-        &tools,
-        vec!["sampling".into(), "list".into(), "--help".into()],
-    )
-    .await
-    .unwrap();
+    let list = config_call(&tools, &["sampling", "list", "--help"])
+        .await
+        .unwrap();
     assert!(list.contains("options.cursor") && list.contains("1..50"));
     for resource in [
         "session",
@@ -2073,12 +2044,9 @@ async fn trigger_explain_names_the_first_failed_step_and_what_to_do() {
     );
     assert_eq!(healthy["metadata"]["create_session"], true);
     assert_eq!(healthy["metadata"]["max_fires_per_hour"], 50);
-    let raw = call_config_tool(
-        &tools,
-        vec!["trigger".into(), "explain".into(), "on-input".into()],
-    )
-    .await
-    .unwrap();
+    let raw = config_call(&tools, &["trigger", "explain", "on-input"])
+        .await
+        .unwrap();
     let position = |key: &str| raw.find(&format!("\"{key}\"")).unwrap();
     assert!(position("answer") < position("how_to_proceed"), "{raw}");
     assert!(position("how_to_proceed") < position("metadata"), "{raw}");

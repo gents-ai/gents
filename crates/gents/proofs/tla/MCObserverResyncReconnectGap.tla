@@ -1,4 +1,0 @@
----- MODULE MCObserverResyncReconnectGap ----
-EXTENDS ObserverResync
-
-====

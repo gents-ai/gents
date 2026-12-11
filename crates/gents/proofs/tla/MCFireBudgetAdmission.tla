@@ -1,4 +1,0 @@
----- MODULE MCFireBudgetAdmission ----
-EXTENDS FireBudgetAdmission
-
-====

@@ -398,24 +398,30 @@ def startupStandingName : RuntimeReconcile.StartupReadiness.AgentStanding → St
   | .demoted => "demoted"
   | .superseded => "superseded"
 
+private def baseStartupReadinessInput : StartupReadinessInput :=
+  { witness := "", budget := 3, outcomes := [.failed], retiredAfter := false }
+
 /-- Each case releases from its build outcomes and retirement alone: no case
 restarts the runtime to leave `pending`. -/
 @[conformance_family]
 def startupReadiness : Family StartupReadinessInput StartupReadinessOutput where
   inputs :=
-    [ { witness := "startup_readiness.persistent_build_failure_demotes"
-        budget := 3, outcomes := [.failed, .failed, .failed], retiredAfter := false }
-    , { witness := "startup_readiness.transient_failure_then_start_is_ready"
-        budget := 3, outcomes := [.failed, .started], retiredAfter := false }
-    , { witness := "startup_readiness.demotion_is_not_readiness"
-        budget := 1, outcomes := [.failed], retiredAfter := false }
-    , { witness := "startup_readiness.within_budget_still_pending"
-        budget := 3, outcomes := [.failed], retiredAfter := false }
-    , { witness := "startup_readiness.ready_is_absorbing"
-        budget := 3, outcomes := [.started, .failed, .failed, .failed, .failed]
-        retiredAfter := false }
-    , { witness := "startup_readiness.retirement_releases_a_pending_agent"
-        budget := 3, outcomes := [.failed], retiredAfter := true } ]
+    [ { baseStartupReadinessInput with
+        witness := "startup_readiness.persistent_build_failure_demotes"
+        outcomes := [.failed, .failed, .failed] }
+    , { baseStartupReadinessInput with
+        witness := "startup_readiness.transient_failure_then_start_is_ready"
+        outcomes := [.failed, .started] }
+    , { baseStartupReadinessInput with
+        witness := "startup_readiness.demotion_is_not_readiness", budget := 1 }
+    , { baseStartupReadinessInput with
+        witness := "startup_readiness.within_budget_still_pending" }
+    , { baseStartupReadinessInput with
+        witness := "startup_readiness.ready_is_absorbing"
+        outcomes := [.started, .failed, .failed, .failed, .failed] }
+    , { baseStartupReadinessInput with
+        witness := "startup_readiness.retirement_releases_a_pending_agent"
+        retiredAfter := true } ]
   model := fun i =>
     let built := RuntimeReconcile.StartupReadiness.run i.budget
       RuntimeReconcile.StartupReadiness.seeded i.outcomes

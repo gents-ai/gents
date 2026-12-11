@@ -1,3 +1,0 @@
----- MODULE MCPluginPublicationRevocationEventResetsEpoch ----
-EXTENDS PluginPublicationRevocation
-====

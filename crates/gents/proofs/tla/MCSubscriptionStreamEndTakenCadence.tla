@@ -1,4 +1,0 @@
----- MODULE MCSubscriptionStreamEndTakenCadence ----
-EXTENDS SubscriptionStreamEnd
-
-====

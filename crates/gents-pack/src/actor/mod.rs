@@ -193,10 +193,107 @@ mod tests {
         PluginActorDeclaration,
     };
     use crate::plugin::test_fixtures::build_plugin_afb;
+    use gents_p2p::test_support::transport::{test_p2p_config, TestP2pAdmission};
+    use gents_store::local::home::NodeConfigure;
     use gents_store::local::pack_kv::PackKvStore;
     use gents_store::node_extension::Extensions;
     use gents_store::test_support::TestStore;
     use serde_json::json;
+
+    struct ActorCapabilities {
+        local_kv: bool,
+        p2p_protocols: Vec<String>,
+        accept_calls: bool,
+        tick_ms: Option<u64>,
+    }
+
+    fn actor_plugin_record(
+        name: &str,
+        owner_pack_coordinate: &str,
+        digest: String,
+        description: &str,
+        capabilities: ActorCapabilities,
+    ) -> InstalledPlugin {
+        InstalledPlugin {
+            namespace: "gents".into(),
+            name: name.into(),
+            version: "0.1.0".into(),
+            digest,
+            language: "rust".into(),
+            declaration: PackPlugin {
+                name: name.into(),
+                description: description.into(),
+                artifact: format!("plugins/{name}.afb"),
+                language: "rust".into(),
+                input_schema: json!({"type": "object"}),
+                host_imports: vec![HostImport::HostCall],
+                actor: Some(PluginActorDeclaration {
+                    local_kv: capabilities.local_kv,
+                    p2p_protocols: capabilities.p2p_protocols,
+                    watch_collections: Vec::new(),
+                    accept_calls: capabilities.accept_calls,
+                    tick_ms: capabilities.tick_ms,
+                }),
+                ..PackPlugin::default()
+            },
+            granted: None,
+            instructions: None,
+            owner_pack_coordinate: Some(owner_pack_coordinate.into()),
+            owner_pack_digest: None,
+            model_binding: None,
+            data_unique_keys: Default::default(),
+            data_collection_fields: Default::default(),
+            data_collection_schemas: Default::default(),
+            gents_version: None,
+            install_variables: Default::default(),
+        }
+    }
+
+    fn sequential_host_call_wat(requests: &[&str], drain_last: bool) -> String {
+        const RESULT_BUF: usize = 32 * 1024;
+        const RESULT_LEN: usize = 4096;
+        let mut data_segments = String::new();
+        let mut calls = String::new();
+        let mut offset = 0usize;
+        for (index, request) in requests.iter().enumerate() {
+            let escaped = request.replace('"', "\\\"");
+            data_segments.push_str(&format!("  (data (i32.const {offset}) \"{escaped}\")\n"));
+            calls.push_str(&format!(
+                "    (drop (call $host_call (i32.const {offset}) (i32.const {})))\n",
+                request.len()
+            ));
+            if drain_last || index + 1 < requests.len() {
+                calls.push_str(&format!(
+                    "    (drop (call $read_result (i32.const {RESULT_BUF}) (i32.const {RESULT_LEN})))\n"
+                ));
+            }
+            offset += request.len();
+        }
+        assert!(offset <= RESULT_BUF, "requests overlap the result buffer");
+        format!(
+            r#"(module
+  (import "gents" "host_call" (func $host_call (param i32 i32) (result i32)))
+  (import "gents" "read_result" (func $read_result (param i32 i32) (result i32)))
+  (memory (export "memory") 1)
+{data_segments}  (func (export "_start")
+{calls}  )
+)"#
+        )
+    }
+
+    async fn p2p_test_store(dir: &Path, router: &Arc<PackStreamRouter>) -> TestStore {
+        let configure: NodeConfigure = {
+            let registration = Arc::clone(router);
+            Arc::new(move |path, builder| {
+                let builder =
+                    builder.with_pinc(test_p2p_config(&TestP2pAdmission::default(), path));
+                registration.register_on(builder)
+            })
+        };
+        TestStore::open_at(dir, Some(configure), Extensions::of(Arc::clone(router)))
+            .await
+            .expect("open p2p test store")
+    }
 
     #[test]
     fn admit_actor_declaration_conforms_to_lean() {
@@ -254,62 +351,21 @@ mod tests {
         let put_req =
             r#"{"op":"kv_batch","ops":[{"op":"put","key_b64":"azE=","value_b64":"djE="}]}"#;
         let next_req = r#"{"op":"next_event","timeout_ms":50}"#;
-        let put_len = put_req.len();
-        let next_off = 256usize;
-        let next_len = next_req.len();
-        let wat = format!(
-            r#"(module
-  (import "gents" "host_call" (func $host_call (param i32 i32) (result i32)))
-  (import "gents" "read_result" (func $read_result (param i32 i32) (result i32)))
-  (memory (export "memory") 1)
-  (data (i32.const 0) "{put_esc}")
-  (data (i32.const {next_off}) "{next_esc}")
-  (func (export "_start")
-    (drop (call $host_call (i32.const 0) (i32.const {put_len})))
-    (drop (call $read_result (i32.const 1024) (i32.const 1024)))
-    (drop (call $host_call (i32.const {next_off}) (i32.const {next_len})))
-    (drop (call $read_result (i32.const 1024) (i32.const 1024)))
-  )
-)"#,
-            put_esc = put_req.replace('"', "\\\""),
-            next_esc = next_req.replace('"', "\\\""),
-        );
+        let wat = sequential_host_call_wat(&[put_req, next_req], true);
         let afb_bytes = build_plugin_afb(&wat);
 
-        let record = InstalledPlugin {
-            namespace: "gents".into(),
-            name: "test_actor".into(),
-            version: "0.1.0".into(),
-            digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-                .into(),
-            language: "rust".into(),
-            declaration: PackPlugin {
-                name: "test_actor".into(),
-                description: "test background wasm actor".into(),
-                artifact: "plugins/test_actor.afb".into(),
-                language: "rust".into(),
-                input_schema: json!({"type": "object"}),
-                host_imports: vec![HostImport::HostCall],
-                actor: Some(PluginActorDeclaration {
-                    local_kv: true,
-                    p2p_protocols: Vec::new(),
-                    watch_collections: Vec::new(),
-                    accept_calls: false,
-                    tick_ms: Some(25),
-                }),
-                ..PackPlugin::default()
+        let record = actor_plugin_record(
+            "test_actor",
+            "gents/test_actor",
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000".into(),
+            "test background wasm actor",
+            ActorCapabilities {
+                local_kv: true,
+                p2p_protocols: Vec::new(),
+                accept_calls: false,
+                tick_ms: Some(25),
             },
-            granted: None,
-            instructions: None,
-            owner_pack_coordinate: Some("gents/test_actor".into()),
-            owner_pack_digest: None,
-            model_binding: None,
-            data_unique_keys: Default::default(),
-            data_collection_fields: Default::default(),
-            data_collection_schemas: Default::default(),
-            gents_version: None,
-            install_variables: Default::default(),
-        };
+        );
         record.declaration.validate().expect("valid actor manifest");
 
         let cancel = CancellationToken::new();
@@ -332,10 +388,7 @@ mod tests {
 
     #[nuclei::test(threads = 4)]
     async fn two_node_p2p_wasm_actors_exchange_verified_frames_and_persist_kv() {
-        use gents_p2p::test_support::transport::{
-            test_p2p_config, wait_for_listen_addr, TestP2pAdmission,
-        };
-        use gents_store::local::home::NodeConfigure;
+        use gents_p2p::test_support::transport::wait_for_listen_addr;
 
         let dir_a = tempfile::tempdir().expect("dir_a");
         let dir_b = tempfile::tempdir().expect("dir_b");
@@ -343,37 +396,8 @@ mod tests {
         let router_a = PackStreamRouter::new();
         let router_b = PackStreamRouter::new();
 
-        let configure_a: NodeConfigure = {
-            let router = Arc::clone(&router_a);
-            Arc::new(move |path, builder| {
-                let builder =
-                    builder.with_pinc(test_p2p_config(&TestP2pAdmission::default(), path));
-                router.register_on(builder)
-            })
-        };
-        let configure_b: NodeConfigure = {
-            let router = Arc::clone(&router_b);
-            Arc::new(move |path, builder| {
-                let builder =
-                    builder.with_pinc(test_p2p_config(&TestP2pAdmission::default(), path));
-                router.register_on(builder)
-            })
-        };
-
-        let store_a = TestStore::open_at(
-            dir_a.path(),
-            Some(configure_a),
-            Extensions::of(Arc::clone(&router_a)),
-        )
-        .await
-        .expect("open store_a");
-        let mut store_b = TestStore::open_at(
-            dir_b.path(),
-            Some(configure_b),
-            Extensions::of(Arc::clone(&router_b)),
-        )
-        .await
-        .expect("open store_b");
+        let store_a = p2p_test_store(dir_a.path(), &router_a).await;
+        let mut store_b = p2p_test_store(dir_b.path(), &router_b).await;
 
         router_a.attach_node(&store_a.node);
         router_b.attach_node(&store_b.node);
@@ -460,54 +484,21 @@ mod tests {
             "payload_b64": "aGVsbG8=",
         }))
         .expect("send_req json");
-        let send_len = send_req.len();
-        let wat_a = format!(
-            r#"(module
-  (import "gents" "host_call" (func $host_call (param i32 i32) (result i32)))
-  (import "gents" "read_result" (func $read_result (param i32 i32) (result i32)))
-  (memory (export "memory") 1)
-  (data (i32.const 0) "{send_esc}")
-  (func (export "_start")
-    (drop (call $host_call (i32.const 0) (i32.const {send_len})))
-    (drop (call $read_result (i32.const 1024) (i32.const 1024)))
-  )
-)"#,
-            send_esc = send_req.replace('"', "\\\""),
-        );
+        let wat_a = sequential_host_call_wat(&[&send_req], true);
 
-        let make_record = || InstalledPlugin {
-            namespace: "gents".into(),
-            name: "raft_peer".into(),
-            version: "0.1.0".into(),
-            digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"
-                .into(),
-            language: "rust".into(),
-            declaration: PackPlugin {
-                name: "raft_peer".into(),
-                description: "p2p wasm actor test".into(),
-                artifact: "plugins/raft_peer.afb".into(),
-                language: "rust".into(),
-                input_schema: json!({"type": "object"}),
-                host_imports: vec![HostImport::HostCall],
-                actor: Some(PluginActorDeclaration {
+        let make_record = || {
+            actor_plugin_record(
+                "raft_peer",
+                "gents/raft_peer",
+                "sha256:1111111111111111111111111111111111111111111111111111111111111111".into(),
+                "p2p wasm actor test",
+                ActorCapabilities {
                     local_kv: true,
                     p2p_protocols: vec!["raft/v1".into()],
-                    watch_collections: Vec::new(),
                     accept_calls: false,
                     tick_ms: Some(50),
-                }),
-                ..PackPlugin::default()
-            },
-            granted: None,
-            instructions: None,
-            owner_pack_coordinate: Some("gents/raft_peer".into()),
-            owner_pack_digest: None,
-            model_binding: None,
-            data_unique_keys: Default::default(),
-            data_collection_fields: Default::default(),
-            data_collection_schemas: Default::default(),
-            gents_version: None,
-            install_variables: Default::default(),
+                },
+            )
         };
 
         let afb_a = build_plugin_afb(&wat_a);
@@ -582,10 +573,7 @@ mod tests {
 
     #[nuclei::test(threads = 4)]
     async fn unreachable_peer_does_not_head_of_line_block_live_peer_p2p_send() {
-        use gents_p2p::test_support::transport::{
-            test_p2p_config, wait_for_listen_addr, TestP2pAdmission,
-        };
-        use gents_store::local::home::NodeConfigure;
+        use gents_p2p::test_support::transport::wait_for_listen_addr;
         use gents_store::test_support::STALL_CEILING;
 
         let dir_a = tempfile::tempdir().expect("tempdir a");
@@ -595,36 +583,9 @@ mod tests {
         let router_b = PackStreamRouter::new();
         let router_dead = PackStreamRouter::new();
 
-        let make_configure = |router: &Arc<PackStreamRouter>| -> NodeConfigure {
-            let r = Arc::clone(router);
-            Arc::new(move |path, builder| {
-                let builder =
-                    builder.with_pinc(test_p2p_config(&TestP2pAdmission::default(), path));
-                r.register_on(builder)
-            })
-        };
-
-        let store_a = TestStore::open_at(
-            dir_a.path(),
-            Some(make_configure(&router_a)),
-            Extensions::of(Arc::clone(&router_a)),
-        )
-        .await
-        .expect("open store A");
-        let store_b = TestStore::open_at(
-            dir_b.path(),
-            Some(make_configure(&router_b)),
-            Extensions::of(Arc::clone(&router_b)),
-        )
-        .await
-        .expect("open store B");
-        let store_dead = TestStore::open_at(
-            dir_dead.path(),
-            Some(make_configure(&router_dead)),
-            Extensions::of(Arc::clone(&router_dead)),
-        )
-        .await
-        .expect("open store dead");
+        let store_a = p2p_test_store(dir_a.path(), &router_a).await;
+        let store_b = p2p_test_store(dir_b.path(), &router_b).await;
+        let store_dead = p2p_test_store(dir_dead.path(), &router_dead).await;
 
         router_a.attach_node(&store_a.node);
         router_b.attach_node(&store_b.node);
@@ -652,63 +613,20 @@ mod tests {
             "payload_b64": "bGl2ZQ==",
         }))
         .expect("send_live json");
-        let dead_off = 0usize;
-        let dead_len = send_dead.len();
-        let live_off = 512usize;
-        let live_len = send_live.len();
-        assert!(dead_len <= live_off);
-        let wat_a = format!(
-            r#"(module
-  (import "gents" "host_call" (func $host_call (param i32 i32) (result i32)))
-  (import "gents" "read_result" (func $read_result (param i32 i32) (result i32)))
-  (memory (export "memory") 1)
-  (data (i32.const {dead_off}) "{dead_esc}")
-  (data (i32.const {live_off}) "{live_esc}")
-  (func (export "_start")
-    (drop (call $host_call (i32.const {dead_off}) (i32.const {dead_len})))
-    (drop (call $read_result (i32.const 1024) (i32.const 1024)))
-    (drop (call $host_call (i32.const {live_off}) (i32.const {live_len})))
-    (drop (call $read_result (i32.const 1024) (i32.const 1024)))
-  )
-)"#,
-            dead_esc = send_dead.replace('"', "\\\""),
-            live_esc = send_live.replace('"', "\\\""),
-        );
+        let wat_a = sequential_host_call_wat(&[&send_dead, &send_live], true);
 
-        let record_a = InstalledPlugin {
-            namespace: "gents".into(),
-            name: "raft_hol".into(),
-            version: "0.1.0".into(),
-            digest: "sha256:3333333333333333333333333333333333333333333333333333333333333333"
-                .into(),
-            language: "rust".into(),
-            declaration: PackPlugin {
-                name: "raft_hol".into(),
-                description: "non-blocking p2p outbox test".into(),
-                artifact: "plugins/raft_hol.afb".into(),
-                language: "rust".into(),
-                input_schema: json!({"type": "object"}),
-                host_imports: vec![HostImport::HostCall],
-                actor: Some(PluginActorDeclaration {
-                    local_kv: false,
-                    p2p_protocols: vec!["raft/v1".into()],
-                    watch_collections: Vec::new(),
-                    accept_calls: false,
-                    tick_ms: Some(50),
-                }),
-                ..PackPlugin::default()
+        let record_a = actor_plugin_record(
+            "raft_hol",
+            "gents/raft_hol",
+            "sha256:3333333333333333333333333333333333333333333333333333333333333333".into(),
+            "non-blocking p2p outbox test",
+            ActorCapabilities {
+                local_kv: false,
+                p2p_protocols: vec!["raft/v1".into()],
+                accept_calls: false,
+                tick_ms: Some(50),
             },
-            granted: None,
-            instructions: None,
-            owner_pack_coordinate: Some("gents/raft_hol".into()),
-            owner_pack_digest: None,
-            model_binding: None,
-            data_unique_keys: Default::default(),
-            data_collection_fields: Default::default(),
-            data_collection_schemas: Default::default(),
-            gents_version: None,
-            install_variables: Default::default(),
-        };
+        );
 
         let afb_a = build_plugin_afb(&wat_a);
         let cancel_a = CancellationToken::new();
@@ -792,40 +710,18 @@ mod tests {
             put_esc = put_req.replace('"', "\\\""),
         );
 
-        let record = InstalledPlugin {
-            namespace: "gents".into(),
-            name: "fuel_actor".into(),
-            version: "0.1.0".into(),
-            digest: "sha256:4444444444444444444444444444444444444444444444444444444444444444"
-                .into(),
-            language: "rust".into(),
-            declaration: PackPlugin {
-                name: "fuel_actor".into(),
-                description: "fuel replenishment actor test".into(),
-                artifact: "plugins/fuel_actor.afb".into(),
-                language: "rust".into(),
-                input_schema: json!({"type": "object"}),
-                host_imports: vec![HostImport::HostCall],
-                actor: Some(PluginActorDeclaration {
-                    local_kv: true,
-                    p2p_protocols: Vec::new(),
-                    watch_collections: Vec::new(),
-                    accept_calls: false,
-                    tick_ms: Some(50),
-                }),
-                ..PackPlugin::default()
+        let record = actor_plugin_record(
+            "fuel_actor",
+            "gents/fuel_actor",
+            "sha256:4444444444444444444444444444444444444444444444444444444444444444".into(),
+            "fuel replenishment actor test",
+            ActorCapabilities {
+                local_kv: true,
+                p2p_protocols: Vec::new(),
+                accept_calls: false,
+                tick_ms: Some(50),
             },
-            granted: None,
-            instructions: None,
-            owner_pack_coordinate: Some("gents/fuel_actor".into()),
-            owner_pack_digest: None,
-            model_binding: None,
-            data_unique_keys: Default::default(),
-            data_collection_fields: Default::default(),
-            data_collection_schemas: Default::default(),
-            gents_version: None,
-            install_variables: Default::default(),
-        };
+        );
 
         run_actor(
             Arc::clone(&store.node),
@@ -866,58 +762,20 @@ mod tests {
         );
         let reply_req =
             r#"{"op":"call_reply","call_id":"call-1","ok":true,"payload_b64":"cG9uZw=="}"#;
-        let wat = format!(
-            r#"(module
-                (import "gents" "host_call" (func $host_call (param i32 i32) (result i32)))
-                (import "gents" "read_result" (func $read_result (param i32 i32) (result i32)))
-                (memory (export "memory") 2)
-                (data (i32.const 1024) "{next_esc}")
-                (data (i32.const 2048) "{reply_esc}")
-                (func (export "_start")
-                    (drop (call $host_call (i32.const 1024) (i32.const {next_len})))
-                    (drop (call $read_result (i32.const 4096) (i32.const 4096)))
-                    (drop (call $host_call (i32.const 2048) (i32.const {reply_len})))
-                )
-            )"#,
-            next_esc = next_req.replace('"', "\\\""),
-            next_len = next_req.len(),
-            reply_esc = reply_req.replace('"', "\\\""),
-            reply_len = reply_req.len(),
-        );
+        let wat = sequential_host_call_wat(&[&next_req, reply_req], false);
 
-        let record = InstalledPlugin {
-            namespace: "gents".into(),
-            name: "echo_actor".into(),
-            version: "0.1.0".into(),
-            digest: "3".repeat(64),
-            language: "rust".into(),
-            declaration: PackPlugin {
-                name: "echo_actor".into(),
-                description: "accept_calls test actor".into(),
-                artifact: "plugins/echo_actor.afb".into(),
-                language: "rust".into(),
-                input_schema: json!({"type": "object"}),
-                host_imports: vec![HostImport::HostCall],
-                actor: Some(PluginActorDeclaration {
-                    local_kv: false,
-                    p2p_protocols: Vec::new(),
-                    watch_collections: Vec::new(),
-                    accept_calls: true,
-                    tick_ms: None,
-                }),
-                ..PackPlugin::default()
+        let record = actor_plugin_record(
+            "echo_actor",
+            "gents/raft",
+            "3".repeat(64),
+            "accept_calls test actor",
+            ActorCapabilities {
+                local_kv: false,
+                p2p_protocols: Vec::new(),
+                accept_calls: true,
+                tick_ms: None,
             },
-            granted: None,
-            instructions: None,
-            owner_pack_coordinate: Some("gents/raft".into()),
-            owner_pack_digest: None,
-            model_binding: None,
-            data_unique_keys: Default::default(),
-            data_collection_fields: Default::default(),
-            data_collection_schemas: Default::default(),
-            gents_version: None,
-            install_variables: Default::default(),
-        };
+        );
         record
             .declaration
             .validate()
@@ -1028,57 +886,23 @@ mod tests {
 
         let put_req =
             r#"{"op":"kv_batch","ops":[{"op":"put","key_b64":"c3Vw","value_b64":"b2s="}]}"#;
-        let put_len = put_req.len();
-        let wat = format!(
-            r#"(module
-  (import "gents" "host_call" (func $host_call (param i32 i32) (result i32)))
-  (import "gents" "read_result" (func $read_result (param i32 i32) (result i32)))
-  (memory (export "memory") 1)
-  (data (i32.const 0) "{put_esc}")
-  (func (export "_start")
-    (drop (call $host_call (i32.const 0) (i32.const {put_len})))
-    (drop (call $read_result (i32.const 1024) (i32.const 1024)))
-  )
-)"#,
-            put_esc = put_req.replace('"', "\\\""),
-        );
+        let wat = sequential_host_call_wat(&[put_req], true);
         let afb_bytes = build_plugin_afb(&wat);
         let digest_hex = content_digest_hex(&afb_bytes);
         store_bytes(plugin_home.path(), &digest_hex, &afb_bytes).expect("store_bytes");
 
-        let record = InstalledPlugin {
-            namespace: "gents".into(),
-            name: "supervised_actor".into(),
-            version: "0.1.0".into(),
-            digest: format!("sha256:{digest_hex}"),
-            language: "rust".into(),
-            declaration: PackPlugin {
-                name: "supervised_actor".into(),
-                description: "regression test for sha256:-prefixed actor digest".into(),
-                artifact: "plugins/supervised_actor.afb".into(),
-                language: "rust".into(),
-                input_schema: json!({"type": "object"}),
-                host_imports: vec![HostImport::HostCall],
-                actor: Some(PluginActorDeclaration {
-                    local_kv: true,
-                    p2p_protocols: Vec::new(),
-                    watch_collections: Vec::new(),
-                    accept_calls: false,
-                    tick_ms: Some(25),
-                }),
-                ..PackPlugin::default()
+        let record = actor_plugin_record(
+            "supervised_actor",
+            "gents/supervised_actor",
+            format!("sha256:{digest_hex}"),
+            "regression test for sha256:-prefixed actor digest",
+            ActorCapabilities {
+                local_kv: true,
+                p2p_protocols: Vec::new(),
+                accept_calls: false,
+                tick_ms: Some(25),
             },
-            granted: None,
-            instructions: None,
-            owner_pack_coordinate: Some("gents/supervised_actor".into()),
-            owner_pack_digest: None,
-            model_binding: None,
-            data_unique_keys: Default::default(),
-            data_collection_fields: Default::default(),
-            data_collection_schemas: Default::default(),
-            gents_version: None,
-            install_variables: Default::default(),
-        };
+        );
         write_record(plugin_home.path(), &record).expect("write_record");
 
         let cancel = CancellationToken::new();

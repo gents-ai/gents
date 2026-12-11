@@ -1,3 +1,0 @@
----- MODULE MCRuntimeStatusProgress ----
-EXTENDS RuntimeStatusProgress
-====

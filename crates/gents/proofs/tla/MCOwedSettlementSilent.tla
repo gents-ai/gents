@@ -1,4 +1,0 @@
----- MODULE MCOwedSettlementSilent ----
-EXTENDS OwedSettlement
-
-====

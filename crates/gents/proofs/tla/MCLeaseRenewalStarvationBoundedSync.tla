@@ -1,4 +1,0 @@
----- MODULE MCLeaseRenewalStarvationBoundedSync ----
-EXTENDS LeaseRenewalStarvation
-
-====

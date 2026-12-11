@@ -1,4 +1,0 @@
----- MODULE MCGuestAllowanceWakeCounted ----
-EXTENDS GuestAllowance
-
-====

@@ -1,4 +1,0 @@
----- MODULE MCBackgroundLiveOutputObservationTimed ----
-EXTENDS BackgroundLiveOutputObservation
-
-====

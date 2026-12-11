@@ -40,43 +40,9 @@ impl LeaseDaemonEnv {
         model: ScriptedProvider,
         loop_tools: Vec<Box<dyn gents_loop::tool::ToolDyn>>,
     ) -> AgentDaemon<ScriptedProvider> {
-        let prompt = LayeredPromptBuilder::for_agent(
-            &self.agent_config.system_prompt,
-            &self.agent_config.agent_did,
-            &[],
-            false,
-            &[],
-        );
         AgentDaemon::new(AgentDaemonInit {
-            node: self.node.clone(),
-            tool_config: Arc::new(Default::default()),
-            agent_config: self.agent_config.clone(),
-            provider_family: None,
-            model: Arc::new(model),
-            preamble: prompt.preamble().to_owned(),
             loop_tools: Arc::new(loop_tools),
-            prompt_builder: prompt,
-            hook_failure_policy: FailurePolicy::default(),
-            rendered_request_capture_factory: Some(
-                gents_inference::rendered_request::defra_rendered_request_capture_factory_for_agent(
-                    self.node.clone(),
-                    self.agent_config.agent_identity.as_ref(),
-                )
-                .unwrap(),
-            ),
-            background_tool_registry: BackgroundToolRegistry::default(),
-            background_execution_registry: BackgroundExecutionRegistry::default(),
-            startup_barrier: Arc::new(StartupBarrier::ready_for_test()),
-            runtime_status: crate::runtime::status::RuntimeStatusHandle::new(
-                self.node.clone(),
-                self.node_did(),
-            ),
-            slot_generation: 1,
-            request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-                self.node.clone(),
-                self.agent_config.node_identity().clone(),
-                gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
-            ),
+            ..AgentDaemonInit::for_test(&self.node, self.agent_config.clone(), model)
         })
         .expect("construct daemon with valid execution configuration")
     }

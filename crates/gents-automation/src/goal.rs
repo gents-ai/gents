@@ -35,6 +35,8 @@ pub mod session_goal_control;
 pub mod session_message;
 mod state;
 mod task_fire;
+#[cfg(any(test, feature = "test-fixtures"))]
+pub(crate) mod test_helpers;
 mod tool_context;
 mod transition;
 mod usage;

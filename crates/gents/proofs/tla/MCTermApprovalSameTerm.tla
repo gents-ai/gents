@@ -1,3 +1,0 @@
----- MODULE MCTermApprovalSameTerm ----
-EXTENDS TermApproval
-====

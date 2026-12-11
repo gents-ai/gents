@@ -1,4 +1,0 @@
----- MODULE MCSessionSiblingContentionSingleChildWriteBudget ----
-EXTENDS SessionSiblingContention
-
-====

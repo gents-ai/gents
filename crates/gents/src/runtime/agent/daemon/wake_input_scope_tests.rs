@@ -2,6 +2,7 @@ use super::*;
 use gents_lean_vocab::families::goal_wake_receipt_contracts_receipt::{
     NotificationWire, ReceiptOutput, ScopeWire,
 };
+use gents_protocol::agent_identity::AgentIdentityBinding;
 use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
 };
@@ -11,6 +12,7 @@ use gents_session::request::lifecycle::{
     ClaimOutcome, ExecutionOrigin, RequestLifecycle, RequestTerminalOutcome,
 };
 use gents_store::identity::{KeyIdentity, NodeIdentity};
+use gents_toolcalls::call::lifecycle::admission_fixture::PublishedAdmission;
 use std::{collections::BTreeMap, sync::Arc};
 
 fn key(id: u64) -> String {
@@ -110,40 +112,57 @@ async fn write_request(fixture: &ScopeFixture, mut create: AgentRequestCreate) -
     row
 }
 
-async fn terminal_source(fixture: &ScopeFixture, row: &AgentRequestRow) {
-    let request: crate::AgentRequest = row.clone().try_into().unwrap();
+async fn claimed(
+    node: &Arc<defra_node::Node>,
+    runtime: Arc<dyn NodeIdentity>,
+    agent: &dyn NodeIdentity,
+    request: &crate::AgentRequest,
+    origin: ExecutionOrigin,
+    backend: &str,
+) -> RequestLifecycle {
     let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-        fixture.db.node.clone(),
-        fixture.db.node_identity.clone(),
+        node.clone(),
+        runtime,
         gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
     );
     let (request, admission) = verifier
-        .verify_fresh_for_claim_with_identity(&request, fixture.agent.as_ref())
+        .verify_fresh_for_claim_with_identity(request, agent)
         .await
         .unwrap();
-    assert!(admission.is_some());
-    let mut lifecycle = RequestLifecycle::new_with_execution_binding(
-        fixture.db.node.clone(),
-        request,
-        60,
-        ExecutionOrigin::Interactive,
-        "scope-test-backend",
+    assert_eq!(
+        admission.is_some(),
+        matches!(origin, ExecutionOrigin::Interactive),
+        "only the interactive client request claims with a client admission"
     );
-    lifecycle
-        .bind_managed_agent(fixture.agent.as_ref())
-        .unwrap();
+    let mut lifecycle =
+        RequestLifecycle::new_with_execution_binding(node.clone(), request, 60, origin, backend);
+    lifecycle.bind_managed_agent(agent).unwrap();
     lifecycle.set_client_claim_admission(admission);
     assert_eq!(
         lifecycle.claim_with_identity().await.unwrap(),
         ClaimOutcome::Claimed
     );
     let writer = gents_session::request::streaming::DefraStreamWriter::new_for_lifecycle(
-        fixture.db.node.clone(),
+        node.clone(),
         &lifecycle,
         std::time::Duration::ZERO,
     )
     .unwrap();
     lifecycle.begin_owned_execution(&writer).await.unwrap();
+    lifecycle
+}
+
+async fn terminal_source(fixture: &ScopeFixture, row: &AgentRequestRow) {
+    let request: crate::AgentRequest = row.clone().try_into().unwrap();
+    let mut lifecycle = claimed(
+        &fixture.db.node,
+        fixture.db.node_identity.clone(),
+        fixture.agent.as_ref(),
+        &request,
+        ExecutionOrigin::Interactive,
+        "scope-test-backend",
+    )
+    .await;
     lifecycle
         .terminalize_owned(
             RequestTerminalOutcome::Completed,
@@ -421,38 +440,153 @@ async fn append_through(
 }
 
 async fn claim(fixture: &ScopeFixture, request: crate::AgentRequest) -> RequestLifecycle {
-    let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-        fixture.db.node.clone(),
+    claimed(
+        &fixture.db.node,
         fixture.db.node_identity.clone(),
-        gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
-    );
-    let (request, admission) = verifier
-        .verify_fresh_for_claim_with_identity(&request, fixture.agent.as_ref())
-        .await
-        .unwrap();
-    assert!(admission.is_none());
-    let mut lifecycle = RequestLifecycle::new_with_execution_binding(
-        fixture.db.node.clone(),
-        request,
-        60,
+        fixture.agent.as_ref(),
+        &request,
         ExecutionOrigin::Scheduled,
         "scope-test-backend",
-    );
-    lifecycle
-        .bind_managed_agent(fixture.agent.as_ref())
-        .unwrap();
-    assert_eq!(
-        lifecycle.claim_with_identity().await.unwrap(),
-        ClaimOutcome::Claimed
-    );
-    let writer = gents_session::request::streaming::DefraStreamWriter::new_for_lifecycle(
-        fixture.db.node.clone(),
-        &lifecycle,
-        std::time::Duration::ZERO,
+    )
+    .await
+}
+
+fn managed_agent(
+    fixture: &PublishedAdmission,
+    binding: &AgentIdentityBinding,
+) -> (Arc<dyn NodeIdentity>, ConfigAccess) {
+    let agent =
+        gents_store::identity::resolve_agent_identity(fixture.runtime.as_ref(), binding).unwrap();
+    let access = ConfigAccess::local_managed_agent(
+        fixture.node.clone(),
+        identity::Did::new(agent.did()).unwrap(),
+        agent.as_ref(),
     )
     .unwrap();
-    lifecycle.begin_owned_execution(&writer).await.unwrap();
-    lifecycle
+    (agent, access)
+}
+
+async fn selected_agent(
+    fixture: &PublishedAdmission,
+    agent_did: &str,
+) -> (Arc<dyn NodeIdentity>, ConfigAccess) {
+    let agent_row = fixture
+        .client
+        .execute(&format!(
+            r#"{{Agent(filter: {{agent_did: {{_eq: "{}"}}}}, limit: 2) {{agent_did creation_nonce}}}}"#,
+            escape_graphql_string(agent_did),
+        ))
+        .await
+        .unwrap();
+    let [agent_row] = agent_row["data"]["Agent"].as_array().unwrap().as_slice() else {
+        panic!("fixture Agent must be unique");
+    };
+    let binding: AgentIdentityBinding = serde_json::from_value(agent_row.clone()).unwrap();
+    managed_agent(fixture, &binding)
+}
+
+async fn installed_agent(
+    fixture: &PublishedAdmission,
+    display_name: &str,
+) -> (Arc<dyn NodeIdentity>, ConfigAccess) {
+    let binding = gents_store::identity::provision_agent_identity_authorized(
+        &fixture.node,
+        fixture.runtime.as_ref(),
+        &identity::Did::new(fixture.requester_identity.did()).unwrap(),
+    )
+    .await
+    .unwrap();
+    gents_inference::test_support::install_test_agent_binding_with_access(
+        fixture.runtime.did(),
+        display_name,
+        &binding,
+        &fixture.client,
+    )
+    .await;
+    managed_agent(fixture, &binding)
+}
+
+async fn claimed_background_wake(
+    fixture: &PublishedAdmission,
+    parent: &mut RequestLifecycle,
+    agent: &dyn NodeIdentity,
+    agent_access: &ConfigAccess,
+    name: &str,
+    content: &str,
+    wake_content: &str,
+) -> (RequestLifecycle, String) {
+    use gents_protocol::request_lifecycle::RequestHopCause;
+    use gents_session::request::lifecycle::queue::{
+        persist_background_completion_with_message_waking_with_access,
+        BackgroundCompletionNotification,
+    };
+
+    let original = parent.request().clone();
+    let message_key = format!("background-completion-notification:{name}:tool");
+    let wake = persist_background_completion_with_message_waking_with_access(
+        agent_access,
+        &fixture.node,
+        &original,
+        BackgroundCompletionNotification {
+            content,
+            message_key: &message_key,
+            wake_content,
+            queue: RequestQueue {
+                delivery: Default::default(),
+                position: None,
+                source: QueueSource::BackgroundCompletion,
+                policy: QueuePolicy::Coalesce,
+                key: Some(format!("background_completion:{name}")),
+                queued_after_request_id: Some(original.request_id.clone()),
+                interrupted_request_id: None,
+                background_completion_wake_version: None,
+            },
+            existing_notification_doc_id: None,
+            wake: RequestHopCause::Continuation,
+        },
+    )
+    .await
+    .unwrap()
+    .request
+    .expect("background wake request");
+    // The parent published the background call's owned assistant header, so
+    // its terminal output selects that header rather than NoMessage.
+    let header = fixture
+        .tool
+        .accepted_header_doc_id()
+        .expect("published background call header")
+        .to_owned();
+    parent
+        .terminalize_owned(
+            RequestTerminalOutcome::Completed,
+            gents_protocol::output::TerminalOutput::Message {
+                message_doc_id: header,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let query = format!(
+        r#"{{AgentRequest(filter: {{_docID: {{_eq: "{}"}}}}, limit: 2) {{{}}}}}"#,
+        escape_graphql_string(&wake.doc_id),
+        gents_protocol::row::AGENT_REQUEST_FIELDS,
+    );
+    let row = agent_access.execute(&query).await.unwrap();
+    let [row] = row["data"]["AgentRequest"].as_array().unwrap().as_slice() else {
+        panic!("selected Agent must see one wake request");
+    };
+    let row: AgentRequestRow = serde_json::from_value(row.clone()).unwrap();
+    let request: crate::AgentRequest = row.try_into().unwrap();
+    let lifecycle = claimed(
+        &fixture.node,
+        fixture.runtime.clone(),
+        agent,
+        &request,
+        ExecutionOrigin::Scheduled,
+        "wake-test-backend",
+    )
+    .await;
+    (lifecycle, query)
 }
 
 #[nuclei::test(threads = 4)]
@@ -781,10 +915,7 @@ async fn generated_goal_wake_receipts_scope_claims_and_exact_acknowledgement() {
 
 #[nuclei::test]
 async fn claimed_background_wake_reads_user_session_as_selected_agent() {
-    use gents_protocol::request_lifecycle::RequestHopCause;
     use gents_protocol::tool_call::AwaitMode;
-    use gents_session::request::lifecycle::queue::persist_background_completion_with_message_waking_with_access;
-    use gents_session::request::lifecycle::RequestTerminalOutcome;
     use gents_toolcalls::call::lifecycle::admission_fixture::{
         published_admission_with_owner, PublishedAdmissionOptions,
     };
@@ -800,112 +931,17 @@ async fn claimed_background_wake_reads_user_session_as_selected_agent() {
     .unwrap();
     let node = fixture.node.clone();
     let selected = parent.request().agent_did.clone();
-    let agent_row = fixture
-        .client
-        .execute(&format!(
-            r#"{{Agent(filter: {{agent_did: {{_eq: "{}"}}}}, limit: 2) {{agent_did creation_nonce}}}}"#,
-            escape_graphql_string(&selected),
-        ))
-        .await
-        .unwrap();
-    let [agent_row] = agent_row["data"]["Agent"].as_array().unwrap().as_slice() else {
-        panic!("fixture Agent must be unique");
-    };
-    let binding: gents_protocol::agent_identity::AgentIdentityBinding =
-        serde_json::from_value(agent_row.clone()).unwrap();
-    let agent =
-        gents_store::identity::resolve_agent_identity(fixture.runtime.as_ref(), &binding).unwrap();
-    let agent_access = ConfigAccess::local_managed_agent(
-        node.clone(),
-        identity::Did::new(agent.did()).unwrap(),
+    let (agent, agent_access) = selected_agent(&fixture, &selected).await;
+    let (lifecycle, query) = claimed_background_wake(
+        &fixture,
+        &mut parent,
         agent.as_ref(),
-    )
-    .unwrap();
-    let original = parent.request().clone();
-    let wake = persist_background_completion_with_message_waking_with_access(
         &agent_access,
-        &node,
-        &original,
-        gents_session::request::lifecycle::queue::BackgroundCompletionNotification {
-            content: "background result",
-            message_key: "background-completion-notification:agent-observation:tool",
-            wake_content: "Review background completion results",
-            queue: RequestQueue {
-                delivery: Default::default(),
-                position: None,
-                source: QueueSource::BackgroundCompletion,
-                policy: QueuePolicy::Coalesce,
-                key: Some("background_completion:agent-observation".into()),
-                queued_after_request_id: Some(original.request_id.clone()),
-                interrupted_request_id: None,
-                background_completion_wake_version: None,
-            },
-            existing_notification_doc_id: None,
-            wake: RequestHopCause::Continuation,
-        },
+        "agent-observation",
+        "background result",
+        "Review background completion results",
     )
-    .await
-    .unwrap()
-    .request
-    .expect("background wake request");
-    // The parent published the background call's owned assistant header, so
-    // its terminal output selects that header rather than NoMessage.
-    let header = fixture
-        .tool
-        .accepted_header_doc_id()
-        .expect("published background call header")
-        .to_owned();
-    parent
-        .terminalize_owned(
-            RequestTerminalOutcome::Completed,
-            gents_protocol::output::TerminalOutput::Message {
-                message_doc_id: header,
-            },
-            None,
-        )
-        .await
-        .unwrap();
-    let query = format!(
-        r#"{{AgentRequest(filter: {{_docID: {{_eq: "{}"}}}}, limit: 2) {{{}}}}}"#,
-        escape_graphql_string(&wake.doc_id),
-        gents_protocol::row::AGENT_REQUEST_FIELDS,
-    );
-    let row = agent_access.execute(&query).await.unwrap();
-    let [row] = row["data"]["AgentRequest"].as_array().unwrap().as_slice() else {
-        panic!("selected Agent must see one wake request");
-    };
-    let row: AgentRequestRow = serde_json::from_value(row.clone()).unwrap();
-    let request: crate::AgentRequest = row.try_into().unwrap();
-    let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
-    let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-        node.clone(),
-        fixture.runtime.clone(),
-        authority,
-    );
-    let (request, admission) = verifier
-        .verify_fresh_for_claim_with_identity(&request, agent.as_ref())
-        .await
-        .unwrap();
-    assert!(admission.is_none(), "runtime wake is not a client claim");
-    let mut lifecycle = RequestLifecycle::new_with_execution_binding(
-        node.clone(),
-        request,
-        60,
-        ExecutionOrigin::Scheduled,
-        "wake-test-backend",
-    );
-    lifecycle.bind_managed_agent(agent.as_ref()).unwrap();
-    assert_eq!(
-        lifecycle.claim_with_identity().await.unwrap(),
-        ClaimOutcome::Claimed
-    );
-    let writer = gents_session::request::streaming::DefraStreamWriter::new_for_lifecycle(
-        node.clone(),
-        &lifecycle,
-        std::time::Duration::ZERO,
-    )
-    .unwrap();
-    lifecycle.begin_owned_execution(&writer).await.unwrap();
+    .await;
     let cutoff = lifecycle.background_completion_input_through_sequence();
     assert!(
         cutoff.is_some(),
@@ -930,29 +966,7 @@ async fn claimed_background_wake_reads_user_session_as_selected_agent() {
     );
     assert!(actual[0].physical_header.is_some());
 
-    let other_binding = gents_store::identity::provision_agent_identity_authorized(
-        &node,
-        fixture.runtime.as_ref(),
-        &identity::Did::new(fixture.requester_identity.did()).unwrap(),
-    )
-    .await
-    .unwrap();
-    gents_inference::test_support::install_test_agent_binding_with_access(
-        fixture.runtime.did(),
-        "Other Agent",
-        &other_binding,
-        &fixture.client,
-    )
-    .await;
-    let other =
-        gents_store::identity::resolve_agent_identity(fixture.runtime.as_ref(), &other_binding)
-            .unwrap();
-    let other_access = ConfigAccess::local_managed_agent(
-        node.clone(),
-        identity::Did::new(other.did()).unwrap(),
-        other.as_ref(),
-    )
-    .unwrap();
+    let (_other, other_access) = installed_agent(&fixture, "Other Agent").await;
     let runtime_access = ConfigAccess::local_as(
         node.clone(),
         identity::Did::new(fixture.runtime.did()).unwrap(),
@@ -980,12 +994,10 @@ async fn private_session_runtime_paths_match_lean_actor_authority() {
         cases, PrivateSessionObserved,
     };
     use gents_protocol::request_admission::{AgentRequestAdmissionRecord, RequestPurpose};
-    use gents_protocol::request_lifecycle::RequestHopCause;
     use gents_protocol::tool_call::AwaitMode;
-    use gents_session::request::lifecycle::queue::persist_background_completion_with_message_waking_with_access;
     use gents_session::request::lifecycle::{
         build_signed_client_request, submit_client_request, RequestIdentity, RequestSigner,
-        RequestSpec, RequestTerminalOutcome,
+        RequestSpec,
     };
     use gents_session::request::watcher::DefraWatcher;
     use gents_store::config_client::is_runtime_actor_authority_error;
@@ -1006,141 +1018,22 @@ async fn private_session_runtime_paths_match_lean_actor_authority() {
     let runtime_did = fixture.runtime.did().to_owned();
     let user_did = fixture.requester_identity.did().to_owned();
     let selected = parent.request().agent_did.clone();
-    let agent_row = fixture
-        .client
-        .execute(&format!(
-            r#"{{Agent(filter: {{agent_did: {{_eq: "{}"}}}}, limit: 2) {{agent_did creation_nonce}}}}"#,
-            escape_graphql_string(&selected),
-        ))
-        .await
-        .unwrap();
-    let [agent_row] = agent_row["data"]["Agent"].as_array().unwrap().as_slice() else {
-        panic!("fixture Agent must be unique");
-    };
-    let binding: gents_protocol::agent_identity::AgentIdentityBinding =
-        serde_json::from_value(agent_row.clone()).unwrap();
-    let selected_identity =
-        gents_store::identity::resolve_agent_identity(fixture.runtime.as_ref(), &binding).unwrap();
-    let selected_access = ConfigAccess::local_managed_agent(
-        node.clone(),
-        identity::Did::new(selected_identity.did()).unwrap(),
-        selected_identity.as_ref(),
-    )
-    .unwrap();
-    let sibling_binding = gents_store::identity::provision_agent_identity_authorized(
-        &node,
-        fixture.runtime.as_ref(),
-        &identity::Did::new(&user_did).unwrap(),
-    )
-    .await
-    .unwrap();
-    gents_inference::test_support::install_test_agent_binding_with_access(
-        &runtime_did,
-        "Sibling Agent",
-        &sibling_binding,
-        &fixture.client,
-    )
-    .await;
-    let sibling_identity =
-        gents_store::identity::resolve_agent_identity(fixture.runtime.as_ref(), &sibling_binding)
-            .unwrap();
-    let sibling_access = ConfigAccess::local_managed_agent(
-        node.clone(),
-        identity::Did::new(sibling_identity.did()).unwrap(),
-        sibling_identity.as_ref(),
-    )
-    .unwrap();
+    let (selected_identity, selected_access) = selected_agent(&fixture, &selected).await;
+    let (sibling_identity, sibling_access) = installed_agent(&fixture, "Sibling Agent").await;
     let runtime_access =
         ConfigAccess::local_as(node.clone(), identity::Did::new(&runtime_did).unwrap());
 
     let original = parent.request().clone();
-    let wake = persist_background_completion_with_message_waking_with_access(
+    let (lifecycle, _) = claimed_background_wake(
+        &fixture,
+        &mut parent,
+        selected_identity.as_ref(),
         &selected_access,
-        &node,
-        &original,
-        gents_session::request::lifecycle::queue::BackgroundCompletionNotification {
-            content: "private background result",
-            message_key: "background-completion-notification:runtime-actor-authority:tool",
-            wake_content: "Review private background completion",
-            queue: RequestQueue {
-                delivery: Default::default(),
-                position: None,
-                source: QueueSource::BackgroundCompletion,
-                policy: QueuePolicy::Coalesce,
-                key: Some("background_completion:runtime-actor-authority".into()),
-                queued_after_request_id: Some(original.request_id.clone()),
-                interrupted_request_id: None,
-                background_completion_wake_version: None,
-            },
-            existing_notification_doc_id: None,
-            wake: RequestHopCause::Continuation,
-        },
+        "runtime-actor-authority",
+        "private background result",
+        "Review private background completion",
     )
-    .await
-    .unwrap()
-    .request
-    .expect("background wake request");
-    let header = fixture
-        .tool
-        .accepted_header_doc_id()
-        .expect("published background call header")
-        .to_owned();
-    parent
-        .terminalize_owned(
-            RequestTerminalOutcome::Completed,
-            gents_protocol::output::TerminalOutput::Message {
-                message_doc_id: header,
-            },
-            None,
-        )
-        .await
-        .unwrap();
-    let wake_query = format!(
-        r#"{{AgentRequest(filter: {{_docID: {{_eq: "{}"}}}}, limit: 2) {{{}}}}}"#,
-        escape_graphql_string(&wake.doc_id),
-        gents_protocol::row::AGENT_REQUEST_FIELDS,
-    );
-    let wake_row = selected_access.execute(&wake_query).await.unwrap();
-    let [wake_row] = wake_row["data"]["AgentRequest"]
-        .as_array()
-        .unwrap()
-        .as_slice()
-    else {
-        panic!("selected Agent must see one wake request");
-    };
-    let wake_row: AgentRequestRow = serde_json::from_value(wake_row.clone()).unwrap();
-    let wake_request: crate::AgentRequest = wake_row.try_into().unwrap();
-    let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
-    let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-        node.clone(),
-        fixture.runtime.clone(),
-        authority,
-    );
-    let (wake_request, _) = verifier
-        .verify_fresh_for_claim_with_identity(&wake_request, selected_identity.as_ref())
-        .await
-        .unwrap();
-    let mut lifecycle = RequestLifecycle::new_with_execution_binding(
-        node.clone(),
-        wake_request,
-        60,
-        ExecutionOrigin::Scheduled,
-        "wake-test-backend",
-    );
-    lifecycle
-        .bind_managed_agent(selected_identity.as_ref())
-        .unwrap();
-    assert_eq!(
-        lifecycle.claim_with_identity().await.unwrap(),
-        ClaimOutcome::Claimed
-    );
-    let writer = gents_session::request::streaming::DefraStreamWriter::new_for_lifecycle(
-        node.clone(),
-        &lifecycle,
-        std::time::Duration::ZERO,
-    )
-    .unwrap();
-    lifecycle.begin_owned_execution(&writer).await.unwrap();
+    .await;
     let cutoff = lifecycle.background_completion_input_through_sequence();
     let claimed_wake = lifecycle.request();
 

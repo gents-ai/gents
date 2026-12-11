@@ -188,71 +188,6 @@ mod tests {
     use super::*;
 
     const POLICY: RestartPolicy = ROUTER_RESTART_POLICY;
-    const NO_JITTER: u64 = 0;
-    const FULL_JITTER: u64 = JITTER_SCALE;
-
-    #[test]
-    fn failures_back_off_exponentially_to_the_cap_and_fail_after_five_restarts() {
-        let mut ledger = RestartLedger::default();
-        let mut delays = Vec::new();
-        while let RestartDecision::After(delay) =
-            ledger.after_failure(POLICY, Duration::ZERO, NO_JITTER)
-        {
-            delays.push(delay);
-        }
-        assert_eq!(
-            delays,
-            [1, 2, 4, 8, 16].map(Duration::from_secs),
-            "each restart waits twice as long as the last, and the sixth consecutive failure is terminal"
-        );
-        assert_eq!(ledger.consecutive_failures, 6);
-    }
-
-    #[test]
-    fn jitter_only_adds_delay_above_the_ceiling() {
-        let mut ledger = RestartLedger::default();
-        assert_eq!(
-            ledger.after_failure(POLICY, Duration::ZERO, NO_JITTER),
-            RestartDecision::After(Duration::from_secs(1)),
-            "no jitter leaves the first restart at the base, never below it"
-        );
-        let mut ledger = RestartLedger::default();
-        assert_eq!(
-            ledger.after_failure(POLICY, Duration::ZERO, FULL_JITTER),
-            RestartDecision::After(Duration::from_millis(1250)),
-            "full jitter adds a quarter of the ceiling"
-        );
-    }
-
-    #[test]
-    fn no_restart_delay_is_below_the_base() {
-        for jitter in [0, 1, 500, 999, FULL_JITTER] {
-            let mut ledger = RestartLedger::default();
-            match ledger.after_failure(POLICY, Duration::ZERO, jitter) {
-                RestartDecision::After(delay) => assert!(delay >= POLICY.base, "{delay:?}"),
-                RestartDecision::Failed => panic!("the first failure is not terminal"),
-            }
-        }
-    }
-
-    #[test]
-    fn the_delay_is_capped_at_sixty_seconds() {
-        let capped = RestartPolicy {
-            max_failed_restarts: 64,
-            ..POLICY
-        };
-        let mut ledger = RestartLedger::default();
-        let last = (0..20)
-            .filter_map(
-                |_| match ledger.after_failure(capped, Duration::ZERO, FULL_JITTER) {
-                    RestartDecision::After(delay) => Some(delay),
-                    RestartDecision::Failed => None,
-                },
-            )
-            .last()
-            .unwrap();
-        assert_eq!(last, Duration::from_secs(60));
-    }
 
     #[test]
     fn the_restart_decision_matches_the_lean_model() {
@@ -275,24 +210,6 @@ mod tests {
                 RestartDecision::Failed => None,
             }
         });
-    }
-
-    #[test]
-    fn a_stable_run_resets_the_backoff() {
-        let mut ledger = RestartLedger::default();
-        assert_eq!(
-            ledger.after_failure(POLICY, Duration::ZERO, NO_JITTER),
-            RestartDecision::After(Duration::from_secs(1))
-        );
-        assert_eq!(
-            ledger.after_failure(POLICY, Duration::ZERO, NO_JITTER),
-            RestartDecision::After(Duration::from_secs(2))
-        );
-        assert_eq!(
-            ledger.after_failure(POLICY, POLICY.stable_run, NO_JITTER),
-            RestartDecision::After(Duration::from_secs(1)),
-            "a run that served the stable period starts the next backoff from the base"
-        );
     }
 
     #[derive(Clone, Default)]

@@ -1,4 +1,0 @@
----- MODULE MCInterruptPartialOutputNoDrainFlush ----
-EXTENDS InterruptPartialOutput
-
-====

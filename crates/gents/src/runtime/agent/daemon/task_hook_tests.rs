@@ -7,16 +7,12 @@ use serde_json::json;
 
 use super::inference::tests::InterruptionCapture;
 use super::{AgentDaemon, AgentDaemonInit};
-use crate::runtime::agent::runtime::StartupBarrier;
-use crate::turn::prompt::LayeredPromptBuilder;
 use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_inference::resolved::ResolvedAgent;
-use gents_loop::tool::ToolDyn;
 use gents_protocol::row::AgentRequest;
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 use gents_toolcalls::call::hook::background_executions::BackgroundExecutionRegistry;
-use gents_toolcalls::call::hook::{BackgroundToolRegistry, FailurePolicy};
 use tracing::instrument::WithSubscriber;
 
 const TASK_ID: &str = "hook-task";
@@ -389,45 +385,12 @@ impl TaskHookEnv {
         hang: bool,
         executions: BackgroundExecutionRegistry,
     ) -> AgentDaemon<ScriptedProvider> {
-        let prompt_builder = LayeredPromptBuilder::for_agent(
-            &self.agent_config.system_prompt,
-            &self.agent_config.agent_did,
-            &[],
-            false,
-            &[],
-        );
         let model = hook_model(fail, hang);
         self.models.lock().unwrap().push(model.clone());
         AgentDaemon::new(AgentDaemonInit {
-            node: self.node.clone(),
             tool_config: self.tool_config.clone(),
-            agent_config: self.agent_config.clone(),
-            provider_family: None,
-            model: Arc::new(model),
-            preamble: prompt_builder.preamble().to_string(),
-            loop_tools: Arc::new(Vec::<Box<dyn ToolDyn>>::new()),
-            prompt_builder,
-            hook_failure_policy: FailurePolicy::default(),
-            rendered_request_capture_factory: Some(
-                gents_inference::rendered_request::defra_rendered_request_capture_factory_for_agent(
-                    self.node.clone(),
-                    self.agent_config.agent_identity.as_ref(),
-                )
-                .unwrap(),
-            ),
-            background_tool_registry: BackgroundToolRegistry::default(),
             background_execution_registry: executions,
-            startup_barrier: Arc::new(StartupBarrier::ready_for_test()),
-            runtime_status: crate::runtime::status::RuntimeStatusHandle::new(
-                self.node.clone(),
-                self.owner().to_string(),
-            ),
-            slot_generation: 1,
-            request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-                self.node.clone(),
-                self.agent_config.node_identity().clone(),
-                gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
-            ),
+            ..AgentDaemonInit::for_test(&self.node, self.agent_config.clone(), model)
         })
         .unwrap()
     }

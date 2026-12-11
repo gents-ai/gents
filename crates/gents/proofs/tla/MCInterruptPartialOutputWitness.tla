@@ -1,4 +1,0 @@
----- MODULE MCInterruptPartialOutputWitness ----
-EXTENDS InterruptPartialOutput
-
-====

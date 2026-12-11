@@ -1,3 +1,0 @@
----- MODULE MCPackPinMigrationReplacement ----
-EXTENDS PackPinMigration
-====

@@ -1,6 +1,7 @@
 use super::*;
 use crate::goal::operator_resume::support::FixtureNode;
 use crate::goal::session_goal_control::process_command;
+use crate::goal::test_helpers::grant_node_permissions;
 use gents_protocol::goal_control::{
     GoalRevision, SessionGoalControlReceipt, SESSION_GOAL_CONTROL_VERSION,
 };
@@ -515,15 +516,15 @@ async fn generated_resume_continuation_is_read_through_the_session() {
         fixture.node.clone(),
         ::identity::Did::new(fixture.identity.did()).unwrap(),
     );
-    for permission in [
-        gents_store::config_client::NodePermission::CollectionGet,
-        gents_store::config_client::NodePermission::DocumentRead,
-    ] {
-        admin
-            .grant_node_permission(&::identity::Did::new(outsider.did()).unwrap(), permission)
-            .await
-            .unwrap();
-    }
+    grant_node_permissions(
+        &admin,
+        &::identity::Did::new(outsider.did()).unwrap(),
+        [
+            gents_store::config_client::NodePermission::CollectionGet,
+            gents_store::config_client::NodePermission::DocumentRead,
+        ],
+    )
+    .await;
     let endpoint = match &access {
         gents_store::config_client::ConfigAccess::Graphql(endpoint) => endpoint.url(),
         gents_store::config_client::ConfigAccess::Local(_) => {

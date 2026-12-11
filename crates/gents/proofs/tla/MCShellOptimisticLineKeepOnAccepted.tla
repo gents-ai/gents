@@ -1,4 +1,0 @@
----- MODULE MCShellOptimisticLineKeepOnAccepted ----
-EXTENDS ShellOptimisticLine
-
-====

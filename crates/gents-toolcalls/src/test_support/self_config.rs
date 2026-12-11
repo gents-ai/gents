@@ -634,19 +634,21 @@ impl SelfConfigFixture {
 /// Every config tool access is the invoking Agent's managed signer (Lean
 /// `Identity.AgentBlockSigning.configToolRoute`); the modeled cases name the
 /// actor and signer each core is built with.
-pub async fn config_call(
-    tools: &[Box<dyn ToolDyn>],
-    argv: &[&str],
-) -> Result<String, gents_loop::tool::ToolError> {
+pub async fn config_call(tools: &[Box<dyn ToolDyn>], argv: &[&str]) -> Result<String, String> {
+    config_request(tools, json!({ "argv": argv })).await
+}
+
+pub async fn config_request(tools: &[Box<dyn ToolDyn>], request: Value) -> Result<String, String> {
     tools
         .iter()
         .find(|tool| tool.name() == CONFIG_TOOL_NAME)
         .expect("config registered")
         .call(
-            json!({ "argv": argv }).to_string(),
+            request.to_string(),
             &gents_loop::tool::ToolCallEnvelope::default(),
         )
         .await
+        .map_err(|error| format!("{error:#}"))
 }
 
 /// A digest names a stored pack. One the store does not hold is answered
@@ -660,29 +662,4 @@ pub fn node_identity(label: &str) -> std::sync::Arc<dyn gents_store::identity::N
         )
         .expect("test identity"),
     )
-}
-
-pub async fn call_config_tool(
-    tools: &[Box<dyn gents_loop::tool::ToolDyn>],
-    argv: Vec<String>,
-) -> Result<String, String> {
-    let tool = tools
-        .iter()
-        .find(|tool| tool.name() == CONFIG_TOOL_NAME)
-        .expect("config registered");
-    tool.call(
-        json!({"argv": argv}).to_string(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
-    )
-    .await
-    .map_err(|error| format!("{error:#}"))
-}
-
-pub fn take_agent_tool(
-    tools: Vec<Box<dyn gents_loop::tool::ToolDyn>>,
-) -> Box<dyn gents_loop::tool::ToolDyn> {
-    tools
-        .into_iter()
-        .find(|tool| tool.name() == CONFIG_TOOL_NAME)
-        .expect("config registered")
 }

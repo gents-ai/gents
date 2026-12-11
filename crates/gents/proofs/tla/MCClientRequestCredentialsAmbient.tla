@@ -1,3 +1,0 @@
----- MODULE MCClientRequestCredentialsAmbient ----
-EXTENDS ClientRequestCredentials
-====

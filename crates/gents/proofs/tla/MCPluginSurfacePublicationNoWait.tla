@@ -1,3 +1,0 @@
----- MODULE MCPluginSurfacePublicationNoWait ----
-EXTENDS PluginSurfacePublication
-====

@@ -1,4 +1,0 @@
----- MODULE MCNativeCompletionHandshake ----
-EXTENDS NativeCompletionHandshake
-
-====

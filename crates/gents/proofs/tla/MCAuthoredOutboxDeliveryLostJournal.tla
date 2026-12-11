@@ -1,3 +1,0 @@
----- MODULE MCAuthoredOutboxDeliveryLostJournal ----
-EXTENDS AuthoredOutboxDelivery
-====

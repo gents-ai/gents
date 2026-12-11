@@ -482,7 +482,7 @@ async fn replay_rejects_forged_high_water_and_storage_rejects_sequence_twins() {
 async fn unverifiable_capture_drops_its_reasoning_without_failing_the_request() {
     use gents_protocol::message::AssistantContent;
 
-    for storage in [CaptureStorage::Corrupt, CaptureStorage::MissingDeltaBase] {
+    for storage in [CaptureStorage::Corrupt, CaptureStorage::MissingBlock] {
         let fixture = signed_fixture().await;
         fixture
             .insert_capture_stored(RenderedRequestSource::ClaudeCliSubscription, storage)
@@ -871,23 +871,24 @@ async fn a_pass_with_many_selected_turns_batches_capture_rows_and_block_commits(
         .unwrap()
     {
         let version = row["capture_version"].as_u64().unwrap() as u32;
-        let record = gents_inference::rendered_request::encoding::decode_capture_record(
+        let tree = gents_inference::rendered_request::encoding::decode_capture_record(
             version,
             row["request_json"].as_str().unwrap(),
             gents_inference::rendered_request::CapturePayloadKind::RequestBody,
         )
         .unwrap();
-        if let gents_inference::rendered_request::encoding::DecodedRecord::Tree(tree) = &record {
-            assert!(
-                tree.height <= 1,
-                "fixture has at most one internal manifest level"
-            );
-            roots.insert(tree.root.doc_id.clone());
-        }
-        for entry in
-            gents_inference::rendered_request::manifest_leaf_entries(&fixture.access, record)
-                .await
-                .unwrap()
+        assert!(
+            tree.height <= 1,
+            "fixture has at most one internal manifest level"
+        );
+        roots.insert(tree.root.doc_id.clone());
+        for entry in gents_inference::rendered_request::manifest_tree_leaves(
+            &fixture.access,
+            &tree,
+            &mut Default::default(),
+        )
+        .await
+        .unwrap()
         {
             if !roots.contains(&entry.doc_id) {
                 block_docs.insert(entry.doc_id);
@@ -1057,14 +1058,17 @@ async fn a_capture_pinning_a_block_that_does_not_hash_drops_only_its_own_turn() 
             gents_inference::rendered_request::CapturePayloadKind::RequestBody,
             gents_inference::rendered_request::CapturePayloadKind::ProvenancePayload,
         ] {
-            let record = gents_inference::rendered_request::encoding::decode_capture_record(
+            let tree = gents_inference::rendered_request::encoding::decode_capture_record(
                 version, stored, kind,
             )
             .unwrap();
-            let entries =
-                gents_inference::rendered_request::manifest_leaf_entries(&fixture.access, record)
-                    .await
-                    .unwrap();
+            let entries = gents_inference::rendered_request::manifest_tree_leaves(
+                &fixture.access,
+                &tree,
+                &mut Default::default(),
+            )
+            .await
+            .unwrap();
             pins_poison |= entries.iter().any(|entry| entry.doc_id == poisoned_doc);
         }
         referencing += pins_poison as usize;

@@ -1,4 +1,0 @@
----- MODULE MCRetryBackoffLeaseWallClock ----
-EXTENDS RetryBackoffLease
-
-====

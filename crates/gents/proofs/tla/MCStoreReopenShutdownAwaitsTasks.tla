@@ -1,4 +1,0 @@
----- MODULE MCStoreReopenShutdownAwaitsTasks ----
-EXTENDS StoreReopen
-
-====

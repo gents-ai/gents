@@ -1,4 +1,0 @@
----- MODULE MCDiagnosedReadinessDecoded ----
-EXTENDS DiagnosedReadiness
-
-====

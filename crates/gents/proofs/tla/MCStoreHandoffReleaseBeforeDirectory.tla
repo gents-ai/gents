@@ -1,4 +1,0 @@
----- MODULE MCStoreHandoffReleaseBeforeDirectory ----
-EXTENDS StoreHandoff
-
-====

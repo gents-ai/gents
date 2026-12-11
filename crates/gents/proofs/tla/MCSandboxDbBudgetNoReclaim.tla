@@ -1,4 +1,0 @@
----- MODULE MCSandboxDbBudgetNoReclaim ----
-EXTENDS SandboxDbBudget
-
-====

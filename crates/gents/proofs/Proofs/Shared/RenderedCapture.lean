@@ -53,9 +53,7 @@ structure CanonicalRequest where
   deriving DecidableEq, Repr
 
 /-! Commit witness equality is supplied by DefraDB; CID computation and
-collision resistance are external database guarantees. Production's splice
-encoder must also enforce bounds, Unicode boundaries, field removal, and byte
-round trips; `splice_roundtrip` alone does not establish those properties. -/
+collision resistance are external database guarantees. -/
 
 abbrev FieldCommitWitness := Nat
 abbrev ArtifactRef := Nat
@@ -71,23 +69,10 @@ def decodeCanonical : CanonicalBytes → Option CanonicalRequest
     decodeCanonical (canonicalBytes request) = some request := by
   cases request <;> rfl
 
-def splice (base : CanonicalBytes) (prefixLen suffixLen : Nat)
-    (middle : CanonicalBytes) : Option CanonicalBytes :=
-  if prefixLen + suffixLen ≤ base.length then
-    some (base.take prefixLen ++ middle ++ base.drop (base.length - suffixLen))
-  else none
-
-theorem splice_roundtrip (base target middle : CanonicalBytes) (prefixLen suffixLen : Nat)
-    (hBounds : prefixLen + suffixLen ≤ base.length)
-    (hTarget : target = base.take prefixLen ++ middle ++ base.drop (base.length - suffixLen)) :
-    splice base prefixLen suffixLen middle = some target := by
-  simp [splice, hBounds, hTarget]
-
+/-- A block document of a capture's manifest tree: a leaf holding its bytes in
+full, or a node naming the blocks it is built from, in order. -/
 inductive StoredRequest where
-  | legacyFull (bytes : CanonicalBytes)
   | full (bytes : CanonicalBytes)
-  | delta (baseRef : ArtifactRef) (baseWitness : FieldCommitWitness)
-      (prefixLen suffixLen : Nat) (middle : CanonicalBytes)
   /-- Integrity uses the database commit identity, never a self-attested
   digest. -/
   | manifest (blocks : List (ArtifactRef × FieldCommitWitness))
@@ -101,8 +86,8 @@ abbrev ArtifactStore := ArtifactRef → Option StoredVersion
 
 mutual
 
-/-- Bounded recursive decode: the immutable base field commit must equal the
-witness pinned by the delta; fuel bounds work and makes cycles fail closed. -/
+/-- Bounded recursive decode: every block's field commit must equal the witness
+its parent pins; fuel bounds work and makes cycles fail closed. -/
 def resolveBytes (store : ArtifactStore) : Nat → ArtifactRef →
     FieldCommitWitness → Option CanonicalBytes
   | 0, _, _ => none
@@ -110,10 +95,7 @@ def resolveBytes (store : ArtifactStore) : Nat → ArtifactRef →
       let version ← store ref
       if version.commit != expected then none else
         match version.encoded with
-        | .legacyFull bytes | .full bytes => some bytes
-        | .delta baseRef baseWitness prefixLen suffixLen middle => do
-            let base ← resolveBytes store fuel baseRef baseWitness
-            splice base prefixLen suffixLen middle
+        | .full bytes => some bytes
         | .manifest blocks => do
             let chunks ← resolveBlocks store fuel blocks
             some (chunks.foldr (· ++ ·) [])
@@ -874,45 +856,34 @@ theorem trace_realizes (sc : Scenario) : Trace (initialMachine sc) (finalMachine
 
 end Scenario
 
-/-- The manifest format a stored record carries. -/
-inductive ManifestFormat where
-  | flat
-  | tree
-  deriving DecidableEq, Repr
+/-- The capture version the writer stamps on every record: its request body and
+provenance payload are each a manifest tree of block documents pinned by field
+commit (`CAPTURE_VERSION` in gents-protocol). -/
+def currentCaptureVersion : Nat := 4
 
-/-- A capture version names its manifest format before any block is read:
-version 3 records hold the flat manifest and version 4 records the tree. -/
-def admitsManifest (captureVersion : Nat) : ManifestFormat → Bool
-  | .flat => captureVersion == 3
-  | .tree => captureVersion == 4
-
-theorem version_selects_manifest_format :
-    admitsManifest 3 .flat ∧ admitsManifest 4 .tree ∧
-      admitsManifest 3 .tree = false ∧ admitsManifest 4 .flat = false := by
-  decide
-
-/-- An inline value stored without the lossless envelope. -/
-inductive InlineValue where
-  | collidingLegacy
+/-- What a stored record holds where the reader expects its capture container:
+the manifest-tree container the writer produces, a container whose payload is
+some other envelope (the full, delta and flat-manifest envelopes of earlier
+writers), or bare JSON (the record of the first writer). -/
+inductive StoredRecord where
+  | treeContainer
+  | nonTreeContainer
   | bareJson
   deriving DecidableEq, Repr
 
-/-- What decoding an inline value yields: the stored value itself, or a refusal. -/
-inductive InlineDecode where
-  | verbatim
-  | refused
-  deriving DecidableEq, Repr
+/-- The reader admits a record only at the current capture version and only as
+the manifest-tree container, before any block is read. Every other record is
+refused, never converted into the current format, so a home holding one is
+reported and left as it is. -/
+def admitsRecord (captureVersion : Nat) : StoredRecord → Bool
+  | .treeContainer => captureVersion == currentCaptureVersion
+  | .nonTreeContainer | .bareJson => false
 
-/-- Version 1 stored inline values verbatim, even one that looks like the
-lossless envelope; later versions require the envelope, so bare JSON is
-refused rather than read as a record. -/
-def inlineDecode (captureVersion : Nat) (_ : InlineValue) : InlineDecode :=
-  if captureVersion == 1 then .verbatim else .refused
-
-theorem capture_version_strictly_selects_the_storage_format :
-    inlineDecode 1 .collidingLegacy = .verbatim ∧ inlineDecode 2 .bareJson = .refused ∧
-      inlineDecode 3 .bareJson = .refused := by
-  decide
+theorem only_current_tree_containers_are_admitted (captureVersion : Nat)
+    (record : StoredRecord) :
+    admitsRecord captureVersion record = true ↔
+      captureVersion = currentCaptureVersion ∧ record = .treeContainer := by
+  cases record <;> simp [admitsRecord]
 
 /-- The stored state of the block document one manifest entry names. A
 `wrongPayload` block holds bytes that do not hash to the entry's content key,

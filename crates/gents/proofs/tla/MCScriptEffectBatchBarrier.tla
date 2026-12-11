@@ -1,3 +1,0 @@
----- MODULE MCScriptEffectBatchBarrier ----
-EXTENDS ScriptEffectBatch
-====

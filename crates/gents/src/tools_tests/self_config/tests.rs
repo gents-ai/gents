@@ -3,7 +3,7 @@ use gents_automation::test_support::self_config::account_choice_core;
 use gents_loop::test_support::scripted_provider::{Reply, ScriptedProvider};
 use gents_protocol::tool_names::CONFIG_TOOL_NAME;
 use gents_toolcalls::test_support::self_config::{
-    call_config_tool, config, node_identity, take_agent_tool,
+    config, config_call, config_request, node_identity,
 };
 use gents_tools::builtin::self_config::test_support::{
     agent_inspect, agent_request, backend_request, protect_working_agent, tools_request,
@@ -175,18 +175,18 @@ async fn agent_create_commits_and_resolves_after_restart() {
     let node_did = fixture.node_did().to_owned();
     let profile_id = format!("{}:inference", fixture.agent_did());
     let tools = fixture.tools(&["node"]);
-    let rejected_preview = call_config_tool(
+    let rejected_preview = config_call(
         &tools,
-        vec![
-            "agent".into(),
-            "preview".into(),
-            "create".into(),
-            "--display-name".into(),
-            "Research Assistant".into(),
-            "--preset".into(),
-            "write".into(),
-            "--profile".into(),
-            profile_id.clone(),
+        &[
+            "agent",
+            "preview",
+            "create",
+            "--display-name",
+            "Research Assistant",
+            "--preset",
+            "write",
+            "--profile",
+            &profile_id,
         ],
     )
     .await
@@ -203,24 +203,24 @@ async fn agent_create_commits_and_resolves_after_restart() {
         rejected_preview["next_call"],
         json!({"argv":["agent","create","--help"]})
     );
-    let admitted_preview = call_config_tool(
+    let admitted_preview = config_call(
         &tools,
-        vec![
-            "agent".into(),
-            "preview".into(),
-            "create".into(),
-            "--display-name".into(),
-            "Research Assistant".into(),
-            "--description".into(),
-            "Researches a focused question".into(),
-            "--system-prompt".into(),
-            "Research the question and cite evidence.".into(),
-            "--preset".into(),
-            "write".into(),
-            "--root".into(),
-            root.clone(),
-            "--profile".into(),
-            profile_id.clone(),
+        &[
+            "agent",
+            "preview",
+            "create",
+            "--display-name",
+            "Research Assistant",
+            "--description",
+            "Researches a focused question",
+            "--system-prompt",
+            "Research the question and cite evidence.",
+            "--preset",
+            "write",
+            "--root",
+            &root,
+            "--profile",
+            &profile_id,
         ],
     )
     .await
@@ -252,8 +252,6 @@ async fn agent_create_commits_and_resolves_after_restart() {
             .len(),
         1
     );
-    let tool = take_agent_tool(tools);
-
     let args = json!({"argv": [
         "agent", "create",
         "--display-name", "Research Assistant",
@@ -262,11 +260,9 @@ async fn agent_create_commits_and_resolves_after_restart() {
         "--preset", "write",
         "--root", root,
         "--profile", profile_id
-    ]})
-    .to_string();
+    ]});
 
-    let output = tool
-        .call(args, &gents_loop::tool::ToolCallEnvelope::default())
+    let output = config_request(&tools, args)
         .await
         .expect("direct agent create commits");
     let agents = gents_documents::list_agents(&node, &node_did)
@@ -317,31 +313,28 @@ async fn agent_create_commits_and_resolves_after_restart() {
     // The creating Agent owns the documents it created, so it configures them
     // without a further grant (the User cannot add `writer` to them).
     let grant_tools = fixture.tools(&["node", "tools"]);
-    let selected = call_config_tool(
+    let selected = config_call(
         &grant_tools,
-        vec![
-            "tools".into(),
-            "edit".into(),
-            "--agent".into(),
-            created[0].agent_did.clone(),
-            "--set".into(),
-            r#"integrations={"lsp":{}}"#.into(),
-            "--set".into(),
-            format!(r#"host={{"root":{root:?},"files":{{"mode":"ReadOnly"}},"bash":{{"mode":"ReadOnly","network_mode":"disabled"}}}}"#),
-            "--allow-drop".into(),
-            "host".into(),
+        &[
+            "tools",
+            "edit",
+            "--agent",
+            &created[0].agent_did,
+            "--set",
+            r#"integrations={"lsp":{}}"#,
+            "--set",
+            &format!(r#"host={{"root":{root:?},"files":{{"mode":"ReadOnly"}},"bash":{{"mode":"ReadOnly","network_mode":"disabled"}}}}"#),
+            "--allow-drop",
+            "host",
         ],
     )
     .await
     .expect("explicit second operation grants sibling tools");
     let applied: Value = serde_json::from_str(&selected).unwrap();
     assert_eq!(applied["committed"], true);
-    let selected = call_config_tool(
-        &grant_tools,
-        vec!["get".into(), "--agent".into(), created[0].agent_did.clone()],
-    )
-    .await
-    .expect("inspect the selected sibling after the canonical tools patch");
+    let selected = config_call(&grant_tools, &["get", "--agent", &created[0].agent_did])
+        .await
+        .expect("inspect the selected sibling after the canonical tools patch");
     let selected: Value = serde_json::from_str(&selected).unwrap();
     assert_eq!(
         selected["tool_grants"]["configured"],
@@ -450,27 +443,27 @@ async fn descendant_root_preview_apply_reconcile_reaches_fresh_request_file_tool
     let agent_tools = fixture.tools_with_config(&tool_config);
     let profile_id = format!("{seed_agent}:inference");
     let command = |preview: bool| {
-        let mut argv = vec!["agent".to_string()];
+        let mut argv = vec!["agent"];
         if preview {
-            argv.push("preview".to_string());
+            argv.push("preview");
         }
         argv.extend([
-            "create".to_string(),
-            "--display-name".to_string(),
-            "Mandrake descendant".to_string(),
-            "--system-prompt".to_string(),
-            "Use only the selected workspace.".to_string(),
-            "--root".to_string(),
-            selected_text.clone(),
-            "--preset".to_string(),
-            "readonly".to_string(),
-            "--profile".to_string(),
-            profile_id.clone(),
+            "create",
+            "--display-name",
+            "Mandrake descendant",
+            "--system-prompt",
+            "Use only the selected workspace.",
+            "--root",
+            &selected_text,
+            "--preset",
+            "readonly",
+            "--profile",
+            &profile_id,
         ]);
         argv
     };
     let preview: Value = serde_json::from_str(
-        &call_config_tool(&agent_tools, command(true))
+        &config_call(&agent_tools, &command(true))
             .await
             .expect("agent preview accepts the published descendant"),
     )
@@ -484,7 +477,7 @@ async fn descendant_root_preview_apply_reconcile_reaches_fresh_request_file_tool
             .len(),
         1
     );
-    let output = call_config_tool(&agent_tools, command(false))
+    let output = config_call(&agent_tools, &command(false))
         .await
         .expect("direct create commits");
     let output: Value = serde_json::from_str(&output).unwrap();

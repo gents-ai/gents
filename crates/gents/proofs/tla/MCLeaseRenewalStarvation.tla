@@ -1,4 +1,0 @@
----- MODULE MCLeaseRenewalStarvation ----
-EXTENDS LeaseRenewalStarvation
-
-====

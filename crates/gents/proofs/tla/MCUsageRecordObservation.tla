@@ -1,4 +1,0 @@
----- MODULE MCUsageRecordObservation ----
-EXTENDS UsageRecordObservation
-
-====

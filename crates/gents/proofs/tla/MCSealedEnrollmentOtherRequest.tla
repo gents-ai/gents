@@ -1,3 +1,0 @@
----- MODULE MCSealedEnrollmentOtherRequest ----
-EXTENDS SealedEnrollment
-====

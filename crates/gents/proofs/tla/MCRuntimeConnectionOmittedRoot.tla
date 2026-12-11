@@ -1,4 +1,0 @@
----- MODULE MCRuntimeConnectionOmittedRoot ----
-EXTENDS RuntimeConnectionTransport
-
-====

@@ -209,6 +209,20 @@ fn auxiliary_task_join_result(joined: std::result::Result<Result<()>, JoinError>
     }
 }
 
+fn managed_agent_access(
+    node: &Arc<defra_node::Node>,
+    agent_config: &ResolvedAgent,
+    agent_did: &str,
+) -> Result<gents_store::config_client::ConfigAccess> {
+    Ok(
+        gents_store::config_client::ConfigAccess::local_managed_agent(
+            node.clone(),
+            identity::Did::new(agent_did)?,
+            agent_config.agent_identity.as_ref(),
+        )?,
+    )
+}
+
 pub(super) struct AgentDaemonInit<M>
 where
     M: ProviderModel,
@@ -231,4 +245,55 @@ where
     pub(super) runtime_status: crate::runtime::status::RuntimeStatusHandle,
     pub(super) slot_generation: u64,
     pub(super) request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier,
+}
+
+#[cfg(test)]
+impl<M> AgentDaemonInit<M>
+where
+    M: ProviderModel,
+{
+    pub(super) fn for_test(
+        node: &Arc<defra_node::Node>,
+        agent_config: Arc<ResolvedAgent>,
+        model: M,
+    ) -> Self {
+        let prompt_builder = LayeredPromptBuilder::for_agent(
+            &agent_config.system_prompt,
+            &agent_config.agent_did,
+            &[],
+            false,
+            &[],
+        );
+        Self {
+            node: node.clone(),
+            tool_config: Arc::default(),
+            provider_family: None,
+            model: Arc::new(model),
+            preamble: prompt_builder.preamble().to_string(),
+            loop_tools: Arc::default(),
+            prompt_builder,
+            hook_failure_policy: FailurePolicy::default(),
+            rendered_request_capture_factory: Some(
+                gents_inference::rendered_request::defra_rendered_request_capture_factory_for_agent(
+                    node.clone(),
+                    agent_config.agent_identity.as_ref(),
+                )
+                .unwrap(),
+            ),
+            background_tool_registry: Default::default(),
+            background_execution_registry: Default::default(),
+            startup_barrier: Arc::new(StartupBarrier::ready_for_test()),
+            runtime_status: crate::runtime::status::RuntimeStatusHandle::new(
+                node.clone(),
+                agent_config.node_did().to_string(),
+            ),
+            slot_generation: 1,
+            request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier::new(
+                node.clone(),
+                agent_config.node_identity().clone(),
+                gents_p2p::p2p_reconcile::enrollment_authority_channel().1,
+            ),
+            agent_config,
+        }
+    }
 }
