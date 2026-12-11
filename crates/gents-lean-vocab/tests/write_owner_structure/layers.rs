@@ -36,6 +36,7 @@ const CLIENT_CRATES: &[&str] = &[
     "gents-desktop-bridge",
     "gents-client-host",
     "gents-media-host",
+    "gents-voice",
 ];
 
 fn crate_layer(name: &str) -> Option<usize> {

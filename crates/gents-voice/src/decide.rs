@@ -1,0 +1,254 @@
+//! The conversation's decisions, owned by the Lean model `Voice`
+//! (`crates/gents/proofs/Proofs/Clients/Voice.lean`).
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Playback {
+    Silent,
+    Playing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Run {
+    Brief,
+    Confirmed,
+}
+
+pub fn user_speaks(playback: Playback, run: Run) -> bool {
+    match (playback, run) {
+        (Playback::Silent, _) => true,
+        (Playback::Playing, Run::Brief) => false,
+        (Playback::Playing, Run::Confirmed) => true,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pause {
+    Short,
+    Quick,
+    Full,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ending {
+    Unknown,
+    Open,
+    Closed,
+}
+
+impl Ending {
+    pub fn of(transcript: &str) -> Self {
+        match transcript.trim_end().chars().last() {
+            None => Self::Unknown,
+            Some('.' | '?' | '!') => Self::Closed,
+            Some(_) => Self::Open,
+        }
+    }
+}
+
+pub fn turn_ends(pause: Pause, ending: Ending) -> bool {
+    match (pause, ending) {
+        (Pause::Short, _) => false,
+        (Pause::Quick, Ending::Closed) => true,
+        (Pause::Quick, _) => false,
+        (Pause::Full, _) => true,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    Listening,
+    Hearing,
+    Thinking,
+    Speaking,
+    Asking,
+    Answering,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Event {
+    Speech,
+    Words,
+    Noise,
+    Sentence,
+    Done,
+    Approval,
+    Understood,
+    Misheard,
+    Settled,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    Hush,
+    Interrupt,
+    Send,
+    Answer,
+    Say,
+    Ask,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Transition {
+    pub phase: Phase,
+    pub actions: &'static [Action],
+}
+
+pub fn step(phase: Phase, event: Event) -> Transition {
+    use Action::*;
+    use Event as E;
+    use Phase as P;
+    let (phase, actions): (Phase, &'static [Action]) = match (phase, event) {
+        (P::Listening, E::Speech) => (P::Hearing, &[]),
+        (P::Hearing, E::Words) => (P::Thinking, &[Send]),
+        (P::Hearing, E::Noise) => (P::Listening, &[]),
+        (P::Thinking, E::Speech) => (P::Hearing, &[Interrupt]),
+        (P::Thinking, E::Sentence) => (P::Speaking, &[Say]),
+        (P::Thinking, E::Done) => (P::Listening, &[]),
+        (P::Thinking, E::Approval) => (P::Asking, &[Ask]),
+        (P::Speaking, E::Speech) => (P::Hearing, &[Hush, Interrupt]),
+        (P::Speaking, E::Sentence) => (P::Speaking, &[Say]),
+        (P::Speaking, E::Done) => (P::Listening, &[]),
+        (P::Speaking, E::Approval) => (P::Asking, &[Ask]),
+        (P::Asking, E::Speech) => (P::Answering, &[Hush]),
+        (P::Asking, E::Settled) => (P::Thinking, &[Hush]),
+        (P::Answering, E::Words) => (P::Answering, &[Answer]),
+        (P::Answering, E::Noise) => (P::Asking, &[Ask]),
+        (P::Answering, E::Understood) => (P::Thinking, &[]),
+        (P::Answering, E::Misheard) => (P::Asking, &[Ask]),
+        (P::Answering, E::Settled) => (P::Thinking, &[]),
+        (phase, _) => (phase, &[]),
+    };
+    Transition { phase, actions }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Answer {
+    Yes,
+    No,
+    Other,
+}
+
+/// ASCII letters lowered, `’` read as `'`, and anything but letters, digits,
+/// `'` and non-ASCII characters splitting words.
+pub fn words(text: &str) -> Vec<String> {
+    let kept: String = text
+        .chars()
+        .map(|c| {
+            let c = if c == '’' {
+                '\''
+            } else {
+                c.to_ascii_lowercase()
+            };
+            if c.is_ascii_alphanumeric() || c == '\'' || !c.is_ascii() {
+                c
+            } else {
+                ' '
+            }
+        })
+        .collect();
+    kept.split(' ')
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn mentions(words: &[String], phrase: &[String]) -> bool {
+    !phrase.is_empty() && words.windows(phrase.len()).any(|window| window == phrase)
+}
+
+fn longest<'a>(
+    phrases: &'a [(Vec<String>, bool)],
+    words: &[String],
+) -> Option<&'a (Vec<String>, bool)> {
+    phrases.iter().fold(None, |best, candidate| {
+        let (phrase, _) = candidate;
+        if phrase.is_empty() || !words.starts_with(phrase) {
+            return best;
+        }
+        match best {
+            Some((chosen, _)) if phrase.len() <= chosen.len() => best,
+            _ => Some(candidate),
+        }
+    })
+}
+
+/// Any `no` phrase makes the reply a no; it is a yes only when `yes` and
+/// `filler` phrases, longest first, cover every word and a `yes` phrase is
+/// among them.
+pub fn understand(text: &str, yes: &[String], no: &[String], fillers: &[String]) -> Answer {
+    let heard = words(text);
+    if heard.is_empty() {
+        return Answer::Other;
+    }
+    if no.iter().any(|phrase| mentions(&heard, &words(phrase))) {
+        return Answer::No;
+    }
+    let phrases: Vec<(Vec<String>, bool)> = yes
+        .iter()
+        .map(|phrase| (words(phrase), true))
+        .chain(fillers.iter().map(|phrase| (words(phrase), false)))
+        .collect();
+    let mut rest = heard.as_slice();
+    let mut consent = false;
+    while !rest.is_empty() {
+        let Some((phrase, strong)) = longest(&phrases, rest) else {
+            return Answer::Other;
+        };
+        consent |= strong;
+        rest = &rest[phrase.len()..];
+    }
+    if consent {
+        Answer::Yes
+    } else {
+        Answer::Other
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gents_lean_vocab::families;
+
+    use super::*;
+
+    #[test]
+    fn the_echo_gate_matches_the_lean_model() {
+        families::voice_user_speaks::replay::<Playback, Run>(|input| {
+            user_speaks(input.playback, input.run)
+        });
+    }
+
+    #[test]
+    fn turn_ends_match_the_lean_model() {
+        families::voice_turn_ends::replay::<Ending, Pause>(|input| {
+            turn_ends(input.pause, input.ending)
+        });
+    }
+
+    #[test]
+    fn transitions_match_the_lean_model() {
+        families::voice_step::replay::<Action, Event, Phase>(|input| {
+            let transition = step(input.phase, input.event);
+            families::voice_step::Transition {
+                phase: transition.phase,
+                actions: transition.actions.to_vec(),
+            }
+        });
+    }
+
+    #[test]
+    fn approval_answers_match_the_lean_model() {
+        families::voice_contracts_answers::replay::<Answer>(|reply| {
+            understand(&reply.text, &reply.yes, &reply.no, &reply.fillers)
+        });
+    }
+}

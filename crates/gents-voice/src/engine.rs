@@ -1,0 +1,646 @@
+use std::future::Future;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gents_documents::VoiceProfile;
+use rapidhash::RapidHashMap;
+use regex::{Regex, RegexBuilder};
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
+use tokio::time::Instant;
+
+use crate::decide::{self, Action, Answer, Ending, Event, Pause, Phase, Playback, Run};
+use crate::listen::{Listener, RATE};
+use crate::media::{Heard, Media};
+use crate::sentences::Sentences;
+use crate::speaker::{Said, Speaker};
+use crate::speech::Services;
+use crate::VoiceError;
+
+/// A voiced run over playing speech counts as the user once it lasts this
+/// long; residual echo the media host leaves arrives in shorter runs.
+const CONFIRM_MILLIS: u32 = 160;
+/// A turn longer than this ends as if the user paused.
+const MAX_TURN_SAMPLES: usize = RATE as usize * 60;
+
+/// The agent a conversation talks to.
+pub trait Agent: Send + Sync + 'static {
+    /// Starts a user turn; its reply arrives on `Turn::events`.
+    fn send(&self, text: String) -> impl Future<Output = Result<Turn, VoiceError>> + Send;
+    /// Stops the turn.
+    fn interrupt(&self, turn: String) -> impl Future<Output = Result<(), VoiceError>> + Send;
+    /// Answers a tool approval the turn waits on.
+    fn decide(
+        &self,
+        approval: String,
+        allow: bool,
+    ) -> impl Future<Output = Result<(), VoiceError>> + Send;
+}
+
+pub struct Turn {
+    pub id: String,
+    pub events: mpsc::Receiver<TurnEvent>,
+}
+
+pub enum TurnEvent {
+    /// More of the reply's text.
+    Text(String),
+    /// The turn waits on a tool approval; `question` reads as "Can I …?".
+    Approval {
+        id: String,
+        question: String,
+    },
+    /// That approval was answered elsewhere or expired.
+    Settled {
+        id: String,
+    },
+    Done,
+    Failed(String),
+}
+
+/// A running conversation. Dropping it stops the conversation.
+pub struct Voice {
+    phase: watch::Receiver<Phase>,
+    stop: Option<oneshot::Sender<()>>,
+    task: JoinHandle<Result<(), VoiceError>>,
+}
+
+impl Voice {
+    pub fn is_finished(&self) -> bool {
+        self.task.is_finished()
+    }
+
+    pub fn phase(&self) -> watch::Receiver<Phase> {
+        self.phase.clone()
+    }
+
+    /// Stops listening and speaking; a running agent turn carries on.
+    pub async fn stop(mut self) -> Result<(), VoiceError> {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        (&mut self.task).await.unwrap_or(Ok(()))
+    }
+
+    /// Resolves when the conversation ended on its own: a device or service
+    /// failure.
+    pub async fn ended(&mut self) -> Result<(), VoiceError> {
+        (&mut self.task).await.unwrap_or(Ok(()))
+    }
+}
+
+impl Drop for Voice {
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+    }
+}
+
+/// Opens the microphone and speaker through `media_host` and starts
+/// listening.
+pub async fn start<A>(
+    agent: A,
+    profile: VoiceProfile,
+    media_host: &Path,
+) -> Result<Voice, VoiceError>
+where
+    A: Agent,
+{
+    let corrections = profile
+        .phrases
+        .corrections
+        .iter()
+        .map(|correction| {
+            RegexBuilder::new(&correction.pattern)
+                .case_insensitive(true)
+                .build()
+                .map(|pattern| (pattern, correction.replacement.clone()))
+                .map_err(|error| VoiceError::Profile(error.to_string()))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let (media, heard) = Media::spawn(media_host).await?;
+    let media = Arc::new(media);
+    media.open(RATE, profile.speech.sample_rate).await?;
+    let services = Services::default();
+    warm(&services, &profile);
+    let (speaker, said) = Speaker::start(media.clone(), services.clone(), profile.speech.clone());
+    let (phase_sender, phase) = watch::channel(Phase::Listening);
+    let (stop, stopped) = oneshot::channel();
+    let conversation = Conversation {
+        agent: Arc::new(agent),
+        profile,
+        corrections,
+        media,
+        services,
+        speaker,
+        phase: phase_sender,
+        listener: Listener::default(),
+        pending_words: None,
+        pending_sentence: None,
+        transcribing: None,
+        transcript: None,
+        transcripts: mpsc::channel(4),
+        turn: None,
+        reply: Sentences::default(),
+        turn_done: false,
+        utterances: RapidHashMap::default(),
+        said_order: Vec::new(),
+        next_utterance: 0,
+        echo_until: Instant::now(),
+        note: None,
+        approval: None,
+        asked: false,
+    };
+    let task = tokio::spawn(conversation.run(heard, said, stopped));
+    Ok(Voice {
+        phase,
+        stop: Some(stop),
+        task,
+    })
+}
+
+/// A local model server loads a model on its first request, seconds the first
+/// turn would otherwise wait.
+fn warm(services: &Services, profile: &VoiceProfile) {
+    let (services, transcription, speech) = (
+        services.clone(),
+        profile.transcription.clone(),
+        profile.speech.clone(),
+    );
+    let language = profile.language.clone();
+    tokio::spawn(async move {
+        let silence = vec![0; RATE as usize / 2];
+        let (pieces, _) = mpsc::channel(1);
+        let (heard, said) = tokio::join!(
+            services.transcribe(&transcription, &language, &silence),
+            services.synthesize(&speech, "Okay.", &pieces),
+        );
+        for error in [heard.err(), said.err()].into_iter().flatten() {
+            tracing::warn!("voice: {error}");
+        }
+    });
+}
+
+struct Utterance {
+    text: String,
+    samples: u64,
+    spoken: bool,
+    reply: bool,
+}
+
+struct Conversation<A> {
+    agent: Arc<A>,
+    profile: VoiceProfile,
+    corrections: Vec<(Regex, String)>,
+    media: Arc<Media>,
+    services: Services,
+    speaker: Speaker,
+    phase: watch::Sender<Phase>,
+    listener: Listener,
+    /// Transcripts are keyed by the listener's run count: one is current
+    /// while no voiced run started after its audio was taken.
+    transcribing: Option<u64>,
+    transcript: Option<(u64, String)>,
+    transcripts: (
+        mpsc::Sender<(u64, Result<String, VoiceError>)>,
+        mpsc::Receiver<(u64, Result<String, VoiceError>)>,
+    ),
+    turn: Option<Turn>,
+    reply: Sentences,
+    pending_words: Option<String>,
+    pending_sentence: Option<String>,
+    turn_done: bool,
+    utterances: RapidHashMap<String, Utterance>,
+    said_order: Vec<String>,
+    next_utterance: u64,
+    echo_until: Instant,
+    /// The cut-off note the next turn starts with.
+    note: Option<String>,
+    approval: Option<(String, String)>,
+    asked: bool,
+}
+
+impl<A> Conversation<A>
+where
+    A: Agent,
+{
+    async fn run(
+        mut self,
+        mut heard: mpsc::Receiver<Result<Heard, VoiceError>>,
+        mut said: mpsc::UnboundedReceiver<Said>,
+        mut stopped: oneshot::Receiver<()>,
+    ) -> Result<(), VoiceError> {
+        let outcome = loop {
+            tokio::select! {
+                _ = &mut stopped => break Ok(()),
+                message = heard.recv() => match message {
+                    Some(Ok(Heard::Frame(samples))) => self.hear(&samples).await?,
+                    Some(Ok(Heard::Spoken(utterance))) => self.spoken(&utterance).await?,
+                    Some(Err(error)) => break Err(error),
+                    None => break Err(VoiceError::Media("The media host stopped.".into())),
+                },
+                Some(report) = said.recv() => self.said(report).await?,
+                Some((runs, result)) = self.transcripts.1.recv() => self.transcribed(runs, result).await?,
+                event = next_turn_event(&mut self.turn) => self.turn_event(event).await?,
+            }
+        };
+        let _ = self.speaker.hush(&self.media).await;
+        let _ = self.media.close().await;
+        outcome
+    }
+
+    fn phase(&self) -> Phase {
+        *self.phase.borrow()
+    }
+
+    fn playback(&self) -> Playback {
+        let queued = self.utterances.values().any(|utterance| !utterance.spoken);
+        if queued || Instant::now() < self.echo_until {
+            Playback::Playing
+        } else {
+            Playback::Silent
+        }
+    }
+
+    async fn hear(&mut self, samples: &[i16]) -> Result<(), VoiceError> {
+        let observation = self.listener.push(samples);
+        let phase = self.phase();
+        let listening = !matches!(phase, Phase::Hearing | Phase::Answering);
+        if observation.run_millis > 0 {
+            if listening {
+                let run = if observation.run_millis >= CONFIRM_MILLIS {
+                    Run::Confirmed
+                } else {
+                    Run::Brief
+                };
+                if decide::user_speaks(self.playback(), run) {
+                    self.listener.open_turn();
+                    self.transcript = None;
+                    self.transcribing = None;
+                    self.apply(Event::Speech).await?;
+                }
+            }
+            return Ok(());
+        }
+        if listening {
+            return Ok(());
+        }
+        let turn_full = self
+            .listener
+            .turn()
+            .is_some_and(|turn| turn.len() >= MAX_TURN_SAMPLES);
+        let pause = if turn_full || observation.pause_millis >= self.profile.turn.pause_millis {
+            Pause::Full
+        } else if observation.pause_millis >= self.profile.turn.quick_pause_millis {
+            Pause::Quick
+        } else {
+            Pause::Short
+        };
+        if pause == Pause::Short {
+            return Ok(());
+        }
+        let runs = self.listener.runs();
+        let ending = match &self.transcript {
+            Some((transcribed, text)) if *transcribed == runs => Ending::of(text),
+            _ => Ending::Unknown,
+        };
+        if ending == Ending::Unknown {
+            if self.transcribing != Some(runs) {
+                self.transcribe();
+            }
+            return Ok(());
+        }
+        if decide::turn_ends(pause, ending) {
+            self.end_turn().await?;
+        }
+        Ok(())
+    }
+
+    fn transcribe(&mut self) {
+        let Some(audio) = self.listener.turn() else {
+            return;
+        };
+        let audio = audio.to_vec();
+        let runs = self.listener.runs();
+        self.transcribing = Some(runs);
+        let services = self.services.clone();
+        let service = self.profile.transcription.clone();
+        let language = self.profile.language.clone();
+        let results = self.transcripts.0.clone();
+        tokio::spawn(async move {
+            let result = services.transcribe(&service, &language, &audio).await;
+            let _ = results.send((runs, result)).await;
+        });
+    }
+
+    async fn transcribed(
+        &mut self,
+        runs: u64,
+        result: Result<String, VoiceError>,
+    ) -> Result<(), VoiceError> {
+        if self.transcribing == Some(runs) {
+            self.transcribing = None;
+        }
+        if runs != self.listener.runs()
+            || !matches!(self.phase(), Phase::Hearing | Phase::Answering)
+        {
+            return Ok(());
+        }
+        let text = match result {
+            Ok(text) => text,
+            Err(error) => {
+                tracing::warn!("voice: {error}");
+                String::new()
+            }
+        };
+        let observation = self.listener.observation();
+        let pause = if observation.pause_millis >= self.profile.turn.pause_millis {
+            Pause::Full
+        } else if observation.pause_millis >= self.profile.turn.quick_pause_millis {
+            Pause::Quick
+        } else {
+            Pause::Short
+        };
+        let ending = if text.is_empty() {
+            Ending::Closed
+        } else {
+            Ending::of(&text)
+        };
+        self.transcript = Some((runs, text));
+        if decide::turn_ends(pause, ending) {
+            self.end_turn().await?;
+        }
+        Ok(())
+    }
+
+    async fn end_turn(&mut self) -> Result<(), VoiceError> {
+        let text = self
+            .transcript
+            .take()
+            .map(|(_, text)| text)
+            .unwrap_or_default();
+        self.listener.close_turn();
+        self.transcribing = None;
+        let text = self
+            .corrections
+            .iter()
+            .fold(text, |text, (pattern, replacement)| {
+                pattern
+                    .replace_all(&text, replacement.as_str())
+                    .into_owned()
+            });
+        if text.trim().is_empty() {
+            return self.apply(Event::Noise).await;
+        }
+        self.pending_words = Some(text);
+        self.apply(Event::Words).await
+    }
+
+    async fn apply(&mut self, event: Event) -> Result<(), VoiceError> {
+        let mut next = Some(event);
+        while let Some(event) = next.take() {
+            let transition = decide::step(self.phase(), event);
+            self.phase.send_replace(transition.phase);
+            for action in transition.actions {
+                let follows = match action {
+                    Action::Hush => self.hush().await.map(|()| None)?,
+                    Action::Interrupt => {
+                        self.interrupt();
+                        None
+                    }
+                    Action::Send => self.send().await,
+                    Action::Answer => self.answer().await,
+                    Action::Say => self.say_reply().await.map(|()| None)?,
+                    Action::Ask => self.ask().await.map(|()| None)?,
+                };
+                next = next.or(follows);
+            }
+        }
+        Ok(())
+    }
+
+    async fn hush(&mut self) -> Result<(), VoiceError> {
+        let hushed = self.speaker.hush(&self.media).await?;
+        let mut heard: Vec<String> = Vec::new();
+        for id in &self.said_order {
+            let Some(utterance) = self.utterances.get(id) else {
+                continue;
+            };
+            if !utterance.reply {
+                continue;
+            }
+            if utterance.spoken {
+                heard.push(utterance.text.clone());
+            } else if hushed.utterance.as_deref() == Some(id.as_str()) && utterance.samples > 0 {
+                let played = u64::from(hushed.played_millis)
+                    * u64::from(self.profile.speech.sample_rate)
+                    / 1000;
+                let words: Vec<&str> = utterance.text.split_whitespace().collect();
+                let count = (words.len() as u64 * played.min(utterance.samples) / utterance.samples)
+                    as usize;
+                if count > 0 {
+                    heard.push(format!("{}…", words[..count].join(" ")));
+                }
+            }
+        }
+        if self.utterances.values().any(|utterance| utterance.reply) {
+            self.note = Some(if heard.is_empty() {
+                "[voice: you were cut off; the user heard none of it]".to_owned()
+            } else {
+                format!(
+                    "[voice: you were cut off; the user heard \"{}\"]",
+                    heard.join(" ")
+                )
+            });
+        }
+        self.utterances.clear();
+        self.said_order.clear();
+        self.echo_until =
+            Instant::now() + Duration::from_millis(u64::from(self.profile.turn.echo_guard_millis));
+        Ok(())
+    }
+
+    fn interrupt(&mut self) {
+        if let Some(turn) = self.turn.take() {
+            if self.note.is_none() {
+                self.note = Some("[voice: you were cut off; the user heard none of it]".to_owned());
+            }
+            let agent = self.agent.clone();
+            tokio::spawn(async move {
+                if let Err(error) = agent.interrupt(turn.id).await {
+                    tracing::warn!("voice: {error}");
+                }
+            });
+        }
+        self.reply = Sentences::default();
+        self.turn_done = false;
+    }
+
+    async fn send(&mut self) -> Option<Event> {
+        let words = self.pending_words.take().unwrap_or_default();
+        let text = match self.note.take() {
+            Some(note) => format!("{note}\n{words}"),
+            None => words,
+        };
+        self.reply = Sentences::default();
+        self.turn_done = false;
+        match self.agent.send(text).await {
+            Ok(turn) => {
+                self.turn = Some(turn);
+                None
+            }
+            Err(error) => {
+                tracing::warn!("voice: {error}");
+                Some(Event::Done)
+            }
+        }
+    }
+
+    async fn answer(&mut self) -> Option<Event> {
+        let words = self.pending_words.take().unwrap_or_default();
+        let phrases = &self.profile.phrases;
+        let verdict = decide::understand(&words, &phrases.yes, &phrases.no, &phrases.fillers);
+        let (approval, _) = self.approval.clone()?;
+        match verdict {
+            Answer::Other => Some(Event::Misheard),
+            Answer::Yes | Answer::No => {
+                if let Err(error) = self.agent.decide(approval, verdict == Answer::Yes).await {
+                    tracing::warn!("voice: {error}");
+                }
+                self.approval = None;
+                self.asked = false;
+                Some(Event::Understood)
+            }
+        }
+    }
+
+    async fn say_reply(&mut self) -> Result<(), VoiceError> {
+        let Some(text) = self.pending_sentence.take() else {
+            return Ok(());
+        };
+        self.say(text, true).await
+    }
+
+    async fn ask(&mut self) -> Result<(), VoiceError> {
+        let Some((_, question)) = &self.approval else {
+            return Ok(());
+        };
+        let say = &self.profile.phrases.say;
+        let text = if self.asked {
+            say.approval_again.clone()
+        } else {
+            say.approval.replace("{question}", question)
+        };
+        self.asked = true;
+        self.say(text, false).await
+    }
+
+    async fn say(&mut self, text: String, reply: bool) -> Result<(), VoiceError> {
+        self.next_utterance += 1;
+        let id = format!("u{}", self.next_utterance);
+        self.utterances.insert(
+            id.clone(),
+            Utterance {
+                text: text.clone(),
+                samples: 0,
+                spoken: false,
+                reply,
+            },
+        );
+        self.said_order.push(id.clone());
+        self.speaker.say(id, text).await
+    }
+
+    async fn spoken(&mut self, utterance: &str) -> Result<(), VoiceError> {
+        if let Some(said) = self.utterances.get_mut(utterance) {
+            said.spoken = true;
+        }
+        self.echo_until =
+            Instant::now() + Duration::from_millis(u64::from(self.profile.turn.echo_guard_millis));
+        self.check_done().await
+    }
+
+    async fn said(&mut self, report: Said) -> Result<(), VoiceError> {
+        match report {
+            Said::Progress { utterance, samples } => {
+                if let Some(said) = self.utterances.get_mut(&utterance) {
+                    said.samples = samples;
+                }
+                Ok(())
+            }
+            Said::Failed { utterance, error } => {
+                tracing::warn!("voice: {error}");
+                if let Some(said) = self.utterances.get_mut(&utterance) {
+                    said.spoken = true;
+                }
+                self.check_done().await
+            }
+        }
+    }
+
+    async fn turn_event(&mut self, event: Option<TurnEvent>) -> Result<(), VoiceError> {
+        match event.unwrap_or(TurnEvent::Done) {
+            TurnEvent::Text(delta) => {
+                for sentence in self.reply.push(&delta) {
+                    self.pending_sentence = Some(sentence);
+                    self.apply(Event::Sentence).await?;
+                }
+            }
+            TurnEvent::Approval { id, question } => {
+                self.approval = Some((id, question));
+                self.asked = false;
+                self.apply(Event::Approval).await?;
+            }
+            TurnEvent::Settled { id } => {
+                if self
+                    .approval
+                    .as_ref()
+                    .is_some_and(|(approval, _)| *approval == id)
+                {
+                    self.approval = None;
+                    self.asked = false;
+                    self.apply(Event::Settled).await?;
+                }
+            }
+            TurnEvent::Failed(reason) => {
+                tracing::warn!("voice: {reason}");
+                self.finish_turn().await?;
+            }
+            TurnEvent::Done => self.finish_turn().await?,
+        }
+        Ok(())
+    }
+
+    async fn finish_turn(&mut self) -> Result<(), VoiceError> {
+        {
+            if let Some(sentence) = self.reply.finish() {
+                self.pending_sentence = Some(sentence);
+                self.apply(Event::Sentence).await?;
+            }
+            self.turn = None;
+            self.turn_done = true;
+            self.check_done().await?;
+        }
+        Ok(())
+    }
+
+    async fn check_done(&mut self) -> Result<(), VoiceError> {
+        let playing = self.utterances.values().any(|utterance| !utterance.spoken);
+        if self.turn_done && !playing && matches!(self.phase(), Phase::Thinking | Phase::Speaking) {
+            self.turn_done = false;
+            self.utterances.clear();
+            self.said_order.clear();
+            self.apply(Event::Done).await?;
+        }
+        Ok(())
+    }
+}
+
+async fn next_turn_event(turn: &mut Option<Turn>) -> Option<TurnEvent> {
+    match turn {
+        Some(turn) => turn.events.recv().await,
+        None => std::future::pending().await,
+    }
+}

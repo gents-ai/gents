@@ -102,6 +102,7 @@ import Proofs.Automation.GoalAutomation.ReadinessGate
 import Proofs.Automation.Mailbox
 import Proofs.Session.Client
 import Proofs.Clients.ClientShell
+import Proofs.Clients.Voice
 import Proofs.Clients.ClientShell.FreshPromptCompletion
 import Proofs.Clients.ClientShell.RequestPatchPublication
 import Proofs.Session.CommandPolicy
