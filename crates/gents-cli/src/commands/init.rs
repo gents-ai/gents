@@ -2137,7 +2137,6 @@ fn engineer_tools(
     });
     let built_ins = tools.built_ins.get_or_insert_with(Default::default);
     built_ins.enable_session_history_tool = Some(true);
-    built_ins.enable_external_import_tool = Some(true);
     built_ins.enable_schema_tool = Some(true);
     built_ins.enable_p2p_tool = Some(true);
     built_ins.enable_p2p_mutations = Some(true);
