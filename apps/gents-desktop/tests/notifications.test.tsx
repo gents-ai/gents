@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStore } from "zustand/vanilla";
 import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
@@ -24,7 +25,12 @@ import {
   noticesFor,
   watchNotifications,
 } from "../src/ui/lib/notify/watch";
-import { notifyOffered, preferences, resetPreferences } from "../src/ui/preferences";
+import {
+  notifyMinSeconds,
+  notifyOffered,
+  preferences,
+  resetPreferences,
+} from "../src/ui/preferences";
 import { mailboxSeen, resetMailboxSeen } from "../src/ui/app/mailboxSeen";
 import { resetSessionViews, seenMarks } from "../src/ui/app/sessionViews";
 import { seenMarkOf } from "../src/ui/lib/seen";
@@ -1494,6 +1500,31 @@ describe("the notification settings", () => {
     expect(screen.getByRole("switch", { name: "Finished" })).not.toBeChecked();
     act(() => preferences.setNotify("finished", true));
     expect(screen.getByRole("switch", { name: "Finished" })).toBeChecked();
+  });
+
+  it("choose the shortest finished turn told, Off at first and only while Finished is on", async () => {
+    const { NotificationsGroup } =
+      await import("../src/ui/screens/settings/NotificationsGroup");
+    render(<NotificationsGroup />);
+    const minimum = () =>
+      screen.getByRole("combobox", { name: "Only after working longer than" });
+    expect(minimum()).toHaveTextContent("Off");
+    expect(
+      screen.getByText(
+        "Stays quiet about a session that finished within that time. Failures and questions are always told.",
+      ),
+    ).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(minimum());
+    expect(
+      (await screen.findAllByRole("option")).map((option) => option.textContent),
+    ).toEqual(["Off", "30 s", "1 min", "5 min"]);
+    await user.click(screen.getByRole("option", { name: "1 min" }));
+    expect(notifyMinSeconds()).toBe(60);
+    await vi.waitFor(() => expect(minimum()).toHaveTextContent("1 min"));
+    expect(minimum()).toBeEnabled();
+    fireEvent.click(screen.getByRole("switch", { name: "Finished" }));
+    expect(minimum()).toBeDisabled();
   });
 
   it("say in place whether the test notification was refused or sent", async () => {
