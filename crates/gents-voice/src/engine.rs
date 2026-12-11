@@ -13,6 +13,7 @@ use tokio::time::Instant;
 use crate::decide::{self, Action, Answer, Ending, Event, Pause, Phase, Playback, Run};
 use crate::listen::{speech_span, Listener, RATE};
 use crate::media::{Heard, Media};
+use crate::note;
 use crate::sentences::Sentences;
 use crate::speaker::{Said, Speaker};
 use crate::speech::Services;
@@ -631,14 +632,7 @@ where
             }
         }
         if self.utterances.values().any(|utterance| utterance.reply) {
-            self.note = Some(if heard.is_empty() {
-                "[voice: you were cut off; the user heard none of it]".to_owned()
-            } else {
-                format!(
-                    "[voice: you were cut off; the user heard \"{}\"]",
-                    heard.join(" ")
-                )
-            });
+            self.note = Some(note::cut_off(&heard));
         }
         self.utterances.clear();
         self.said_order.clear();
@@ -649,7 +643,7 @@ where
     fn interrupt(&mut self) {
         if let Some(turn) = self.turn.take() {
             if self.note.is_none() {
-                self.note = Some("[voice: you were cut off; the user heard none of it]".to_owned());
+                self.note = Some(note::cut_off(&[]));
             }
             let (agent, notices) = (self.agent.clone(), self.notices.clone());
             tokio::spawn(async move {
@@ -689,7 +683,7 @@ where
     async fn send(&mut self) -> Option<Event> {
         let words = self.pending_words.take().unwrap_or_default();
         let text = match self.note.take() {
-            Some(note) => format!("{note}\n{words}"),
+            Some(note) => note::opening(&note, &words),
             None => words,
         };
         self.reply = Sentences::default();

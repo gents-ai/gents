@@ -7,6 +7,7 @@ pub mod decide;
 mod engine;
 mod listen;
 mod media;
+mod note;
 mod sentences;
 mod speaker;
 mod speech;
@@ -15,6 +16,7 @@ mod test_support;
 
 pub use decide::Phase;
 pub use engine::{start, Agent, Turn, TurnEvent, Voice};
+pub use note::without_note;
 
 #[derive(Debug, thiserror::Error)]
 pub enum VoiceError {
