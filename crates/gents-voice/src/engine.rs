@@ -13,11 +13,11 @@ use tokio::time::Instant;
 use crate::decide::{self, Action, Answer, Ending, Event, Pause, Phase, Playback, Run};
 use crate::listen::{speech_span, Listener, RATE};
 use crate::media::{Heard, Media};
-use crate::note;
 use crate::sentences::Sentences;
 use crate::speaker::{Said, Speaker};
 use crate::speech::Services;
 use crate::VoiceError;
+use gents_protocol::voice_note as note;
 
 /// A voiced run over playing speech counts as the user once it lasts this
 /// long; residual echo the media host leaves arrives in shorter runs.

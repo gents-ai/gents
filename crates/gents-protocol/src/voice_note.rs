@@ -1,6 +1,6 @@
 //! The note a voice turn opens with once the user cut the agent off. It tells
 //! the agent where its reply stopped, so it does not take the rest as heard.
-//! It is for the agent only: a transcript shows the turn without it.
+//! It is for the agent only: every transcript shows the turn without it.
 
 /// Every note opens with this, and only a line opening with it is a note.
 const OPENING: &str = "[voice: you were cut off";
@@ -10,7 +10,7 @@ const QUOTED_WORDS: usize = 8;
 
 /// The note for a reply cut off after the user heard `heard`, the spoken
 /// sentences in order, the last perhaps cut short.
-pub(crate) fn cut_off(heard: &[String]) -> String {
+pub fn cut_off(heard: &[String]) -> String {
     let words: Vec<&str> = heard
         .iter()
         .flat_map(|said| said.split_whitespace())
@@ -25,7 +25,7 @@ pub(crate) fn cut_off(heard: &[String]) -> String {
 }
 
 /// A voice turn opened by a note, sent as `{note}\n{words}`.
-pub(crate) fn opening(note: &str, words: &str) -> String {
+pub fn opening(note: &str, words: &str) -> String {
     format!("{note}\n{words}")
 }
 

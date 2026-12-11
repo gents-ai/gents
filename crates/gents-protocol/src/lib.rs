@@ -67,6 +67,7 @@ pub mod transcript;
 pub mod trigger_delivery;
 pub mod usage;
 pub mod views;
+pub mod voice_note;
 pub mod wait_status;
 
 pub mod failure_text;
