@@ -1,0 +1,49 @@
+use std::sync::{Arc, Mutex};
+
+use tokio::sync::mpsc;
+
+use crate::{Agent, Turn, TurnEvent, VoiceError};
+
+/// An agent that records what it is sent and answers each turn at once:
+/// with `reply`, a turn that stays open, else an empty finished one.
+#[derive(Clone, Default)]
+pub(crate) struct Recorder {
+    pub(crate) sent: Arc<Mutex<Vec<String>>>,
+    reply: Option<&'static str>,
+    open: Arc<Mutex<Vec<mpsc::Sender<TurnEvent>>>>,
+}
+
+impl Recorder {
+    pub(crate) fn replying(reply: &'static str) -> Self {
+        Self {
+            reply: Some(reply),
+            ..Self::default()
+        }
+    }
+}
+
+impl Agent for Recorder {
+    async fn send(&self, text: String) -> Result<Turn, VoiceError> {
+        self.sent.lock().unwrap().push(text);
+        let (events, received) = mpsc::channel(4);
+        match self.reply {
+            Some(reply) => {
+                events.send(TurnEvent::Text(reply.into())).await.unwrap();
+                self.open.lock().unwrap().push(events);
+            }
+            None => events.send(TurnEvent::Done).await.unwrap(),
+        }
+        Ok(Turn {
+            id: "turn".into(),
+            events: received,
+        })
+    }
+
+    async fn interrupt(&self, _turn: String) -> Result<(), VoiceError> {
+        Ok(())
+    }
+
+    async fn decide(&self, _approval: String, _allow: bool) -> Result<(), VoiceError> {
+        Ok(())
+    }
+}
