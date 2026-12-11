@@ -925,7 +925,7 @@ mod tests {
         let ticket = WorkerTicket::new("doc", "generation");
         let lease = holding(&capacity, &ticket).await;
 
-        let (end, ended) = tokio::sync::oneshot::channel::<()>();
+        let (end, ended) = nuclei::sync::oneshot::channel::<()>();
         let mut wait = Box::pin(lease.released_while(
             gents_protocol::tool_names::BASH_TOOL_NAME,
             Box::pin(async move {
@@ -963,7 +963,7 @@ mod tests {
         let other = WorkerTicket::new("other", "generation");
         let lease = holding(&capacity, &ticket).await;
 
-        let (end, ended) = tokio::sync::oneshot::channel::<()>();
+        let (end, ended) = nuclei::sync::oneshot::channel::<()>();
         let mut first = Box::pin(lease.released_while(
             gents_protocol::tool_names::BASH_TOOL_NAME,
             Box::pin(async move {

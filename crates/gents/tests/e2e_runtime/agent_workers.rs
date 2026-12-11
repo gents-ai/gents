@@ -411,7 +411,7 @@ async fn delegates_start_while_their_turn_holds_the_backend() {
 /// call, so a level with one worker admits a second request while the first
 /// sits in that call (Lean `WorkerCapacity.wait`/`wake`, TLA+
 /// `MCAgentWorkersReleaseOnWait`).
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_request_waiting_on_a_tool_call_gives_its_worker_back() {
     use gents_store::test_support::snapshot_reader::SnapshotReader;
 

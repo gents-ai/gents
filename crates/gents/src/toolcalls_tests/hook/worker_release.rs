@@ -1,13 +1,13 @@
 use super::*;
 use crate::runtime::agent::worker_capacity::{RequestGuard, WorkerCapacity, WorkerTicket};
 use futures::FutureExt;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 /// A worker belongs to its request, not to the last holder of a handle to it:
 /// a hook clone a background owner keeps past the request's end holds no
 /// worker, so a level of one worker still admits the next request
 /// (Lean `WorkerCapacity.release`).
-#[tokio::test]
+#[nuclei::test]
 async fn a_background_owner_keeping_the_hook_past_the_request_holds_no_worker() {
     let node_db = gents_store::test_support::TestStore::start(
         "background-owner-keeping-the-hook-",
