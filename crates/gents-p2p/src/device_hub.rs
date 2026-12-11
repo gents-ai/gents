@@ -11,7 +11,7 @@
 use std::net::SocketAddr;
 use std::path::Path;
 
-use defra_node::defra_pinc::load_or_generate_seed;
+use defra_node::defra_pinc::{load_or_generate_seed, PincAllowlistConfig};
 use defra_node::{spawn_pinc_hub, PincHubConfig};
 
 /// The most hubs a node names.
@@ -87,7 +87,8 @@ pub async fn run_device_hub(
         .map_err(DeviceHubError::Start)?;
     let mut config = PincHubConfig::new(seed, bind);
     config.relay = true;
-    let (ticket, task) = spawn_pinc_hub(config, edge)
+    config.members = PincAllowlistConfig::AcceptAll;
+    let (ticket, _, task) = spawn_pinc_hub(config, edge)
         .await
         .map_err(DeviceHubError::Start)?;
     Ok(DeviceHub {
