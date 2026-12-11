@@ -2,11 +2,12 @@
 //! only when its owner reads as this Node, a file only while its owner still
 //! updates the workspace (Lean `Identity.SourceWorkspaceAccess`).
 
-use gents_protocol::schemas::{SOURCE_FILE_NAME, SOURCE_WORKSPACE_NAME};
+use gents_protocol::schemas::{SOURCE_FILE_NAME, SOURCE_RECEIPT_NAME, SOURCE_WORKSPACE_NAME};
 use gents_store::config_client::{ConfigApplyTxn, ConfigClientError};
 use serde::{Deserialize, Serialize};
 
 use super::document::SourceWorkspaceError;
+use super::query::{read_receipts, receipt_ids, StoredReceipt};
 
 /// What a read of a document's owner established. `Other` is an owner that
 /// was read and is not the Node asked about; `Unknown` is a read that
@@ -102,4 +103,36 @@ pub async fn file_writer_current(
             },
         )
         .await?)
+}
+
+/// A workspace's receipt rows as the Node reads them: the owner of every row
+/// that is not the Node's, and the Node's own rows decoded, oldest first by
+/// their sequence (Lean `SourceInstall.selectReceipt`).
+#[derive(Debug, Clone, Default)]
+pub struct AttestedReceipts {
+    pub others: Vec<(String, OwnerRead)>,
+    pub own: Vec<StoredReceipt>,
+}
+
+/// Reads the owner of every receipt row naming the workspace (in `phase`
+/// when one is given) as the Node `node`, then decodes only the rows it owns,
+/// so another creator's row can neither hide nor reorder the Node's.
+pub async fn attested_receipts(
+    txn: &ConfigApplyTxn<'_>,
+    node: &identity::Did,
+    workspace_doc_id: &str,
+    phase: Option<&str>,
+) -> Result<AttestedReceipts, SourceWorkspaceError> {
+    let mut others = Vec::new();
+    let mut own = Vec::new();
+    for doc_id in receipt_ids(txn, workspace_doc_id, phase).await? {
+        match read_owner_as(txn, node, node, SOURCE_RECEIPT_NAME, &doc_id).await? {
+            OwnerRead::ThisNode => own.push(doc_id),
+            read => others.push((doc_id, read)),
+        }
+    }
+    Ok(AttestedReceipts {
+        others,
+        own: read_receipts(txn, &own).await?,
+    })
 }

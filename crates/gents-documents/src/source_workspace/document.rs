@@ -136,6 +136,10 @@ pub struct SourceReceiptDocument {
     pub workspace_doc_id: String,
     pub receipt_id: String,
     pub attempt_id: String,
+    /// The scratch generation of the attempt this receipt records, issued
+    /// once per home under the scratch registry's lock: it orders the
+    /// Node's own receipts of a workspace.
+    pub sequence: u64,
     pub phase: String,
     pub kind: SourceKind,
     pub source_digest: String,

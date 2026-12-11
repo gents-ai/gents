@@ -6,6 +6,7 @@
 mod admission;
 mod digest;
 mod document;
+mod query;
 mod spec;
 mod store;
 #[cfg(test)]
@@ -23,14 +24,20 @@ pub use digest::{canonical_spec, digest_preimage, source_digest};
 pub use document::{
     SourceFileDocument, SourceReceiptDocument, SourceWorkspaceDocument, SourceWorkspaceError,
 };
+pub use query::{
+    find_workspace, list_workspaces, read_file_at, update_workspace, StoredReceipt,
+    StoredWorkspace, WorkspaceChange,
+};
 pub use spec::{
     LensBinding, LensMode, LensSpec, LensUse, PageSpec, PluginSpec, SourceKind, SourceSpec,
     ViewSpec,
 };
 pub use store::{
-    create_receipt, create_workspace, delete_file, delete_workspace, grant_reader, put_file,
-    read_tree, read_workspace, revoke_reader, FileContent, NewWorkspace, SourceTree, StoredFile,
+    create_receipt, create_workspace, delete_file, delete_workspace, files_admitted, grant_reader,
+    put_file, read_tree, read_workspace, revoke_reader, spec_admitted, FileContent, NewWorkspace,
+    SourceTree, StoredFile,
 };
 pub use trust::{
-    attested_by_node, file_writer_current, observed_owner, owner_read, read_owner_as, OwnerRead,
+    attested_by_node, attested_receipts, file_writer_current, observed_owner, owner_read,
+    read_owner_as, AttestedReceipts, OwnerRead,
 };

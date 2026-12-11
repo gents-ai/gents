@@ -3,7 +3,8 @@
 # reads; `workspace` is provenance and keeps the workspace's document id after
 # the workspace is deleted. No index is unique: a row's fields are its
 # creator's word, and only its registered owner tells this Node's rows from
-# the rest.
+# the rest. `sequence` orders the Node's own rows: the scratch generation of
+# the attempt the receipt records.
 type SourceReceipt
   @governed(root: "gents")
   @policy(id: "$household", resource: "source_receipts")
@@ -12,6 +13,7 @@ type SourceReceipt
     workspace: SourceWorkspace @immutable
     receipt_id: String @index @immutable
     attempt_id: String @index @immutable
+    sequence: Int @index @immutable
     phase: String @index @immutable
     kind: String @index @immutable
     source_digest: String @index @immutable

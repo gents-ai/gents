@@ -76,6 +76,14 @@ impl crate::plugin_host::PluginHost for HomePluginHost {
         Some(&self.1)
     }
 
+    async fn run_source_case(
+        &self,
+        plugin: gents_pack::source::SealedPlugin<'_>,
+        case: &gents_pack::source::SourceCase,
+    ) -> gents_pack::source::CaseResult {
+        crate::plugin_host::PluginHost::run_source_case(&self.0, plugin, case).await
+    }
+
     fn installed(&self) -> anyhow::Result<Vec<gents_pack::plugin::store::InstalledPlugin>> {
         crate::plugin_host::PluginHost::installed(&self.0)
     }

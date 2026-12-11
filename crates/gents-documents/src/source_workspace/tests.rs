@@ -424,11 +424,22 @@ impl Actors {
     }
 
     async fn receipt(&self, actor: &str, node_doc: &str, ws: &str) -> Outcome<String> {
+        self.receipt_numbered(actor, node_doc, ws, 1).await
+    }
+
+    async fn receipt_numbered(
+        &self,
+        actor: &str,
+        node_doc: &str,
+        ws: &str,
+        sequence: u64,
+    ) -> Outcome<String> {
         let receipt = SourceReceiptDocument {
             node_doc_id: node_doc.to_owned(),
             workspace_doc_id: ws.to_owned(),
             receipt_id: uuid::Uuid::new_v4().to_string(),
             attempt_id: uuid::Uuid::new_v4().to_string(),
+            sequence,
             phase: "build".into(),
             kind: SourceKind::Plugin,
             source_digest: content_hash(b""),
@@ -1628,4 +1639,78 @@ async fn a_receipt_is_written_after_its_workspace_and_never_changed() {
             "{field} is immutable: {answer:?}"
         );
     }
+}
+
+/// A row another creator wrote that does not decode as a receipt neither
+/// hides the Node's receipts nor reorders them: every owner is read first,
+/// only the Node's rows are decoded, and they are ordered by the sequence each
+/// records rather than by when they were written.
+#[nuclei::test]
+async fn the_nodes_receipts_are_read_past_a_malformed_foreign_row() {
+    let actors = Actors::start("source-receipt-owner-first").await;
+    let seeded = actors.seed("ws").await;
+    let earlier_attempt = actors
+        .receipt_numbered("runtime", &actors.node_doc, &seeded.ws, 0)
+        .await
+        .expect("the Node attests an earlier attempt last");
+    let malformed = actors
+        .access("other_runtime")
+        .transact_write("test.source.malformed", |txn| {
+            let (node, ws) = (&actors.other_node_doc, &seeded.ws);
+            Box::pin(async move {
+                let doc = create(
+                    txn,
+                    SOURCE_RECEIPT_NAME,
+                    SOURCE_RECEIPT,
+                    json!({
+                        "_nodeID": node,
+                        "_workspaceID": ws,
+                        "receipt_id": "malformed",
+                        "attempt_id": "malformed",
+                        "sequence": 99,
+                        "phase": "build",
+                        "kind": "not-a-kind",
+                        "source_digest": "not-a-digest",
+                        "outcome": "verified",
+                        "requester_did": "did:key:forger",
+                        "created_at": Utc::now().to_rfc3339(),
+                    }),
+                )
+                .await?;
+                txn.add_resource_relationship(
+                    SOURCE_RECEIPT_NAME,
+                    &doc,
+                    "workspace",
+                    "source_workspaces",
+                    ws,
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(doc)
+            })
+        })
+        .await
+        .expect("another Node writes a row no receipt decodes as");
+    let node = actors.did("runtime");
+    let read = actors
+        .access("runtime")
+        .transact_readonly("test.source.attested", |txn| {
+            let (node, ws) = (&node, &seeded.ws);
+            Box::pin(async move { attested_receipts(txn, node, ws, Some("build")).await })
+        })
+        .await
+        .expect("the Node's receipts are read past the malformed row");
+    assert_eq!(
+        read.own
+            .iter()
+            .map(|receipt| receipt.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        [earlier_attempt.as_str(), seeded.attested.as_str()]
+    );
+    assert!(
+        read.others
+            .iter()
+            .any(|(doc, owner)| *doc == malformed && *owner == OwnerRead::Other),
+        "{:?}",
+        read.others
+    );
 }

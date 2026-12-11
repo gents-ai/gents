@@ -1,13 +1,13 @@
 import Proofs.Pack.SourceBuild
 import Proofs.Tools.SourceInstall
-import Proofs.Conformance.PackPinMigration
 import Proofs.Conformance.Functions.Store
 import Proofs.Conformance.Functions.Pack
 import Proofs.Conformance.Functions.Tools
 
 /-! The hand-chosen families of the plugin slice: what a run's cases and
-checks add up to, which receipt an install reads, which bytes it publishes,
-and what the publication does with the pins. -/
+checks add up to, which receipt an install reads and which bytes it
+publishes. What the publication does with the pins is the pack owner's
+(`Conformance.PackPinMigration`). -/
 
 namespace Conformance.SourceBuild
 
@@ -66,7 +66,7 @@ namespace Conformance.SourceInstall
 
 open Lean _root_.SourceInstall Identity.SourceWorkspaceAccess
 
-deriving instance ToJson for Candidate, Sealed, PinObservation, Publication
+deriving instance ToJson for Candidate, Sealed
 
 structure SelectInput where
   name : String
@@ -137,37 +137,5 @@ theorem artifact_cases :
     artifactCases.map artifactRead.model =
     [.archiveMissing, .matches, .archiveMissing, .artifactDiffers, .archiveMissing,
      .archiveMissing] := by decide
-
-structure PublicationInput where
-  name : String
-  decision : Step
-  pins : List PinObservation
-  deriving ToJson
-
-def publicationCases : List PublicationInput :=
-  [ ⟨"admitted_without_tools", .admit, []⟩
-  , ⟨"refused", .refuseStale, [⟨true, true, .previous, true, true⟩]⟩
-  , ⟨"moves_its_pin", .admit, [⟨true, true, .previous, true, true⟩]⟩
-  , ⟨"leaves_a_custom_pin", .admit, [⟨true, true, .different, true, true⟩]⟩
-  , ⟨"leaves_an_unpinned_tool", .admit, [⟨true, true, .unpinned, true, true⟩]⟩
-  , ⟨"leaves_an_unnamed_tool", .admit, [⟨false, true, .previous, true, true⟩]⟩
-  , ⟨"pin_changed_since_it_was_prepared", .admit, [⟨true, true, .previous, false, true⟩]⟩
-  , ⟨"signer_may_not_write_the_tools", .admit, [⟨true, true, .previous, true, false⟩]⟩
-  , ⟨"one_of_two_cannot_move", .admit,
-      [⟨true, true, .previous, true, true⟩, ⟨true, true, .previous, false, true⟩]⟩
-  , ⟨"a_custom_pin_beside_a_moved_one", .admit,
-      [⟨true, true, .previous, true, true⟩, ⟨true, true, .different, false, false⟩]⟩ ]
-
-/-- `SourceInstall.publication`: the one transaction of a plugin install
-publishes the artifact and moves every pin it staged, or publishes nothing. -/
-@[conformance_family]
-def publication : Family PublicationInput Publication where
-  inputs := publicationCases
-  model := fun input => _root_.SourceInstall.publication input.decision input.pins
-
-theorem publication_cases :
-    publicationCases.map publication.model =
-    [.published, .refused, .published, .published, .published, .published, .aborted, .aborted,
-     .aborted, .published] := by decide
 
 end Conformance.SourceInstall

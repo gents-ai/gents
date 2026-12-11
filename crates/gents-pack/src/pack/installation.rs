@@ -23,10 +23,16 @@ mod host_roots;
 pub use host_roots::listed_root_agents;
 mod hosted;
 mod pin_migration;
+mod publication_fence;
 pub use documents::declared_collections;
 pub(crate) use documents::{
     policy_paths, prepare_document_pack_archive_with_provisioner, sdl_paths, StageRecord,
 };
+pub use pin_migration::{
+    move_pin, pin_handoff, plan_archive_pins, plan_pins, publication, publish_pin, FoundPin, Pin,
+    PinMigrationError, PinObservation, PinOutcome, PinPlan, PinRefusal, PinsToMove, Publication,
+};
+pub use publication_fence::PublicationFence;
 mod refusal;
 mod removal;
 pub use catalog::{installed_catalog, InstalledCatalogEntry};
@@ -72,6 +78,15 @@ pub enum PackSource {
         name: String,
         version: String,
         artifact_digest: String,
+    },
+    /// A build of a source workspace, published by the install attempt its
+    /// Node's install receipt names. The attempt is named before the
+    /// publication and committed with it, so the receipt is written from this
+    /// record (Lean `SourceInstall.Target`).
+    Workspace {
+        workspace: String,
+        build_receipt: String,
+        attempt: String,
     },
 }
 
@@ -122,6 +137,7 @@ impl PackSource {
             Self::Installed => "installed",
             Self::Store => "store",
             Self::Registry { .. } => "registry",
+            Self::Workspace { .. } => "workspace",
         }
     }
 
@@ -160,6 +176,19 @@ impl PackSource {
                 artifact_digest.len() == 64
                     && artifact_digest.bytes().all(|b| b.is_ascii_hexdigit()),
                 "invalid registry artifact digest"
+            );
+        }
+        if let Self::Workspace {
+            workspace,
+            build_receipt,
+            attempt,
+        } = self
+        {
+            anyhow::ensure!(
+                [workspace, build_receipt, attempt].iter().all(|field| {
+                    !field.is_empty() && field.len() <= 255 && !field.chars().any(char::is_control)
+                }),
+                "invalid workspace pack source"
             );
         }
         Ok(())
@@ -457,6 +486,26 @@ fn collection_named(name: &str) -> Result<Collection> {
 
 fn is_reserved(document: &RecordedDocument) -> bool {
     gents_protocol::canonical::is_retired_reserved_id(&document.id)
+}
+
+/// The sources the node's record of `coordinate` names, newest first: the
+/// installed one and each replaced one its history kept.
+pub async fn recorded_sources(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &str,
+    coordinate: &str,
+) -> Result<Vec<PackSource>> {
+    let record = read_record(txn, owner, coordinate).await?;
+    Ok(record
+        .source
+        .into_iter()
+        .chain(
+            record
+                .source_history
+                .into_iter()
+                .filter_map(|entry| entry.source),
+        )
+        .collect())
 }
 
 async fn read_record(txn: &ConfigApplyTxn<'_>, owner: &str, coordinate: &str) -> Result<Record> {
@@ -1427,6 +1476,7 @@ pub async fn record_plugin_retirement_as(
             node_binding: None,
             changes: None,
             pin_migration: None,
+            fence: None,
             retired: true,
         },
         profile_policy,
@@ -1453,6 +1503,7 @@ pub async fn record_plugin_store_change_as_with_node_binding(
             node_binding,
             changes: None,
             pin_migration: None,
+            fence: None,
             retired: false,
         },
         profile_policy,
@@ -1493,6 +1544,7 @@ pub async fn record_staged_plugin_store_change(
             node_binding: None,
             changes: Some(changes),
             pin_migration: migration.as_ref(),
+            fence: None,
             retired: false,
         },
         profile_policy,
@@ -1530,7 +1582,10 @@ pub struct PluginStoreLocation<'a> {
 pub(crate) struct PluginStageContext<'a> {
     pub(crate) node_binding: Option<&'a gents_documents::ConfigurationNodeBinding>,
     pub(crate) changes: Option<&'a crate::pack::plugin_lifecycle::PluginStageChanges>,
-    pub(super) pin_migration: Option<&'a pin_migration::PreparedPinMigration>,
+    pub(crate) pin_migration: Option<&'a PinPlan>,
+    /// Read again inside the publishing transaction before anything is
+    /// written.
+    pub(crate) fence: Option<&'a dyn PublicationFence>,
     /// The plugins were retired, so the node's record of them is released
     /// rather than kept as evidence (Lean `Configuration.retainPluginStoreRecord`).
     pub(crate) retired: bool,
@@ -1559,6 +1614,12 @@ async fn record_plugin_store_change_with_stage(
         |txn| {
             let stage = &stage;
             Box::pin(async move {
+                if let Some(fence) = stage.fence {
+                    fence
+                        .holds(txn)
+                        .await
+                        .map_err(|broken| PluginStoreChangeError::Rejected(broken.into()))?;
+                }
                 if let Some(changes) = stage.changes {
                     txn.stage_plugin_delete_roots(
                         &changes
@@ -1574,7 +1635,7 @@ async fn record_plugin_store_change_with_stage(
                     )
                     .await?;
                 }
-                pin_migration::apply(stage.pin_migration, txn, owner, profile_policy)
+                pin_migration::apply(stage.pin_migration, txn, owner, installed, profile_policy)
                     .await
                     .map_err(|error| PluginStoreChangeError::Rejected(error.into()))?;
                 write_plugin_record(txn, owner, location, installed, stage, profile_policy).await

@@ -6,7 +6,7 @@ use gents_toolcalls::test_support::self_config::{config, SelfConfigFixture};
 use std::{collections::BTreeMap, sync::Arc};
 
 /// A config tool whose agent has bash off, no file tools and no tool root.
-async fn fileless_tool(
+pub(super) async fn fileless_tool(
     label: &str,
     home: &std::path::Path,
 ) -> (SelfConfigFixture, Vec<Box<dyn ToolDyn>>) {
@@ -54,7 +54,7 @@ async fn fileless_tool_under(
     (fixture, tools)
 }
 
-async fn call(tools: &[Box<dyn ToolDyn>], args: Value) -> Result<Value, String> {
+pub(super) async fn call(tools: &[Box<dyn ToolDyn>], args: Value) -> Result<Value, String> {
     let text = tools
         .iter()
         .find(|tool| tool.name() == CONFIG_TOOL_NAME)
@@ -68,7 +68,7 @@ async fn call(tools: &[Box<dyn ToolDyn>], args: Value) -> Result<Value, String> 
     Ok(serde_json::from_str(&text).unwrap_or(Value::String(text)))
 }
 
-async fn ok(tools: &[Box<dyn ToolDyn>], args: Value) -> Value {
+pub(super) async fn ok(tools: &[Box<dyn ToolDyn>], args: Value) -> Value {
     call(tools, args.clone())
         .await
         .unwrap_or_else(|error| panic!("{args}: {error}"))

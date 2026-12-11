@@ -59,8 +59,12 @@ inductive ArtifactRead where
   deriving DecidableEq, Repr
 
 /-- Whether the plan this install computed (the receipt, its archive and
-artifact digests, and for a schema kind the schema effect and each bound
-lens) is the one whose digest the caller's preview returned. -/
+artifact digests, the installation it replaces, the before-state of every Tools
+document whose pin it moves and every pin it found, and for a schema kind the
+schema effect and each bound lens) is the one whose digest the caller's preview
+returned. The publishing transaction checks the installation and each Tools
+document against the plan's before-states (`PackPinMigration.publish`), so the
+pins it moves are the ones the preview showed. -/
 inductive PreviewRead where
   | notCompared
   | differs
@@ -286,14 +290,18 @@ structure Candidate where
   deriving DecidableEq, Repr
 
 /-- The receipt an install reads. `candidates` are the build receipts whose
-`_workspaceID` is the workspace's document id, oldest first by the creation
-time each records and then by document id.
+`_workspaceID` is the workspace's document id, oldest first by the sequence
+each records: the scratch generation of the attempt the build ran in, which
+the Node's scratch registry issues once per home under its lock, so no two of
+the Node's own receipts share one. Only the order of the Node's own receipts
+decides the selection (`the_nodes_newest_receipt_is_selected`).
 
 External premise: a receipt's fields are whatever its creator wrote, its
-creation time included, and no index over fields can be kept free of another
+sequence included, and no index over fields can be kept free of another
 creator's rows; only the owner DefraDB registered at creation tells this
-Node's receipts from the rest. So receipts carry no unique key, and the
-selection is by owner. -/
+Node's receipts from the rest. So receipts carry no unique key, the owner of a
+row is read before any of its other fields is decoded, and the selection is by
+owner. -/
 def selectReceipt (candidates : List Candidate) : ReceiptRead :=
   candidates.foldl
     (fun selected candidate =>
@@ -481,114 +489,38 @@ theorem the_pack_owner_admits_exactly_the_named_archive (actor : Pack.Operations
 
 /-! ## Pins -/
 
-/-- What the publication does with one Tools document that names the plugin. -/
-inductive PinOutcome where
-  | untouched
-  | moved
-  | abort
-  deriving DecidableEq, Repr
+/-- The publication an install makes: the pack owner's one publishing
+transaction (`PackPinMigration.publication`), admitted only by this admission.
 
-/-- The pin handoff of one Tools document, composed from the pack owner's
-`PackPinMigration.publish`. `staged` is `PackPinMigration.stage` of what the
-install prepared; `beforeMatches` is whether the Tools document and the
-previous installation are, in the publishing transaction, what was prepared;
-`acpPermits` is whether the signer may write the Tools document.
+Decision: the transaction that publishes is the one that decides admission. It
+reads the workspace and this Node's build receipt again, so an edit or a newer
+build that lands after the preview, or after any read made outside it, leaves
+the earlier admission standing for nothing. -/
+def publication (decision : Step) (pins : List PackPinMigration.PinObservation) :
+    PackPinMigration.Publication :=
+  PackPinMigration.publication (decision == .admit) pins
 
-Decision: a pin that was not staged (unpinned, or pinned to another digest by
-its owner) is left as it is. A staged pin moves with the publication or the
-whole publication aborts: an install never publishes beside a pin it meant to
-move and could not. -/
-def pinHandoff (staged beforeMatches acpPermits : Bool) : PinOutcome :=
-  if !staged then .untouched
-  else if PackPinMigration.publish staged beforeMatches acpPermits then .moved
-  else .abort
-
-inductive Publication where
-  | refused
-  | aborted
-  | published
-  deriving DecidableEq, Repr
-
-/-- What the install observed of one Tools document. `pin` is its pin when the
-install prepared. -/
-structure PinObservation where
-  named : Bool
-  replacing : Bool
-  pin : PackPinMigration.Pin
-  beforeMatches : Bool
-  acpPermits : Bool
-  deriving DecidableEq, Repr
-
-def PinObservation.outcome (observation : PinObservation) : PinOutcome :=
-  pinHandoff (PackPinMigration.stage observation.named observation.replacing observation.pin)
-    observation.beforeMatches observation.acpPermits
-
-/-- The one publishing transaction of a plugin install: the artifact and
-every staged pin, or nothing. -/
-def publication (decision : Step) (pins : List PinObservation) : Publication :=
-  if decision != .admit then .refused
-  else if pins.any (·.outcome == .abort) then .aborted
-  else .published
-
-theorem nothing_is_published_without_admission (decision : Step) (pins : List PinObservation)
+theorem nothing_is_published_without_admission (decision : Step)
+    (pins : List PackPinMigration.PinObservation)
     (published : publication decision pins = .published) : decision = .admit := by
-  unfold publication at published
-  split_ifs at published with refused
-  simpa using refused
+  simpa using PackPinMigration.nothing_is_published_without_admission _ pins published
 
-/-- A pin moves only inside an admitted publication, and only when it is the
-exact digest being replaced, its Tools document is named and unchanged since
-it was prepared, and the signer may write it. -/
-theorem a_pin_moves_only_inside_an_admitted_publication (decision : Step)
-    (pins : List PinObservation) (pin : PinObservation) (member : pin ∈ pins)
-    (published : publication decision pins = .published) (moved : pin.outcome = .moved) :
-    decision = .admit ∧ pin.named = true ∧ pin.replacing = true ∧ pin.pin = .previous ∧
-      pin.beforeMatches = true ∧ pin.acpPermits = true := by
-  refine ⟨nothing_is_published_without_admission decision pins published, ?_⟩
-  obtain ⟨named, replacing, kind, beforeMatches, acpPermits⟩ := pin
-  cases named <;> cases replacing <;> cases kind <;> cases beforeMatches <;> cases acpPermits <;>
-    simp_all [PinObservation.outcome, pinHandoff, PackPinMigration.stage, PackPinMigration.publish]
-
-/-- A pin its owner set to another digest is never moved, by any install. -/
-theorem a_custom_pin_is_never_moved (named replacing beforeMatches acpPermits : Bool) :
-    (PinObservation.mk named replacing .different beforeMatches acpPermits).outcome =
-      .untouched := by
-  cases named <;> cases replacing <;> rfl
-
-/-- A Tools document edited between prepare and publication, or one the
-signer may no longer write, aborts the whole publication: the artifact is not
-published either. -/
-theorem a_staged_pin_that_cannot_move_aborts_the_publication (pins : List PinObservation)
-    (pin : PinObservation) (member : pin ∈ pins)
-    (staged : PackPinMigration.stage pin.named pin.replacing pin.pin = true)
-    (blocked : pin.beforeMatches = false ∨ pin.acpPermits = false) :
-    publication .admit pins = .aborted := by
-  have aborts : pin.outcome = .abort := by
-    rcases blocked with blocked | blocked <;>
-      simp [PinObservation.outcome, pinHandoff, staged, blocked, PackPinMigration.publish]
-  have found : pins.any (·.outcome == .abort) = true :=
-    List.any_eq_true.mpr ⟨pin, member, by simp [aborts]⟩
-  simp [publication, found]
-
-/-- A published install moved every pin it staged. -/
-theorem a_published_install_moved_every_staged_pin (decision : Step)
-    (pins : List PinObservation) (pin : PinObservation) (member : pin ∈ pins)
-    (published : publication decision pins = .published)
-    (staged : PackPinMigration.stage pin.named pin.replacing pin.pin = true) :
-    pin.outcome = .moved := by
-  unfold publication at published
-  split_ifs at published with refused aborted
-  have kept : pin.outcome ≠ .abort := fun aborts =>
-    aborted (List.any_eq_true.mpr ⟨pin, member, by simp [aborts]⟩)
-  unfold PinObservation.outcome pinHandoff at kept ⊢
-  rw [staged] at kept ⊢
-  split_ifs at kept ⊢ <;> simp_all
+/-- A preview that reports itself ready names no pin the publication would
+refuse: what it reports is the pack owner's own decision over the pins it
+read. -/
+theorem a_ready_preview_admits_what_the_owner_publishes
+    (pins : List PackPinMigration.PinObservation)
+    (isReady : PackPinMigration.ready pins = true) :
+    publication .admit pins = .published := by
+  simpa [publication, PackPinMigration.ready] using isReady
 
 /-! ## What an attempt did -/
 
 /-- The target's durable record of its installs: the attempt of every
 publication, oldest first, appended by the publishing transaction itself. The
-last is the attempt whose artifact is installed now. -/
+last is the attempt whose artifact is installed now. The attempt is named
+before the publication, so the record names it whether or not the installer
+learns that the publication committed. -/
 structure Target where
   history : List String
   deriving DecidableEq, Repr

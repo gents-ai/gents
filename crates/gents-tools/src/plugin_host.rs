@@ -48,6 +48,14 @@ pub trait PluginHost: Send + Sync {
 
     fn resolve(&self, coordinate: &str, pinned: Option<&str>) -> Result<InstalledPlugin>;
 
+    /// One case of a source workspace run against a sealed plugin artifact
+    /// by this host's executor.
+    async fn run_source_case(
+        &self,
+        plugin: gents_pack::source::SealedPlugin<'_>,
+        case: &gents_pack::source::SourceCase,
+    ) -> gents_pack::source::CaseResult;
+
     /// One call of `record` with `input` and no caller-bound services, as
     /// part of the tool call `context` describes.
     async fn call_outcome(
@@ -104,6 +112,19 @@ fn no_runtime() -> anyhow::Error {
 impl PluginHost for NoPluginHost {
     fn home(&self) -> Option<&Path> {
         None
+    }
+
+    async fn run_source_case(
+        &self,
+        _plugin: gents_pack::source::SealedPlugin<'_>,
+        case: &gents_pack::source::SourceCase,
+    ) -> gents_pack::source::CaseResult {
+        gents_pack::source::CaseResult {
+            name: case.name.clone(),
+            outcome: gents_pack::source::CaseOutcome::Errored,
+            detail: Some(no_runtime().to_string()),
+            output: None,
+        }
     }
 
     fn installed(&self) -> Result<Vec<InstalledPlugin>> {

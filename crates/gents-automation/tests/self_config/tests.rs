@@ -8,6 +8,8 @@ use gents_tools::builtin::self_config::test_support::{
 mod live_documents;
 #[path = "tests/pack_authoring.rs"]
 mod pack_authoring;
+#[path = "tests/source_workspace.rs"]
+mod source_workspace;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 static PLUGIN_BUILDER_STUB: nuclei::sync::Mutex<()> = nuclei::sync::Mutex::const_new(());
 

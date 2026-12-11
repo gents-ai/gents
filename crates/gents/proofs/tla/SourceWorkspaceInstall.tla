@@ -1,5 +1,5 @@
 ---- MODULE SourceWorkspaceInstall ----
-\* lean: SourceInstall.admission, SourceInstall.selectStep, SourceInstall.pinHandoff, Pack.SourceBuild.verdict, Pack.SourceBuild.casesRequired, Identity.SourceWorkspaceAccess.passesReceiptGate, PackPinMigration.stage
+\* lean: SourceInstall.admission, SourceInstall.selectStep, PackPinMigration.pinHandoff, Pack.SourceBuild.verdict, Pack.SourceBuild.casesRequired, Identity.SourceWorkspaceAccess.passesReceiptGate, PackPinMigration.stage
 \* crates: gents-documents, gents-pack, gents-store, gents-tools
 \* models: SourceInstall.selectReceipt, SourceInstall.artifactRead, SourceInstall.attemptPublished, Identity.SourceWorkspaceAccess.ownerRead, Identity.SourceWorkspaceAccess.nodePassesReceiptGate
 EXTENDS Naturals, FiniteSets, Sequences, LeanDecision_SourceInstall, LeanDecision_Pack_SourceBuild,
@@ -54,6 +54,10 @@ EXTENDS Naturals, FiniteSets, Sequences, LeanDecision_SourceInstall, LeanDecisio
 \*                            writes the pin afterwards from what it read.
 \*   AbortOnPinMismatch       a staged pin that cannot move aborts the whole
 \*                            publication; FALSE publishes beside it.
+\*   RefuseSurvivingPin       a pin the install does not move and that names a
+\*                            digest refuses the publication; FALSE publishes
+\*                            beside it, leaving it naming what is no longer
+\*                            installed.
 \*   ReceiptParentSurvives    a receipt's create gate is its Node; FALSE gates
 \*                            it on the workspace, whose owner can withdraw
 \*                            the Node's grant.
@@ -68,18 +72,19 @@ EXTENDS Naturals, FiniteSets, Sequences, LeanDecision_SourceInstall, LeanDecisio
 CONSTANTS Builders, Installers, MaxEdits, MaxInstalls, PerAttemptDir, AtomicSnapshot,
           SealBeforeTest, TrustedVerify, BindPreviewDigest, AdmissionChecksAttestor, SelectByOwner,
           ReceiptsUnkeyed, AdmissionNeedsVerified, AdmissionChecksBytes, InstallRereadsCurrent,
-          AtomicPinHandoff, AbortOnPinMismatch, ReceiptParentSurvives, RecoveryReadsHistory
+          AtomicPinHandoff, AbortOnPinMismatch, RefuseSurvivingPin, ReceiptParentSurvives,
+          RecoveryReadsHistory
 
 VARIABLES ver, alive, granted, bpc, snap, dirSrc, dirOut, sealed, tested, store, swept, log,
           occupied, ipc, tries, preview, seen, prep, owed, did, installed, history, pin, edited,
-          refused, misreported, shadowed
+          refused, misreported, shadowed, stranded
 
 workspace == <<ver, alive, granted>>
 building == <<bpc, snap, dirSrc, dirOut, sealed, tested>>
 stored == <<store, swept, log, occupied>>
 installing == <<ipc, tries, preview, seen, prep, owed, did>>
 target == <<installed, history, pin, edited>>
-ghosts == <<refused, misreported, shadowed>>
+ghosts == <<refused, misreported, shadowed, stranded>>
 vars == <<workspace, building, stored, installing, target, ghosts>>
 
 Hole == MaxEdits + 2
@@ -134,6 +139,7 @@ TypeOK ==
                     current : BOOLEAN, shown : BOOLEAN, held : BOOLEAN, faithful : BOOLEAN]
   /\ history \subseteq Attempt /\ pin \in Pin /\ edited \in BOOLEAN
   /\ refused \subseteq {"build", "install"} /\ misreported \in BOOLEAN /\ shadowed \in BOOLEAN
+  /\ stranded \in BOOLEAN
 
 Init ==
   /\ ver = 0 /\ alive = TRUE /\ granted = TRUE
@@ -149,7 +155,7 @@ Init ==
                   verified |-> TRUE, current |-> TRUE, shown |-> TRUE, held |-> TRUE,
                   faithful |-> TRUE]
   /\ history = {} /\ pin = [kind |-> "digest", art |-> ArtOf(BaseArchive)] /\ edited = FALSE
-  /\ refused = {} /\ misreported = FALSE /\ shadowed = FALSE
+  /\ refused = {} /\ misreported = FALSE /\ shadowed = FALSE /\ stranded = FALSE
 
 Edit ==
   /\ alive /\ ver < MaxEdits
@@ -249,7 +255,8 @@ Attest(b) ==
   /\ snap' = [snap EXCEPT ![b] = Empty]
   /\ sealed' = [sealed EXCEPT ![b] = NoArchive] /\ tested' = [tested EXCEPT ![b] = NoArchive]
   /\ dirOut' = Dropped(dirOut, b, NoArchive)
-  /\ UNCHANGED <<workspace, dirSrc, swept, occupied, installing, target, misreported, shadowed>>
+  /\ UNCHANGED <<workspace, dirSrc, swept, occupied, installing, target, misreported, shadowed,
+                 stranded>>
 
 \* The store loses an archive: the scratch sweep, or a lost volume.
 SweepSealed ==
@@ -326,7 +333,8 @@ Preview(i) ==
 \* One transaction of the target's owner. It reads the workspace, selects the
 \* receipt, hashes the held bytes, compares the preview, decides admission,
 \* and on `admit` publishes the artifact with its attempt and hands the pin
-\* over, or publishes nothing.
+\* over, or publishes nothing. Both kinds of pin name a digest; only a
+\* `digest` pin the preview prepared as the replaced one is staged.
 Install(i) ==
   /\ ipc[i] = "previewed"
   /\ \E reads \in Reads : \E grant \in BOOLEAN : \E acp \in BOOLEAN :
@@ -346,8 +354,11 @@ Install(i) ==
                                  compared)
            staged == stage(TRUE, TRUE, PinClass(prep[i]))
            before == pin = prep[i].pin /\ installed.art = prep[i].art
-           handoff == IF AtomicPinHandoff THEN pinHandoff(staged, before, acp) ELSE "untouched"
-           publishes == decision = "admit" /\ (handoff # "abort" \/ ~AbortOnPinMismatch)
+           handoff == IF AtomicPinHandoff THEN pinHandoff(staged, TRUE, before, acp) ELSE "untouched"
+           publishes == /\ decision = "admit"
+                        /\ handoff # "abort" \/ ~AbortOnPinMismatch
+                        /\ handoff # "conflict" \/ ~RefuseSurvivingPin
+           moved == IF handoff = "moved" THEN [kind |-> "digest", art |-> r.artifact] ELSE pin
            attempt == <<i, tries[i]>>
        IN /\ shadowed' = (shadowed \/
                (decision \in {"refuse_no_receipt", "refuse_unknown_attestor",
@@ -361,12 +372,12 @@ Install(i) ==
                         held |-> r.archive \in store /\ ArtOf(r.archive) = r.artifact,
                         faithful |-> r.earned /\ r.archive.src = r.src /\ r.tested = r.archive]
                   /\ history' = history \cup {attempt}
-                  /\ pin' = IF handoff = "moved" THEN [kind |-> "digest", art |-> r.artifact]
-                            ELSE pin
+                  /\ pin' = moved
+                  /\ stranded' = (stranded \/ moved.art # r.artifact)
                   /\ owed' = [owed EXCEPT ![i] =
                                 IF ~AtomicPinHandoff /\ staged THEN r.artifact ELSE NoArt]
                   /\ did' = [did EXCEPT ![i] = TRUE]
-             ELSE UNCHANGED <<installed, history, pin, owed, did>>
+             ELSE UNCHANGED <<installed, history, pin, owed, did, stranded>>
   /\ ipc' = [ipc EXCEPT ![i] = "ended"]
   /\ UNCHANGED <<workspace, building, stored, tries, preview, seen, prep, edited, refused,
                  misreported>>
@@ -393,7 +404,7 @@ InstallReceipt(i) ==
   /\ ipc' = [ipc EXCEPT ![i] = "idle"]
   /\ preview' = [preview EXCEPT ![i] = NoShown] /\ seen' = [seen EXCEPT ![i] = 0]
   /\ prep' = [prep EXCEPT ![i] = NoPrepared] /\ did' = [did EXCEPT ![i] = FALSE]
-  /\ UNCHANGED <<workspace, building, stored, tries, owed, target, shadowed>>
+  /\ UNCHANGED <<workspace, building, stored, tries, owed, target, shadowed, stranded>>
 
 SnapshotAny == \E b \in Builders : Snapshot(b)
 ReadFirstAny == \E b \in Builders : ReadFirst(b)
@@ -433,6 +444,7 @@ InstalledPassedTheCasesOfItsSource == installed.faithful
 ForgedRowNeverShadows == ~shadowed
 PinsNameInstalled == pin.kind = "digest" => pin.art = installed.art
 CustomPinNotClobbered == edited => pin.kind = "custom"
+NoPublicationStrandsAPin == ~stranded
 NodeReceiptIsNeverRefused == refused = {}
 InstallReceiptIsTrue == ~misreported
 ====

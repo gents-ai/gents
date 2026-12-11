@@ -680,20 +680,6 @@ admission_table ==
 admission(grant_held, workspace, receipt, artifact, preview) ==
   admission_table[<<grant_held, workspace, receipt, artifact, preview>>]
 
-\* Lean `SourceInstall.pinHandoff`.
-pinHandoff_table ==
-  (((<<FALSE, FALSE, FALSE>> :> "untouched"
-     @@ <<FALSE, FALSE, TRUE>> :> "untouched")
-    @@ (<<FALSE, TRUE, FALSE>> :> "untouched"
-        @@ <<FALSE, TRUE, TRUE>> :> "untouched"))
-   @@ ((<<TRUE, FALSE, FALSE>> :> "abort"
-        @@ <<TRUE, FALSE, TRUE>> :> "abort")
-       @@ (<<TRUE, TRUE, FALSE>> :> "abort"
-           @@ <<TRUE, TRUE, TRUE>> :> "moved")))
-
-pinHandoff(staged, before_matches, acp_permits) ==
-  pinHandoff_table[<<staged, before_matches, acp_permits>>]
-
 \* Lean `SourceInstall.selectStep`.
 selectStep_table ==
   (((((((<<"not_read", "this_node", FALSE, FALSE>> :> "unverified"

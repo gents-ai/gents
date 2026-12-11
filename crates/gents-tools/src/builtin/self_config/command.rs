@@ -37,6 +37,7 @@ mod policy;
 mod policy_names;
 mod reads;
 mod skill;
+mod source;
 mod trigger_explain;
 mod ux;
 mod ux_preview;
@@ -90,16 +91,14 @@ const HELP_INDEX: &[(&str, &str)] = &[
     ),
     (
         "plugin-source",
-        "a plugin's source held on this node; plugin build compiles it",
+        "one plugin's source; plugin build compiles it",
     ),
+    ("source", "workspaces to build and install"),
     (
         "policy",
         "node permissions, document policies and relationships, as this agent",
     ),
-    (
-        "plugin",
-        "build from source on this node, run, inspect and select plugins",
-    ),
+    ("plugin", "build, run, inspect and select plugins"),
     (
         "ux",
         "render a pack's UI page in the real sandbox: ux preview",
@@ -177,7 +176,9 @@ impl ConfigCommandParams {
                 ["datastore" | "agent-target" | "execution", "preview", "create" | "edit", ..]
                 | ["agent", "preview", "edit" | "default", ..]
                 | ["backend" | "profile", "preview", "create", ..]
-                | ["pack", "preview", "install" | "update" | "remove", ..] => 3,
+                | ["pack", "preview", "install" | "update" | "remove", ..]
+                | ["source", "preview", "install", ..]
+                | ["source", "file", _, ..] => 3,
                 ["trigger", "explain", ..] => 2,
                 ["datastore" | "agent-target" | "execution", "get" | "create" | "edit", ..]
                 | ["mcp-service", "get" | "preview" | "edit", ..]
@@ -187,7 +188,8 @@ impl ConfigCommandParams {
                 | ["skill", "get", ..]
                 | ["pack", "get" | "install" | "update" | "remove", ..]
                 | ["plugin", "get" | "run" | "build", ..]
-                | ["page", "lint", ..] => 2,
+                | ["page", "lint", ..]
+                | ["source", "show" | "create" | "update" | "delete" | "tag" | "untag" | "grant" | "revoke" | "build" | "run" | "install" | "receipts", ..] => 2,
                 ["task", "run", ..] => 2,
                 ["automation", "get" | "preview" | "edit", _, ..] => 3,
                 ["get", ..] => return Err(CommandGuidance {
@@ -377,6 +379,8 @@ fn command_switches(argv: &[String]) -> &'static [&'static str] {
         }
         ["pack", "remove", ..] | ["pack", "preview", "remove", ..] => pack::PACK_REMOVE_SWITCHES,
         ["pack", "wire", ..] | ["pack", "preview", "wire", ..] => pack::PACK_WIRE_SWITCHES,
+        ["source", "build", ..] => &["install"],
+        ["source", "file", "edit", ..] => &["replace-all"],
         _ => &[],
     }
 }
@@ -783,6 +787,7 @@ impl ConfigCommandTool {
             }
             "plugin" => self.plugin(&argv[1..]),
             "page" => self.page(&argv[1..]).await,
+            "source" => self.source(&argv[1..]).await,
             "skill" => self.skill(&argv[1..]).await,
             "discovery" => self.discovery(&argv[1..]).await,
             "validate" => self.validate_saved(&argv[1..]).await,

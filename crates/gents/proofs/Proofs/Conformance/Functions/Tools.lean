@@ -95,11 +95,11 @@ end WorkspaceRootOperations
 namespace SourceInstall
 
 deriving instance Lean.ToJson for
-  WorkspaceRead, ReceiptRead, ArtifactRead, PreviewRead, Step, PinOutcome, Fix, Grant, Chain
+  WorkspaceRead, ReceiptRead, ArtifactRead, PreviewRead, Step, Fix, Grant, Chain
 
 deriving instance Lean.ToJson for Pack.SourceBuild.Target
 
 attribute [conformance_function]
-  admission selectStep pinHandoff refusalFix buildGrants installGrants chain
+  admission selectStep refusalFix buildGrants installGrants chain
 
 end SourceInstall

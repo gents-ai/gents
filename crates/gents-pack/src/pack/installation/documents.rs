@@ -217,7 +217,7 @@ pub struct PreparedDocumentPackInstall {
     pub(crate) collections: Vec<super::super::collection_ownership::RecordedCollection>,
     pub sources: BTreeMap<String, super::PackSource>,
     pub(super) root_snapshot: Option<super::InstalledDependencySnapshot>,
-    pub(super) pin_migration: Option<super::pin_migration::PreparedPinMigration>,
+    pub(super) pin_migration: Option<super::PinPlan>,
     pub(super) variables: BTreeMap<String, Option<String>>,
     /// The root pack's Tools this install gives its installer's root.
     pub(super) installer_root_tools: Vec<String>,
@@ -2081,7 +2081,7 @@ pub(super) struct DocumentPackStage {
     pub(super) variables: Option<BTreeMap<String, Option<String>>>,
     pub(super) reconfigure: bool,
     pub(super) reuse_plugins: bool,
-    pub(super) pin_migration: Option<super::pin_migration::PreparedPinMigration>,
+    pub(super) pin_migration: Option<super::PinPlan>,
     pub(super) installer_root_tools: Vec<String>,
 }
 
@@ -2107,7 +2107,7 @@ pub(crate) struct StageRecord {
     snapshot: Option<super::InstalledDependencySnapshot>,
     pub(super) variables: Option<BTreeMap<String, Option<String>>>,
     reconfigure: bool,
-    pin_migration: Option<super::pin_migration::PreparedPinMigration>,
+    pin_migration: Option<super::PinPlan>,
     /// The stage's Tools this install gave its installer's root, which its
     /// record marks.
     pub(super) installer_root_tools: Vec<String>,

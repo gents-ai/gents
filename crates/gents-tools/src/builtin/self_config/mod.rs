@@ -34,6 +34,7 @@ mod pack_wiring;
 mod read;
 mod rebinding;
 mod requests;
+mod source_install;
 pub mod tools_operation;
 use requests::{
     anchored_request, automation_request, automation_target, backend_request,

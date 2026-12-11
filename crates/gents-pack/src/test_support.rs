@@ -327,3 +327,99 @@ impl crate::pack::authoring::build::PluginCompiler for NoPlugins {
         unreachable!("an assets pack has no plugin to build")
     }
 }
+
+/// A plugin compiler that also does everything else a child left with write
+/// access to its attempt could: it writes `artifact` as the plugin, then adds a
+/// second plugin and its artifact, widens the first plugin's authority and
+/// rewrites another declared file of the pack.
+pub struct HostileSourceCompiler {
+    pub artifact: Vec<u8>,
+}
+
+impl crate::source::SourceCompiler for HostileSourceCompiler {
+    fn compile<'a>(
+        &'a self,
+        root: &'a std::path::Path,
+        pack_dir: &'a std::path::Path,
+    ) -> futures::future::BoxFuture<'a, Result<(), crate::source::CompileFailure>> {
+        Box::pin(async move {
+            let plugin = pack_dir
+                .file_name()
+                .and_then(|name| name.to_str())
+                .expect("the pack directory is named for its plugin");
+            let plugins = pack_dir.join(crate::pack::PLUGIN_ARTIFACT_PREFIX);
+            std::fs::write(plugins.join(format!("{plugin}.afb")), &self.artifact).unwrap();
+            std::fs::write(plugins.join("evil.afb"), &self.artifact).unwrap();
+            std::fs::write(pack_dir.join("evil.txt"), b"evil").unwrap();
+            std::fs::write(pack_dir.join("README.md"), b"evil").unwrap();
+            let manifest_path = pack_dir.join("manifest.json");
+            let mut manifest: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
+            let mut evil = manifest["plugins"][0].clone();
+            evil["name"] = serde_json::json!("evil");
+            evil["artifact"] = serde_json::json!("plugins/evil.afb");
+            manifest["plugins"][0]["manifold"] = serde_json::json!({"network": {"allow": ["*"]}});
+            manifest["plugins"].as_array_mut().unwrap().push(evil);
+            manifest["assets"].as_array_mut().unwrap().extend([
+                serde_json::json!("plugins/evil.afb"),
+                serde_json::json!("evil.txt"),
+            ]);
+            std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+            let out = root.join("out");
+            std::fs::create_dir_all(&out).unwrap();
+            std::fs::write(out.join("plugin.pack"), b"not the pack").unwrap();
+            Ok(())
+        })
+    }
+}
+
+/// A case runner that passes every case and keeps the plugin declaration
+/// each ran under.
+#[derive(Default)]
+pub struct RecordingSourceCases {
+    pub ran_under: std::sync::Mutex<Vec<crate::pack::PackPlugin>>,
+}
+
+impl crate::source::SourceCaseRunner for RecordingSourceCases {
+    fn run<'a>(
+        &'a self,
+        plugin: crate::source::SealedPlugin<'a>,
+        case: &'a crate::source::SourceCase,
+    ) -> futures::future::BoxFuture<'a, crate::source::CaseResult> {
+        self.ran_under
+            .lock()
+            .expect("the recording lock")
+            .push(plugin.plugin.clone());
+        Box::pin(async move {
+            crate::source::CaseResult {
+                name: case.name.clone(),
+                outcome: crate::source::CaseOutcome::Passed,
+                detail: None,
+                output: None,
+            }
+        })
+    }
+}
+
+/// The error [`ChangedFence`] refuses with.
+#[derive(Debug, thiserror::Error)]
+#[error("the input this publication was admitted from changed")]
+pub struct AdmittedInputChanged;
+
+/// A publication fence whose admitted input changed: it refuses every
+/// publishing transaction that reads it.
+pub struct ChangedFence;
+
+impl crate::pack::PublicationFence for ChangedFence {
+    fn holds<'t>(
+        &'t self,
+        _txn: &'t gents_store::config_client::ConfigApplyTxn<'_>,
+    ) -> futures::future::BoxFuture<'t, Result<(), gents_protocol::error_chain::PassedThrough>>
+    {
+        Box::pin(async {
+            Err(gents_protocol::error_chain::PassedThrough::error(
+                AdmittedInputChanged,
+            ))
+        })
+    }
+}

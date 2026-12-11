@@ -115,6 +115,14 @@ impl ConfigCommandTool {
                 }
             }
         }
+        if resource == "source" {
+            if let Some(text) = command
+                .first()
+                .and_then(|kind| super::source::help::topic(kind))
+            {
+                return Ok(text);
+            }
+        }
         if let Some(target) = crud::resource_target(resource) {
             return crud_help(resource, target, &page, &command, renders);
         }
@@ -516,6 +524,12 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             notes: "Each set replaces the whole field. set.enabled false unloads the page and withdraws its data access. A page document registers nav and plugin.pages only. No file or pack is needed; to ship pages in a pack instead, see pack scaffold (options.page true) and pack add page in [\"help\",\"pack\"].",
             next: "page lint ID, then ux preview page/ID if this build renders (lint says); fix what the reports name before saying the page works.",
         },
+        "source" => Page {
+            what: super::source::help::WHAT,
+            commands: super::source::help::COMMANDS,
+            notes: super::source::help::NOTES,
+            next: super::source::help::NEXT,
+        },
         "plugin-source" => Page {
             what: "a plugin's source held on this node as a document: its language, one entry file's text, input schema, data declaration and test cases (tools grant). plugin build NAME compiles, tests and installs it.",
             commands: &[],
@@ -581,6 +595,10 @@ pub fn recipes(resource: &str) -> Vec<(&'static str, Vec<Step>)> {
                     Some("where this build renders: read the visible text, console errors and each data call's rows"),
                 ),
             ],
+        )],
+        "source" => vec![(
+            "write, build and install a plugin from a source workspace",
+            super::source::help::recipe(),
         )],
         "plugin-source" => vec![(
             "build, test, and wire a data-writing plugin",

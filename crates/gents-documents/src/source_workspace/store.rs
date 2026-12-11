@@ -91,6 +91,47 @@ pub(super) async fn update(
     }
 }
 
+/// Whether `spec` is a canonical spec of a workspace of `kind`.
+pub fn spec_admitted(kind: SourceKind, spec: &Value) -> Result<()> {
+    SourceSpec::decode(kind, spec).map_err(|source| SourceWorkspaceError::Spec { kind, source })?;
+    canonical_spec(spec).ok_or(SourceWorkspaceError::SpecNotCanonical)?;
+    Ok(())
+}
+
+/// Whether files written together are admitted before any transaction reads
+/// the workspace: each path and each content alone, then the set as one tree
+/// and one budget. The workspace's other files are checked as each is put.
+pub fn files_admitted(files: &[(&str, FileContent<'_>)]) -> Result<()> {
+    for (path, content) in files {
+        if !path_admitted(path) {
+            return Err(SourceWorkspaceError::Path {
+                path: (*path).to_owned(),
+            });
+        }
+        let budget = workspace_budgets_admitted(std::slice::from_ref(&content.facts(path)));
+        if budget != Budget::Admitted {
+            return Err(SourceWorkspaceError::File {
+                path: (*path).to_owned(),
+                budget,
+            });
+        }
+    }
+    let paths: Vec<&str> = files.iter().map(|(path, _)| *path).collect();
+    let check = tree_checked(&paths);
+    if check != TreeCheck::Admitted {
+        return Err(SourceWorkspaceError::Tree { check });
+    }
+    let facts: Vec<FileFacts> = files
+        .iter()
+        .map(|(path, content)| content.facts(path))
+        .collect();
+    let budget = workspace_budgets_admitted(&facts);
+    if budget != Budget::Admitted {
+        return Err(SourceWorkspaceError::Budget { budget });
+    }
+    Ok(())
+}
+
 pub struct NewWorkspace<'a> {
     pub workspace_id: &'a str,
     pub node_did: &'a str,
@@ -112,11 +153,7 @@ pub async fn create_workspace(
     new: &NewWorkspace<'_>,
     now: DateTime<Utc>,
 ) -> Result<String> {
-    SourceSpec::decode(new.kind, new.spec).map_err(|source| SourceWorkspaceError::Spec {
-        kind: new.kind,
-        source,
-    })?;
-    canonical_spec(new.spec).ok_or(SourceWorkspaceError::SpecNotCanonical)?;
+    spec_admitted(new.kind, new.spec)?;
     let tags = admitted_tags(new.tags).ok_or(SourceWorkspaceError::Tags)?;
     let mut input = Map::new();
     input.insert("workspace_id".into(), new.workspace_id.into());
@@ -330,18 +367,7 @@ pub async fn put_file(
     content: FileContent<'_>,
     now: DateTime<Utc>,
 ) -> Result<String> {
-    if !path_admitted(path) {
-        return Err(SourceWorkspaceError::Path {
-            path: path.to_owned(),
-        });
-    }
-    let budget = workspace_budgets_admitted(std::slice::from_ref(&content.facts(path)));
-    if budget != Budget::Admitted {
-        return Err(SourceWorkspaceError::File {
-            path: path.to_owned(),
-            budget,
-        });
-    }
+    files_admitted(&[(path, content)])?;
     let header = live_workspace(txn, workspace_doc_id).await?;
     let (field, value) = content.field();
     if let Some(doc_id) = file_at(txn, workspace_doc_id, path).await? {
