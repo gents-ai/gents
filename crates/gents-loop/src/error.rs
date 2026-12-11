@@ -364,8 +364,11 @@ fn classify_cause(
 /// M tokens ... resulted in N tokens`, xAI's `maximum prompt length is M ...
 /// contains N tokens`, and the generic `input is too long` / `exceeds the
 /// context window`. A 413 is a body-size limit, not a token overflow, so the
-/// status alone never reports one. This is the one reader of that text; the
-/// loop decides on the report.
+/// status alone never reports one. Anthropic refuses a model the account must
+/// buy usage credits for with a 429 `rate_limit_error` whose
+/// `error.details.error_code` is `credits_required`, within the body prefix
+/// the Claude Messages transport keeps. This is the one reader of that text;
+/// the loop decides on the report.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ProviderReport {
     pub context_overflow: Option<ContextOverflow>,
@@ -379,6 +382,10 @@ pub struct ProviderReport {
     pub reasoning_rejected: bool,
     pub permanent_status: bool,
     pub rejected_credentials_or_request: bool,
+    /// The provider serves this model only once the account buys usage
+    /// credits. Its status is a throttle's, so the retry policy is unchanged;
+    /// the report names why the retries cannot succeed on their own.
+    pub credits_required: bool,
     /// The failure text carries the `account-rotated` provider-limit marker:
     /// another account of the pool can serve the request now. Read from the
     /// marker, which `classify_failure_text` never sees.
@@ -436,6 +443,7 @@ impl ProviderReport {
             ]
             .iter()
             .any(|marker| lower.contains(marker)),
+            credits_required: lower.contains("credits_required"),
             account_limited: false,
         }
     }

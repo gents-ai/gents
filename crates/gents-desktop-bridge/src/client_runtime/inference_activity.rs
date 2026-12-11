@@ -13,7 +13,7 @@ impl crate::client_runtime::ClientRuntime {
     pub async fn read_inference_activity(
         &self,
         key: &InferenceKey,
-    ) -> anyhow::Result<Option<crate::client_runtime::InferenceActivity>> {
+    ) -> anyhow::Result<Option<crate::client_runtime::ObservedActivity>> {
         let target = crate::client_runtime::InferenceTarget {
             node: key.node.clone(),
             session: key.session.clone(),
@@ -116,6 +116,9 @@ impl crate::client_runtime::ClientRuntime {
             gents_inference::inference_observation::InferenceActivity::Retrying => {
                 crate::client_runtime::InferenceActivity::Retrying
             }
+            gents_inference::inference_observation::InferenceActivity::CreditsRequired => {
+                crate::client_runtime::InferenceActivity::CreditsRequired
+            }
         };
         let observation = crate::client_runtime::InferenceObservation {
             target,
@@ -124,6 +127,7 @@ impl crate::client_runtime::ClientRuntime {
             sequence: snapshot.sequence,
             observed_at: 0,
             activity,
+            refused_model: snapshot.refused_model,
         };
         Ok(self.finish_inference_observation(
             epoch,

@@ -109,6 +109,35 @@ fn anthropic_account_rate_limit_is_a_non_retryable_usage_limit() {
     );
 }
 
+/// Anthropic's refusal of a model the account must buy usage credits for, as
+/// the Claude Messages transport renders it: the body cut at its 512-byte prefix.
+const CLAUDE_CREDITS_REQUIRED: &str = r#"Claude Messages HTTP 429 Too Many Requests (request-id -) body={"type":"error","error":{"type":"rate_limit_error","message":"Usage credits are required for this model.","details":{"error_code":"credits_required","can_user_purchase_credits":true,"has_chargeable_saved_payment_method":true,"disabled_reason":"org_level_disabled","exhausted_included_allowance":false,"model":"claude-fable-5-2","model_display_name":"Fable","notice":{"title":"Fable requires usage credits","text":"Buy usage credits to keep using Fable or switch models to continue this chat.","cta":{"copy":"Buy"#;
+
+#[test]
+fn claude_credits_required_names_its_reason_and_keeps_the_throttle_retry() {
+    let classified =
+        crate::provider::error::classify_completion_error(&provider_error(CLAUDE_CREDITS_REQUIRED));
+
+    assert!(classified.report.credits_required);
+    assert_eq!(
+        crate::session_hook::RetryReason::of(&classified.report, "claude-fable-5-2"),
+        Some(crate::session_hook::RetryReason::CreditsRequired {
+            model: "claude-fable-5-2".into()
+        })
+    );
+    assert!(
+        matches!(classified.error, InferenceError::RateLimited { .. }) && classified.error.is_retryable(),
+        "{:?}",
+        classified.error
+    );
+
+    let throttled = crate::provider::error::classify_completion_error(&provider_error(
+        r#"Claude Messages HTTP 429 Too Many Requests (request-id -) body={"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}"#,
+    ));
+    assert!(!throttled.report.credits_required);
+    assert_eq!(crate::session_hook::RetryReason::of(&throttled.report, "claude-fable-5-2"), None);
+}
+
 fn http_402(body: String) -> crate::error::ClassifiedFailure {
     crate::provider::error::classify_completion_error(&http_error("402", &body))
 }

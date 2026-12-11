@@ -237,7 +237,7 @@ pub async fn session_snapshot(
                     && request.session_id.as_deref() == Some(session_id.as_str())
                     && request.node_did.as_deref() == Some(node)
             }) {
-                snapshot.inference_activity = crate::snapshot::read_session_inference_activity(
+                let inference = crate::snapshot::read_session_inference_activity(
                     core.as_ref(),
                     request,
                     node,
@@ -246,6 +246,8 @@ pub async fn session_snapshot(
                 )
                 .await
                 .map_err(BridgeError::classify_transport_error)?;
+                snapshot.inference_activity = inference.activity;
+                snapshot.inference_refused_model = inference.refused_model;
             }
         }
         apply_session_timeline_page_with_query(snapshot, timeline_limit, Some(&transcript_page))

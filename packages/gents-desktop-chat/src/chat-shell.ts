@@ -271,6 +271,14 @@ export function inferenceActivityStatus(
         detail: "The agent is waiting to retry the provider.",
         animated: true,
       };
+    case "credits_required":
+      return {
+        kind: "blocked",
+        label: "This model needs usage credits",
+        detail:
+          "The provider won't serve this model until the account buys usage credits. Change the model to continue.",
+        animated: false,
+      };
     case "unavailable":
       return {
         kind: "blocked",
