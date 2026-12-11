@@ -100,6 +100,6 @@ deriving instance Lean.ToJson for
 deriving instance Lean.ToJson for Pack.SourceBuild.Target
 
 attribute [conformance_function]
-  admission selectStep refusalFix buildGrants installGrants chain
+  admission selectStep refusalFix buildGrants installGrants chain publishedAlone
 
 end SourceInstall

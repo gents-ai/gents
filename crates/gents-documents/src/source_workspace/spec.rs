@@ -54,6 +54,8 @@ pub struct PluginSpec {
 #[serde(rename_all = "snake_case")]
 pub enum LensMode {
     Preset,
+    /// A WebAssembly module the author supplies at `entry`, as text or binary.
+    Module,
     Rust,
 }
 
@@ -62,6 +64,15 @@ pub enum LensMode {
 pub enum LensUse {
     Migration,
     View,
+}
+
+impl LensUse {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Migration => "migration",
+            Self::View => "view",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

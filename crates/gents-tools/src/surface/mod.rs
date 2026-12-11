@@ -182,6 +182,9 @@ pub struct SelfConfigToolConfig {
     pub preview: bool,
     pub enable_pack_install: bool,
     pub enable_pack_authority: bool,
+    /// Whether the Agent's Tools enable the schema tool, which installing a
+    /// lens or a view source needs.
+    pub enable_schema_tool: bool,
     pub process_ceiling: SelfConfigProcessCeiling,
     /// The request's selected plugin tools, which `config plugin run` calls
     /// as the agent's own tool call would.

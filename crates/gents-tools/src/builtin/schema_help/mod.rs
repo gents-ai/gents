@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 mod correction;
 mod help;
+mod migration;
 #[cfg(test)]
 mod tests;
 
@@ -192,7 +193,7 @@ pub struct SchemaTool {
     home: Option<std::path::PathBuf>,
     /// The calling agent and whether it holds the `tools` category of
     /// `config`: what a create receipt needs to say how the new collection
-    /// becomes writable.
+    /// becomes writable, and one of the grants binding a lens needs.
     caller: Option<(String, bool)>,
     skill_pointers: Arc<crate::skill_pointer::SkillPointers>,
 }
@@ -240,6 +241,20 @@ impl SchemaTool {
             *holds_tools = held;
         }
         self
+    }
+
+    /// Whether the caller holds the grants binding a lens needs
+    /// (`source_install::install_grants`): this tool is the schema tool, and
+    /// the tools category is the caller's.
+    fn lens_grants_held(&self) -> bool {
+        use crate::builtin::self_config::source_install::{install_grants, Grant};
+        install_grants(gents_documents::source_workspace::SourceKind::Lens)
+            .into_iter()
+            .all(|grant| match grant {
+                Grant::SchemaTool => true,
+                Grant::ToolsCategory => self.caller.as_ref().is_some_and(|(_, held)| *held),
+                Grant::PackAuthority | Grant::PackInstall => false,
+            })
     }
 
     /// The skills in the caller's catalog its help pages and failures name.
@@ -380,7 +395,7 @@ impl SchemaTool {
         };
         let allowed: &[&str] = match words.as_slice() {
             ["collection", "create"] => &["sdl"],
-            ["collection", "update"] => &["patch"],
+            ["collection", "update"] => &["patch", "migration"],
             ["view", "create"] => &["query", "sdl"],
             ["migration", "set"] => &["config"],
             ["collection", "list"] => &["scope"],
@@ -472,6 +487,19 @@ impl SchemaTool {
             "preview returns a digest; omit options.digest while previewing"
         );
         let mut sdl_warnings = Vec::new();
+        let migration = match (words.as_slice(), args.options.get("migration")) {
+            (["collection", "update"], Some(migration)) => Some(
+                migration::observe(
+                    access,
+                    &self.node_did,
+                    self.home.as_deref(),
+                    migration,
+                    self.lens_grants_held(),
+                )
+                .await?,
+            ),
+            _ => None,
+        };
         let before = match words.as_slice() {
             ["collection", "create"] | ["view", "create"] => {
                 if words[0] == "view" {
@@ -599,17 +627,19 @@ impl SchemaTool {
             _ => unreachable!(),
         };
         let intent = args;
-        let digest = format!(
-            "sha256:{:x}",
-            Sha256::digest(serde_json::to_vec(
-                &json!({"intent":intent,"before":before})
-            )?)
-        );
+        let mut bound = json!({"intent":intent,"before":before});
+        if let Some(migration) = &migration {
+            bound["migration"] = migration.seen();
+        }
+        let digest = format!("sha256:{:x}", Sha256::digest(serde_json::to_vec(&bound)?));
         if command.preview {
             let mut preview = json!({"committed":false,"digest":digest,"command":args.argv,"target_id":args.target_id,"before":before,
                 "effect":help::effect(&words),
                 "validation":"Input shape and observed schema checked. DefraDB validates and authorizes publication when applied; preview is not a transaction.",
                 "next_call":{"tool":DB_TOOL_NAME,"args":db_schema_args(&apply_call(args, &digest))}});
+            if let Some(migration) = &migration {
+                preview["migration"] = migration.seen();
+            }
             if !sdl_warnings.is_empty() {
                 preview["warnings"] = json!(sdl_warnings);
             }
@@ -653,9 +683,19 @@ impl SchemaTool {
                     .context("patch must be an array")?
                     .clone();
                 patch.insert(0,json!({"op":"test","path":format!("/{}/VersionID",target()?),"value":before["VersionID"]}));
-                access
-                    .patch_collection_schema(target()?, &Value::Array(patch))
-                    .await?
+                match &migration {
+                    Some(migration) => {
+                        migration
+                            .apply(access, target()?, &Value::Array(patch))
+                            .await?;
+                        json!({"collection":access.collection_version(target()?).await?,"migration":migration.seen()})
+                    }
+                    None => {
+                        access
+                            .patch_collection_schema(target()?, &Value::Array(patch))
+                            .await?
+                    }
+                }
             }
             ["version", "activate"] => {
                 access.activate_collection_version(target()?).await?;

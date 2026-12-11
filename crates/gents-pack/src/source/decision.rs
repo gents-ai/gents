@@ -1,7 +1,7 @@
 //! What a build that ran amounts to (Lean `Pack.SourceBuild`). The runtime
 //! computes the verdict from what it ran; nothing a compiler prints is read.
 
-use gents_documents::source_workspace::SourceKind;
+use gents_documents::source_workspace::{LensMode, SourceKind, SourceSpec};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,15 +56,31 @@ pub struct CheckResult {
     pub detail: Option<String>,
 }
 
-/// What a build compiles: a kind, and for a lens whether it is a preset.
+/// What a build compiles: a kind, and for a lens whether it is a preset, a
+/// module its author supplies, or Rust.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Target {
     Plugin,
     LensPreset,
+    LensModule,
     LensRust,
     Page,
     View,
+}
+
+/// What building `spec` compiles.
+pub fn target_of(spec: &SourceSpec) -> Target {
+    match spec {
+        SourceSpec::Plugin(_) => Target::Plugin,
+        SourceSpec::Lens(lens) => match lens.mode {
+            LensMode::Preset => Target::LensPreset,
+            LensMode::Module => Target::LensModule,
+            LensMode::Rust => Target::LensRust,
+        },
+        SourceSpec::Page(_) => Target::Page,
+        SourceSpec::View(_) => Target::View,
+    }
 }
 
 /// Whether building the target runs a program other than Gents on the host,
@@ -72,7 +88,7 @@ pub enum Target {
 pub fn host_compiler(target: Target) -> bool {
     match target {
         Target::Plugin | Target::LensRust => true,
-        Target::LensPreset | Target::Page | Target::View => false,
+        Target::LensPreset | Target::LensModule | Target::Page | Target::View => false,
     }
 }
 

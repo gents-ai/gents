@@ -64,6 +64,10 @@ fn wrapped(wrapper: &str, failure: AccessFailure, erasure: Erasure) -> AccessCla
         "schema_install_error_config_client" => {
             classify_erased(erasure, SchemaInstallError::ConfigClient(access))
         }
+        "schema_change_error_client" => classify_erased(
+            erasure,
+            crate::config_client::schema_gate::SchemaChangeError::Client(access),
+        ),
         "agent_self_config_permission_error_access" => {
             classify_owner(erasure, AgentSelfConfigPermissionError::Access(access))
         }

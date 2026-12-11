@@ -23,11 +23,12 @@ namespace Pack.SourceBuild
 open SourceWorkspace (Kind)
 
 /-- What is built. A plugin is compiled by a host toolchain; a lens is a
-prebuilt preset or Rust source; a page is bundled in process; a view has no
-code. -/
+prebuilt preset, a WebAssembly module its author supplies as text or binary,
+or Rust source; a page is bundled in process; a view has no code. -/
 inductive Target where
   | plugin
   | lensPreset
+  | lensModule
   | lensRust
   | page
   | view
@@ -36,6 +37,7 @@ inductive Target where
 def kindOf : Target → Kind
   | .plugin => .plugin
   | .lensPreset => .lens
+  | .lensModule => .lens
   | .lensRust => .lens
   | .page => .page
   | .view => .view
@@ -55,11 +57,14 @@ inductive Place where
 Every plugin language is compiled by a host toolchain (rust, go, c, js, ts
 and python through the plugin compiler), and a Rust lens by cargo. Decision:
 a language is admitted here only together with the files its toolchain obeys
-in `SourceWorkspace.obeyedNames`, so no authored file steers a host program. -/
+in `SourceWorkspace.obeyedNames`, so no authored file steers a host program.
+A lens module is assembled from WebAssembly text by Gents in process, so no
+host program runs for it. -/
 def hostCompiler : Target → Bool
   | .plugin => true
   | .lensRust => true
   | .lensPreset => false
+  | .lensModule => false
   | .page => false
   | .view => false
 
@@ -90,7 +95,8 @@ theorem nothing_but_a_compile_leaves_the_runtime (target : Target) (step : Step)
   cases step <;> simp_all [place]
 
 /-- Pack authority is needed exactly by the targets a host program builds:
-a plugin and a Rust lens. A preset, a page and a view need none. -/
+a plugin and a Rust lens. A preset, a lens module, a page and a view need
+none. -/
 theorem pack_authority_is_needed_exactly_by_a_host_build (target : Target) :
     packAuthorityRequired target = true ↔ target = .plugin ∨ target = .lensRust := by
   cases target <;> decide
@@ -347,13 +353,37 @@ structure Export where
   results : List ValType
   deriving DecidableEq, Repr
 
-/-- What the inspector reads from a module's import and export sections.
+/-- What the inspector reads from a module: its import and export sections,
+how many memories and tables it defines, whether it names a start function,
+and the largest initial size among its defined memories (in 64 KiB pages)
+and tables (in elements), each zero when it defines none.
 External premise (the WebAssembly binary format): export names are unique
 within a module, so a name has at most one export. -/
 structure Module where
   imports : List Import
   exports : List Export
+  memories : Nat
+  tables : Nat
+  start : Bool
+  initialPages : Nat
+  initialElements : Nat
   deriving DecidableEq, Repr
+
+/-- The largest initial memory a module may define, in 64 KiB pages: 16 MiB.
+External premise (defradb.rs lens sandbox): the restrictive sandbox bounds
+each instance's memory at 64 MiB while it runs, and instantiation reserves
+the initial memory before the first document. Decision: a module whose
+initial memory alone would take a quarter of that limit is refused at build,
+so the room a lens grows into is the documents', not its declaration's. -/
+def maxInitialPages : Nat := 256
+
+/-- The largest initial table a module may define, in elements.
+External premise (defradb.rs lens sandbox, wasmtime `StoreLimits`): the
+pinned limiter bounds memory and the count of tables, not their elements, so
+neither instantiation nor `table.grow` is bounded by the host. Decision: the
+build refuses an initial table above this, which a lens's indirect calls
+never need; bounding growth is the host's. -/
+def maxInitialElements : Nat := 10000
 
 /-- What the workspace's `spec` and cases ask of the module: `inverse` when the
 spec sets it or a case round-trips, `set_param` when the spec has arguments. -/
@@ -365,6 +395,11 @@ structure Needs where
 inductive Abi where
   | admitted
   | foreignImport
+  | startFunction
+  | manyMemories
+  | manyTables
+  | largeMemory
+  | largeTable
   | missingMemory
   | missingExport
   | wrongExportKind
@@ -406,32 +441,72 @@ def setParam (module : Module) : Found := find module "set_param" .function [.i3
 def hostExports (module : Module) : List Found :=
   [memory module, alloc module, transform module, inverse module, setParam module]
 
-/-- Whether DefraDB's lens host can run the module.
+/-- What the module holds before the host reads a document.
 
-External premise (defradb.rs lens host): the host supplies one import, the
-function `lens.next: () -> i32`, reads the exported `memory`, and calls
-`alloc: (i32) -> i32`, `transform: () -> i32`, `inverse: () -> i32` when a
-migration runs backwards, and `set_param: (i32) -> i32` when the lens has
-arguments.
+External premise (WebAssembly, the wasmtime instance the host makes per
+call): a start function runs at instantiation, before the host reads a
+document, and instantiation reserves every defined memory and table at its
+initial size.
 
-Decision: any other import, of any kind, is refused, so a module that expects
-WASI, a host function or an imported memory is refused at build and not at
-the first document. An export under one of the host's five names is refused
-when it is of another kind or another signature, even when this workspace
-would not call it: a memory exported as `inverse` is a mistake, not an absent
-inverse. Exports under any other name (a `__heap_base` global) are ignored.
-The refusals are ordered: imports, a host name of the wrong kind, a missing
-memory or required function, a wrong signature, then what this workspace
-needs. -/
-def abiAdmitted (module : Module) (needs : Needs) : Abi :=
-  if !module.imports.all lensNext then .foreignImport
-  else if (hostExports module).contains .wrongKind then .wrongExportKind
+Decision: a start function, more than one memory or table, and an initial
+memory or table above `maxInitialPages` or `maxInitialElements` are refused,
+in that order, so what one instance holds before its first document is
+bounded at build. -/
+def shapeAdmitted (module : Module) : Abi :=
+  if module.start then .startFunction
+  else if 1 < module.memories then .manyMemories
+  else if 1 < module.tables then .manyTables
+  else if maxInitialPages < module.initialPages then .largeMemory
+  else if maxInitialElements < module.initialElements then .largeTable
+  else .admitted
+
+/-- Whether the module exports what the host calls.
+
+External premise (defradb.rs lens host): the host reads the exported
+`memory`, and calls `alloc: (i32) -> i32`, `transform: () -> i32`,
+`inverse: () -> i32` when a migration runs backwards, and
+`set_param: (i32) -> i32` when the lens has arguments.
+
+Decision: an export under one of the host's five names is refused when it is
+of another kind or another signature, even when this workspace would not call
+it: a memory exported as `inverse` is a mistake, not an absent inverse.
+Exports under any other name (a `__heap_base` global) are ignored. The
+refusals are ordered: a host name of the wrong kind, a missing memory or
+required function, a wrong signature, then what this workspace needs. -/
+def exportsAdmitted (module : Module) (needs : Needs) : Abi :=
+  if (hostExports module).contains .wrongKind then .wrongExportKind
   else if memory module != .ok then .missingMemory
   else if alloc module == .missing || transform module == .missing then .missingExport
   else if (hostExports module).contains .wrongSignature then .wrongSignature
   else if needs.inverse && inverse module != .ok then .missingInverse
   else if needs.setParam && setParam module != .ok then .missingSetParam
   else .admitted
+
+/-- Whether DefraDB's lens host can run the module.
+
+External premise (defradb.rs lens host): the host supplies one import, the
+function `lens.next: () -> i32`.
+
+Decision: any other import, of any kind, is refused, so a module that expects
+WASI, a host function or an imported memory is refused at build and not at
+the first document. The refusals are ordered: imports, then the module's
+structure (`shapeAdmitted`), then its exports (`exportsAdmitted`). -/
+def abiAdmitted (module : Module) (needs : Needs) : Abi :=
+  if !module.imports.all lensNext then .foreignImport
+  else if shapeAdmitted module != .admitted then shapeAdmitted module
+  else exportsAdmitted module needs
+
+private theorem admitted_parts (module : Module) (needs : Needs)
+    (admitted : abiAdmitted module needs = .admitted) :
+    module.imports.all lensNext = true ∧ shapeAdmitted module = .admitted ∧
+      exportsAdmitted module needs = .admitted := by
+  unfold abiAdmitted at admitted
+  by_cases foreign : module.imports.all lensNext = true
+  · by_cases shaped : shapeAdmitted module = .admitted
+    · simp [foreign, shaped] at admitted
+      exact ⟨foreign, shaped, admitted⟩
+    · simp [foreign, shaped] at admitted
+  · simp [foreign] at admitted
 
 theorem a_foreign_import_is_refused (module : Module) (needs : Needs)
     (foreign : module.imports.all lensNext = false) :
@@ -453,6 +528,18 @@ private theorem found_or_absent (found : Found) (kind : found ≠ .wrongKind)
     (signature : found ≠ .wrongSignature) : found = .ok ∨ found = .missing := by
   cases found <;> simp_all
 
+/-- What an admitted module holds before its first document is bounded: no
+start function, at most one memory and one table, each within its cap. -/
+theorem an_admitted_module_is_bounded (module : Module) (needs : Needs)
+    (admitted : abiAdmitted module needs = .admitted) :
+    module.start = false ∧ module.memories ≤ 1 ∧ module.tables ≤ 1 ∧
+      module.initialPages ≤ maxInitialPages ∧ module.initialElements ≤ maxInitialElements := by
+  have shaped := (admitted_parts module needs admitted).2.1
+  unfold shapeAdmitted at shaped
+  split_ifs at shaped with started memories tables pages elements
+  exact ⟨by simpa using started, Nat.not_lt.mp memories, Nat.not_lt.mp tables,
+    Nat.not_lt.mp pages, Nat.not_lt.mp elements⟩
+
 theorem an_admitted_module_meets_the_host (module : Module) (needs : Needs)
     (admitted : abiAdmitted module needs = .admitted) :
     module.imports.all lensNext = true ∧ memory module = .ok ∧ alloc module = .ok ∧
@@ -461,8 +548,9 @@ theorem an_admitted_module_meets_the_host (module : Module) (needs : Needs)
       (setParam module = .ok ∨ setParam module = .missing) ∧
       (needs.inverse = true → inverse module = .ok) ∧
       (needs.setParam = true → setParam module = .ok) := by
-  unfold abiAdmitted at admitted
-  split_ifs at admitted with foreign mistyped noMemory missing mismatched noInverse noSetParam
+  obtain ⟨foreign, -, exported⟩ := admitted_parts module needs admitted
+  unfold exportsAdmitted at exported
+  split_ifs at exported with mistyped noMemory missing mismatched noInverse noSetParam
   have kinds : ∀ found ∈ hostExports module, found ≠ .wrongKind := fun found member wrong =>
     mistyped (by simpa [wrong] using member)
   have signatures : ∀ found ∈ hostExports module, found ≠ .wrongSignature :=
@@ -474,7 +562,7 @@ theorem an_admitted_module_meets_the_host (module : Module) (needs : Needs)
   have inverseFound := either (inverse module) (by simp [hostExports])
   have setParamFound := either (setParam module) (by simp [hostExports])
   simp only [Bool.or_eq_true, beq_iff_eq, not_or] at missing
-  refine ⟨by simpa using foreign, by simpa using noMemory, allocFound.resolve_right missing.1,
+  refine ⟨foreign, by simpa using noMemory, allocFound.resolve_right missing.1,
     transformFound.resolve_right missing.2, inverseFound, setParamFound, fun needed => ?_,
     fun needed => ?_⟩
   · simpa [needed] using noInverse
@@ -483,21 +571,34 @@ theorem an_admitted_module_meets_the_host (module : Module) (needs : Needs)
 /-- The refusal the review found missing: a host name exported as another
 kind is refused whether or not this workspace needs it. -/
 theorem a_host_name_of_another_kind_is_refused (module : Module) (needs : Needs)
-    (imports : module.imports.all lensNext = true)
+    (imports : module.imports.all lensNext = true) (shaped : shapeAdmitted module = .admitted)
     (mistyped : .wrongKind ∈ hostExports module) :
     abiAdmitted module needs = .wrongExportKind := by
-  have found : (hostExports module).contains .wrongKind = true := by simpa using mistyped
-  unfold abiAdmitted
-  rw [if_neg (by simp [imports]), if_pos found]
+  simp [abiAdmitted, exportsAdmitted, imports, shaped, mistyped]
 
-/-- A migration case is admitted when every input document produced exactly
-one output document with the same `_docID`. -/
+/-- A start function is refused before anything about the exports: it would
+run at instantiation, before the host reads a document. -/
+theorem a_start_function_is_refused (module : Module) (needs : Needs)
+    (imports : module.imports.all lensNext = true) (started : module.start = true) :
+    abiAdmitted module needs = .startFunction := by
+  simp [abiAdmitted, shapeAdmitted, imports, started]
+
+/-- A migration case is admitted when every input document, run alone,
+produced exactly one output document that kept its concrete `_docID`.
+
+External premise (defradb.rs schema migration): DefraDB runs a migration over
+one document at a time, each call a fresh instance, and keys the output by
+the input's `_docID`. Decision: so a migration case runs each input document
+as a stream of its own; `sameCount` is that every such run yielded exactly
+one document, and `sameDocIds` that each kept the `_docID` it was given. An
+input with no `_docID` is given a distinct concrete one, which the output
+must carry back unchanged; a missing, changed or null `_docID` is not kept. -/
 def migrationCaseAdmitted (sameCount sameDocIds : Bool) : Bool := sameCount && sameDocIds
 
 /-- How one lens case ended. Decision: a case of a lens built for a migration
-fails when it dropped, added or re-keyed a document, even when its output is
-what the case expects, because DefraDB applies a migration document by
-document. -/
+fails when any document, run alone as DefraDB runs it, was dropped, doubled
+or re-keyed, even when the outputs are what the case expects; a view runs
+the case's documents as one stream and only its output is compared. -/
 def caseOutcome (use : Use) (matchesExpected sameCount sameDocIds : Bool) :
     Pack.SourceBuild.CaseOutcome :=
   if !matchesExpected then .failed
@@ -512,6 +613,74 @@ theorem a_migration_case_keeps_every_document (matchesExpected sameCount sameDoc
 theorem a_view_case_only_matches (matchesExpected sameCount sameDocIds : Bool) :
     caseOutcome .view matchesExpected sameCount sameDocIds = .passed ↔ matchesExpected = true := by
   cases matchesExpected <;> cases sameCount <;> cases sameDocIds <;> decide
+
+/-- The presets that move a member: `rename` writes the source member under the
+destination key and drops the source, `copy` writes it there and keeps it. -/
+inductive Move where
+  | rename
+  | copy
+  deriving DecidableEq, Repr
+
+/-- The two members of one document a move reads, by value; every other
+member passes through as it is. -/
+structure Members where
+  source : Option Nat
+  destination : Option Nat
+  deriving DecidableEq, Repr
+
+/-- A move run forward over one document: `none` is the lens refusing it (the
+module traps), `some` the document it yields.
+
+Decision: a document that already has the destination is refused, because
+writing over that member loses a value no inverse gives back; a document
+without the source passes unchanged. -/
+def moveForward (move : Move) (doc : Members) : Option Members :=
+  if doc.destination.isSome then none
+  else match move, doc.source with
+    | _, none => some doc
+    | .rename, some value => some ⟨none, some value⟩
+    | .copy, some value => some ⟨some value, some value⟩
+
+/-- A move's inverse over one document. Decision: rename's inverse renames
+back and refuses a document that already has the source, for the reason
+forward refuses one with the destination; copy's inverse removes the
+destination. -/
+def moveInverse (move : Move) (doc : Members) : Option Members :=
+  match move with
+  | .rename => if doc.source.isSome then none else some ⟨doc.destination, none⟩
+  | .copy => some ⟨doc.source, none⟩
+
+/-- A move preset's module over one document, forward or inverse. -/
+def moveRun (move : Move) (inverse : Bool) (doc : Members) : Option Members :=
+  if inverse then moveInverse move doc else moveForward move doc
+
+/-- The inverse each move ships is genuine: it gives back every document
+forward does not refuse. -/
+theorem a_move_round_trips (move : Move) (doc after : Members)
+    (moved : moveForward move doc = some after) : moveInverse move after = some doc := by
+  obtain ⟨source, destination⟩ := doc
+  cases destination with
+  | some _ => simp [moveForward] at moved
+  | none =>
+    cases move <;> cases source <;> simp [moveForward] at moved <;> subst moved <;>
+      simp [moveInverse]
+
+/-- Forward never drops a destination member: a document that has one is
+refused, not overwritten. -/
+theorem a_move_never_drops_a_destination (move : Move) (doc : Members)
+    (present : doc.destination.isSome = true) : moveForward move doc = none := by
+  simp [moveForward, present]
+
+/-- Forward never loses the source's value: what it yields carries it under
+the destination, or is the document unchanged when there is no source. -/
+theorem a_move_keeps_the_source_value (move : Move) (doc after : Members)
+    (moved : moveForward move doc = some after) :
+    after.destination = doc.source ∧ (move = .copy → after.source = doc.source) := by
+  obtain ⟨source, destination⟩ := doc
+  cases destination with
+  | some _ => simp [moveForward] at moved
+  | none =>
+    cases move <;> cases source <;> simp [moveForward] at moved <;> subst moved <;> simp
 
 /-- The required check rows of a lens build: the ABI, and for a preset that it
 serves the use its `spec` names. Rust source has no preset to refuse. -/

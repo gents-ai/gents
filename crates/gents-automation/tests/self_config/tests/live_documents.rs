@@ -20,7 +20,16 @@ async fn fileless_tool_guarded(
     home: &std::path::Path,
     no_lockout: bool,
 ) -> (SelfConfigFixture, Vec<Box<dyn ToolDyn>>) {
-    fileless_tool_under(label, home, no_lockout, None).await
+    fileless_tool_under(label, home, no_lockout, None, false).await
+}
+
+/// A fileless agent whose Tools also enable the schema tool, which
+/// installing a lens or a view source needs.
+pub(super) async fn fileless_schema_tool(
+    label: &str,
+    home: &std::path::Path,
+) -> (SelfConfigFixture, Vec<Box<dyn ToolDyn>>) {
+    fileless_tool_under(label, home, false, None, true).await
 }
 
 /// `ceiling_plugins` is the process ceiling's plugin allowlist; `None` admits all.
@@ -29,6 +38,7 @@ async fn fileless_tool_under(
     home: &std::path::Path,
     no_lockout: bool,
     ceiling_plugins: Option<BTreeSet<String>>,
+    schema_tool: bool,
 ) -> (SelfConfigFixture, Vec<Box<dyn ToolDyn>>) {
     let fixture = gents_automation::test_support::self_config_fixture(label).await;
     fixture.grant_selected_configuration().await;
@@ -40,6 +50,7 @@ async fn fileless_tool_under(
     tool_config.enable_pack_install = true;
     tool_config.enable_pack_authority = true;
     tool_config.ceiling_plugins = ceiling_plugins;
+    tool_config.enable_schema_tool = schema_tool;
     assert_eq!(
         tool_config.process_ceiling.file_mode,
         gents_documents::FileToolMode::Off
@@ -74,7 +85,7 @@ pub(super) async fn ok(tools: &[Box<dyn ToolDyn>], args: Value) -> Value {
         .unwrap_or_else(|error| panic!("{args}: {error}"))
 }
 
-const MODULE: &str = "import { NAV_AREA, PLUGIN_PAGE_AREA } from '@gents/ux-sdk'\n\
+pub(super) const MODULE: &str = "import { NAV_AREA, PLUGIN_PAGE_AREA } from '@gents/ux-sdk'\n\
 import { jsx } from 'react/jsx-runtime'\n\
 export default { id: 'notes', name: 'Notes', register(ctx) {\n\
   ctx.registerMany([\n\
@@ -766,6 +777,7 @@ async fn plugin_run_drives_the_rounds_a_tool_call_does() {
         home.path(),
         false,
         Some(BTreeSet::from(["other".to_owned()])),
+        false,
     )
     .await;
     let refused = call(

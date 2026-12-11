@@ -712,7 +712,8 @@ def buildGrants (target : Pack.SourceBuild.Target) : List Grant :=
   else [.toolsCategory]
 
 /-- The grants publishing a kind needs. A lens is published only by the
-migration or view that names it, through the schema tool. -/
+migration or view that names it, through the schema tool (`publishedAlone`),
+so these are the grants a view or migration needs of each lens it binds. -/
 def installGrants : Kind → List Grant
   | .plugin => [.toolsCategory, .packInstall]
   | .page => [.toolsCategory]
@@ -765,5 +766,24 @@ def chain : Kind → Chain
 theorem a_chained_build_never_changes_the_schema_unseen (kind : Kind)
     (schema : Grant.schemaTool ∈ installGrants kind) : chain kind ≠ .installNow := by
   cases kind <;> simp_all [installGrants, chain]
+
+/-- Whether `source install` publishes a workspace of this kind by itself.
+Decision: a lens is published only inside the view or migration that binds
+it, where its build and its use are pinned and checked (`admittedWith`);
+installed alone it would register a lens nothing reads and no use checks, so
+an install of a lens workspace is refused and names the plans that bind it. -/
+def publishedAlone : Kind → Bool
+  | .lens => false
+  | _ => true
+
+theorem only_a_lens_is_never_published_alone (kind : Kind) :
+    publishedAlone kind = false ↔ kind = .lens := by
+  cases kind <;> decide
+
+/-- What `source install` never publishes alone, a verified build never
+chains into either. -/
+theorem a_lens_is_neither_installed_nor_chained_alone (kind : Kind) :
+    publishedAlone kind = false ↔ chain kind = .nothing := by
+  cases kind <;> decide
 
 end SourceInstall

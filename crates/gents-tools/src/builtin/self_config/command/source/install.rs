@@ -1,48 +1,91 @@
 //! `source preview install` and `source install`: the staged admission of
-//! `source_install::install_admission`, then one publication through the
-//! pack owner, which installs the sealed archive and moves every staged pin
-//! in the same transaction or publishes nothing.
+//! `source_install::install_admission` (its reads are `source_admission`'s),
+//! then one publication through the target's owner. A plugin is published by
+//! the pack owner, which moves every staged pin in the same transaction or
+//! publishes nothing, and a page by the page owner, each in a transaction
+//! that reads the source fence again first. A view is published in a schema
+//! transaction its actor owns, which holds its fence and its lens's again
+//! before it changes anything (`source_admission::hold_in`). A lens is never
+//! published alone (`source_install::published_alone`): the view or
+//! migration that binds it publishes it.
 
-use super::receipts::new_attempt;
+use super::receipts::{new_attempt, Attestation};
 use super::*;
-use crate::builtin::self_config::source_install::{
-    artifact_read, install_admission, install_grants, refusal_fix, select_receipt, ArtifactRead,
-    Candidate, Fix, Grant, PreviewRead, ReceiptRead, Sealed, Step, WorkspaceRead,
+use crate::builtin::self_config::source_admission::{
+    coordinate_of, hold_in, read_fences, LensRead, Observed, SealedBuild, SourceFence,
+    SourceFenceRefusal, SourceReads,
 };
-use futures::future::BoxFuture;
-use gents_documents::source_workspace::{attested_receipts, StoredReceipt};
+use crate::builtin::self_config::source_install::{
+    install_grants, lenses_admission, published_alone, refusal_fix, Fix, Grant, Plan, PreviewRead,
+    Step,
+};
+use gents_documents::source_workspace::{LensBinding, SourceSpec, StoredReceipt, StoredWorkspace};
 use gents_pack::pack::node_packs::PublicationGuards;
 use gents_pack::pack::store::PackStore;
 use gents_pack::pack::{
     plan_archive_pins, PackSource, PinMigrationError, PinPlan, PinRefusal, PinsToMove, Publication,
-    PublicationFence,
+    PublicationFence as _,
 };
-use gents_pack::source::{open_sealed, SealedArchive};
-use gents_protocol::error_chain::PassedThrough;
-use gents_store::config_client::ConfigApplyTxn;
-use gents_store::local::scratch::{ScratchClass, ScratchRoot};
+use gents_pack::source::page::SealedPage;
+use gents_pack::source::view::SealedView;
+use gents_pack::source::SealedArchive;
+use gents_store::config_client::schema_gate::{SchemaCall, SchemaChangeError};
 
-/// What the stages of one admission read.
+/// What a preview binds beside the receipt and the sealed bytes: the pin
+/// plan of a plugin, the revision of the page a page replaces (none when it
+/// creates one), or the lens a view reads through.
 #[derive(Default)]
-pub(super) struct Observed {
-    pub(super) workspace: Option<StoredWorkspace>,
-    pub(super) digest_now: Option<String>,
-    pub(super) receipt: Option<StoredReceipt>,
-    pub(super) sealed: Option<SealedArchive>,
-    pub(super) pins: Option<PinPlan>,
+pub(super) struct Bound {
+    pins: Option<PinPlan>,
+    page: Option<Option<String>>,
+    lens: Option<LensRead>,
 }
 
-impl Observed {
+/// The revision of a stored page document, or none when there is no page.
+fn page_revision(stored: &serde_json::Map<String, Value>) -> Option<String> {
+    (!stored.is_empty()).then(|| {
+        gents_pack::plugin::store::content_digest_hex(
+            Value::Object(stored.clone()).to_string().as_bytes(),
+        )
+    })
+}
+
+/// A lens named to `source install`, which a lens is not published by.
+fn lens_alone(id: &str) -> CommandGuidance {
+    CommandGuidance {
+        message: format!(
+            "source {id} is a lens, which is not installed alone: a view publishes it by naming it in spec.lens, and a schema collection update applies a migration lens with options.migration {{\"Lenses\":[{{\"Source\":\"{id}\"}}]}}. Nothing was installed."
+        ),
+        next_call: json!({"argv":["source","list"],"options":{"kind":"view"}}),
+    }
+}
+
+/// One admission: the step it reached and what it read.
+pub(super) struct Admission {
+    pub(super) step: Step,
+    pub(super) observed: Observed,
+    bound: Bound,
+}
+
+impl Admission {
     /// What a preview shows and an install presents back: the receipt, the
-    /// exact sealed bytes and the pin plan, with the installation and every
-    /// Tools before value it read (Lean `SourceInstall.PreviewRead`).
+    /// exact sealed bytes and what the plan binds (Lean
+    /// `SourceInstall.PreviewRead`).
     fn token(&self) -> Option<String> {
-        let (receipt, sealed, pins) = (
-            self.receipt.as_ref()?,
-            self.sealed.as_ref()?,
-            self.pins.as_ref()?,
+        let (receipt, sealed) = (
+            self.observed.receipt.as_ref()?,
+            self.observed.sealed.as_ref()?,
         );
-        let bound = json!([receipt.doc_id, sealed.archive_digest, pins.digest()]);
+        let plan = match sealed {
+            SealedBuild::Plugin(_) => json!(self.bound.pins.as_ref()?.digest()),
+            SealedBuild::View(_) => json!(self.bound.lens.as_ref().map(|lens| json!([
+                lens.receipt.as_ref().map(|receipt| &receipt.doc_id),
+                lens.observed.cid
+            ]))),
+            SealedBuild::Page(_) => json!(self.bound.page.as_ref()?),
+            SealedBuild::Lens(_) => Value::Null,
+        };
+        let bound = json!([receipt.doc_id, sealed.archive_digest(), plan]);
         Some(format!(
             "sha256:{}",
             gents_pack::plugin::store::content_digest_hex(bound.to_string().as_bytes())
@@ -60,99 +103,6 @@ pub(super) enum Presented<'a> {
     /// The build receipt this call just wrote: `source build` with `install`
     /// installs exactly that build.
     Build(&'a str),
-}
-
-/// The admitted inputs of an install, read again in its publishing
-/// transaction: the workspace still digests to what the receipt built, and
-/// the Node's newest build receipt is still the admitted one and current.
-struct SourceFence {
-    node: identity::Did,
-    workspace_doc_id: String,
-    receipt_doc_id: String,
-}
-
-/// An install whose admitted inputs changed before it published.
-#[derive(Debug, thiserror::Error)]
-#[error("the source this install was admitted from changed before it published")]
-pub(super) struct SourceFenceRefusal {
-    step: Step,
-}
-
-impl SourceFenceRefusal {
-    /// The admission step the fence refused with, if `error` carries one.
-    fn in_chain(error: &(dyn std::error::Error + 'static)) -> Option<Step> {
-        gents_protocol::error_chain::find_source::<Self>(error).map(|refusal| refusal.step)
-    }
-}
-
-/// The Node's newest build receipt of the workspace, what it answers, and
-/// the workspace's digest now, in the caller's transaction (Lean
-/// `SourceInstall.selectReceipt`).
-async fn select_build_in(
-    txn: &ConfigApplyTxn<'_>,
-    node: &identity::Did,
-    workspace_doc_id: &str,
-) -> Result<(ReceiptRead, Option<StoredReceipt>, Option<String>), SourceWorkspaceError> {
-    let digest_now = read_tree(txn, workspace_doc_id)
-        .await?
-        .and_then(|tree| tree.digest());
-    let attested = attested_receipts(txn, node, workspace_doc_id, Some("build")).await?;
-    let candidates = attested
-        .others
-        .iter()
-        .map(|(_, owner)| Candidate {
-            owner: *owner,
-            verified: false,
-            digest_current: false,
-        })
-        .chain(attested.own.iter().map(|receipt| Candidate {
-            owner: gents_documents::source_workspace::OwnerRead::ThisNode,
-            verified: receipt.document.outcome == "verified",
-            digest_current: digest_now.as_deref() == Some(receipt.document.source_digest.as_str()),
-        }));
-    let read = select_receipt(candidates);
-    Ok((read, attested.own.last().cloned(), digest_now))
-}
-
-impl PublicationFence for SourceFence {
-    fn holds<'t>(
-        &'t self,
-        txn: &'t ConfigApplyTxn<'_>,
-    ) -> BoxFuture<'t, Result<(), PassedThrough>> {
-        Box::pin(async move {
-            let (read, own, digest_now) = select_build_in(txn, &self.node, &self.workspace_doc_id)
-                .await
-                .map_err(PassedThrough::error)?;
-            let workspace = if digest_now.is_some() {
-                WorkspaceRead::Present
-            } else {
-                WorkspaceRead::Deleted
-            };
-            let step = match install_admission(
-                true,
-                workspace,
-                read,
-                ArtifactRead::Matches,
-                PreviewRead::Matches,
-            ) {
-                Step::Admit
-                    if own.as_ref().map(|receipt| receipt.doc_id.as_str())
-                        != Some(self.receipt_doc_id.as_str()) =>
-                {
-                    Step::RefusePreviewMismatch
-                }
-                step => step,
-            };
-            match step {
-                Step::Admit => Ok(()),
-                step => Err(PassedThrough::error(SourceFenceRefusal { step })),
-            }
-        })
-    }
-}
-
-pub(super) fn coordinate_of(id: &str) -> String {
-    format!("{}/{id}", gents_documents::PLUGIN_SOURCE_NAMESPACE)
 }
 
 fn grant_name(grant: Grant) -> &'static str {
@@ -241,6 +191,128 @@ fn refusal(
     CommandGuidance { message, next_call }
 }
 
+/// A view's lens that its install cannot bind, and the call that fixes it.
+fn lens_refusal(id: &str, binding: &LensBinding, lens: Option<&LensRead>) -> CommandGuidance {
+    let Some(lens) = lens.filter(|lens| lens.observed.admission == Step::Admit) else {
+        return CommandGuidance {
+            message: format!(
+                "source {id} reads through lens {}, which cannot be bound: {}. Nothing was installed.",
+                binding.source,
+                lens.map_or_else(|| "it was not read".to_owned(), LensRead::refusal)
+            ),
+            next_call: json!({"argv":["source","build",binding.source]}),
+        };
+    };
+    CommandGuidance {
+        message: format!(
+            "source {id} pins lens {} at {}, but its verified build is {} for use {}; a view binds the build its spec.lens.cid names, built for use view. Nothing was installed.",
+            binding.source,
+            binding.cid,
+            lens.observed.cid,
+            lens.observed.lens_use.as_str()
+        ),
+        next_call: json!({"argv":["source","update",id],"set":{"spec":"SPEC with lens.cid set to the lens build's artifact_digest"}}),
+    }
+}
+
+/// One admitted install: what it was admitted from, and how it answers a
+/// refusal.
+struct Installing<'a> {
+    id: &'a str,
+    wanted: SourceKind,
+    admission: &'a Admission,
+    workspace: &'a StoredWorkspace,
+    receipt: &'a StoredReceipt,
+    token: String,
+    retry: Value,
+    preview: bool,
+}
+
+impl Installing<'_> {
+    fn refused(&self, step: Step) -> anyhow::Error {
+        refusal(
+            self.id,
+            self.wanted,
+            step,
+            &self.admission.observed,
+            self.retry.clone(),
+        )
+        .into()
+    }
+
+    /// The fence the publication reads again.
+    fn fence(&self, node: identity::Did) -> SourceFence {
+        SourceFence {
+            node,
+            workspace_doc_id: self.workspace.doc_id.clone(),
+            receipt_doc_id: self.receipt.doc_id.clone(),
+        }
+    }
+
+    fn spec(&self) -> Result<SourceSpec> {
+        SourceSpec::decode(self.workspace.document.kind, &self.workspace.document.spec)
+            .with_context(|| format!("source {}'s spec does not decode", self.id))
+    }
+
+    /// A publication that did not commit, as the model reads it.
+    fn failed(&self, error: anyhow::Error) -> anyhow::Error {
+        if let Some(refusal) = SourceFenceRefusal::in_chain(error.as_ref()) {
+            return self.refused(refusal.step);
+        }
+        if let Some(missing) = SchemaChangeError::refused_in(error.as_ref()) {
+            return CommandGuidance {
+                message: format!(
+                    "source {} was not installed: this agent does not hold the node permissions {} that the change needs; the node's administrator grants them.",
+                    self.id,
+                    json!(missing)
+                ),
+                next_call: Value::Null,
+            }
+            .into();
+        }
+        error.context(format!("source {} was not installed", self.id))
+    }
+
+    fn summary(&self) -> Vec<(&'static str, Value)> {
+        let build = &self.receipt.document;
+        vec![
+            ("archive_digest", json!(build.archive_digest)),
+            ("artifact_digest", json!(build.artifact_digest)),
+            ("source_digest", json!(build.source_digest)),
+            ("build_receipt_id", json!(build.receipt_id)),
+        ]
+    }
+
+    fn apply_with(&self) -> Value {
+        json!({"argv":["source","install",self.id],"options":{"digest":self.token}})
+    }
+}
+
+/// A preview of a lens, page or view install.
+fn preview_of(
+    at: &Installing<'_>,
+    ready: bool,
+    fields: Vec<(&'static str, Value)>,
+) -> Result<String> {
+    let mut preview = serde_json::Map::from_iter([
+        ("committed".to_owned(), json!(false)),
+        ("ready".to_owned(), json!(ready)),
+        (at.wanted.as_str().to_owned(), json!(at.id)),
+        ("digest".to_owned(), json!(ready.then_some(&at.token))),
+    ]);
+    preview.extend(
+        at.summary()
+            .into_iter()
+            .chain(fields)
+            .map(|(key, value)| (key.to_owned(), value)),
+    );
+    preview.insert(
+        "apply_with".to_owned(),
+        if ready { at.apply_with() } else { Value::Null },
+    );
+    Ok(serde_json::to_string_pretty(&Value::Object(preview))?)
+}
+
 impl ConfigCommandTool {
     pub(super) fn source_holds(&self, grants: &[Grant]) -> bool {
         let held = self.core.held_grants();
@@ -248,7 +320,7 @@ impl ConfigCommandTool {
             Grant::ToolsCategory => self.categories.contains("tools"),
             Grant::PackAuthority => held.pack_authority,
             Grant::PackInstall => held.pack_install,
-            Grant::SchemaTool => false,
+            Grant::SchemaTool => self.schema_tool,
         })
     }
 
@@ -261,136 +333,77 @@ impl ConfigCommandTool {
             .to_owned())
     }
 
-    /// The Node's newest build receipt of the workspace and what it answers,
-    /// read with the workspace's current digest in one transaction.
-    async fn source_select_build(
-        &self,
-        workspace_doc_id: &str,
-    ) -> Result<(ReceiptRead, Option<StoredReceipt>, Option<String>)> {
-        let (access, node) = self.source_node()?;
-        Ok(access
-            .transact_readonly("source.select_build", |txn| {
-                let node = &node;
-                Box::pin(async move { select_build_in(txn, node, workspace_doc_id).await })
-            })
-            .await?)
-    }
-
-    /// The sealed archive the receipt names, hashed again under a lease of
-    /// the workspace's scratch key.
-    async fn source_sealed(
-        &self,
-        workspace: &StoredWorkspace,
-        archive_digest: &str,
-    ) -> Result<Option<SealedArchive>> {
-        let home = self.source_home()?;
-        let key = workspace.doc_id.clone();
-        let coordinate = coordinate_of(&workspace.document.workspace_id);
-        let archive_digest = archive_digest.to_owned();
-        nuclei::task::spawn_blocking(move || -> Result<Option<SealedArchive>> {
-            let lease = ScratchRoot::open(&home)?.acquire(
-                ScratchClass::Source,
-                &key,
-                &build::scratch_holder(),
-            )?;
-            let sealed = open_sealed(&lease, &coordinate, &archive_digest)?;
-            lease.release()?;
-            Ok(sealed)
-        })
-        .join()
-        .await
-        .map_err(|error| anyhow!("reading the sealed build did not finish: {error}"))?
-    }
-
-    /// Runs the admission until it admits, refuses, or reaches the preview
-    /// comparison with no digest presented.
+    /// Runs the admission of workspace `id` as a `wanted`, binds what its
+    /// plan names at the preview stage, and compares what was presented.
     pub(super) async fn source_admission(
         &self,
         id: &str,
         wanted: SourceKind,
         grant_held: bool,
         presented: Presented<'_>,
-    ) -> Result<(Step, Observed)> {
-        let mut observed = Observed::default();
-        let (mut workspace, mut receipt, mut artifact, mut preview) = (
-            WorkspaceRead::NotRead,
-            ReceiptRead::NotRead,
-            ArtifactRead::NotRead,
-            PreviewRead::NotCompared,
-        );
-        loop {
-            let step = install_admission(grant_held, workspace, receipt, artifact, preview);
-            match step {
-                Step::ReadWorkspace => {
-                    observed.workspace = self.source_workspace_if_present(id).await?;
-                    workspace = match &observed.workspace {
-                        None => WorkspaceRead::Deleted,
-                        Some(found) if found.document.kind != wanted => WorkspaceRead::OtherKind,
-                        Some(_) => WorkspaceRead::Present,
-                    };
-                }
-                Step::ReadReceipt => {
-                    let doc_id = observed
-                        .workspace
-                        .as_ref()
-                        .map(|found| found.doc_id.clone());
-                    let (read, own, digest_now) = self
-                        .source_select_build(doc_id.as_deref().unwrap_or_default())
-                        .await?;
-                    (receipt, observed.receipt, observed.digest_now) = (read, own, digest_now);
-                }
-                Step::ReadArtifact => {
-                    let named = observed.receipt.as_ref().map(|receipt| &receipt.document);
-                    let named_archive = named
-                        .and_then(|receipt| receipt.archive_digest.clone())
-                        .unwrap_or_default();
-                    let named_artifact = named
-                        .and_then(|receipt| receipt.artifact_digest.clone())
-                        .unwrap_or_default();
-                    observed.sealed = match &observed.workspace {
-                        Some(found) if !named_archive.is_empty() => {
-                            self.source_sealed(found, &named_archive).await?
-                        }
-                        _ => None,
-                    };
-                    artifact = artifact_read(
-                        &named_archive,
-                        &named_artifact,
-                        observed.sealed.as_ref().map(|sealed| Sealed {
-                            archive: &sealed.archive_digest,
-                            artifact: &sealed.artifact_digest,
-                        }),
-                    );
-                }
-                Step::ComparePreview => {
-                    if let Some(sealed) = &observed.sealed {
-                        observed.pins = Some(
-                            plan_archive_pins(
-                                &self.core.access()?,
-                                self.core.node_did(),
-                                &sealed.archive,
-                                PinsToMove::EveryPrevious,
-                            )
-                            .await?,
-                        );
-                    }
-                    let matches = match presented {
-                        Presented::Nothing => return Ok((step, observed)),
-                        Presented::Token(token) => observed.token().as_deref() == Some(token),
-                        Presented::Build(doc_id) => observed
-                            .receipt
-                            .as_ref()
-                            .is_some_and(|receipt| receipt.doc_id == doc_id),
-                    };
-                    preview = if matches {
-                        PreviewRead::Matches
-                    } else {
-                        PreviewRead::Differs
-                    };
-                }
-                _ => return Ok((step, observed)),
-            }
+    ) -> Result<Admission> {
+        let access = self.core.access()?;
+        let (_, node) = self.source_node()?;
+        let home = self.source_home()?;
+        let reads = SourceReads {
+            access: &access,
+            node: &node,
+            home: &home,
+        };
+        let (step, observed) = reads.stage(id, wanted, grant_held).await?;
+        let mut admission = Admission {
+            step,
+            observed,
+            bound: Bound::default(),
+        };
+        if step != Step::ComparePreview {
+            return Ok(admission);
         }
+        match &admission.observed.sealed {
+            Some(SealedBuild::Plugin(sealed)) => {
+                admission.bound.pins = Some(
+                    plan_archive_pins(
+                        &access,
+                        self.core.node_did(),
+                        &sealed.archive,
+                        PinsToMove::EveryPrevious,
+                    )
+                    .await?,
+                );
+            }
+            Some(SealedBuild::Page(_)) => {
+                admission.bound.page = Some(
+                    self.page_stored(id)
+                        .await?
+                        .and_then(|stored| page_revision(&stored)),
+                );
+            }
+            Some(SealedBuild::View(sealed)) => {
+                if let Some(binding) = &sealed.definition.lens {
+                    let lens_grants = self.source_holds(&install_grants(SourceKind::Lens));
+                    admission.bound.lens = Some(reads.lens(&binding.source, lens_grants).await?);
+                }
+            }
+            Some(SealedBuild::Lens(_)) | None => {}
+        }
+        let matches = match presented {
+            Presented::Nothing => return Ok(admission),
+            Presented::Token(token) => admission.token().as_deref() == Some(token),
+            Presented::Build(doc_id) => admission
+                .observed
+                .receipt
+                .as_ref()
+                .is_some_and(|receipt| receipt.doc_id == doc_id),
+        };
+        admission.step = admission.observed.compared(
+            grant_held,
+            if matches {
+                PreviewRead::Matches
+            } else {
+                PreviewRead::Differs
+            },
+        );
+        Ok(admission)
     }
 
     pub(super) async fn source_install(&self, argv: &[String], commit: bool) -> Result<String> {
@@ -423,23 +436,29 @@ impl ConfigCommandTool {
         .await
     }
 
-    /// Admits and publishes the plugin workspace `id`. With nothing presented
-    /// it stops at the preview and reports what an install would publish.
+    /// Admits and publishes workspace `id` through its kind's owner. With
+    /// nothing presented it stops at the preview and reports what an install
+    /// would publish.
     pub(super) async fn source_install_admitted(
         &self,
         id: &str,
         presented: Presented<'_>,
     ) -> Result<String> {
-        let wanted = SourceKind::Plugin;
-        let coordinate = coordinate_of(id);
+        let present = self.source_workspace_if_present(id).await?;
+        let wanted = present
+            .as_ref()
+            .map_or(SourceKind::Plugin, |found| found.document.kind);
+        if !published_alone(wanted) {
+            return Err(lens_alone(id).into());
+        }
         let grant_held = self.source_holds(&install_grants(wanted));
-        if grant_held && !matches!(presented, Presented::Nothing) {
-            if let Some(workspace) = self.source_workspace_if_present(id).await? {
-                self.source_reconcile_installs(&workspace, &coordinate)
+        if let (SourceKind::Plugin, true, Some(workspace)) = (wanted, grant_held, &present) {
+            if !matches!(presented, Presented::Nothing) {
+                self.source_reconcile_installs(workspace, &coordinate_of(id))
                     .await?;
             }
         }
-        let (step, observed) = self
+        let admission = self
             .source_admission(id, wanted, grant_held, presented)
             .await?;
         let retry = match presented {
@@ -450,15 +469,310 @@ impl ConfigCommandTool {
                 json!({"argv":["source","preview","install",id]})
             }
         };
-        let (Some(workspace), Some(receipt), Some(sealed), Some(pins), Some(token)) = (
+        let observed = &admission.observed;
+        let (
+            Step::ComparePreview | Step::Admit,
+            Some(workspace),
+            Some(receipt),
+            Some(sealed),
+            Some(token),
+        ) = (
+            admission.step,
             observed.workspace.as_ref(),
             observed.receipt.as_ref(),
             observed.sealed.as_ref(),
-            observed.pins.as_ref(),
-            observed.token(),
-        ) else {
-            return Err(refusal(id, wanted, step, &observed, retry).into());
+            admission.token(),
+        )
+        else {
+            return Err(refusal(id, wanted, admission.step, observed, retry).into());
         };
+        let plan = match sealed {
+            SealedBuild::Plugin(_) => Some(Plan::Plugin),
+            SealedBuild::Page(_) => Some(Plan::Page),
+            SealedBuild::View(view) => Some(Plan::View(view.definition.lens.as_ref())),
+            SealedBuild::Lens(_) => None,
+        };
+        let lenses: Vec<_> = admission
+            .bound
+            .lens
+            .iter()
+            .map(|lens| lens.observed.clone())
+            .collect();
+        if plan.is_some_and(|plan| !lenses_admission(Step::Admit, plan, &lenses)) {
+            let binding = match sealed {
+                SealedBuild::View(view) => view.definition.lens.as_ref(),
+                SealedBuild::Plugin(_) | SealedBuild::Page(_) | SealedBuild::Lens(_) => None,
+            }
+            .context("only a plan that binds a lens refuses one")?;
+            return Err(lens_refusal(id, binding, admission.bound.lens.as_ref()).into());
+        }
+        let at = Installing {
+            id,
+            wanted,
+            admission: &admission,
+            workspace,
+            receipt,
+            token,
+            retry,
+            preview: admission.step == Step::ComparePreview,
+        };
+        match sealed {
+            SealedBuild::Plugin(sealed) => {
+                let pins = admission
+                    .bound
+                    .pins
+                    .as_ref()
+                    .context("a plugin preview binds its pin plan")?;
+                self.source_install_plugin(&at, sealed, pins).await
+            }
+            SealedBuild::Lens(_) => Err(lens_alone(id).into()),
+            SealedBuild::Page(sealed) => self.source_install_page(&at, sealed).await,
+            SealedBuild::View(sealed) => self.source_install_view(&at, sealed).await,
+        }
+    }
+
+    /// The Node's receipt of an install that committed; `again` says how
+    /// a receipt that was not written is written later.
+    async fn source_install_receipt(
+        &self,
+        at: &Installing<'_>,
+        installed_ref: &str,
+        again: &str,
+    ) -> Result<StoredReceipt> {
+        let build = &at.receipt.document;
+        self.source_attest(Attestation {
+            workspace: at.workspace,
+            phase: "install",
+            outcome: "installed",
+            source_digest: &build.source_digest,
+            inputs: build.inputs.clone(),
+            toolchain: build.toolchain.clone(),
+            cases: Value::Null,
+            checks: Value::Null,
+            archive_digest: build.archive_digest.as_deref(),
+            artifact_digest: build.artifact_digest.as_deref(),
+            artifact_bytes: build.artifact_bytes,
+            build_receipt_id: Some(&build.receipt_id),
+            installed_ref: Some(installed_ref.to_owned()),
+            attempt_id: None,
+            sequence: build.sequence,
+        })
+        .await
+        .with_context(|| {
+            format!(
+                "source {} is installed as {installed_ref}, but its install receipt was not written; {again}",
+                at.id
+            )
+        })
+    }
+
+    async fn source_install_page(
+        &self,
+        at: &Installing<'_>,
+        sealed: &SealedPage,
+    ) -> Result<String> {
+        let SourceSpec::Page(spec) = at.spec()? else {
+            bail!("source {} is not a page", at.id);
+        };
+        let previewed = at
+            .admission
+            .bound
+            .page
+            .clone()
+            .context("a page preview binds the page it replaces")?;
+        let replaces = previewed.is_some();
+        if at.preview {
+            return preview_of(
+                at,
+                true,
+                vec![
+                    ("replaces", json!(replaces)),
+                    ("module_bytes", json!(sealed.module.len())),
+                    ("css_bytes", json!(sealed.css.as_ref().map(String::len))),
+                ],
+            );
+        }
+        let target = SelfConfigTarget::Page;
+        let patch: SelfConfigPatch = vec![
+            ("module".to_owned(), Some(json!(sealed.module))),
+            ("css".to_owned(), sealed.css.as_ref().map(|css| json!(css))),
+            (
+                "display_name".to_owned(),
+                spec.display_name.as_ref().map(|name| json!(name)),
+            ),
+            (
+                "data".to_owned(),
+                (!spec.data.is_empty()).then(|| json!(spec.data)),
+            ),
+        ];
+        let mut request = ApplyRequest::new(target, patch);
+        request.allow_create = true;
+        let unique = at.id.to_owned();
+        request.resolve_unique = Box::new(move |_| Ok(unique.clone()));
+        let owner = self.node_did.clone();
+        request.on_create = Box::new(move |id, doc| {
+            doc.insert(target.unique_field().into(), json!(id));
+            doc.insert("node_did".into(), json!(owner));
+            Ok(())
+        });
+        let (_, node) = self.source_node()?;
+        let fence = std::sync::Arc::new(at.fence(node));
+        request.validate = Box::new(move |txn, _, stored, _| {
+            let (fence, previewed) = (fence.clone(), previewed.clone());
+            let revision = page_revision(stored);
+            Box::pin(async move {
+                if revision != previewed {
+                    return Err(anyhow::Error::new(
+                        fence.refusal(Step::RefusePreviewMismatch),
+                    ));
+                }
+                fence.holds(txn).await.map_err(anyhow::Error::new)
+            })
+        });
+        self.patch(&self.core, "edit", request)
+            .await
+            .map_err(|error| at.failed(error))?;
+        let artifact = at
+            .receipt
+            .document
+            .artifact_digest
+            .as_deref()
+            .unwrap_or_default();
+        let installed_ref = format!("page/{}@{artifact}", at.id);
+        let attested = self
+            .source_install_receipt(
+                at,
+                &installed_ref,
+                "previewing and installing the same build again writes it",
+            )
+            .await?;
+        ordered! {
+            "installed": true,
+            "page": at.id,
+            "replaced": replaces,
+            "installed_ref": installed_ref,
+            "receipt_id": attested.document.receipt_id,
+            "build_receipt_id": at.receipt.document.receipt_id,
+            "next_call": json!({"argv":["page","lint",at.id]}),
+        }
+        .pretty()
+    }
+
+    async fn source_install_view(
+        &self,
+        at: &Installing<'_>,
+        sealed: &SealedView,
+    ) -> Result<String> {
+        let definition = &sealed.definition;
+        let lens = at.admission.bound.lens.as_ref();
+        let call = if definition.lens.is_some() {
+            SchemaCall::ViewWithLens
+        } else {
+            SchemaCall::View
+        };
+        let access = self.core.access()?;
+        if at.preview {
+            let gate = access
+                .schema_change_admitted(call)
+                .await
+                .map_err(|error| at.failed(error.into()))?;
+            return preview_of(
+                at,
+                gate,
+                vec![
+                    ("query", json!(definition.query)),
+                    ("sdl", json!(definition.sdl)),
+                    ("lens", json!(definition.lens)),
+                    (
+                        "guidance",
+                        json!((!gate).then_some(
+                            "Creating this view needs node permissions this agent does not hold (add-view, and add-lens for a lens-backed view); the node's administrator grants them."
+                        )),
+                    ),
+                ],
+            );
+        }
+        let modules = lens.and_then(LensRead::modules);
+        let (_, node) = self.source_node()?;
+        let lens_fence = lens.and_then(|lens| lens.fence(&node));
+        let fences: Vec<SourceFence> = std::iter::once(at.fence(node.clone()))
+            .chain(lens_fence.clone())
+            .collect();
+        let lens_failed = |error: anyhow::Error| -> anyhow::Error {
+            let lens_changed =
+                SourceFenceRefusal::in_chain(error.as_ref()).is_some_and(|refusal| {
+                    lens_fence
+                        .as_ref()
+                        .is_some_and(|fence| fence.workspace_doc_id == refusal.workspace_doc_id)
+                });
+            match (&definition.lens, lens_changed) {
+                (Some(binding), true) => CommandGuidance {
+                    message: format!(
+                        "source {} was not installed: lens {} changed after this install was previewed.",
+                        at.id, binding.source
+                    ),
+                    next_call: json!({"argv":["source","build",binding.source]}),
+                }
+                .into(),
+                _ => at.failed(error),
+            }
+        };
+        self.execution.enter_mutation();
+        let held = read_fences(&access, &fences).await.map_err(lens_failed)?;
+        let (query, sdl) = (definition.query.clone(), definition.sdl.clone());
+        let created = access
+            .transact_schema(move |schema| {
+                Box::pin(async move {
+                    hold_in(schema, &held).await?;
+                    Ok::<_, anyhow::Error>(
+                        schema
+                            .add_lens_backed_view(&query, &sdl, modules.as_deref())
+                            .await?,
+                    )
+                })
+            })
+            .await
+            .map_err(lens_failed)?;
+        let collections: Vec<Value> = created
+            .versions
+            .iter()
+            .filter_map(|version| version.get("Name").cloned())
+            .collect();
+        let artifact = at
+            .receipt
+            .document
+            .artifact_digest
+            .as_deref()
+            .unwrap_or_default();
+        let installed_ref = format!("view/{}@{artifact}", at.id);
+        let attested = self
+            .source_install_receipt(
+                at,
+                &installed_ref,
+                "the view is published, and the node keeps no record of which install published it, so the receipt cannot be written later",
+            )
+            .await?;
+        ordered! {
+            "installed": true,
+            "view": at.id,
+            "collections": collections,
+            "lens_id": created.lens_id,
+            "installed_ref": installed_ref,
+            "receipt_id": attested.document.receipt_id,
+            "build_receipt_id": at.receipt.document.receipt_id,
+            "guidance": "Query the view by its collection name through the schema tool.",
+        }
+        .pretty()
+    }
+
+    async fn source_install_plugin(
+        &self,
+        at: &Installing<'_>,
+        sealed: &SealedArchive,
+        pins: &PinPlan,
+    ) -> Result<String> {
+        let (id, workspace, receipt, token) = (at.id, at.workspace, at.receipt, &at.token);
+        let coordinate = coordinate_of(id);
         let pins_left: Vec<Value> = pins
             .found()
             .iter()
@@ -466,9 +780,8 @@ impl ConfigCommandTool {
             .map(|found| json!({"tools": found.tools, "plugin": found.plugin, "pin": found.pin}))
             .collect();
         let ready = pins.publication() == Publication::Published;
-        match step {
-            Step::ComparePreview => {
-                return ordered! {
+        if at.preview {
+            return ordered! {
                     "committed": false,
                     "ready": ready,
                     "plugin": coordinate,
@@ -484,9 +797,6 @@ impl ConfigCommandTool {
                     "next_call": (!ready).then(|| json!({"argv":["tools","get"]})),
                 }
                 .pretty();
-            }
-            Step::Admit => {}
-            _ => return Err(refusal(id, wanted, step, &observed, retry).into()),
         }
         if !ready {
             return Err(CommandGuidance {
@@ -535,11 +845,7 @@ impl ConfigCommandTool {
         let (_, node) = self.source_node()?;
         let guards = PublicationGuards {
             pins: Some(pins.clone()),
-            fence: Some(std::sync::Arc::new(SourceFence {
-                node,
-                workspace_doc_id: workspace.doc_id.clone(),
-                receipt_doc_id: receipt.doc_id.clone(),
-            })),
+            fence: Some(std::sync::Arc::new(at.fence(node))),
         };
         self.execution.enter_mutation();
         let installed = installer
@@ -562,8 +868,8 @@ impl ConfigCommandTool {
                 )));
             }
             Err(node_packs::InstallError::NotInstalled(error)) => {
-                if let Some(step) = SourceFenceRefusal::in_chain(&error) {
-                    return Err(refusal(id, wanted, step, &observed, retry).into());
+                if let Some(refusal) = SourceFenceRefusal::in_chain(&error) {
+                    return Err(at.refused(refusal.step));
                 }
                 let unpublished = |message: String, next_call: Value| -> anyhow::Error {
                     CommandGuidance {

@@ -114,6 +114,51 @@ pub struct AttestedReceipts {
     pub own: Vec<StoredReceipt>,
 }
 
+/// The owner of every receipt row naming a workspace, as the Node `node`
+/// read it: the ids of the rows it owns and every other row with its owner.
+/// External premise (defradb.rs document ACP): a document's owner is fixed when
+/// it is created, so a transaction that cannot observe owners reads them
+/// again from these, once it finds exactly these rows.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ReceiptOwners {
+    pub others: Vec<(String, OwnerRead)>,
+    pub own: Vec<String>,
+}
+
+impl ReceiptOwners {
+    /// Whether `doc_ids` are exactly the rows these owners were read for.
+    pub fn read_for(&self, doc_ids: &[String]) -> bool {
+        let mut read: Vec<&str> = self
+            .others
+            .iter()
+            .map(|(doc_id, _)| doc_id.as_str())
+            .chain(self.own.iter().map(String::as_str))
+            .collect();
+        let mut found: Vec<&str> = doc_ids.iter().map(String::as_str).collect();
+        read.sort_unstable();
+        found.sort_unstable();
+        read == found
+    }
+}
+
+/// Reads the owner of every receipt row naming the workspace (in `phase`
+/// when one is given) as the Node `node`.
+pub async fn receipt_owners(
+    txn: &ConfigApplyTxn<'_>,
+    node: &identity::Did,
+    workspace_doc_id: &str,
+    phase: Option<&str>,
+) -> Result<ReceiptOwners, SourceWorkspaceError> {
+    let mut owners = ReceiptOwners::default();
+    for doc_id in receipt_ids(txn, workspace_doc_id, phase).await? {
+        match read_owner_as(txn, node, node, SOURCE_RECEIPT_NAME, &doc_id).await? {
+            OwnerRead::ThisNode => owners.own.push(doc_id),
+            read => owners.others.push((doc_id, read)),
+        }
+    }
+    Ok(owners)
+}
+
 /// Reads the owner of every receipt row naming the workspace (in `phase`
 /// when one is given) as the Node `node`, then decodes only the rows it owns,
 /// so another creator's row can neither hide nor reorder the Node's.
@@ -123,16 +168,9 @@ pub async fn attested_receipts(
     workspace_doc_id: &str,
     phase: Option<&str>,
 ) -> Result<AttestedReceipts, SourceWorkspaceError> {
-    let mut others = Vec::new();
-    let mut own = Vec::new();
-    for doc_id in receipt_ids(txn, workspace_doc_id, phase).await? {
-        match read_owner_as(txn, node, node, SOURCE_RECEIPT_NAME, &doc_id).await? {
-            OwnerRead::ThisNode => own.push(doc_id),
-            read => others.push((doc_id, read)),
-        }
-    }
+    let owners = receipt_owners(txn, node, workspace_doc_id, phase).await?;
     Ok(AttestedReceipts {
-        others,
-        own: read_receipts(txn, &own).await?,
+        own: read_receipts(txn, &owners.own).await?,
+        others: owners.others,
     })
 }

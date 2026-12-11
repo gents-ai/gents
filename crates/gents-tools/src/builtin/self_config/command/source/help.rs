@@ -17,17 +17,17 @@ pub(crate) const COMMANDS: &[&str] = &[
     "source file write ID PATH  set.text, or set.base64 for bytes",
     "source file edit ID PATH  options: old, new, replace-all",
     "source file delete ID PATH",
-    "source build ID  set: as create, to save and build in one call; options.case: one case, for its whole output; options.install: install a verified plugin build at once",
-    "source run ID  options.input; runs the verified build once without installing it",
+    "source build ID  set: as create, to save and build in one call; options.case: one case, for its whole output; options.install: install a verified plugin or page build at once, or preview a view's install",
+    "source run ID  options.input; runs a verified plugin or lens build once without installing it; options.inverse runs a lens backwards",
     "source preview install ID  what an install would publish, with its digest",
     "source install ID  options.digest from the preview",
     "source receipts ID  options: phase (build|install|retire), limit",
 ];
 
-pub(crate) const NOTES: &str = "A build reads the files as they are, compiles them offline in the command sandbox, seals the result, then runs each tests/NAME.json case against the sealed bytes. Only a verified build installs, and only while the files are unchanged: any write after it needs another build. An install publishes the sealed build and moves the pin of each Tools that selected the replaced build in one transaction, or publishes nothing. Installed is not selected: pack wire node/ID selects it. This runtime builds plugin workspaces; lens, page and view workspaces hold files and tags.";
+pub(crate) const NOTES: &str = "A build reads the files as they are, compiles them offline in the command sandbox, seals the result, then runs each tests/NAME.json case against the sealed bytes. Only a verified build installs, and only while the files are unchanged: any write after it needs another build. An install publishes the sealed build and moves the pin of each Tools that selected the replaced build in one transaction, or publishes nothing. A plugin installed is not selected: pack wire node/ID selects it. Lens, page and view builds run in process; a view, and a collection update that binds a migration lens, need the schema tool; a lens is installed only by what binds it.";
 
 pub(crate) const NEXT: &str =
-    "[\"help\",\"source\",\"plugin\"] for the spec, file layout and case shape of a plugin.";
+    "[\"help\",\"source\",KIND] for the spec, file layout and case shape of plugin, lens, page or view.";
 
 const PLUGIN: &str = "source plugin: a workspace of kind plugin builds to the plugin node/ID.
 spec: {language: js|ts|rust|..., entry?: PATH (default src/main.EXT), description?, input_schema?: JSON Schema, data?: {collections: [application collections], ops: [query|insert|update|delete], stamped?: {FIELD: caller_did|session_id|request_doc_id|tool_call_doc_id|job_row_doc_id|chain_root_doc_id}}}
@@ -41,13 +41,30 @@ Recipe:
   4 {\"argv\":[\"pack\",\"wire\",\"node/double\"]}
 Next: [\"source\",\"show\",ID] reads the newest build receipt and whether it is current.";
 
-const HELD: &str = "This runtime stores, tags and shares workspaces of this kind; it builds and installs plugin workspaces only. Keep the files here and see [\"help\",\"source\",\"plugin\"] for what a build does.";
+const LENS: &str = "source lens: a WebAssembly lens DefraDB runs over documents, for a migration or a view.
+spec: {mode: preset|module, use: migration|view, preset?: copy|rename|remove|set_default|filter, entry?: PATH (module; default src/lens.wat, text or binary), arguments?: JSON, inverse?: bool}
+Preset arguments: copy, rename {src, dst}; remove {target}; set_default {dst, value}; filter {src, value} (view only). copy and rename ship an inverse.
+tests/NAME.json: {\"input\": [DOC], \"expect\": [DOC], \"roundtrip\"?: true}. A migration case must keep each document and its _docID.
+The build checks the module's imports and exports, seals it, then runs the cases against the sealed module. Its artifact_digest is the lens ID a view or migration pins.
+Use: a view binds it with spec.lens {source, cid}; the schema tool applies a migration lens with collection update options.migration {\"Lenses\":[{\"Source\":ID}]}. source install does not install a lens alone: the view or migration that binds it publishes it.";
+
+const PAGE: &str = "source page: one ES module (and stylesheet) installed as the Page document ID.
+spec: {entry: PATH, css?: PATH, display_name?, data?: [{surface, tools}]}
+The module's default export is {id: ID, name, register}; it imports only the page SDK; at most 1 MiB. No case is required.
+source build ID with options.install installs a verified build at once; source install replaces the page's module and css.";
+
+const VIEW: &str = "source view: a DefraDB view over application collections, optionally read through a lens.
+spec: {query: GRAPHQL, sdl: SDL, lens?: {source: LENS, cid: LENS_ID}} with the lens built for use view.
+tests/NAME.json: {\"documents\": {COLLECTION: [DOC]}, \"expect\": [DOC]}, run against a private copy of the source collections.
+Install creates the lens and the view in one transaction and needs the add-view (and add-lens) node permissions.";
 
 /// The help topic a workspace kind names.
 pub(crate) fn topic(kind: &str) -> Option<String> {
     match kind {
         "plugin" => Some(PLUGIN.to_owned()),
-        "lens" | "page" | "view" => Some(format!("source {kind}: {HELD}")),
+        "lens" => Some(LENS.to_owned()),
+        "page" => Some(PAGE.to_owned()),
+        "view" => Some(VIEW.to_owned()),
         _ => None,
     }
 }

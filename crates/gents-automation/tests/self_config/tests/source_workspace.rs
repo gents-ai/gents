@@ -1,17 +1,22 @@
-//! `config source`: a plugin workspace written, built, attested by the Node
-//! and installed through the pack owner, by an agent with no shell and no
-//! file tools. The compiler is stubbed with prebuilt artifacts; the real one
-//! is the `__plugin-build` process the stub stands in for. Every case runs
-//! the sealed artifact in the real plugin executor.
+//! `config source`: workspaces written, built, attested by the Node and
+//! installed through their owners, by an agent with no shell and no file
+//! tools. A plugin's compiler is stubbed with prebuilt artifacts; the real
+//! one is the `__plugin-build` process the stub stands in for. Every plugin
+//! case runs the sealed artifact in the real plugin executor. Lens, page and
+//! view builds run in process on every platform: a lens in DefraDB's lens
+//! runtime, a view in a store of its own.
 
-use super::live_documents::{call, fileless_tool, ok};
+use super::live_documents::{call, fileless_schema_tool, fileless_tool, ok, MODULE};
 use super::*;
 use gents_documents::source_workspace::{
     create_receipt, find_workspace, SourceKind, SourceReceiptDocument,
 };
+use gents_store::config_client::NodePermission;
+use gents_toolcalls::test_support::self_config::SelfConfigFixture;
+use gents_tools::builtin::schema_help::{SchemaParams, SchemaTool};
 
-#[cfg(target_os = "macos")]
-fn sealed_files(home: &std::path::Path) -> Vec<std::path::PathBuf> {
+/// Every sealed build under `home` whose name ends in `extension`.
+fn sealed_files(home: &std::path::Path, extension: &str) -> Vec<std::path::PathBuf> {
     let mut found = Vec::new();
     let mut pending = vec![home.to_owned()];
     while let Some(dir) = pending.pop() {
@@ -19,7 +24,7 @@ fn sealed_files(home: &std::path::Path) -> Vec<std::path::PathBuf> {
             let path = entry.path();
             if entry.file_type().unwrap().is_dir() {
                 pending.push(path);
-            } else if path.extension().is_some_and(|ext| ext == "pack")
+            } else if path.extension().is_some_and(|ext| ext == extension)
                 && path.parent().and_then(std::path::Path::file_name)
                     == Some(std::ffi::OsStr::new("sealed"))
             {
@@ -146,7 +151,7 @@ async fn a_plugin_workspace_builds_is_attested_and_installs_only_its_verified_bu
     let built = ok(&tools, build.clone()).await;
     assert_eq!(built["verified"], true, "{built}");
     assert_eq!(built["passed"], 1, "{built}");
-    let sealed = sealed_files(&home_path);
+    let sealed = sealed_files(&home_path, "pack");
     assert!(
         sealed.iter().any(|path| {
             built["digest"]
@@ -209,7 +214,7 @@ async fn a_plugin_workspace_builds_is_attested_and_installs_only_its_verified_bu
     // Sealed bytes that are no longer the bytes the receipt names are not
     // installed.
     let rebuilt = ok(&tools, build.clone()).await;
-    let sealed = sealed_files(&home_path)
+    let sealed = sealed_files(&home_path, "pack")
         .into_iter()
         .find(|path| {
             rebuilt["digest"]
@@ -586,4 +591,625 @@ async fn source_help_names_the_verbs_and_the_plugin_layout() {
         .await
         .unwrap_err();
     assert!(unknown.contains("unknown source command"), "{unknown}");
+}
+
+/// Every node permission a lens or view install and a migration use.
+const SCHEMA_PERMISSIONS: [NodePermission; 4] = [
+    NodePermission::CollectionGet,
+    NodePermission::CollectionPatch,
+    NodePermission::LensCreate,
+    NodePermission::ViewAdd,
+];
+
+async fn insert(fixture: &SelfConfigFixture, collection: &str, row: Value) {
+    let mutation = format!(
+        "mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}"
+    );
+    fixture
+        .node_access()
+        .transact_write("test.insert", |txn| {
+            let (mutation, row) = (&mutation, &row);
+            Box::pin(async move {
+                txn.execute_with_variables(mutation, &json!({ "input": row }))
+                    .await
+                    .map(|_| ())
+            })
+        })
+        .await
+        .unwrap();
+}
+
+async fn rows(fixture: &SelfConfigFixture, collection: &str, fields: &str) -> Value {
+    let response = fixture
+        .node_access()
+        .execute(&format!("{{ {collection} {{ {fields} }} }}"))
+        .await
+        .unwrap();
+    response["data"][collection].clone()
+}
+
+async fn schema(
+    tool: &SchemaTool,
+    argv: &[&str],
+    target: &str,
+    options: Value,
+) -> Result<Value, String> {
+    let text = tool
+        .call_schema(
+            SchemaParams {
+                argv: argv.iter().map(|word| (*word).to_owned()).collect(),
+                target_id: Some(target.to_owned()),
+                options: options.as_object().cloned().unwrap_or_default(),
+            },
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(serde_json::from_str(&text).unwrap())
+}
+
+/// Builds `id` and returns the verified build.
+async fn verified(tools: &[Box<dyn ToolDyn>], id: &str) -> Value {
+    let built = ok(tools, json!({"argv":["source","build",id]})).await;
+    assert_eq!(built["verified"], true, "{built}");
+    built
+}
+
+/// Previews and installs `id`.
+async fn install(tools: &[Box<dyn ToolDyn>], id: &str) -> Value {
+    let preview = ok(tools, json!({"argv":["source","preview","install",id]})).await;
+    assert_eq!(preview["ready"], true, "{preview}");
+    let installed = ok(tools, preview["apply_with"].clone()).await;
+    assert_eq!(installed["installed"], true, "{installed}");
+    installed
+}
+
+fn tamper(home: &std::path::Path, extension: &str) {
+    let sealed = sealed_files(home, extension);
+    assert_eq!(sealed.len(), 1, "{sealed:?}");
+    let mut bytes = std::fs::read(&sealed[0]).unwrap();
+    bytes.push(b' ');
+    std::fs::write(&sealed[0], bytes).unwrap();
+}
+
+#[nuclei::test]
+async fn a_preset_lens_builds_installs_and_migrates_old_documents() {
+    let home = tempfile::tempdir().unwrap();
+    let home_path = std::fs::canonicalize(home.path()).unwrap();
+    let (fixture, tools) = fileless_schema_tool("source-lens", &home_path).await;
+    fixture
+        .grant_agent_node_permissions(&SCHEMA_PERMISSIONS)
+        .await;
+    fixture.add_collection("type Note { title: String }").await;
+    insert(&fixture, "Note", json!({"title": "old"})).await;
+    let case = |expect: &str| {
+        json!({"input":[{"title":"a"}],"expect":[{"heading":expect}],"roundtrip":true}).to_string()
+    };
+    ok(
+        &tools,
+        json!({"argv":["source","create"],"target_id":"heading","set":{
+            "kind":"lens",
+            "spec":{"mode":"preset","preset":"rename","arguments":{"src":"title","dst":"heading"},"use":"migration","inverse":true},
+            "files":{"tests/rename.json":case("b")}}}),
+    )
+    .await;
+
+    let tool = fixture
+        .schema_tool_at(Some(&home_path))
+        .with_tools_category(true);
+    let options = json!({
+        "patch":[{"op":"add","path":"/Note/Fields/-","value":{"Name":"heading","Kind":"String"}}],
+        "migration":{"Lenses":[{"Source":"heading"}]},
+    });
+    let preview_update = || {
+        schema(
+            &tool,
+            &["collection", "preview", "update"],
+            "Note",
+            options.clone(),
+        )
+    };
+
+    // A case that fails is attested and binds nothing.
+    let failed = call(&tools, json!({"argv":["source","build","heading"]}))
+        .await
+        .unwrap_err();
+    assert!(failed.contains("1 of 1 cases failed"), "{failed}");
+    let unverified = preview_update().await.unwrap_err();
+    assert!(
+        unverified.contains("newest build is not verified"),
+        "{unverified}"
+    );
+
+    ok(
+        &tools,
+        json!({"argv":["source","file","write","heading","tests/rename.json"],"set":{"text":case("a")}}),
+    )
+    .await;
+    let built = verified(&tools, "heading").await;
+    let cid = built["artifact_digest"].clone();
+    let checks = built["checks"].to_string();
+    assert!(
+        checks.contains("abi_admitted") && checks.contains("preset_admits_use"),
+        "{built}"
+    );
+    let ran = ok(
+        &tools,
+        json!({"argv":["source","run","heading"],"options":{"input":"[{\"title\":\"x\"}]"}}),
+    )
+    .await;
+    assert_eq!(ran["output"], json!([{"heading":"x"}]), "{ran}");
+
+    // Bytes changed under the seal are no build of this receipt.
+    let unsealed = tempfile::tempdir().unwrap();
+    let copy = |from: &std::path::Path, to: &std::path::Path| {
+        std::fs::copy(from, to).unwrap();
+    };
+    let sealed = sealed_files(&home_path, "wasm");
+    let kept = unsealed.path().join("kept.wasm");
+    copy(&sealed[0], &kept);
+    tamper(&home_path, "wasm");
+    let tampered = preview_update().await.unwrap_err();
+    assert!(tampered.contains("no longer on this host"), "{tampered}");
+    copy(&kept, &sealed[0]);
+
+    // A lens is published only by what binds it.
+    let alone = call(
+        &tools,
+        json!({"argv":["source","preview","install","heading"]}),
+    )
+    .await
+    .unwrap_err();
+    assert!(alone.contains("not installed alone"), "{alone}");
+    let receipts = ok(
+        &tools,
+        json!({"argv":["source","receipts","heading"],"options":{"phase":"install"}}),
+    )
+    .await;
+    assert!(!receipts.to_string().contains("installed"), "{receipts}");
+
+    // Binding a lens needs the tools category beside the schema tool.
+    let ungranted = schema(
+        &fixture.schema_tool_at(Some(&home_path)),
+        &["collection", "preview", "update"],
+        "Note",
+        options.clone(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        ungranted.contains("needs the tools category"),
+        "{ungranted}"
+    );
+
+    // A patch that carries the lens is refused without set-migration, and
+    // changes nothing; with it, old documents read through the lens.
+    let preview = preview_update().await.unwrap();
+    assert_eq!(preview["metadata"]["migration"][0]["cid"], cid, "{preview}");
+    let mut apply = options.clone();
+    apply["digest"] = preview["metadata"]["digest"].clone();
+    let refused = schema(&tool, &["collection", "update"], "Note", apply.clone())
+        .await
+        .unwrap_err();
+    assert!(refused.contains("set_migration"), "{refused}");
+    assert_eq!(
+        rows(&fixture, "Note", "title").await,
+        json!([{"title":"old"}])
+    );
+    fixture
+        .grant_agent_node_permissions(&[NodePermission::MigrationSet])
+        .await;
+    let patched = schema(&tool, &["collection", "update"], "Note", apply)
+        .await
+        .unwrap();
+    assert_eq!(patched["committed"], true, "{patched}");
+    assert_eq!(
+        rows(&fixture, "Note", "heading").await,
+        json!([{"heading":"old"}])
+    );
+}
+
+#[nuclei::test]
+async fn a_view_lens_is_refused_by_a_migration() {
+    let home = tempfile::tempdir().unwrap();
+    let home_path = std::fs::canonicalize(home.path()).unwrap();
+    let (fixture, tools) = fileless_schema_tool("source-lens-use", &home_path).await;
+    fixture
+        .grant_agent_node_permissions(&SCHEMA_PERMISSIONS)
+        .await;
+    fixture
+        .grant_agent_node_permissions(&[NodePermission::MigrationSet])
+        .await;
+    fixture.add_collection("type Tag { label: String }").await;
+    ok(
+        &tools,
+        json!({"argv":["source","create"],"target_id":"only_a","set":{
+            "kind":"lens",
+            "spec":{"mode":"preset","preset":"filter","arguments":{"src":"label","value":"a"},"use":"view"},
+            "files":{"tests/keep.json":"{\"input\":[{\"label\":\"a\"},{\"label\":\"b\"}],\"expect\":[{\"label\":\"a\"}]}"}}}),
+    )
+    .await;
+    verified(&tools, "only_a").await;
+    let tool = fixture
+        .schema_tool_at(Some(&home_path))
+        .with_tools_category(true);
+    let refused = schema(
+        &tool,
+        &["collection", "preview", "update"],
+        "Tag",
+        json!({
+            "patch":[{"op":"add","path":"/Tag/Fields/-","value":{"Name":"kind","Kind":"String"}}],
+            "migration":{"Lenses":[{"Source":"only_a"}]},
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        refused.contains("only_a was built for use view"),
+        "{refused}"
+    );
+    let unbuilt = schema(
+        &tool,
+        &["collection", "preview", "update"],
+        "Tag",
+        json!({
+            "patch":[{"op":"add","path":"/Tag/Fields/-","value":{"Name":"kind","Kind":"String"}}],
+            "migration":{"Lenses":[{"Source":"absent"}]},
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(unbuilt.contains("does not exist"), "{unbuilt}");
+}
+
+/// A migration's cases run each document alone and keep the `_docID` each is
+/// given, as DefraDB migrates: a lens that numbers documents across a batch,
+/// re-keys one or drops its `_docID` fails as a migration, while the same
+/// numbering passes as a view.
+#[nuclei::test]
+async fn a_migration_lens_runs_each_document_alone_and_keeps_its_doc_id() {
+    let home = tempfile::tempdir().unwrap();
+    let home_path = std::fs::canonicalize(home.path()).unwrap();
+    let (fixture, tools) = fileless_schema_tool("source-lens-doc-ids", &home_path).await;
+    fixture
+        .grant_agent_node_permissions(&SCHEMA_PERMISSIONS)
+        .await;
+    let module = |id: &str, lens_use: &str, wat: &str, case: Value| {
+        json!({"argv":["source","create"],"target_id":id,"set":{
+            "kind":"lens",
+            "spec":{"mode":"module","entry":"src/lens.wat","use":lens_use},
+            "files":{"src/lens.wat":wat,"tests/case.json":case.to_string()}}})
+    };
+    let failed = |id: &'static str| {
+        let tools = &tools;
+        async move {
+            call(tools, json!({"argv":["source","build",id]}))
+                .await
+                .unwrap_err()
+        }
+    };
+
+    let counter = gents_pack::test_support::appending_lens_wat(r##""n":#"##);
+    let numbered = json!({
+        "input":[{"t":"a"},{"t":"b"}],
+        "expect":[{"t":"a","n":1},{"t":"b","n":2}],
+    });
+    ok(
+        &tools,
+        module("numbered_view", "view", &counter, numbered.clone()),
+    )
+    .await;
+    verified(&tools, "numbered_view").await;
+    ok(
+        &tools,
+        module("numbered_migration", "migration", &counter, numbered),
+    )
+    .await;
+    let batched = failed("numbered_migration").await;
+    assert!(batched.contains("1 of 1 cases failed"), "{batched}");
+
+    let alone = json!({
+        "input":[{"t":"a"},{"_docID":"given","t":"b"}],
+        "expect":[{"t":"a","n":1},{"_docID":"given","t":"b","n":1}],
+    });
+    ok(&tools, module("alone", "migration", &counter, alone)).await;
+    verified(&tools, "alone").await;
+
+    let rekeying = gents_pack::test_support::appending_lens_wat(r#""_docID":"changed""#);
+    let rekeyed = json!({"input":[{"t":"a"}],"expect":[{"t":"a","_docID":"changed"}]});
+    ok(&tools, module("rekeyed", "migration", &rekeying, rekeyed)).await;
+    let refused = failed("rekeyed").await;
+    assert!(
+        refused.contains("1 of 1 cases failed") && refused.contains("_docID"),
+        "{refused}"
+    );
+
+    ok(
+        &tools,
+        json!({"argv":["source","create"],"target_id":"unkeyed","set":{
+            "kind":"lens",
+            "spec":{"mode":"preset","preset":"remove","arguments":{"target":"_docID"},"use":"migration"},
+            "files":{"tests/drop.json":json!({"input":[{"t":"a"}],"expect":[{"t":"a"}]}).to_string()}}}),
+    )
+    .await;
+    let dropped = failed("unkeyed").await;
+    assert!(
+        dropped.contains("1 of 1 cases failed") && dropped.contains("_docID"),
+        "{dropped}"
+    );
+}
+
+#[nuclei::test]
+async fn a_page_workspace_builds_and_installs_into_the_live_page() {
+    let home = tempfile::tempdir().unwrap();
+    let home_path = std::fs::canonicalize(home.path()).unwrap();
+    let (_fixture, tools) = fileless_tool("source-page", &home_path).await;
+    ok(
+        &tools,
+        json!({"argv":["source","create"],"target_id":"notes","set":{
+            "kind":"page",
+            "spec":{"entry":"src/page.js","css":"src/page.css","display_name":"Notes"},
+            "files":{"src/page.js":MODULE,"src/page.css":".notes { gap: 8px }"}}}),
+    )
+    .await;
+    let built = verified(&tools, "notes").await;
+    assert!(
+        built["checks"].to_string().contains("bundle_admitted"),
+        "{built}"
+    );
+
+    tamper(&home_path, "page");
+    let tampered = call(
+        &tools,
+        json!({"argv":["source","preview","install","notes"]}),
+    )
+    .await
+    .unwrap_err();
+    assert!(tampered.contains("no longer on this host"), "{tampered}");
+    verified(&tools, "notes").await;
+
+    // A preview binds the page's absence: a page created after it refuses
+    // the install, and nothing it showed is published.
+    let before = ok(
+        &tools,
+        json!({"argv":["source","preview","install","notes"]}),
+    )
+    .await;
+    assert_eq!(before["replaces"], false, "{before}");
+    ok(
+        &tools,
+        json!({"argv":["page","create"],"target_id":"notes","set":{
+            "display_name":"Raced","module":MODULE}}),
+    )
+    .await;
+    let raced = call(&tools, before["apply_with"].clone())
+        .await
+        .unwrap_err();
+    assert!(raced.contains("not what that preview showed"), "{raced}");
+    let page = ok(&tools, json!({"argv":["page","get"],"target_id":"notes"})).await;
+    assert_eq!(page["document"]["display_name"], "Raced", "{page}");
+    let delete = ok(
+        &tools,
+        json!({"argv":["page","preview","delete"],"target_id":"notes"}),
+    )
+    .await;
+    ok(&tools, delete["apply_with"].clone()).await;
+
+    let installed = install(&tools, "notes").await;
+    assert_eq!(installed["replaced"], false, "{installed}");
+    let lint = ok(&tools, json!({"argv":["page","lint","notes"]})).await;
+    assert_eq!(lint["admitted"], true, "{lint}");
+    let page = ok(&tools, json!({"argv":["page","get"],"target_id":"notes"})).await;
+    assert_eq!(page["document"]["module"], MODULE, "{page}");
+    assert_eq!(page["document"]["css"], ".notes { gap: 8px }", "{page}");
+    assert_eq!(page["document"]["display_name"], "Notes", "{page}");
+
+    // A preview binds the page's revision: a page changed after it refuses
+    // the install.
+    let replacing = ok(
+        &tools,
+        json!({"argv":["source","preview","install","notes"]}),
+    )
+    .await;
+    assert_eq!(replacing["replaces"], true, "{replacing}");
+    ok(
+        &tools,
+        json!({"argv":["page","update"],"target_id":"notes","set":{"css":".notes { gap: 2px }"}}),
+    )
+    .await;
+    let changed = call(&tools, replacing["apply_with"].clone())
+        .await
+        .unwrap_err();
+    assert!(
+        changed.contains("not what that preview showed"),
+        "{changed}"
+    );
+    let page = ok(&tools, json!({"argv":["page","get"],"target_id":"notes"})).await;
+    assert_eq!(page["document"]["css"], ".notes { gap: 2px }", "{page}");
+
+    // A preview of the page as it now is installs over it.
+    let reinstalled = install(&tools, "notes").await;
+    assert_eq!(reinstalled["replaced"], true, "{reinstalled}");
+    let page = ok(&tools, json!({"argv":["page","get"],"target_id":"notes"})).await;
+    assert_eq!(page["document"]["css"], ".notes { gap: 8px }", "{page}");
+
+    // A module importing anything but the page SDK fails its check.
+    ok(
+        &tools,
+        json!({"argv":["source","file","write","notes","src/page.js"],
+            "set":{"text":format!("import fs from 'fs'\n{MODULE}")}}),
+    )
+    .await;
+    let foreign = call(&tools, json!({"argv":["source","build","notes"]}))
+        .await
+        .unwrap_err();
+    assert!(foreign.contains("a check failed"), "{foreign}");
+    assert!(foreign.contains("bundle_admitted"), "{foreign}");
+
+    // A module over 1 MiB is refused before it is stored.
+    let oversized = call(
+        &tools,
+        json!({"argv":["source","file","write","notes","src/page.js"],
+            "set":{"text":"x".repeat(1024 * 1024 + 1)}}),
+    )
+    .await
+    .unwrap_err();
+    assert!(oversized.contains("TextTooLarge"), "{oversized}");
+}
+
+#[nuclei::test]
+async fn a_view_workspace_installs_with_and_without_a_lens() {
+    let home = tempfile::tempdir().unwrap();
+    let home_path = std::fs::canonicalize(home.path()).unwrap();
+    let (fixture, tools) = fileless_schema_tool("source-view", &home_path).await;
+    fixture
+        .grant_agent_node_permissions(&SCHEMA_PERMISSIONS)
+        .await;
+    fixture.add_collection("type Author { name: String }").await;
+    insert(&fixture, "Author", json!({"name": "ada"})).await;
+    let case = |expect: Value| {
+        json!({"documents":{"Author":[{"name":"ada"}]},"expect":expect}).to_string()
+    };
+
+    ok(
+        &tools,
+        json!({"argv":["source","create"],"target_id":"names","set":{
+            "kind":"view",
+            "spec":{"query":"Author { name }","sdl":"type AuthorName @materialized(if: false) { name: String }"},
+            "files":{"tests/one.json":case(json!([{"name":"ada"}]))}}}),
+    )
+    .await;
+    verified(&tools, "names").await;
+    let installed = install(&tools, "names").await;
+    assert_eq!(installed["lens_id"], Value::Null, "{installed}");
+    assert_eq!(
+        rows(&fixture, "AuthorName", "name").await,
+        json!([{"name":"ada"}])
+    );
+
+    ok(
+        &tools,
+        json!({"argv":["source","create"],"target_id":"full_name","set":{
+            "kind":"lens",
+            "spec":{"mode":"preset","preset":"rename","arguments":{"src":"name","dst":"full"},"use":"view"},
+            "files":{"tests/one.json":"{\"input\":[{\"name\":\"a\"}],\"expect\":[{\"full\":\"a\"}]}"}}}),
+    )
+    .await;
+    let view = |cid: &Value| {
+        json!({"argv":["source","create"],"target_id":"full_names","set":{
+            "kind":"view",
+            "spec":{"query":"Author { name }","sdl":"type AuthorFull @materialized(if: false) { full: String }",
+                "lens":{"source":"full_name","cid":cid}},
+            "files":{"tests/one.json":case(json!([{"full":"ada"}]))}}})
+    };
+
+    // A view bound to a lens with no verified build fails its check.
+    ok(&tools, view(&json!("sha256:unbuilt"))).await;
+    let unverified = call(&tools, json!({"argv":["source","build","full_names"]}))
+        .await
+        .unwrap_err();
+    assert!(unverified.contains("lenses_admitted"), "{unverified}");
+
+    let cid = verified(&tools, "full_name").await["artifact_digest"].clone();
+    ok(
+        &tools,
+        json!({"argv":["source","update","full_names"],"set":{"spec":view(&cid)["set"]["spec"]}}),
+    )
+    .await;
+    verified(&tools, "full_names").await;
+
+    // The lens changing after the view's build unbinds it.
+    ok(
+        &tools,
+        json!({"argv":["source","file","write","full_name","tests/two.json"],
+            "set":{"text":"{\"input\":[{\"name\":\"b\"}],\"expect\":[{\"full\":\"b\"}]}"}}),
+    )
+    .await;
+    let stale = call(
+        &tools,
+        json!({"argv":["source","preview","install","full_names"]}),
+    )
+    .await
+    .unwrap_err();
+    assert!(stale.contains("cannot be bound"), "{stale}");
+    let rebuilt = verified(&tools, "full_name").await;
+    assert_eq!(rebuilt["artifact_digest"], cid, "{rebuilt}");
+
+    let installed = install(&tools, "full_names").await;
+    assert_ne!(installed["lens_id"], Value::Null, "{installed}");
+    assert_eq!(
+        rows(&fixture, "AuthorFull", "full").await,
+        json!([{"full":"ada"}])
+    );
+}
+
+#[nuclei::test]
+async fn a_lens_changed_after_its_fence_is_read_refuses_the_view() {
+    let home = tempfile::tempdir().unwrap();
+    let home_path = std::fs::canonicalize(home.path()).unwrap();
+    let (fixture, tools) = fileless_schema_tool("source-view-fence", &home_path).await;
+    fixture
+        .grant_agent_node_permissions(&SCHEMA_PERMISSIONS)
+        .await;
+    fixture.add_collection("type Author { name: String }").await;
+    insert(&fixture, "Author", json!({"name": "ada"})).await;
+    ok(
+        &tools,
+        json!({"argv":["source","create"],"target_id":"full_name","set":{
+            "kind":"lens",
+            "spec":{"mode":"preset","preset":"rename","arguments":{"src":"name","dst":"full"},"use":"view"},
+            "files":{"tests/one.json":"{\"input\":[{\"name\":\"a\"}],\"expect\":[{\"full\":\"a\"}]}"}}}),
+    )
+    .await;
+    let cid = verified(&tools, "full_name").await["artifact_digest"].clone();
+    ok(
+        &tools,
+        json!({"argv":["source","create"],"target_id":"full_names","set":{
+            "kind":"view",
+            "spec":{"query":"Author { name }","sdl":"type AuthorFull @materialized(if: false) { full: String }",
+                "lens":{"source":"full_name","cid":cid}},
+            "files":{"tests/one.json":json!({"documents":{"Author":[{"name":"ada"}]},"expect":[{"full":"ada"}]}).to_string()}}}),
+    )
+    .await;
+    verified(&tools, "full_names").await;
+    let preview = ok(
+        &tools,
+        json!({"argv":["source","preview","install","full_names"]}),
+    )
+    .await;
+    assert_eq!(preview["ready"], true, "{preview}");
+
+    // The lens changes after the install read its fences and before the
+    // schema change that publishes: the change holds them again and refuses.
+    let reached = std::sync::Arc::new(nuclei::sync::Notify::new());
+    let release = std::sync::Arc::new(nuclei::sync::Notify::new());
+    let installing =
+        gents_tools::builtin::self_config::source_admission::fence_pause::after_fences_read(
+            reached.clone(),
+            release.clone(),
+            call(&tools, preview["apply_with"].clone()),
+        );
+    let changing = async {
+        reached.notified().await;
+        ok(
+            &tools,
+            json!({"argv":["source","file","write","full_name","tests/two.json"],
+                "set":{"text":"{\"input\":[{\"name\":\"b\"}],\"expect\":[{\"full\":\"b\"}]}"}}),
+        )
+        .await;
+        release.notify_one();
+    };
+    let (installed, ()) = futures::join!(installing, changing);
+    let refused = installed.unwrap_err();
+    assert!(
+        refused.contains("lens full_name changed after this install was previewed"),
+        "{refused}"
+    );
+    let collections = fixture.node_access().collection_versions().await.unwrap();
+    assert!(
+        !collections
+            .iter()
+            .any(|version| version["Name"] == "AuthorFull"),
+        "a refused view publishes nothing"
+    );
 }

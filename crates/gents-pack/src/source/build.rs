@@ -95,6 +95,11 @@ pub enum SourceBuildError {
     },
     #[error("a step of the build stopped: {0}")]
     Join(String),
+    #[error("the sealed module could not be inspected")]
+    Inspect {
+        #[source]
+        source: super::lens::InspectError,
+    },
 }
 
 /// What a compiler that did not produce the plugin reported.
@@ -161,14 +166,15 @@ pub struct PluginBuildRequest<'a> {
 }
 
 /// What one build produced. The digests and the sealed path are present
-/// exactly when the plugin compiled. `archive_digest` is the digest of the
-/// sealed bytes; `generation` is the scratch generation of the attempt, the
-/// sequence the build's receipt is ordered by.
+/// exactly when the target compiled. `archive_digest` is the digest of the
+/// sealed bytes; `artifact_digest` the digest the target's owner publishes
+/// them under; `generation` is the scratch generation of the attempt, the
+/// sequence the build's receipt is ordered by. Only a plugin has a version.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PluginBuild {
+pub struct SourceBuild {
     pub source_digest: String,
     pub verdict: Verdict,
-    pub version: String,
+    pub version: Option<String>,
     pub generation: u64,
     pub archive_digest: Option<String>,
     pub artifact_digest: Option<String>,
@@ -194,17 +200,47 @@ pub struct SealedArchive {
     pub path: PathBuf,
 }
 
-fn bytes_digest(bytes: &[u8]) -> String {
+pub(super) fn bytes_digest(bytes: &[u8]) -> String {
     format!("sha256:{}", crate::plugin::store::content_digest_hex(bytes))
 }
 
-fn sealed_name(archive_digest: &str) -> String {
+/// The name of the sealed object `archive_digest` names, by the extension
+/// of its target.
+pub(super) fn sealed_name(archive_digest: &str, extension: &str) -> String {
     format!(
-        "{}.pack",
+        "{}.{extension}",
         archive_digest
             .strip_prefix("sha256:")
             .unwrap_or(archive_digest)
     )
+}
+
+/// The bytes sealed as `name` under the lease's key, read through the held
+/// `sealed/` directory within `limit` and hashed: nothing sealed there, a
+/// file over the bound and one whose bytes hash to anything but
+/// `archive_digest` are all `None`.
+pub(super) fn open_sealed_bytes(
+    lease: &ScratchLease,
+    name: &str,
+    limit: u64,
+    archive_digest: &str,
+) -> Result<Option<(Vec<u8>, PathBuf)>, SourceBuildError> {
+    let path = lease.sealed().path().join(name);
+    let file = match lease
+        .sealed()
+        .clone()
+        .without_links()
+        .existing(name)
+        .and_then(|located| located.open(Access::Read))
+    {
+        Ok(file) => file,
+        Err(error) if error.is_not_found() => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let Some(bytes) = read_within(file, limit, &path)? else {
+        return Ok(None);
+    };
+    Ok((bytes_digest(&bytes) == archive_digest).then_some((bytes, path)))
 }
 
 /// The whole of a file opened through a held handle, or nothing when it is
@@ -236,25 +272,15 @@ pub fn open_sealed(
     coordinate: &str,
     archive_digest: &str,
 ) -> Result<Option<SealedArchive>, SourceBuildError> {
-    let name = sealed_name(archive_digest);
-    let path = lease.sealed().path().join(&name);
-    let file = match lease
-        .sealed()
-        .clone()
-        .without_links()
-        .existing(&name)
-        .and_then(|located| located.open(Access::Read))
-    {
-        Ok(file) => file,
-        Err(error) if error.is_not_found() => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
-    let Some(bytes) = read_within(file, MAX_PACK_BYTES as u64, &path)? else {
+    let Some((bytes, path)) = open_sealed_bytes(
+        lease,
+        &sealed_name(archive_digest, "pack"),
+        MAX_PACK_BYTES as u64,
+        archive_digest,
+    )?
+    else {
         return Ok(None);
     };
-    if bytes_digest(&bytes) != archive_digest {
-        return Ok(None);
-    }
     let Ok(archive) = PackArchive::from_bytes(&bytes) else {
         return Ok(None);
     };
@@ -277,16 +303,16 @@ pub fn open_sealed(
     }))
 }
 
-fn seal(lease: &ScratchLease, archive_digest: &str, bytes: &[u8]) -> Result<(), SourceBuildError> {
+/// Writes `bytes` into the lease's `sealed/` as `name`, durably.
+pub(super) fn seal(lease: &ScratchLease, name: &str, bytes: &[u8]) -> Result<(), SourceBuildError> {
     let sealed = lease.sealed();
-    let name = sealed_name(archive_digest);
-    let path = sealed.path().join(&name);
+    let path = sealed.path().join(name);
     let io = |source| SourceBuildError::Seal {
         path: path.clone(),
         source,
     };
     sealed
-        .locate_relative(Path::new(&name), Intent::Create)?
+        .locate_relative(Path::new(name), Intent::Create)?
         .replace_with(|file| {
             file.write_all(bytes).map_err(io)?;
             file.sync_all().map_err(io)
@@ -303,7 +329,7 @@ pub(super) struct Layout {
     cases: Vec<SourceCase>,
 }
 
-fn case_name(path: &str) -> String {
+pub(super) fn case_name(path: &str) -> String {
     let leaf = path.strip_prefix("tests/").unwrap_or(path);
     leaf.strip_suffix(".json").unwrap_or(leaf).to_owned()
 }
@@ -479,7 +505,7 @@ fn pack_and_seal(
     )
     .map_err(SourceBuildError::Pack)?;
     let archive_digest = bytes_digest(&packed);
-    seal(lease, &archive_digest, &packed)?;
+    seal(lease, &sealed_name(&archive_digest, "pack"), &packed)?;
     open_sealed(lease, coordinate, &archive_digest)?
         .filter(|sealed| {
             sealed
@@ -529,7 +555,7 @@ fn admission_check(home: &Path, sealed: &SealedArchive) -> CheckResult {
     }
 }
 
-async fn off_runtime<T>(
+pub(super) async fn off_runtime<T>(
     step: impl FnOnce() -> Result<T, SourceBuildError> + Send + 'static,
 ) -> Result<T, SourceBuildError>
 where
@@ -546,7 +572,7 @@ where
 /// case is a verdict, not an error.
 pub async fn build_plugin_workspace(
     request: PluginBuildRequest<'_>,
-) -> Result<PluginBuild, SourceBuildError> {
+) -> Result<SourceBuild, SourceBuildError> {
     let snapshot = request.snapshot;
     let layout = std::sync::Arc::new(layout(snapshot)?);
     let coordinate = layout.document.coordinate();
@@ -554,9 +580,7 @@ pub async fn build_plugin_workspace(
     let key = snapshot.workspace_doc_id.clone();
     let holder = request.holder.to_owned();
     let home = request.home.to_owned();
-    let lease = std::sync::Arc::new(
-        off_runtime(move || Ok(scratch.acquire(ScratchClass::Source, &key, &holder)?)).await?,
-    );
+    let lease = acquire(scratch, key, holder).await?;
     let src = lease.dir(ScratchPart::Src).clone();
     let pack_dir = src.path().join(&layout.document.plugin_id);
     let attempt = src.path().parent().unwrap_or(src.path()).to_owned();
@@ -574,10 +598,10 @@ pub async fn build_plugin_workspace(
         .await?
     };
     let trusted = std::sync::Arc::new(trusted);
-    let mut build = PluginBuild {
+    let mut build = SourceBuild {
         source_digest: snapshot.source_digest.clone(),
         verdict: Verdict::CompileFailed,
-        version,
+        version: Some(version),
         generation: lease.generation(),
         archive_digest: None,
         artifact_digest: None,
@@ -601,16 +625,7 @@ pub async fn build_plugin_workspace(
             };
             build.checks = vec![admission_check(&home, &sealed), data_grant_check(&layout)];
             let single = request.single_case;
-            let selected: Vec<&SourceCase> = layout
-                .cases
-                .iter()
-                .filter(|case| single.is_none_or(|name| case.name == name))
-                .collect();
-            if let (Some(name), true) = (single, selected.is_empty()) {
-                return Err(SourceBuildError::CaseMissing {
-                    name: name.to_owned(),
-                });
-            }
+            let selected = select_cases(&layout.cases, single)?;
             let artifact = sealed
                 .archive
                 .plugin_artifact(&layout.document.plugin_id)
@@ -645,8 +660,86 @@ pub async fn build_plugin_workspace(
             build.sealed_path = Some(sealed.path);
         }
     }
+    release(lease).await?;
+    Ok(build)
+}
+
+/// A new attempt of the workspace `key`, held under `holder`.
+pub(super) async fn acquire(
+    scratch: ScratchRoot,
+    key: String,
+    holder: String,
+) -> Result<std::sync::Arc<ScratchLease>, SourceBuildError> {
+    Ok(std::sync::Arc::new(
+        off_runtime(move || Ok(scratch.acquire(ScratchClass::Source, &key, &holder)?)).await?,
+    ))
+}
+
+pub(super) async fn release(lease: std::sync::Arc<ScratchLease>) -> Result<(), SourceBuildError> {
     if let Ok(lease) = std::sync::Arc::try_unwrap(lease) {
         lease.release_async().await?;
     }
-    Ok(build)
+    Ok(())
+}
+
+/// The cases a build runs: every case, or the one `single` names.
+pub(super) fn select_cases<'c>(
+    cases: &'c [SourceCase],
+    single: Option<&str>,
+) -> Result<Vec<&'c SourceCase>, SourceBuildError> {
+    let selected: Vec<&SourceCase> = cases
+        .iter()
+        .filter(|case| single.is_none_or(|name| case.name == name))
+        .collect();
+    match single {
+        Some(name) if selected.is_empty() => Err(SourceBuildError::CaseMissing {
+            name: name.to_owned(),
+        }),
+        _ => Ok(selected),
+    }
+}
+
+/// The case files of a snapshot, by name. Every other file is the
+/// target's.
+pub(super) fn snapshot_cases(
+    snapshot: &SourceSnapshot,
+) -> Result<Vec<SourceCase>, SourceBuildError> {
+    let mut cases = Vec::new();
+    for file in &snapshot.tree.files {
+        let path = file.document.path.as_str();
+        if role_of(path) == Role::Case {
+            cases.push(SourceCase {
+                name: case_name(path),
+                text: file
+                    .document
+                    .text
+                    .clone()
+                    .ok_or_else(|| SourceBuildError::FileContent {
+                        path: path.to_owned(),
+                    })?,
+            });
+        }
+    }
+    cases.sort_by(|left, right| left.name.cmp(&right.name));
+    Ok(cases)
+}
+
+/// The spec of a snapshot, refused unless it is of the kind built.
+pub(super) fn snapshot_spec(
+    snapshot: &SourceSnapshot,
+    expected: SourceKind,
+) -> Result<SourceSpec, SourceBuildError> {
+    let header = &snapshot.tree.header;
+    let spec =
+        SourceSpec::decode(header.kind, &header.spec).map_err(|source| SourceBuildError::Spec {
+            kind: header.kind,
+            source,
+        })?;
+    if spec.kind() != expected {
+        return Err(SourceBuildError::Kind {
+            expected,
+            found: spec.kind(),
+        });
+    }
+    Ok(spec)
 }

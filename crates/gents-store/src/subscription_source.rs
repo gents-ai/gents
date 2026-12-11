@@ -279,7 +279,6 @@ mod tests {
         node.patch_collection_as(
             &defra_core::RequestContext::default(),
             r#"[{"op":"add","path":"/Watched/Fields/-","value":{"Name":"extra","Kind":"String"}}]"#,
-            None,
         )
         .await
         .unwrap();

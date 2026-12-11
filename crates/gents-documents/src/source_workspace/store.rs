@@ -17,7 +17,7 @@ use gents_protocol::schemas::{
     SOURCE_WORKSPACE_NAME,
 };
 use gents_store::config_client::{
-    publish_node_managers_in_txn, ConfigAccess, ConfigApplyTxn, ConfigClientError,
+    publish_node_managers_in_txn, ConfigAccess, ConfigApplyTxn, ConfigClientError, ConfigRead,
 };
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -30,6 +30,7 @@ use super::digest::{canonical_spec, digest_preimage, source_digest};
 use super::document::{
     SourceFileDocument, SourceReceiptDocument, SourceWorkspaceDocument, SourceWorkspaceError,
 };
+use super::query::read_rendered;
 use super::spec::{SourceKind, SourceSpec};
 
 type Result<T> = std::result::Result<T, SourceWorkspaceError>;
@@ -200,13 +201,13 @@ pub async fn create_workspace(
 }
 
 pub async fn read_workspace(
-    txn: &ConfigApplyTxn<'_>,
+    txn: &dyn ConfigRead,
     workspace_doc_id: &str,
 ) -> Result<Option<SourceWorkspaceDocument>> {
     let rendered = Query::<source_workspace::Doc>::select(Selection::all())
         .doc_id(workspace_doc_id)
         .render();
-    let response = txn.run(&rendered).await?;
+    let response = read_rendered(txn, &rendered).await?;
     graphql_rows_from_response(&response, SOURCE_WORKSPACE_NAME)
         .into_iter()
         .next()
@@ -244,21 +245,18 @@ pub(super) fn deletable_files(rows: &[IndexRow]) -> Vec<String> {
     rows.iter().filter_map(|row| row.doc_id.clone()).collect()
 }
 
-async fn index_rows(txn: &ConfigApplyTxn<'_>, workspace_doc_id: &str) -> Result<Vec<IndexRow>> {
+async fn index_rows(txn: &dyn ConfigRead, workspace_doc_id: &str) -> Result<Vec<IndexRow>> {
     let rendered = Query::select(Selection::doc_id().field(source_file::PATH))
         .filter(Filter::eq(source_file::WORKSPACE_ID, workspace_doc_id))
         .render();
-    let response = txn.run(&rendered).await?;
+    let response = read_rendered(txn, &rendered).await?;
     graphql_rows_from_response(&response, SOURCE_FILE_NAME)
         .into_iter()
         .map(|row| Ok(serde_json::from_value(row)?))
         .collect()
 }
 
-async fn file_index(
-    txn: &ConfigApplyTxn<'_>,
-    workspace_doc_id: &str,
-) -> Result<Vec<(String, String)>> {
+async fn file_index(txn: &dyn ConfigRead, workspace_doc_id: &str) -> Result<Vec<(String, String)>> {
     indexed_files(&index_rows(txn, workspace_doc_id).await?).ok_or(SourceWorkspaceError::FileIndex)
 }
 
@@ -296,11 +294,11 @@ async fn live_workspace(
     })
 }
 
-async fn read_file(txn: &ConfigApplyTxn<'_>, doc_id: &str) -> Result<Option<SourceFileDocument>> {
+async fn read_file(txn: &dyn ConfigRead, doc_id: &str) -> Result<Option<SourceFileDocument>> {
     let rendered = Query::<source_file::Doc>::select(Selection::all())
         .doc_id(doc_id)
         .render();
-    let response = txn.run(&rendered).await?;
+    let response = read_rendered(txn, &rendered).await?;
     graphql_rows_from_response(&response, SOURCE_FILE_NAME)
         .into_iter()
         .next()
@@ -612,10 +610,9 @@ impl SourceTree {
     }
 }
 
-pub async fn read_tree(
-    txn: &ConfigApplyTxn<'_>,
-    workspace_doc_id: &str,
-) -> Result<Option<SourceTree>> {
+/// Reads the tree in `txn`'s transaction, as its actor reads it: a store
+/// transaction, or the schema change a fence of that tree publishes in.
+pub async fn read_tree(txn: &dyn ConfigRead, workspace_doc_id: &str) -> Result<Option<SourceTree>> {
     let index = file_index(txn, workspace_doc_id).await?;
     let Some(header) = read_workspace(txn, workspace_doc_id).await? else {
         return Ok(None);

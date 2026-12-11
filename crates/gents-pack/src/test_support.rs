@@ -423,3 +423,47 @@ impl crate::pack::PublicationFence for ChangedFence {
         })
     }
 }
+
+/// A lens module, as WebAssembly text, that appends `member` (a JSON
+/// `"name":value` pair) to every document it reads, with each `#` in it
+/// replaced by how many documents its instance has read (at most 9).
+pub fn appending_lens_wat(member: &str) -> String {
+    let suffix = format!(",{member}}}");
+    let data: String = suffix.bytes().map(|byte| format!("\\{byte:02x}")).collect();
+    let (n, room) = (suffix.len(), suffix.len() + 8);
+    format!(
+        r#"(module
+  (import "lens" "next" (func $next (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 16) "{data}")
+  (global $heap (mut i32) (i32.const 1024))
+  (global $count (mut i32) (i32.const 0))
+  (func (export "alloc") (param $size i32) (result i32)
+    (local $at i32)
+    (local.set $at (global.get $heap))
+    (global.set $heap (i32.add (global.get $heap) (local.get $size)))
+    (local.get $at))
+  (func (export "transform") (result i32)
+    (local $rec i32) (local $len i32) (local $out i32) (local $at i32) (local $i i32) (local $c i32)
+    (local.set $rec (call $next))
+    (if (i32.ne (i32.load8_s (local.get $rec)) (i32.const 1)) (then (return (local.get $rec))))
+    (global.set $count (i32.add (global.get $count) (i32.const 1)))
+    (local.set $len (i32.load align=1 (i32.add (local.get $rec) (i32.const 1))))
+    (local.set $out (global.get $heap))
+    (global.set $heap (i32.add (local.get $out) (i32.add (local.get $len) (i32.const {room}))))
+    (memory.copy (i32.add (local.get $out) (i32.const 5)) (i32.add (local.get $rec) (i32.const 5)) (i32.sub (local.get $len) (i32.const 1)))
+    (local.set $at (i32.add (i32.add (local.get $out) (i32.const 4)) (local.get $len)))
+    (block $done
+      (loop $more
+        (br_if $done (i32.ge_u (local.get $i) (i32.const {n})))
+        (local.set $c (i32.load8_u (i32.add (i32.const 16) (local.get $i))))
+        (if (i32.eq (local.get $c) (i32.const 35))
+          (then (local.set $c (i32.add (i32.const 48) (global.get $count)))))
+        (i32.store8 (i32.add (local.get $at) (local.get $i)) (local.get $c))
+        (local.set $i (i32.add (local.get $i) (i32.const 1)))
+        (br $more)))
+    (i32.store8 (local.get $out) (i32.const 1))
+    (i32.store align=1 (i32.add (local.get $out) (i32.const 1)) (i32.add (i32.sub (local.get $len) (i32.const 1)) (i32.const {n})))
+    (local.get $out)))"#
+    )
+}

@@ -103,6 +103,7 @@ mod retry;
 
 pub const TRANSACT_CONFLICT_MAX_RETRIES: u32 = 3;
 mod schema_contract;
+pub mod schema_gate;
 mod schema_install;
 pub mod schema_introspection;
 mod schema_management;

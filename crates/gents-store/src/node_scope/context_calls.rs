@@ -4,10 +4,10 @@
 use std::future::Future;
 
 use defra_core::{RequestContext, TxnId};
-use defra_node::{Node, TransactionHandle};
+use defra_node::{Node, TransactionHandle, TxnNode};
 use identity::Did;
 
-use super::{acting_for, handle, node_transaction, scoped, transaction, transaction_error};
+use super::{acting_for, caller, handle, node_transaction, scoped, transaction, transaction_error};
 use crate::acp_telemetry::{access_mode_relation, graphql_op_summary, AcpOpTimer};
 
 /// The node calls Gents makes under a request context, each scoped as
@@ -122,11 +122,13 @@ pub trait ContextCalls {
         context: &RequestContext,
         sdl: &str,
     ) -> impl Future<Output = defra_node::Result<Vec<schema::CollectionVersion>>> + Send;
+    /// Patches a collection without a migration: a patch that carries one is
+    /// made only through `schema_gate::SchemaChange`, which reads both of the
+    /// permissions it needs.
     fn patch_collection_as(
         &self,
         context: &RequestContext,
         patch: &str,
-        migration: Option<&serde_json::Value>,
     ) -> impl Future<Output = defra_node::Result<()>> + Send;
     fn set_active_collection_version_as(
         &self,
@@ -267,6 +269,106 @@ pub trait ContextCalls {
         &self,
         handle: &TransactionHandle,
     ) -> impl Future<Output = Result<(), query::TransactionError>> + Send;
+}
+
+/// A transaction the context's caller began and owns, for schema calls and
+/// the document reads that fence them. Only `schema_gate::SchemaChange`
+/// reaches it, so a migration is never patched in without its gate.
+///
+/// External premise (the pinned defradb.rs, `txn/registry` `in_txn`): a lens,
+/// view, patch or node access call in a transaction runs only for the
+/// transaction's owner, so these calls cannot join a transaction the node
+/// owns on another caller's behalf. A query in it runs as that owner, under
+/// its document access, on the transaction's snapshot (`Self::query`). Dropping the
+/// transaction unfinished abandons its writes (`TxnNode`).
+pub(crate) struct SchemaTxn<'n> {
+    node: &'n Node,
+    context: RequestContext,
+    txn: TxnNode<'n>,
+}
+
+impl<'n> SchemaTxn<'n> {
+    /// Begins a transaction the context's caller owns.
+    pub(crate) async fn begin(
+        node: &'n Node,
+        context: &RequestContext,
+    ) -> defra_node::Result<Self> {
+        Ok(Self {
+            node,
+            context: context.clone(),
+            txn: scoped(node, context)?.new_txn(false).await?,
+        })
+    }
+
+    /// DefraDB's node access decision for `permission`, read in this
+    /// transaction (`TransactionRegistry::check_node_access_as`).
+    pub(crate) async fn check_node_access(
+        &self,
+        permission: acp::nac::NodePermission,
+    ) -> query::error::Result<()> {
+        let context = self.context.clone().with_txn(Some(self.txn.id()));
+        self.node
+            .runner()
+            .check_node_access_as(&context, permission)
+            .await
+    }
+
+    /// Runs the GraphQL query `document` in this transaction as its owner,
+    /// under its document access.
+    ///
+    /// External premise (the pinned defradb.rs, `RequestPath::execute`): a
+    /// request on a signing node runs in a transaction as the node's
+    /// principal, which does not own this one, so the query goes to the
+    /// runner with the owner's context, as the node access check does.
+    pub(crate) async fn query(
+        &self,
+        document: &str,
+        variables: &serde_json::Value,
+    ) -> defra_node::QueryResponse {
+        let actor = match caller(&self.context) {
+            Ok(actor) => actor,
+            Err(error) => return refusal(error),
+        };
+        let request = defra_node::QueryRequest::new(document)
+            .with_variables(variables.clone())
+            .with_context(self.context.clone().with_txn(Some(self.txn.id())))
+            .with_identity(actor);
+        self.node
+            .runner()
+            .execute_in_txn(request, &handle(self.txn.id()))
+            .await
+    }
+
+    pub(crate) async fn patch_collection_with_migration(
+        &self,
+        patch: &str,
+        migration: &serde_json::Value,
+    ) -> defra_node::Result<()> {
+        self.txn.patch_collection(patch, Some(migration)).await
+    }
+
+    /// Registers `lens` in this transaction; it is visible to this
+    /// transaction now and to the node once it commits.
+    pub(crate) async fn add_lens(&self, lens: &serde_json::Value) -> defra_node::Result<String> {
+        self.txn.add_lens(lens).await
+    }
+
+    pub(crate) async fn add_view(
+        &self,
+        source_query: &str,
+        target_sdl: &str,
+        transform: Option<&str>,
+    ) -> defra_node::Result<Vec<schema::CollectionVersion>> {
+        self.txn.add_view(source_query, target_sdl, transform).await
+    }
+
+    pub(crate) async fn commit(self) -> defra_node::Result<()> {
+        self.txn.commit().await
+    }
+
+    pub(crate) async fn discard(self) -> defra_node::Result<()> {
+        self.txn.discard().await
+    }
 }
 
 impl ContextCalls for Node {
@@ -502,11 +604,8 @@ impl ContextCalls for Node {
         &self,
         context: &RequestContext,
         patch: &str,
-        migration: Option<&serde_json::Value>,
     ) -> defra_node::Result<()> {
-        scoped(self, context)?
-            .patch_collection(patch, migration)
-            .await
+        scoped(self, context)?.patch_collection(patch, None).await
     }
     async fn set_active_collection_version_as(
         &self,

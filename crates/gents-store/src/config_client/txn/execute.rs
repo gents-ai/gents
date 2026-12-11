@@ -1621,14 +1621,10 @@ fn is_mutation(document: &str, variables: Option<&Value>) -> Result<bool> {
 }
 
 fn native_observation_error(error: defra_node::Error) -> ConfigClientError {
+    if retry::is_native_conflict(&error) {
+        return retry::transaction_conflict(ConflictSource::TypedError);
+    }
     match error {
-        defra_node::Error::TransactionConflict(_)
-        | defra_node::Error::Query(query::error::QueryError::TransactionConflict(_)) => {
-            retry::transaction_conflict(ConflictSource::TypedError)
-        }
-        defra_node::Error::Db(error) if error.is_txn_conflict() => {
-            retry::transaction_conflict(ConflictSource::TypedError)
-        }
         defra_node::Error::Query(error)
         | defra_node::Error::Db(db::Error::QueryBoundary(error) | db::Error::Transaction(error)) => {
             retry::transaction_storage_failure(error.into())
@@ -1646,8 +1642,7 @@ pub(super) fn native_relationship_error(error: defra_node::Error) -> ConfigClien
         error if crate::config_client::error::native_relationship_denied(&error) => {
             ConfigClientError::RelationshipNotManaged(Box::new(error))
         }
-        defra_node::Error::TransactionConflict(_)
-        | defra_node::Error::Query(query::error::QueryError::TransactionConflict(_)) => {
+        error if retry::is_native_conflict(&error) => {
             retry::transaction_conflict(ConflictSource::TypedError)
         }
         error => retry::transaction_storage_failure(error.into()),

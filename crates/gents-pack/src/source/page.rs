@@ -1,0 +1,334 @@
+//! Page builds (Lean `Pack.PageBuild`): the entry module and its stylesheet,
+//! sealed as one bundle before anything reads them, and admitted only when
+//! the page owner would store them. A page is verified by its checks; this
+//! runtime evaluates no page case.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use gents_documents::source_workspace::{role_of, PageSpec, Role, SourceKind, SourceSpec};
+use gents_documents::MAX_PAGE_SOURCE_BYTES;
+use gents_store::local::scratch::{ScratchLease, ScratchRoot};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use super::build::{
+    acquire, bytes_digest, off_runtime, open_sealed_bytes, release, seal, sealed_name,
+    select_cases, snapshot_cases, snapshot_spec, CaseResult, SourceBuild, SourceBuildError,
+};
+use super::decision::{
+    build_verdict, case_summary, cases_required, checks_ok, CaseOutcome, CheckResult, Verdict,
+};
+use super::snapshot::SourceSnapshot;
+use crate::plugin::ux::lint::{describe, lint_plugin};
+
+const EXTENSION: &str = "page";
+const NON_SDK_IMPORT: &str = "non-sdk import";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Bundle {
+    Admitted,
+    EmptyModule,
+    ModuleTooLarge,
+    CssTooLarge,
+    ForeignImport,
+    LintFailed,
+}
+
+/// Whether the bundled module may be a `Page`: not blank, module and
+/// stylesheet each within the page owner's limit, importing only the SDK
+/// specifiers the frame resolves, and clean under the page lint.
+pub fn page_bundle_admitted(
+    module_blank: bool,
+    module_bytes: u64,
+    css_bytes: u64,
+    imports_allowed: bool,
+    lint_clean: bool,
+) -> Bundle {
+    let limit = MAX_PAGE_SOURCE_BYTES as u64;
+    if module_blank {
+        Bundle::EmptyModule
+    } else if module_bytes > limit {
+        Bundle::ModuleTooLarge
+    } else if css_bytes > limit {
+        Bundle::CssTooLarge
+    } else if !imports_allowed {
+        Bundle::ForeignImport
+    } else if !lint_clean {
+        Bundle::LintFailed
+    } else {
+        Bundle::Admitted
+    }
+}
+
+/// The bundle a page build seals.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Sealed {
+    module: String,
+    css: Option<String>,
+}
+
+/// A sealed bundle read back and verified: its bytes hash to
+/// `archive_digest`, and `artifact_digest` is the digest of the module and
+/// stylesheet the install writes.
+#[derive(Debug, Clone)]
+pub struct SealedPage {
+    pub module: String,
+    pub css: Option<String>,
+    pub archive_digest: String,
+    pub artifact_digest: String,
+    pub path: PathBuf,
+}
+
+pub fn page_artifact_digest(module: &str, css: Option<&str>) -> String {
+    bytes_digest(json!([module, css]).to_string().as_bytes())
+}
+
+/// The sealed bundle `archive_digest` names under the lease's key. Nothing
+/// sealed there, bytes that hash to anything else and bytes that are no
+/// bundle are all `None`.
+pub fn open_sealed_page(
+    lease: &ScratchLease,
+    archive_digest: &str,
+) -> Result<Option<SealedPage>, SourceBuildError> {
+    let Some((bytes, path)) = open_sealed_bytes(
+        lease,
+        &sealed_name(archive_digest, EXTENSION),
+        (MAX_PAGE_SOURCE_BYTES as u64) * 8,
+        archive_digest,
+    )?
+    else {
+        return Ok(None);
+    };
+    let Ok(sealed) = serde_json::from_slice::<Sealed>(&bytes) else {
+        return Ok(None);
+    };
+    Ok(Some(SealedPage {
+        artifact_digest: page_artifact_digest(&sealed.module, sealed.css.as_deref()),
+        module: sealed.module,
+        css: sealed.css,
+        archive_digest: archive_digest.to_owned(),
+        path,
+    }))
+}
+
+pub struct PageBuildRequest<'a> {
+    pub scratch: &'a ScratchRoot,
+    pub snapshot: &'a SourceSnapshot,
+    pub holder: &'a str,
+    pub single_case: Option<&'a str>,
+}
+
+fn text_of(snapshot: &SourceSnapshot, path: &str) -> Result<String, String> {
+    snapshot
+        .tree
+        .files
+        .iter()
+        .find(|file| file.document.path == path)
+        .ok_or_else(|| format!("the workspace has no file {path:?}"))?
+        .document
+        .text
+        .clone()
+        .ok_or_else(|| format!("{path} is not text"))
+}
+
+/// The entry module and stylesheet, or why they are no bundle: a compile
+/// failure. This runtime bundles no module graph, so every source file but
+/// the entry and the stylesheet is refused.
+fn bundle_of(spec: &PageSpec, snapshot: &SourceSnapshot) -> Result<Sealed, String> {
+    let others: Vec<&str> = snapshot
+        .tree
+        .files
+        .iter()
+        .map(|file| file.document.path.as_str())
+        .filter(|path| {
+            role_of(path) == Role::Source
+                && *path != spec.entry
+                && Some(*path) != spec.css.as_deref()
+        })
+        .collect();
+    if !others.is_empty() {
+        return Err(format!(
+            "this runtime bundles a page from its entry module alone; {} would need a bundler it does not ship. Inline them into {}",
+            others.join(", "),
+            spec.entry
+        ));
+    }
+    Ok(Sealed {
+        module: text_of(snapshot, &spec.entry)?,
+        css: spec
+            .css
+            .as_deref()
+            .map(|path| text_of(snapshot, path))
+            .transpose()?,
+    })
+}
+
+fn bundle_check(sealed: &SealedPage) -> CheckResult {
+    let findings = lint_plugin(&sealed.module, sealed.css.as_deref());
+    let imports_allowed = !findings
+        .iter()
+        .any(|finding| finding.rule == NON_SDK_IMPORT);
+    let lint_clean = findings
+        .iter()
+        .all(|finding| finding.rule == NON_SDK_IMPORT);
+    let bundle = page_bundle_admitted(
+        sealed.module.trim().is_empty(),
+        sealed.module.len() as u64,
+        sealed.css.as_deref().map_or(0, str::len) as u64,
+        imports_allowed,
+        lint_clean,
+    );
+    let name = serde_json::to_value(bundle)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    CheckResult {
+        name: "bundle_admitted".to_owned(),
+        advisory: false,
+        passed: bundle == Bundle::Admitted,
+        detail: (bundle != Bundle::Admitted).then(|| match bundle {
+            Bundle::ModuleTooLarge | Bundle::CssTooLarge => format!(
+                "{name}: a page stores at most {} KiB of module and of stylesheet",
+                MAX_PAGE_SOURCE_BYTES / 1024
+            ),
+            Bundle::ForeignImport => format!(
+                "{name}: a page imports only @gents/ux-sdk, react and react/jsx-runtime\n{}",
+                describe(&findings)
+            ),
+            _ => format!("{name}\n{}", describe(&findings)),
+        }),
+    }
+}
+
+/// Builds the page workspace `request.snapshot` read.
+pub async fn build_page_workspace(
+    request: PageBuildRequest<'_>,
+) -> Result<SourceBuild, SourceBuildError> {
+    let snapshot = request.snapshot;
+    let SourceSpec::Page(spec) = snapshot_spec(snapshot, SourceKind::Page)? else {
+        unreachable!("snapshot_spec returns the kind it was asked for");
+    };
+    let cases = snapshot_cases(snapshot)?;
+    let selected = select_cases(&cases, request.single_case)?;
+    let lease = acquire(
+        request.scratch.clone(),
+        snapshot.workspace_doc_id.clone(),
+        request.holder.to_owned(),
+    )
+    .await?;
+    let mut build = SourceBuild {
+        source_digest: snapshot.source_digest.clone(),
+        verdict: Verdict::CompileFailed,
+        version: None,
+        generation: lease.generation(),
+        archive_digest: None,
+        artifact_digest: None,
+        artifact_bytes: None,
+        sealed_path: None,
+        checks: Vec::new(),
+        cases: Vec::new(),
+        diagnostics: None,
+    };
+    let required = cases_required(SourceKind::Page);
+    let bundle = match bundle_of(&spec, snapshot) {
+        Ok(bundle) => bundle,
+        Err(diagnostics) => {
+            build.diagnostics = Some(diagnostics);
+            build.verdict = build_verdict(false, true, required, case_summary(&[], false));
+            release(lease).await?;
+            return Ok(build);
+        }
+    };
+    let bytes = serde_json::to_vec(&bundle).map_err(|source| SourceBuildError::Spec {
+        kind: SourceKind::Page,
+        source,
+    })?;
+    let archive_digest = bytes_digest(&bytes);
+    let sealed = {
+        let (lease, digest) = (Arc::clone(&lease), archive_digest.clone());
+        off_runtime(move || {
+            seal(&lease, &sealed_name(&digest, EXTENSION), &bytes)?;
+            open_sealed_page(&lease, &digest)?.ok_or(SourceBuildError::SealChanged)
+        })
+        .await?
+    };
+    build.checks = vec![bundle_check(&sealed)];
+    if checks_ok(&build.checks) {
+        build.cases = selected
+            .into_iter()
+            .map(|case| CaseResult {
+                name: case.name.clone(),
+                outcome: CaseOutcome::Errored,
+                detail: Some(
+                    "this runtime evaluates no page case: a page is verified by its checks. Delete the file under tests/".to_owned(),
+                ),
+                output: None,
+            })
+            .collect();
+    }
+    let outcomes: Vec<CaseOutcome> = build.cases.iter().map(|case| case.outcome).collect();
+    build.verdict = build_verdict(
+        true,
+        checks_ok(&build.checks),
+        required,
+        case_summary(&outcomes, request.single_case.is_some()),
+    );
+    build.artifact_bytes =
+        Some((sealed.module.len() + sealed.css.as_deref().map_or(0, str::len)) as u64);
+    build.archive_digest = Some(sealed.archive_digest);
+    build.artifact_digest = Some(sealed.artifact_digest);
+    build.sealed_path = Some(sealed.path);
+    release(lease).await?;
+    Ok(build)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundle_admission_replays_the_model() {
+        gents_lean_vocab::families::page_bundle_admission::replay::<Bundle>(|input| {
+            page_bundle_admitted(
+                input.module_blank,
+                input.module_bytes,
+                input.css_bytes,
+                input.imports_allowed,
+                input.lint_clean,
+            )
+        });
+    }
+
+    /// `imports_allowed` is read from the parsed module, so compact syntax
+    /// cannot carry a foreign import past it.
+    #[test]
+    fn a_compact_foreign_import_is_not_admitted() {
+        let sealed = |module: &str| SealedPage {
+            module: module.to_owned(),
+            css: None,
+            archive_digest: String::new(),
+            artifact_digest: String::new(),
+            path: PathBuf::new(),
+        };
+        for module in [
+            "import{x}from\"evil\"\nexport default {}",
+            "export*from\"evil\"",
+            "import\"evil\"\nexport default {}",
+            "export{a}from'evil'",
+        ] {
+            let check = bundle_check(&sealed(module));
+            assert!(
+                check
+                    .detail
+                    .as_deref()
+                    .is_some_and(|detail| detail.starts_with("foreign_import")),
+                "{module}: {check:?}"
+            );
+        }
+        let check = bundle_check(&sealed("import x from\"react\"\nexport default {}"));
+        assert!(check.passed, "{check:?}");
+    }
+}

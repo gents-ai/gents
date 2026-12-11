@@ -25,8 +25,8 @@ pub use document::{
     SourceFileDocument, SourceReceiptDocument, SourceWorkspaceDocument, SourceWorkspaceError,
 };
 pub use query::{
-    find_workspace, list_workspaces, read_file_at, update_workspace, StoredReceipt,
-    StoredWorkspace, WorkspaceChange,
+    find_workspace, list_workspaces, read_file_at, read_receipts, receipt_ids, update_workspace,
+    StoredReceipt, StoredWorkspace, WorkspaceChange,
 };
 pub use spec::{
     LensBinding, LensMode, LensSpec, LensUse, PageSpec, PluginSpec, SourceKind, SourceSpec,
@@ -39,5 +39,5 @@ pub use store::{
 };
 pub use trust::{
     attested_by_node, attested_receipts, file_writer_current, observed_owner, owner_read,
-    read_owner_as, AttestedReceipts, OwnerRead,
+    read_owner_as, receipt_owners, AttestedReceipts, OwnerRead, ReceiptOwners,
 };

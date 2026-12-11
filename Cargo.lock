@@ -6249,6 +6249,7 @@ dependencies = [
  "gents-store",
  "gents-workspace-hack",
  "identity",
+ "lens",
  "minijinja",
  "net",
  "nuclei",
@@ -6267,6 +6268,7 @@ dependencies = [
  "ts-rs",
  "url",
  "uuid",
+ "wat",
 ]
 
 [[package]]
@@ -6709,10 +6711,16 @@ dependencies = [
  "gents-store",
  "gents-workspace-hack",
  "identity",
+ "lens",
  "libc",
  "memmap2",
  "net",
  "nuclei",
+ "oxc_allocator",
+ "oxc_ast",
+ "oxc_ast_visit",
+ "oxc_parser",
+ "oxc_span",
  "query",
  "rapidhash",
  "regex",
@@ -6730,6 +6738,7 @@ dependencies = [
  "ts-rs",
  "url",
  "uuid",
+ "wasmparser 0.258.3",
  "wasmtime 49.0.4",
  "wat",
 ]
@@ -7048,6 +7057,7 @@ dependencies = [
  "hostname",
  "identity",
  "jsonschema",
+ "lens",
  "libc",
  "net",
  "notify",

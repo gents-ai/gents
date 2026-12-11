@@ -54,6 +54,7 @@ eventsource-stream = "0.2.3"
 futures = "0.3"
 hostname.workspace = true
 identity.workspace = true
+lens.workspace = true
 libc = "0.2"
 net.workspace = true
 nuclei.workspace = true

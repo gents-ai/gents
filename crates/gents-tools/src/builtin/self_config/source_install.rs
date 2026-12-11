@@ -4,7 +4,9 @@
 //! function of what the install observed. What a publication does with each
 //! pin is the pack owner's (`gents_pack::pack::publication`).
 
-use gents_documents::source_workspace::{attested_by_node, OwnerRead, SourceKind};
+use gents_documents::source_workspace::{
+    attested_by_node, LensBinding, LensUse, OwnerRead, SourceKind,
+};
 use gents_pack::source::{host_compiler, Target};
 use serde::{Deserialize, Serialize};
 
@@ -266,6 +268,63 @@ pub fn install_chain(kind: SourceKind) -> Chain {
     }
 }
 
+/// Whether `source install` publishes a kind by itself: a lens is published
+/// only by the view or migration that binds it.
+pub fn published_alone(kind: SourceKind) -> bool {
+    !matches!(kind, SourceKind::Lens)
+}
+
+/// What an install publishes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Plan<'a> {
+    Plugin,
+    Page,
+    View(Option<&'a LensBinding>),
+    Migration(&'a [LensBinding]),
+}
+
+impl Plan<'_> {
+    /// The lenses the plan needs and the use each must have been built for,
+    /// read from the frozen plan and never supplied beside it.
+    pub fn required(&self) -> Vec<(&LensBinding, LensUse)> {
+        match self {
+            Self::Plugin | Self::Page => Vec::new(),
+            Self::View(lens) => lens.iter().map(|lens| (*lens, LensUse::View)).collect(),
+            Self::Migration(lenses) => lenses
+                .iter()
+                .map(|lens| (lens, LensUse::Migration))
+                .collect(),
+        }
+    }
+}
+
+/// What the install observed of one lens workspace: its own staged
+/// admission as a lens, the lens ID of the receipt it admitted, and the use
+/// its spec names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LensObserved {
+    pub source: String,
+    pub admission: Step,
+    pub cid: String,
+    #[serde(rename = "use")]
+    pub lens_use: LensUse,
+}
+
+/// Whether an install that binds lenses is admitted: its own admission, and
+/// every lens its plan binds admitted, the build the plan pins, and built
+/// for the plan's use.
+pub fn lenses_admission(own: Step, plan: Plan<'_>, observed: &[LensObserved]) -> bool {
+    own == Step::Admit
+        && plan.required().into_iter().all(|(lens, lens_use)| {
+            observed.iter().any(|seen| {
+                seen.source == lens.source
+                    && seen.admission == Step::Admit
+                    && seen.cid == lens.cid
+                    && seen.lens_use == lens_use
+            })
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -343,6 +402,37 @@ mod tests {
     fn install_grants_replay_the_model() {
         families::source_install_install_grants::replay::<Grant, SourceKind>(|input| {
             install_grants(input.kind)
+        });
+    }
+
+    #[derive(Debug, Clone, Copy, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum PlanKind {
+        Plugin,
+        Page,
+        View,
+        Migration,
+    }
+
+    #[test]
+    fn lenses_admission_replays_the_model() {
+        families::source_install_lenses_admission::replay::<PlanKind, Step, LensUse>(|input| {
+            let lenses: Vec<LensBinding> = gents_lean_vocab::family::recode(&input.lenses);
+            let observed: Vec<LensObserved> = gents_lean_vocab::family::recode(&input.observed);
+            let plan = match input.plan {
+                PlanKind::Plugin => Plan::Plugin,
+                PlanKind::Page => Plan::Page,
+                PlanKind::View => Plan::View(lenses.first()),
+                PlanKind::Migration => Plan::Migration(&lenses),
+            };
+            lenses_admission(input.own, plan, &observed)
+        });
+    }
+
+    #[test]
+    fn published_alone_replays_the_model() {
+        families::source_install_published_alone::replay::<SourceKind>(|input| {
+            published_alone(input.kind)
         });
     }
 

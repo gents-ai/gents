@@ -485,6 +485,9 @@ pub struct ConfigCommandTool {
     /// Whether this Agent's Tools enable the memory tool; an experience
     /// argument is refused when they do not.
     pub(super) memory_enabled: bool,
+    /// Whether this Agent's Tools enable the schema tool; installing a lens
+    /// or a view source needs it.
+    pub(super) schema_tool: bool,
     /// The attempt this call carries, when it carries one.
     pub(super) experience: Option<crate::memory::ExperienceArgs>,
     /// This call's position in a `batch`, so each item records its own

@@ -1446,6 +1446,7 @@ mod tests {
                         preview: false,
                         enable_pack_install: false,
                         enable_pack_authority: false,
+                        enable_schema_tool: false,
                         process_ceiling: Default::default(),
                         selected_plugins: Vec::new(),
                         ceiling_plugins: None,

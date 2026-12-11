@@ -50,7 +50,7 @@ impl ConfigAccess {
                 let context = local.request_context();
                 local
                     .run_owned(move |node| async move {
-                        node.patch_collection_as(&context, &patch, None).await?;
+                        node.patch_collection_as(&context, &patch).await?;
                         Ok::<_, ConfigClientError>(json!({
                             "committed": true, "collection": collection, "VersionID": null,
                             "note": "Schema publication returns no version ID; inspect collection versions for the resulting definition"

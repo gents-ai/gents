@@ -19,6 +19,7 @@ pub mod store_key;
 pub mod store_migration;
 pub mod tool_permission_projection;
 mod tool_projection_index;
+pub mod unserved;
 
 pub use projection_policy::{
     ProjectedOperationSource, ProjectedPlugin, ProjectedPluginRef, ToolSourcePolicy,

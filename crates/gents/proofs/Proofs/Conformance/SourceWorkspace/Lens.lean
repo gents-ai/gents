@@ -1,8 +1,8 @@
 import Proofs.Pack.SourceBuild
 import Proofs.Conformance.Functions.Pack
 
-/-! The hand-chosen family of the lens slice: the module shapes the ABI
-inspector meets. -/
+/-! The hand-chosen families of the lens slice: the module shapes the ABI
+inspector meets, and the documents a move preset runs over. -/
 
 namespace Conformance.LensAbi
 
@@ -22,56 +22,86 @@ def transform : Export := ⟨"transform", .function, [], [.i32]⟩
 def inverse : Export := ⟨"inverse", .function, [], [.i32]⟩
 def setParam : Export := ⟨"set_param", .function, [.i32], [.i32]⟩
 def next : Import := ⟨"lens", "next", .function, [], [.i32]⟩
-def forward : Module := ⟨[next], [memory, alloc, transform]⟩
-def whole : Module := ⟨[next], [memory, alloc, transform, inverse, setParam]⟩
+
+/-- A module with these sections that defines one memory of one page when it
+exports a memory, one table of one element when it exports a table, and no
+start function. -/
+def shaped (imports : List Import) (exports : List Export) : Module :=
+  let memories := if exports.any (·.kind == .memory) then 1 else 0
+  let tables := if exports.any (·.kind == .table) then 1 else 0
+  { imports, exports, memories, tables, start := false, initialPages := memories,
+    initialElements := tables }
+
+def forward : Module := shaped [next] [memory, alloc, transform]
+def whole : Module := shaped [next] [memory, alloc, transform, inverse, setParam]
+def wasi : Import := ⟨"wasi_snapshot_preview1", "fd_write", .function, [.i32, .i32, .i32, .i32],
+  [.i32]⟩
 def plain : Needs := ⟨false, false⟩
 
 def cases : List Input :=
   [ { name := "forward_only", module := forward, needs := plain }
-  , { name := "no_imports", module := ⟨[], forward.exports⟩, needs := plain }
+  , { name := "no_imports", module := shaped [] forward.exports, needs := plain }
   , { name := "whole_needs_both", module := whole, needs := ⟨true, true⟩ }
   , { name := "rust_cdylib_globals_ignored",
-      module := ⟨[next], forward.exports ++
-        [⟨"__heap_base", .global, [], []⟩, ⟨"__data_end", .global, [], []⟩]⟩, needs := plain }
-  , { name := "wasi_import",
-      module := ⟨[next, ⟨"wasi_snapshot_preview1", "fd_write", .function,
-        [.i32, .i32, .i32, .i32], [.i32]⟩], whole.exports⟩, needs := plain }
+      module := shaped [next] (forward.exports ++
+        [⟨"__heap_base", .global, [], []⟩, ⟨"__data_end", .global, [], []⟩]), needs := plain }
+  , { name := "memory_at_the_cap",
+      module := { forward with initialPages := maxInitialPages }, needs := plain }
+  , { name := "table_at_the_cap",
+      module := { forward with tables := 1, initialElements := maxInitialElements },
+      needs := plain }
+  , { name := "wasi_import", module := shaped [next, wasi] whole.exports, needs := plain }
   , { name := "next_wrong_signature",
-      module := ⟨[⟨"lens", "next", .function, [.i32], [.i32]⟩], whole.exports⟩, needs := plain }
+      module := shaped [⟨"lens", "next", .function, [.i32], [.i32]⟩] whole.exports,
+      needs := plain }
   , { name := "imported_memory",
-      module := ⟨[next, ⟨"env", "memory", .memory, [], []⟩], whole.exports⟩, needs := plain }
+      module := shaped [next, ⟨"env", "memory", .memory, [], []⟩] whole.exports, needs := plain }
   , { name := "next_imported_as_a_global",
-      module := ⟨[⟨"lens", "next", .global, [], []⟩], whole.exports⟩, needs := plain }
-  , { name := "no_memory", module := ⟨[next], [alloc, transform]⟩, needs := plain }
+      module := shaped [⟨"lens", "next", .global, [], []⟩] whole.exports, needs := plain }
+  , { name := "foreign_import_before_start",
+      module := { shaped [next, wasi] whole.exports with start := true }, needs := plain }
+  , { name := "start_function", module := { forward with start := true }, needs := plain }
+  , { name := "start_before_no_memory",
+      module := { shaped [next] [alloc, transform] with start := true }, needs := plain }
+  , { name := "two_memories", module := { forward with memories := 2 }, needs := plain }
+  , { name := "two_tables",
+      module := { forward with tables := 2, initialElements := 1 }, needs := plain }
+  , { name := "memory_above_the_cap",
+      module := { forward with initialPages := maxInitialPages + 1 }, needs := plain }
+  , { name := "table_above_the_cap",
+      module := { forward with tables := 1, initialElements := maxInitialElements + 1 },
+      needs := plain }
+  , { name := "no_memory", module := shaped [next] [alloc, transform], needs := plain }
   , { name := "memory_is_a_function",
-      module := ⟨[next], [⟨"memory", .function, [], []⟩, alloc, transform]⟩, needs := plain }
+      module := shaped [next] [⟨"memory", .function, [], []⟩, alloc, transform], needs := plain }
   , { name := "memory_exported_as_inverse",
-      module := ⟨[next], [memory, alloc, transform, ⟨"inverse", .memory, [], []⟩]⟩,
+      module := shaped [next] [memory, alloc, transform, ⟨"inverse", .memory, [], []⟩],
       needs := plain }
   , { name := "table_exported_as_set_param",
-      module := ⟨[next], [memory, alloc, transform, ⟨"set_param", .table, [], []⟩]⟩,
+      module := shaped [next] [memory, alloc, transform, ⟨"set_param", .table, [], []⟩],
       needs := ⟨false, true⟩ }
-  , { name := "no_alloc", module := ⟨[next], [memory, transform]⟩, needs := plain }
-  , { name := "no_transform", module := ⟨[next], [memory, alloc]⟩, needs := plain }
+  , { name := "no_alloc", module := shaped [next] [memory, transform], needs := plain }
+  , { name := "no_transform", module := shaped [next] [memory, alloc], needs := plain }
   , { name := "alloc_i64",
-      module := ⟨[next], [memory, ⟨"alloc", .function, [.i64], [.i32]⟩, transform]⟩,
+      module := shaped [next] [memory, ⟨"alloc", .function, [.i64], [.i32]⟩, transform],
       needs := plain }
   , { name := "transform_returns_nothing",
-      module := ⟨[next], [memory, alloc, ⟨"transform", .function, [], []⟩]⟩, needs := plain }
+      module := shaped [next] [memory, alloc, ⟨"transform", .function, [], []⟩], needs := plain }
   , { name := "transform_returns_a_reference",
-      module := ⟨[next], [memory, alloc, ⟨"transform", .function, [], [.externref]⟩]⟩,
+      module := shaped [next] [memory, alloc, ⟨"transform", .function, [], [.externref]⟩],
       needs := plain }
   , { name := "unused_inverse_wrong_signature",
-      module := ⟨[next], [memory, alloc, transform, ⟨"inverse", .function, [.i32], [.i32]⟩]⟩,
+      module := shaped [next] [memory, alloc, transform, ⟨"inverse", .function, [.i32], [.i32]⟩],
       needs := plain }
   , { name := "inverse_needed_and_missing", module := forward, needs := ⟨true, false⟩ }
   , { name := "set_param_needed_and_missing", module := forward, needs := ⟨false, true⟩ }
   , { name := "both_needed_inverse_reported_first", module := forward, needs := ⟨true, true⟩ } ]
 
 /-- `Pack.LensBuild.abiAdmitted` over module shapes the inspector meets: the
-host's ABI, a foreign import of any kind, a missing export, a host name
-exported as another kind, a mistyped export, and each need the workspace's
-spec adds. -/
+host's ABI, a foreign import of any kind, a start function, more than one
+memory or table, an initial memory or table at and above its cap, a missing
+export, a host name exported as another kind, a mistyped export, and each
+need the workspace's spec adds. -/
 @[conformance_family]
 def admission : Family Input Abi where
   inputs := cases
@@ -79,9 +109,36 @@ def admission : Family Input Abi where
 
 theorem admission_cases :
     cases.map (fun input => abiAdmitted input.module input.needs) =
-    [.admitted, .admitted, .admitted, .admitted, .foreignImport, .foreignImport, .foreignImport,
-     .foreignImport, .missingMemory, .wrongExportKind, .wrongExportKind, .wrongExportKind,
-     .missingExport, .missingExport, .wrongSignature, .wrongSignature, .wrongSignature,
-     .wrongSignature, .missingInverse, .missingSetParam, .missingInverse] := by native_decide
+    [.admitted, .admitted, .admitted, .admitted, .admitted, .admitted, .foreignImport,
+     .foreignImport, .foreignImport, .foreignImport, .foreignImport, .startFunction,
+     .startFunction, .manyMemories, .manyTables, .largeMemory, .largeTable, .missingMemory,
+     .wrongExportKind, .wrongExportKind, .wrongExportKind, .missingExport, .missingExport,
+     .wrongSignature, .wrongSignature, .wrongSignature, .wrongSignature, .missingInverse,
+     .missingSetParam, .missingInverse] := by native_decide
 
 end Conformance.LensAbi
+
+namespace Conformance.LensMove
+
+open Pack.LensBuild
+
+deriving instance Lean.ToJson for Move, Members
+
+structure Input where
+  move : Move
+  inverse : Bool
+  doc : Members
+  deriving Lean.ToJson
+
+def values : List (Option Nat) := [none, some 1, some 2]
+
+/-- `Pack.LensBuild.moveRun` over every move, direction and document whose
+source and destination are each absent or one of two distinct values. -/
+@[conformance_family]
+def runs : Family Input (Option Members) where
+  inputs := [Move.rename, .copy].flatMap fun move => [false, true].flatMap fun inverse =>
+    values.flatMap fun source => values.map fun destination =>
+      { move, inverse, doc := ⟨source, destination⟩ }
+  model := fun input => moveRun input.move input.inverse input.doc
+
+end Conformance.LensMove

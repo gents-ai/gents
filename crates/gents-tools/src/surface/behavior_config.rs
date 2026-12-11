@@ -405,6 +405,7 @@ impl AgentToolSurfaceConfig {
                 preview: self_config_preview,
                 enable_pack_install,
                 enable_pack_authority,
+                enable_schema_tool: static_policy.schema_management,
                 process_ceiling: super::SelfConfigProcessCeiling {
                     file_mode: ceiling.file_tools(),
                     bash_mode: ceiling.bash(),
@@ -627,6 +628,7 @@ impl AgentToolSurfaceConfig {
                 enabled: effective_policy.include_self_config(),
                 memory_enabled: effective_policy.memory && self.enable_memory_tool,
                 categories: effective_policy.self_config_category_set(),
+                enable_schema_tool: effective_policy.schema_management,
                 ..self.self_config.clone()
             },
             lsp: effective_policy.lsp.then_some(()).and_then(|()| {

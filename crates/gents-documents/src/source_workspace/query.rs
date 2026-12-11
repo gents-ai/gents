@@ -5,13 +5,13 @@
 use chrono::{DateTime, SecondsFormat, Utc};
 use gents_protocol::document_query::{
     fields::source_file, fields::source_receipt, fields::source_workspace, Direction, Filter,
-    Query, Selection,
+    Query, Rendered, Selection,
 };
 use gents_protocol::graphql::graphql_rows_from_response;
 use gents_protocol::schemas::{
     SOURCE_FILE_NAME, SOURCE_RECEIPT_NAME, SOURCE_WORKSPACE, SOURCE_WORKSPACE_NAME,
 };
-use gents_store::config_client::ConfigApplyTxn;
+use gents_store::config_client::{ConfigApplyTxn, ConfigRead};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -38,6 +38,13 @@ pub struct StoredReceipt {
     pub doc_id: String,
     #[serde(flatten)]
     pub document: SourceReceiptDocument,
+}
+
+/// `rendered` run as a read in `reader`'s transaction.
+pub(super) async fn read_rendered(reader: &dyn ConfigRead, rendered: &Rendered) -> Result<Value> {
+    Ok(reader
+        .execute_read_with_variables(&rendered.document, &rendered.variables)
+        .await?)
 }
 
 fn decoded<T>(response: &Value, collection: &str) -> Result<Vec<T>>
@@ -120,7 +127,7 @@ pub async fn read_file_at(
 /// when one is given, whoever wrote them. Nothing else of a row is read: its
 /// fields are decoded only once its owner is known.
 pub async fn receipt_ids(
-    txn: &ConfigApplyTxn<'_>,
+    txn: &dyn ConfigRead,
     workspace_doc_id: &str,
     phase: Option<&str>,
 ) -> Result<Vec<String>> {
@@ -135,7 +142,7 @@ pub async fn receipt_ids(
     }
     let rendered = Query::select(Selection::doc_id()).filter(filter).render();
     Ok(
-        decoded::<Row>(&txn.run(&rendered).await?, SOURCE_RECEIPT_NAME)?
+        decoded::<Row>(&read_rendered(txn, &rendered).await?, SOURCE_RECEIPT_NAME)?
             .into_iter()
             .map(|row| row.doc_id)
             .collect(),
@@ -143,10 +150,7 @@ pub async fn receipt_ids(
 }
 
 /// The receipts `doc_ids` names, oldest first by the sequence each records.
-pub async fn read_receipts(
-    txn: &ConfigApplyTxn<'_>,
-    doc_ids: &[String],
-) -> Result<Vec<StoredReceipt>> {
+pub async fn read_receipts(txn: &dyn ConfigRead, doc_ids: &[String]) -> Result<Vec<StoredReceipt>> {
     if doc_ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -157,7 +161,7 @@ pub async fn read_receipts(
         ))
         .render();
     let mut receipts: Vec<StoredReceipt> =
-        decoded(&txn.run(&rendered).await?, SOURCE_RECEIPT_NAME)?;
+        decoded(&read_rendered(txn, &rendered).await?, SOURCE_RECEIPT_NAME)?;
     receipts.sort_by(|left, right| {
         (left.document.sequence, &left.doc_id).cmp(&(right.document.sequence, &right.doc_id))
     });
