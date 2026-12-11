@@ -243,6 +243,7 @@ class Selection(unittest.TestCase):
                 calls = []
                 preflight = mock.Mock(return_value=True)
                 with mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": "/cache/runner-a", "PROFILE": "ci-native"}), \
+                        mock.patch.object(gate, "keep_core_packs_fresh"), \
                         mock.patch.object(gate, "system_preflight", preflight), \
                         mock.patch.object(gate, "rust_target_installed", return_value=True), \
                         mock.patch.object(gate, "sh", lambda cmd, env=None, **_: calls.append((cmd, env)) or True):
@@ -252,11 +253,12 @@ class Selection(unittest.TestCase):
                 self.assertEqual(preflight.called, variant != "desktop-capabilities")
         # Requesting an unselected variant is a clean no-op; an unknown variant fails.
         calls = []
-        with mock.patch.object(gate, "sh", lambda cmd, env=None, **_: calls.append(cmd) or True), \
+        with mock.patch.object(gate, "keep_core_packs_fresh"), \
+                mock.patch.object(gate, "sh", lambda cmd, env=None, **_: calls.append(cmd) or True), \
                 contextlib.redirect_stdout(io.StringIO()):
             gate.run(select("apps/gents-desktop/src-tauri/src/lib.rs"), "lint-variants:wasi")
         self.assertEqual(calls, [])
-        with self.assertRaises(SystemExit):
+        with mock.patch.object(gate, "keep_core_packs_fresh"), self.assertRaises(SystemExit):
             gate.run(selection, "lint-variants:nonexistent")
         # GATE_ONLY can focus a single variant or exclude lint-variants entirely.
         focused = gate.plan([], MEMBERS, everything=True, only={"lint-variants:vera-cli"})
