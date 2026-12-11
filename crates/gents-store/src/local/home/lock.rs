@@ -18,17 +18,31 @@ use super::{default_data_dir, HomeError, Result, RUNTIME_STARTUP_LOCK_FILE_NAME}
 const RELEASING: &[u8] = b"releasing\n";
 
 /// The storage engine's own lock on the data directory (regolith's).
+#[cfg(unix)]
 const ENGINE_DIRECTORY_LOCK: &str = "LOCK";
 
-/// The store lock covers the storage engine's own lock on the data
-/// directory: every opener takes the store lock before it builds its node,
-/// so the store lock is released only once that engine's lock is free (Lean
-/// `StoreHandoff.mayRelease`). Regolith keeps the directory locked after its
-/// close until the engine drops with the node's last handle, so a store lock
-/// dropped while that node lives declares its release and is released from a
-/// dedicated thread once the engine has let go; the OS lock is released
-/// before the release notice fires, so a notified waiter always finds the
-/// lock free.
+/// The compiled-query cache's advisory lock inside the data directory
+/// (`db::compiled_queries::CACHE_DIR_NAME` / `sagax_cache::DirLock`).
+///
+/// External premise: `defradb.rs`'s `CompiledQueries` opens `sagax` under
+/// `<data_dir>/compiled-queries`, which takes a non-blocking `flock` on
+/// `.sgax.lock`. Its background job round holds `Arc<SagaxRuntime>`
+/// independently of regolith's database handle, so `.sgax.lock` can stay held
+/// after `Node::shutdown` returns and after `<data_dir>/LOCK` is already free
+/// (`tla/StoreDirectoryLocks.tla`).
+#[cfg(unix)]
+const COMPILED_QUERIES_LOCK: &str = ".sgax.lock";
+
+/// The store lock covers the node's own advisory locks on the data directory
+/// (regolith's `LOCK` and sagax's `compiled-queries/.sgax.lock`): every opener
+/// takes the store lock before it builds its node, so the store lock is
+/// released only once those directory locks are free (Lean
+/// `StoreHandoff.mayRelease`, `tla/StoreDirectoryLocks.tla`). A stopped node's
+/// storage engine and compiled-query cache keep their directory locks after
+/// shutdown until their last handles drop, so a store lock dropped while either
+/// lock is held declares its release and is released from a dedicated thread
+/// once both have let go; the OS lock is released before the release notice
+/// fires, so a notified waiter always finds the lock free.
 #[derive(Debug)]
 pub struct StoreLock {
     held: Option<HeldStore>,
@@ -92,11 +106,10 @@ impl Drop for StoreLock {
             return;
         };
         let abandoned = has_release_waiter(&self.data_dir);
-        let engine = match engine_directory(&self.data_dir) {
-            EngineDirectory::Free if !abandoned => return held.release(),
-            EngineDirectory::Free => None,
-            EngineDirectory::Held(engine) => Some(engine),
-        };
+        let held_locks = held_directory_locks(&self.data_dir);
+        if held_locks.is_empty() && !abandoned {
+            return held.release();
+        }
         if let Err(error) = self.declare(&held) {
             tracing::warn!(%error, "declaring the store release failed; an opener meanwhile is refused");
         }
@@ -104,10 +117,10 @@ impl Drop for StoreLock {
         let spawned = std::thread::Builder::new()
             .name("gents-store-release".into())
             .spawn(move || {
-                // A blocking wait, on this thread only, for the engine's
-                // directory lock: the node's last handle drops it, and a
-                // waiter an earlier build abandoned first lets go of it.
-                release_when_engine_free(&data_dir, engine);
+                // A blocking wait, on this thread only, for the node's
+                // directory locks: the node's last handles drop them, and a
+                // waiter an earlier build abandoned first lets go of them.
+                release_when_engine_free(&data_dir, held_locks);
                 held.release();
             });
         if let Err(error) = spawned {
@@ -117,21 +130,33 @@ impl Drop for StoreLock {
     }
 }
 
-/// Lean `StoreHandoff.Directory`, observed on the engine's lock file without
-/// waiting. A missing file is a directory no engine opened.
+/// Lean `StoreHandoff.Directory`, observed on a node directory lock file
+/// without waiting. A missing file is a directory no subsystem opened.
+#[cfg(unix)]
 enum EngineDirectory {
     Free,
     Held(fs::File),
 }
 
 #[cfg(unix)]
-fn engine_directory(data_dir: &Path) -> EngineDirectory {
-    let path = data_dir.join(ENGINE_DIRECTORY_LOCK);
-    let file = match fs::File::open(&path) {
+fn directory_lock_paths(data_dir: &Path) -> [PathBuf; 2] {
+    [
+        data_dir.join(ENGINE_DIRECTORY_LOCK),
+        db::compiled_queries::cache_dir_in(data_dir).join(COMPILED_QUERIES_LOCK),
+    ]
+}
+
+#[cfg(unix)]
+fn probe_directory_lock(path: &Path) -> EngineDirectory {
+    let file = match fs::File::open(path) {
         Ok(file) => file,
         Err(error) => {
             if error.kind() != std::io::ErrorKind::NotFound {
-                tracing::warn!(%error, path = %path.display(), "the storage engine's directory lock cannot be read; releasing the store");
+                tracing::warn!(
+                    %error,
+                    path = %path.display(),
+                    "a node directory lock cannot be read; releasing the store"
+                );
             }
             return EngineDirectory::Free;
         }
@@ -143,16 +168,32 @@ fn engine_directory(data_dir: &Path) -> EngineDirectory {
         }
         Err(fs::TryLockError::WouldBlock) => EngineDirectory::Held(file),
         Err(fs::TryLockError::Error(error)) => {
-            tracing::warn!(%error, path = %path.display(), "the storage engine's directory lock cannot be tried; releasing the store");
+            tracing::warn!(
+                %error,
+                path = %path.display(),
+                "a node directory lock cannot be tried; releasing the store"
+            );
             EngineDirectory::Free
         }
     }
 }
 
-/// Regolith excludes by share mode on Windows, which a waiter cannot block on.
+#[cfg(unix)]
+fn held_directory_locks(data_dir: &Path) -> Vec<(PathBuf, fs::File)> {
+    let mut held = Vec::new();
+    for path in directory_lock_paths(data_dir) {
+        if let EngineDirectory::Held(file) = probe_directory_lock(&path) {
+            held.push((path, file));
+        }
+    }
+    held
+}
+
+/// Regolith excludes by share mode on Windows, which a waiter cannot block on,
+/// and `sagax` locks only on Unix.
 #[cfg(not(unix))]
-fn engine_directory(_data_dir: &Path) -> EngineDirectory {
-    EngineDirectory::Free
+fn held_directory_locks(_data_dir: &Path) -> Vec<(PathBuf, fs::File)> {
+    Vec::new()
 }
 
 /// A release waiter thread this process started for a data directory and the
@@ -264,43 +305,52 @@ fn join_release_waiter(data_dir: &Path) {
     }
 }
 
-fn open_engine_lock(data_dir: &Path) -> std::io::Result<fs::File> {
-    fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(data_dir.join(ENGINE_DIRECTORY_LOCK))
-}
-
-/// Waits, on the release thread, for the engine's directory lock and lets go
-/// of it again. The holder's abandoned waiter goes first, so the store lock is
-/// not released while that waiter still stands between the engine and the next
-/// holder.
-fn release_when_engine_free(data_dir: &Path, engine: Option<fs::File>) {
+/// Waits, on the release thread, for each held node directory lock and lets go
+/// of it one at a time. The holder's abandoned waiter goes first, so the store
+/// lock is not released while that waiter still stands between a stopped node
+/// and the next holder (`tla/StoreDirectoryLocks.tla`).
+fn release_when_engine_free(data_dir: &Path, held_locks: Vec<(PathBuf, fs::File)>) {
     join_release_waiter(data_dir);
-    let engine = match engine {
-        Some(engine) => Ok(engine),
-        None => open_engine_lock(data_dir),
-    };
-    match engine.and_then(crate::local::file_lock::FileLock::exclusive) {
-        Ok(engine) => drop(engine),
-        Err(error) => {
-            tracing::warn!(%error, data_dir = %data_dir.display(), "waiting for the storage engine to release the data directory failed; releasing the store")
+    for (path, file) in held_locks {
+        if let Err(error) = crate::local::file_lock::FileLock::exclusive(file).map(drop) {
+            tracing::warn!(
+                %error,
+                path = %path.display(),
+                "waiting for a node directory lock to release failed; releasing the store"
+            );
+        }
+    }
+    for (path, file) in held_directory_locks(data_dir) {
+        if let Err(error) = crate::local::file_lock::FileLock::exclusive(file).map(drop) {
+            tracing::warn!(
+                %error,
+                path = %path.display(),
+                "waiting for a node directory lock to release failed; releasing the store"
+            );
         }
     }
 }
 
-/// Resolves once no storage engine holds the data directory, so the next node
-/// the store lock's holder builds can open it (Lean `StoreHandoff.mayRelease`,
-/// for the holder's own next node; `tla/StoreReopen.tla`). A node the holder
-/// shut down keeps the directory until its engine drops with its last handle,
-/// and defra-node can keep one of its own after the shutdown returned and the
-/// caller dropped the node. Only the holder calls this: no other opener
-/// reaches the engine while the store lock is held, so the engine holding the
-/// directory is one of the holder's nodes letting go. The wait runs on a
+fn await_directory_locks(held: Vec<(PathBuf, fs::File)>) -> Result<()> {
+    // Acquire and immediately drop one lock at a time so no waiter ever holds
+    // two directory locks simultaneously (`StoreDirectoryLocks.WaiterHoldsAtMostOneLock`).
+    for (path, file) in held {
+        crate::local::file_lock::FileLock::exclusive(file)
+            .map(drop)
+            .map_err(|source| HomeError::WaitForLock { path, source })?;
+    }
+    Ok(())
+}
+
+/// Resolves once no stopped node subsystem holds a directory lock under
+/// `data_dir` (regolith's `LOCK` and sagax's `compiled-queries/.sgax.lock`), so
+/// the next node the store lock's holder builds can open it (Lean
+/// `StoreHandoff.mayRelease`, `tla/StoreReopen.tla`,
+/// `tla/StoreDirectoryLocks.tla`). Only the holder calls this: no other opener
+/// reaches the directory while the store lock is held, so any lock held belongs
+/// to one of the holder's stopped nodes letting go. The wait runs on a
 /// dedicated OS thread for at most [`STORE_RELEASE_WAIT`]; an abandoned wait
-/// drops the lock it later takes, and the next call joins it before it
+/// drops each lock it later takes, and the next call joins it before it
 /// observes the directory.
 pub async fn wait_for_engine_release(data_dir: &Path) -> Result<()> {
     wait_for_engine_release_within(data_dir, STORE_RELEASE_WAIT).await
@@ -308,20 +358,23 @@ pub async fn wait_for_engine_release(data_dir: &Path) -> Result<()> {
 
 /// [`wait_for_engine_release`] with the caller's deadline.
 pub(super) async fn wait_for_engine_release_within(data_dir: &Path, wait: Duration) -> Result<()> {
+    let deadline = std::time::Instant::now() + wait;
     join_abandoned_release_waiter(data_dir, wait).await?;
-    let EngineDirectory::Held(engine) = engine_directory(data_dir) else {
+    let held = held_directory_locks(data_dir);
+    if held.is_empty() {
         return Ok(());
-    };
+    }
     tracing::debug!(
         data_dir = %data_dir.display(),
-        "waiting for a stopped node's storage engine to release the data directory"
+        held_locks = held.len(),
+        "waiting for a stopped node to release its data directory locks"
     );
     let (send, receive) = nuclei::sync::oneshot::channel();
     let (done, done_receive) = std::sync::mpsc::channel();
     let worker = std::thread::Builder::new()
         .name("gents-store-engine-wait".into())
         .spawn(move || {
-            let released = crate::local::file_lock::FileLock::exclusive(engine).map(drop);
+            let released = await_directory_locks(held);
             let _ = send.send(released);
             let _ = done.send(());
         })
@@ -333,15 +386,11 @@ pub(super) async fn wait_for_engine_release_within(data_dir: &Path, wait: Durati
             thread: worker,
         },
     );
-    match nuclei::time::timeout(wait, receive).await {
+    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+    match nuclei::time::timeout(remaining, receive).await {
         Ok(waited) => {
             drop(take_release_waiter(data_dir));
-            waited
-                .map_err(HomeError::ReleaseWaiterStopped)?
-                .map_err(|source| HomeError::WaitForLock {
-                    path: data_dir.join(ENGINE_DIRECTORY_LOCK),
-                    source,
-                })
+            waited.map_err(HomeError::ReleaseWaiterStopped)?
         }
         Err(_) => Err(HomeError::EngineStillOpen {
             path: data_dir.to_path_buf(),
