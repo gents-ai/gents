@@ -1,4 +1,0 @@
----- MODULE MCClientIdentityMetadataNoReread ----
-EXTENDS ClientIdentityMetadata
-
-====

@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use gents_loop::output_obligation::OutputObligationCheck;
 
-use super::super::AgentDaemon;
+use super::super::{managed_agent_access, AgentDaemon};
 use super::compactor_failure;
 use crate::runtime::agent::loop_stream::{
     AggregateTokenBudget, FoldedPrompt, LoopConfig, LoopReplayInput, TaggedMessage,
@@ -285,11 +285,7 @@ where
             self.account_hops,
         )?;
         let claude_context = crate::claude_request_context::for_request(
-            &gents_store::config_client::ConfigAccess::local_managed_agent(
-                self.node.clone(),
-                identity::Did::new(request.agent_did.clone())?,
-                self.agent_config.agent_identity.as_ref(),
-            )?,
+            &managed_agent_access(&self.node, &self.agent_config, &request.agent_did)?,
             &self.agent_config,
             request,
             gents_claude::origin::Kind::Turn,
@@ -451,11 +447,8 @@ where
             ..
         } = preparation;
         let authored_prompt = request.input.authored_message(&request.content)?;
-        let reduction_access = gents_store::config_client::ConfigAccess::local_managed_agent(
-            self.node.clone(),
-            identity::Did::new(request.agent_did.clone())?,
-            self.agent_config.agent_identity.as_ref(),
-        )?;
+        let reduction_access =
+            managed_agent_access(&self.node, &self.agent_config, &request.agent_did)?;
         let has_stored_context = history.iter().any(|row| row.current_request_context);
         let memory_injection = self
             .tool_config

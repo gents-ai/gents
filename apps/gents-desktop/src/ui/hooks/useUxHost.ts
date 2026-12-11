@@ -23,7 +23,7 @@ import { toast } from "sonner";
 import { discoverBundledUxPlugins } from "@/contrib/bundled";
 import { emitClientUpdated } from "@/contrib/events";
 import { installUxHost, type UxHost } from "@/contrib/plugin";
-import { createPluginNotifier } from "@/lib/notify/plugins";
+import { createPluginNotifier, pluginNotifyDefaults } from "@/lib/notify/plugins";
 import { followOtherWindowsDecisions } from "@/contrib/plugins-store";
 import {
   configureUxDoors,
@@ -188,7 +188,9 @@ export function buildUxHost(
       pickDirectory: (options) => pickDirectory(options ?? {}).catch(() => null),
     },
     notify: (caller, request) =>
-      (pluginNotifier ??= createPluginNotifier())(caller, request),
+      (pluginNotifier ??= createPluginNotifier(
+        pluginNotifyDefaults(() => selection().nodeDid),
+      ))(caller, request),
   };
 }
 

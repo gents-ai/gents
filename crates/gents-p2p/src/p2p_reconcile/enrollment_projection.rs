@@ -6,13 +6,10 @@ use super::enrollment::{
 };
 use anyhow::{Context, Result};
 use defra_node::defra_pinc::parse_public_peer_addr;
-use defra_node::QueryResponse;
 use gents_protocol::enrollment::{
     decode_offer, enrollment_schema_fingerprint, EnrollmentDecisionRecord, EnrollmentRequestRecord,
 };
-use gents_store::graphql::rows;
 use gents_store::identity::NodeIdentity;
-use serde_json::Value;
 
 use super::enrollment_rows::{
     to_pure_decision, to_pure_offer, to_pure_receipt, to_pure_request, to_pure_revision,
@@ -194,17 +191,6 @@ pub struct DurableEnrollmentProjection {
     pub offer: PureOffer,
     pub request: PureRequest,
     pub decisions: Vec<(EnrollmentDecisionRecord, bool)>,
-}
-
-pub fn listing_revision_rows(response: &QueryResponse) -> Result<Vec<EnrollmentRevisionRow>> {
-    Ok(rows::<Value>(response, "NetworkAuthorizationRevision")?
-        .into_iter()
-        .filter_map(|raw| {
-            let row = serde_json::from_value::<EnrollmentRevisionRow>(raw).ok()?;
-            row.to_record().ok()?;
-            Some(row)
-        })
-        .collect())
 }
 
 // A foreign candidate request that fails to decode or verify must not fail

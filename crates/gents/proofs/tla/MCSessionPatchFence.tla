@@ -1,4 +1,0 @@
----- MODULE MCSessionPatchFence ----
-EXTENDS SessionPatchFence
-
-====

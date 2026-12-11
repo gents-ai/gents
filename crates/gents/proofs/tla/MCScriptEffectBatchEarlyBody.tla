@@ -1,3 +1,0 @@
----- MODULE MCScriptEffectBatchEarlyBody ----
-EXTENDS ScriptEffectBatch
-====

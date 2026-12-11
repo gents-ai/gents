@@ -1,4 +1,4 @@
-use super::sent::{SEND_DEADLINE, UNSENT};
+use super::sent::SEND_DEADLINE;
 use super::strip::StripRow;
 use super::transcript::{blank, own_item, sample_chat, wrap};
 use super::*;
@@ -318,6 +318,137 @@ fn a_paste_of_up_to_five_lines_is_typed_into_the_box_and_a_field_gets_one_line()
     app.handle(Event::Paste(SIX_LINES.to_string()));
     let query = app.search.as_ref().expect("the search line").query.text();
     assert_eq!(query, "1 2 3 4 5 6");
+}
+
+fn png(name: &str) -> Image {
+    Image {
+        name: name.to_string(),
+        media_type: "image/png".to_string(),
+        data: "iVBORw0KGgo=".to_string(),
+    }
+}
+
+fn read_image(app: &App, path: Option<&str>) -> Intent {
+    Intent::ReadImage {
+        tab: app.tabs[0].id,
+        path: path.map(str::to_string),
+    }
+}
+
+#[test]
+fn ctrl_v_and_an_empty_paste_read_the_clipboard_image_and_a_text_paste_does_not() {
+    for set in [Regular, Vim, Emacs] {
+        let (mut app, intents) = ready(set);
+        press(&mut app, "ctrl-v");
+        assert_eq!(sent(&intents), [read_image(&app, None)], "{set:?}");
+        app.apply(Update::ImageRead {
+            tab: app.tabs[0].id,
+            image: Ok(png("clipboard")),
+        });
+        app.handle(Event::Paste(String::new()));
+        assert_eq!(sent(&intents), [read_image(&app, None)], "{set:?}");
+        app.apply(Update::ImageRead {
+            tab: app.tabs[0].id,
+            image: Ok(png("clipboard")),
+        });
+        app.handle(Event::Paste("text".to_string()));
+        assert!(sent(&intents).is_empty(), "{set:?}");
+        assert_eq!(app.tabs[0].input.text(), "[Image #1][Image #2]text");
+    }
+}
+
+#[test]
+fn a_pasted_image_path_reads_that_file_and_types_the_paste_in_when_it_fails() {
+    let paths = [
+        ("/tmp/shot.png", "/tmp/shot.png"),
+        ("'/tmp/a b.JPG'\n", "/tmp/a b.JPG"),
+        ("\"/tmp/a b.webp\"", "/tmp/a b.webp"),
+        ("/tmp/a\\ b.gif", "/tmp/a b.gif"),
+    ];
+    for (pasted, path) in paths {
+        let (mut app, intents) = ready(Regular);
+        app.handle(Event::Paste(pasted.to_string()));
+        assert_eq!(sent(&intents), [read_image(&app, Some(path))], "{pasted}");
+        assert!(app.tabs[0].input.is_empty());
+        app.apply(Update::ImageRead {
+            tab: app.tabs[0].id,
+            image: Err("No such file".to_string()),
+        });
+        assert_eq!(app.tabs[0].input.text(), pasted.trim_end());
+        assert_eq!(app.notice.as_deref(), Some("No such file"));
+    }
+    for typed in ["shot.png", "/tmp/notes.txt", "/tmp/a.png\n/tmp/b.png"] {
+        let (mut app, intents) = ready(Regular);
+        app.handle(Event::Paste(typed.to_string()));
+        assert!(sent(&intents).is_empty(), "{typed}");
+        assert_eq!(app.tabs[0].input.text(), typed);
+    }
+}
+
+#[test]
+fn sending_waits_for_an_image_read_and_carries_its_images() {
+    let (mut app, intents) = ready(Regular);
+    type_text(&mut app, "what is ");
+    press(&mut app, "ctrl-v");
+    press(&mut app, "enter");
+    assert_eq!(sent(&intents), [read_image(&app, None)]);
+    assert_eq!(app.notice.as_deref(), Some(READING_IMAGE));
+    app.apply(Update::ImageRead {
+        tab: app.tabs[0].id,
+        image: Ok(png("clipboard")),
+    });
+    assert_eq!(app.tabs[0].input.text(), "what is [Image #1]");
+    press(&mut app, "enter");
+    let sends = sent(&intents);
+    let carried = matches!(&sends[..], [Intent::Send { text, images, .. }]
+        if text == "what is [Image #1]" && *images == [png("clipboard")]);
+    assert!(carried, "{sends:?}");
+}
+
+#[test]
+fn a_failed_read_says_why_and_lets_the_box_send() {
+    let (mut app, intents) = ready(Regular);
+    press(&mut app, "ctrl-v");
+    app.apply(Update::ImageRead {
+        tab: app.tabs[0].id,
+        image: Err("No image on the clipboard.".to_string()),
+    });
+    assert_eq!(app.notice.as_deref(), Some("No image on the clipboard."));
+    type_text(&mut app, "hi");
+    press(&mut app, "enter");
+    let sends = sent(&intents);
+    assert!(matches!(&sends[..], [_, Intent::Send { .. }]), "{sends:?}");
+}
+
+#[test]
+fn an_image_no_read_asked_for_is_dropped() {
+    let (mut app, _intents) = ready(Regular);
+    app.apply(Update::ImageRead {
+        tab: app.tabs[0].id,
+        image: Ok(png("left behind by a node switch")),
+    });
+    assert!(app.tabs[0].input.is_empty());
+}
+
+#[test]
+fn a_goal_refuses_an_image_and_keeps_the_box() {
+    let (mut app, intents) = ready(Regular);
+    type_text(&mut app, "/goal ");
+    press(&mut app, "ctrl-v");
+    app.apply(Update::ImageRead {
+        tab: app.tabs[0].id,
+        image: Ok(png("clipboard")),
+    });
+    type_text(&mut app, " fix it");
+    press(&mut app, "enter");
+    assert!(
+        !sent(&intents)
+            .iter()
+            .any(|intent| matches!(intent, Intent::SetGoal { .. })),
+        "a goal takes text only"
+    );
+    assert_eq!(app.notice.as_deref(), Some(IMAGES_ONLY_IN_MESSAGES));
+    assert_eq!(app.tabs[0].input.images(), [png("clipboard")]);
 }
 
 fn ready(set: KeySet) -> (App, std::sync::mpsc::Receiver<Intent>) {
@@ -1056,6 +1187,8 @@ fn a_subagent_streams_into_the_sidebar_beside_its_parent() {
         agent: "local:default".to_string(),
         text: "hi".to_string(),
         request: request_of(&sends),
+        images: Vec::new(),
+        steer: false,
     };
     assert_eq!(sends, [send]);
 
@@ -2772,7 +2905,7 @@ fn next_and_prev_choose_what_runs() {
     for _ in 0..20 {
         press(&mut app, "ctrl-n");
     }
-    assert_eq!(app.slash, Some(10));
+    assert_eq!(app.slash, Some(11));
     type_text(&mut app, "c");
     assert_eq!(app.slash, Some(0));
     press(&mut app, "enter");
@@ -2897,7 +3030,7 @@ fn every_command_reachable_at_60_by_16() {
     let s = screen(&app);
     assert_eq!(find(&s, " Commands "), Some((4, 3)));
     assert_eq!(find(&s, "/quit"), None);
-    for _ in 0..6 {
+    for _ in 0..7 {
         press(&mut app, "ctrl-n");
     }
     let s = screen(&app);
@@ -2914,7 +3047,7 @@ fn every_command_reachable_at_60_by_16() {
 fn switch_key_set_is_not_a_slash_command() {
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     type_text(&mut app, "/");
-    assert_eq!(app.slash_matches().len(), 11);
+    assert_eq!(app.slash_matches().len(), 12);
     type_text(&mut app, "switch");
     assert!(app.slash_matches().is_empty());
     assert!(find(&screen(&app), "no matches").is_some());
@@ -3255,12 +3388,12 @@ fn a_row_told_under_the_live_text_shows_its_message_once() {
     assert_eq!(app.tabs[0].lines, [row_of("hi", "m1", &request), blank()]);
 }
 
-/// The tab's own line for `request`, marked not sent with its keys.
-fn unsent(text: &str, request: &str) -> ChatLine {
-    ChatLine {
-        text: format!("{text}\n{UNSENT}"),
-        ..own(text, request)
-    }
+/// The tab keeps its own line for `request` undrawn and shows the message as not sent in the
+/// strip.
+fn assert_unsent(app: &App, text: &str, request: &str) {
+    assert_eq!(app.tabs[0].lines, [own(text, request), blank()]);
+    let unsent = [(request.to_string(), text.to_string())];
+    assert_eq!(app.tabs[0].unsent, unsent);
 }
 
 /// A tab on session `s1` that sent "hi", and the identity it sent it under.
@@ -3287,26 +3420,24 @@ fn refused_hi() -> (App, std::sync::mpsc::Receiver<Intent>, String) {
 #[test]
 fn a_refused_send_leaves_your_line_marked_not_sent() {
     let (app, _intents, request) = refused_hi();
-    assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
+    assert_unsent(&app, "hi", &request);
 }
 
 /// A failure and its reason are in del: the row that says your message was not sent, not your
 /// message above it.
 #[test]
 fn the_not_sent_row_is_in_del_and_your_text_is_not() {
-    let (refused, _intents, _request) = refused_hi();
-    let (mut ended, _intents, request) = sent_hi();
-    ended.apply(ended_unclaimed(&request, Ending::Interrupted));
-    for (app, status) in [(refused, UNSENT), (ended, "not sent   interrupted")] {
-        let buf = buffer(&app);
-        let (y, x) = find(&screen(&app), status).expect("the not-sent row");
-        let ink = |x: u16, y: u16| buf[(x, y)].fg;
-        let written = status.char_indices().filter(|(_, ch)| *ch != ' ');
-        for (at, _) in written {
-            assert_eq!(ink(x + at as u16, y), theme::DEL, "{status} at {at}");
-        }
-        assert_eq!([ink(x, y - 1), ink(x + 1, y - 1)], [theme::DEFAULT; 2]);
+    let (mut app, _intents, request) = sent_hi();
+    app.apply(ended_unclaimed(&request, Ending::Interrupted));
+    let status = "not sent   interrupted";
+    let buf = buffer(&app);
+    let (y, x) = find(&screen(&app), status).expect("the not-sent row");
+    let ink = |x: u16, y: u16| buf[(x, y)].fg;
+    let written = status.char_indices().filter(|(_, ch)| *ch != ' ');
+    for (at, _) in written {
+        assert_eq!(ink(x + at as u16, y), theme::DEL, "{status} at {at}");
     }
+    assert_eq!([ink(x, y - 1), ink(x + 1, y - 1)], [theme::DEFAULT; 2]);
 }
 
 #[test]
@@ -3317,7 +3448,7 @@ fn a_send_with_no_reply_by_the_deadline_is_marked_not_sent() {
     app.tick(now);
     assert_eq!(app.tabs[0].lines, [own("hi", &request), blank()]);
     app.tick(now + SEND_DEADLINE);
-    assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
+    assert_unsent(&app, "hi", &request);
     assert!(!app.waiting());
 }
 
@@ -3331,7 +3462,7 @@ fn a_message_the_source_cannot_take_is_marked_not_sent() {
     type_text(&mut app, "hi");
     press(&mut app, "enter");
     let request = app.sent[0].request.clone();
-    assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
+    assert_unsent(&app, "hi", &request);
     assert!(app.tabs[0].input.is_empty(), "the line holds the message");
 }
 
@@ -3346,6 +3477,8 @@ fn retry_sends_the_same_message_under_the_same_identity() {
         agent: app.tabs[0].agent_id.clone(),
         text: "hi".to_string(),
         request: request.clone(),
+        images: Vec::new(),
+        steer: false,
     };
     assert_eq!(sent(&intents), [again]);
     assert_eq!(app.tabs[0].lines, [own("hi", &request), blank()]);
@@ -3358,7 +3491,7 @@ fn retry_on_a_tab_still_starting_waits_again_and_sends_nothing() {
     press(&mut app, "enter");
     let request = request_of(&sent(&intents));
     app.tick(Instant::now() + SEND_DEADLINE);
-    assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
+    assert_unsent(&app, "hi", &request);
     type_text(&mut app, "/retry");
     press(&mut app, "enter");
     assert!(
@@ -3805,7 +3938,7 @@ fn an_unsent_line_retries_under_its_identity_after_a_switch_away_and_back() {
     app.apply(Update::Node(studio));
     app.apply(Update::Agents(crate::sample::agents()));
     sent(&intents);
-    assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
+    assert_unsent(&app, "hi", &request);
     press(&mut app, "i");
     type_text(&mut app, "/retry");
     press(&mut app, "enter");
@@ -3815,6 +3948,8 @@ fn an_unsent_line_retries_under_its_identity_after_a_switch_away_and_back() {
         agent: app.tabs[0].agent_id.clone(),
         text: "hi".to_string(),
         request,
+        images: Vec::new(),
+        steer: false,
     };
     assert_eq!(sent(&intents), [again]);
 }
@@ -4337,6 +4472,7 @@ fn commit_skill(agent: &str) -> Update {
         agent: agent.to_string(),
         skills: vec![Skill {
             id: "commit".to_string(),
+            name: "commit".to_string(),
             about: "Commit staged changes".to_string(),
         }],
     }
@@ -4379,7 +4515,7 @@ fn skills_for_another_agent_are_not_listed() {
     type_text(&mut app, "/");
     app.apply(commit_skill("other"));
     let rows = app.slash_matches();
-    assert_eq!(rows.len(), 11);
+    assert_eq!(rows.len(), 12);
     assert!(rows.iter().all(|row| row.name != "commit"));
 }
 
@@ -4395,6 +4531,7 @@ fn a_skill_runs_with_the_text_after_it() {
         agent: agent.clone(),
         skill: "commit".to_string(),
         text: text.to_string(),
+        images: Vec::new(),
     };
     assert_eq!(sent(&intents), [skill(None, "fix the bug")]);
     assert!(app.tabs[0].input.is_empty());
@@ -4408,6 +4545,144 @@ fn a_skill_runs_with_the_text_after_it() {
     type_slash(&mut app, "/commit");
     press(&mut app, "enter");
     assert_eq!(sent(&intents), [skill(Some("s1"), "")]);
+}
+
+/// Opens the list, with the tab agent offered `skills` as `(id, name)`.
+fn offer(app: &mut App, skills: &[(&str, &str)]) {
+    type_text(app, "/");
+    let skills = skills.iter().map(|(id, name)| Skill {
+        id: id.to_string(),
+        name: name.to_string(),
+        about: "Builds tables".to_string(),
+    });
+    app.apply(Update::Skills {
+        agent: app.tabs[app.active].agent_id.clone(),
+        skills: skills.collect(),
+    });
+}
+
+/// The skill rows listed, as the name shown and the id run.
+fn skill_rows(app: &App) -> Vec<(String, String)> {
+    let rows = app.slash_matches().into_iter();
+    rows.filter_map(|row| match row.run {
+        SlashRun::Skill(id) => Some((row.name, id)),
+        SlashRun::Effect(_) => None,
+    })
+    .collect()
+}
+
+fn row(shown: &str, id: &str) -> (String, String) {
+    (shown.to_string(), id.to_string())
+}
+
+fn skill_sent(app: &App, skill: &str, text: &str) -> Intent {
+    Intent::SendSkill {
+        tab: app.tabs[0].id,
+        session: None,
+        agent: app.tabs[0].agent_id.clone(),
+        skill: skill.to_string(),
+        text: text.to_string(),
+        images: Vec::new(),
+    }
+}
+
+#[test]
+fn a_skill_shows_and_takes_its_name_without_its_namespace() {
+    let skills = [("gents::data", "data"), ("gents::pages", "pages")];
+    let (mut app, intents) = connected();
+    offer(&mut app, &skills);
+    let rows = [row("data", "gents::data"), row("pages", "gents::pages")];
+    assert_eq!(skill_rows(&app), rows);
+
+    type_text(&mut app, "data fix it");
+    assert_eq!(skill_rows(&app), [row("data", "gents::data")]);
+    let s = screen(&app);
+    assert!(find(&s, " /data      Builds tables").is_some());
+    assert!(find(&s, "gents::").is_none());
+    press(&mut app, "enter");
+    assert_eq!(sent(&intents), [skill_sent(&app, "gents::data", "fix it")]);
+
+    let (mut app, intents) = connected();
+    offer(&mut app, &skills);
+    type_text(&mut app, "gents::data fix it");
+    press(&mut app, "enter");
+    assert_eq!(sent(&intents), [skill_sent(&app, "gents::data", "fix it")]);
+}
+
+#[test]
+fn an_exact_name_or_full_id_lists_first() {
+    let skills = [
+        ("gents::dashboard-data", "dashboard-data"),
+        ("gents::data-tables", "data-tables"),
+        ("gents::data", "data"),
+    ];
+    for (typed, matches) in [("Data", 3), ("gents::data", 2)] {
+        let (mut app, intents) = connected();
+        offer(&mut app, &skills);
+        type_text(&mut app, &format!("{typed} fix it"));
+        let rows = skill_rows(&app);
+        assert_eq!(rows.len(), matches, "{typed}: {rows:?}");
+        assert_eq!(rows[0], row("data", "gents::data"), "{typed}");
+        press(&mut app, "enter");
+        assert_eq!(sent(&intents), [skill_sent(&app, "gents::data", "fix it")]);
+    }
+}
+
+#[test]
+fn skills_sharing_a_name_show_their_namespace_and_the_name_runs_neither() {
+    let skills = [
+        ("acme::Data", "Data"),
+        ("gents::data", "data"),
+        ("gents::pages", "pages"),
+    ];
+    let (mut app, intents) = connected();
+    offer(&mut app, &skills);
+    let rows = [
+        row("acme::Data", "acme::Data"),
+        row("gents::data", "gents::data"),
+        row("pages", "gents::pages"),
+    ];
+    assert_eq!(skill_rows(&app), rows);
+
+    type_text(&mut app, "data fix it");
+    assert_eq!(skill_rows(&app), []);
+    press(&mut app, "enter");
+    assert!(sent(&intents).is_empty());
+    assert_eq!(app.notice.as_deref(), Some("unknown command: /data fix it"));
+
+    let (mut app, intents) = connected();
+    offer(&mut app, &skills);
+    type_text(&mut app, "gents::data fix it");
+    press(&mut app, "enter");
+    assert_eq!(sent(&intents), [skill_sent(&app, "gents::data", "fix it")]);
+}
+
+#[test]
+fn a_skill_named_like_a_command_does_not_shadow_it() {
+    let skills = [("gents::goal", "goal"), ("acme::Help", "Help")];
+    let (mut app, intents) = connected();
+    offer(&mut app, &skills);
+    let rows = [
+        row("gents::goal", "gents::goal"),
+        row("acme::Help", "acme::Help"),
+    ];
+    assert_eq!(skill_rows(&app), rows);
+
+    type_text(&mut app, "goal ship it");
+    press(&mut app, "enter");
+    let goal = Intent::SetGoal {
+        tab: app.tabs[0].id,
+        session: None,
+        agent: app.tabs[0].agent_id.clone(),
+        objective: "ship it".to_string(),
+    };
+    assert_eq!(sent(&intents), [goal]);
+
+    let (mut app, intents) = connected();
+    offer(&mut app, &skills);
+    type_text(&mut app, "gents::goal ship it");
+    press(&mut app, "enter");
+    assert_eq!(sent(&intents), [skill_sent(&app, "gents::goal", "ship it")]);
 }
 
 #[test]
@@ -4494,6 +4769,7 @@ fn a_paste_into_an_open_command_is_its_argument() {
         agent: agent.clone(),
         skill: "commit".to_string(),
         text: "fix\nthe bug".to_string(),
+        images: Vec::new(),
     };
     assert_eq!(sent(&intents), [skill]);
 }

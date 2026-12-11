@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "app-in-front"
+description = "Allow a view that tells notifications to read whether any window of the app has focus."
+commands.allow = ["desktop_app_in_front"]

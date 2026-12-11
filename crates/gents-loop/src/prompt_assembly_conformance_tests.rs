@@ -337,6 +337,8 @@ fn generated_mode_sanitize_cases_bind_composed_provider_view() {
                     message,
                     stub_receipts: Vec::new(),
                     current_request_context: false,
+                    is_runtime_context: false,
+                    covered_by_prune_cursor: false,
                 },
                 _ => TaggedMessage::unassociated(message),
             })
@@ -621,6 +623,8 @@ fn native_tagged_message(
         block_indices: row.block_indices(),
         stub_receipts: Vec::new(),
         current_request_context: false,
+        is_runtime_context: false,
+        covered_by_prune_cursor: false,
     }
 }
 

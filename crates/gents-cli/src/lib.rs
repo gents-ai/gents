@@ -10,6 +10,7 @@ use gents_service::home_state::read_init_config;
 use gents_service::home_state::read_runtime_state;
 use gents_service::home_state::resolve_graphql_endpoint;
 use gents_service::home_state::resolve_home_dir;
+use gents_service::keychain_wait;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -100,7 +101,7 @@ const ROOT_HELP_TEMPLATE: &str = "\
 Run `gents` with no command to set up a home and open a conversation.
 Run `gents PROMPT` to open it with PROMPT as the first message.
 Run `gents -p MESSAGE` to send one message and print the reply.
-Run `gents --continue SESSION_ID` to pick a session back up with its agent.
+Run `gents --continue [SESSION_ID]` to pick a session, or else the latest one, back up with its agent.
 Run `gents <command> --help` for details.
 
 \x1b[1;4mOptions:\x1b[0m
@@ -336,9 +337,9 @@ pub struct CliExit {
     pub result: Result<()>,
 }
 
-/// The exit status a refused store asks for, from the error the CLI returned:
-/// each kind of refusal has one so the supervisor can tell a refusal from a
-/// crash and stop retrying it.
+/// The exit status a refused store or unreadable key custody asks for, from the
+/// error the CLI returned: each kind of refusal has one so the supervisor can
+/// tell a refusal from a crash and stop retrying it.
 pub fn refused_exit_code(error: &(dyn std::error::Error + 'static)) -> Option<i32> {
     if let Some(store) =
         gents_store::local::storage_backend::incompatible_store(error, std::path::Path::new(""))
@@ -350,9 +351,16 @@ pub fn refused_exit_code(error: &(dyn std::error::Error + 'static)) -> Option<i3
     if gents_store::local::crdt_extension::unregistered_stored_crdt(error).is_some() {
         return Some(gents_service::native_service::UNREGISTERED_STORE_CRDT_EXIT_CODE);
     }
-    gents_store::local::store_key::store_key_unavailable(error)
-        .is_some()
-        .then_some(gents_service::native_service::STORE_KEY_UNAVAILABLE_EXIT_CODE)
+    // The store key, the recorded identity and a home's signing keys are all
+    // Keychain custody: each is refused the same way, since the rest of its
+    // home is unchanged and retrying it cannot succeed until access does.
+    let key_unreadable = gents_store::local::store_key::store_key_unavailable(error).is_some()
+        || gents_store::identity::identity_key_unavailable(error).is_some()
+        || matches!(
+            gents_store::local::document_acp::DocumentAcpError::in_chain(error),
+            Some(gents_store::local::document_acp::DocumentAcpError::KeysLocked { .. })
+        );
+    key_unreadable.then_some(gents_service::native_service::STORE_KEY_UNAVAILABLE_EXIT_CODE)
 }
 
 /// The CLI, over the field CRDT types this binary composes.
@@ -609,9 +617,17 @@ async fn service_command(command: ServiceCommand) -> Result<()> {
             None => std::env::current_exe().context("resolving the gents executable")?,
         };
         let manager = NativeServiceManager::new(NativeServiceConfig::new(home, executable)?)?;
+        let clears_keychain_wait = matches!(
+            action,
+            gents_service::args::ServiceAction::Stop { .. }
+                | gents_service::args::ServiceAction::Uninstall
+        );
         match gents_service::lifecycle::perform(&manager, &action)? {
             ServiceLifecycleReceipt::Status { service, network } => {
-                print!("{}\n{}\n", service.summary(), network.summary());
+                let wait = current_keychain_wait(&manager.config().user_home)
+                    .map(|message| format!("{message}\n"))
+                    .unwrap_or_default();
+                print!("{}\n{}\n{wait}", service.summary(), network.summary());
             }
             ServiceLifecycleReceipt::Uninstalled {
                 definition,
@@ -628,9 +644,22 @@ async fn service_command(command: ServiceCommand) -> Result<()> {
             }
             ServiceLifecycleReceipt::Done | ServiceLifecycleReceipt::Installed(_) => {}
         }
+        if clears_keychain_wait {
+            keychain_wait::clear(&keychain_wait::wait_file(&manager.config().user_home));
+        }
         Ok(())
     })
     .await
+}
+
+pub(crate) fn current_keychain_wait(user_home: &Path) -> Option<String> {
+    let now_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    let record = keychain_wait::read(&keychain_wait::wait_file(user_home))?;
+    record
+        .is_current(now_unix, gents_service::native_service::process_exists)
+        .then(|| keychain_wait::message(&record))
 }
 
 fn absolutize(path: PathBuf) -> Result<PathBuf> {
@@ -1018,6 +1047,128 @@ mod tests {
             gents_service::native_service::UNREGISTERED_STORE_CRDT_EXIT_CODE,
             73
         );
+    }
+
+    #[test]
+    fn refusal_exit_code_for_a_refused_store_key_is_69() {
+        use gents_store::local::store_key::{StoreKeyError, StoreKeyUnavailable};
+        // A Keychain that answered with a code other than "item not found":
+        // the key is there and this process may not read it.
+        let error = anyhow::Error::new(StoreKeyError::from(StoreKeyUnavailable::Refused {
+            data_path: std::path::PathBuf::from("/tmp/home/data"),
+            code: -25320,
+        }))
+        .context("opening the store");
+        let error: &(dyn std::error::Error + 'static) = error.as_ref();
+        assert_eq!(
+            refused_exit_code(error),
+            Some(gents_service::native_service::STORE_KEY_UNAVAILABLE_EXIT_CODE)
+        );
+        assert_eq!(
+            gents_service::native_service::STORE_KEY_UNAVAILABLE_EXIT_CODE,
+            69
+        );
+    }
+
+    #[test]
+    fn refusal_exit_code_for_an_unanswered_store_key_is_69() {
+        use gents_store::local::store_key::{StoreKeyError, StoreKeyUnavailable};
+        // The lookup ran out of time behind an access dialog that was never
+        // answered, so nothing says the key is absent.
+        let error = anyhow::Error::new(StoreKeyError::from(StoreKeyUnavailable::Unanswered {
+            data_path: std::path::PathBuf::from("/tmp/home/data"),
+            service: "com.source-inc.gents.store-key",
+            keychain_label: "home".to_owned(),
+            waited: std::time::Duration::from_secs(60),
+        }))
+        .context("opening the store");
+        let error: &(dyn std::error::Error + 'static) = error.as_ref();
+        assert_eq!(
+            refused_exit_code(error),
+            Some(gents_service::native_service::STORE_KEY_UNAVAILABLE_EXIT_CODE)
+        );
+        assert_eq!(
+            gents_service::native_service::STORE_KEY_UNAVAILABLE_EXIT_CODE,
+            69
+        );
+    }
+
+    #[test]
+    fn refusal_exit_code_for_a_locked_identity_key_is_69() {
+        use gents_store::identity::{
+            identity_key_unavailable, IdentityError, IdentityKeyUnavailable,
+        };
+        // The recorded identity is a Keychain item this process could not read;
+        // that does not prove it is gone, so it is a refusal, not a fresh start.
+        let error = anyhow::Error::new(IdentityError::KeychainReadFailed {
+            label: "home".to_owned(),
+            source: IdentityKeyUnavailable {
+                label: "home".to_owned(),
+                code: -25320,
+            },
+        })
+        .context("loading the home identity");
+        let error: &(dyn std::error::Error + 'static) = error.as_ref();
+        assert!(identity_key_unavailable(error).is_some());
+        assert_eq!(
+            refused_exit_code(error),
+            Some(gents_service::native_service::STORE_KEY_UNAVAILABLE_EXIT_CODE)
+        );
+        assert_eq!(
+            gents_service::native_service::STORE_KEY_UNAVAILABLE_EXIT_CODE,
+            69
+        );
+    }
+
+    #[test]
+    fn refusal_exit_code_for_locked_home_signing_keys_is_69() {
+        use gents_store::local::document_acp::DocumentAcpError;
+        // A home whose signing keys are in the Keychain but unreadable: the
+        // home is unchanged, so restarting the process cannot fix it either.
+        let error = anyhow::Error::new(DocumentAcpError::KeysLocked { code: -25320 })
+            .context("opening the home");
+        let error: &(dyn std::error::Error + 'static) = error.as_ref();
+        assert!(DocumentAcpError::in_chain(error).is_some());
+        assert_eq!(
+            refused_exit_code(error),
+            Some(gents_service::native_service::STORE_KEY_UNAVAILABLE_EXIT_CODE)
+        );
+        assert_eq!(
+            gents_service::native_service::STORE_KEY_UNAVAILABLE_EXIT_CODE,
+            69
+        );
+    }
+
+    #[test]
+    fn refusal_exit_code_keeps_a_missing_store_key_at_72() {
+        use gents_protocol::operations::install_repair::{
+            IncompatibleStore, IncompatibleStoreKind,
+        };
+        use gents_store::local::store_key::StoreKeyError;
+        // The Keychain answered "item not found": the key really is gone, so
+        // the earlier missing-key status still wins over the unreadable one.
+        let error = anyhow::Error::new(StoreKeyError::from(IncompatibleStore {
+            kind: IncompatibleStoreKind::MissingStoreKey,
+            data_path: std::path::PathBuf::from("/tmp/home/data"),
+        }))
+        .context("opening the store");
+        let error: &(dyn std::error::Error + 'static) = error.as_ref();
+        assert_eq!(
+            refused_exit_code(error),
+            Some(gents_service::native_service::MISSING_STORE_KEY_EXIT_CODE)
+        );
+        assert_eq!(
+            gents_service::native_service::MISSING_STORE_KEY_EXIT_CODE,
+            72
+        );
+    }
+
+    #[test]
+    fn refusal_exit_code_is_none_for_an_unrelated_error() {
+        let error = anyhow::Error::new(std::io::Error::other("the backend did not answer"))
+            .context("running the turn");
+        let error: &(dyn std::error::Error + 'static) = error.as_ref();
+        assert_eq!(refused_exit_code(error), None);
     }
 
     #[test]

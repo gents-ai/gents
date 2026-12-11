@@ -1,4 +1,0 @@
----- MODULE MCPackUxWatchResetOnAccept ----
-EXTENDS PackUxWatch
-
-====

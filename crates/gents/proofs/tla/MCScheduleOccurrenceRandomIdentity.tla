@@ -1,4 +1,0 @@
----- MODULE MCScheduleOccurrenceRandomIdentity ----
-EXTENDS ScheduleOccurrence
-
-====

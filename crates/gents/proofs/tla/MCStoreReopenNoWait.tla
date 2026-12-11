@@ -1,4 +1,0 @@
----- MODULE MCStoreReopenNoWait ----
-EXTENDS StoreReopen
-
-====

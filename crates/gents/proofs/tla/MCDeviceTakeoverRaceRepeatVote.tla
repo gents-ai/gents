@@ -1,3 +1,0 @@
----- MODULE MCDeviceTakeoverRaceRepeatVote ----
-EXTENDS DeviceTakeoverRace
-====

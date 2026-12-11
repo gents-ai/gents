@@ -1,4 +1,0 @@
----- MODULE MCExclusivePopoverLeaseMountLag ----
-EXTENDS ExclusivePopoverLease
-
-====

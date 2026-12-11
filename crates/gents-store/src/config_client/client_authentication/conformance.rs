@@ -1,12 +1,12 @@
 #[cfg(feature = "vera")]
 use std::sync::Arc;
 #[cfg(feature = "vera")]
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 #[cfg(feature = "vera")]
 use axum::response::IntoResponse as _;
 #[cfg(feature = "vera")]
-use defra_node::{EmbeddedVeraActor, EmbeddedVeraConfig, EmbeddedVeraDeployment, Node};
+use defra_node::Node;
 
 #[cfg(feature = "vera")]
 use gents_protocol::client_authentication::ClientAuthentication;
@@ -34,38 +34,14 @@ async fn client_held_delegations_match_the_native_verifier() -> anyhow::Result<(
         .config
         .private_key_bytes
         .to_vec();
-    let keyring = Arc::new(defra_node::keyring::FileKeyring::open(
-        directory.path().join("keys"),
-        b"delegation-fixture",
-    )?);
     let node = Arc::new(
         Node::builder()
             .with_signing_key(defra_node::SigningKey::Ed25519(key.to_vec()))
-            .with_embedded_vera(EmbeddedVeraConfig {
-                device: defra_node::EmbeddedVeraDevice::Alone,
-                dialable: None,
-                data_dir: directory.path().join("vera"),
-                deployment: EmbeddedVeraDeployment {
-                    chain_id: 9403,
-                    threshold: 1,
-                    devices: Vec::new(),
-                    operator_keys: vec![
-                        "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798".into(),
-                    ],
-                    created: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
-                    policies: Vec::new(),
-                },
-                listen: "127.0.0.1:0".parse()?,
-                start_deadline: Duration::from_secs(60),
-                stop_deadline: Duration::from_secs(30),
-                actor: EmbeddedVeraActor::Signer(Arc::new(
-                    vera_delegation::Ed25519Signer::from_slice(&key)?,
-                )),
-                rpc_listen: None,
-                worker_dir: directory.path().join("worker"),
-                keyring,
-                tuning: vera::AcpTuning::default(),
-            })
+            .with_embedded_vera(crate::test_support::embedded_vera::alone(
+                directory.path(),
+                &key,
+                Vec::new(),
+            )?)
             .build()
             .await?,
     );

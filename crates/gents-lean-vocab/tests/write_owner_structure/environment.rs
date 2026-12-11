@@ -42,7 +42,6 @@ const ENVIRONMENT_READ_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-pack/src/pack/installation/host_roots.rs", 1, "pack manifest ${VAR} interpolation: the pack author names operator-supplied variables; legitimately external"),
     ("crates/gents-pack/src/plugin/host_imports.rs", 2, "passes the variables an installed plugin's consented env access names into its sandbox; the consent document decides, legitimately external"),
     ("crates/gents-service/src/host_environment.rs", 3, "APPDIR and APPIMAGE: discovers the package a host program is launched from, and reads the variables the launcher set to remove them; legitimately external"),
-    ("crates/gents-service/src/install_owner.rs", 1, "GENTS_INSTALL_OWNER: install owner override set by packagers and tests; legitimately external"),
     ("crates/gents-service/src/native_service.rs", 7, "HOME, XDG_CONFIG_HOME, PATH, APPDIR and APPIMAGE: platform discovery of the service unit paths and the AppImage probe; legitimately external"),
     ("crates/gents-service/src/telemetry.rs", 1, "OTEL_EXPORTER_OTLP_* and OTEL_SERVICE_NAME: standard OpenTelemetry convention; legitimately external"),
     ("crates/gents-session/src/workspace/adapter.rs", 1, "inherits the process environment for a managed git child, minus the git variables it overrides; legitimately external"),

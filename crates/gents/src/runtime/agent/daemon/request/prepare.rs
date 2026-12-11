@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use tracing::Instrument;
 
-use super::super::AgentDaemon;
+use super::super::{managed_agent_access, AgentDaemon};
 use crate::runtime::agent::loop_stream::{AggregateTokenBudget, FoldedPrompt};
 use crate::turn::prompt::{BuiltPrompt, PromptBuilder};
 use crate::turn::provider_input::budget::ContextCalibration;
@@ -47,7 +47,6 @@ pub(in crate::runtime::agent::daemon) struct PreparedRequestInput {
 
 #[derive(Clone, Copy)]
 pub(super) struct PromptAssembly<'a> {
-    pub(super) skill_reminders: &'a [Message],
     pub(super) request_context_message: &'a Option<Message>,
     pub(super) folded_prompts: &'a [FoldedPrompt],
     pub(super) wake_notifications: &'a [TaggedMessage],
@@ -95,11 +94,7 @@ where
             && session::resumed_request_has_published_input(&self.node, request).await?;
         let resume_from_history =
             resume_same_request || session::retry_has_published_input(&self.node, request).await?;
-        let access = gents_store::config_client::ConfigAccess::local_managed_agent(
-            self.node.clone(),
-            identity::Did::new(request.agent_did.clone())?,
-            self.agent_config.agent_identity.as_ref(),
-        )?;
+        let access = managed_agent_access(&self.node, &self.agent_config, &request.agent_did)?;
         let aggregate_token_budget =
             crate::turn::completion_factory::aggregate_token_budget_for_request(&access, request)
                 .await?;
@@ -183,9 +178,9 @@ where
         } = inputs;
         self.spawn_conversation_title_generation(request);
         let selected_skill_ids = &request.input.selected_skill_ids;
-        let skill_reminders = self
+        let skill_reminders_section = self
             .prompt_builder
-            .selected_skill_reminders(selected_skill_ids);
+            .selected_skill_reminder_section(selected_skill_ids);
         let overlay = gents_session::workspace::resolve_request_workspace_overlay_with_identity(
             &self.node,
             self.agent_config.agent_identity.as_ref(),
@@ -204,6 +199,7 @@ where
             &self.tool_config,
             request,
             frozen_instruction_manifest.as_deref(),
+            skill_reminders_section,
         )
         .await?;
         let prompt = |folded: gents_session::request::lifecycle::queue::FoldedInput| -> Result<_> {
@@ -251,11 +247,7 @@ where
         let mut message_times = rapidhash::RapidHashMap::default();
         let mut wake_notifications = Vec::new();
         if timed || !resume_from_history {
-            let access = gents_store::config_client::ConfigAccess::local_managed_agent(
-                self.node.clone(),
-                identity::Did::new(&request.agent_did)?,
-                self.agent_config.agent_identity.as_ref(),
-            )?;
+            let access = managed_agent_access(&self.node, &self.agent_config, &request.agent_did)?;
             let through = lifecycle.background_completion_input_through_sequence();
             if timed {
                 message_times = session::message_times::load(
@@ -280,12 +272,11 @@ where
                 }
             }
         }
-        let (mut built, replay) = self
+        let (built, replay) = self
             .assemble_prompt(
                 lifecycle,
                 inputs,
                 PromptAssembly {
-                    skill_reminders: &skill_reminders,
                     request_context_message: &request_context_message,
                     folded_prompts: &folded_prompts,
                     wake_notifications: &wake_notifications,
@@ -305,15 +296,6 @@ where
                 workspace_cwd_set = trace_attrs.workspace_cwd_set,
             ))
             .await?;
-
-        if !skill_reminders.is_empty() {
-            let mut reminders = skill_reminders
-                .into_iter()
-                .map(TaggedMessage::unassociated)
-                .collect::<Vec<_>>();
-            reminders.append(&mut built.messages);
-            built.messages = reminders;
-        }
 
         Ok(PreparedRequestInput {
             workspace,
@@ -342,11 +324,8 @@ where
         } = inputs;
         for assembly_attempt in 0..=1 {
             let background_cutoff = lifecycle.background_completion_input_through_sequence();
-            let compaction_access = gents_store::config_client::ConfigAccess::local_managed_agent(
-                self.node.clone(),
-                identity::Did::new(&request.agent_did)?,
-                self.agent_config.agent_identity.as_ref(),
-            )?;
+            let compaction_access =
+                managed_agent_access(&self.node, &self.agent_config, &request.agent_did)?;
             let compaction_state = session::load_prompt_compaction_state_with_access(
                 &compaction_access,
                 &request.session_id,
@@ -367,7 +346,46 @@ where
             let prior_cursor = compaction_state.compacted_through_sequence;
             let total_compacted_messages = compaction_state.total_messages_compacted;
             let compaction_generation = compaction_state.generation.clone();
+            let compaction_generation_len = compaction_state.generation_len;
             let compaction_generation_is_latest = compaction_state.is_latest_generation;
+            let prune_state = session::load_prompt_prune_state_with_access(
+                &compaction_access,
+                &request.session_id,
+                &request.node_did,
+                request.requester_did.as_deref(),
+                background_cutoff,
+                prior_cursor,
+            )
+            .await?;
+            let (cache_evidence, newest_call_started_at) =
+                crate::turn::completion_factory::load_session_cache_evidence(
+                    &compaction_access,
+                    &self.agent_config,
+                    &request.node_did,
+                    &request.session_id,
+                )
+                .await;
+            if let Some(latest_prune) = prune_state.entries.last() {
+                let prune_after_last_call = match (
+                    chrono::DateTime::parse_from_rfc3339(latest_prune.created_at.trim())
+                        .ok()
+                        .map(|dt| dt.with_timezone(&chrono::Utc)),
+                    newest_call_started_at,
+                ) {
+                    (Some(prune_at), Some(call_at)) => prune_at >= call_at,
+                    _ => true,
+                };
+                let active_gen = prune_state.generation_len as u64;
+                let anchor_gen = if prune_after_last_call {
+                    active_gen.saturating_sub(1)
+                } else {
+                    active_gen
+                };
+                if !gents_loop::compaction::prune_cursor::anchor_compatible(anchor_gen, active_gen)
+                {
+                    context_calibration.invalidate_anchor();
+                }
+            }
             let provider_profile = crate::turn::provider_input::ProviderInputProfile::resolve(
                 self.agent_config.backend_provider_kind,
                 self.agent_config.openai_wire_api,
@@ -391,6 +409,139 @@ where
                 history_message_count = tracing::field::Empty,
             ))
             .await?;
+            let protected_call_ids =
+                load_protected_plugin_call_ids(&compaction_access, request, &sequenced_history)
+                    .await;
+            let mut effective_prune_cursor = prune_state.effective_prune_cursor;
+            let prune_mode = self.agent_config.compaction_prune_mode();
+            if prune_state.is_latest_generation
+                && compaction_generation_is_latest
+                && prune_mode != gents_loop::compaction::PruningMode::Off
+            {
+                let now_sec = u64::try_from(chrono::Utc::now().timestamp()).unwrap_or(0);
+                let temperature =
+                    gents_loop::compaction::prune_cursor::classify_cache(cache_evidence, now_sec);
+                let active_request_min_seq = sequenced_history
+                    .iter()
+                    .filter(|row| {
+                        row.request_doc_id.as_deref() == Some(request.doc_id.as_str())
+                            || request
+                                .retry_parent_request_doc_id
+                                .as_deref()
+                                .is_some_and(|parent| row.request_doc_id.as_deref() == Some(parent))
+                    })
+                    .map(|row| row.sequence)
+                    .min();
+                let keep_recent_tokens = self
+                    .agent_config
+                    .compaction
+                    .as_ref()
+                    .and_then(|config| config.keep_recent_tokens)
+                    .and_then(|value| u64::try_from(value).ok())
+                    .unwrap_or(compaction::ReductionOptions::default().keep_recent_tokens as u64);
+                let candidate_rows = build_candidate_prune_rows(&sequenced_history);
+                let candidate_seq = gents_loop::compaction::prune_cursor::candidate_prune_cursor(
+                    &candidate_rows,
+                    prior_cursor.map(u64::from),
+                    effective_prune_cursor.map(u64::from),
+                    active_request_min_seq.map(u64::from),
+                    keep_recent_tokens,
+                )
+                .and_then(|seq| u32::try_from(seq).ok());
+
+                if let Some(candidate_seq) = candidate_seq {
+                    let prior_effective = match (prior_cursor, effective_prune_cursor) {
+                        (Some(cc), Some(pp)) => Some(cc.max(pp)),
+                        (Some(cc), None) => Some(cc),
+                        (None, Some(pp)) => Some(pp),
+                        (None, None) => None,
+                    };
+                    let (messages_pruned, bytes_reclaimed) = measure_prune_reclaim(
+                        &sequenced_history,
+                        resume_same_request,
+                        &request.doc_id,
+                        (prior_effective, candidate_seq),
+                        &protected_call_ids,
+                        assembly.message_times,
+                        self.agent_config.replay_plaintext_reasoning,
+                    )?;
+                    let meets_floor =
+                        gents_loop::compaction::prune_cursor::meets_cold_reclaim_floor(
+                            bytes_reclaimed as u64,
+                        );
+                    let should_advance =
+                        gents_loop::compaction::prune_cursor::should_advance_prune_cursor(
+                            prune_mode,
+                            resume_same_request,
+                            temperature
+                                == gents_loop::compaction::prune_cursor::CacheTemperature::Cold,
+                            meets_floor,
+                            true,
+                        );
+                    if should_advance {
+                        match session::save_prune_entry_with_access(
+                            &compaction_access,
+                            session::NewSessionPrune {
+                                agent_did: &request.agent_did,
+                                session_id: &request.session_id,
+                                node_did: &request.node_did,
+                                requester_did: request.requester_did.as_deref(),
+                                request_id: &request.request_id,
+                                request_doc_id: &request.doc_id,
+                                pruned_through_sequence: candidate_seq,
+                                compaction_generation_len,
+                                expected_prune_generation_len: prune_state.generation_len,
+                                active_request_min_seq,
+                                pair_safe: true,
+                                messages_pruned,
+                                bytes_reclaimed,
+                            },
+                        )
+                        .await
+                        {
+                            Ok(entry) => {
+                                effective_prune_cursor = Some(entry.pruned_through_sequence);
+                                context_calibration.invalidate_anchor();
+                                tracing::info!(
+                                    request_id = %request.request_id,
+                                    session_id = %request.session_id,
+                                    prune_sequence = entry.sequence,
+                                    pruned_through_sequence = entry.pruned_through_sequence,
+                                    messages_pruned = entry.messages_pruned,
+                                    bytes_reclaimed = entry.bytes_reclaimed,
+                                    "committed sticky PruneEntry on cold prompt cache"
+                                );
+                            }
+                            Err(error)
+                                if session::StalePruneGeneration::occurs_in(error.as_ref())
+                                    && assembly_attempt == 0 =>
+                            {
+                                tracing::info!(
+                                    request_id = %request.request_id,
+                                    session_id = %request.session_id,
+                                    "prune or compaction generation advanced during prompt assembly; rebuilding from the winner"
+                                );
+                                continue;
+                            }
+                            Err(error)
+                                if session::StalePruneGeneration::occurs_in(error.as_ref())
+                                    || session::PruneBelowReclaimFloor::occurs_in(
+                                        error.as_ref(),
+                                    )
+                                    || session::InvalidPruneCursor::occurs_in(error.as_ref()) =>
+                            {
+                                tracing::warn!(
+                                    request_id = %request.request_id,
+                                    session_id = %request.session_id,
+                                    error = format!("{error:#}"),
+                                    "skipping PruneEntry advance; continuing with prior prune cursor"
+                                );
+                            }
+                            Err(error) => return Err(error),
+                        }
+                    }
+                }
+            }
             let durable_history = sequenced_history
                 .iter()
                 .map(|row| row.message.clone())
@@ -419,6 +570,8 @@ where
                     &sequenced_history,
                     resume_same_request,
                     &request.doc_id,
+                    effective_prune_cursor,
+                    &protected_call_ids,
                     assembly.message_times,
                 )?;
 
@@ -717,4 +870,220 @@ where
             .await?;
         Ok(Some(built))
     }
+}
+
+fn is_direct_non_plugin_tool(name: &str) -> bool {
+    gents_protocol::tool_names::NATIVE_TOOL_NAMES.contains(&name)
+        || gents_protocol::tool_names::META_TOOL_NAMES.contains(&name)
+        || matches!(
+            name,
+            "load_skill"
+                | gents_protocol::goal_names::GOAL_TOOL_NAME
+                | gents_protocol::tool_names::MEMORY_TOOL_NAME
+                | gents_protocol::tool_names::SESSION_HISTORY_TOOL_NAME
+                | gents_protocol::tool_names::AGENT_TOOL_NAME
+                | gents_protocol::tool_names::PROCESS_TOOL_NAME
+                | gents_protocol::tool_names::CONFIG_TOOL_NAME
+                | gents_protocol::tool_names::DB_TOOL_NAME
+                | gents_protocol::tool_names::LSP_TOOL_NAME
+                | gents_protocol::tool_names::CONTEXT_BUDGET_TOOL_NAME
+                | gents_protocol::tool_names::EXTERNAL_IMPORT_TOOL_NAME
+        )
+}
+
+async fn load_protected_plugin_call_ids(
+    access: &gents_store::config_client::ConfigAccess,
+    request: &AgentRequest,
+    rows: &[session::SequencedMessage],
+) -> rapidhash::RapidHashSet<String> {
+    use gents_inference::llm::message::AssistantContent;
+
+    let mut plugin_call_ids = Vec::new();
+    for row in rows {
+        if let Message::Assistant { content, .. } = &row.message {
+            for item in content {
+                if let AssistantContent::ToolCall(tc) = item {
+                    if !is_direct_non_plugin_tool(&tc.function.name) {
+                        plugin_call_ids.push(tc.id.clone());
+                    }
+                }
+            }
+        }
+    }
+    let mut protected = rapidhash::RapidHashSet::default();
+    if plugin_call_ids.is_empty() {
+        return protected;
+    }
+    match session::load_plugin_child_tool_names(
+        access,
+        &request.node_did,
+        &request.session_id,
+        request.requester_did.as_deref(),
+        &plugin_call_ids,
+    )
+    .await
+    {
+        Ok(children_by_parent) => {
+            for (parent_call_id, child_tools) in children_by_parent {
+                if child_tools
+                    .iter()
+                    .any(|name| gents_tools::surface::is_prune_protected_tool(name))
+                {
+                    protected.insert(parent_call_id);
+                }
+            }
+        }
+        Err(error) => {
+            tracing::warn!(
+                request_id = %request.request_id,
+                session_id = %request.session_id,
+                error = format!("{error:#}"),
+                "failed to load plugin child tool names for prune protection; protecting plugin calls fail-closed"
+            );
+            protected.extend(plugin_call_ids);
+        }
+    }
+    protected
+}
+
+fn serialized_message_bytes(message: &Message) -> usize {
+    serde_json::to_vec(message)
+        .map(|bytes| bytes.len())
+        .unwrap_or(0)
+}
+
+fn build_candidate_prune_rows(
+    rows: &[session::SequencedMessage],
+) -> Vec<gents_loop::compaction::prune_cursor::CandidateRow> {
+    use gents_inference::llm::message::{AssistantContent, UserContent};
+    use gents_loop::compaction::prune_cursor::{CandidateRow, CandidateRowKind};
+
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let sequence = u64::from(row.sequence);
+        let tokens = (serialized_message_bytes(&row.message) / 4).max(1) as u64;
+        if row.is_runtime_context {
+            out.push(CandidateRow {
+                sequence,
+                kind: CandidateRowKind::RuntimeContext,
+                tokens,
+            });
+            continue;
+        }
+        match &row.message {
+            Message::Assistant { content, .. } => {
+                let call_ids: Vec<String> = content
+                    .iter()
+                    .filter_map(|item| match item {
+                        AssistantContent::ToolCall(tc) => Some(tc.id.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                let kind = if call_ids.is_empty() {
+                    CandidateRowKind::Ordinary
+                } else {
+                    CandidateRowKind::AssistantCalls(call_ids)
+                };
+                out.push(CandidateRow {
+                    sequence,
+                    kind,
+                    tokens,
+                });
+            }
+            Message::User { content } => {
+                let result_ids: Vec<String> = content
+                    .iter()
+                    .filter_map(|item| match item {
+                        UserContent::ToolResult(tr) => Some(tr.id.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                if result_ids.is_empty() {
+                    out.push(CandidateRow {
+                        sequence,
+                        kind: CandidateRowKind::Ordinary,
+                        tokens,
+                    });
+                } else {
+                    for (index, id) in result_ids.into_iter().enumerate() {
+                        out.push(CandidateRow {
+                            sequence,
+                            kind: CandidateRowKind::ToolResult(id),
+                            tokens: if index == 0 { tokens } else { 0 },
+                        });
+                    }
+                }
+            }
+            Message::System { .. } => {
+                out.push(CandidateRow {
+                    sequence,
+                    kind: CandidateRowKind::Ordinary,
+                    tokens,
+                });
+            }
+        }
+    }
+    out
+}
+
+fn measure_prune_reclaim(
+    rows: &[session::SequencedMessage],
+    resume_same_request: bool,
+    current_request_doc_id: &str,
+    (prior_effective, candidate_seq): (Option<u32>, u32),
+    protected_call_ids: &rapidhash::RapidHashSet<String>,
+    message_times: &rapidhash::RapidHashMap<String, gents_protocol::message_time::MessageTime>,
+    replay_plaintext_reasoning: bool,
+) -> Result<(u32, usize)> {
+    let mut before = crate::turn::provider_input::replay::project_canonical_history_for_request(
+        rows,
+        resume_same_request,
+        current_request_doc_id,
+        prior_effective,
+        protected_call_ids,
+        message_times,
+    )?;
+    let mut after = crate::turn::provider_input::replay::project_canonical_history_for_request(
+        rows,
+        resume_same_request,
+        current_request_doc_id,
+        Some(candidate_seq),
+        protected_call_ids,
+        message_times,
+    )?;
+    if replay_plaintext_reasoning {
+        gents_loop::loop_stream::retain_plaintext_reasoning(
+            &mut before,
+            Some(current_request_doc_id),
+            None,
+            true,
+        );
+        gents_loop::loop_stream::retain_plaintext_reasoning(
+            &mut after,
+            Some(current_request_doc_id),
+            None,
+            true,
+        );
+    }
+    let mut messages_pruned = 0u32;
+    let mut bytes_reclaimed = 0usize;
+    for ((row, before_row), after_row) in rows.iter().zip(before.iter()).zip(after.iter()) {
+        if prior_effective.is_some_and(|prior| row.sequence <= prior)
+            || row.sequence > candidate_seq
+        {
+            continue;
+        }
+        if row.is_runtime_context && !after_row.current_request_context {
+            messages_pruned = messages_pruned.saturating_add(1);
+            bytes_reclaimed =
+                bytes_reclaimed.saturating_add(serialized_message_bytes(&before_row.message));
+        } else if before_row.message != after_row.message {
+            let before_bytes = serialized_message_bytes(&before_row.message);
+            let after_bytes = serialized_message_bytes(&after_row.message);
+            messages_pruned = messages_pruned.saturating_add(1);
+            bytes_reclaimed =
+                bytes_reclaimed.saturating_add(before_bytes.saturating_sub(after_bytes));
+        }
+    }
+    Ok((messages_pruned, bytes_reclaimed))
 }

@@ -3,15 +3,27 @@ import { asksSystem, notifyDue } from "../../src/ui/lib/notify/permission";
 import type { NotifyPermission } from "../../src/ui/lib/notify/platform";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
-it("tells, offers once or drops what falls due as the model decides", async () => {
+it("tells, offers once or drops what falls due as the model decides, from the speaking window only", async () => {
   const cases = await loadLeanFamilyCases<{
-    input: { supported: boolean; permission: NotifyPermission; offered: boolean };
+    input: {
+      supported: boolean;
+      permission: NotifyPermission;
+      offered: boolean;
+      speaks: boolean;
+      app_in_front: boolean;
+    };
     expected: string;
   }>("families::client_shell_notify_permission_notify_due::cases()");
-  expect(cases).toHaveLength(12);
+  expect(cases).toHaveLength(48);
   for (const { input, expected } of cases)
     expect(
-      notifyDue(input.supported, input.permission, input.offered),
+      notifyDue(
+        input.supported,
+        input.permission,
+        input.offered,
+        input.speaks,
+        input.app_in_front,
+      ),
       JSON.stringify(input),
     ).toBe(expected);
 }, 600_000);

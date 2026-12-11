@@ -1,3 +1,0 @@
----- MODULE MCAccountPoolRedAlwaysAdvanceCursor ----
-EXTENDS AccountPool
-====

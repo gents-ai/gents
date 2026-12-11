@@ -1,10 +1,8 @@
-import { useState } from "react";
 import type { NodeView } from "../../../hooks/fleetStore";
 import type { ToolServiceRegistry } from "@source-inc/gents-desktop-client";
 import { deleteBlocker } from "./dependents";
 import { Button } from "@gents/ui/components/button";
 import { toast } from "sonner";
-import { navigate } from "@/lib/router";
 import {
   AreaRow,
   DraftActions,
@@ -15,9 +13,8 @@ import {
   TagsRow,
 } from "./editors";
 import { newId, problemOf, requiredInteger, useDraft, type Problems } from "./draft";
-import { NEW_ITEM } from "./draftItems";
-import { NewItemPage, type ItemDraft } from "./NewItemPage";
-import { DeleteButton, ListDetail } from "./ListDetail";
+import { CrudPanel, sectionRoute, type ItemDraft } from "./CrudPanel";
+import { DeleteButton } from "./ListDetail";
 import { Group } from "./rows";
 import { RowMenu } from "./RowMenu";
 import { useApp } from "@/app/AppContext";
@@ -36,11 +33,6 @@ function Editor({
   const {
     actions: { changeConfig, testToolService },
   } = useApp();
-  const base = {
-    name: "agent" as const,
-    nodeDid: deployment.nodeDid,
-    section: "tool-services",
-  };
   const saved = {
     displayName: service.display_name ?? "",
     description: service.description ?? "",
@@ -211,7 +203,7 @@ function Editor({
         <DeleteButton
           label={service.display_name ?? service.service_id}
           blocked={deleteBlocker(deployment, "tool-service", service.service_id)}
-          base={base}
+          base={sectionRoute(deployment.nodeDid, "tool-services")}
           onDelete={() =>
             changeConfig("deleteToolServiceConfig", {
               serviceId: service.service_id,
@@ -232,24 +224,14 @@ export function ToolServicesPanel({
   item?: string;
 }) {
   const { changeConfig } = useApp().actions;
-  const base = {
-    name: "agent" as const,
-    nodeDid: deployment.nodeDid,
-    section: "tool-services",
-  };
-  if (
-    item === NEW_ITEM &&
-    !deployment.toolServiceRegistries.some((s) => s.service_id === NEW_ITEM)
-  )
-    return (
-      <NewServicePage key={deployment.nodeDid} deployment={deployment} base={base} />
-    );
   return (
-    <ListDetail
-      base={base}
+    <CrudPanel
+      deployment={deployment}
+      section="tool-services"
       item={item}
-      rows={deployment.toolServiceRegistries.map((s) => ({
-        id: s.service_id,
+      entries={deployment.toolServiceRegistries}
+      idOf={(s) => s.service_id}
+      row={(s, base) => ({
         title: s.display_name ?? s.service_id,
         meta: s.hostname ?? "",
         tags: s.tags,
@@ -266,40 +248,21 @@ export function ToolServicesPanel({
             }
           />
         ),
-      }))}
+      })}
       createLabel="New remote tools"
       empty="No remote tools. Add an MCP connection, then select its tools in a Tools document."
-      onCreate={() => navigate({ ...base, item: NEW_ITEM })}
-      detail={(id) => {
-        const service = deployment.toolServiceRegistries.find(
-          (s) => s.service_id === id,
-        )!;
-        return (
-          <Editor key={service.service_id} deployment={deployment} service={service} />
-        );
-      }}
+      back="Remote tools"
+      fresh={() => ({
+        service_id: newId("mcp"),
+        node_did: deployment.nodeDid,
+        display_name: "New service",
+        hostname: "127.0.0.1",
+        mcp_port: 3333,
+        enabled: false,
+      })}
+      editor={(service, draft) => (
+        <Editor deployment={deployment} service={service} draft={draft} />
+      )}
     />
-  );
-}
-
-function NewServicePage({
-  deployment,
-  base,
-}: {
-  deployment: NodeView;
-  base: { name: "agent"; nodeDid: string; section: string };
-}) {
-  const [service] = useState<ToolServiceRegistry>(() => ({
-    service_id: newId("mcp"),
-    node_did: deployment.nodeDid,
-    display_name: "New service",
-    hostname: "127.0.0.1",
-    mcp_port: 3333,
-    enabled: false,
-  }));
-  return (
-    <NewItemPage base={base} back="Remote tools">
-      {(draft) => <Editor deployment={deployment} service={service} draft={draft} />}
-    </NewItemPage>
   );
 }

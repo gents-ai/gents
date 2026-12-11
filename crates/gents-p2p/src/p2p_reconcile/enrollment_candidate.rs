@@ -23,7 +23,7 @@ use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ConfigClientError
 use gents_store::graphql::{escape_graphql_string, rows};
 use gents_store::identity::NodeIdentity;
 
-use super::enrollment_store::RequestRow;
+use super::enrollment_rows::EnrollmentRequestRow;
 
 /// Bounds each transport operation during enrollment so an unavailable peer
 /// cannot keep the request or its replicator cleanup waiting indefinitely.
@@ -679,7 +679,7 @@ async fn persisted_request(
     let response =
         gents_store::graphql::read_rendered(node, &query, "loading retryable enrollment request")
             .await?;
-    let found = rows::<RequestRow>(&response, "NetworkEnrollmentRequest")?;
+    let found = rows::<EnrollmentRequestRow>(&response, "NetworkEnrollmentRequest")?;
     let row = match found.as_slice() {
         [] => return Ok(None),
         [row] => row,

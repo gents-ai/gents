@@ -339,8 +339,26 @@ fn running_rows(app: &App, tab: &Tab, pane: Rect, buf: &mut Buffer) {
     let jump = status::jump(app.keymap.set(), app.mode);
     for (index, (row, y)) in strip.iter().zip(area.top()..area.bottom()).enumerate() {
         let selected = tab.running_sel == Some(index);
+        let line = Rect::new(area.x, y, edge - area.x, 1);
         let running = match row {
             StripRow::Running(running) => running,
+            StripRow::Queued(entry, next) => {
+                let status = match (entry.steering, next) {
+                    (true, _) => "steering",
+                    (false, true) => "next",
+                    (false, false) => "queued",
+                };
+                let skills = entry.skills.iter().map(|skill| format!("/{skill} "));
+                let text = format!("{}{}", skills.collect::<String>(), entry.text);
+                let label = theme::tone(Tone::Label);
+                message_row(buf, line, ('·', label), &text, (status, label), selected);
+                continue;
+            }
+            StripRow::Unsent(_, text) => {
+                let del = Style::new().fg(theme::DEL);
+                message_row(buf, line, ('✗', del), text, ("not sent", del), selected);
+                continue;
+            }
             StripRow::Finished(folded) => {
                 let text = format!("✓ {} finished", folded.len());
                 match selected {
@@ -392,13 +410,43 @@ fn running_rows(app: &App, tab: &Tab, pane: Rect, buf: &mut Buffer) {
     }
 }
 
+/// A message's strip row on `line`: its mark and first line, cut before its status at the
+/// right edge, in Label but for the styles given.
+fn message_row(
+    buf: &mut Buffer,
+    line: Rect,
+    (mark, marked): (char, Style),
+    text: &str,
+    (status, said): (&str, Style),
+    selected: bool,
+) {
+    let width = |text: &str| Span::raw(text).width() as u16;
+    let status_x = line.right().saturating_sub(width(status)).max(line.x + 2);
+    let room = usize::from(status_x.saturating_sub(line.x + 3));
+    let first = text.lines().next().unwrap_or_default();
+    let head = format!("{mark} {}", clip(first, room));
+    if selected {
+        draw_row(buf, line, line.y, &head, Tone::Plain, Pick::Tinted);
+        buf.set_stringn(status_x, line.y, status, usize::MAX, theme::SELECTED);
+        return;
+    }
+    let label = theme::tone(Tone::Label);
+    buf.set_stringn(line.x, line.y, &head, usize::from(line.width), label);
+    buf.set_style(Rect::new(line.x, line.y, 1, 1), marked);
+    buf.set_stringn(status_x, line.y, status, usize::MAX, said);
+}
+
+/// The box's caption while it edits a queued message.
+const EDITING: &str = "editing queued message   enter save   esc cancel";
+
 fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     let tab = &app.tabs[app.active];
     block(buf, area, theme::FIELD, focused);
     let inside = area.inner(Margin::new(PAD_X, app.box_pad()));
     let caption = u16::from(app.box_caption());
-    if let Some(answering) = app
-        .answering(usize::from(inside.width))
+    let editing = tab.editing.as_ref().map(|_| EDITING.to_string());
+    if let Some(answering) = editing
+        .or_else(|| app.answering(usize::from(inside.width)))
         .filter(|_| caption > 0)
     {
         let room = usize::from(inside.width);

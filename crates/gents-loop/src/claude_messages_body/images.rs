@@ -1,5 +1,5 @@
-//! Claude's image limits applied to tool-result images, and the header
-//! readers that size an image without decoding it.
+//! Claude's image limits applied to user and tool-result images, and the
+//! header readers that size an image without decoding it.
 
 use base64::Engine as _;
 use gents_protocol::message::{
@@ -23,34 +23,65 @@ const CLAUDE_MANY_IMAGES: usize = 20;
 const CLAUDE_MANY_IMAGES_MAX_SIDE: u32 = 2000;
 const CLAUDE_MAX_IMAGES: usize = 100;
 
+#[derive(Clone, Copy)]
+enum Origin {
+    Tool,
+    User,
+}
+
+impl Origin {
+    fn smaller(self) -> &'static str {
+        match self {
+            Self::Tool => "ask the tool for a smaller view",
+            Self::User => "ask the user for a smaller image",
+        }
+    }
+
+    fn again(self) -> &'static str {
+        match self {
+            Self::Tool => "ask the tool again to see it",
+            Self::User => "ask the user to attach it again",
+        }
+    }
+}
+
+fn counted(origin: Origin, image: &Image) -> Option<(Origin, Option<&str>)> {
+    match (&image.data, media_type(image)) {
+        (DocumentSourceKind::Base64(data), Some(_)) => Some((origin, Some(data.as_str()))),
+        (DocumentSourceKind::Url(_), _) => Some((origin, None)),
+        _ => None,
+    }
+}
+
+/// One entry per image `wire_messages` sends, in its order; `Some(note)` replaces the image.
 pub(super) fn image_omissions(history: &[Message]) -> Vec<Option<String>> {
-    let images: Vec<Option<&str>> = history
+    let mut images = Vec::new();
+    for block in history
         .iter()
         .filter_map(|message| match message {
             Message::User { content } => Some(content),
             _ => None,
         })
         .flatten()
-        .filter_map(|block| match block {
-            UserContent::ToolResult(result) => Some(&result.content),
-            _ => None,
-        })
-        .flatten()
-        .filter_map(|part| match part {
-            ToolResultContent::Image(image) => match (&image.data, media_type(image)) {
-                (DocumentSourceKind::Base64(data), Some(_)) => Some(Some(data.as_str())),
-                (DocumentSourceKind::Url(_), _) => Some(None),
-                _ => None,
-            },
-            _ => None,
-        })
-        .collect();
+    {
+        match block {
+            UserContent::Image(image) => images.extend(counted(Origin::User, image)),
+            UserContent::ToolResult(result) => {
+                images.extend(result.content.iter().filter_map(|part| match part {
+                    ToolResultContent::Image(image) => counted(Origin::Tool, image),
+                    ToolResultContent::Text(_) => None,
+                }));
+            }
+            _ => {}
+        }
+    }
     let mut notes = vec![None; images.len()];
     let (mut kept, mut kept_large) = (0, false);
-    for (index, data) in images.iter().enumerate().rev() {
+    for (index, (origin, data)) in images.iter().enumerate().rev() {
         if kept == CLAUDE_MAX_IMAGES {
             notes[index] = Some(format!(
-                "[image omitted: a Claude request carries at most {CLAUDE_MAX_IMAGES} images and later ones were kept; ask the tool again to see it]"
+                "[image omitted: a Claude request carries at most {CLAUDE_MAX_IMAGES} images and later ones were kept; {}]",
+                origin.again()
             ));
             continue;
         }
@@ -59,15 +90,18 @@ pub(super) fn image_omissions(history: &[Message]) -> Vec<Option<String>> {
         let large = side > CLAUDE_MANY_IMAGES_MAX_SIDE;
         notes[index] = if side > CLAUDE_IMAGE_MAX_SIDE {
             Some(format!(
-                "[image omitted: {width}×{height} px exceeds Claude's {CLAUDE_IMAGE_MAX_SIDE} px limit; ask the tool for a smaller view]"
+                "[image omitted: {width}×{height} px exceeds Claude's {CLAUDE_IMAGE_MAX_SIDE} px limit; {}]",
+                origin.smaller()
             ))
         } else if kept >= CLAUDE_MANY_IMAGES && large {
             Some(format!(
-                "[image omitted: {width}×{height} px exceeds Claude's {CLAUDE_MANY_IMAGES_MAX_SIDE} px limit for requests with more than {CLAUDE_MANY_IMAGES} images; ask the tool for a smaller view]"
+                "[image omitted: {width}×{height} px exceeds Claude's {CLAUDE_MANY_IMAGES_MAX_SIDE} px limit for requests with more than {CLAUDE_MANY_IMAGES} images; {}]",
+                origin.smaller()
             ))
         } else if kept >= CLAUDE_MANY_IMAGES && kept_large {
             Some(format!(
-                "[image omitted: a Claude request with an image over {CLAUDE_MANY_IMAGES_MAX_SIDE} px carries at most {CLAUDE_MANY_IMAGES} images and later ones were kept; ask the tool again to see it]"
+                "[image omitted: a Claude request with an image over {CLAUDE_MANY_IMAGES_MAX_SIDE} px carries at most {CLAUDE_MANY_IMAGES} images and later ones were kept; {}]",
+                origin.again()
             ))
         } else {
             kept += 1;
@@ -205,5 +239,50 @@ mod tests {
         assert_eq!(base64_image_dimensions(&b64(&late)), Some((40, 30)));
         assert_eq!(base64_image_dimensions(&b64(b"not an image")), None);
         assert_eq!(base64_image_dimensions("not base64!"), None);
+    }
+
+    #[test]
+    fn image_limits_follow_the_lean_model() {
+        use crate::provider::completion::CompletionRequest;
+        use gents_protocol::message::ImageMediaType;
+        gents_lean_vocab::families::claude_prompt_assembly_image_limits::replay::<String>(
+            |images| {
+                let content = images
+                    .iter()
+                    .map(|image| {
+                        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+                        png.extend(u32::try_from(image.width).unwrap().to_be_bytes());
+                        png.extend(u32::try_from(image.height).unwrap().to_be_bytes());
+                        let part = Image {
+                            data: DocumentSourceKind::Base64(b64(&png)),
+                            media_type: Some(ImageMediaType::Png),
+                            detail: None,
+                            additional_params: None,
+                        };
+                        match image.origin.as_str() {
+                            "user" => UserContent::Image(part),
+                            _ => UserContent::tool_result(
+                                "call",
+                                vec![ToolResultContent::Image(part)],
+                            ),
+                        }
+                    })
+                    .collect();
+                let request = CompletionRequest::from_messages(vec![Message::User { content }]);
+                let body = super::super::build_messages_body("claude-sonnet-5", &request).unwrap();
+                body["messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|message| message["role"] == "user")
+                    .flat_map(|message| message["content"].as_array().unwrap())
+                    .flat_map(|block| match block["type"].as_str() {
+                        Some("tool_result") => block["content"].as_array().unwrap().clone(),
+                        _ => vec![block.clone()],
+                    })
+                    .map(|block| block["text"].as_str().map(str::to_owned))
+                    .collect()
+            },
+        );
     }
 }

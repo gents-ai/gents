@@ -1,4 +1,0 @@
----- MODULE MCGoalNoProgressUnboundedWait ----
-EXTENDS GoalNoProgress
-
-====

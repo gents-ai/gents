@@ -866,6 +866,11 @@ fn generated_request_additional_params_keep_session_cache_affinity() {
             let mut agent = agent_with_retry(Default::default());
             agent.backend_provider_kind =
                 BackendProviderKind::parse_optional(Some(&input.provider)).unwrap();
+            agent.openai_wire_api = if input.responses {
+                OpenAiWireApi::Responses
+            } else {
+                OpenAiWireApi::ChatCompletions
+            };
             let mut request = request();
             request.session_id = input.session.clone();
             request.request_id = input.request.clone();
@@ -882,8 +887,12 @@ fn generated_openai_cache_scope_params_use_the_session_before_the_request() {
             let mut request = request();
             request.session_id = input.session.clone();
             request.request_id = input.request.clone();
-            openai_cache_scope_params(&request)
-                .map(|value| gents_lean_vocab::compact_model_json(&value))
+            if input.responses {
+                prompt_cache_key_params(&request)
+            } else {
+                openai_cache_scope_params(&request)
+            }
+            .map(|value| gents_lean_vocab::compact_model_json(&value))
         },
     );
 }

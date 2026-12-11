@@ -305,7 +305,7 @@ structure BackendHealthAdmissionCase where
   externalEndpointFreshnessClaimed : Bool
   deriving Repr
 
-structure NativeFilesystemBoundaryCase where
+structure NativeFilesystemBoundaryInput where
   name : String
   toolName : String
   workClass : String

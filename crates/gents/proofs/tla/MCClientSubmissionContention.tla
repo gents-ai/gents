@@ -1,4 +1,0 @@
----- MODULE MCClientSubmissionContention ----
-EXTENDS ClientSubmissionContention
-
-====

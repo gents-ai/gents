@@ -1,4 +1,0 @@
----- MODULE MCDroppedPermitCleanupPollBudget ----
-EXTENDS DroppedPermitCleanup
-
-====

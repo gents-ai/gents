@@ -95,21 +95,19 @@ pub(crate) fn owned_replay_input(
     }
 }
 
-/// Lean `PromptAssembly.CurrentInput.preservesToolOutputOnResume`.
-pub(crate) fn preserves_tool_output_on_resume(resume: bool, same_request: bool) -> bool {
-    resume && same_request
-}
-
 fn tag_canonical_history_with_scope(
     rows: &[gents_session::session::SequencedMessage],
     resumed_request_doc_id: Option<&str>,
+    effective_prune_cursor: Option<u32>,
     message_times: &RapidHashMap<String, MessageTime>,
 ) -> Vec<TaggedMessage> {
     rows.iter()
         .map(|row| {
+            let is_runtime_context = row.is_runtime_context;
+            let covered_by_prune_cursor =
+                effective_prune_cursor.is_some_and(|cursor| row.sequence <= cursor);
             let current_request_context = resumed_request_doc_id.is_some_and(|doc_id| {
-                row.request_doc_id.as_deref() == Some(doc_id)
-                    && gents_loop::loop_stream::is_request_context_message(&row.message)
+                row.request_doc_id.as_deref() == Some(doc_id) && is_runtime_context
             });
             TaggedMessage {
                 message_time: message_times.get(&row.document_id).copied(),
@@ -119,6 +117,8 @@ fn tag_canonical_history_with_scope(
                 block_indices: row.block_indices.clone(),
                 stub_receipts: Vec::new(),
                 current_request_context,
+                is_runtime_context,
+                covered_by_prune_cursor,
             }
         })
         .collect()
@@ -128,24 +128,33 @@ pub(crate) fn project_canonical_history_for_request(
     rows: &[gents_session::session::SequencedMessage],
     resume_same_request: bool,
     current_request_doc_id: &str,
+    effective_prune_cursor: Option<u32>,
+    protected_call_ids: &rapidhash::RapidHashSet<String>,
     message_times: &RapidHashMap<String, MessageTime>,
 ) -> anyhow::Result<Vec<TaggedMessage>> {
+    use gents_loop::compaction::prune_cursor::{preserve_result_gate, MIN_RESULT_BYTES};
+
     let tagged = tag_canonical_history_with_scope(
         rows,
         resume_same_request.then_some(current_request_doc_id),
+        effective_prune_cursor,
         message_times,
     );
-    let same_request = rows
-        .iter()
-        .map(|row| row.request_doc_id.as_deref() == Some(current_request_doc_id))
-        .collect::<Vec<_>>();
+    let sequences = rows.iter().map(|row| row.sequence).collect::<Vec<_>>();
     Ok(gents_loop::loop_stream::provider_view_tagged_preserving(
         tagged,
-        |index| {
-            preserves_tool_output_on_resume(
-                resume_same_request,
-                same_request.get(index).copied().unwrap_or(false),
-            )
+        |target| {
+            let covered = effective_prune_cursor.is_some_and(|cursor| {
+                sequences
+                    .get(target.source_index)
+                    .is_some_and(|seq| *seq <= cursor)
+            });
+            let protected_tool = protected_call_ids.contains(target.call_id)
+                || target
+                    .tool_name
+                    .is_some_and(gents_tools::surface::is_prune_protected_tool);
+            let below_min_bytes = target.original_bytes < MIN_RESULT_BYTES;
+            preserve_result_gate(covered, protected_tool, below_min_bytes)
         },
     )?)
 }
@@ -171,7 +180,12 @@ mod tests {
     use gents_loop::loop_stream::{stored_history, HistoryReader};
     use gents_session::session::SequencedMessage;
 
-    fn sequenced(sequence: u32, request_doc_id: &str, message: Message) -> SequencedMessage {
+    fn sequenced(
+        sequence: u32,
+        request_doc_id: &str,
+        is_runtime_context: bool,
+        message: Message,
+    ) -> SequencedMessage {
         let block_indices = match &message {
             Message::Assistant { content, .. } => (0..content.len()).collect(),
             _ => Vec::new(),
@@ -181,13 +195,14 @@ mod tests {
             provider_source: None,
             canonical_header_doc_id: Some(format!("hdr-{sequence}")),
             request_doc_id: Some(request_doc_id.to_owned()),
+            is_runtime_context,
             block_indices,
             sequence,
             message,
         }
     }
 
-    fn tool_call_msg(call_id: &str, path: &str) -> Message {
+    fn tool_call_msg(call_id: &str, tool_name: &str, path: &str) -> Message {
         Message::Assistant {
             request_id: None,
             id: None,
@@ -196,7 +211,7 @@ mod tests {
                 id: call_id.to_owned(),
                 call_id: Some(call_id.to_owned()),
                 function: ToolFunction {
-                    name: "read".to_owned(),
+                    name: tool_name.to_owned(),
                     arguments: serde_json::json!({ "path": path }),
                 },
                 signature: None,
@@ -218,97 +233,125 @@ mod tests {
     }
 
     #[test]
-    fn preserves_tool_output_on_resume_matches_lean() {
-        gents_lean_vocab::families::prompt_assembly_current_input_preserves_tool_output_on_resume::replay(
-            |case| preserves_tool_output_on_resume(case.resume, case.same_request),
-        );
-    }
-
-    #[test]
-    fn resume_preserves_current_request_tool_output_and_turn_zero_context_only() {
-        let large_prior = "prior-output-".repeat(40);
-        let large_current = "current-output-with-content_hash-".repeat(40);
+    fn sticky_prune_cursor_preserves_warm_prefix_and_stubs_only_covered_eligible_results() {
+        let large_prior = "prior-output-".repeat(200); // > 2048 bytes
+        let small_prior = "small-output".to_owned(); // < 2048 bytes
+        let large_skill = "skill-instructions-".repeat(200); // > 2048 bytes, protected
+        let large_tail = "tail-output-with-content-".repeat(200); // > 2048 bytes, uncovered
         let prior_context = Message::user("<context>\nprior request context\n</context>");
         let current_context = Message::user("<context>\ncurrent request context\n</context>");
 
         let rows = vec![
-            sequenced(1, "req-1", prior_context),
-            sequenced(2, "req-1", Message::user("first user turn")),
-            sequenced(3, "req-1", tool_call_msg("call-1", "a.rs")),
-            sequenced(4, "req-1", tool_result_msg("call-1", &large_prior)),
-            sequenced(5, "req-1", Message::assistant("first done")),
-            sequenced(6, "req-2", current_context.clone()),
-            sequenced(7, "req-2", Message::user("second user turn")),
-            sequenced(8, "req-2", tool_call_msg("call-2", "b.rs")),
-            sequenced(9, "req-2", tool_result_msg("call-2", &large_current)),
+            sequenced(1, "req-1", true, prior_context.clone()),
+            sequenced(2, "req-1", false, Message::user("first user turn")),
+            sequenced(3, "req-1", false, tool_call_msg("call-1", "read", "a.rs")),
+            sequenced(4, "req-1", false, tool_result_msg("call-1", &large_prior)),
+            sequenced(5, "req-1", false, tool_call_msg("call-2", "read", "b.rs")),
+            sequenced(6, "req-1", false, tool_result_msg("call-2", &small_prior)),
+            sequenced(
+                7,
+                "req-1",
+                false,
+                tool_call_msg("call-skill", "load_skill", "s1"),
+            ),
+            sequenced(
+                8,
+                "req-1",
+                false,
+                tool_result_msg("call-skill", &large_skill),
+            ),
+            sequenced(9, "req-1", false, Message::assistant("first done")),
+            sequenced(10, "req-2", true, current_context.clone()),
+            sequenced(11, "req-2", false, Message::user("second user turn")),
+            sequenced(12, "req-2", false, tool_call_msg("call-3", "read", "c.rs")),
+            sequenced(13, "req-2", false, tool_result_msg("call-3", &large_tail)),
         ];
 
         let message_times = RapidHashMap::default();
-        let projected = project_canonical_history_for_request(&rows, true, "req-2", &message_times)
-            .expect("resume projection succeeds");
-        let dispatch_history = stored_history(
+        let protected = rapidhash::RapidHashSet::default();
+
+        // Warm follow-up (effective_prune_cursor = None): prior <context> and all tool results stay verbatim.
+        let warm = project_canonical_history_for_request(
+            &rows,
+            false,
+            "req-3",
+            None,
+            &protected,
+            &message_times,
+        )
+        .expect("warm projection succeeds");
+        let warm_dispatch = stored_history(
             HistoryReader::Dispatch,
-            projected.clone(),
-            |row| &row.message,
+            warm,
+            |row| row.is_runtime_context,
             |row| row.current_request_context,
+            |row| row.covered_by_prune_cursor,
+        );
+        assert_eq!(warm_dispatch.len(), rows.len());
+        assert_eq!(warm_dispatch[0].message, prior_context);
+        assert_eq!(
+            warm_dispatch[3].message,
+            tool_result_msg("call-1", &large_prior)
+        );
+        assert_eq!(
+            warm_dispatch[12].message,
+            tool_result_msg("call-3", &large_tail)
         );
 
-        let messages = dispatch_history
-            .iter()
-            .map(|row| &row.message)
-            .collect::<Vec<_>>();
-        assert_eq!(
-            messages.len(),
-            8,
-            "prior <context> dropped, current <context> kept"
-        );
-        assert_eq!(
-            messages[4], &current_context,
-            "turn-0 <context> kept in place"
-        );
-        // Prior request tool result was stubbed.
-        assert_ne!(messages[2], &tool_result_msg("call-1", &large_prior));
-        assert!(
-            !dispatch_history[2].stub_receipts.is_empty(),
-            "prior request tool result records stub receipt"
-        );
-        // Current resumed request tool result is preserved verbatim with no stub receipt.
-        assert_eq!(
-            messages[7],
-            &tool_result_msg("call-2", &large_current),
-            "current resumed request tool output must stay verbatim"
-        );
-        assert!(
-            dispatch_history[7].stub_receipts.is_empty(),
-            "preserved current request tool output has no stub receipt"
-        );
-
-        // Next user message (req-3, resume=false) strips req-2 tool outputs and <context>.
-        let next_projected =
-            project_canonical_history_for_request(&rows, false, "req-3", &message_times)
-                .expect("fresh request projection succeeds");
-        let next_dispatch = stored_history(
+        // Cold advance to sequence 9: prior <context> dropped, large unprotected call-1 stubbed,
+        // small call-2 (<2 KiB) kept, protected load_skill kept, uncovered req-2 kept verbatim.
+        let pruned = project_canonical_history_for_request(
+            &rows,
+            true,
+            "req-2",
+            Some(9),
+            &protected,
+            &message_times,
+        )
+        .expect("pruned projection succeeds");
+        let pruned_dispatch = stored_history(
             HistoryReader::Dispatch,
-            next_projected,
-            |row| &row.message,
+            pruned,
+            |row| row.is_runtime_context,
             |row| row.current_request_context,
+            |row| row.covered_by_prune_cursor,
         );
         assert_eq!(
-            next_dispatch.len(),
-            7,
-            "both prior <context> rows dropped on new request"
+            pruned_dispatch.len(),
+            rows.len() - 1,
+            "only covered prior <context> at seq 1 is dropped"
         );
+        // Index 2 is seq 4 (call-1 large output): stubbed with receipt.
         assert_ne!(
-            next_dispatch[6].message,
-            tool_result_msg("call-2", &large_current),
-            "completed request tool output is stubbed once user sends next message"
+            pruned_dispatch[2].message,
+            tool_result_msg("call-1", &large_prior)
+        );
+        assert!(!pruned_dispatch[2].stub_receipts.is_empty());
+        // Index 4 is seq 6 (call-2 small output < 2 KiB): preserved verbatim.
+        assert_eq!(
+            pruned_dispatch[4].message,
+            tool_result_msg("call-2", &small_prior)
+        );
+        assert!(pruned_dispatch[4].stub_receipts.is_empty());
+        // Index 6 is seq 8 (load_skill protected tool): preserved verbatim.
+        assert_eq!(
+            pruned_dispatch[6].message,
+            tool_result_msg("call-skill", &large_skill)
+        );
+        assert!(pruned_dispatch[6].stub_receipts.is_empty());
+        // Index 8 is seq 10 (current_context): preserved in place.
+        assert_eq!(pruned_dispatch[8].message, current_context);
+        // Index 11 is seq 13 (uncovered tail tool result): preserved verbatim.
+        assert_eq!(
+            pruned_dispatch[11].message,
+            tool_result_msg("call-3", &large_tail)
         );
     }
 
-    /// A dispatch receipt in the resumed request stays whole; once a later
-    /// request starts it is stubbed with both of its IDs.
+    /// A dispatch receipt (> 2 KiB) stays whole while uncovered; once the sticky
+    /// prune cursor covers it, it is stubbed with both of its IDs preserved.
     #[test]
-    fn resume_keeps_a_dispatch_receipt_whole_and_a_later_request_stubs_it_with_its_ids() {
+    fn covered_large_dispatch_receipt_stubs_with_its_ids() {
         let session_id = "86a46b8e-01f1-45da-93a0-ce4ffcbd8f74";
         let request_id = "24589644-a586-4ce7-9a5e-89a96d0004b1";
         let receipt = serde_json::json!({
@@ -317,40 +360,49 @@ mod tests {
             "request_id": request_id,
             "tool_call_id": "call-2",
             "status": "running",
-            "pad": "x".repeat(600),
+            "pad": "x".repeat(2400),
         })
         .to_string();
         let rows = vec![
-            sequenced(1, "req-1", Message::user("first user turn")),
-            sequenced(2, "req-1", Message::assistant("first done")),
-            sequenced(3, "req-2", Message::user("second user turn")),
-            sequenced(4, "req-2", tool_call_msg("call-2", "b.rs")),
-            sequenced(5, "req-2", tool_result_msg("call-2", &receipt)),
+            sequenced(1, "req-1", false, Message::user("first user turn")),
+            sequenced(2, "req-1", false, Message::assistant("first done")),
+            sequenced(3, "req-2", false, Message::user("second user turn")),
+            sequenced(4, "req-2", false, tool_call_msg("call-2", "read", "b.rs")),
+            sequenced(5, "req-2", false, tool_result_msg("call-2", &receipt)),
         ];
         let message_times = RapidHashMap::default();
-        let dispatch = |resume: bool, request: &str| {
+        let protected = rapidhash::RapidHashSet::default();
+        let dispatch = |cursor: Option<u32>, resume: bool, request: &str| {
             stored_history(
                 HistoryReader::Dispatch,
-                project_canonical_history_for_request(&rows, resume, request, &message_times)
-                    .expect("projection succeeds"),
-                |row| &row.message,
+                project_canonical_history_for_request(
+                    &rows,
+                    resume,
+                    request,
+                    cursor,
+                    &protected,
+                    &message_times,
+                )
+                .expect("projection succeeds"),
+                |row| row.is_runtime_context,
                 |row| row.current_request_context,
+                |row| row.covered_by_prune_cursor,
             )
             .into_iter()
             .map(|row| row.message)
             .collect::<Vec<_>>()
         };
 
-        let resumed = dispatch(true, "req-2");
+        let uncovered = dispatch(None, true, "req-2");
         assert_eq!(
-            resumed.last(),
+            uncovered.last(),
             Some(&tool_result_msg("call-2", &receipt)),
-            "the resumed request keeps the receipt text as it was"
+            "uncovered receipt stays verbatim"
         );
 
-        let later = dispatch(false, "req-3");
-        let Some(Message::User { content }) = later.last() else {
-            panic!("the receipt row is last: {later:?}");
+        let covered = dispatch(Some(5), false, "req-3");
+        let Some(Message::User { content }) = covered.last() else {
+            panic!("the receipt row is last: {covered:?}");
         };
         let [UserContent::ToolResult(result)] = content.as_slice() else {
             panic!("one tool result: {content:?}");

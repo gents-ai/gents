@@ -25,6 +25,13 @@ source consistency checks, not a separate runtime compatibility version.
   `activate_collection_version`) enforces the same rule for every caller and
   decides and publishes one such change at a time on a node, so two
   concurrent changes cannot each pass on definitions the other is replacing.
+- The runtime service no longer crash-loops when the macOS Keychain refuses or
+  doesn't answer for its keys at start-up (the store key, the identity or the
+  home's signing keys). It waits and retries instead of exiting and being
+  restarted by launchd, and carries on once the keys read.
+  `gents runtime service status` and `gents status` say it is waiting, and
+  repair names the wait. The launchd job doesn't pass `--no-keychain-prompts`
+  yet; that comes in a later release (#4748).
 
 ## 1.0.0-rc5 - 2026-12-10
 

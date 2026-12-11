@@ -1,4 +1,0 @@
----- MODULE MCShellOptimisticLineDropAtReply ----
-EXTENDS ShellOptimisticLine
-
-====

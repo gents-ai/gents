@@ -1,4 +1,0 @@
----- MODULE MCNativeWorkerRecordObservationFixedWindow ----
-EXTENDS NativeWorkerRecordObservation
-
-====

@@ -1,3 +1,0 @@
------------------ MODULE MCDesktopStartOwnershipReplaced -----------------
-EXTENDS DesktopStartOwnership
-=============================================================================

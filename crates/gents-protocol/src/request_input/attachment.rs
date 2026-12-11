@@ -98,6 +98,17 @@ impl RequestAttachment {
         Ok(())
     }
 
+    /// Lean `sniffedMediaType`: the type is the bytes' signature, never the name's.
+    pub fn from_bytes(name: &str, bytes: &[u8]) -> Result<Self, AttachmentError> {
+        let attachment = Self {
+            name: name.into(),
+            media_type: sniffed_media_type(bytes).unwrap_or_default().into(),
+            data: STANDARD.encode(bytes),
+        };
+        attachment.validate()?;
+        Ok(attachment)
+    }
+
     pub fn view(&self) -> AttachmentView {
         AttachmentView {
             name: self.name.clone(),
@@ -171,6 +182,23 @@ impl RequestAttachment {
                 })
             })
             .collect()
+    }
+}
+
+fn sniffed_media_type(bytes: &[u8]) -> Option<&'static str> {
+    let webp = bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP");
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if webp {
+        Some("image/webp")
+    } else if bytes.starts_with(b"%PDF-") {
+        Some("application/pdf")
+    } else {
+        None
     }
 }
 

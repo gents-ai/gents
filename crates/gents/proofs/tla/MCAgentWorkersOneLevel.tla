@@ -1,4 +1,0 @@
----- MODULE MCAgentWorkersOneLevel ----
-EXTENDS AgentWorkers
-
-====

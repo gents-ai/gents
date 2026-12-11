@@ -1,3 +1,0 @@
----- MODULE MCPluginPublicationRevocation ----
-EXTENDS PluginPublicationRevocation
-====

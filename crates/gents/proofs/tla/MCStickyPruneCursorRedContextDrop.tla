@@ -1,0 +1,3 @@
+---- MODULE MCStickyPruneCursorRedContextDrop ----
+EXTENDS StickyPruneCursor
+====

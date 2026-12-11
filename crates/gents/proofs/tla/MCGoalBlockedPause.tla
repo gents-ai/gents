@@ -1,4 +1,0 @@
----- MODULE MCGoalBlockedPause ----
-EXTENDS GoalBlockedPause
-
-====

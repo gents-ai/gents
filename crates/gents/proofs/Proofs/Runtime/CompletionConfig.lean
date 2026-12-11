@@ -63,7 +63,7 @@ def params (input : Input) : Option String :=
     (merge (CompletionParameters.reasoning ⟨input.provider, input.responses, none⟩) (providerParams input.provider))
     (samplingParams input)
   let agent := ReasoningCapabilities.authoritative ⟨!openAiKinds.contains input.provider, agent, none⟩
-  merge agent (CompletionParameters.cache ⟨input.provider, input.session, input.request⟩)
+  merge agent (CompletionParameters.cache ⟨input.provider, input.responses, input.session, input.request⟩)
 
 /-- The longest provider rate-limit wait, in milliseconds, the loop holds when
 the retry policy leaves `max_rate_limit_wait_ms` unset (or non-positive, which

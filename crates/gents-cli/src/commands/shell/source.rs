@@ -22,21 +22,22 @@ use gents_protocol::node_readiness::{
     AgentReadinessState, AgentReadinessUnavailableReason, NodeReadinessSnapshot,
 };
 use gents_protocol::operations::request::{
-    MessageSendInput, RequestInterruptInput, RequestReceipt,
+    DeliveryChoice, MessageSendInput, RequestInterruptInput, RequestReceipt,
 };
-use gents_protocol::request_input::RequestInput;
+use gents_protocol::request_input::{RequestAttachment, RequestInput};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
 use gents_protocol::session::SessionScope;
+use gents_session::request::lifecycle::{removed_by_author, PendingQueueSnapshot};
 use gents_session::session::mailbox::MailboxItem;
 use gents_session::views::requests::RequestRows;
 use gents_session::views::transcript::Scope;
 use gents_shell::app::transcript::ChatLine;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone};
 use gents_shell::source::{
-    Agent, BackgroundCall, Change, Connection, Doc, Ending, FormRef, FormValues, Input, Intent,
-    Job, MailboxEntry, MenuAct, NodeAct, NodeRef, PackAct, Prefs, Prompt, Readiness, SavedAccount,
-    Session, SharingAct, Skill, Update,
+    Agent, BackgroundCall, Change, Connection, Doc, Ending, FormRef, FormValues, Image, Input,
+    Intent, Job, MailboxEntry, MenuAct, NodeAct, NodeRef, PackAct, Prefs, Prompt, QueueChange,
+    Queued, Readiness, SavedAccount, Session, SharingAct, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
 use nuclei::sync::mpsc;
@@ -47,7 +48,7 @@ use serde_json::Value;
 use super::sections::{self, new_id};
 use super::tree::git_changes;
 use super::work::{self, Work};
-use super::{forms, git, items, menus, nodes, packs, prefs, setup, sharing, usage};
+use super::{forms, git, image, items, menus, nodes, packs, prefs, queue, setup, sharing, usage};
 use crate::commands::accounts::account_rows;
 use crate::commands::config::crud::{query_collection_sorted, SKILL_SPEC};
 use crate::commands::mailbox;
@@ -566,6 +567,8 @@ struct Asking {
     opened: u64,
     /// The sequence its next message takes, when its transcript is not read again.
     next: u32,
+    /// Whether its tab was last told queued messages; none before it was told a queue.
+    told: Option<bool>,
 }
 
 struct SessionRead {
@@ -578,6 +581,7 @@ struct SessionRead {
     children: Option<Result<Vec<CausedSession>, String>>,
     /// The latest accounting, read with the transcript; none when there is none to tell.
     context: Option<gents_shell::source::Context>,
+    queue: Option<Result<queue::Read, String>>,
 }
 
 async fn read_chat(
@@ -635,12 +639,13 @@ async fn unended_requests(
 /// How the runtime ended a request it never claimed, which therefore published nothing under
 /// its own identity: none while it may still run, or once it was claimed (Lean
 /// `endedUnclaimed`). A folded request reads `Replaced`: the head's turn publishes its text as
-/// the head's own row.
+/// the head's own row. One its author took out of the queue reads `Removed`.
 pub(super) fn ended_unclaimed(row: &AgentRequestRow) -> Option<Ending> {
     if row.claimed_at.is_some() {
         return None;
     }
     match row.lifecycle_state? {
+        RequestLifecycleState::Interrupted if removed_by_author(row) => Some(Ending::Removed),
         RequestLifecycleState::Interrupted => Some(Ending::Interrupted),
         RequestLifecycleState::Failed => Some(Ending::Failed),
         RequestLifecycleState::Dead => Some(Ending::Expired),
@@ -676,6 +681,7 @@ async fn read_session(
         requester,
         opened,
         mut next,
+        told,
     } = asked;
     let requester = requester.as_deref();
     let (transcript, edits) = match stale.transcripts {
@@ -734,6 +740,16 @@ async fn read_session(
         }
         false => None,
     };
+    let queue = queue::read(
+        access,
+        node,
+        observed,
+        &session,
+        requester,
+        told,
+        stale.sessions(),
+    );
+    let queue = queue.await;
     SessionRead {
         session,
         opened,
@@ -742,6 +758,7 @@ async fn read_session(
         live,
         children,
         context,
+        queue,
     }
 }
 
@@ -799,6 +816,11 @@ struct Chat {
     requester: Option<String>,
     /// Counts the tab's openings: each replaces its lines.
     opened: u64,
+    /// The queue its tab was last told, none before the first: the fence a change to it is made
+    /// against.
+    queue: Option<PendingQueueSnapshot>,
+    /// What its tab was last told of the queue, none before the first.
+    queued: Option<Vec<Queued>>,
 }
 
 struct Source {
@@ -1149,10 +1171,19 @@ impl Source {
                 agent,
                 text,
                 request,
+                images,
+                steer,
             } => {
-                self.send(tab, session, &agent, text, Vec::new(), Some(request))
+                let input = (attached(images), DeliveryChoice::steer_when(steer));
+                self.send(tab, session, &agent, text, input, Some(request))
                     .await
             }
+            Intent::ChangeQueued {
+                tab,
+                session,
+                request_doc_id,
+                change,
+            } => self.change_queued(tab, session, request_doc_id, change),
             Intent::ReadSkills { agent } => self.read_skills(agent).await,
             Intent::SendSkill {
                 tab,
@@ -1160,6 +1191,7 @@ impl Source {
                 agent,
                 skill,
                 text,
+                images,
             } => {
                 let listed = self.skills.get(&agent).into_iter().flatten();
                 if !listed.into_iter().any(|listed| *listed == skill) {
@@ -1170,8 +1202,12 @@ impl Source {
                         request: None,
                     });
                 }
-                self.send(tab, session, &agent, text, vec![skill], None)
-                    .await
+                let input = RequestInput {
+                    selected_skill_ids: vec![skill],
+                    ..attached(images)
+                };
+                let input = (input, DeliveryChoice::Unspecified);
+                self.send(tab, session, &agent, text, input, None).await
             }
             Intent::SetGoal {
                 tab,
@@ -1180,6 +1216,13 @@ impl Source {
                 objective,
             } => self.goal(tab, session, &agent, objective).await,
             Intent::Interrupt { session, turn, .. } => self.interrupt(session, turn).await,
+            Intent::ReadImage { tab, path } => {
+                let updates = self.updates.clone();
+                self.spawn(async move {
+                    let image = image::read(path).await;
+                    let _ = updates.send(Input::Runtime(Update::ImageRead { tab, image }));
+                });
+            }
             Intent::Refresh => self.reread_work(),
             Intent::Dismiss { item } => self.dismiss(&item).await,
             Intent::Reply { item, text, picks } => self.reply(&item, &text, &picks).await,
@@ -1620,6 +1663,42 @@ impl Source {
             }
             if succeeded {
                 let _ = ended.send(Watched::PackChanged);
+            }
+        });
+    }
+
+    /// A change to a queued message against the queue its tab was last told, off the chat loop:
+    /// the owner waits on the runtime's receipt. Only a failure is told; the queue's next read
+    /// shows the change.
+    fn change_queued(
+        &self,
+        tab: u64,
+        session: String,
+        request_doc_id: String,
+        change: QueueChange,
+    ) {
+        let known = self.chats.get(&session).and_then(|chat| chat.queue.clone());
+        let (work, node, updates) = (
+            self.work.clone(),
+            self.principal.clone(),
+            self.updates.clone(),
+        );
+        self.spawn(async move {
+            let changed = match (work, known) {
+                (Ok(work), Some(known)) => {
+                    let access = work.access();
+                    queue::change(&access, &node, &session, &known, &request_doc_id, &change).await
+                }
+                (Err(off), _) => Err(off),
+                (Ok(_), None) => Err(queue::NOT_READ.to_string()),
+            };
+            if let Err(message) = changed {
+                let failed = Update::QueueChangeFailed {
+                    tab,
+                    change,
+                    message,
+                };
+                let _ = updates.send(Input::Runtime(failed));
             }
         });
     }
@@ -2145,6 +2224,7 @@ impl Source {
             requester: chat.requester.clone(),
             opened: chat.opened,
             next: chat.next,
+            told: chat.queued.as_ref().map(|told| !told.is_empty()),
         });
         let asking = asking.collect();
         let (node, store) = (self.principal.clone(), self.store.clone());
@@ -2263,6 +2343,7 @@ impl Source {
             live,
             children,
             context,
+            queue,
         } = read;
         let Some(chat) = self.chats.get_mut(&session) else {
             return;
@@ -2291,6 +2372,29 @@ impl Source {
             Some(Ok(children)) => self.tell_children(&session, &children, false),
             Some(Err(error)) => self.tell(Update::Notice(error)),
             None => {}
+        }
+        self.tell_queue(&session, queue);
+    }
+
+    /// The session's queue, when it differs from what its tab was last told. A failed read
+    /// would repeat on every reread, so it is logged and not noticed.
+    fn tell_queue(&mut self, session: &str, read: Option<Result<queue::Read, String>>) {
+        let (snapshot, entries) = match read {
+            Some(Ok(read)) => read,
+            Some(Err(error)) => {
+                tracing::warn!(session, %error, "reading the session's queue failed");
+                return;
+            }
+            None => return,
+        };
+        let Some(chat) = self.chats.get_mut(session) else {
+            return;
+        };
+        chat.queue = Some(snapshot);
+        if chat.queued.as_ref() != Some(&entries) {
+            chat.queued = Some(entries.clone());
+            let session = session.to_string();
+            self.tell(Update::Queue { session, entries });
         }
     }
 
@@ -2477,6 +2581,7 @@ impl Source {
             requester: requester.clone(),
             opened: 0,
             next: 0,
+            told: None,
         };
         let every = Stale {
             node: true,
@@ -2503,6 +2608,8 @@ impl Source {
         }
         let chat = self.chats.entry(session.clone()).or_default();
         chat.opened += 1;
+        chat.queue = None;
+        chat.queued = None;
         chat.requester = requester;
         chat.next = transcript.next;
         chat.turn = turn.clone();
@@ -2538,6 +2645,7 @@ impl Source {
             }
             None => {}
         }
+        self.tell_queue(&session, read.queue);
         // A new tab shows no prompts until it is told them.
         self.told.remove(&session);
         self.reread_prompts();
@@ -2625,6 +2733,7 @@ impl Source {
         skills.sort();
         let rows = skills.iter().map(|(name, id, about)| Skill {
             id: id.clone(),
+            name: gents_documents::skills::skill_short_name(id).to_string(),
             about: if about.is_empty() { name } else { about }.clone(),
         });
         let rows = rows.collect();
@@ -2667,7 +2776,7 @@ impl Source {
         session: Option<String>,
         agent: &str,
         text: String,
-        skills: Vec<String>,
+        (input, delivery): (RequestInput, DeliveryChoice),
         request: Option<String>,
     ) {
         let work = match self.work.clone() {
@@ -2699,10 +2808,10 @@ impl Source {
             content: text,
             request_id: request.clone(),
             input: RequestInput {
-                selected_skill_ids: skills,
                 unrestricted_run: self.unrestricted_agent.as_deref() == Some(agent),
-                ..Default::default()
+                ..input
             },
+            delivery,
             ..Default::default()
         };
         let submitted = submit(&work, input).await;
@@ -2817,8 +2926,21 @@ impl Source {
     }
 }
 
-/// The user's message. A turn still running in the session finishes first: the shell has no
-/// per-message choice to steer it.
+/// The input that carries the box's images as the request's attachments.
+fn attached(images: Vec<Image>) -> RequestInput {
+    let attachments = images.into_iter().map(|image| RequestAttachment {
+        name: image.name,
+        media_type: image.media_type,
+        data: image.data,
+    });
+    RequestInput {
+        attachments: attachments.collect(),
+        ..Default::default()
+    }
+}
+
+/// The user's message, queued behind a turn still running in the session unless it steers into
+/// it.
 async fn submit(work: &Work, input: MessageSendInput) -> anyhow::Result<RequestReceipt> {
     let access = work.access();
     let signer = crate::request_helpers::client_signer(&access)?;

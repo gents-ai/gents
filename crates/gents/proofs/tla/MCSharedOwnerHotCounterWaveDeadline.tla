@@ -1,4 +1,0 @@
----- MODULE MCSharedOwnerHotCounterWaveDeadline ----
-EXTENDS SharedOwnerHotCounter
-
-====

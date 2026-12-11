@@ -6,10 +6,8 @@ use crate::config_client::{
 use crate::test_support::doubles::FailingTupleChanges;
 use crate::test_support::NoToolSources;
 use anyhow::Context;
-use defra_node::{EmbeddedVeraActor, EmbeddedVeraConfig, EmbeddedVeraDeployment};
 use gents_protocol::client_authentication::ClientAuthentication;
 use identity::{FullIdentity as _, RawIdentity};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 fn held_client() -> anyhow::Result<(RawIdentity, ClientSigningCapability)> {
     let key = RawIdentity::from_private_key(crypto::generate_ed25519()?)?;
@@ -90,10 +88,6 @@ async fn vera_runtime() -> anyhow::Result<VeraRuntime> {
     let owner_staged = crate::config_client::OwnerStagedRoute::new();
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let url = format!("http://{}/api/v0/graphql", listener.local_addr()?);
-    let keyring = Arc::new(defra_node::keyring::FileKeyring::open(
-        directory.path().join("keys"),
-        b"access-native-fixture",
-    )?);
     let node = Arc::new(
         defra_node::Node::builder()
             .with_document_projector(crate::local::document_projector(
@@ -114,35 +108,13 @@ async fn vera_runtime() -> anyhow::Result<VeraRuntime> {
                         fence_route.wrap_relationship_fence(router)
                     }))
             })
-            .with_embedded_vera(EmbeddedVeraConfig {
-                device: defra_node::EmbeddedVeraDevice::Alone,
-                dialable: None,
-                data_dir: directory.path().join("vera"),
-                deployment: EmbeddedVeraDeployment {
-                    chain_id: 9413,
-                    threshold: 1,
-                    devices: Vec::new(),
-                    operator_keys: vec![
-                        "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798".into(),
-                    ],
-                    created: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
-                    policies: vec![crate::schema::catalog::vera_seed::seed(
-                        &gents_protocol::schemas::BuiltInPolicy::Household,
-                    )],
-                },
-                listen: "127.0.0.1:0".parse()?,
-                start_deadline: Duration::from_secs(60),
-                stop_deadline: Duration::from_secs(30),
-                actor: EmbeddedVeraActor::Signer(Arc::new(
-                    vera_delegation::Ed25519Signer::from_slice(
-                        &runtime.identity.private_key_bytes(),
-                    )?,
-                )),
-                rpc_listen: None,
-                worker_dir: directory.path().join("worker"),
-                keyring,
-                tuning: vera::AcpTuning::default(),
-            })
+            .with_embedded_vera(crate::test_support::embedded_vera::alone(
+                directory.path(),
+                &runtime.identity.private_key_bytes(),
+                vec![crate::schema::catalog::vera_seed::seed(
+                    &gents_protocol::schemas::BuiltInPolicy::Household,
+                )],
+            )?)
             .build()
             .await?,
     );

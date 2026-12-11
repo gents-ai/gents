@@ -1,4 +1,0 @@
----- MODULE MCShellOptimisticLineForgetOnSwitch ----
-EXTENDS ShellOptimisticLine
-
-====

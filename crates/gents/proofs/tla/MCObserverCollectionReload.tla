@@ -1,4 +1,0 @@
----- MODULE MCObserverCollectionReload ----
-EXTENDS ObserverCollectionReload
-
-====

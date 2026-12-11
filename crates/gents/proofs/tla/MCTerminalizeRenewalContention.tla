@@ -1,3 +1,0 @@
----- MODULE MCTerminalizeRenewalContention ----
-EXTENDS TerminalizeRenewalContention
-====

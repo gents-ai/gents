@@ -1,3 +1,0 @@
----- MODULE MCLinuxUnitInstallUnlocked ----
-EXTENDS LinuxUnitInstall
-====

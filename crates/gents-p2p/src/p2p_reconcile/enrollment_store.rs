@@ -19,13 +19,13 @@ mod renewal;
 mod verified;
 
 pub use decision::EnrollmentDecisionOutcome;
-pub(super) use graphql::RequestRow;
 pub use projection::{
     ActiveEnrollment, DeniedEnrollment, EnrollmentDecisionRefusal, EnrollmentProjection,
     PendingEnrollment, RevokedEnrollment,
 };
 
-use graphql::{NetworkRow, ENROLLMENT_DOCUMENT_QUERY};
+use super::enrollment_rows::EnrollmentNetworkRow;
+use graphql::ENROLLMENT_DOCUMENT_QUERY;
 
 #[derive(Default)]
 struct EnrollmentProjectionEpoch(Arc<AtomicU64>);
@@ -210,7 +210,7 @@ impl GraphqlEnrollmentStore {
             .map(str::to_string);
         let network_rows = raw_network_rows
             .into_iter()
-            .map(serde_json::from_value::<NetworkRow>)
+            .map(serde_json::from_value::<EnrollmentNetworkRow>)
             .collect::<std::result::Result<Vec<_>, _>>();
         let network_rows = match network_rows {
             Ok(rows) => rows,
@@ -239,7 +239,7 @@ impl GraphqlEnrollmentStore {
     async fn project_response(
         &self,
         response: &query::QueryResponse,
-        network_rows: &[NetworkRow],
+        network_rows: &[EnrollmentNetworkRow],
         now: DateTime<Utc>,
     ) -> Result<EnrollmentProjection> {
         let network = self.verified_network(network_rows).await?;

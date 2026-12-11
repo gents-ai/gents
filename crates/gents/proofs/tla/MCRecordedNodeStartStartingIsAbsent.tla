@@ -1,4 +1,0 @@
----- MODULE MCRecordedNodeStartStartingIsAbsent ----
-EXTENDS RecordedNodeStart
-
-====

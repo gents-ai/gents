@@ -6,13 +6,8 @@ namespace Conformance.WorkspacePermissions
 
 open Lean ToolPolicy.WorkspacePermissions
 
-deriving instance ToJson for Mode, Route, Review, Scope, Grant, Input, Preference, WriteResult
-
-structure RoutingInput where
-  input : Input
-  review : Review
-  reviewedGrant : Grant
-  deriving ToJson
+deriving instance ToJson for Mode, Route, Review, Scope, Grant, Input, Preference, WriteResult,
+  RoutingInput, SelectionInput
 
 structure RoutingOutput where
   validGrant : Bool
@@ -20,12 +15,9 @@ structure RoutingOutput where
   reviewedRoute : Route
   deriving ToJson
 
-def RoutingInput.ofCase (c : Case) : RoutingInput :=
-  { input := c.input, review := c.review, reviewedGrant := c.reviewedGrant }
-
 @[conformance_family]
 def routing : Family RoutingInput RoutingOutput where
-  inputs := cases.map RoutingInput.ofCase
+  inputs := cases
   model := fun i =>
     { validGrant := validGrant i.input
       route := route i.input
@@ -36,7 +28,7 @@ command without a stored grant, and a reviewer that either answers for the
 exact action or is absent; a revoked review is the exact action at a stale
 revision, because the scenario changes the mode while the review runs. -/
 def backgroundCases : List RoutingInput :=
-  (cases.filter fun c =>
+  cases.filter fun c =>
     c.input.grant.isNone && c.input.ceilingAllows && c.input.crossesBoundary &&
     c.input.configuredWorkspace == c.input.current.workspace &&
     (c.input.mode != .autoReview ||
@@ -44,8 +36,7 @@ def backgroundCases : List RoutingInput :=
         c.reviewedGrant.action == c.input.action &&
         (c.review == .allow ||
           (c.review == .unavailable &&
-            c.reviewedGrant.scope.revision == c.input.current.revision))))).map
-    RoutingInput.ofCase
+            c.reviewedGrant.scope.revision == c.input.current.revision))))
 
 def backgroundAllowed (sandboxEnforced : Bool) (i : RoutingInput) : Bool :=
   reviewedRoute i.input i.review i.reviewedGrant == .allow &&
@@ -64,24 +55,14 @@ def unsandboxedBackground : Family RoutingInput Bool where
   inputs := backgroundCases
   model := backgroundAllowed false
 
-structure SelectionInput where
-  previous : Option Preference
-  expected : Nat
-  mode : Mode
-  requestedTask : Option Nat
-  deriving ToJson
-
-def SelectionInput.ofCase (c : WriteCase) : SelectionInput :=
-  { previous := c.previous, expected := c.expected, mode := c.mode, requestedTask := c.requestedTask }
-
 @[conformance_family]
 def selection : Family SelectionInput WriteResult where
-  inputs := writeCases.map SelectionInput.ofCase
+  inputs := writeCases
   model := fun i => selectMode i.previous i.expected i.mode i.requestedTask
 
 @[conformance_family]
 def persistedSelection : Family SelectionInput WriteResult where
-  inputs := writeCases.map SelectionInput.ofCase
+  inputs := writeCases
   model := fun i => selectMode i.previous i.expected i.mode i.requestedTask
 
 structure ConsentInput where

@@ -988,6 +988,26 @@ pub(crate) fn recorded_deployment(data: &Path) -> Result<Option<Deployment>> {
     }
 }
 
+/// Whether the home at `data` holds the signing keys it keeps under its store
+/// key `key`. Reads only: nothing is created, written or registered. A home
+/// with no recorded deployment holds none, and keys sealed in the home's own
+/// keyring are not a Keychain read, so only keys kept in the Keychain are read
+/// back through it.
+pub fn probe_held_keys(data: &Path, key: &StoreKey) -> Result<()> {
+    #[cfg(feature = "vera")]
+    {
+        match recorded_deployment(data)?.and_then(|deployment| deployment.keys) {
+            Some(HeldKeys::Keychain) => embedded_vera::held(data, key).map(|_| ()),
+            _ => Ok(()),
+        }
+    }
+    #[cfg(not(feature = "vera"))]
+    {
+        let _ = (data, key);
+        Ok(())
+    }
+}
+
 /// Whether `bytes` is a record written by an earlier version of Gents:
 /// external cluster roles (`externalhost`, `externalfollower`) or earlier
 /// embedded roles (`host`, `follower`).

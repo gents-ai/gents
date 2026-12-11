@@ -129,50 +129,15 @@ async fn trace_capture(args: TraceCaptureArgs) -> Result<()> {
                 .and_then(Value::as_str)
                 .context("capture has no stored request_json")?
                 .to_owned();
-            let decoded_pair = if version == 1 {
-                None
-            } else {
-                Some(
-                    gents_inference::rendered_request::decode_capture_pair(
-                        &access, version, &stored,
-                    )
-                    .await?,
-                )
-            };
-            let request = match decoded_pair.as_ref() {
-                Some((request, _)) => request.clone(),
-                None => {
-                    gents_inference::rendered_request::decode_capture_json(
-                        &access,
-                        version,
-                        &stored,
-                        gents_inference::rendered_request::CapturePayloadKind::RequestBody,
-                    )
-                    .await?
-                }
-            };
+            let (request, payload) =
+                gents_inference::rendered_request::decode_capture_pair(&access, version, &stored)
+                    .await?;
             raw["request_json"] = json!(gents_inference::rendered_request::canonical_json_string(
                 &request
             )?);
-            if version == 1 {
-                let provenance: Value = serde_json::from_str(
-                    row.provenance_json
-                        .as_deref()
-                        .context("legacy capture has no provenance")?,
-                )?;
-                raw["provenance_payload_json"] =
-                    json!(gents_inference::rendered_request::canonical_json_string(
-                        &provenance["assembly_trace"],
-                    )?);
-            } else {
-                let payload = &decoded_pair
-                    .as_ref()
-                    .context("missing decoded capture pair")?
-                    .1;
-                raw["provenance_payload_json"] = json!(
-                    gents_inference::rendered_request::canonical_json_string(payload)?
-                );
-            }
+            raw["provenance_payload_json"] = json!(
+                gents_inference::rendered_request::canonical_json_string(&payload)?
+            );
         }
     }
     if entries.is_empty() {
@@ -224,11 +189,6 @@ async fn trace_capture(args: TraceCaptureArgs) -> Result<()> {
                     json!({
                         "cid": commit.cid,
                         "height": commit.height,
-                        "semantics": if row.capture_version == Some(1) {
-                            "canonical_body"
-                        } else {
-                            "storage_envelope"
-                        },
                     })
                 })
         }

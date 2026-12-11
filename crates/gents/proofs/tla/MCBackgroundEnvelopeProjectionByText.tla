@@ -1,4 +1,0 @@
----- MODULE MCBackgroundEnvelopeProjectionByText ----
-EXTENDS BackgroundEnvelopeProjection
-
-====

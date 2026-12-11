@@ -1,3 +1,0 @@
----- MODULE MCDeviceAddressBookNoSamePeer ----
-EXTENDS DeviceAddressBook
-====

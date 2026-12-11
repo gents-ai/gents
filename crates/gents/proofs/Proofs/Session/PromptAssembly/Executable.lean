@@ -189,8 +189,11 @@ def buildLayers (summaryCount conversationLen : Nat) : List Slot :=
   (if summaryCount = 0 then [] else [Slot.summaryReminder]) ++
     (List.range conversationLen).map Slot.conversation
 
+/-- Selected-skill reminders sit at the tail of the history layers (inside Turn-0
+`<context>` right before the request prompt) so selecting different skills on a
+warm follow-up request never mutates earlier cached conversation prefixes. -/
 def injectSkills (skillCount : Nat) (layers : List Slot) : List Slot :=
-  (List.range skillCount).map Slot.skillReminder ++ layers
+  layers ++ (List.range skillCount).map Slot.skillReminder
 
 def perTurnRequest (layers : List Slot) (instructions : Option String := none) : List Slot :=
   Slot.preamble instructions :: layers ++ [Slot.prompt]

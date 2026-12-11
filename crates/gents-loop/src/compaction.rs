@@ -18,6 +18,8 @@ mod checkpoint_tests;
 mod engine;
 #[path = "compaction_history.rs"]
 pub mod history;
+#[path = "prune_cursor.rs"]
+pub mod prune_cursor;
 #[path = "compaction_reduction.rs"]
 mod reduction;
 #[path = "compaction_rolling.rs"]
@@ -28,6 +30,7 @@ pub mod summary;
 mod view;
 
 pub use engine::{ProviderReductionEngine, ReductionEngine};
+pub use prune_cursor::PruningMode;
 pub use reduction::{
     apply_reduction_decision, reduction_decision, rolling_plan_is_valid, rolling_step_input,
     AssociationReduction, CompactionStrategy, ExactReduction, FileActivity, ReductionAdmission,

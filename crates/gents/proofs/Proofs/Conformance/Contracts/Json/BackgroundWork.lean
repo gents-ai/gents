@@ -906,13 +906,15 @@ structure WaitBoundaryOutput where
   terminalState : String
   deriving ToJson
 
+private def baseWaitInput : WaitInput :=
+  { name := "", action := "process:wait", boundary := "waitTimeout" }
+
 def waitBoundaryInputs : List WaitInput :=
-  [ { name := "wait_timeout_preserves_running_process", action := "process:wait"
-      boundary := "waitTimeout" }
-  , { name := "caller_interrupt_preserves_running_process", action := "process:wait"
-      boundary := "callerInterrupted" }
-  , { name := "caller_deadline_preserves_running_process", action := "process:wait"
-      boundary := "callerDeadline" } ]
+  [ { baseWaitInput with name := "wait_timeout_preserves_running_process" }
+  , { baseWaitInput with
+      name := "caller_interrupt_preserves_running_process", boundary := "callerInterrupted" }
+  , { baseWaitInput with
+      name := "caller_deadline_preserves_running_process", boundary := "callerDeadline" } ]
 
 /-- A wait on a running background process ends at its own timeout, at the
 caller's interruption or at the caller's deadline; the process keeps running. -/

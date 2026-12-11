@@ -1,3 +1,0 @@
----- MODULE MCLinuxUnitInstall ----
-EXTENDS LinuxUnitInstall
-====

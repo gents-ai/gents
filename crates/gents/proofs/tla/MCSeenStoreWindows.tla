@@ -1,0 +1,4 @@
+---- MODULE MCSeenStoreWindows ----
+EXTENDS SeenStoreWindows
+
+====

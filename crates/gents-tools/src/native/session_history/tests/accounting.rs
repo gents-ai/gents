@@ -1,5 +1,41 @@
 use super::*;
 
+/// A current capture record holding `body` as one block document, committed
+/// as written.
+async fn single_block_capture(node: &defra_node::Node, body: &str) -> String {
+    let created = node
+        .execute(&format!(
+            r#"mutation {{create_RenderedRequestBlock(input: {{
+                content_key:"{}", payload:"{}", byte_len:{}
+            }}) {{_docID}}}}"#,
+            gents_inference::rendered_request::encoding::block_content_key(body.as_bytes()),
+            escape_graphql_string(body),
+            body.len()
+        ))
+        .await;
+    assert!(!created.has_errors(), "{:?}", created.errors);
+    let block = created.data.as_ref().unwrap()["create_RenderedRequestBlock"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let commits = node
+        .execute(&format!(
+            r#"{{_commits(docID:"{}") {{cid fieldName}}}}"#,
+            escape_graphql_string(&block)
+        ))
+        .await;
+    let commit = commits.data.as_ref().unwrap()["_commits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|commit| commit["fieldName"] == "payload")
+        .and_then(|commit| commit["cid"].as_str())
+        .unwrap()
+        .to_owned();
+    gents_inference::rendered_request::encoding::single_block_container(&block, &commit, body)
+        .unwrap()
+}
+
 #[nuclei::test]
 async fn captured_context_details_require_exact_owner_and_admission_identity() {
     let db = seeded_node().await;
@@ -31,13 +67,13 @@ async fn captured_context_details_require_exact_owner_and_admission_identity() {
         r#"mutation {{create_RenderedRequest(input: {{
             capture_key:"context-details", request_doc_id:"{}", request_id:"misleading-alias",
             node_did:"did:key:z6Mkmuzzq2Ea9TgVB5EnaeY655fERuo15hrBtsL2oT3arco7", session_id:"session-a", capture_scope:"inference.1",
-            turn_index:{}, attempt:{}, capture_version:1, source:"openai_chat_completions",
+            turn_index:{}, attempt:{}, capture_version:4, source:"openai_chat_completions",
             request_json:"{}", provenance_json:"{}"
         }}) {{_docID}}}}"#,
         escape_graphql_string(doc),
         context.accounting.turn_index,
         context.accounting.attempt,
-        escape_graphql_string(&body.to_string()),
+        escape_graphql_string(&single_block_capture(&node, &body.to_string()).await),
         escape_graphql_string(&json!({"admission":{"call_id":context.call_id}}).to_string())
     );
     let inserted = node.execute(&mutation).await;
@@ -81,44 +117,27 @@ async fn captured_context_details_require_exact_owner_and_admission_identity() {
         .unwrap()
         .is_none());
     }
-    let mut missing_base_context = context.clone();
-    missing_base_context.accounting.turn_index += 1;
-    let missing_base_container = json!({
-        "gents_capture_json": 1,
-        "request_body": {
-            "gents_lossless_json": 1,
-            "kind": "object_delta",
-            "base": {
-                "doc_id": "missing-context-details-base",
-                "field_commit_cid": "missing-cid",
-                "depth": 0,
-                "node_did": "did:key:z6Mkmuzzq2Ea9TgVB5EnaeY655fERuo15hrBtsL2oT3arco7",
-                "requester_did": "",
-                "session_id": "session-a",
-                "source": "openai_chat_completions",
-                "capture_scope": "inference.1"
-            },
-            "changed": {},
-            "removed": []
-        },
-        "provenance_payload": {
-            "gents_lossless_json": 1,
-            "kind": "full",
-            "value": {}
-        }
-    });
+    let mut missing_block_context = context.clone();
+    missing_block_context.accounting.turn_index += 1;
+    let missing_block_capture =
+        gents_inference::rendered_request::encoding::single_block_container(
+            doc,
+            "missing-block-commit",
+            &body.to_string(),
+        )
+        .unwrap();
     let mutation = format!(
         r#"mutation {{create_RenderedRequest(input: {{
-                capture_key:"context-details-missing-base", request_doc_id:"{}",
-                request_id:"missing-base", node_did:"did:key:z6Mkmuzzq2Ea9TgVB5EnaeY655fERuo15hrBtsL2oT3arco7",
+                capture_key:"context-details-missing-block", request_doc_id:"{}",
+                request_id:"missing-block", node_did:"did:key:z6Mkmuzzq2Ea9TgVB5EnaeY655fERuo15hrBtsL2oT3arco7",
                 session_id:"session-a", capture_scope:"inference.1",
-                turn_index:{}, attempt:{}, capture_version:2,
+                turn_index:{}, attempt:{}, capture_version:4,
                 source:"openai_chat_completions", request_json:"{}", provenance_json:"{}"
             }}) {{_docID}}}}"#,
         escape_graphql_string(doc),
-        missing_base_context.accounting.turn_index,
-        missing_base_context.accounting.attempt,
-        escape_graphql_string(&missing_base_container.to_string()),
+        missing_block_context.accounting.turn_index,
+        missing_block_context.accounting.attempt,
+        escape_graphql_string(&missing_block_capture),
         escape_graphql_string(&json!({"admission":{"call_id":context.call_id}}).to_string())
     );
     let inserted = node.execute(&mutation).await;
@@ -131,7 +150,7 @@ async fn captured_context_details_require_exact_owner_and_admission_identity() {
         "did:key:z6Mkmuzzq2Ea9TgVB5EnaeY655fERuo15hrBtsL2oT3arco7",
         Some(PIN_FIXED_DID),
         "session-a",
-        &missing_base_context
+        &missing_block_context
     )
     .await
     .unwrap()
@@ -157,13 +176,13 @@ async fn captured_context_details_require_exact_owner_and_admission_identity() {
                     capture_key:"{key}", request_doc_id:"{}", request_id:"{key}",
                     node_did:"did:key:z6Mkmuzzq2Ea9TgVB5EnaeY655fERuo15hrBtsL2oT3arco7", session_id:"session-a",
                     capture_scope:"inference.1", turn_index:{}, attempt:{},
-                    capture_version:1, source:"openai_chat_completions",
+                    capture_version:4, source:"openai_chat_completions",
                     request_json:"{}", provenance_json:"{}"
                 }}) {{_docID}}}}"#,
             escape_graphql_string(doc),
             malformed_context.accounting.turn_index,
             malformed_context.accounting.attempt,
-            escape_graphql_string(&request_json),
+            escape_graphql_string(&single_block_capture(&node, &request_json).await),
             escape_graphql_string(&provenance_json),
         );
         let inserted = node.execute(&mutation).await;

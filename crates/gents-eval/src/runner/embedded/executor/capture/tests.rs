@@ -1,7 +1,6 @@
 use super::*;
 use crate::runner::embedded::executor::install::{apply, desired};
 use crate::runner::embedded::home::EmbeddedHome;
-use crate::runner::executor::Isolation;
 use crate::runner::executor::{FileText, FILE_TEXT_LIMIT_BYTES};
 use crate::OutcomeKind;
 use gents_documents::DesiredStateApplyPlan;
@@ -937,42 +936,13 @@ fn capture_request_binding_requires_the_current_stage_request() {
 
 #[nuclei::test]
 async fn logical_backend_capture_and_live_counts_use_held_user_metadata() {
-    use crate::runner::embedded::executor::install::install;
-    use crate::runner::embedded::executor::tests::{
-        frozen_binding, materialized_digest, write_slot_pack,
-    };
+    use crate::runner::embedded::executor::tests::configured_trial;
     use crate::runner::embedded::live::LiveObserver;
-    use crate::runner::executor::{StageSpec, TrialSpec};
+    use crate::runner::executor::StageSpec;
 
     let dir = tempfile::tempdir().unwrap();
-    let pack = dir.path().join("pack");
-    write_slot_pack(&pack, "gents:inference-slot:primary");
-    let mut home = EmbeddedHome::create_temp("backend-capture").await.unwrap();
-    let evaluator = Arc::new(
-        gents_store::identity::KeyIdentity::load_or_create(dir.path().join("evaluator.key"), None)
-            .unwrap(),
-    );
-    let evaluator_did = gents_store::identity::NodeIdentity::did(evaluator.as_ref()).to_owned();
-    let capability = evaluator.client_signing_capability().unwrap();
-    home.set_evaluator(evaluator, capability);
-    let spec = TrialSpec {
-        pack_digest: materialized_digest(&pack),
-        pack_dir: pack,
-        inference: frozen_binding(json!("frozen-profile")),
-        agent_slot: "subject".into(),
-        evaluator_did: evaluator_did.clone(),
-        ..TrialSpec::empty_for_tests("backend-capture")
-    };
-    install(
-        &spec,
-        &home,
-        &dir.path().join("workspace"),
-        &[],
-        Isolation::Embedded,
-    )
-    .await
-    .unwrap();
-    let access = home.client_access(&evaluator_did).unwrap();
+    let (home, spec, _) = configured_trial(dir.path(), "backend-capture").await;
+    let access = home.client_access(&spec.evaluator_did).unwrap();
     let fields = vec!["backend_id".into(), "endpoint".into(), "enabled".into()];
     let filter = json!({"_and": [
         {"node_did": {"_eq": "$trial"}},

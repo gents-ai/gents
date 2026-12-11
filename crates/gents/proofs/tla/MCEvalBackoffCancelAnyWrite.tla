@@ -1,4 +1,0 @@
----- MODULE MCEvalBackoffCancelAnyWrite ----
-EXTENDS EvalBackoffCancel
-
-====

@@ -2032,19 +2032,20 @@ fn tools_for_package(
                     },
                     ..Default::default()
                 }),
-                bash: Some(BashTools {
-                    mode: match tool_package {
-                        ToolPackageArg::Readonly => BashMode::ReadOnly,
-                        _ => BashMode::Unrestricted,
-                    },
-                    execution_mode: match tool_package {
-                        ToolPackageArg::Write => Some(CommandExecutionMode::WorkspaceWrite),
-                        ToolPackageArg::Yolo => Some(CommandExecutionMode::Unrestricted),
-                        _ => None,
-                    },
-                    background_enabled: writes,
-                    ..Default::default()
-                }),
+                bash: match tool_package {
+                    ToolPackageArg::Readonly => None,
+                    ToolPackageArg::Write | ToolPackageArg::Yolo => Some(BashTools {
+                        mode: BashMode::Unrestricted,
+                        execution_mode: match tool_package {
+                            ToolPackageArg::Write => Some(CommandExecutionMode::WorkspaceWrite),
+                            ToolPackageArg::Yolo => Some(CommandExecutionMode::Unrestricted),
+                            _ => None,
+                        },
+                        background_enabled: writes,
+                        ..Default::default()
+                    }),
+                    ToolPackageArg::Minimal | ToolPackageArg::Introspection => None,
+                },
                 cli: Vec::new(),
                 max_instruction_chars: None,
                 max_background_tool_calls: None,
@@ -2430,6 +2431,26 @@ mod inference_seed_tests;
 mod tests {
     use super::*;
     use gents::runtime::embedded::EmbeddedHome;
+
+    #[test]
+    fn readonly_package_omits_bash_tool() {
+        let tools = tools_for_package(
+            "did:key:node",
+            "tools-id",
+            ToolPackageArg::Readonly,
+            None,
+            false,
+            Vec::new(),
+        );
+        let host = tools
+            .host
+            .expect("readonly package keeps read-only file tools");
+        assert_eq!(
+            host.files.map(|files| files.mode),
+            Some(FileToolMode::ReadOnly)
+        );
+        assert!(host.bash.is_none(), "readonly package must not expose bash");
+    }
 
     #[test]
     fn default_engineer_and_init_packages_enable_memory_and_allow_opt_out() {

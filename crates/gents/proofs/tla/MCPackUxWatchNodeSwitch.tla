@@ -1,4 +1,0 @@
----- MODULE MCPackUxWatchNodeSwitch ----
-EXTENDS PackUxWatch
-
-====

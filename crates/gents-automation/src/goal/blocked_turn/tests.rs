@@ -7,6 +7,7 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 use serde_json::{json, Value};
 
 use super::*;
+use crate::goal::test_helpers::grant_node_permissions;
 use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_inference::auth::credential::{
     account_failure, account_failure_state, XAI_OAUTH_PRODUCT,
@@ -566,13 +567,12 @@ async fn embedded() -> (
     let primary = gents_inference::test_support::default_agent(&signed_home).await;
     let (db, user, access) = signed_home.into_parts();
     let node_did = db.node_identity.did();
-    ConfigAccess::local_as(db.node.clone(), identity::Did::new(node_did).unwrap())
-        .grant_node_permission(
-            &identity::Did::new(user.did()).unwrap(),
-            gents_store::config_client::NodePermission::DacRelationDelete,
-        )
-        .await
-        .unwrap();
+    grant_node_permissions(
+        &ConfigAccess::local_as(db.node.clone(), identity::Did::new(node_did).unwrap()),
+        &identity::Did::new(user.did()).unwrap(),
+        [gents_store::config_client::NodePermission::DacRelationDelete],
+    )
+    .await;
     let sibling = gents_store::identity::provision_agent_identity_authorized(
         &db.node,
         db.node_identity.as_ref(),

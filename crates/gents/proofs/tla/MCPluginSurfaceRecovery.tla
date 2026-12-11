@@ -1,3 +1,0 @@
----- MODULE MCPluginSurfaceRecovery ----
-EXTENDS PluginSurfaceRecovery
-====

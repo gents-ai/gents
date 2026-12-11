@@ -1,4 +1,0 @@
----- MODULE MCObserverResyncSnapshotBeforeArm ----
-EXTENDS ObserverResync
-
-====

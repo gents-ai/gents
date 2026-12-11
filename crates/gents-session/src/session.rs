@@ -29,6 +29,7 @@ pub mod output;
 pub mod output_render;
 mod preview;
 pub mod provider_context_reduction;
+mod prune_entries;
 pub(crate) use preview::{request_preview_in_txn, visible_reply_preview};
 #[cfg(test)]
 mod output_replay_tests;
@@ -126,6 +127,12 @@ pub use output::{
     reader::load_canonical_message_in_txn, reader::load_request_headers_in_txn,
     reader::TxnCanonicalReader,
 };
+pub use prune_entries::{
+    load_plugin_child_tool_names, load_prompt_prune_state_with_access, prune_key,
+    save_prune_entry_with_access, InvalidPruneCursor, InvalidPruneSourceVersions, NewSessionPrune,
+    PromptPruneState, PruneBelowReclaimFloor, PruneEntry, PruneIntegrityConflict,
+    StalePruneGeneration,
+};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use query::load_session_agent_did;
 pub use query::require_session;
@@ -183,6 +190,9 @@ pub struct PromptCompactionState {
     /// used to build this prompt. Writers compare it transactionally before
     /// appending so two reductions of the same generation cannot both land.
     pub generation: String,
+    /// Number of active `CompactionEntry` rows in this generation, used by
+    /// `PruneEntry` commits to fence against concurrent compaction.
+    pub generation_len: usize,
     /// False when a background transcript cutoff selected an older compatible
     /// compaction generation. Such a request may read that generation but must
     /// not append a new compaction to the live session chain.
@@ -199,6 +209,9 @@ pub struct SequencedMessage {
     pub canonical_header_doc_id: Option<String>,
     /// Request document that produced this message, when known.
     pub request_doc_id: Option<String>,
+    /// True when this row is a runtime-published `<context>` message identified
+    /// by canonical key (`SessionFork.runtimeContextKey`), never text delimiters.
+    pub is_runtime_context: bool,
     /// Original native block positions, before any provider-view rewrite.
     pub block_indices: Vec<usize>,
     pub sequence: u32,

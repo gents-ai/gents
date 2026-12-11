@@ -426,4 +426,32 @@ describe("useQuery field recovery", () => {
     const lastFirstPage = [...t.calls].reverse().find((c) => !c.offset);
     expect(lastFirstPage?.lane).toBe("b");
   });
+
+  it("drops an answer that arrives after the query was disabled", async () => {
+    let answer!: (result: UxDataCallResult) => void;
+    const ctx = {
+      data: {
+        call: () =>
+          new Promise<UxDataCallResult>((resolve) => {
+            answer = resolve;
+          }),
+      },
+      onEvent: () => () => {},
+    } as unknown as UxContext;
+    const { result, rerender } = renderHook(
+      ({ enabled }: { enabled: boolean }) =>
+        useQuery<Out>(ctx, "s", "list", {
+          intervalMs: 0,
+          live: false,
+          recoverFields: false,
+          enabled,
+        }),
+      { initialProps: { enabled: true } },
+    );
+    rerender({ enabled: false });
+    await act(async () => {
+      answer({ kind: "query", output: { collection: "T", results: [], count: 0 } });
+    });
+    expect(result.current.data).toBeNull();
+  });
 });

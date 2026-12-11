@@ -27,6 +27,7 @@ import { RowMenu } from "./RowMenu";
 import { AgentSheet } from "./BehaviorSheet";
 import { NewAutomationDialog } from "./NewAutomationDialog";
 import { EditorSheet } from "./EditorSheet";
+// oxlint-disable-next-line import/no-cycle -- a task and its trigger each open the other's editor beside them
 import { TriggerEditor } from "./TriggersPanel";
 import { sourceInWords, triggerReadiness } from "./automation";
 import { runInWords } from "../automations/model";

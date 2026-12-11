@@ -1,3 +1,0 @@
----- MODULE MCHeldAudienceReads ----
-EXTENDS HeldAudienceReads
-====

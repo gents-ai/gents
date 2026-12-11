@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  menuBarShown,
+  runOnStartup,
+  setMenuBarShown,
+  setRunOnStartup,
+} from "../../../lib/nativeShell";
+import { isDesktopTauriShell, isMacTauriShell } from "../../../lib/shellPlatform";
+import { SwitchRow } from "../agent/editors";
+import { Group } from "../agent/rows";
+
+/** How the app sits in the system, in the desktop shells. Only the macOS
+    shell keeps a menu bar icon the person can do without, since the Dock
+    brings the window back; only the shipped app can start at sign-in. */
+export function SystemGroup() {
+  const mac = isMacTauriShell();
+  if (!mac && !isDesktopTauriShell()) return null;
+  return <SystemRows mac={mac} />;
+}
+
+function SystemRows({ mac }: { mac: boolean }) {
+  const startup = useShellSwitch(runOnStartup, setRunOnStartup);
+  const startupOffered = startup.value != null || startup.problem === "unread";
+  if (!mac && !startupOffered) return null;
+  return (
+    <Group title="System">
+      {mac && <MenuBarRow />}
+      {startupOffered && (
+        <SwitchRow
+          id="settings-run-on-startup"
+          label="Run on startup"
+          description="Start Gents when you sign in to this computer."
+          checked={startup.value ?? false}
+          disabled={startup.value == null}
+          error={problemText(startup.problem)}
+          onChange={startup.change}
+        />
+      )}
+    </Group>
+  );
+}
+
+function MenuBarRow() {
+  const shown = useShellSwitch(menuBarShown, setMenuBarShown);
+  return (
+    <SwitchRow
+      id="settings-menu-bar"
+      label="Show in menu bar"
+      description="Keep the Gents icon in the menu bar. The Dock still opens the app."
+      checked={shown.value ?? true}
+      disabled={shown.value == null}
+      error={problemText(shown.problem)}
+      onChange={shown.change}
+    />
+  );
+}
+
+type Problem = "unread" | "unsaved" | null;
+
+const problemText = (problem: Problem) =>
+  problem === "unread"
+    ? "Couldn't read this setting."
+    : problem === "unsaved"
+      ? "Couldn't change this setting."
+      : undefined;
+
+/** A switch the shell keeps: read once, changed at once, and put back when
+    the change fails. `value` is undefined until read and null where the
+    shell offers no such setting. */
+function useShellSwitch(
+  read: () => Promise<boolean | null>,
+  write: (on: boolean) => Promise<void>,
+) {
+  const [value, setValue] = useState<boolean | null | undefined>(undefined);
+  const [problem, setProblem] = useState<Problem>(null);
+  const saving = useRef(false);
+  useEffect(() => {
+    let live = true;
+    void read()
+      .then((now) => live && setValue(now))
+      .catch(() => live && setProblem("unread"));
+    return () => {
+      live = false;
+    };
+  }, [read]);
+  const change = (next: boolean) => {
+    if (saving.current) return;
+    saving.current = true;
+    setValue(next);
+    setProblem(null);
+    void write(next)
+      .catch(() => {
+        setValue(!next);
+        setProblem("unsaved");
+      })
+      .finally(() => {
+        saving.current = false;
+      });
+  };
+  return { value, problem, change };
+}

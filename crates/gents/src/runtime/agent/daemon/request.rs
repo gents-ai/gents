@@ -82,7 +82,6 @@ where
             ..
         } = inputs;
         let prepare::PromptAssembly {
-            skill_reminders,
             request_context_message,
             folded_prompts,
             wake_notifications,
@@ -97,12 +96,7 @@ where
             self.loop_tools.len(),
             self.account_hops,
         )?;
-        let provider_history = skill_reminders
-            .iter()
-            .cloned()
-            .map(TaggedMessage::unassociated)
-            .chain(built.messages.iter().cloned())
-            .collect::<Vec<_>>();
+        let provider_history = built.messages.clone();
         let has_stored_context = provider_history
             .iter()
             .any(|row| row.current_request_context);
@@ -117,8 +111,9 @@ where
         let mut provider_history = gents_loop::loop_stream::stored_history(
             gents_loop::loop_stream::HistoryReader::AdmissionEstimate,
             provider_history,
-            |row| &row.message,
+            |row| row.is_runtime_context,
             |row| row.current_request_context,
+            |row| row.covered_by_prune_cursor,
         );
         let mut new_messages = gents_loop::loop_stream::assemble_new_messages(
             if resume_from_history {

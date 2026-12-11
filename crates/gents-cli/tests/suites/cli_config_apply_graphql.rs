@@ -1,38 +1,19 @@
 use crate::support::*;
 
-use std::{fs, time::Duration};
-
 use anyhow::{Context, Result};
 use serde_json::Value;
-use uuid::Uuid;
 
 #[nuclei::test(threads = 2)]
 async fn config_apply_updates_backend_from_canonical_bundle_over_graphql() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
-    let home = tempdir.path().join("home");
     let root = tempdir.path().join("config");
-    fs::create_dir_all(&home)?;
-    let model = format!("graphql-apply-{}", Uuid::new_v4().simple());
-    let endpoint =
-        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model)
-            .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
-            .start()?;
-    let port = allocate_port()?;
-    let graphql = graphql_url(port);
-    let init = run_init_json(
-        &home,
-        &[
-            "--node-name",
-            "graphql-apply",
-            "--model-name",
-            &model,
-            "--inference-url",
-            endpoint.endpoint(),
-        ],
-    )?;
-    let node_did = node_did_from_init(&init)?;
+    let runtime = CliServedMockHome::builder("graphql-apply")
+        .node_name("graphql-apply")
+        .boot()
+        .await?;
+    let home = runtime.home_dir();
     run_cli_text(
-        &home,
+        home,
         &["config", "export", "--root", root.to_str().unwrap()],
     )?;
     let path = root.join("pack_config.json");
@@ -45,23 +26,20 @@ async fn config_apply_updates_backend_from_canonical_bundle_over_graphql() -> Re
     config["inference_backends"][0]["endpoint"] = Value::String(updated_endpoint.to_string());
     write_json_file(&path, &config)?;
 
-    let mut server = spawn_server(&home, port)?;
-    wait_for_port(port, &mut server)?;
-    wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
     let applied = run_cli_json(
-        &home,
+        home,
         &[
             "config",
             "apply",
             "--root",
             root.to_str().unwrap(),
             "--graphql",
-            &graphql,
+            runtime.graphql(),
         ],
     )?;
     assert_eq!(applied["applied"]["inference_backends"], 1);
     let response = graphql_query(
-        &graphql,
+        runtime.graphql(),
         &format!(
             r#"{{ InferenceBackendMetadata(filter: {{ backend_id: {{ _eq: "{}" }} }}, limit: 1) {{ endpoint }} }}"#,
             escape_graphql_string(&backend_id)

@@ -1,3 +1,0 @@
----- MODULE MCAccountPoolGreen ----
-EXTENDS AccountPool
-====

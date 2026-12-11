@@ -679,13 +679,13 @@ async fn manifest_entries(
     } else {
         gents_inference::rendered_request::CapturePayloadKind::ProvenancePayload
     };
-    let record = gents_inference::rendered_request::encoding::decode_capture_record(
+    let tree = gents_inference::rendered_request::encoding::decode_capture_record(
         gents_protocol::rendered_request::CAPTURE_VERSION,
         stored,
         kind,
     )
     .unwrap();
-    gents_inference::rendered_request::manifest_leaf_entries(access, record)
+    gents_inference::rendered_request::manifest_tree_leaves(access, &tree, &mut Default::default())
         .await
         .unwrap()
         .into_iter()
@@ -720,33 +720,22 @@ async fn shared_manifest_roots_stay_small_and_reconstruct_after_reopen() {
         );
         root_bytes += stored.len();
         let mut cache = std::collections::BTreeMap::new();
-        let mut flat = Vec::new();
         for kind in [
             gents_inference::rendered_request::CapturePayloadKind::RequestBody,
             gents_inference::rendered_request::CapturePayloadKind::ProvenancePayload,
         ] {
-            let gents_inference::rendered_request::encoding::DecodedRecord::Tree(tree) =
-                gents_inference::rendered_request::encoding::decode_capture_record(
-                    gents_inference::rendered_request::CAPTURE_VERSION,
-                    stored,
-                    kind,
-                )
-                .unwrap()
-            else {
-                panic!("expected shared manifest");
-            };
+            let tree = gents_inference::rendered_request::encoding::decode_capture_record(
+                gents_inference::rendered_request::CAPTURE_VERSION,
+                stored,
+                kind,
+            )
+            .unwrap();
             let leaves =
                 gents_inference::rendered_request::manifest_tree_leaves(&access, &tree, &mut cache)
                     .await
                     .unwrap();
-            flat.push(
-                gents_inference::rendered_request::encoding::encode_manifest(&leaves).unwrap(),
-            );
+            flat_bytes += serde_json::to_vec(&leaves).unwrap().len();
         }
-        flat_bytes +=
-            gents_inference::rendered_request::encoding::encode_container(&flat[0], &flat[1])
-                .unwrap()
-                .len();
         if turn > 0 {
             assert!(
                 cache
@@ -839,15 +828,19 @@ async fn sink_deliveries_match_the_lean_capture_model() {
             let earlier = routed(5, body.clone(), "path-a");
             sink.capture(earlier.clone()).await.unwrap();
             let row = stored_capture(&access, &earlier.capture_key).await;
-            let record = gents_inference::rendered_request::encoding::decode_capture_record(
+            let tree = gents_inference::rendered_request::encoding::decode_capture_record(
                 gents_inference::rendered_request::CAPTURE_VERSION,
                 row["request_json"].as_str().unwrap(),
                 gents_inference::rendered_request::CapturePayloadKind::RequestBody,
             )
             .unwrap();
-            let leaves = gents_inference::rendered_request::manifest_leaf_entries(&access, record)
-                .await
-                .unwrap();
+            let leaves = gents_inference::rendered_request::manifest_tree_leaves(
+                &access,
+                &tree,
+                &mut Default::default(),
+            )
+            .await
+            .unwrap();
             let id = escape_graphql_string(&leaves[0].doc_id);
             let runtime_did = fixture.db.node_identity.did().to_owned();
             gents_store::config_client::ConfigAccess::local_as(

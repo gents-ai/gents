@@ -225,7 +225,7 @@ export function BackendEditor({
     discoveries.supersede();
     setDiscoveredModels(null);
     setProbe(null);
-  }, [d.draft.providerKind, d.draft.endpoint]);
+  }, [d.draft.providerKind, d.draft.endpoint, discoveries]);
   const removable = backend.accountRef ? backendAccount(accounts, backend) : undefined;
   const signIn = SUBSCRIPTION[backend.providerKind ?? ""];
   const usable = !signIn || backendAccount(accounts, backend)?.enabled;

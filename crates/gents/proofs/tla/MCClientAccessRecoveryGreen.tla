@@ -1,3 +1,0 @@
----- MODULE MCClientAccessRecoveryGreen ----
-EXTENDS ClientAccessRecovery
-====

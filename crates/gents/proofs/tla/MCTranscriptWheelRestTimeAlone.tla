@@ -1,3 +1,0 @@
----- MODULE MCTranscriptWheelRestTimeAlone ----
-EXTENDS TranscriptWheelRest
-====

@@ -813,17 +813,9 @@ mod tests {
         );
     }
 
-    #[nuclei::test]
-    async fn a_read_carries_the_summaries_of_the_markers_it_draws_only() {
-        use gents_store::identity::NodeIdentity as _;
-        let home = tempfile::tempdir().unwrap();
-        let identity =
-            gents_store::identity::KeyIdentity::load_or_create(home.path().join("node.key"), None)
-                .unwrap();
-        let reader = identity.did().to_owned();
+    async fn reader_node() -> (String, std::sync::Arc<gents::defra_node::Node>) {
         let node = std::sync::Arc::new(
-            gents::defra_node::Node::builder()
-                .with_node_identity_did(&reader)
+            gents_store::test_support::node_builder()
                 .build()
                 .await
                 .unwrap(),
@@ -831,96 +823,23 @@ mod tests {
         gents_store::schema::ensure_runtime_schemas(&node)
             .await
             .unwrap();
-        let boundary = |request_doc_id: &str, sequence: i64| {
-            serde_json::json!({
-                "boundary_version": 2,
-                "request_doc_id": request_doc_id,
-                "request_commit_cid": "cid",
-                "canonical_through": { "doc_id": "msg", "sequence": sequence, "commit_cid": "cid" }
-            })
-            .to_string()
-        };
-        let inputs = vec![
-            (
-                "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
-                serde_json::json!({
-                    "message_key": "req-1:1", "session_id": "session", "node_did": reader,
-                    "request_doc_id": "req-1", "requester_did": reader,
-                    "publication": {"kind": "request_execution", "execution_generation": "gen"},
-                    "outcome": "complete", "sequence": 1, "role": "assistant", "blocks": null,
-                    "created_at": "2026-10-30T16:59:00Z"
-                }),
-            ),
-            (
-                "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
-                serde_json::json!({
-                    "message_key": "req-4:4", "session_id": "session", "node_did": reader,
-                    "request_doc_id": "req-4", "requester_did": reader,
-                    "publication": {"kind": "request_execution", "execution_generation": "gen"},
-                    "outcome": "complete", "sequence": 4, "role": "assistant", "blocks": null,
-                    "created_at": "2026-10-30T17:00:00Z"
-                }),
-            ),
-            (
-                "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
-                serde_json::json!({
-                    "message_key": "req-9:9", "session_id": "session", "node_did": reader,
-                    "request_doc_id": "req-9", "requester_did": reader,
-                    "publication": {"kind": "request_execution", "execution_generation": "gen"},
-                    "outcome": "complete", "sequence": 9, "role": "assistant", "blocks": null,
-                    "created_at": "2026-10-30T17:01:00Z"
-                }),
-            ),
-            (
-                "mutation($input: CompactionEntryMutationInputArg!) { create_CompactionEntry(input: $input) { _docID } }",
-                serde_json::json!({
-                    "compaction_key": "off-page", "node_did": reader, "session_id": "session",
-                    "requester_did": reader, "request_doc_id": "req-1", "sequence": 1,
-                    "compacted_through_sequence": 1, "summary": "Off-page summary",
-                    "created_at": "2026-10-30T16:59:00Z"
-                }),
-            ),
-            (
-                "mutation($input: CompactionEntryMutationInputArg!) { create_CompactionEntry(input: $input) { _docID } }",
-                serde_json::json!({
-                    "compaction_key": "drawn", "node_did": reader, "session_id": "session",
-                    "requester_did": reader, "request_doc_id": "req-4", "sequence": 2,
-                    "compacted_through_sequence": 3, "summary": "## Goal\nKept.",
-                    "files_read": "[\"src/lib.rs\"]", "created_at": "2026-10-30T17:00:00Z"
-                }),
-            ),
-            (
-                "mutation($input: ProviderContextReductionMutationInputArg!) { create_ProviderContextReduction(input: $input) { _docID } }",
-                serde_json::json!({
-                    "reduction_key": "off-page-red", "node_did": reader, "session_id": "session",
-                    "requester_did": reader, "request_id": "req-1", "request_doc_id": "req-1",
-                    "request_commit_cid": "cid", "reduction_index": 0, "turn_index": 0,
-                    "source_boundary_json": boundary("req-1", 1),
-                    "compacted_prefix_json": "[]", "retained_suffix_json": "[]", "pair_closed": true,
-                    "checkpoint_messages_json": "[]", "replay_associations_json": "{}",
-                    "summary": "Off-page reduction", "messages_compacted": 1, "original_tokens": 10,
-                    "compacted_tokens": 5, "created_at": "2026-10-30T16:59:30Z"
-                }),
-            ),
-            (
-                "mutation($input: ProviderContextReductionMutationInputArg!) { create_ProviderContextReduction(input: $input) { _docID } }",
-                serde_json::json!({
-                    "reduction_key": "mid", "node_did": reader, "session_id": "session",
-                    "requester_did": reader, "request_id": "req-9", "request_doc_id": "req-9",
-                    "request_commit_cid": "cid", "reduction_index": 0, "turn_index": 0,
-                    "source_boundary_json": boundary("req-9", 9),
-                    "compacted_prefix_json": "[]", "retained_suffix_json": "[]", "pair_closed": true,
-                    "checkpoint_messages_json": "[]", "replay_associations_json": "{}",
-                    "summary": "  ", "messages_compacted": 0, "original_tokens": 0,
-                    "compacted_tokens": 0, "created_at": "2026-10-30T17:01:00Z"
-                }),
-            ),
-        ];
-        ConfigAccess::transact_local_write(&node, None, "test.marker_summaries", |txn| {
-            let inputs = inputs.clone();
+        let reader = node.node_identity_did().unwrap().to_owned();
+        (reader, node)
+    }
+
+    async fn seed_local(
+        node: &std::sync::Arc<gents::defra_node::Node>,
+        operation: &'static str,
+        rows: Vec<(&'static str, serde_json::Value)>,
+    ) {
+        ConfigAccess::transact_local_write(node, None, operation, |txn| {
+            let rows = rows.clone();
             Box::pin(async move {
-                for (mutation, input) in inputs {
-                    txn.execute_with_variables(mutation, &serde_json::json!({"input": input}))
+                for (collection, input) in rows {
+                    let mutation = format!(
+                        "mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}"
+                    );
+                    txn.execute_with_variables(&mutation, &serde_json::json!({"input": input}))
                         .await?;
                 }
                 Ok::<_, anyhow::Error>(())
@@ -928,27 +847,135 @@ mod tests {
         })
         .await
         .unwrap();
-        let access = ConfigAccess::local_as(node, reader.parse().unwrap());
-        let page_messages = [(4_u32, "req-4"), (9_u32, "req-9")]
-            .into_iter()
-            .map(|(sequence, req_doc)| TranscriptMessageRow {
-                doc_id: format!("msg-{sequence}"),
-                message: serde_json::from_value(serde_json::json!({
-                    "message_key": format!("{req_doc}:{sequence}"),
-                    "session_id": "session",
-                    "node_did": reader,
-                    "requester_did": reader,
-                    "request_doc_id": req_doc,
+    }
+
+    fn source_boundary(request_doc_id: &str, sequence: i64) -> String {
+        serde_json::json!({
+            "boundary_version": 2,
+            "request_doc_id": request_doc_id,
+            "request_commit_cid": "cid",
+            "canonical_through": { "doc_id": "msg", "sequence": sequence, "commit_cid": "cid" }
+        })
+        .to_string()
+    }
+
+    struct SeedScope<'a> {
+        node_did: &'a str,
+        requester_did: &'a str,
+        session_id: &'a str,
+    }
+
+    impl SeedScope<'_> {
+        fn row(
+            &self,
+            collection: &'static str,
+            mut fields: serde_json::Value,
+        ) -> (&'static str, serde_json::Value) {
+            let object = fields.as_object_mut().expect("seed fields are an object");
+            object.insert("node_did".to_owned(), self.node_did.into());
+            object.insert("requester_did".to_owned(), self.requester_did.into());
+            object.insert("session_id".to_owned(), self.session_id.into());
+            (collection, fields)
+        }
+
+        fn agent_message(
+            &self,
+            request_doc_id: &str,
+            sequence: i64,
+            created_at: &str,
+        ) -> (&'static str, serde_json::Value) {
+            self.row(
+                "AgentMessage",
+                serde_json::json!({
+                    "message_key": format!("{request_doc_id}:{sequence}"),
+                    "request_doc_id": request_doc_id,
+                    "publication": {"kind": "request_execution", "execution_generation": "gen"},
+                    "outcome": "complete",
                     "sequence": sequence,
                     "role": "assistant",
-                    "outcome": "complete",
-                    "blocks": [],
-                    "publication": {"kind": "request_execution", "execution_generation": "gen"},
-                    "created_at": "2026-10-30T17:00:00Z"
-                }))
-                .unwrap(),
-            })
-            .collect::<Vec<_>>();
+                    "blocks": null,
+                    "created_at": created_at
+                }),
+            )
+        }
+
+        fn page_message(
+            &self,
+            request_doc_id: &str,
+            sequence: i64,
+            created_at: &str,
+        ) -> TranscriptMessageRow {
+            let (_, mut message) = self.agent_message(request_doc_id, sequence, created_at);
+            message["blocks"] = serde_json::json!([]);
+            TranscriptMessageRow {
+                doc_id: format!("msg-{sequence}"),
+                message: serde_json::from_value(message).unwrap(),
+            }
+        }
+
+        fn compaction_entry(&self, fields: serde_json::Value) -> (&'static str, serde_json::Value) {
+            self.row("CompactionEntry", fields)
+        }
+
+        fn context_reduction(
+            &self,
+            fields: serde_json::Value,
+        ) -> (&'static str, serde_json::Value) {
+            self.row("ProviderContextReduction", fields)
+        }
+    }
+
+    #[nuclei::test]
+    async fn a_read_carries_the_summaries_of_the_markers_it_draws_only() {
+        let (reader, node) = reader_node().await;
+        let scope = SeedScope {
+            node_did: &reader,
+            requester_did: &reader,
+            session_id: "session",
+        };
+        seed_local(
+            &node,
+            "test.marker_summaries",
+            vec![
+                scope.agent_message("req-1", 1, "2026-10-30T16:59:00Z"),
+                scope.agent_message("req-4", 4, "2026-10-30T17:00:00Z"),
+                scope.agent_message("req-9", 9, "2026-10-30T17:01:00Z"),
+                scope.compaction_entry(serde_json::json!({
+                    "compaction_key": "off-page", "request_doc_id": "req-1", "sequence": 1,
+                    "compacted_through_sequence": 1, "summary": "Off-page summary",
+                    "created_at": "2026-10-30T16:59:00Z"
+                })),
+                scope.compaction_entry(serde_json::json!({
+                    "compaction_key": "drawn", "request_doc_id": "req-4", "sequence": 2,
+                    "compacted_through_sequence": 3, "summary": "## Goal\nKept.",
+                    "files_read": "[\"src/lib.rs\"]", "created_at": "2026-10-30T17:00:00Z"
+                })),
+                scope.context_reduction(serde_json::json!({
+                    "reduction_key": "off-page-red", "request_id": "req-1", "request_doc_id": "req-1",
+                    "request_commit_cid": "cid", "reduction_index": 0, "turn_index": 0,
+                    "source_boundary_json": source_boundary("req-1", 1),
+                    "compacted_prefix_json": "[]", "retained_suffix_json": "[]", "pair_closed": true,
+                    "checkpoint_messages_json": "[]", "replay_associations_json": "{}",
+                    "summary": "Off-page reduction", "messages_compacted": 1, "original_tokens": 10,
+                    "compacted_tokens": 5, "created_at": "2026-10-30T16:59:30Z"
+                })),
+                scope.context_reduction(serde_json::json!({
+                    "reduction_key": "mid", "request_id": "req-9", "request_doc_id": "req-9",
+                    "request_commit_cid": "cid", "reduction_index": 0, "turn_index": 0,
+                    "source_boundary_json": source_boundary("req-9", 9),
+                    "compacted_prefix_json": "[]", "retained_suffix_json": "[]", "pair_closed": true,
+                    "checkpoint_messages_json": "[]", "replay_associations_json": "{}",
+                    "summary": "  ", "messages_compacted": 0, "original_tokens": 0,
+                    "compacted_tokens": 0, "created_at": "2026-10-30T17:01:00Z"
+                })),
+            ],
+        )
+        .await;
+        let page_messages = [
+            scope.page_message("req-4", 4, "2026-10-30T17:00:00Z"),
+            scope.page_message("req-9", 9, "2026-10-30T17:00:00Z"),
+        ];
+        let access = ConfigAccess::local_as(node, reader.parse().unwrap());
         let extract = |items: &[RenderedTimelineItem]| {
             items
                 .iter()
@@ -1048,137 +1075,72 @@ mod tests {
 
     #[nuclei::test]
     async fn page_context_markers_and_context_history_bound_queries_and_reuse_starts() {
-        use gents_store::identity::NodeIdentity as _;
-
-        let home = tempfile::tempdir().unwrap();
-        let identity =
-            gents_store::identity::KeyIdentity::load_or_create(home.path().join("node.key"), None)
-                .unwrap();
-        let reader = identity.did().to_owned();
-        let node = std::sync::Arc::new(
-            gents::defra_node::Node::builder()
-                .with_node_identity_did(&reader)
-                .build()
-                .await
-                .unwrap(),
-        );
-        gents_store::schema::ensure_runtime_schemas(&node)
-            .await
-            .unwrap();
+        let (reader, node) = reader_node().await;
+        let scope = SeedScope {
+            node_did: &reader,
+            requester_did: &reader,
+            session_id: "session",
+        };
 
         let mut statements = Vec::new();
         for i in 0..=6_i64 {
             let start_seq = i * 2;
             let req_doc = format!("req-{i}");
+            let created_at = format!("2026-10-30T10:{i:02}:00Z");
             for offset in 0..=1_i64 {
-                let seq = start_seq + offset;
-                statements.push((
-                    "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
-                    serde_json::json!({
-                        "message_key": format!("{req_doc}:{seq}"),
-                        "session_id": "session",
-                        "node_did": reader,
-                        "request_doc_id": req_doc,
-                        "requester_did": reader,
-                        "publication": {"kind": "request_execution", "execution_generation": "gen"},
-                        "outcome": "complete",
-                        "sequence": seq,
-                        "role": "assistant",
-                        "blocks": null,
-                        "created_at": format!("2026-10-30T10:{i:02}:00Z")
-                    }),
-                ));
+                statements.push(scope.agent_message(&req_doc, start_seq + offset, &created_at));
             }
-            statements.push((
-                "mutation($input: CompactionEntryMutationInputArg!) { create_CompactionEntry(input: $input) { _docID } }",
-                serde_json::json!({
-                    "compaction_key": format!("comp-{i}"),
-                    "node_did": reader,
-                    "session_id": "session",
-                    "requester_did": reader,
-                    "request_doc_id": req_doc,
-                    "sequence": i + 1,
-                    "compacted_through_sequence": start_seq + 1,
-                    "summary": format!("Summary {i}"),
-                    "messages_compacted": 2,
-                    "original_tokens": 200,
-                    "compacted_tokens": 50,
-                    "created_at": format!("2026-10-30T11:{i:02}:00Z")
-                }),
-            ));
+            statements.push(scope.compaction_entry(serde_json::json!({
+                "compaction_key": format!("comp-{i}"),
+                "request_doc_id": req_doc,
+                "sequence": i + 1,
+                "compacted_through_sequence": start_seq + 1,
+                "summary": format!("Summary {i}"),
+                "messages_compacted": 2,
+                "original_tokens": 200,
+                "compacted_tokens": 50,
+                "created_at": format!("2026-10-30T11:{i:02}:00Z")
+            })));
         }
         // On-page request req-7 (sequences 20, 21) + its start-of-request compaction comp-7
         // + a fork copy at sequence 21 with no request_doc_id.
         for seq in [20_i64, 21_i64] {
-            statements.push((
-                "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
-                serde_json::json!({
-                    "message_key": format!("req-7:{seq}"),
-                    "session_id": "session",
-                    "node_did": reader,
-                    "request_doc_id": "req-7",
-                    "requester_did": reader,
-                    "publication": {"kind": "request_execution", "execution_generation": "gen"},
-                    "outcome": "complete",
-                    "sequence": seq,
-                    "role": "assistant",
-                    "blocks": null,
-                    "created_at": "2026-10-30T12:00:00Z"
-                }),
-            ));
+            statements.push(scope.agent_message("req-7", seq, "2026-10-30T12:00:00Z"));
         }
-        statements.push((
-            "mutation($input: CompactionEntryMutationInputArg!) { create_CompactionEntry(input: $input) { _docID } }",
-            serde_json::json!({
-                "compaction_key": "comp-7",
-                "node_did": reader,
-                "session_id": "session",
-                "requester_did": reader,
-                "request_doc_id": "req-7",
-                "sequence": 8,
-                "compacted_through_sequence": 13,
-                "summary": "## On-page summary",
-                "files_read": "[\"src/main.rs\"]",
-                "messages_compacted": 3,
-                "original_tokens": 400,
-                "compacted_tokens": 100,
-                "created_at": "2026-10-30T12:00:00Z"
-            }),
-        ));
-        statements.push((
-            "mutation($input: CompactionEntryMutationInputArg!) { create_CompactionEntry(input: $input) { _docID } }",
-            serde_json::json!({
-                "compaction_key": "comp-fork",
-                "node_did": reader,
-                "session_id": "session",
-                "requester_did": reader,
-                "sequence": 9,
-                "compacted_through_sequence": 21,
-                "summary": "## Fork summary",
-                "files_modified": "[\"src/lib.rs\"]",
-                "messages_compacted": 1,
-                "original_tokens": 100,
-                "compacted_tokens": 40,
-                "created_at": "2026-10-30T12:01:00Z"
-            }),
-        ));
-        statements.push((
-            "mutation($input: CompactionEntryMutationInputArg!) { create_CompactionEntry(input: $input) { _docID } }",
-            serde_json::json!({
-                "compaction_key": "comp-fork-older",
-                "node_did": reader,
-                "session_id": "session",
-                "requester_did": reader,
-                "request_doc_id": null,
-                "sequence": 10,
-                "compacted_through_sequence": 13,
-                "summary": "## Older fork summary",
-                "messages_compacted": 1,
-                "original_tokens": 100,
-                "compacted_tokens": 40,
-                "created_at": "2026-10-30T11:06:30Z"
-            }),
-        ));
+        statements.push(scope.compaction_entry(serde_json::json!({
+            "compaction_key": "comp-7",
+            "request_doc_id": "req-7",
+            "sequence": 8,
+            "compacted_through_sequence": 13,
+            "summary": "## On-page summary",
+            "files_read": "[\"src/main.rs\"]",
+            "messages_compacted": 3,
+            "original_tokens": 400,
+            "compacted_tokens": 100,
+            "created_at": "2026-10-30T12:00:00Z"
+        })));
+        statements.push(scope.compaction_entry(serde_json::json!({
+            "compaction_key": "comp-fork",
+            "sequence": 9,
+            "compacted_through_sequence": 21,
+            "summary": "## Fork summary",
+            "files_modified": "[\"src/lib.rs\"]",
+            "messages_compacted": 1,
+            "original_tokens": 100,
+            "compacted_tokens": 40,
+            "created_at": "2026-10-30T12:01:00Z"
+        })));
+        statements.push(scope.compaction_entry(serde_json::json!({
+            "compaction_key": "comp-fork-older",
+            "request_doc_id": null,
+            "sequence": 10,
+            "compacted_through_sequence": 13,
+            "summary": "## Older fork summary",
+            "messages_compacted": 1,
+            "original_tokens": 100,
+            "compacted_tokens": 40,
+            "created_at": "2026-10-30T11:06:30Z"
+        })));
         // Off-page reduction (seq 2) and on-page mid-request reduction from a request not on the page (seq 20).
         for (key, req_doc, seq, created_at) in [
             ("red-off", "req-2", 2_i64, "2026-10-30T11:02:30Z"),
@@ -1189,73 +1151,33 @@ mod tests {
                 "2026-10-30T12:02:00Z",
             ),
         ] {
-            let boundary = serde_json::json!({
-                "boundary_version": 2,
+            statements.push(scope.context_reduction(serde_json::json!({
+                "reduction_key": key,
+                "request_id": req_doc,
                 "request_doc_id": req_doc,
                 "request_commit_cid": "cid",
-                "canonical_through": { "doc_id": "msg", "sequence": seq, "commit_cid": "cid" }
-            });
-            statements.push((
-                "mutation($input: ProviderContextReductionMutationInputArg!) { create_ProviderContextReduction(input: $input) { _docID } }",
-                serde_json::json!({
-                    "reduction_key": key,
-                    "node_did": reader,
-                    "session_id": "session",
-                    "requester_did": reader,
-                    "request_id": req_doc,
-                    "request_doc_id": req_doc,
-                    "request_commit_cid": "cid",
-                    "reduction_index": 1,
-                    "turn_index": 1,
-                    "source_boundary_json": boundary.to_string(),
-                    "compacted_prefix_json": "[\"large-prefix\"]",
-                    "retained_suffix_json": "[\"large-suffix\"]",
-                    "pair_closed": true,
-                    "checkpoint_messages_json": "[\"large-checkpoint\"]",
-                    "replay_associations_json": "{\"large\":true}",
-                    "summary": format!("Reduction {key}"),
-                    "messages_compacted": 5,
-                    "original_tokens": 1000,
-                    "compacted_tokens": 200,
-                    "created_at": created_at
-                }),
-            ));
+                "reduction_index": 1,
+                "turn_index": 1,
+                "source_boundary_json": source_boundary(req_doc, seq),
+                "compacted_prefix_json": "[\"large-prefix\"]",
+                "retained_suffix_json": "[\"large-suffix\"]",
+                "pair_closed": true,
+                "checkpoint_messages_json": "[\"large-checkpoint\"]",
+                "replay_associations_json": "{\"large\":true}",
+                "summary": format!("Reduction {key}"),
+                "messages_compacted": 5,
+                "original_tokens": 1000,
+                "compacted_tokens": 200,
+                "created_at": created_at
+            })));
         }
-
-        ConfigAccess::transact_local_write(&node, None, "test.context_markers_seed", |txn| {
-            let statements = statements.clone();
-            Box::pin(async move {
-                for (mutation, input) in statements {
-                    txn.execute_with_variables(mutation, &serde_json::json!({"input": input}))
-                        .await?;
-                }
-                Ok::<_, anyhow::Error>(())
-            })
-        })
-        .await
-        .unwrap();
+        seed_local(&node, "test.context_markers_seed", statements).await;
 
         let access = ConfigAccess::local_as(node, reader.parse().unwrap());
-        let page_messages = [20_u32, 21_u32]
-            .into_iter()
-            .map(|sequence| TranscriptMessageRow {
-                doc_id: format!("msg-{sequence}"),
-                message: serde_json::from_value(serde_json::json!({
-                    "message_key": format!("req-7:{sequence}"),
-                    "session_id": "session",
-                    "node_did": reader,
-                    "requester_did": reader,
-                    "request_doc_id": "req-7",
-                    "sequence": sequence,
-                    "role": "assistant",
-                    "outcome": "complete",
-                    "blocks": [],
-                    "publication": {"kind": "request_execution", "execution_generation": "gen"},
-                    "created_at": "2026-10-30T12:00:00Z"
-                }))
-                .unwrap(),
-            })
-            .collect::<Vec<_>>();
+        let page_messages = [
+            scope.page_message("req-7", 20, "2026-10-30T12:00:00Z"),
+            scope.page_message("req-7", 21, "2026-10-30T12:00:00Z"),
+        ];
 
         // 1. Empty page -> 0 RTTs.
         let empty_reads = crate::test_support::CountingRead::new(access.clone());
@@ -1354,26 +1276,10 @@ mod tests {
         // 4. Older page [12, 13] (req-6): comp-7 has compacted_through_sequence = 13 but belongs
         //    to off-page req-7, so it must NOT leak onto [12, 13], while comp-fork-older (request_doc_id = null)
         //    at sequence 13 MUST still appear.
-        let older_page_messages = [12_u32, 13_u32]
-            .into_iter()
-            .map(|sequence| TranscriptMessageRow {
-                doc_id: format!("msg-{sequence}"),
-                message: serde_json::from_value(serde_json::json!({
-                    "message_key": format!("req-6:{sequence}"),
-                    "session_id": "session",
-                    "node_did": reader,
-                    "requester_did": reader,
-                    "request_doc_id": "req-6",
-                    "sequence": sequence,
-                    "role": "assistant",
-                    "outcome": "complete",
-                    "blocks": [],
-                    "publication": {"kind": "request_execution", "execution_generation": "gen"},
-                    "created_at": "2026-10-30T10:06:00Z"
-                }))
-                .unwrap(),
-            })
-            .collect::<Vec<_>>();
+        let older_page_messages = [
+            scope.page_message("req-6", 12, "2026-10-30T10:06:00Z"),
+            scope.page_message("req-6", 13, "2026-10-30T10:06:00Z"),
+        ];
         let mut older_page_items = vec![message("m12", 12), message("m13", 13)];
         attach_page_context_markers_on(
             &access,
@@ -1452,86 +1358,58 @@ mod tests {
         }
         let (req1_doc, req2_doc) = (&req_docs[0], &req_docs[1]);
 
+        let scope = SeedScope {
+            node_did: &node_did,
+            requester_did: &requester,
+            session_id: "sess-page",
+        };
         let mut statements = Vec::new();
         for (req_doc, seqs, created_at) in [
             (req1_doc.as_str(), [1_i64, 2_i64], "2026-10-30T10:00:00Z"),
             (req2_doc.as_str(), [3_i64, 4_i64], "2026-10-30T10:01:00Z"),
         ] {
             for seq in seqs {
-                statements.push((
-                    "AgentMessage",
-                    serde_json::json!({
-                        "message_key": format!("{req_doc}:{seq}"),
-                        "session_id": "sess-page",
-                        "node_did": node_did,
-                        "request_doc_id": req_doc,
-                        "requester_did": requester,
-                        "publication": {"kind": "request_execution", "execution_generation": "gen"},
-                        "outcome": "complete",
-                        "sequence": seq,
-                        "role": "assistant",
-                        "blocks": null,
-                        "created_at": created_at
-                    }),
-                ));
+                statements.push(scope.agent_message(req_doc, seq, created_at));
             }
         }
-        statements.push((
-            "CompactionEntry",
-            serde_json::json!({
-                "compaction_key": "comp-2",
-                "node_did": node_did,
-                "session_id": "sess-page",
-                "requester_did": requester,
+        statements.push(scope.compaction_entry(serde_json::json!({
+            "compaction_key": "comp-2",
+            "request_doc_id": req2_doc,
+            "sequence": 1,
+            "compacted_through_sequence": 2,
+            "summary": "## Compaction 2",
+            "messages_compacted": 2,
+            "original_tokens": 200,
+            "compacted_tokens": 50,
+            "created_at": "2026-10-30T10:01:00Z"
+        })));
+        statements.push(scope.compaction_entry(serde_json::json!({
+            "compaction_key": "comp-fork",
+            "request_doc_id": null,
+            "sequence": 2,
+            "compacted_through_sequence": 2,
+            "summary": "## Fork compaction",
+            "messages_compacted": 2,
+            "original_tokens": 200,
+            "compacted_tokens": 50,
+            "created_at": "2026-10-30T10:00:30Z"
+        })));
+        statements.push(scope.context_reduction(serde_json::json!({
+            "reduction_key": "mid-request",
+            "request_doc_id": req2_doc,
+            "source_boundary_json": serde_json::json!({
+                "boundary_version": 2,
                 "request_doc_id": req2_doc,
-                "sequence": 1,
-                "compacted_through_sequence": 2,
-                "summary": "## Compaction 2",
-                "messages_compacted": 2,
-                "original_tokens": 200,
-                "compacted_tokens": 50,
-                "created_at": "2026-10-30T10:01:00Z"
-            }),
-        ));
-        statements.push((
-            "CompactionEntry",
-            serde_json::json!({
-                "compaction_key": "comp-fork",
-                "node_did": node_did,
-                "session_id": "sess-page",
-                "requester_did": requester,
-                "request_doc_id": null,
-                "sequence": 2,
-                "compacted_through_sequence": 2,
-                "summary": "## Fork compaction",
-                "messages_compacted": 2,
-                "original_tokens": 200,
-                "compacted_tokens": 50,
-                "created_at": "2026-10-30T10:00:30Z"
-            }),
-        ));
-        statements.push((
-            "ProviderContextReduction",
-            serde_json::json!({
-                "reduction_key": "mid-request",
-                "node_did": node_did,
-                "session_id": "sess-page",
-                "requester_did": requester,
-                "request_doc_id": req2_doc,
-                "source_boundary_json": serde_json::json!({
-                    "boundary_version": 2,
-                    "request_doc_id": req2_doc,
-                    "request_commit_cid": "cid",
-                    "canonical_through": {"doc_id": "message-3", "sequence": 3, "commit_cid": "cid"}
-                }).to_string(),
-                "summary": "## Mid-request reduction",
-                "checkpoint_messages_json": "private replay payload",
-                "messages_compacted": 1,
-                "original_tokens": 200,
-                "compacted_tokens": 50,
-                "created_at": "2026-10-30T10:01:30Z",
-            }),
-        ));
+                "request_commit_cid": "cid",
+                "canonical_through": {"doc_id": "message-3", "sequence": 3, "commit_cid": "cid"}
+            }).to_string(),
+            "summary": "## Mid-request reduction",
+            "checkpoint_messages_json": "private replay payload",
+            "messages_compacted": 1,
+            "original_tokens": 200,
+            "compacted_tokens": 50,
+            "created_at": "2026-10-30T10:01:30Z",
+        })));
         for (collection, input) in statements {
             let literal = gents_protocol::graphql::graphql_input_literal(&input).unwrap();
             access

@@ -14,6 +14,7 @@ use std::io::IsTerminal as _;
 use crate::cli::args::StatusArgs;
 use crate::cli::output_format::OutputFormat;
 use crate::config_writes::ConfigAccess;
+use crate::current_keychain_wait;
 use crate::print_json;
 use gents_service::home_state::read_runtime_state;
 use gents_service::home_state::resolve_graphql_endpoint;
@@ -31,16 +32,23 @@ pub(crate) async fn status(args: StatusArgs) -> Result<()> {
     let graphql = resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref())
         .await
         .map_err(|error| {
-            if gents_store::client_error::BridgeError::carried_by(&error).is_some_and(|cause| {
-                cause.code == gents_store::client_error::BridgeErrorCode::EndpointUnreachable
-            }) {
+            if is_endpoint_unreachable(&error) {
                 error.context("check the runtime address or run `gents` to set up this home and start its runtime, then retry `gents status`")
             } else {
                 error
             }
         })?;
     let node_did = resolve_node_did(args.home.as_deref(), args.node_did.as_deref())?;
-    let output = load_runtime_status_output(args.home.as_deref(), &graphql, &node_did).await?;
+    let output = load_runtime_status_output(args.home.as_deref(), &graphql, &node_did)
+        .await
+        .map_err(|error| {
+            attach_local_keychain_wait(error, args.graphql.is_none(), || {
+                gents_service::native_service::user_home()
+                    .ok()
+                    .as_deref()
+                    .and_then(current_keychain_wait)
+            })
+        })?;
     if format == OutputFormat::Json {
         return print_json(&output);
     }
@@ -361,9 +369,58 @@ pub(crate) async fn fetch_runtime_status(graphql: &GraphqlEndpoint) -> Result<Va
         .with_context(|| format!("decoding runtime status from {status_url}"))
 }
 
+fn is_endpoint_unreachable(error: &anyhow::Error) -> bool {
+    gents_store::client_error::BridgeError::carried_by(error).is_some_and(|cause| {
+        cause.code == gents_store::client_error::BridgeErrorCode::EndpointUnreachable
+    }) || gents_protocol::graphql::graphql_transport_source(error.as_ref())
+        .is_some_and(|cause| cause.is_connect() || cause.is_timeout())
+}
+
+fn attach_local_keychain_wait<F>(
+    error: anyhow::Error,
+    local_home: bool,
+    wait_message: F,
+) -> anyhow::Error
+where
+    F: FnOnce() -> Option<String>,
+{
+    if !local_home || !is_endpoint_unreachable(&error) {
+        return error;
+    }
+    match wait_message() {
+        Some(message) => error.context(message),
+        None => error,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_unreachable_status_attaches_keychain_wait_and_remote_does_not() {
+        let unreachable = anyhow::Error::from(
+            gents_store::client_error::BridgeError::endpoint_unreachable(
+                "http://127.0.0.1:9191",
+                "connection refused",
+            ),
+        );
+        let local = attach_local_keychain_wait(unreachable, true, || {
+            Some("waiting on Keychain".to_owned())
+        });
+        assert!(local.to_string().contains("waiting on Keychain"));
+
+        let remote_err = anyhow::Error::from(
+            gents_store::client_error::BridgeError::endpoint_unreachable(
+                "http://remote.example:9191",
+                "connection refused",
+            ),
+        );
+        let remote = attach_local_keychain_wait(remote_err, false, || {
+            Some("waiting on Keychain".to_owned())
+        });
+        assert!(!remote.to_string().contains("waiting on Keychain"));
+    }
 
     #[test]
     fn runtime_backend_probes_belong_to_the_status_node() {

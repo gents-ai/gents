@@ -1,22 +1,12 @@
 use std::sync::Arc;
 
+use super::enrollment_rows::EnrollmentNetworkRow;
 use anyhow::{Context, Result};
 use chrono::{SecondsFormat, Utc};
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::network_token::{derive_network_id, NetworkRecord};
 use gents_store::graphql::{read_rendered, rows};
 use gents_store::identity::NodeIdentity;
-use serde::Deserialize;
-
-#[derive(Deserialize)]
-struct NetworkRow {
-    network_id: String,
-    admin_did: String,
-    display_name: String,
-    default_template: String,
-    created_at: String,
-    admin_sig: String,
-}
 
 /// The runtime's enrollment root, created on first serve, or `None` on a home
 /// that serves without one and writes no `Network` row
@@ -54,19 +44,10 @@ async fn load_or_create(
     .filter(Filter::eq(fields::ADMIN_DID, identity.did()))
     .render();
     let response = read_rendered(node, &query, "loading local enrollment Network").await?;
-    let existing = rows::<NetworkRow>(&response, "Network")?;
+    let existing = rows::<EnrollmentNetworkRow>(&response, "Network")?;
     match existing.as_slice() {
         [row] => {
-            let record = NetworkRecord {
-                network_id: row.network_id.clone(),
-                admin_did: row.admin_did.clone(),
-                display_name: row.display_name.clone(),
-                default_template: row.default_template.clone(),
-                created_at: row.created_at.clone(),
-                sig: bs58::decode(&row.admin_sig)
-                    .into_vec()
-                    .context("decoding enrollment Network signature")?,
-            };
+            let record = row.to_record()?;
             anyhow::ensure!(
                 record.admin_did == identity.did(),
                 "existing Network admin {} does not match local identity {}",

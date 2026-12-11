@@ -473,6 +473,31 @@ pub struct CompactionEntryRow {
     pub created_at: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PruneEntryRow {
+    pub prune_key: String,
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub requester_did: Option<String>,
+    #[serde(default)]
+    pub request_doc_id: Option<String>,
+    #[serde(default)]
+    pub sequence: Option<i64>,
+    #[serde(default)]
+    pub pruned_through_sequence: Option<i64>,
+    #[serde(default)]
+    pub compaction_generation_len: Option<i64>,
+    #[serde(default)]
+    pub messages_pruned: Option<i64>,
+    #[serde(default)]
+    pub bytes_reclaimed: Option<i64>,
+    #[serde(default)]
+    pub source_message_versions: Option<Vec<crate::transcript::TranscriptFactRef>>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct OAuthCredentialRow {
     #[serde(default, rename = "_docID")]

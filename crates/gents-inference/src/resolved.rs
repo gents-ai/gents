@@ -526,6 +526,21 @@ impl ResolvedAgent {
             .unwrap_or(CompactionStrategy::StripThenSummarize)
     }
 
+    pub fn compaction_prune_mode(&self) -> gents_loop::compaction::PruningMode {
+        self.compaction
+            .as_ref()
+            .map(|config| config.prune_mode)
+            .unwrap_or_default()
+    }
+
+    pub fn compaction_prune_cache_ttl_seconds(&self) -> Option<u64> {
+        self.compaction
+            .as_ref()
+            .and_then(|config| config.prune_cache_ttl_seconds)
+            .and_then(|value| u64::try_from(value).ok())
+            .filter(|value| *value > 0)
+    }
+
     pub fn node_did(&self) -> &str {
         &self.node.node_did
     }

@@ -1,4 +1,0 @@
----- MODULE MCSharedOwnerHotCounterNative ----
-EXTENDS SharedOwnerHotCounter
-
-====

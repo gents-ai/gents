@@ -25,8 +25,10 @@ use crate::support::{interrupt::BootedAgent, trial_store};
 use gents_inference::test_support::scripted_backend::{
     ScriptedBackend, StreamPlan, StreamResponse,
 };
+#[cfg(feature = "live-e2e")]
 use gents_store::test_support::snapshot_reader::SnapshotReader;
 use gents_store::test_support::TestStore;
+#[cfg(feature = "live-e2e")]
 use gents_store::test_support::STALL_CEILING;
 
 #[cfg(feature = "live-e2e")]
@@ -1104,28 +1106,22 @@ async fn wait_integrator_outcome(
     closure_doc_id: &str,
     request_id: &str,
 ) -> Value {
-    let mut changes = access.subscribe_changes("FireOutcome").await;
-    loop {
-        let query = format!(
-            "{{ FireOutcome(filter: {{ source_handoff_id: {{ _eq: \"{}\" }}, source_doc_id: {{ _eq: \"{}\" }}, request_id: {{ _eq: \"{}\" }} }}) {{ source_collection source_doc_id request_id source_handoff_id reply_session_id attempt terminal_state trigger_id }} }}",
-            escape_graphql_string(work_unit_id),
-            escape_graphql_string(closure_doc_id),
-            escape_graphql_string(request_id),
-        );
-        let response = access.execute(&query).await.unwrap();
-        let rows = response["data"]["FireOutcome"].as_array().unwrap();
-        if let Some(row) = rows.first() {
-            return row.clone();
-        }
-        if nuclei::time::timeout(STALL_CEILING, changes.recv())
-            .await
-            .is_err()
-        {
-            panic!(
-                "completed integrator FireOutcome did not appear for {work_unit_id}/{closure_doc_id}/{request_id}: {response:#}"
-            );
-        }
-    }
+    let query = format!(
+        "{{ FireOutcome(filter: {{ source_handoff_id: {{ _eq: \"{}\" }}, source_doc_id: {{ _eq: \"{}\" }}, request_id: {{ _eq: \"{}\" }} }}) {{ source_collection source_doc_id request_id source_handoff_id reply_session_id attempt terminal_state trigger_id }} }}",
+        escape_graphql_string(work_unit_id),
+        escape_graphql_string(closure_doc_id),
+        escape_graphql_string(request_id),
+    );
+    let data = gents_store::test_support::rows_when(access, "FireOutcome", &query, |data| {
+        data["FireOutcome"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty())
+    })
+    .await;
+    data["FireOutcome"]
+        .as_array()
+        .and_then(|rows| rows.first().cloned())
+        .expect("rows_when observed the integrator FireOutcome")
 }
 
 #[cfg(feature = "live-e2e")]
@@ -1263,34 +1259,15 @@ async fn cycle_failure_diagnostics(
 
 #[cfg(feature = "live-e2e")]
 async fn wait_for_writer(access: &ConfigAccess, work_unit_id: &str, writer: &str) -> Vec<Value> {
-    let mut changes = access.subscribe_changes("ChangeUnitImplementation").await;
-    let mut request_changes = access.subscribe_changes("AgentRequest").await;
-    loop {
-        let rows = query_rows(
-            access,
-            "ChangeUnitImplementation",
-            work_unit_id,
-            "implementation_id work_unit_id workspace_id status changed_files tests_run summary",
-        )
-        .await;
-        if !rows.is_empty() {
-            return rows;
-        }
-        if nuclei::time::timeout(STALL_CEILING, async {
-            nuclei::select! {
-                _ = changes.recv() => (),
-                _ = request_changes.recv() => (),
-            }
-        })
-        .await
-        .is_err()
-        {
-            panic!(
-                "writer implementation missing for {work_unit_id}: {:?}",
-                cycle_failure_diagnostics(access, work_unit_id, &[writer]).await
-            );
-        }
-    }
+    wait_rows(
+        access,
+        "ChangeUnitImplementation",
+        work_unit_id,
+        "implementation_id work_unit_id workspace_id status changed_files tests_run summary",
+        &[writer],
+        |rows| !rows.is_empty(),
+    )
+    .await
 }
 
 #[cfg(feature = "live-e2e")]
@@ -1301,27 +1278,20 @@ async fn wait_receipts(
     count: usize,
 ) -> Vec<Value> {
     let kind = escape_graphql_string(kind);
-    let fields = format!(
+    let query = format!(
         "{{ WorkspaceReceipt(filter: {{work_unit_id: {{_eq: \"{}\"}}, kind: {{_eq: \"{kind}\"}}}}) {{ receipt_id produced_by_request_id workspace_id work_unit_id kind base_sha seal_hash head_sha changed_files }} }}",
         escape_graphql_string(work_unit_id),
     );
-    let mut changes = access.subscribe_changes("WorkspaceReceipt").await;
-    loop {
-        let response = access.execute(&fields).await.unwrap();
-        let rows = response["data"]["WorkspaceReceipt"]
+    let data = gents_store::test_support::rows_when(access, "WorkspaceReceipt", &query, |data| {
+        data["WorkspaceReceipt"]
             .as_array()
-            .unwrap()
-            .clone();
-        if rows.len() >= count {
-            return rows;
-        }
-        if nuclei::time::timeout(STALL_CEILING, changes.recv())
-            .await
-            .is_err()
-        {
-            panic!("timed out waiting for {kind} receipt of {work_unit_id}: {response:#}");
-        }
-    }
+            .is_some_and(|rows| rows.len() >= count)
+    })
+    .await;
+    data["WorkspaceReceipt"]
+        .as_array()
+        .cloned()
+        .expect("rows_when observed the requested receipt count")
 }
 
 async fn wait_callback_result(access: &ConfigAccess, work_unit_id: &str) -> Value {
@@ -1329,22 +1299,16 @@ async fn wait_callback_result(access: &ConfigAccess, work_unit_id: &str) -> Valu
     let query = format!(
         "{{ CallbackResult(filter: {{ work_unit_id: {{ _eq: \"{work_unit_id}\" }} }}) {{ _docID binding_id work_unit_id workspace_id }} }}"
     );
-    let mut changes = access.subscribe_changes("CallbackResult").await;
-    loop {
-        let response = access.execute(&query).await.unwrap();
-        let rows = response["data"]["CallbackResult"].as_array().unwrap();
-        if let Some(row) = rows.first() {
-            return row.clone();
-        }
-        if nuclei::time::timeout(STALL_CEILING, changes.recv())
-            .await
-            .is_err()
-        {
-            panic!(
-                "workspace callback did not produce CallbackResult for {work_unit_id}: {response:#}"
-            );
-        }
-    }
+    let data = gents_store::test_support::rows_when(access, "CallbackResult", &query, |data| {
+        data["CallbackResult"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty())
+    })
+    .await;
+    data["CallbackResult"]
+        .as_array()
+        .and_then(|rows| rows.first().cloned())
+        .expect("rows_when observed the workspace callback result")
 }
 
 async fn wait_failure_outcome(access: &ConfigAccess, work_unit_id: &str) -> Value {
@@ -1352,20 +1316,16 @@ async fn wait_failure_outcome(access: &ConfigAccess, work_unit_id: &str) -> Valu
     let query = format!(
         "{{ FireOutcome(filter: {{ trigger_id: {{ _eq: \"change-unit-test-failure\" }}, source_handoff_id: {{ _eq: \"{work_unit_id}\" }} }}) {{ _docID source_collection source_doc_id request_id source_handoff_id reply_session_id attempt terminal_state trigger_id reason }} }}"
     );
-    let mut changes = access.subscribe_changes("FireOutcome").await;
-    loop {
-        let response = access.execute(&query).await.unwrap();
-        let rows = response["data"]["FireOutcome"].as_array().unwrap();
-        if let Some(row) = rows.first() {
-            return row.clone();
-        }
-        if nuclei::time::timeout(STALL_CEILING, changes.recv())
-            .await
-            .is_err()
-        {
-            panic!("failed stage did not publish a FireOutcome for {work_unit_id}: {response:#}");
-        }
-    }
+    let data = gents_store::test_support::rows_when(access, "FireOutcome", &query, |data| {
+        data["FireOutcome"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty())
+    })
+    .await;
+    data["FireOutcome"]
+        .as_array()
+        .and_then(|rows| rows.first().cloned())
+        .expect("rows_when observed the failed stage FireOutcome")
 }
 
 async fn wait_supervisor_inbox(access: &ConfigAccess, work_unit_id: &str) -> Value {
@@ -1373,25 +1333,22 @@ async fn wait_supervisor_inbox(access: &ConfigAccess, work_unit_id: &str) -> Val
     let query = format!(
         "{{ AgentRequest(filter: {{ caused_by_trigger_id: {{ _eq: \"change-unit-supervisor-inbox\" }}, caused_by_correlation: {{ _eq: \"{work_unit_id}\" }} }}) {{ request_id requester_did session_id agent_did lifecycle_state failure_reason content }} }}"
     );
-    let mut changes = access.subscribe_changes("AgentRequest").await;
-    loop {
-        let response = access.execute(&query).await.unwrap();
-        let rows = response["data"]["AgentRequest"].as_array().unwrap();
-        if let Some(row) = rows.first() {
-            if matches!(
-                row["lifecycle_state"].as_str(),
-                Some("completed" | "failed")
-            ) {
-                return row.clone();
-            }
-        }
-        if nuclei::time::timeout(STALL_CEILING, changes.recv())
-            .await
-            .is_err()
-        {
-            panic!("failed-stage inbox request did not settle: {response:#}");
-        }
-    }
+    let data = gents_store::test_support::rows_when(access, "AgentRequest", &query, |data| {
+        data["AgentRequest"]
+            .as_array()
+            .and_then(|rows| rows.first())
+            .is_some_and(|row| {
+                matches!(
+                    row["lifecycle_state"].as_str(),
+                    Some("completed" | "failed")
+                )
+            })
+    })
+    .await;
+    data["AgentRequest"]
+        .as_array()
+        .and_then(|rows| rows.first().cloned())
+        .expect("rows_when observed a settled supervisor inbox request")
 }
 
 #[cfg(feature = "live-e2e")]
@@ -1447,10 +1404,10 @@ async fn wait_cycle_requests_completed(access: &ConfigAccess, work_unit_id: &str
     let query = format!(
         "{{ AgentRequest(filter: {{caused_by_correlation: {{_eq: \"{work_unit_id}\"}}}}) {{ request_id agent_did lifecycle_state failure_reason }} }}"
     );
-    let mut changes = access.subscribe_changes("AgentRequest").await;
-    loop {
-        let response = access.execute(&query).await.unwrap();
-        let rows = response["data"]["AgentRequest"].as_array().unwrap();
+    gents_store::test_support::rows_when(access, "AgentRequest", &query, |data| {
+        let Some(rows) = data["AgentRequest"].as_array() else {
+            return false;
+        };
         let relevant = rows
             .iter()
             .filter(|row| agents.contains(&row["agent_did"].as_str().unwrap_or_default()))
@@ -1459,20 +1416,12 @@ async fn wait_cycle_requests_completed(access: &ConfigAccess, work_unit_id: &str
             .iter()
             .filter_map(|row| row["agent_did"].as_str())
             .collect::<rapidhash::RapidHashSet<_>>();
-        if agents
+        agents
             .iter()
             .all(|behavior| observed_agents.contains(behavior))
             && relevant
                 .iter()
                 .all(|row| row["lifecycle_state"] == "completed")
-        {
-            return;
-        }
-        if nuclei::time::timeout(STALL_CEILING, changes.recv())
-            .await
-            .is_err()
-        {
-            panic!("cycle requests did not finish for {work_unit_id}: {relevant:#?}");
-        }
-    }
+    })
+    .await;
 }

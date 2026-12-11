@@ -1,7 +1,7 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use gents_loop::compaction::CompactionStrategy;
+use gents_loop::compaction::{CompactionStrategy, PruningMode};
 
 /// Unset limits retain the existing runtime defaults. These are desired limits:
 /// provider budgets and pair-safe transcript splitting can further constrain them.
@@ -44,6 +44,16 @@ pub struct CompactionConfig {
     pub inference_profile_id: Option<String>,
     #[serde(
         default,
+        deserialize_with = "super::serde_helpers::deserialize_default_on_null"
+    )]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<PruningMode>", optional = nullable))]
+    #[schemars(transform = crate::accepts_null)]
+    pub prune_mode: PruningMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub prune_cache_ttl_seconds: Option<i64>,
+    #[serde(
+        default,
         deserialize_with = "super::serde_helpers::deserialize_default_on_null",
         skip_serializing_if = "Vec::is_empty"
     )]
@@ -72,6 +82,7 @@ impl CompactionConfig {
             ("tool_result_max_chars", self.tool_result_max_chars),
             ("summary_max_output_tokens", self.summary_max_output_tokens),
             ("summary_file_list_max", self.summary_file_list_max),
+            ("prune_cache_ttl_seconds", self.prune_cache_ttl_seconds),
         ] {
             if value.is_some_and(|value| value <= 0) {
                 violations.push(format!(
@@ -90,5 +101,34 @@ impl CompactionConfig {
         } else {
             anyhow::bail!(violations.join("; "))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn valid_prune_cache_ttl_seconds_matches_lean() {
+        gents_lean_vocab::families::prune_cursor_valid_prune_cache_ttl_cases::replay(|input| {
+            let config = CompactionConfig {
+                compaction_id: "default".to_owned(),
+                node_did: "did:key:zNode".to_owned(),
+                display_name: None,
+                strategy: CompactionStrategy::StripThenSummarize,
+                threshold: None,
+                keep_recent_tokens: None,
+                tool_result_max_chars: None,
+                summary_max_output_tokens: None,
+                summary_file_list_max: None,
+                inference_profile_id: None,
+                prune_mode: PruningMode::CacheTtl,
+                prune_cache_ttl_seconds: input
+                    .prune_cache_ttl_seconds
+                    .map(|v| i64::try_from(v).expect("ttl fits i64")),
+                tags: Vec::new(),
+            };
+            config.validation_violations().is_empty()
+        });
     }
 }
