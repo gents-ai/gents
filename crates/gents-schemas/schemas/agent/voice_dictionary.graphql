@@ -13,6 +13,7 @@ type VoiceDictionary @policy(id: "$household", resource: "configuration") @index
     rest: [String!]
     phantoms: [String!]
     trailing: [String!]
+    sounds: [String!]
     corrections: JSON
     rewrites: JSON
     numbers: JSON

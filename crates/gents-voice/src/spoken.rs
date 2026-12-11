@@ -62,6 +62,11 @@ pub(crate) fn generic_dictionary() -> gents_documents::VoiceDictionary {
             "of", "with", "if", "then", "maybe", "that", "which", "i", "i'm", "we", "my",
             "your", "is", "are", "was", "for", "just"
         ],
+        "sounds": [
+            "sigh", "sighs", "sniff", "sniffs", "sniffle", "cough", "coughs", "breath",
+            "breathing", "laugh", "laughs", "laughter", "heh", "ha", "haha", "ahem",
+            "clears throat"
+        ],
         "rewrites": [
             {"pattern": "\\[([^\\]]*)\\]\\((?:[^()\\s]*)\\)", "replacement": "$1"},
             {"pattern": "(?:https?://|www\\.)[^\\s<>()\\[\\]]+", "replacement": "a link"},

@@ -55,6 +55,50 @@ fn phantom(text: &str, phantoms: &[String]) -> bool {
         .any(|phrase| decide::words(phrase).join(" ") == heard)
 }
 
+/// Whether `text` is nothing but sounds: the pack's sound words, repeated or
+/// not ("heh heh heh"), or tags transcription writes for them in any language
+/// ("[sniff]", "(coughs)", "*sighs*").
+fn sound(text: &str, sounds: &[String]) -> bool {
+    if sound_tags_only(text) {
+        return true;
+    }
+    let words = decide::words(text);
+    let Some(first) = words.first() else {
+        return false;
+    };
+    let is_sound = |heard: &str| {
+        sounds
+            .iter()
+            .any(|phrase| decide::words(phrase).join(" ") == heard)
+    };
+    is_sound(&words.join(" "))
+        || words.len() > 1 && words.iter().all(|word| word == first) && is_sound(first)
+}
+
+/// Whether `text` holds tags in brackets, parentheses or asterisks and
+/// nothing else that reads as a word.
+fn sound_tags_only(text: &str) -> bool {
+    let mut tagged = false;
+    let mut close = None;
+    for c in text.chars() {
+        match close {
+            Some(end) if c == end => {
+                close = None;
+                tagged = true;
+            }
+            Some(_) => {}
+            None => match c {
+                '[' => close = Some(']'),
+                '(' => close = Some(')'),
+                '*' => close = Some('*'),
+                c if c.is_alphanumeric() => return false,
+                _ => {}
+            },
+        }
+    }
+    tagged && close.is_none()
+}
+
 /// The agent a conversation talks to.
 pub trait Agent: Send + Sync + 'static {
     /// Starts a user turn; its reply arrives on `Turn::events`.
@@ -732,6 +776,12 @@ where
             self.correct(heard)
         };
         if text.trim().is_empty() {
+            return self.apply(Event::Noise).await;
+        }
+        if sound(&text, &self.script.script.sounds) {
+            self.log.line(format_args!(
+                "dropped {text:?} ({voiced}ms voiced): a sound, not speech"
+            ));
             return self.apply(Event::Noise).await;
         }
         let phantoms = &self.script.script.phantoms;

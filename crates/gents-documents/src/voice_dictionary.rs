@@ -7,14 +7,16 @@ use serde::{Deserialize, Serialize};
 ///
 /// Layering (`VoiceScript::resolve`):
 /// - `say` strings override per key;
-/// - a phrase list (`yes`, `no`, `fillers`, `rest`, `phantoms`, `trailing`) is
-///   replaced whole by the last dictionary that sets it, never merged;
+/// - a phrase list (`yes`, `no`, `fillers`, `rest`, `phantoms`, `trailing`,
+///   `sounds`) is replaced whole by the last dictionary that sets it, never
+///   merged;
 /// - `corrections` and `rewrites` append in order, and later rewrites run
 ///   after earlier ones.
 ///
-/// After layering, an overlap between `yes` and `no`, `yes` and `rest`, or
-/// `no` and `rest` is refused, because the grammar reads any `no` word as a no
-/// and a `rest` word must never answer a tool approval. Patterns are compiled
+/// After layering, an overlap between any two of `yes`, `no`, `rest` and
+/// `sounds` is refused, because the grammar reads any `no` word as a no, a
+/// `rest` word must never answer a tool approval, and a sound is never heard
+/// as an answer. Patterns are compiled
 /// and capped when the script is built, not mid-turn.
 ///
 /// Lean: `ConfigDocuments.Collection.voiceDictionary`.
@@ -93,6 +95,18 @@ pub struct VoiceDictionary {
     /// period. They are this language's, so `"a"` or `"or"` never ends a turn in
     /// another one.
     pub trailing: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_default_on_null",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
+    #[schemars(transform = crate::accepts_null)]
+    /// What transcription writes, in this language, for a sound that is no
+    /// speech ("sigh" for a sniff). Unlike a phantom, nobody says one as a
+    /// request, so a transcript of nothing but these, repeated or not, is
+    /// never a turn. Tags such as `[sniff]` or `(coughs)` need no listing.
+    pub sounds: Vec<String>,
     #[serde(
         default,
         deserialize_with = "super::serde_helpers::deserialize_default_on_null",
@@ -290,6 +304,7 @@ impl VoiceDictionary {
             ("rest", &self.rest),
             ("phantoms", &self.phantoms),
             ("trailing", &self.trailing),
+            ("sounds", &self.sounds),
         ] {
             violations.extend(phrase_list_violations(id, name, list));
         }
@@ -643,6 +658,9 @@ pub struct VoiceScript {
     pub phantoms: Vec<String>,
     /// The words a trailing transcript may end on; empty if the pack sets none.
     pub trailing: Vec<String>,
+    /// What transcription writes for a sound that is no speech; empty if the
+    /// pack sets none, so only sound tags are dropped.
+    pub sounds: Vec<String>,
     pub corrections: Vec<VoiceCorrection>,
     pub rewrites: Vec<VoiceRewrite>,
     pub numbers: VoiceNumbers,
@@ -681,7 +699,7 @@ impl VoiceScript {
     /// together, so one run lists everything a pack still owes.
     pub fn resolve(dictionaries: &[VoiceDictionary]) -> Result<VoiceScript> {
         let mut say = VoiceSayings::default();
-        let mut lists: [Option<Vec<String>>; 6] = [None, None, None, None, None, None];
+        let mut lists: [Option<Vec<String>>; 7] = [None, None, None, None, None, None, None];
         let mut corrections = Vec::new();
         let mut rewrites = Vec::new();
         let mut numbers = VoiceNumbers::default();
@@ -698,6 +716,7 @@ impl VoiceScript {
                 &dictionary.rest,
                 &dictionary.phantoms,
                 &dictionary.trailing,
+                &dictionary.sounds,
             ]
             .into_iter()
             .enumerate()
@@ -752,6 +771,7 @@ impl VoiceScript {
             rest: lists[3].take().unwrap_or_default(),
             phantoms: lists[4].take().unwrap_or_default(),
             trailing: lists[5].take().unwrap_or_default(),
+            sounds: lists[6].take().unwrap_or_default(),
             corrections,
             rewrites,
             numbers: numbers.concrete(),
@@ -769,7 +789,12 @@ impl VoiceScript {
     /// correction may rewrite an answer the user did not give.
     pub fn validation_violations(&self) -> Vec<String> {
         let mut violations = Vec::new();
-        let lists = [("yes", &self.yes), ("no", &self.no), ("rest", &self.rest)];
+        let lists = [
+            ("yes", &self.yes),
+            ("no", &self.no),
+            ("rest", &self.rest),
+            ("sounds", &self.sounds),
+        ];
         // Every pair is judged both ways: a no inside a yes, and a yes inside
         // a no, each answers the wrong question. The rest offer is read by the
         // yes and no grammar, so a no must never cover it either.
@@ -814,6 +839,7 @@ impl VoiceScript {
             ("rest", &self.rest),
             ("phantoms", &self.phantoms),
             ("trailing", &self.trailing),
+            ("sounds", &self.sounds),
         ] {
             violations.extend(phrase_list_violations("resolved", name, list));
         }
@@ -1201,6 +1227,20 @@ mod tests {
         let script = VoiceScript::resolve(&[dictionary(first), second]).unwrap();
         assert_eq!(script.phantoms, ["danke schön"]);
         assert_eq!(script.trailing, ["und"]);
+    }
+
+    /// A sound is dropped before the grammar reads it, so one that is also a
+    /// yes, a no or a rest word would make that answer unhearable.
+    #[test]
+    fn a_sound_that_is_also_an_answer_is_refused() {
+        let mut first = base();
+        first["sounds"] = json!(["sigh", "yes"]);
+        let error = VoiceScript::resolve(&[dictionary(first)]).unwrap_err();
+        assert!(format!("{error:#}").contains("sounds"), "{error:#}");
+        let mut layered = base();
+        layered["sounds"] = json!(["sigh"]);
+        let script = VoiceScript::resolve(&[dictionary(layered)]).unwrap();
+        assert_eq!(script.sounds, ["sigh"]);
     }
 
     /// Finding 9: a profile's dictionaries are resolved and validated together

@@ -11,14 +11,16 @@ import type { VoiceSayings } from "./VoiceSayings.js";
  *
  * Layering (`VoiceScript::resolve`):
  * - `say` strings override per key;
- * - a phrase list (`yes`, `no`, `fillers`, `rest`, `phantoms`, `trailing`) is
- *   replaced whole by the last dictionary that sets it, never merged;
+ * - a phrase list (`yes`, `no`, `fillers`, `rest`, `phantoms`, `trailing`,
+ *   `sounds`) is replaced whole by the last dictionary that sets it, never
+ *   merged;
  * - `corrections` and `rewrites` append in order, and later rewrites run
  *   after earlier ones.
  *
- * After layering, an overlap between `yes` and `no`, `yes` and `rest`, or
- * `no` and `rest` is refused, because the grammar reads any `no` word as a no
- * and a `rest` word must never answer a tool approval. Patterns are compiled
+ * After layering, an overlap between any two of `yes`, `no`, `rest` and
+ * `sounds` is refused, because the grammar reads any `no` word as a no, a
+ * `rest` word must never answer a tool approval, and a sound is never heard
+ * as an answer. Patterns are compiled
  * and capped when the script is built, not mid-turn.
  *
  * Lean: `ConfigDocuments.Collection.voiceDictionary`.
@@ -42,4 +44,11 @@ phantoms?: Array<string> | null,
  * period. They are this language's, so `"a"` or `"or"` never ends a turn in
  * another one.
  */
-trailing?: Array<string> | null, corrections?: Array<VoiceCorrection> | null, rewrites?: Array<VoiceRewrite> | null, numbers: VoiceListening, created_at?: string | null, tags?: Array<string> | null, };
+trailing?: Array<string> | null,
+/**
+ * What transcription writes, in this language, for a sound that is no
+ * speech ("sigh" for a sniff). Unlike a phantom, nobody says one as a
+ * request, so a transcript of nothing but these, repeated or not, is
+ * never a turn. Tags such as `[sniff]` or `(coughs)` need no listing.
+ */
+sounds?: Array<string> | null, corrections?: Array<VoiceCorrection> | null, rewrites?: Array<VoiceRewrite> | null, numbers: VoiceListening, created_at?: string | null, tags?: Array<string> | null, };
