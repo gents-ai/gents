@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use gents_store::local::document_acp::DocumentAcp;
-use gents_store::local::home::{write_init_config, StoredInitConfig};
+use gents_store::local::home::{write_init_config, StoredInitConfig, EVAL_DIR_NAME};
 use gents_store::local::store_key::{home_key_file, StoreEncryption};
 use nuclei::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use nuclei::process::Command;
@@ -99,6 +99,10 @@ pub fn prepare_home_for_server(
     prepare_home_for_server_with_mount_paths(home_dir, node_did, home_dir, workspace)
 }
 
+fn embedded_home_node_key(root: &Path) -> PathBuf {
+    root.join("node.key")
+}
+
 /// Variant of [`prepare_home_for_server`] allowing the paths recorded inside
 /// `init.json` to match container mount points (`/eval/home`, `/workspace`).
 pub fn prepare_home_for_server_with_mount_paths(
@@ -125,7 +129,7 @@ pub fn prepare_home_for_server_with_mount_paths(
         use std::os::unix::fs::PermissionsExt as _;
         std::fs::set_permissions(&key_dst, std::fs::Permissions::from_mode(0o600))?;
     }
-    let key_path = runtime_home_dir.join("node.key");
+    let key_path = embedded_home_node_key(runtime_home_dir);
     let init = StoredInitConfig::<String, String> {
         home: runtime_home_dir.to_string_lossy().into_owned(),
         node_name: "eval-node".to_owned(),
@@ -307,12 +311,15 @@ impl ChildProcessNodeControl {
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
 
+        let eval_dir = self.config.home_dir.join(EVAL_DIR_NAME);
         let stderr_tail = Arc::new(Mutex::new(String::new()));
-        let stderr_log = self.config.home_dir.join("server.stderr.log");
+        let stderr_log = eval_dir.join("server.stderr.log");
         if let Some(stderr) = stderr {
             let tail = stderr_tail.clone();
+            let eval_dir = eval_dir.clone();
             nuclei::spawn(async move {
                 let mut reader = BufReader::new(stderr).lines();
+                let _ = nuclei::fs::create_dir_all(&eval_dir).await;
                 let mut file = nuclei::fs::OpenOptions::new()
                     .create(true)
                     .append(true)
@@ -344,12 +351,13 @@ impl ChildProcessNodeControl {
 
         let (ready_tx, ready_rx) = oneshot::channel::<ReadinessInfo>();
         let stdout_tail = Arc::new(Mutex::new(String::new()));
-        let stdout_log = self.config.home_dir.join("server.stdout.log");
+        let stdout_log = eval_dir.join("server.stdout.log");
         if let Some(stdout) = stdout {
             let tail = stdout_tail.clone();
             nuclei::spawn(async move {
                 let mut ready_tx = Some(ready_tx);
                 let mut reader = BufReader::new(stdout).lines();
+                let _ = nuclei::fs::create_dir_all(&eval_dir).await;
                 let mut file = nuclei::fs::OpenOptions::new()
                     .create(true)
                     .append(true)
@@ -491,7 +499,7 @@ impl ChildProcessNodeControl {
     }
 
     fn build_direct_command(&self, http_port: u16) -> Command {
-        let key_path = self.config.home_dir.join("node.key");
+        let key_path = embedded_home_node_key(&self.config.home_dir);
         let mut cmd = Command::new(&self.config.binary);
         cmd.arg("runtime")
             .arg("server")
