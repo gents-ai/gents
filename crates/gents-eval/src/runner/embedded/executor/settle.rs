@@ -2,13 +2,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
-use serde_json::Value;
 
 use super::evidence::session_requests_with_access;
+use super::scope::{resolve_trial_requests, TrialScope, TrialScopeHandle};
 use crate::runner::embedded::observe::RequestEvidence;
 use gents_store::config_client::ConfigAccess;
 
-/// How long every request must stay terminal before the home counts as quiet:
+/// How long every request must stay terminal before the trial counts as quiet:
 /// a trigger fire, a queued delivery or a goal continuation writes its request
 /// a moment after the document that causes it.
 pub(crate) const SETTLE_QUIET: Duration = Duration::from_secs(60);
@@ -20,31 +20,58 @@ pub(super) fn remaining_of(deadline: Option<Duration>, started: Instant) -> Opti
     deadline.map(|deadline| deadline.saturating_sub(started.elapsed()))
 }
 
-/// Whether the trial home has been quiet for [`SETTLE_QUIET`]: every request
-/// terminal, and no request added, across consecutive observations.
+/// Whether the trial has been quiet for [`SETTLE_QUIET`]: every trial request
+/// terminal, and no trial request added, across consecutive observations.
 #[derive(Debug, Default)]
 pub(super) struct Quiet {
     since: Option<(Instant, usize)>,
 }
 
 impl Quiet {
-    pub(super) fn observe(&mut self, (total, running): (usize, usize), now: Instant) -> bool {
+    pub(super) fn observe(&mut self, counts: (usize, usize), now: Instant) -> bool {
+        self.observe_for(counts, now, SETTLE_QUIET)
+    }
+
+    pub(super) fn observe_for(
+        &mut self,
+        (total, running): (usize, usize),
+        now: Instant,
+        quiet_for: Duration,
+    ) -> bool {
         self.since = match self.since {
             Some((since, seen)) if running == 0 && seen == total => Some((since, seen)),
             _ if running == 0 => Some((now, total)),
             _ => None,
         };
         self.since
-            .is_some_and(|(since, _)| now.duration_since(since) >= SETTLE_QUIET)
+            .is_some_and(|(since, _)| now.duration_since(since) >= quiet_for)
     }
 }
 
-/// Absent `budget` waits until the home is quiet.
-pub(super) async fn settle_home(access: &ConfigAccess, budget: Option<Duration>) -> Result<bool> {
+/// Absent `budget` waits until the trial is quiet.
+pub(super) async fn settle_trial(
+    access: &ConfigAccess,
+    scope: &TrialScopeHandle,
+    budget: Option<Duration>,
+) -> Result<bool> {
+    settle_trial_with_quiet(access, scope, SETTLE_QUIET, budget).await
+}
+
+pub(super) async fn settle_trial_with_quiet(
+    access: &ConfigAccess,
+    scope: &TrialScopeHandle,
+    quiet_for: Duration,
+    budget: Option<Duration>,
+) -> Result<bool> {
     let started = Instant::now();
     let mut quiet = Quiet::default();
     loop {
-        if quiet.observe(request_counts(access).await?, Instant::now()) {
+        let current = scope.snapshot();
+        if quiet.observe_for(
+            request_counts(access, &current).await?,
+            Instant::now(),
+            quiet_for,
+        ) {
             return Ok(true);
         }
         let left = remaining_of(budget, started);
@@ -55,37 +82,34 @@ pub(super) async fn settle_home(access: &ConfigAccess, budget: Option<Duration>)
     }
 }
 
-/// Every request of the home the evaluator reads, and how many of them are
-/// not terminal.
-pub(super) async fn request_counts(access: &ConfigAccess) -> Result<(usize, usize)> {
-    let response = access
-        .execute("{ AgentRequest { lifecycle_state } }")
-        .await?;
-    let rows = response
-        .get("data")
-        .and_then(|data| data.get("AgentRequest"))
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let running = rows
+/// Every request causally belonging to `scope` visible through `access`, and
+/// how many of them are not terminal.
+pub(super) async fn request_counts(
+    access: &ConfigAccess,
+    scope: &TrialScope,
+) -> Result<(usize, usize)> {
+    let set = resolve_trial_requests(access, scope).await?;
+    let running = set
+        .requests
         .iter()
         .filter(|row| {
-            !row.get("lifecycle_state")
-                .and_then(Value::as_str)
+            !row.lifecycle_state
+                .as_deref()
                 .and_then(|state| RequestLifecycleState::parse(state).ok())
                 .is_some_and(|state| state.is_terminal())
         })
         .count();
-    Ok((rows.len(), running))
+    Ok((set.requests.len(), running))
 }
 
 pub(super) async fn extend_with_later_requests(
     access: &ConfigAccess,
+    node_did: &str,
     session_id: &str,
     request_id: &str,
     evidence: &mut RequestEvidence,
 ) -> Result<()> {
-    let requests = session_requests_with_access(access, session_id).await?;
+    let requests = session_requests_with_access(access, node_did, session_id).await?;
     let later = requests
         .iter()
         .skip_while(|request| request.request_id != request_id)

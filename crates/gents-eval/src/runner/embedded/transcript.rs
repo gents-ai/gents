@@ -189,6 +189,12 @@ pub async fn export_retained_transcript(
     options: TranscriptOptions,
 ) -> Result<TrialTranscript> {
     let session_id = locator.session_id.clone();
+    let persisted_scope = locator
+        .home_hint
+        .as_deref()
+        .and_then(|hint| super::inspect::retained_trial_dir(runs_dir, hint).ok())
+        .and_then(|dir| crate::runner::read_evidence_record(&dir))
+        .and_then(|record| record.trial_scope);
     read_retained_home(
         edge,
         runs_dir,
@@ -204,7 +210,8 @@ pub async fn export_retained_transcript(
                 collect_exported_request_ids(&transcript, &mut exported_ids);
                 stages.push(transcript);
             }
-            let session_requests = session_requests_with_access(&access, &session_id).await?;
+            let session_requests =
+                session_requests_with_access(&access, &node_did, &session_id).await?;
             let follow_ups =
                 stage_follow_up_requests(&stage_request_ids, &session_requests, &exported_ids);
             for (stage, stage_follow_ups) in stages.iter_mut().zip(follow_ups) {
@@ -244,8 +251,22 @@ pub async fn export_retained_transcript(
                     }
                 }
             }
+            let mut scope = super::executor::scope::TrialScope::from_record(
+                &node_did,
+                &session_id,
+                persisted_scope.as_ref(),
+            );
+            scope
+                .stage_request_ids
+                .extend(stage_request_ids.iter().cloned());
+            scope.stage_request_ids.extend(exported_ids.iter().cloned());
+            for stage in &stages {
+                if let Some(agent_did) = stage.agent_did.as_deref().filter(|did| !did.is_empty()) {
+                    scope.agent_dids.insert(agent_did.to_owned());
+                }
+            }
             Ok(TrialTranscript {
-                usage: TokenUsage::sum(&trial_inference_calls(&access).await?),
+                usage: trial_token_usage(&access, &scope).await?,
                 stages,
             })
         },
@@ -747,25 +768,32 @@ async fn trial_backends(access: &ConfigAccess, node_did: &str) -> Result<Vec<Inf
         .await
 }
 
-async fn trial_inference_calls(access: &ConfigAccess) -> Result<Vec<TimelineInferenceCallRow>> {
-    let response = access
-        .execute(
-            "{ InferenceCall { call_id request_id request_doc_id call_kind call_state prompt_tokens \
-             completion_tokens cached_input_tokens cache_creation_input_tokens reasoning_output_tokens } }",
-        )
-        .await?;
-    let rows = response
-        .pointer("/data/InferenceCall")
-        .cloned()
-        .context("trial usage query omitted inference calls")?;
-    let mut calls: Vec<TimelineInferenceCallRow> =
-        serde_json::from_value(rows).context("decoding the trial's inference calls")?;
-    let requests = super::executor::usage::home_rows(access).await?.requests;
-    calls.retain(|call| super::executor::usage::charged(&requests, call.request_doc_id.as_deref()));
-    Ok(calls)
+async fn trial_token_usage(
+    access: &ConfigAccess,
+    scope: &super::executor::scope::TrialScope,
+) -> Result<TokenUsage> {
+    let rows = super::executor::usage::trial_rows(access, scope).await?;
+    let charged = rows.calls.iter().filter(|call| {
+        super::executor::usage::charged(&rows.requests, call.request_doc_id.as_deref())
+    });
+    Ok(TokenUsage::sum_rows(charged))
 }
 
 impl TokenUsage {
+    fn of_call_row(call: &super::executor::usage::CallRow) -> Self {
+        Self {
+            input_tokens: call.prompt_tokens,
+            output_tokens: call.completion_tokens,
+            reasoning_output_tokens: call.reasoning_output_tokens,
+            cached_input_tokens: call.cached_input_tokens,
+            cache_creation_input_tokens: call.cache_creation_input_tokens,
+        }
+    }
+
+    fn sum_rows<'a>(calls: impl IntoIterator<Item = &'a super::executor::usage::CallRow>) -> Self {
+        Self::sum_usages(calls.into_iter().map(Self::of_call_row))
+    }
+
     fn of(call: &TimelineInferenceCallRow) -> Self {
         let count = |value: Option<i64>| value.and_then(|value| u64::try_from(value).ok());
         Self {
@@ -778,12 +806,16 @@ impl TokenUsage {
     }
 
     fn sum<'a>(calls: impl IntoIterator<Item = &'a TimelineInferenceCallRow>) -> Self {
+        Self::sum_usages(calls.into_iter().map(Self::of))
+    }
+
+    fn sum_usages(calls: impl IntoIterator<Item = Self>) -> Self {
         let add = |total: Option<u64>, count: Option<u64>| {
             total
                 .zip(count)
                 .map(|(total, count)| total.saturating_add(count))
         };
-        calls.into_iter().map(Self::of).fold(
+        calls.into_iter().fold(
             Self {
                 input_tokens: Some(0),
                 output_tokens: Some(0),

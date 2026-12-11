@@ -54,12 +54,17 @@ async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
     };
     let (_ready_tx, never_ready) = watch::channel(None);
     let exited = exited_runtime();
+    let scope = TrialScopeHandle::new(crate::runner::embedded::executor::scope::TrialScope::new(
+        home.did(),
+        &locator.session_id,
+    ));
     let stage_env = StageEnv {
         agent_did: "did:test:unselected",
         cancel: &cancel,
         home: &home,
         runtime: &exited,
         locator: &locator,
+        scope: &scope,
         workspace: Path::new("."),
         ready: &never_ready,
         fixture: None,
@@ -254,6 +259,10 @@ async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
     .await
     .unwrap();
     let runtime = exited_runtime();
+    let scope = TrialScopeHandle::new(crate::runner::embedded::executor::scope::TrialScope::new(
+        home.did(),
+        &locator.session_id,
+    ));
     let evidence = run_stage(
         &spec,
         &StageEnv {
@@ -262,6 +271,7 @@ async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
             home: &home,
             runtime: &runtime,
             locator: &locator,
+            scope: &scope,
             workspace: &workspace,
             ready: &watch::channel(None).1,
             fixture: None,
@@ -312,6 +322,10 @@ async fn a_runtime_that_exits_mid_stage_fails_the_stage_as_runtime_at_once() {
         captures: Vec::new(),
     };
     let runtime = exited_runtime();
+    let scope = TrialScopeHandle::new(crate::runner::embedded::executor::scope::TrialScope::new(
+        home.did(),
+        &locator.session_id,
+    ));
 
     let evidence = nuclei::time::timeout(
         Duration::from_secs(30),
@@ -323,6 +337,7 @@ async fn a_runtime_that_exits_mid_stage_fails_the_stage_as_runtime_at_once() {
                 home: &home,
                 runtime: &runtime,
                 locator: &locator,
+                scope: &scope,
                 workspace: &workspace,
                 ready: &watch::channel(None).1,
                 fixture: None,
@@ -384,9 +399,10 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
     )
     .await
     .unwrap();
-    let agent_did = install(&spec, &home, &workspace, &[], Isolation::Embedded)
+    let installed = install(&spec, &home, &workspace, &[], Isolation::Embedded)
         .await
         .unwrap();
+    let agent_did = installed.agent_did.clone();
     let (event_sources_ready, ready) = watch::channel(None);
     let options = DocumentRuntimeOptions {
         runtime_snapshot_observer: Some(Arc::new(EventSourcesReady(event_sources_ready))),
@@ -405,6 +421,13 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
         session_id: "seed-session".into(),
         home_hint: None,
     };
+    let scope = TrialScopeHandle::new(
+        crate::runner::embedded::executor::scope::TrialScope::from_installed(
+            home.did(),
+            &locator.session_id,
+            &installed,
+        ),
+    );
     let stage = StageSpec {
         stage_id: "seed".into(),
         prompt: String::new(),
@@ -443,6 +466,7 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
                 home: &home,
                 runtime: &runtime,
                 locator: &locator,
+                scope: &scope,
                 workspace: &workspace,
                 ready: &ready,
                 fixture: None,

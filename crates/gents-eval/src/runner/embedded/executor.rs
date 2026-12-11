@@ -4,6 +4,7 @@ pub(super) mod evidence;
 pub(crate) mod install;
 pub(super) mod outcome;
 mod root_grants;
+pub(super) mod scope;
 mod settle;
 pub(crate) use self::settle::SETTLE_QUIET;
 mod stage;
@@ -21,14 +22,15 @@ use nuclei::sync::watch;
 use nuclei::sync::CancellationToken;
 
 use self::capture::{run_captures_with_access, CaptureBindings};
-use self::evidence::{anchor, home_usage_with_access, session_requests_with_access};
+use self::evidence::{anchor, session_requests_with_access, trial_usage_with_access};
 use self::install::install;
 use self::outcome::{
     outcome_kind, stage_outcome, stated_provider_reason, targets_harness_inference,
     StageInferenceSnapshot,
 };
+use self::scope::{TrialScope, TrialScopeHandle};
 use self::stage::{run_stages, StageEnv};
-use self::usage::{home_charge, home_rows, subject_usage};
+use self::usage::{subject_usage, trial_charge, trial_rows};
 use crate::runner::embedded::home::{boot_runtime, EmbeddedHome};
 use crate::runner::embedded::live::LiveObserver;
 use crate::runner::embedded::observe::{
@@ -200,7 +202,7 @@ impl EmbeddedExecutor {
             }
         };
         let spec = &spec;
-        let agent_did = match install(
+        let installed = match install(
             spec,
             &home,
             &workspace,
@@ -209,12 +211,18 @@ impl EmbeddedExecutor {
         )
         .await
         {
-            Ok(agent_did) => agent_did,
+            Ok(installed) => installed,
             Err(error) => {
                 close(home).await;
                 return infrastructure(&spec.trial_id, locator, &error);
             }
         };
+        let scope = TrialScopeHandle::new(TrialScope::from_installed(
+            &locator.trial_node_did,
+            &locator.session_id,
+            &installed,
+        ));
+        let agent_did = installed.agent_did;
         let (event_sources_ready, ready) = watch::channel(None);
         let mut options = self.runtime_options.clone();
         options.plugin_home = Some(home.path().to_path_buf());
@@ -240,11 +248,19 @@ impl EmbeddedExecutor {
             home: &home,
             runtime: &runtime,
             locator: &locator,
+            scope: &scope,
             workspace: &workspace,
             ready: &ready,
             fixture: fixture.as_ref(),
         };
-        let stages = observed_live(spec, &home, &locator, run_stages(spec, &environment)).await;
+        let stages = observed_live(
+            spec,
+            &home,
+            &locator,
+            &scope,
+            run_stages(spec, &environment),
+        )
+        .await;
 
         if let Err(error) = runtime.shutdown().await {
             tracing::warn!(
@@ -253,8 +269,16 @@ impl EmbeddedExecutor {
                 "eval trial runtime did not shut down cleanly"
             );
         }
+        let stage_requests: Vec<&str> = stages
+            .iter()
+            .filter_map(|stage| stage.request_id.as_deref())
+            .collect();
+        for request_id in &stage_requests {
+            scope.record_stage_request(request_id);
+        }
+        let final_scope = scope.snapshot();
         let rows = match home.client_access(&spec.evaluator_did) {
-            Ok(access) => home_rows(&access).await,
+            Ok(access) => trial_rows(&access, &final_scope).await,
             Err(error) => Err(error),
         };
         close(home).await;
@@ -262,14 +286,11 @@ impl EmbeddedExecutor {
             Ok(rows) => rows,
             Err(error) => return infrastructure(&spec.trial_id, locator, &error),
         };
-        let stage_requests: Vec<&str> = stages
-            .iter()
-            .filter_map(|stage| stage.request_id.as_deref())
-            .collect();
         let subject_usage = subject_usage(&rows, &locator.session_id, &stage_requests);
         let anchor = anchor(&stages);
-        let mut evidence = TrialEvidence::new(locator, stages, home_charge(&rows).usage, anchor);
+        let mut evidence = TrialEvidence::new(locator, stages, trial_charge(&rows).usage, anchor);
         evidence.subject_usage = subject_usage;
+        evidence.trial_scope = Some(final_scope.to_record());
         evidence
     }
 }
@@ -364,7 +385,7 @@ pub async fn install_subject_for_tests(
         progress: Default::default(),
         review: Default::default(),
     };
-    let agent_did = install(&spec, &home, &workspace, archives, isolation).await?;
+    let installed = install(&spec, &home, &workspace, archives, isolation).await?;
     Ok(InstalledSubject {
         tool_ceiling: trial_tool_ceiling(
             &workspace,
@@ -374,7 +395,7 @@ pub async fn install_subject_for_tests(
             isolation,
         ),
         home,
-        agent_did,
+        agent_did: installed.agent_did,
         evaluator_did,
     })
 }
@@ -464,6 +485,7 @@ async fn observed_live<Stages>(
     spec: &TrialSpec,
     home: &EmbeddedHome,
     locator: &TrialLocator,
+    scope: &TrialScopeHandle,
     stages: Stages,
 ) -> Vec<StageEvidence>
 where
@@ -479,8 +501,7 @@ where
             return stages.await;
         }
     };
-    let observer =
-        LiveObserver::new(&home.node, &access, &locator.trial_node_did, &spec.stages).await;
+    let observer = LiveObserver::new(&access, &locator.trial_node_did, scope, &spec.stages).await;
     let report = || async {
         match observer.snapshot().await {
             Ok(snapshot) => spec.progress.live(snapshot),
@@ -640,18 +661,19 @@ impl TrialExecutor for EmbeddedExecutor {
                 return None;
             }
         };
-        let requests = match session_requests_with_access(&access, &at.session_id).await {
-            Ok(requests) => requests,
-            Err(error) => {
-                tracing::warn!(
-                    error = %format!("{error:#}"),
-                    session_id = %at.session_id,
-                    "eval trial session could not be read back"
-                );
-                close(home).await;
-                return None;
-            }
-        };
+        let requests =
+            match session_requests_with_access(&access, &at.trial_node_did, &at.session_id).await {
+                Ok(requests) => requests,
+                Err(error) => {
+                    tracing::warn!(
+                        error = %format!("{error:#}"),
+                        session_id = %at.session_id,
+                        "eval trial session could not be read back"
+                    );
+                    close(home).await;
+                    return None;
+                }
+            };
 
         let subject = record.subject_agent.clone();
         let mut stages = Vec::new();
@@ -713,7 +735,20 @@ impl TrialExecutor for EmbeddedExecutor {
                 .await,
             });
         }
-        let usage = home_usage_with_access(&access).await;
+        let mut recollect_scope = TrialScope::from_record(
+            &at.trial_node_did,
+            &at.session_id,
+            record.trial_scope.as_ref(),
+        );
+        if let Some(subject) = &subject {
+            recollect_scope.agent_dids.insert(subject.agent_did.clone());
+        }
+        for stage in &stages {
+            if let Some(request_id) = &stage.request_id {
+                recollect_scope.stage_request_ids.insert(request_id.clone());
+            }
+        }
+        let usage = trial_usage_with_access(&access, &recollect_scope).await;
         close(home).await;
         let usage = match usage {
             Ok(usage) => usage,
@@ -723,7 +758,9 @@ impl TrialExecutor for EmbeddedExecutor {
             }
         };
         let anchor = anchor(&stages);
-        Some(TrialEvidence::new(at.clone(), stages, usage, anchor))
+        let mut evidence = TrialEvidence::new(at.clone(), stages, usage, anchor);
+        evidence.trial_scope = Some(recollect_scope.to_record());
+        Some(evidence)
     }
 }
 

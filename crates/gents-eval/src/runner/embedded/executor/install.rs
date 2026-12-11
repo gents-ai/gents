@@ -1,6 +1,6 @@
 mod expired_request;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -21,13 +21,22 @@ use gents_pack::plugin::store::StoreWriter;
 use gents_store::graphql::validate_collection_identifier;
 use gents_store::{collection::Collection, config_client::ConfigAccess};
 
+#[derive(Clone, Debug, Default)]
+pub(in crate::runner::embedded) struct InstalledTrial {
+    pub(in crate::runner::embedded) agent_did: String,
+    pub(in crate::runner::embedded) agent_dids: BTreeSet<String>,
+    pub(in crate::runner::embedded) trigger_ids: BTreeSet<String>,
+    pub(in crate::runner::embedded) session_ids: BTreeSet<String>,
+    pub(in crate::runner::embedded) request_ids: BTreeSet<String>,
+}
+
 pub(super) async fn install(
     spec: &TrialSpec,
     home: &EmbeddedHome,
     workspace: &Path,
     core_pack_archives: gents::core_packs::Archives<'_>,
     isolation: Isolation,
-) -> Result<String> {
+) -> Result<InstalledTrial> {
     let (manifest, assets) = read_pack(&spec.pack_dir)?;
     let digest = digest_declared_assets(&manifest, |path| {
         assets
@@ -295,7 +304,51 @@ pub(super) async fn install(
         Some((&manifest, &assets)),
     )
     .await?;
-    Ok(agent_did)
+    let mut agent_dids: BTreeSet<String> = identity
+        .agent_bindings
+        .values()
+        .map(|binding| binding.agent_did.clone())
+        .collect();
+    agent_dids.insert(agent_did.clone());
+    let mut trigger_ids: BTreeSet<String> = config
+        .triggers
+        .iter()
+        .map(|trigger| trigger.trigger_id.clone())
+        .collect();
+    let mut session_ids = BTreeSet::new();
+    let mut request_ids = BTreeSet::new();
+    for fixture in &fixtures.documents {
+        match fixture.collection.as_str() {
+            "Agent" => {
+                if let Some(id) = fixture.document["agent_did"].as_str() {
+                    agent_dids.insert(id.to_owned());
+                }
+            }
+            "Trigger" => {
+                if let Some(id) = fixture.document["trigger_id"].as_str() {
+                    trigger_ids.insert(id.to_owned());
+                }
+            }
+            "AgentSession" => {
+                if let Some(id) = fixture.document["session_id"].as_str() {
+                    session_ids.insert(id.to_owned());
+                }
+            }
+            "AgentRequest" => {
+                if let Some(id) = fixture.document["request_id"].as_str() {
+                    request_ids.insert(id.to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(InstalledTrial {
+        agent_did,
+        agent_dids,
+        trigger_ids,
+        session_ids,
+        request_ids,
+    })
 }
 
 /// Leaves each of the subject's core packs on its agent as `gents init`

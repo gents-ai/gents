@@ -14,7 +14,8 @@ use super::outcome::{
     failed_fires, is_untouched_harness_inference, stage_failure_kind, stage_outcome,
     stated_provider_reason_of_calls, FireFailure, StageInferenceSnapshot,
 };
-use super::settle::{extend_with_later_requests, remaining_of, settle_home};
+use super::scope::TrialScopeHandle;
+use super::settle::{extend_with_later_requests, remaining_of, settle_trial};
 use super::submit::{
     await_session_goal_observation_ready, seed_and_await_fire, submit_stage, Seeded,
     StageSubmission,
@@ -38,15 +39,22 @@ pub(super) async fn run_stages(spec: &TrialSpec, env: &StageEnv<'_>) -> Vec<Stag
     let mut root_grants = std::collections::BTreeSet::new();
     let mut seen_prompt_stage = false;
     for authored in &spec.stages {
-        if let Err(error) = super::root_grants::grant_pending_root_readers(
-            env.home,
-            &spec.evaluator_did,
-            env.workspace,
-            &mut root_grants,
-        )
-        .await
-        {
-            tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(error.as_ref()), "the trial User could not grant pending root readers");
+        match env.home.client_access(&spec.evaluator_did) {
+            Ok(access) => {
+                if let Err(error) = super::root_grants::grant_pending_root_readers(
+                    &access,
+                    env.scope,
+                    env.workspace,
+                    &mut root_grants,
+                )
+                .await
+                {
+                    tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(error.as_ref()), "the trial User could not grant pending root readers");
+                }
+            }
+            Err(error) => {
+                tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(error.as_ref()), "the trial User identity was unavailable for root grants");
+            }
         }
         let mut reviewed = authored.clone();
         if authored.review_previous {
@@ -122,6 +130,7 @@ pub(super) struct StageEnv<'a> {
     pub(super) home: &'a EmbeddedHome,
     pub(super) runtime: &'a RunningRuntime,
     pub(super) locator: &'a TrialLocator,
+    pub(super) scope: &'a TrialScopeHandle,
     pub(super) workspace: &'a Path,
     pub(super) ready: &'a watch::Receiver<Reconciled>,
     pub(super) fixture: Option<&'a FixtureServer>,
@@ -389,29 +398,32 @@ async fn submit_and_observe(
             },
         )) => (seed_doc_id, request_id, remaining),
         Ok((seed_doc_id, StageSubmission::Skipped { already_quiet })) => {
+            if let Some(doc_id) = seed_doc_id.as_deref() {
+                env.scope.record_seed_doc(doc_id);
+            }
             if stage.settle && !already_quiet && !runtime.handle.is_finished() {
                 let budget = remaining_of(deadline, started);
                 nuclei::select! {
                     biased;
                     () = cancel.cancelled() => {}
-                    quiet = settle_home(&access, budget) => match quiet {
+                    quiet = settle_trial(&access, env.scope, budget) => match quiet {
                         Ok(true) => {}
                         Ok(false) => tracing::warn!(
                             trial_id = %spec.trial_id,
                             stage_id = %stage.stage_id,
-                            "eval stage deadline ended before the trial home was quiet; capturing it with requests still running"
+                            "eval stage deadline ended before the trial was quiet; capturing it with requests still running"
                         ),
                         Err(error) => tracing::warn!(
                             error = %format!("{error:#}"),
                             trial_id = %spec.trial_id,
                             stage_id = %stage.stage_id,
-                            "eval stage could not observe the trial home settling"
+                            "eval stage could not observe the trial settling"
                         ),
                     },
                 }
             }
             let (failed_fires, failure_detail) =
-                fires_since(spec, home, locator, stage, &stage_started, None).await;
+                fires_since(spec, &access, env.scope, stage, &stage_started, None).await;
             return ObservedStage {
                 seed_doc_id,
                 prior_runs,
@@ -451,6 +463,11 @@ async fn submit_and_observe(
         }
     };
 
+    env.scope.record_stage_request(&request_id);
+    if let Some(doc_id) = seed_doc_id.as_deref() {
+        env.scope.record_seed_doc(doc_id);
+    }
+
     let (observed, stopped) =
         observe_stage_terminal(&home.node, &access, cancel, runtime, &request_id, remaining).await;
     let observed = match observed {
@@ -472,18 +489,18 @@ async fn submit_and_observe(
         nuclei::select! {
             biased;
             () = cancel.cancelled() => {}
-            quiet = settle_home(&access, budget) => match quiet {
+            quiet = settle_trial(&access, env.scope, budget) => match quiet {
                 Ok(true) => {}
                 Ok(false) => tracing::warn!(
                     trial_id = %spec.trial_id,
                     stage_id = %stage.stage_id,
-                    "eval stage deadline ended before the trial home was quiet; capturing it with requests still running"
+                    "eval stage deadline ended before the trial was quiet; capturing it with requests still running"
                 ),
                 Err(error) => tracing::warn!(
                     error = %format!("{error:#}"),
                     trial_id = %spec.trial_id,
                     stage_id = %stage.stage_id,
-                    "eval stage could not observe the trial home settling"
+                    "eval stage could not observe the trial settling"
                 ),
             },
         }
@@ -517,9 +534,14 @@ async fn submit_and_observe(
         stage_failure_kind(observed.as_ref(), collected, stopped, &evidence)
     };
     if settling && collected {
-        if let Err(error) =
-            extend_with_later_requests(&access, &locator.session_id, &request_id, &mut evidence)
-                .await
+        if let Err(error) = extend_with_later_requests(
+            &access,
+            &locator.trial_node_did,
+            &locator.session_id,
+            &request_id,
+            &mut evidence,
+        )
+        .await
         {
             tracing::warn!(
                 error = %format!("{error:#}"),
@@ -545,8 +567,15 @@ async fn submit_and_observe(
         }
     }
 
-    let (failed_fires, failure_detail) =
-        fires_since(spec, home, locator, stage, &stage_started, failure_kind).await;
+    let (failed_fires, failure_detail) = fires_since(
+        spec,
+        &access,
+        env.scope,
+        stage,
+        &stage_started,
+        failure_kind,
+    )
+    .await;
     ObservedStage {
         request_id: Some(request_id),
         seed_doc_id,
@@ -585,6 +614,7 @@ async fn submit(
             deadline,
         )
         .await?;
+        env.scope.record_stage_request(&request_id);
         submit_stage(
             env.home,
             &spec.evaluator_did,
@@ -610,6 +640,7 @@ async fn submit(
     let Seeded { doc_id, submission } = seed_and_await_fire(
         env.home,
         &spec.evaluator_did,
+        env.scope,
         env.ready,
         env.runtime,
         stage,
@@ -624,8 +655,8 @@ async fn submit(
 /// when the trigger record could not be read.
 async fn fires_since(
     spec: &TrialSpec,
-    home: &EmbeddedHome,
-    locator: &TrialLocator,
+    access: &gents_store::config_client::ConfigAccess,
+    scope: &TrialScopeHandle,
     stage: &StageSpec,
     stage_started: &str,
     request: Option<OutcomeKind>,
@@ -633,7 +664,8 @@ async fn fires_since(
     if request.is_some() {
         return (Some(Vec::new()), None);
     }
-    match failed_fires(&home.node, &locator.trial_node_did, stage_started, None).await {
+    let current = scope.snapshot();
+    match failed_fires(access, &current, stage_started, None).await {
         Ok(fires) => {
             if let Some(detail) = &fires.detail {
                 tracing::warn!(
@@ -752,6 +784,7 @@ async fn continue_until_done(
         if remaining.is_some_and(|remaining| remaining.is_zero()) {
             break;
         }
+        env.scope.record_stage_request(&request_id);
         if let Err(error) = submit_stage(
             home,
             &spec.evaluator_did,
@@ -780,7 +813,7 @@ async fn continue_until_done(
         nuclei::select! {
             biased;
             () = cancel.cancelled() => break,
-            _ = settle_home(&access, remaining) => {}
+            _ = settle_trial(&access, env.scope, remaining) => {}
         }
     }
     (prods, false)

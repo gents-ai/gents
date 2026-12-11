@@ -1,13 +1,16 @@
 //! What a trial is charged for and which of it is the subject's own work
 //! (Lean `Runtime.EvalUsage`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, FixedOffset};
-use serde::Deserialize;
-use serde_json::Value;
+use serde::{Deserialize, Deserializer};
 
+use super::scope::{
+    agent_ref_query, decode_rows, non_empty, request_row_query, resolve_requests_from_data,
+    session_ref_query, task_ref_query, trigger_ref_query, RequestRow, TrialRequestSet, TrialScope,
+};
 use crate::report::subject::median;
 use crate::runner::embedded::observe::SCRIPT_TOOL_NAME;
 use crate::{
@@ -19,30 +22,35 @@ use gents_protocol::rendered_request::ContextAccounting;
 use gents_protocol::request_admission::RequestPurpose;
 use gents_store::config_client::ConfigAccess;
 
-#[derive(Clone, Debug, Default, Deserialize)]
-pub(in crate::runner::embedded) struct RequestRow {
-    #[serde(rename = "_docID")]
-    pub(in crate::runner::embedded) doc_id: String,
-    #[serde(default)]
-    pub(in crate::runner::embedded) request_id: Option<String>,
-    #[serde(default)]
-    pub(in crate::runner::embedded) purpose: Option<String>,
-    #[serde(default)]
-    pub(in crate::runner::embedded) session_id: Option<String>,
-    #[serde(default)]
-    pub(in crate::runner::embedded) claimed_at: Option<String>,
-    #[serde(default)]
-    pub(in crate::runner::embedded) terminalized_at: Option<String>,
+fn null_as_empty_string<'de, D>(deserializer: D) -> std::result::Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub(in crate::runner::embedded) struct CallRow {
+    #[serde(default, rename = "_docID")]
+    pub(in crate::runner::embedded) doc_id: Option<String>,
+    #[serde(default)]
+    pub(in crate::runner::embedded) call_id: Option<String>,
+    #[serde(default)]
+    pub(in crate::runner::embedded) request_id: Option<String>,
     #[serde(default)]
     pub(in crate::runner::embedded) request_doc_id: Option<String>,
+    #[serde(default)]
+    pub(in crate::runner::embedded) session_id: Option<String>,
+    #[serde(default)]
+    pub(in crate::runner::embedded) agent_did: Option<String>,
+    #[serde(default)]
+    pub(in crate::runner::embedded) node_did: Option<String>,
     #[serde(default)]
     pub(in crate::runner::embedded) call_kind: Option<String>,
     #[serde(default)]
     pub(in crate::runner::embedded) call_seq: Option<i64>,
+    #[serde(default)]
+    pub(in crate::runner::embedded) queued_at: Option<String>,
     #[serde(default)]
     pub(in crate::runner::embedded) started_at: Option<String>,
     #[serde(default)]
@@ -56,14 +64,32 @@ pub(in crate::runner::embedded) struct CallRow {
     #[serde(default)]
     pub(in crate::runner::embedded) cached_input_tokens: Option<u64>,
     #[serde(default)]
+    pub(in crate::runner::embedded) cache_creation_input_tokens: Option<u64>,
+    #[serde(default)]
+    pub(in crate::runner::embedded) reasoning_output_tokens: Option<u64>,
+    #[serde(default)]
     pub(in crate::runner::embedded) context_accounting_json: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub(in crate::runner::embedded) struct ToolRow {
+    #[serde(default, rename = "_docID")]
+    pub(in crate::runner::embedded) doc_id: Option<String>,
+    #[serde(default)]
+    pub(in crate::runner::embedded) tool_call_key: Option<String>,
+    #[serde(default)]
+    pub(in crate::runner::embedded) request_id: Option<String>,
     #[serde(default)]
     pub(in crate::runner::embedded) request_doc_id: Option<String>,
     #[serde(default)]
+    pub(in crate::runner::embedded) session_id: Option<String>,
+    #[serde(default)]
+    pub(in crate::runner::embedded) agent_did: Option<String>,
+    #[serde(default)]
+    pub(in crate::runner::embedded) node_did: Option<String>,
+    #[serde(default)]
+    pub(in crate::runner::embedded) requester_did: Option<String>,
+    #[serde(default, deserialize_with = "null_as_empty_string")]
     pub(in crate::runner::embedded) tool_name: String,
     #[serde(default)]
     pub(in crate::runner::embedded) lifecycle_state: Option<String>,
@@ -78,47 +104,65 @@ pub(in crate::runner::embedded) struct ToolRow {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(in crate::runner::embedded) struct HomeRows {
+pub(in crate::runner::embedded) struct TrialRows {
     pub(in crate::runner::embedded) requests: Vec<RequestRow>,
     pub(in crate::runner::embedded) calls: Vec<CallRow>,
     pub(in crate::runner::embedded) tools: Vec<ToolRow>,
+    pub(in crate::runner::embedded) existing_agent_docs: usize,
+    pub(in crate::runner::embedded) existing_trigger_docs: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(in crate::runner::embedded) struct HomeCharge {
+pub(in crate::runner::embedded) struct TrialCharge {
     pub(in crate::runner::embedded) calls: u64,
     pub(in crate::runner::embedded) usage: TrialUsage,
     pub(in crate::runner::embedded) reported_input_tokens: u64,
     pub(in crate::runner::embedded) reported_output_tokens: u64,
 }
 
-pub(in crate::runner::embedded) async fn home_rows(access: &ConfigAccess) -> Result<HomeRows> {
-    use fields::{agent_request as request, agent_tool_call as tool, inference_call as call};
+/// Reads the trial's own requests, inference calls, and tool calls through
+/// authenticated `access`, scoped strictly to `scope`'s causal lineage.
+pub(in crate::runner::embedded) async fn trial_rows(
+    access: &ConfigAccess,
+    scope: &TrialScope,
+) -> Result<TrialRows> {
+    use fields::{agent_tool_call as tool, inference_call as call};
     let read = QuerySet::new()
+        .plain(&agent_ref_query(&scope.node_did))
+        .plain(&task_ref_query(&scope.node_did))
+        .plain(&trigger_ref_query(&scope.node_did))
+        .plain(&session_ref_query(&scope.node_did))
+        .plain(&request_row_query())
         .plain(&Query::select(
             Selection::doc_id()
-                .field(request::REQUEST_ID)
-                .field(request::PURPOSE)
-                .field(request::SESSION_ID)
-                .field(request::CLAIMED_AT)
-                .field(request::TERMINALIZED_AT),
-        ))
-        .plain(&Query::select(
-            Selection::new()
+                .field(call::CALL_ID)
+                .field(call::REQUEST_ID)
                 .field(call::REQUEST_DOC_ID)
+                .field(call::SESSION_ID)
+                .field(call::AGENT_DID)
+                .field(call::NODE_DID)
                 .field(call::CALL_KIND)
                 .field(call::CALL_SEQ)
+                .field(call::QUEUED_AT)
                 .field(call::STARTED_AT)
                 .field(call::ENDED_AT)
                 .field(call::FIRST_TOKEN_AT)
                 .field(call::PROMPT_TOKENS)
                 .field(call::COMPLETION_TOKENS)
                 .field(call::CACHED_INPUT_TOKENS)
+                .field(call::CACHE_CREATION_INPUT_TOKENS)
+                .field(call::REASONING_OUTPUT_TOKENS)
                 .field(call::CONTEXT_ACCOUNTING_JSON),
         ))
         .plain(&Query::select(
-            Selection::new()
+            Selection::doc_id()
+                .field(tool::TOOL_CALL_KEY)
+                .field(tool::REQUEST_ID)
                 .field(tool::REQUEST_DOC_ID)
+                .field(tool::SESSION_ID)
+                .field(tool::AGENT_DID)
+                .field(tool::NODE_DID)
+                .field(tool::REQUESTER_DID)
                 .field(tool::TOOL_NAME)
                 .field(tool::LIFECYCLE_STATE)
                 .field(tool::STARTED_AT)
@@ -131,23 +175,124 @@ pub(in crate::runner::embedded) async fn home_rows(access: &ConfigAccess) -> Res
     let data = response
         .get("data")
         .context("trial usage read omitted data")?;
-    Ok(HomeRows {
-        requests: rows(data, "AgentRequest")?,
-        calls: rows(data, "InferenceCall")?,
-        tools: rows(data, "AgentToolCall")?,
+    let request_set = resolve_requests_from_data(access, scope, data).await?;
+    let all_calls: Vec<CallRow> = decode_rows(data, "InferenceCall")?;
+    let all_tools: Vec<ToolRow> = decode_rows(data, "AgentToolCall")?;
+
+    let calls = deduplicate_calls(
+        all_calls
+            .into_iter()
+            .filter(|call| call_belongs_to_trial(call, &request_set, &scope.node_did)),
+    );
+
+    let mut seen_tools = BTreeSet::new();
+    let tools = all_tools
+        .into_iter()
+        .filter(|tool| tool_belongs_to_trial(tool, &request_set, &scope.node_did))
+        .filter(|tool| match tool_stable_id(tool) {
+            Some(id) => seen_tools.insert(id.to_owned()),
+            None => true,
+        })
+        .collect();
+
+    Ok(TrialRows {
+        requests: request_set.requests,
+        calls,
+        tools,
+        existing_agent_docs: request_set.existing_agent_docs,
+        existing_trigger_docs: request_set.existing_trigger_docs,
     })
 }
 
-fn rows<Row>(data: &Value, collection: &str) -> Result<Vec<Row>>
-where
-    Row: serde::de::DeserializeOwned,
-{
-    let rows = data
-        .get(collection)
-        .filter(|rows| rows.is_array())
-        .with_context(|| format!("trial usage read omitted {collection} rows"))?;
-    serde_json::from_value(rows.clone())
-        .with_context(|| format!("decoding the trial's {collection} rows"))
+fn call_stable_id(call: &CallRow) -> Option<&str> {
+    non_empty(&call.call_id).or_else(|| non_empty(&call.doc_id))
+}
+
+fn tool_stable_id(tool: &ToolRow) -> Option<&str> {
+    non_empty(&tool.tool_call_key).or_else(|| non_empty(&tool.doc_id))
+}
+
+fn call_completeness(call: &CallRow) -> u8 {
+    u8::from(call.prompt_tokens.is_some())
+        + u8::from(call.completion_tokens.is_some())
+        + u8::from(call.ended_at.is_some())
+}
+
+/// Deduplicates store-observed calls by stable ID (`call_id` or `_docID`),
+/// preferring the more complete observation when duplicates exist.
+pub(super) fn deduplicate_calls(calls: impl IntoIterator<Item = CallRow>) -> Vec<CallRow> {
+    let mut out: Vec<CallRow> = Vec::new();
+    let mut by_id: BTreeMap<String, usize> = BTreeMap::new();
+    for call in calls {
+        let Some(id) = call_stable_id(&call).map(str::to_owned) else {
+            out.push(call);
+            continue;
+        };
+        match by_id.get(&id).copied() {
+            Some(index) => {
+                if call_completeness(&call) > call_completeness(&out[index]) {
+                    out[index] = call;
+                }
+            }
+            None => {
+                by_id.insert(id, out.len());
+                out.push(call);
+            }
+        }
+    }
+    out
+}
+
+fn row_belongs_to_trial(
+    node_did: &Option<String>,
+    request_doc_id: &Option<String>,
+    request_id: &Option<String>,
+    session_id: &Option<String>,
+    agent_did: &Option<String>,
+    set: &TrialRequestSet,
+    trial_node_did: &str,
+) -> bool {
+    if let Some(doc_id) = non_empty(request_doc_id) {
+        let Some(owner_node) = set.request_doc_nodes.get(doc_id) else {
+            return false;
+        };
+        return match (non_empty(node_did), non_empty(owner_node)) {
+            (Some(actual), Some(expected)) => actual == expected,
+            _ => true,
+        };
+    }
+    if non_empty(node_did).is_some_and(|did| did != trial_node_did) {
+        return false;
+    }
+    if let Some(request_id) = non_empty(request_id) {
+        return set.request_ids.contains(request_id);
+    }
+    non_empty(session_id).is_some_and(|id| set.session_ids.contains(id))
+        || non_empty(agent_did).is_some_and(|did| set.agent_dids.contains(did))
+}
+
+fn call_belongs_to_trial(call: &CallRow, set: &TrialRequestSet, trial_node_did: &str) -> bool {
+    row_belongs_to_trial(
+        &call.node_did,
+        &call.request_doc_id,
+        &call.request_id,
+        &call.session_id,
+        &call.agent_did,
+        set,
+        trial_node_did,
+    )
+}
+
+fn tool_belongs_to_trial(tool: &ToolRow, set: &TrialRequestSet, trial_node_did: &str) -> bool {
+    row_belongs_to_trial(
+        &tool.node_did,
+        &tool.request_doc_id,
+        &tool.request_id,
+        &tool.session_id,
+        &tool.agent_did,
+        set,
+        trial_node_did,
+    )
 }
 
 /// Lean `Runtime.EvalUsage.total`.
@@ -170,8 +315,8 @@ pub(in crate::runner::embedded) fn charged(
     })
 }
 
-/// Lean `Runtime.EvalUsage.homeUsage`.
-pub(in crate::runner::embedded) fn home_charge(rows: &HomeRows) -> HomeCharge {
+/// Lean `Runtime.EvalUsage.homeUsage` over the trial's lineage-scoped rows.
+pub(in crate::runner::embedded) fn trial_charge(rows: &TrialRows) -> TrialCharge {
     let calls: Vec<&CallRow> = rows
         .calls
         .iter()
@@ -183,7 +328,7 @@ pub(in crate::runner::embedded) fn home_charge(rows: &HomeRows) -> HomeCharge {
             .filter_map(|call| count(call))
             .fold(0u64, u64::saturating_add)
     };
-    HomeCharge {
+    TrialCharge {
         calls: calls.len() as u64,
         usage: TrialUsage {
             input_tokens: total(calls.iter().map(|call| call.prompt_tokens)),
@@ -196,7 +341,7 @@ pub(in crate::runner::embedded) fn home_charge(rows: &HomeRows) -> HomeCharge {
 
 /// Lean `Runtime.EvalUsage.subjectUsage`; `stage_request_ids` in stage order.
 pub(in crate::runner::embedded) fn subject_usage(
-    rows: &HomeRows,
+    rows: &TrialRows,
     session_id: &str,
     stage_request_ids: &[&str],
 ) -> Option<SubjectUsage> {
