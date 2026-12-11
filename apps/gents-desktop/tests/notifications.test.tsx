@@ -203,6 +203,8 @@ describe("the notification owner", () => {
   let offered: { title: string; action: string; open: () => void }[] = [];
   let focusHandlers: (() => void)[] = [];
   let kinds: Record<NotifyKind, boolean>;
+  /* the shortest finished turn told, in seconds */
+  let minimum = 0;
   /* this window speaks for the fleet, and whether another one is in front */
   let speaks = true;
   let otherInFront = false;
@@ -314,6 +316,7 @@ describe("the notification owner", () => {
         ...pace,
         visible: () => visible,
         kinds: () => kinds,
+        minimum: () => minimum,
         speaks: () => speaks,
       },
     );
@@ -386,6 +389,7 @@ describe("the notification owner", () => {
     resetSessionViews();
     resetMailboxSeen();
     kinds = { finished: true, failed: true, question: true, mailbox: true };
+    minimum = 0;
   });
   afterEach(() => {
     for (const stop of stops) stop();
@@ -685,6 +689,152 @@ describe("the notification owner", () => {
     set([session("a", "completed"), session("b", "failed")]);
     await pass(BURST_QUIET);
     expect(shown.map(named)).toEqual(["Session failed: Session b"]);
+  });
+
+  describe("with a minimum turn length", () => {
+    /* a session idle as the watcher starts, then a turn that runs `ms` */
+    const ran = async (
+      set: (s: SessionSummary[]) => void,
+      id: string,
+      ms: number,
+      end = "completed",
+    ) => {
+      set([session(id, "running", "r2")]);
+      await pass(ms);
+      set([session(id, end, "r2")]);
+    };
+
+    it("stays quiet about a turn shorter than the minimum, and tells a longer one", async () => {
+      minimum = 30;
+      const { set } = start([session("a", "completed", "r1")]);
+      await ran(set, "a", 10_000);
+      await pass(BURST_QUIET);
+      expect(shown).toEqual([]);
+      set([session("a", "running", "r3")]);
+      await pass(40_000);
+      set([session("a", "completed", "r3")]);
+      await pass(BURST_QUIET);
+      expect(shown.map(named)).toEqual(["Session finished: Session a"]);
+    });
+
+    it("tells a failure however soon it came", async () => {
+      minimum = 30;
+      const { set } = start([session("a", "completed", "r1")]);
+      await ran(set, "a", 5_000, "failed");
+      await pass(BURST_QUIET);
+      expect(shown.map(named)).toEqual(["Session failed: Session a"]);
+    });
+
+    it("tells a question however soon it came", async () => {
+      minimum = 30;
+      const { set } = start([session("a", "completed", "r1")]);
+      set([session("a", "running", "r2")]);
+      await pass(1_000);
+      set([session("a", "running", "r2")], [question("q", "a")]);
+      await pass(BURST_QUIET);
+      expect(shown.map(named)).toEqual(["A session needs your answer: Session a"]);
+    });
+
+    it("tells a turn running at startup, and one begun and ended unseen over a stretch longer than the minimum", async () => {
+      minimum = 30;
+      const { set } = start([session("a", "running"), session("b", "completed", "r1")]);
+      await pass(40_000);
+      set([session("a", "completed"), session("b", "completed", "r2")]);
+      await pass(BURST_QUIET);
+      expect(shown.map(named)).toEqual(["2 sessions finished"]);
+    });
+
+    it("holds back a turn begun and ended between two views closer than the minimum", async () => {
+      minimum = 30;
+      const { set } = start([session("b", "completed", "r1")]);
+      await pass(1_000);
+      set([session("b", "completed", "r2")]);
+      await pass(BURST_QUIET);
+      expect(shown).toEqual([]);
+    });
+
+    it("holds back a turn of exactly the minimum, and tells one a moment longer", async () => {
+      minimum = 30;
+      const { set } = start([
+        session("a", "completed", "r1"),
+        session("b", "completed", "r1"),
+      ]);
+      await ran(set, "a", 30_000);
+      await pass(BURST_QUIET);
+      expect(shown).toEqual([]);
+      set([session("a", "completed", "r2"), session("b", "running", "r2")]);
+      await pass(30_001);
+      set([session("a", "completed", "r2"), session("b", "completed", "r2")]);
+      await pass(BURST_QUIET);
+      expect(shown.map(named)).toEqual(["Session finished: Session b"]);
+    });
+
+    it("tells a turn first seen after its node was away, however soon it then ended", async () => {
+      minimum = 30;
+      const { set } = start([session("a", "completed", "r1")]);
+      /* the node drops out; its rows stay as they were while a long turn runs */
+      set([session("a", "completed", "r1")], [], { connection: "disconnected" });
+      await pass(20 * 60_000);
+      set([session("a", "running", "r2")]);
+      await pass(10_000);
+      set([session("a", "completed", "r2")]);
+      await pass(BURST_QUIET);
+      expect(shown.map(named)).toEqual(["Session finished: Session a"]);
+    });
+
+    it("measures work that runs on into a follow-up from where it began", async () => {
+      minimum = 30;
+      const { set } = start([session("a", "completed", "r1")]);
+      set([session("a", "running", "r2")]);
+      await pass(10 * 60_000);
+      /* the follow-up queued behind r2 is claimed as r2 ends */
+      set([session("a", "running", "r3")]);
+      await pass(20_000);
+      set([session("a", "completed", "r3")]);
+      await pass(BURST_QUIET);
+      expect(shown.map(named)).toEqual(["Session finished: Session a"]);
+    });
+
+    it("tells a turn of a session that first showed up already working", async () => {
+      minimum = 30;
+      const { set } = start([session("a", "completed", "r1")]);
+      /* a session syncing in mid-turn, then one more view before it ends */
+      set([session("a", "completed", "r1"), session("b", "running", "r1")]);
+      await pass(1_000);
+      set([session("a", "completed", "r1"), session("b", "running", "r1")]);
+      await pass(1_000);
+      set([session("a", "completed", "r1"), session("b", "completed", "r1")]);
+      await pass(BURST_QUIET);
+      expect(shown.map(named)).toEqual(["Session finished: Session b"]);
+    });
+
+    it("tells every finished turn while it is Off", async () => {
+      const { set } = start([session("a", "completed", "r1")]);
+      await ran(set, "a", 1_000);
+      await pass(BURST_QUIET);
+      expect(shown.map(named)).toEqual(["Session finished: Session a"]);
+    });
+
+    it("never tells a turn it held back, even once the minimum is lowered", async () => {
+      minimum = 30;
+      const { set } = start([session("a", "completed", "r1")]);
+      await ran(set, "a", 10_000);
+      minimum = 0;
+      /* the same request reads as running and ended again */
+      set([session("a", "running", "r2")]);
+      set([session("a", "completed", "r2")], [item("m")]);
+      await pass(BURST_QUIET);
+      expect(shown.map(named)).toEqual(["New in your mailbox: Item m"]);
+    });
+
+    it("still drops at tell time a longer turn seen meanwhile", async () => {
+      minimum = 30;
+      const { set } = start([session("a", "completed", "r1")]);
+      await ran(set, "a", 40_000);
+      shownElsewhere(session("a", "completed", "r2"));
+      await pass(BURST_QUIET);
+      expect(shown).toEqual([]);
+    });
   });
 
   it("tells a question and a mailbox item that arrived", async () => {

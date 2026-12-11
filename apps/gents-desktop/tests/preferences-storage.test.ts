@@ -30,6 +30,7 @@ const defaults: Preferences = {
   hiddenNodes: [],
   hiddenAgents: [],
   notify: { finished: true, failed: true, question: true, mailbox: true },
+  notifyMinSeconds: 0,
   notifyOffered: false,
   pluginNotify: [],
   starterPacksDismissed: [],
@@ -77,6 +78,7 @@ describe("preferences read back from storage", () => {
       hiddenNodes: [],
       hiddenAgents: [],
       notify: { finished: true, failed: true, question: true, mailbox: true },
+      notifyMinSeconds: 0,
       notifyOffered: false,
       pluginNotify: [],
       starterPacksDismissed: [],
@@ -122,6 +124,20 @@ describe("preferences read back from storage", () => {
       "system",
     );
     expect(restorePreferences({}, defaults).reduceMotion).toBe("system");
+  });
+
+  it("keeps the shortest finished turn told only when it is one of the choices, Off otherwise", () => {
+    const saved = JSON.parse(JSON.stringify({ ...defaults, notifyMinSeconds: 300 }));
+    expect(restorePreferences(saved, defaults).notifyMinSeconds).toBe(300);
+    expect(
+      restorePreferences({ notifyMinSeconds: 60 }, defaults).notifyMinSeconds,
+    ).toBe(60);
+    expect(
+      restorePreferences({ notifyMinSeconds: 45 }, defaults).notifyMinSeconds,
+    ).toBe(0);
+    expect(
+      restorePreferences({ notifyMinSeconds: "30" }, defaults).notifyMinSeconds,
+    ).toBe(0);
   });
 
   it("keeps a zoom only when it is one of the steps", () => {

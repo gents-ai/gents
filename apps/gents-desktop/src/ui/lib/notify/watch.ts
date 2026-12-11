@@ -1,6 +1,6 @@
 import type { FleetStore } from "../../../hooks/fleetStore";
 import type { SelectionStore } from "../../../hooks/selectionStore";
-import { notifyKinds } from "@/preferences";
+import { notifyKinds, notifyMinSeconds } from "@/preferences";
 import { inNativeShell, windowLabel } from "../../../lib/nativeShell";
 import type { Route } from "../router";
 import { changesBetween, type NotifyEvent, type NotifyKind } from "./events";
@@ -13,6 +13,7 @@ import {
   type Source,
   type Told,
 } from "./pace";
+import { createTurnClock, heldBack } from "./length";
 import { createWithdrawals, withdrawalDefaults, type SettledAtNode } from "./withdraw";
 
 /* what arrives together is told together: a quiet gap closes a burst, and
@@ -26,6 +27,8 @@ export type NotifyDeps = PaceDeps & {
   /** the window is shown, in front or not */
   visible: () => boolean;
   kinds: () => Record<NotifyKind, boolean>;
+  /** the shortest finished turn told, in seconds; 0 tells every one */
+  minimum: () => number;
   /** this window tells about the fleet: the main window, or a browser tab */
   speaks: () => boolean;
 };
@@ -34,6 +37,7 @@ const defaults = (selection: SelectionStore): NotifyDeps => ({
   ...paceDefaults(() => selection.getState().nodeDid),
   visible: () => document.visibilityState === "visible",
   kinds: notifyKinds,
+  minimum: notifyMinSeconds,
   speaks: () => !inNativeShell() || windowLabel() === "main",
 });
 
@@ -103,7 +107,8 @@ export function noticesFor(events: readonly NotifyEvent[]): Told[] {
     for what finished, failed, asked or arrived after it started, and tells
     the person while the app is in the background: never about the session
     on screen, never twice for one request or item, a burst as one notice
-    per kind, each kind as this device has it switched. Every window runs
+    per kind, each kind as this device has it switched, and a finished turn
+    only once it ran for the device's minimum. Every window runs
     it; only the one that speaks tells, at a pace of its own, and withdraws
     a notice it delivered once everything it announced was seen, in any
     window. */
@@ -119,6 +124,12 @@ export function watchNotifications(
   const since = new Date(deps.now()).toISOString();
   const told = new Set<string>();
   let prev = stores.fleet.getState();
+  const clock = createTurnClock(prev, deps.now());
+  /* a finished event announces its own session's request */
+  const ran = (e: NotifyEvent, at: number) =>
+    e.kind === "finished" && "session" in e.about
+      ? clock.ran(e.about.session, at)
+      : null;
   let queued: NotifyEvent[] = [];
   let first = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -167,15 +178,19 @@ export function watchNotifications(
 
   const unsubscribe = stores.fleet.subscribe((next) => {
     const events = changesBetween(prev, next, since);
-    prev = next;
+    const at = deps.now();
     const kinds = deps.kinds();
+    const minimum = deps.minimum();
     for (const e of events) {
       if (!kinds[e.kind] || told.has(e.key)) continue;
       told.add(e.key);
+      if (heldBack(e.kind, minimum, ran(e, at))) continue;
       if (deps.focused() || onScreen(e)) continue;
       if (queued.length === 0) first = deps.now();
       queued.push(e);
     }
+    clock.advance(next, at);
+    prev = next;
     if (queued.length === 0) return;
     if (timer) clearTimeout(timer);
     const left = BURST_MOST - (deps.now() - first);
