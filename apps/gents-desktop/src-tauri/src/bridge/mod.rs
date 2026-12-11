@@ -198,6 +198,7 @@ pub fn run() {
         notifications::desktop_notification_permission,
         notifications::desktop_request_notifications,
         notifications::desktop_post_notification,
+        notifications::desktop_withdraw_notifications,
         tray::desktop_set_menu_bar_status,
         menu_bar::desktop_menu_bar_shown,
         menu_bar::desktop_set_menu_bar_shown,

@@ -13,6 +13,7 @@ import {
   type Source,
   type Told,
 } from "./pace";
+import { createWithdrawals, withdrawalDefaults, type SettledAtNode } from "./withdraw";
 
 /* what arrives together is told together: a quiet gap closes a burst, and
    a burst that keeps going is told after a while anyway */
@@ -83,6 +84,7 @@ export function noticesFor(events: readonly NotifyEvent[]): Told[] {
           said: SAID[kind](group[0]!),
           to: group[0]!.to,
           many: false,
+          announces: [group[0]!.about],
           ...replacing(kind),
         }
       : {
@@ -91,6 +93,7 @@ export function noticesFor(events: readonly NotifyEvent[]): Told[] {
           body: listed(group.map((e) => e.title)),
           to: MANY_LEADS_TO[kind],
           many: true,
+          announces: group.map((e) => e.about),
           ...replacing(kind),
         },
   );
@@ -101,9 +104,16 @@ export function noticesFor(events: readonly NotifyEvent[]): Told[] {
     the person while the app is in the background: never about the session
     on screen, never twice for one request or item, a burst as one notice
     per kind, each kind as this device has it switched. Every window runs
-    it; only the one that speaks tells, at a pace of its own. */
+    it; only the one that speaks tells, at a pace of its own, and withdraws
+    a notice it delivered once everything it announced was seen, in any
+    window. */
 export function watchNotifications(
-  stores: { fleet: FleetStore; selection: SelectionStore },
+  stores: {
+    fleet: FleetStore;
+    selection: SelectionStore;
+    /** asks a node whether a mailbox item it held was settled */
+    settledAtNode: SettledAtNode;
+  },
   deps: NotifyDeps = defaults(stores.selection),
 ) {
   const since = new Date(deps.now()).toISOString();
@@ -119,6 +129,13 @@ export function watchNotifications(
     return e.session.nodeDid === nodeDid && e.session.sessionId === sessionId;
   };
 
+  const withdrawals = createWithdrawals(
+    withdrawalDefaults(stores.fleet, stores.settledAtNode),
+  );
+  /* what was seen already as it is told is not told, rather than posted and
+     withdrawn at once */
+  const unseen = (e: NotifyEvent) => !withdrawals.seen(e.about);
+
   const fleet: Source<NotifyEvent> = {
     noticesFor,
     urgent: (e) => UNPACED.has(e.kind),
@@ -127,20 +144,24 @@ export function watchNotifications(
       e.session && e.kind === "finished"
         ? `${e.session.nodeDid}\u0000${e.session.sessionId}`
         : e.key,
-    stillDue: (e) => !onScreen(e),
+    stillDue: (e) => !onScreen(e) && unseen(e),
     /* a plugin's own window shows one page, never the fleet */
     pages: false,
   };
-  const pacer = createPacer(deps, fleet);
+  const pacer = createPacer({ ...deps, posting: withdrawals.posting }, fleet);
 
   const flush = () => {
     timer = null;
-    const events = queued;
+    /* read once now, so a node asked whether an item settled may answer
+       while the permission is read */
+    const events = queued.filter(unseen);
     queued = [];
     if (deps.focused() || events.length === 0) return;
     void pacer.due(deps.speaks()).then((now) => {
-      if (now === "offer") pacer.missed(events);
-      else if (now === "tell" && !deps.focused()) pacer.tell(events);
+      const due = events.filter(unseen);
+      if (due.length === 0) return;
+      if (now === "offer") pacer.missed(due);
+      else if (now === "tell" && !deps.focused()) pacer.tell(due);
     }, notShown);
   };
 
@@ -164,6 +185,7 @@ export function watchNotifications(
   return () => {
     unsubscribe();
     pacer.stop();
+    withdrawals.stop();
     if (timer) clearTimeout(timer);
   };
 }

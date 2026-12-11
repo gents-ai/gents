@@ -12,7 +12,14 @@ import { isMobileTauriShell } from "../../../lib/shellPlatform";
 import { errorText } from "../../../lib/errorText";
 import { navigate, pathFor, type Route } from "../router";
 import { notifyDue, showNotificationsOn, turnOn, type Due } from "./permission";
-import { notifyPlatform, type Notice, type NotifyPlatform } from "./platform";
+import {
+  notifyPlatform,
+  Unanswered,
+  type Notice,
+  type NotifyPlatform,
+  type Shown,
+} from "./platform";
+import type { About, Settled } from "./withdraw";
 
 /** Pacing, for each owner of notifications in a window on its own. A burst
     told while no notice was told for this long is told at once, and opens
@@ -33,9 +40,15 @@ export const FOLLOW_WITHIN = 20_000;
     Open for one thing or Show for several. */
 export type Offer = { title: string; action: "Open" | "Show"; to: Route };
 
-/** What the app tells: the system's notice, where it leads, and the line
-    that says it in the app. */
-export type Told = Notice & { to: Route; many: boolean; said: string };
+/** What the app tells: the system's notice, where it leads, the line that
+    says it in the app, and what it announces, for withdrawing it once all
+    of that was seen. */
+export type Told = Notice & {
+  to: Route;
+  many: boolean;
+  said: string;
+  announces?: readonly About[];
+};
 
 /** Up to three titles, and how many more of `total` there are. */
 export const listed = (titles: string[], total = titles.length) => {
@@ -71,6 +84,10 @@ export type PaceDeps = {
   askOffer: (missed: string, turnOn: () => void) => void;
   /** says in the app that something the person asked for failed */
   failed: (message: string) => void;
+  /** a notice announcing `announces` starts posting under `place`, the id
+      it takes the place of or one of its own; what it returns hears how the
+      post settled (`Withdrawals.posting`) */
+  posting?: (place: string, announces: readonly About[]) => (shown: Settled) => void;
 };
 
 /** Where paced events come from: how they are told together, which are
@@ -212,7 +229,9 @@ export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
     const dropped = latest(source, held);
     held = [];
     if (dropped.length > 0) source.back?.(dropped);
-    const events = missed;
+    /* what was seen while the person was away, in another window, is not
+       named */
+    const events = missed.filter(source.stillDue);
     missed = [];
     if (events.length === 0) return;
     void stillOffered().then((now) => now === "offer" && offer(events), notShown);
@@ -242,8 +261,10 @@ export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
     const opened = deps.now();
     toldAt = opened;
     void due(true).then((now) => {
-      if (now === "tell" && !deps.focused())
-        tellPaced(source.noticesFor(events), opened, before);
+      /* what fell due is read again as it is told */
+      const still = events.filter(source.stillDue);
+      if (now === "tell" && !deps.focused() && still.length > 0)
+        tellPaced(source.noticesFor(still), opened, before);
       else if (toldAt === opened) toldAt = before;
     }, notShown);
   };
@@ -296,9 +317,10 @@ export function createPacer<E>(deps: PaceDeps, source: Source<E>): Pacer<E> {
     clicked. Where a click isn't reported, coming back to the window soon
     after offers it instead. */
 export function createTeller(
-  deps: Pick<PaceDeps, "platform" | "now" | "open" | "offer" | "onFocus">,
+  deps: Pick<PaceDeps, "platform" | "now" | "open" | "offer" | "onFocus" | "posting">,
 ) {
   let pending: (Offer & { at: number })[] = [];
+  let posts = 0;
   const stop = deps.onFocus(() => {
     if (!pending.length) return;
     const recent = pending.filter((p) => deps.now() - p.at <= FOLLOW_WITHIN);
@@ -306,27 +328,47 @@ export function createTeller(
     for (const { at: _at, ...offer } of recent)
       deps.offer(offer, () => deps.open(offer.to));
   });
-  const tell = (notice: Notice & { to: Route; many?: boolean; said?: string }) => {
+  const tell = (
+    notice: Notice & { to: Route; many?: boolean; said?: string } & Pick<
+        Told,
+        "announces"
+      >,
+  ) => {
     const offer = {
       title: notice.said ?? notice.title,
       action: notice.many ? ("Show" as const) : ("Open" as const),
       to: notice.to,
       at: deps.now(),
     };
-    return deps.platform
-      .show({
-        title: notice.title,
-        body: notice.body,
-        replaces: notice.replaces,
-        onClick: (window) => {
-          pending = [];
-          deps.open(notice.to, window);
-        },
-      })
-      .then((shown) => {
+    /* a notice without a place of its own is alone in its place */
+    const settled = deps.posting?.(
+      notice.replaces ?? `\u0000${(posts += 1)}`,
+      notice.announces ?? [],
+    );
+    /* a platform that throws before it returns still settles the post */
+    return new Promise<void | Shown>((resolve) =>
+      resolve(
+        deps.platform.show({
+          title: notice.title,
+          body: notice.body,
+          replaces: notice.replaces,
+          onClick: (window) => {
+            pending = [];
+            deps.open(notice.to, window);
+          },
+        }),
+      ),
+    ).then(
+      (shown) => {
         if (!deps.platform.reportsClicks || shown?.reportsClick === false)
           pending.push(offer);
-      });
+        settled?.({ withdraw: shown?.withdraw });
+      },
+      (error: unknown) => {
+        settled?.(error instanceof Unanswered ? "unanswered" : false);
+        throw error;
+      },
+    );
   };
   return { tell, stop };
 }

@@ -42,6 +42,7 @@ import { mailboxSeen } from "../ui/app/mailboxSeen";
 import { seenMarkOf } from "../ui/lib/seen";
 import { shownWithSession } from "../ui/lib/attention";
 import { watchNotifications } from "../ui/lib/notify/watch";
+import { settledAtNodeVia } from "./mailboxItemSettled";
 import { listedSession, sessionKeyOf } from "./fleetStore";
 
 export type DesktopBridge = {
@@ -132,7 +133,10 @@ export function createDesktopApp({
   noticeUnkeptChanges(stores.fleet);
   const sessionShown = createSessionShownStore();
   keepSeen(stores, sessionShown);
-  watchNotifications(stores);
+  watchNotifications({
+    ...stores,
+    settledAtNode: settledAtNodeVia(api, stores.client),
+  });
   const sharing =
     given ??
     sharingFor(

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStore } from "zustand/vanilla";
 import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { sessionKeyOf, type FleetState } from "../src/hooks/fleetStore";
+import { sessionKeyOf, type FleetState, type NodeView } from "../src/hooks/fleetStore";
 import { changesBetween, type NotifyKind } from "../src/ui/lib/notify/events";
 import {
   notifyPlatform,
@@ -25,6 +25,9 @@ import {
   watchNotifications,
 } from "../src/ui/lib/notify/watch";
 import { notifyOffered, preferences, resetPreferences } from "../src/ui/preferences";
+import { mailboxSeen, resetMailboxSeen } from "../src/ui/app/mailboxSeen";
+import { resetSessionViews, seenMarks } from "../src/ui/app/sessionViews";
+import { seenMarkOf } from "../src/ui/lib/seen";
 
 const NODE = "did:key:node";
 const START = Date.parse("2026-11-02T12:00:00Z");
@@ -82,12 +85,26 @@ const question = (itemId: string, sessionId: string) =>
     }),
   });
 
+/* the node lists its sessions and open items; `listed: false` drops it out
+   of the fleet, and `connection` is how its runtime connection reads */
 const fleetOf = (
   sessions: SessionSummary[],
   items: MailboxItemView[] = [],
-): Pick<FleetState, "sessions" | "mailboxOf"> => ({
+  node: { listed?: boolean; connection?: string } = {},
+): Pick<FleetState, "sessions" | "mailboxOf" | "nodes" | "sessionsOf"> => ({
   sessions: Object.fromEntries(sessions.map((s) => [sessionKeyOf(s), s])),
-  mailboxOf: { [NODE]: items },
+  ...(node.listed === false
+    ? { nodes: {}, sessionsOf: {}, mailboxOf: {} }
+    : {
+        nodes: {
+          [NODE]: {
+            nodeDid: NODE,
+            runtimeConnection: node.connection ?? "connected",
+          } as NodeView,
+        },
+        sessionsOf: { [NODE]: sessions },
+        mailboxOf: { [NODE]: items },
+      }),
 });
 
 describe("what the notifications tell", () => {
@@ -204,6 +221,24 @@ describe("the notification owner", () => {
   /* the system refuses every notice */
   let refusing = false;
   let failures: string[] = [];
+  /* the notices the platform can withdraw, and those it was asked to */
+  let withdrawable: (n: Notice) => boolean = () => false;
+  let withdrawn: string[] = [];
+  /* the items their node reports answered, dismissed or expired, and the
+     items it was asked about */
+  let settledAtNode = new Set<string>();
+  let askedNode: string[] = [];
+  /* while held, each node's answer waits until the test gives it; while
+     failing, each read fails */
+  let holdingAnswers = false;
+  let answers: (() => void)[] = [];
+  let failingReads = false;
+  /* the platform throws as it is called, before it returns */
+  let throwing = false;
+  /* while held, each notice the system takes settles when the test says */
+  let heldShows = false;
+  let settling: (() => void)[] = [];
+  let stops: (() => void)[] = [];
 
   const platform = (reportsClicks: boolean): NotifyPlatform => ({
     supported,
@@ -217,9 +252,15 @@ describe("the notification owner", () => {
       permission = answer;
       return permission;
     },
-    show: async (n) => {
-      if (refusing) throw new Error("refused");
-      shown.push({ ...n, at: now() });
+    show: (n) => {
+      if (throwing) throw new Error("thrown");
+      return (async () => {
+        if (refusing) throw new Error("refused");
+        shown.push({ ...n, at: now() });
+        if (heldShows) await new Promise<void>((settle) => settling.push(settle));
+        if (withdrawable(n))
+          return { withdraw: async () => void withdrawn.push(named(n)) };
+      })();
     },
     reportsClicks,
   });
@@ -259,7 +300,16 @@ describe("the notification owner", () => {
     const own: (() => void)[] = [];
     const pace = paceDeps(reportsClicks, own);
     const stop = watchNotifications(
-      { fleet: fleet as never, selection: selection as never },
+      {
+        fleet: fleet as never,
+        selection: selection as never,
+        settledAtNode: async ({ itemId }) => {
+          askedNode.push(itemId);
+          if (holdingAnswers) await new Promise<void>((give) => answers.push(give));
+          if (failingReads) throw new Error("unreachable");
+          return settledAtNode.has(itemId);
+        },
+      },
       {
         ...pace,
         visible: () => visible,
@@ -267,12 +317,31 @@ describe("the notification owner", () => {
         speaks: () => speaks,
       },
     );
-    const set = (sessions: SessionSummary[], items: MailboxItemView[] = []) =>
-      fleet.setState(fleetOf(sessions, items) as FleetState, true);
+    stops.push(stop);
+    const set = (
+      sessions: SessionSummary[],
+      items: MailboxItemView[] = [],
+      node: Parameters<typeof fleetOf>[2] = {},
+    ) => fleet.setState(fleetOf(sessions, items, node) as FleetState, true);
     /* this window alone comes back to the front */
     const backHere = () => own.forEach((then) => then());
     return { set, selection, stop, backHere, pace };
   };
+
+  /* another window showed the session: this one hears of it only as the
+     `storage` event of what that window saved */
+  const shownElsewhere = (s: SessionSummary) => {
+    const key = "gents-session-views";
+    const saved = JSON.parse(localStorage.getItem(key)!) as {
+      state: { seen: unknown[] };
+    };
+    const mark = { session: sessionKeyOf(s), mark: seenMarkOf(s) };
+    saved.state.seen = [mark, ...saved.state.seen];
+    localStorage.setItem(key, JSON.stringify(saved));
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  };
+  const shownHere = (s: SessionSummary) =>
+    seenMarks.set(sessionKeyOf(s), seenMarkOf(s));
 
   const pass = async (ms: number) => {
     await act(async () => {
@@ -303,9 +372,23 @@ describe("the notification owner", () => {
     reads = [];
     refusing = false;
     failures = [];
+    withdrawable = () => false;
+    withdrawn = [];
+    settledAtNode = new Set();
+    askedNode = [];
+    holdingAnswers = false;
+    answers = [];
+    failingReads = false;
+    throwing = false;
+    heldShows = false;
+    settling = [];
+    stops = [];
+    resetSessionViews();
+    resetMailboxSeen();
     kinds = { finished: true, failed: true, question: true, mailbox: true };
   });
   afterEach(() => {
+    for (const stop of stops) stop();
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
@@ -725,6 +808,19 @@ describe("the notification owner", () => {
     ]);
   });
 
+  it("leaves out of the offer what was seen in another window while the person was away", async () => {
+    permission = "default";
+    const { set } = start([session("a", "running"), session("b", "running")]);
+    set([session("a", "completed"), session("b", "running")]);
+    await pass(BURST_QUIET);
+    set([session("a", "completed"), session("b", "completed")]);
+    await pass(BURST_QUIET);
+    shownElsewhere(session("a", "completed"));
+    back();
+    await pass(0);
+    expect(asked.map(({ missed }) => missed)).toEqual(["Session b finished"]);
+  });
+
   it("names a session once in the offer, however many bursts it finished in", async () => {
     permission = "default";
     const { set } = start([session("a", "running")]);
@@ -895,6 +991,322 @@ describe("the notification owner", () => {
     stop();
     await pass(PACE);
     expect(shown.map(named)).toEqual(["Session finished: Session a"]);
+  });
+
+  it("withdraws a finished notice once another window shows its session", async () => {
+    withdrawable = () => true;
+    const { set, selection } = start([session("a", "running")]);
+    set([session("a", "completed")]);
+    await pass(BURST_QUIET);
+    expect(shown.map(named)).toEqual(["Session finished: Session a"]);
+    shownElsewhere(session("a", "running"));
+    await pass(0);
+    expect(withdrawn).toEqual([]);
+    shownElsewhere(session("a", "completed"));
+    await pass(0);
+    expect(withdrawn).toEqual(["Session finished: Session a"]);
+    expect(selection.getState().sessionId).toBeNull();
+  });
+
+  it("keeps a summary until every session it names was seen, and shows nothing again", async () => {
+    withdrawable = () => true;
+    const ids = ["a", "b", "c"];
+    const { set } = start(ids.map((id) => session(id, "running")));
+    set(ids.map((id) => session(id, "completed")));
+    await pass(BURST_QUIET);
+    expect(shown.map(named)).toEqual(["3 sessions finished"]);
+    shownHere(session("a", "completed"));
+    shownElsewhere(session("b", "completed"));
+    await pass(PACE);
+    expect(withdrawn).toEqual([]);
+    shownHere(session("c", "completed"));
+    await pass(PACE);
+    expect(withdrawn).toEqual(["3 sessions finished"]);
+    expect(shown).toHaveLength(1);
+  });
+
+  it("withdraws a question once answered elsewhere, and a mailbox notice once opened", async () => {
+    withdrawable = () => true;
+    const { set } = start([session("a", "running")]);
+    set([session("a", "running")], [question("q", "a"), item("m")]);
+    await pass(BURST_QUIET);
+    expect(shown.map(named)).toEqual([
+      "A session needs your answer: Session a",
+      "New in your mailbox: Item m",
+    ]);
+    /* the fleet lists only open items: one answered elsewhere leaves it, and
+       its node says so */
+    settledAtNode.add("q");
+    set([session("a", "running")], [item("m")]);
+    await pass(0);
+    expect(withdrawn).toEqual(["A session needs your answer: Session a"]);
+    mailboxSeen.open([item("m")]);
+    await pass(0);
+    expect(withdrawn).toEqual([
+      "A session needs your answer: Session a",
+      "New in your mailbox: Item m",
+    ]);
+  });
+
+  it("keeps an item's notice while its node is gone, refused or empty, and withdraws it once the node lists its mailbox without it", async () => {
+    withdrawable = () => true;
+    settledAtNode.add("q");
+    const { set } = start([session("a", "running")]);
+    set([session("a", "running")], [question("q", "a")]);
+    await pass(BURST_QUIET);
+    expect(shown.map(named)).toEqual(["A session needs your answer: Session a"]);
+    set([session("a", "running")], [], { listed: false });
+    await pass(0);
+    set([session("a", "running")], [], { connection: "refused" });
+    await pass(0);
+    set([], []);
+    await pass(0);
+    expect({ withdrawn, askedNode }).toEqual({ withdrawn: [], askedNode: [] });
+    set([session("a", "running")], []);
+    await pass(0);
+    expect(withdrawn).toEqual(["A session needs your answer: Session a"]);
+  });
+
+  it("keeps an item's notice when it leaves a listed mailbox but its node does not report it settled", async () => {
+    withdrawable = () => true;
+    const { set } = start([session("a", "running")]);
+    set([session("a", "running")], [question("q", "a")]);
+    await pass(BURST_QUIET);
+    /* read access to the mailbox alone was revoked, or the item's creator
+       deleted it: the mailbox reads empty while the node still lists */
+    set([session("a", "running")], []);
+    await pass(PACE);
+    set([session("a", "completed")], []);
+    await pass(PACE);
+    expect({ withdrawn, askedNode }).toEqual({ withdrawn: [], askedNode: ["q"] });
+    /* back in the mailbox, and out again: the node is asked again */
+    set([session("a", "completed")], [question("q", "a")]);
+    await pass(0);
+    settledAtNode.add("q");
+    set([session("a", "completed")], []);
+    await pass(0);
+    expect({ withdrawn, askedNode }).toEqual({
+      withdrawn: ["A session needs your answer: Session a"],
+      askedNode: ["q", "q"],
+    });
+  });
+
+  it("tells nothing that was seen already as it is told", async () => {
+    withdrawable = () => true;
+    const { set } = start([session("a", "running")]);
+    set([session("a", "completed")], [question("q", "a")]);
+    /* before the burst is told, another window shows the session, and the
+       question is answered elsewhere */
+    settledAtNode.add("q");
+    shownElsewhere(session("a", "completed"));
+    set([session("a", "completed")], []);
+    await pass(BURST_QUIET);
+    expect({ shown, withdrawn }).toEqual({ shown: [], withdrawn: [] });
+  });
+
+  it("withdraws a held item settled before its summary once its node answers, after the summary was posted", async () => {
+    withdrawable = () => true;
+    const { set } = start([session("a", "running")]);
+    set([session("a", "completed")]);
+    await pass(BURST_QUIET);
+    /* an item arrives while the pace window is open, and is held */
+    set([session("a", "completed")], [item("m")]);
+    await pass(BURST_QUIET);
+    /* it is dismissed on another device before the summary, and its node
+       answers only once the summary was posted */
+    holdingAnswers = true;
+    settledAtNode.add("m");
+    set([session("a", "completed")], []);
+    await pass(PACE);
+    expect({ shown: shown.map(named), withdrawn, askedNode }).toEqual({
+      shown: ["Session finished: Session a", "New in your mailbox: Item m"],
+      withdrawn: [],
+      askedNode: ["m"],
+    });
+    answers.forEach((give) => give());
+    await pass(0);
+    expect(withdrawn).toEqual(["New in your mailbox: Item m"]);
+  });
+
+  it("never lets a read made before an item came back answer for one made after it left again", async () => {
+    withdrawable = () => true;
+    const { set } = start([session("a", "running")]);
+    set([session("a", "running")], [item("m")]);
+    await pass(BURST_QUIET);
+    expect(shown.map(named)).toEqual(["New in your mailbox: Item m"]);
+    holdingAnswers = true;
+    /* it leaves, comes back open and leaves again while the first read waits */
+    set([session("a", "running")], []);
+    await pass(0);
+    set([session("a", "running")], [item("m")]);
+    await pass(0);
+    set([session("a", "running")], []);
+    await pass(0);
+    expect(askedNode).toEqual(["m", "m"]);
+    /* the first read answers from before it was settled, the second after */
+    answers[0]!();
+    await pass(0);
+    settledAtNode.add("m");
+    answers[1]!();
+    await pass(0);
+    expect(withdrawn).toEqual(["New in your mailbox: Item m"]);
+  });
+
+  it("asks the node again after a read that answered nothing", async () => {
+    withdrawable = () => true;
+    const { set } = start([session("a", "running")]);
+    set([session("a", "running")], [question("q", "a")]);
+    await pass(BURST_QUIET);
+    /* answered on another device while the read of its node fails */
+    settledAtNode.add("q");
+    failingReads = true;
+    set([session("a", "running")], []);
+    await pass(0);
+    expect({ withdrawn, askedNode }).toEqual({ withdrawn: [], askedNode: ["q"] });
+    failingReads = false;
+    set([session("a", "completed")], []);
+    await pass(0);
+    expect({ withdrawn, askedNode }).toEqual({
+      withdrawn: ["A session needs your answer: Session a"],
+      askedNode: ["q", "q"],
+    });
+  });
+
+  it("withdraws a worker's failure once the session that started it was seen", async () => {
+    withdrawable = () => true;
+    const starter = session("p", "completed", "rp");
+    const worker = (turnState: string) =>
+      session("w", turnState, "rw", {
+        startedBy: { nodeDid: NODE, sessionId: "p", requesterDid: null } as never,
+      });
+    const { set } = start([starter, worker("running")]);
+    set([starter, worker("failed")]);
+    await pass(BURST_QUIET);
+    expect(shown.map(named)).toEqual(["Worker failed: Session w"]);
+    shownHere(starter);
+    await pass(0);
+    expect(withdrawn).toEqual(["Worker failed: Session w"]);
+  });
+
+  it("tells a worker's failure though its starter was seen before it failed, and withdraws it only after a later look", async () => {
+    withdrawable = () => true;
+    const starter = session("p", "completed", "rp");
+    const worker = (turnState: string) =>
+      session("w", turnState, "rw", {
+        startedBy: { nodeDid: NODE, sessionId: "p", requesterDid: null } as never,
+      });
+    const { set } = start([starter, worker("running")]);
+    /* the person looked at the starter after its turn ended, before the
+       worker failed */
+    shownHere(starter);
+    set([starter, worker("failed")]);
+    await pass(BURST_QUIET);
+    expect(shown.map(named)).toEqual(["Worker failed: Session w"]);
+    await pass(PACE);
+    expect(withdrawn).toEqual([]);
+    /* the failure wakes the starter, and the person looks at it again */
+    const woken = session("p", "completed", "rwake");
+    set([woken, worker("failed")]);
+    shownHere(woken);
+    await pass(0);
+    expect(withdrawn).toEqual(["Worker failed: Session w"]);
+  });
+
+  it("keeps a notice whose replacement the system refused, and withdraws it once seen", async () => {
+    withdrawable = () => true;
+    const { set } = start([session("a", "running"), session("b", "running")]);
+    set([session("a", "completed"), session("b", "running")]);
+    await pass(BURST_QUIET);
+    expect(shown.map(named)).toEqual(["Session finished: Session a"]);
+    refusing = true;
+    set([session("a", "completed"), session("b", "completed")]);
+    await pass(PACE);
+    shownHere(session("a", "completed"));
+    await pass(0);
+    expect(withdrawn).toEqual(["Session finished: Session a"]);
+  });
+
+  it("never withdraws a notice that took the place of one seen while it was posted", async () => {
+    withdrawable = () => true;
+    const { set } = start([session("a", "running"), session("b", "running")]);
+    set([session("a", "completed"), session("b", "running")]);
+    await pass(BURST_QUIET);
+    set([session("a", "completed"), session("b", "completed")]);
+    heldShows = true;
+    await pass(PACE);
+    expect(shown.map((n) => [named(n), n.replaces])).toEqual([
+      ["Session finished: Session a", "finished"],
+      ["Session finished: Session b", "finished"],
+    ]);
+    /* the summary is still being posted in the place of the first notice */
+    shownHere(session("a", "completed"));
+    settling.forEach((settle) => settle());
+    await pass(0);
+    expect(withdrawn).toEqual([]);
+    shownHere(session("b", "completed"));
+    await pass(0);
+    expect(withdrawn).toEqual(["Session finished: Session b"]);
+  });
+
+  it("never withdraws on behalf of a notice the system took after another took its place", async () => {
+    withdrawable = () => true;
+    heldShows = true;
+    const { set } = start([session("a", "running"), session("b", "running")]);
+    set([session("a", "completed"), session("b", "running")]);
+    await pass(BURST_QUIET);
+    set([session("a", "completed"), session("b", "completed")]);
+    await pass(PACE);
+    expect(shown.map(named)).toEqual([
+      "Session finished: Session a",
+      "Session finished: Session b",
+    ]);
+    settling[0]!();
+    await pass(0);
+    shownHere(session("a", "completed"));
+    await pass(0);
+    expect(withdrawn).toEqual([]);
+    settling[1]!();
+    shownHere(session("b", "completed"));
+    await pass(0);
+    expect(withdrawn).toEqual(["Session finished: Session b"]);
+  });
+
+  it("withdraws a notice whose session was seen while it was posted", async () => {
+    withdrawable = () => true;
+    heldShows = true;
+    const { set } = start([session("a", "running")]);
+    set([session("a", "completed")]);
+    await pass(BURST_QUIET);
+    expect(shown.map(named)).toEqual(["Session finished: Session a"]);
+    shownHere(session("a", "completed"));
+    settling.forEach((settle) => settle());
+    await pass(0);
+    expect(withdrawn).toEqual(["Session finished: Session a"]);
+  });
+
+  it("settles a place whose post threw before the platform returned", async () => {
+    withdrawable = () => true;
+    const { set } = start([session("a", "running"), session("b", "running")]);
+    throwing = true;
+    set([session("a", "completed"), session("b", "running")]);
+    await pass(BURST_QUIET);
+    throwing = false;
+    set([session("a", "completed"), session("b", "completed")]);
+    await pass(PACE);
+    expect(shown.map(named)).toEqual(["Session finished: Session b"]);
+    shownHere(session("b", "completed"));
+    await pass(0);
+    expect(withdrawn).toEqual(["Session finished: Session b"]);
+  });
+
+  it("withdraws only what the platform can, leaving the rest to the person", async () => {
+    withdrawable = (n) => n.title !== "New in your mailbox";
+    const { set } = start([session("a", "running")]);
+    set([session("a", "running")], [question("q", "a"), item("m")]);
+    await pass(BURST_QUIET);
+    mailboxSeen.open([question("q", "a"), item("m")]);
+    await pass(0);
+    expect(withdrawn).toEqual(["A session needs your answer: Session a"]);
   });
 
   it("neither tells nor offers where the device has no system notifications", async () => {

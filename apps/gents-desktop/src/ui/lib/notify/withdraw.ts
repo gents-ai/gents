@@ -143,8 +143,10 @@ export function createWithdrawals(deps: WithdrawalDeps) {
   /* by place, how many posts are settling, and the newest the system took
      or left unanswered meanwhile */
   const settling = new Map<string, { posts: number; newest: number }>();
-  /* by item, the node's answer while the item is out of its mailbox */
-  const answers = new Map<string, "asking" | boolean>();
+  /* by item, the node's answer while the item is out of its mailbox, or
+     the read still asking for it: each read its own, so a read made before
+     the item came back never answers for one made after it left again */
+  const answers = new Map<string, symbol | boolean>();
   let count = 0;
   let stopped = false;
 
@@ -154,12 +156,13 @@ export function createWithdrawals(deps: WithdrawalDeps) {
       : about;
 
   const ask = (item: Item, key: string) => {
-    answers.set(key, "asking");
+    const read = Symbol(key);
+    answers.set(key, read);
     for (const oldest of answers.keys()) {
       if (answers.size <= ANSWERS_KEPT) break;
       answers.delete(oldest);
     }
-    const asking = () => !stopped && answers.get(key) === "asking";
+    const asking = () => !stopped && answers.get(key) === read;
     deps.settledAtNode(item).then(
       (terminal) => {
         if (!asking()) return;
