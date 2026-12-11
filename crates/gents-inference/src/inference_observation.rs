@@ -134,9 +134,7 @@ impl InferenceObservationRegistry {
                                 InferenceActivity::Waiting
                             }
                         }
-                        _ if entry.refused_model.is_some() => {
-                            InferenceActivity::CreditsRequired
-                        }
+                        _ if entry.refused_model.is_some() => InferenceActivity::CreditsRequired,
                         _ => InferenceActivity::Waiting,
                     }
                 }
@@ -204,10 +202,9 @@ impl InferenceObservationGuard {
                     ..
                 } => Some(model.clone()),
                 ProviderObservation::Retrying { reason: None, .. } => None,
-                ProviderObservation::Attempt { .. } => entry
-                    .refused_model
-                    .take()
-                    .filter(|_| turn == entry.turn),
+                ProviderObservation::Attempt { .. } => {
+                    entry.refused_model.take().filter(|_| turn == entry.turn)
+                }
             };
             entry.turn = turn;
             entry.attempt = attempt;
@@ -267,7 +264,10 @@ mod tests {
             }),
         });
         let refused = registry.snapshot(&key()).unwrap();
-        assert!(matches!(refused.activity, InferenceActivity::CreditsRequired));
+        assert!(matches!(
+            refused.activity,
+            InferenceActivity::CreditsRequired
+        ));
         assert_eq!(
             serde_json::to_value(refused.activity).unwrap(),
             "credits_required"
