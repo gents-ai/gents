@@ -96,7 +96,6 @@ num-traits = { version = "0.2", features = ["i128", "libm"] }
 object = { version = "0.40", default-features = false, features = ["read_core", "unaligned", "write"] }
 once_cell = { version = "1", features = ["critical-section"] }
 opentelemetry = { version = "0.32", default-features = false, features = ["metrics", "trace"] }
-oxc_data_structures = { version = "0.127", features = ["code_buffer", "fieldless_enum", "inline_string", "rope", "slice_iter", "stack"] }
 p2p = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7032e6100e44463b47c5286e3f776d3e5e221011", features = ["kms"] }
 pbkdf2 = { version = "0.12" }
 percent-encoding = { version = "2" }

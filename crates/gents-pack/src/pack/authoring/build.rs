@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use gents_fs_runner::beneath::{ChildKind, Intent, Located, OpenRoot, RootDir, Walk};
+use gents_fs_runner::beneath::{Access, ChildKind, Intent, Located, OpenRoot, RootDir, Walk};
 use serde::Serialize;
 use serde_json::json;
 
@@ -13,6 +13,7 @@ pub trait PluginCompiler {
     }
 
     fn load_and_validate(&self, owner: &str, dir: &Path) -> Result<()>;
+    /// Compiles the staged package `dir` into `out_path`, a file inside it.
     fn compile(&self, owner: &str, dir: &Path, out_path: &Path) -> Result<()>;
 }
 
@@ -142,7 +143,8 @@ fn pack_directory(
     shown: PathBuf,
 ) -> Result<BuildReport> {
     // A Page document the webview would refuse never gets packed.
-    let linted = super::check::lint_pack_pages(dir, manifest)?;
+    let checked = super::check::lint_pack_pages(dir, manifest)?;
+    let linted = checked.linted;
     let refused: Vec<String> = linted
         .iter()
         .filter(|(_, findings)| !findings.is_empty())
@@ -159,6 +161,14 @@ fn pack_directory(
         refused.join("\n")
     );
     let pages: Vec<String> = linted.into_iter().map(|(name, _)| name).collect();
+    for page in &checked.built {
+        let current = dir
+            .read(&page.output)
+            .is_ok_and(|held| held == page.module.as_bytes());
+        if !current {
+            publish(dir, &page.output, page.module.as_bytes())?;
+        }
+    }
 
     let mut packed = None;
     out.replace_with(|file| -> Result<()> {
@@ -281,10 +291,12 @@ where
     Ok(Some((source, entry)))
 }
 
-/// Compiles one plugin's source into its artifact. The source is mirrored
-/// through held handles into `target/plugins/<name>`, the compiler runs on
-/// that staged directory by its path, and its artifact is read back through
-/// the pack's handle.
+/// Compiles one plugin's source into its artifact. The declaration is
+/// validated before anything is staged, so its artifact names a path beneath
+/// the pack. The source is mirrored through held handles into
+/// `target/plugins/<name>`, the compiler runs on that staged directory by its
+/// path and writes into it, and what it wrote is read back through the staged
+/// handle and published into the pack through the pack's own.
 pub fn build_plugin(
     dir: impl OpenRoot,
     manifest: &PackManifest,
@@ -292,7 +304,9 @@ pub fn build_plugin(
     compiler: &dyn PluginCompiler,
 ) -> Result<()> {
     let dir = &dir.open_root()?;
-    let artifact_path = dir.path().join(&plugin.artifact);
+    plugin
+        .validate()
+        .with_context(|| format!("in the pack directory {}", dir.path().display()))?;
     let preflight = plugin_preflight(plugin, |path| dir.is_file(path), |path| dir.is_dir(path))
         .with_context(|| format!("in the pack directory {}", dir.path().display()))?;
     let Some((source, entry)) = preflight else {
@@ -302,12 +316,23 @@ pub fn build_plugin(
     let source = Path::new(source);
     let staged = dir.create_dir_all(Path::new("target").join("plugins").join(&plugin.name))?;
     mirror(dir, source, &staged)?;
+    let is_js_or_ts = matches!(
+        plugin.language.trim().to_ascii_lowercase().as_str(),
+        "js" | "javascript" | "ts" | "typescript"
+    );
+    let runtime_target_line = if is_js_or_ts
+        && (plugin.bind_dir.is_some() || !plugin.host_imports.is_empty() || plugin.actor.is_some())
+    {
+        "target = \"wasm32-wasip1\"\n"
+    } else {
+        ""
+    };
     write_if_changed(
         &staged,
         "afb.toml",
         format!(
             "[format]\nversion = \"1.0\"\n\n[package]\nname = {}\nnamespace = {}\nversion = {}\n\
-             language = {}\nentry = {}\n\n[runtime]\nmin = \"0.1.0\"\n",
+             language = {}\nentry = {}\n\n[runtime]\nmin = \"0.1.0\"\n{runtime_target_line}",
             toml_string(&plugin.name),
             toml_string(&manifest.metadata.namespace),
             toml_string(&manifest.version),
@@ -330,17 +355,24 @@ pub fn build_plugin(
             return Ok(());
         }
     }
+    let built = Path::new("target").join(STAGED_ARTIFACT);
+    staged.create_dir_all("target")?;
+    staged.remove_if_present(&built)?;
     compiler.load_and_validate(&owner, staged.path())?;
-    compiler.compile(&owner, staged.path(), &artifact_path)?;
-    let artifact = dir
-        .read(&plugin.artifact)
-        .with_context(|| format!("reading {}", artifact_path.display()))?;
+    compiler.compile(&owner, staged.path(), &staged.path().join(&built))?;
+    let artifact = staged
+        .read(&built)
+        .with_context(|| format!("reading {}", staged.path().join(&built).display()))?;
+    publish(dir, &plugin.artifact, &artifact)?;
     staged
         .write(&stamp, format!("{source_digest} {}", sha256_hex(&artifact)))
         .with_context(|| format!("writing {}", staged.path().join(&stamp).display()))
 }
 
 pub const BUILDER_ID: &str = concat!("gents/", env!("CARGO_PKG_VERSION"));
+
+/// The file, in a staged plugin's `target`, its compiler writes the artifact to.
+const STAGED_ARTIFACT: &str = "gents-build.afb";
 
 fn tree_digest(dir: &RootDir) -> Result<String> {
     use sha2::Digest;
@@ -445,6 +477,56 @@ fn mirror_level(
     Ok(())
 }
 
+/// Publishes `bytes` as the build output `relative` of `dir`: staged beside
+/// its name in the held directory and renamed over it, so a reader sees the
+/// old output or the new, and no file the name was linked to is written
+/// through. A symbolic link at the name, or a file with a second hard link,
+/// is refused: an output is its own file, never an alias of an authored one.
+pub(super) fn publish(dir: &RootDir, relative: impl AsRef<Path>, bytes: &[u8]) -> Result<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::MetadataExt as _;
+    let relative = relative.as_ref();
+    let shown = dir.path().join(relative);
+    let name = relative
+        .file_name()
+        .with_context(|| format!("the build output {} names no file", shown.display()))?;
+    let held = match relative.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => dir.create_dir_all(parent),
+        _ => Ok(dir.clone()),
+    }
+    .with_context(|| format!("opening the directory of {}", shown.display()))?;
+    let target = held
+        .without_links()
+        .locate_relative(Path::new(name), Intent::Create)
+        .with_context(|| {
+            format!(
+                "the build output {} is refused; it must be a regular file of its own",
+                shown.display()
+            )
+        })?;
+    if target.exists() {
+        let file = target
+            .open(Access::Read)
+            .with_context(|| format!("reading {}", shown.display()))?;
+        let links = file
+            .metadata()
+            .with_context(|| format!("reading {}", shown.display()))?
+            .nlink();
+        anyhow::ensure!(
+            links == 1,
+            "the build output {} is a hard link to another file; remove it so the build can \
+             write a file of its own",
+            shown.display()
+        );
+    }
+    target
+        .replace_with(|file| -> Result<()> {
+            file.write_all(bytes)?;
+            Ok(())
+        })
+        .with_context(|| format!("writing {}", shown.display()))
+}
+
 fn write_if_changed(dir: &RootDir, name: impl AsRef<Path>, bytes: &[u8]) -> Result<()> {
     let name = name.as_ref();
     if dir.read(name).is_ok_and(|current| current == bytes) {
@@ -457,7 +539,7 @@ fn write_if_changed(dir: &RootDir, name: impl AsRef<Path>, bytes: &[u8]) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::RefusingCompiler;
+    use crate::test_support::{RefusingCompiler, WritingCompiler};
 
     #[test]
     fn preflight_names_the_file_whose_absence_refuses_the_plugin() {
@@ -874,6 +956,94 @@ mod tests {
         for report in &reports {
             assert!(report.out.is_file());
         }
+    }
+
+    fn write_js_plugin_pack(root: &Path, artifact: &str) -> PackManifest {
+        write_plugin_pack(
+            root,
+            "shipping_plugins",
+            json!({
+                "name": "format_check",
+                "description": "Checks formatting",
+                "artifact": artifact,
+                "source": "plugin_src",
+                "language": "js",
+                "input_schema": {"type": "object", "properties": {}},
+            }),
+        );
+        std::fs::create_dir_all(root.join("plugin_src/source")).unwrap();
+        std::fs::write(
+            root.join("plugin_src/source/main.js"),
+            b"module.exports = (input) => input;\n",
+        )
+        .unwrap();
+        serde_json::from_slice(&std::fs::read(root.join("manifest.json")).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_plugin_artifact_outside_the_pack_is_refused_before_anything_is_built() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("shipping_plugins");
+        let absolute = folder.path().join("absolute.afb");
+        for artifact in ["../escape.afb".to_owned(), absolute.display().to_string()] {
+            let manifest = write_js_plugin_pack(&root, &artifact);
+            let compiler = WritingCompiler::new(b"built artifact");
+
+            let error = build_plugin(&root, &manifest, &manifest.metadata.plugins[0], &compiler)
+                .unwrap_err();
+            assert!(
+                format!("{error:#}").contains("unsafe plugin artifact path"),
+                "{artifact}: {error:#}"
+            );
+            assert!(
+                compiler.outputs().is_empty(),
+                "{artifact}: the declaration is refused before the compiler runs"
+            );
+            assert!(
+                !root.join("target").exists(),
+                "{artifact}: nothing is staged"
+            );
+            assert!(!folder.path().join("escape.afb").exists());
+            assert!(!absolute.exists());
+        }
+    }
+
+    #[test]
+    fn a_built_artifact_is_written_in_the_staging_directory_and_published_into_the_pack() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("shipping_plugins");
+        let manifest = write_js_plugin_pack(&root, "plugins/format_check.afb");
+        let compiler = WritingCompiler::new(b"built artifact");
+
+        build_plugin(&root, &manifest, &manifest.metadata.plugins[0], &compiler).unwrap();
+        let staged = root
+            .canonicalize()
+            .unwrap()
+            .join("target/plugins/format_check");
+        assert_eq!(
+            compiler.outputs(),
+            vec![staged.join("target").join(STAGED_ARTIFACT)]
+        );
+        assert_eq!(
+            std::fs::read(root.join("plugins/format_check.afb")).unwrap(),
+            b"built artifact"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_at_the_artifact_name_is_refused_and_what_it_names_is_left_alone() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("shipping_plugins");
+        let manifest = write_js_plugin_pack(&root, "plugins/format_check.afb");
+        let outside = folder.path().join("outside.afb");
+        std::fs::write(&outside, b"not the pack's").unwrap();
+        std::fs::create_dir_all(root.join("plugins")).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("plugins/format_check.afb")).unwrap();
+        let compiler = WritingCompiler::new(b"built artifact");
+
+        build_plugin(&root, &manifest, &manifest.metadata.plugins[0], &compiler).unwrap_err();
+        assert_eq!(std::fs::read(&outside).unwrap(), b"not the pack's");
     }
 
     #[test]

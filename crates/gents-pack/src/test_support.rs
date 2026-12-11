@@ -311,6 +311,51 @@ impl crate::pack::authoring::build::PluginCompiler for RefusingCompiler {
     }
 }
 
+/// Writes `artifact` to the output path each build hands it and records the
+/// path.
+#[derive(Clone)]
+pub struct WritingCompiler {
+    artifact: Vec<u8>,
+    outputs: std::sync::Arc<std::sync::Mutex<Vec<std::path::PathBuf>>>,
+}
+
+impl WritingCompiler {
+    pub fn new(artifact: &[u8]) -> Self {
+        Self {
+            artifact: artifact.to_vec(),
+            outputs: std::sync::Arc::default(),
+        }
+    }
+
+    /// Every output path a build has handed this compiler, in order.
+    pub fn outputs(&self) -> Vec<std::path::PathBuf> {
+        self.outputs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl crate::pack::authoring::build::PluginCompiler for WritingCompiler {
+    fn load_and_validate(&self, _owner: &str, _dir: &std::path::Path) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    fn compile(
+        &self,
+        _owner: &str,
+        _dir: &std::path::Path,
+        out_path: &std::path::Path,
+    ) -> anyhow::Result<()> {
+        self.outputs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(out_path.to_path_buf());
+        std::fs::write(out_path, &self.artifact)?;
+        Ok(())
+    }
+}
+
 pub struct NoPlugins;
 
 impl crate::pack::authoring::build::PluginCompiler for NoPlugins {

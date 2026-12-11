@@ -202,7 +202,7 @@ fn mask(source: &str) -> Masked {
         /* code */
         match b {
             b'/' if i + 1 < n && bytes[i + 1] == b'/' => {
-                while i < n && bytes[i] != b'\n' {
+                while i < n && !ends_line_comment(&bytes[i..]) {
                     blank_both(&mut code, &mut text, bytes[i]);
                     i += 1;
                 }
@@ -320,6 +320,12 @@ fn mask(source: &str) -> Masked {
 
 /* the byte after a regex literal that opens at `slash`, or `None` when the
 line ends first (then the slash divides): one scan, never a rescan */
+/// Whether `rest` starts with a JavaScript line terminator, which ends a `//`
+/// comment: a line feed, a carriage return, or U+2028 or U+2029.
+fn ends_line_comment(rest: &[u8]) -> bool {
+    matches!(rest, [b'\n' | b'\r', ..] | [0xE2, 0x80, 0xA8 | 0xA9, ..])
+}
+
 fn regex_end(bytes: &[u8], slash: usize) -> Option<usize> {
     let mut j = slash + 1;
     let mut in_class = false;

@@ -12,7 +12,7 @@ const HELP: &str = r#"ux preview: render a UX plugin's page in the real sandbox 
 
   ux preview PLUGIN [--viewport WxH]
 
-PLUGIN is a listing id (page/ID for a page document), a plugin's or page's name, or a path to a plugin.js inside your tool root (file tools granted); a path previews that file under the grants of the installed plugin with the same id.
+PLUGIN is a listing id (page/ID for a page document), a plugin's or page's name, or a path to a page file inside your tool root (file tools granted; a .tsx, .ts, .jsx or .mts entry is compiled with the files it imports by relative path); a path previews that file under the grants of the installed plugin with the same id.
 The report names console errors, the visible text, elements clipped or past the viewport, CSS variables the sandbox does not define, low-contrast text, and each data call and its rows or error. It writes PNGs and report.json under the home.
 Example: {"argv":["ux","preview","examples/board_pack/board"]}"#;
 
@@ -43,7 +43,7 @@ impl ConfigCommandTool {
             "ux preview accepts PLUGIN and options.viewport only; see [\"ux\",\"preview\",\"--help\"]"
         );
         let [plugin] = parsed.positionals.as_slice() else {
-            bail!("ux preview needs one PLUGIN: a listing id, a plugin's name or a plugin.js path; see [\"ux\",\"preview\",\"--help\"]");
+            bail!("ux preview needs one PLUGIN: a listing id, a plugin's name or a page file path; see [\"ux\",\"preview\",\"--help\"]");
         };
         let viewport = parsed
             .one("viewport")?
@@ -74,7 +74,7 @@ impl ConfigCommandTool {
                     .and_then(|context| context.locate_existing_file(plugin))
                     .with_context(|| {
                         format!(
-                            "no page {plugin:?}, and it is not a page.js this agent may read: a draft path is read inside your effective tool root with file tools granted. [\"ux\",\"list\"] names the installed pages"
+                            "no page {plugin:?}, and it is not a page file this agent may read: a draft path is read inside your effective tool root with file tools granted. [\"ux\",\"list\"] names the installed pages"
                         )
                     })?,
             ),
