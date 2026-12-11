@@ -201,7 +201,10 @@ UDP address, under a key kept in `hub-secret-key` in the home. On a shared
 home its entry in the device list names the hub, and every device's node
 names the hubs its list names unless `--p2p-hub` (or `network.json`) names
 hubs, which replace them. A device's list changes only by pairing, so a hub
-started after a device paired is not in that device's list.
+started after a device paired is not in that device's list. The relay
+admits the server's own PINC peer and the paired PINC peers recorded when
+the server starts. Restart the relay after a device pair, removal, or
+PINC key change to refresh its member list.
 
 ## Read the documents assigned to a node
 

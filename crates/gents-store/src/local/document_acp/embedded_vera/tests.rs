@@ -41,6 +41,7 @@ fn deployment(consensus_key: &str) -> Deployment {
     Deployment {
         consensus_key: consensus_key.into(),
         keys: Some(crate::local::document_acp::HeldKeys::Sealed),
+        joined: false,
         connection: Default::default(),
         transport: None,
         listen: None,
@@ -102,7 +103,8 @@ fn initial_administration_matches_the_lean_model() {
     let node = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
     let dealer = vera_embedded::DeviceKey::generate().unwrap();
     family::replay(|input| {
-        let deployment = super::deployment(node, input.shared.then_some(&account), Some(&dealer));
+        let deployment =
+            super::deployment(node, input.shared.then_some(&account), Some(&dealer), false);
         let administrator = match deployment.operator_keys.as_slice() {
             [only] if only == account.as_str() => super::Administrator::Account,
             [only] if only == node => super::Administrator::Node,
@@ -128,7 +130,7 @@ fn v2_genesis_ids_match_its_seeds() {
     let account =
         identity::Did::new("did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76").unwrap();
     let device = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
-    let deployment = super::deployment(device, Some(&account), None);
+    let deployment = super::deployment(device, Some(&account), None, false);
     let ids = HomePolicyIds::embedded_vera_transport_v2();
     assert_eq!(deployment.policies.len(), BuiltInPolicy::ALL.len());
     for (seed, policy) in deployment.policies.iter().zip(BuiltInPolicy::ALL) {

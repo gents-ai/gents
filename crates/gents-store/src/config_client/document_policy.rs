@@ -289,7 +289,7 @@ mod vera_policy_tests {
                 &StoreKey::from_host(&[19; 32])?,
                 DocumentAcp::Vera,
                 &node_key,
-                &VeraConnection::Solo,
+                &VeraConnection::default(),
             )
             .await?
             .0

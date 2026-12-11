@@ -26,6 +26,7 @@ fn recorded(connection: VeraConnection, devices: Vec<HomeDevice>) -> tempfile::T
         &Deployment {
             consensus_key: "recorded".into(),
             keys: Some(crate::local::document_acp::HeldKeys::Sealed),
+            joined: false,
             connection,
             transport: None,
             listen: devices.first().map(|device| device.address),
@@ -70,7 +71,7 @@ fn a_shared_home_lists_each_device_once() {
 
 #[test]
 fn a_home_on_one_device_lists_none() {
-    let data = recorded(VeraConnection::Solo, Vec::new());
+    let data = recorded(VeraConnection::default(), Vec::new());
     assert!(recorded_devices(data.path()).unwrap().is_empty());
     assert!(matches!(
         list_device(data.path(), device("bb", 4001, DevicePart::Backup)),
@@ -103,7 +104,7 @@ fn an_always_on_device_lists_its_hub_for_the_others() {
 
     list_own_hub(data.path(), "did:key:z6Mkaa", None).unwrap();
     assert!(listed_hubs(data.path()).unwrap().is_empty());
-    let solo = recorded(VeraConnection::Solo, Vec::new());
+    let solo = recorded(VeraConnection::default(), Vec::new());
     assert!(matches!(
         list_own_hub(solo.path(), "did:key:z6Mkaa", Some(hub)),
         Err(DocumentAcpError::NotShared)

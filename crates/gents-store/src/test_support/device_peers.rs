@@ -1,7 +1,7 @@
 //! The account's other devices as a switch asks them, reached in process:
 //! a running home's own desk, or a device that answers nothing.
 
-use vera_embedded::{DeviceApproval, TermCertificate, TermChange};
+use vera_embedded::{AdministrativeRequest, DeviceApproval, TermCertificate, TermChange};
 
 use crate::local::document_acp::{
     ApprovalError, DevicePeer, HomeDesk, Standing, TakeOverError, TermApprover,
@@ -42,6 +42,39 @@ impl DevicePeer for HomePeer {
             .map_err(|error| ApprovalError::Unreached(Box::new(error)))
     }
 
+    async fn voter_enrollment(
+        &self,
+        expires_at: u64,
+    ) -> Result<AdministrativeRequest, ApprovalError> {
+        self.desk
+            .voter_enrollment(expires_at)
+            .await
+            .map_err(|error| ApprovalError::Unreached(Box::new(error)))
+    }
+
+    async fn transport_enrollment(
+        &self,
+        context: vera_embedded::DeviceTransportEnrollmentContext,
+        retained: Option<[u8; 32]>,
+    ) -> Result<crate::local::document_acp::device_transport::StagedDeviceTransport, ApprovalError>
+    {
+        self.desk
+            .stage_validator_transport(context, retained)
+            .await
+            .map_err(|error| ApprovalError::Unreached(error.into()))
+    }
+
+    async fn install_transport_binding(
+        &self,
+        context: vera_embedded::DeviceTransportEnrollmentContext,
+        evidence: vera_embedded::DeviceTransportEvidence,
+    ) -> Result<(), ApprovalError> {
+        self.desk
+            .install_validator_transport(context, evidence)
+            .await
+            .map_err(|error| ApprovalError::Unreached(error.into()))
+    }
+
     async fn take_over(&self, certificate: &TermCertificate) -> Result<(), TakeOverError> {
         self.desk.take_over(certificate.clone()).await
     }
@@ -68,6 +101,10 @@ impl DevicePeer for GonePeer {
     }
 
     async fn standing(&self) -> Result<Standing, ApprovalError> {
+        Err(ApprovalError::Unreached(Box::new(Gone)))
+    }
+
+    async fn voter_enrollment(&self, _: u64) -> Result<AdministrativeRequest, ApprovalError> {
         Err(ApprovalError::Unreached(Box::new(Gone)))
     }
 
@@ -108,6 +145,13 @@ impl DevicePeer for UnconfirmedTakeoverPeer {
         self.inner.standing().await
     }
 
+    async fn voter_enrollment(
+        &self,
+        expires_at: u64,
+    ) -> Result<AdministrativeRequest, ApprovalError> {
+        self.inner.voter_enrollment(expires_at).await
+    }
+
     async fn take_over(&self, _: &TermCertificate) -> Result<(), TakeOverError> {
         Err(TakeOverError::Unconfirmed(Box::new(Gone)))
     }
@@ -131,6 +175,10 @@ impl DevicePeer for SignedRefusalPeer {
     }
 
     async fn standing(&self) -> Result<Standing, ApprovalError> {
+        Err(ApprovalError::AnsweredRefused("Stale".to_owned()))
+    }
+
+    async fn voter_enrollment(&self, _: u64) -> Result<AdministrativeRequest, ApprovalError> {
         Err(ApprovalError::AnsweredRefused("Stale".to_owned()))
     }
 

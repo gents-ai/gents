@@ -1,10 +1,12 @@
 //! Moving a shared home's active role to another of the account's devices
 //! (`TermApproval` in the Lean model, `tla/TermApproval.tla`).
 //!
-//! A switch starts a term, which a certificate approves: the outgoing and
-//! the incoming device approve a handover between them, each with its
-//! transport key, and the account key approves the switch of a device left
-//! alone. The certificate is then given to the incoming device, which takes
+//! A switch starts a term, which a certificate approves: a majority of the
+//! home's listed devices, and never fewer than two, each with its transport
+//! key, or the account key for a device left alone. Every listed device
+//! that answers is asked, and the count needed is the one the node
+//! verifies the certificate with. The certificate is then given to the
+//! incoming device, which takes
 //! the home over (`Node::take_over_embedded_vera`), and to the outgoing one,
 //! which follows it (`HostedNode::follow`).
 
@@ -121,6 +123,13 @@ pub(super) async fn by_account(
         .sign_as_account(account, &change.signing_digest())
         .await
         .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+    account_certificate(change, signature)
+}
+
+pub(super) fn account_certificate(
+    change: TermChange,
+    signature: Vec<u8>,
+) -> Result<TermCertificate> {
     let signature: [u8; 64] = signature.try_into().map_err(|_| {
         DocumentAcpError::NotMoved("the account's signature is not 64 bytes".into())
     })?;
@@ -146,32 +155,75 @@ async fn resumed(
     error
 }
 
+/// The certificate of `change`, approved by this device's `hosted` node and
+/// by the `others` as they answer, until they are the majority of listed
+/// devices the node verifies it with. With too few approvals the
+/// error is the approval of another change when a device reported one, and
+/// otherwise the first refusal.
+pub(super) async fn by_majority(
+    hosted: &defra_node::EmbeddedVeraNode,
+    change: TermChange,
+    others: &[&dyn TermApprover],
+) -> std::result::Result<TermCertificate, ApprovalError> {
+    let own = TermApprover::approve_term(hosted, &change).await?;
+    let required = hosted
+        .term_approvals_required(&change)
+        .await
+        .map_err(ApprovalError::of_node)?;
+    let mut answers: futures::stream::FuturesUnordered<_> = others
+        .iter()
+        .map(|other| other.approve_term(&change))
+        .collect();
+    let mut approvals = vec![own];
+    let mut refusals = Vec::new();
+    while approvals.len() < required {
+        match futures::StreamExt::next(&mut answers).await {
+            Some(Ok(approval)) => approvals.push(approval),
+            Some(Err(error)) => refusals.push(error),
+            None => break,
+        }
+    }
+    drop(answers);
+    if approvals.len() >= required {
+        return Ok(TermCertificate::by_devices(change, approvals));
+    }
+    let other = refusals
+        .iter()
+        .position(|error| matches!(error, ApprovalError::ApprovedOther(_)))
+        .unwrap_or(0);
+    Err(if refusals.is_empty() {
+        ApprovalError::Refused("too few of the home's devices were asked".to_owned())
+    } else {
+        refusals.swap_remove(other)
+    })
+}
+
 /// On the active device, whose running node is `node`: hand the home over
 /// to the listed device with transport key `successor` (lowercase
-/// hexadecimal), which `incoming` asks for its approval, and return the
-/// certificate to give it and this device.
+/// hexadecimal) and return the certificate to give it and this device. The
+/// `others` are the home's other devices, the successor among them, each
+/// asked for its approval.
 ///
-/// This device and the successor approve the change. A successor that
-/// approved another change for the term never approves this one: the switch
-/// moves to the next term, which the account key approves when `account`
-/// is at hand. Any other refusal gives the switch up, and this device
-/// proposes again.
+/// A device that approved another change for the term never approves this
+/// one: when that leaves too few approvals the switch moves to the next
+/// term, which the account key approves when `account` is at hand. Any
+/// other shortfall gives the switch up, and this device proposes again.
 pub async fn hand_over(
     node: &defra_node::Node,
     successor: &str,
-    incoming: &dyn TermApprover,
+    others: &[&dyn TermApprover],
     account: Option<Account<'_>>,
 ) -> Result<TermCertificate> {
-    hand_over_bounded(node, successor, incoming, account, None).await
+    hand_over_bounded(node, successor, others, account, None).await
 }
 
-/// [`hand_over`] with an optional `deadline` bounding the peer approval RPC so
+/// [`hand_over`] with an optional `deadline` bounding the approval RPCs so
 /// a timeout before a certificate is assembled always resumes proposals cleanly
 /// rather than abandoning Vera in a paused handover state.
 pub(crate) async fn hand_over_bounded(
     node: &defra_node::Node,
     successor: &str,
-    incoming: &dyn TermApprover,
+    others: &[&dyn TermApprover],
     account: Option<Account<'_>>,
     deadline: Option<nuclei::time::Instant>,
 ) -> Result<TermCertificate> {
@@ -186,26 +238,19 @@ pub(crate) async fn hand_over_bounded(
             None => Err(resumed(hosted, DocumentAcpError::MoveNeedsAccount).await),
         },
         Approvers::Devices => {
-            let own = match TermApprover::approve_term(hosted, &change).await {
-                Ok(own) => own,
-                Err(error) => {
-                    return Err(resumed(hosted, DocumentAcpError::NotMoved(Box::new(error))).await)
-                }
+            let collected = by_majority(hosted, change, others);
+            let answer = match deadline {
+                Some(deadline) => match nuclei::time::timeout_at(deadline, collected).await {
+                    Ok(answer) => answer,
+                    Err(_) => Err(ApprovalError::Unreached(Box::new(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "term approvals exceeded handover budget",
+                    )))),
+                },
+                None => collected.await,
             };
-            let peer_answer = match deadline {
-                Some(deadline) => {
-                    match nuclei::time::timeout_at(deadline, incoming.approve_term(&change)).await {
-                        Ok(answer) => answer,
-                        Err(_) => Err(ApprovalError::Unreached(Box::new(std::io::Error::new(
-                            std::io::ErrorKind::TimedOut,
-                            "peer term approval exceeded handover budget",
-                        )))),
-                    }
-                }
-                None => incoming.approve_term(&change).await,
-            };
-            let error = match peer_answer {
-                Ok(theirs) => return Ok(TermCertificate::by_devices(change, vec![own, theirs])),
+            let error = match answer {
+                Ok(certificate) => return Ok(certificate),
                 Err(error) => error,
             };
             let (refusal, approved) = refusal_of(&error);

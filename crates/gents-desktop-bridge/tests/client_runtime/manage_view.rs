@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use gents_desktop_bridge::client_runtime::ClientRuntime;
 use gents_documents::{
     Agent, InferenceBackend, InferenceProfile, Node, Schedule, SkillDocument, Task, Tools, Trigger,
@@ -382,6 +382,7 @@ async fn enrolled_desktop_saves_agent_with_on_prem_profile() -> Result<()> {
     }))?;
     core.save_agent(&edited_owner_agent, None).await?;
 
+    let mut updates = core.stores().ensure(node_did).subscribe();
     core.patch_config_components(
         node_did,
         &[(
@@ -395,21 +396,31 @@ async fn enrolled_desktop_saves_agent_with_on_prem_profile() -> Result<()> {
     )
     .await?;
 
-    let snapshot = core.stores().snapshot(node_did);
-    for (did, expected_profile) in [
+    let expected = [
         (&binding_save.agent_did, "profile-local-3"),
         (&binding_components.agent_did, "profile-local-3"),
         (&binding_patch.agent_did, "profile-local-keyed"),
         (&owner_agent_binding.agent_did, "profile-desktop"),
-    ] {
-        assert!(
-            snapshot
-                .agents
-                .iter()
-                .any(|row| row.agent_did == *did && row.inference_profile_id == expected_profile),
-            "expected agent {did} with profile {expected_profile} in desktop snapshot"
-        );
-    }
+    ];
+    nuclei::time::timeout(gents_store::test_support::STALL_CEILING, async {
+        loop {
+            let snapshot = core.stores().snapshot(node_did);
+            if expected.iter().all(|(did, profile)| {
+                snapshot
+                    .agents
+                    .iter()
+                    .any(|row| row.agent_did == **did && row.inference_profile_id == *profile)
+            }) {
+                return Ok::<(), anyhow::Error>(());
+            }
+            updates
+                .changed()
+                .await
+                .context("desktop store observer closed")?;
+        }
+    })
+    .await
+    .context("desktop snapshot did not publish the saved agent profiles")??;
 
     // Deleting a backend referenced by a profile refuses once and logs to desktop-errors.log.
     let error = core

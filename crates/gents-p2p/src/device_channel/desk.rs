@@ -3,10 +3,13 @@
 use std::net::SocketAddr;
 
 use defra_node::defra_pinc::parse_public_peer_addr;
+use gents_store::local::document_acp::device_transport::StagedDeviceTransport;
 use gents_store::local::document_acp::{
     ApprovalError, DocumentAcpError, HomeDesk, RelayedAddress, Standing, TakeOverError,
 };
-use vera_embedded::{DeviceApproval, TermCertificate, TermChange};
+use vera_embedded::{
+    DeviceApproval, DeviceTransportEnrollmentContext, TermCertificate, TermChange,
+};
 
 /// This device, as the channel between the account's devices reaches it.
 #[async_trait::async_trait]
@@ -35,6 +38,28 @@ pub trait Desk: Send + Sync {
     /// `asker`, which an answer to `asker`'s refresh relays.
     async fn relayable_addresses(&self, asker: &str) -> Vec<RelayedAddress>;
     async fn standing(&self) -> Result<Standing, ApprovalError>;
+    async fn voter_enrollment(
+        &self,
+        expires_at: u64,
+    ) -> Result<vera_embedded::AdministrativeRequest, ApprovalError>;
+    async fn transport_enrollment(
+        &self,
+        _context: DeviceTransportEnrollmentContext,
+        _retained: Option<[u8; 32]>,
+    ) -> Result<StagedDeviceTransport, ApprovalError> {
+        Err(ApprovalError::Refused(
+            "hybrid transport enrollment is unavailable".into(),
+        ))
+    }
+    async fn install_transport_binding(
+        &self,
+        _context: DeviceTransportEnrollmentContext,
+        _evidence: vera_embedded::DeviceTransportEvidence,
+    ) -> Result<(), ApprovalError> {
+        Err(ApprovalError::Refused(
+            "hybrid transport installation is unavailable".into(),
+        ))
+    }
     async fn approve_term(
         &self,
         sender: &str,
@@ -95,6 +120,35 @@ impl Desk for HomeDesk {
         HomeDesk::standing(self)
             .await
             .map_err(|error| ApprovalError::Unreached(Box::new(error)))
+    }
+
+    async fn voter_enrollment(
+        &self,
+        expires_at: u64,
+    ) -> Result<vera_embedded::AdministrativeRequest, ApprovalError> {
+        HomeDesk::voter_enrollment(self, expires_at)
+            .await
+            .map_err(|error| ApprovalError::Refused(error.to_string()))
+    }
+
+    async fn transport_enrollment(
+        &self,
+        context: DeviceTransportEnrollmentContext,
+        retained: Option<[u8; 32]>,
+    ) -> Result<StagedDeviceTransport, ApprovalError> {
+        HomeDesk::stage_validator_transport(self, context, retained)
+            .await
+            .map_err(|error| ApprovalError::Refused(error.to_string()))
+    }
+
+    async fn install_transport_binding(
+        &self,
+        context: DeviceTransportEnrollmentContext,
+        evidence: vera_embedded::DeviceTransportEvidence,
+    ) -> Result<(), ApprovalError> {
+        HomeDesk::install_validator_transport(self, context, evidence)
+            .await
+            .map_err(|error| ApprovalError::Refused(error.to_string()))
     }
 
     async fn approve_term(

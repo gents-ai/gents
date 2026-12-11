@@ -271,6 +271,13 @@ impl KeyIdentity {
         crate::config_client::ClientSigningCapability::from_ed25519_key(&key)
     }
 
+    #[cfg(all(test, feature = "vera"))]
+    pub(crate) fn ed25519_seed(&self) -> zeroize::Zeroizing<[u8; 32]> {
+        let bytes = zeroize::Zeroizing::new(self.identity.private_key_bytes());
+        let key = crypto::Ed25519PrivateKey::from_bytes(&bytes).expect("fixture Ed25519 keypair");
+        zeroize::Zeroizing::new(key.underlying().to_bytes())
+    }
+
     fn from_raw_identity(
         identity: RawIdentity,
         service_account: Option<ServiceAccount>,

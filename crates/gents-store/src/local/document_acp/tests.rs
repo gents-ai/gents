@@ -74,6 +74,7 @@ fn admission_matches_the_lean_model() {
                     &Deployment {
                         consensus_key: "recorded".into(),
                         keys: Some(super::HeldKeys::Sealed),
+                        joined: false,
                         connection: Default::default(),
                         transport: None,
                         listen: None,
@@ -145,6 +146,43 @@ fn the_choice_round_trips_through_the_init_config() {
     let config: StoredInitConfig = serde_json::from_value(recorded.clone()).unwrap();
     assert_eq!(config.document_acp, DocumentAcp::Vera);
     assert_eq!(serde_json::to_value(&config).unwrap(), recorded);
+}
+
+#[test]
+fn embedded_vera_deployment_records_preserve_sealed_bulletin_opt_in() {
+    use super::{recorded_deployment, VeraConnection};
+
+    let ordinary = serde_json::json!({"role": "solo"});
+    let connection: VeraConnection = serde_json::from_value(ordinary.clone()).unwrap();
+    assert_eq!(
+        connection,
+        VeraConnection::Solo {
+            sealed_bulletin: false
+        }
+    );
+    assert_eq!(serde_json::to_value(&connection).unwrap(), ordinary);
+
+    let mut sealed = ordinary;
+    sealed["sealed_bulletin"] = true.into();
+    let deployment = Deployment {
+        consensus_key: "recorded".into(),
+        keys: Some(super::HeldKeys::Sealed),
+        joined: false,
+        connection: serde_json::from_value(sealed.clone()).unwrap(),
+        transport: None,
+        listen: None,
+        interface: None,
+        dialable: None,
+        devices: Vec::new(),
+        membership: None,
+        pending: None,
+        pending_handover: None,
+    };
+    let store = tempfile::tempdir().unwrap();
+    record(store.path(), &deployment).unwrap();
+    let reopened = recorded_deployment(store.path()).unwrap().unwrap();
+    assert_eq!(reopened, deployment);
+    assert_eq!(serde_json::to_value(&reopened.connection).unwrap(), sealed);
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -498,6 +536,7 @@ fn record_compatibility_matches_the_lean_model() {
             RecordLayout::Current => serde_json::to_vec(&Deployment {
                 consensus_key: "recorded".into(),
                 keys: Some(super::HeldKeys::Sealed),
+                joined: false,
                 connection: Default::default(),
                 transport: None,
                 listen: None,
@@ -617,6 +656,7 @@ fn concurrent_deployment_updates_lose_no_fields_or_corrupt_record() {
         &Deployment {
             consensus_key: "recorded".into(),
             keys: Some(super::HeldKeys::Sealed),
+            joined: false,
             connection: super::VeraConnection::Shared {
                 account,
                 device: super::SharedDevice::Active,

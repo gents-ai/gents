@@ -115,11 +115,13 @@ async fn vera_runtime() -> anyhow::Result<VeraRuntime> {
                     }))
             })
             .with_embedded_vera(EmbeddedVeraConfig {
+                transport: defra_node::EmbeddedVeraTransport::default(),
                 device: defra_node::EmbeddedVeraDevice::Alone,
                 dialable: None,
                 data_dir: directory.path().join("vera"),
                 deployment: EmbeddedVeraDeployment {
                     chain_id: 9413,
+                    sealed_bulletin: false,
                     threshold: 1,
                     devices: Vec::new(),
                     operator_keys: vec![

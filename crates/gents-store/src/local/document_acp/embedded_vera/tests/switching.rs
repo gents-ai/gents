@@ -116,9 +116,13 @@ async fn start_active(
             dialable: None,
         },
         account,
+        false,
         &StoreKey::from_host(&[23; 32])?,
         &node,
-        Role::Active(Keys::Deal(Box::new(own))),
+        Role::Active {
+            keys: Keys::New(Box::new(own)),
+            record: None,
+        },
         &devices,
     )?;
     let builder = defra_node::Node::builder()
@@ -139,8 +143,6 @@ async fn active_home(
     let record = active
         .embedded_vera()
         .expect("the home runs its node")
-        .export()
-        .await?
         .record()
         .to_vec();
     Ok((active, record, listen, own_key))

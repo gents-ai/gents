@@ -51,9 +51,18 @@ impl DeviceHome {
     /// Create the home as `account`'s shared home with this device active,
     /// as `gents init --shared` creates it.
     pub async fn create_active(&self, account: &ClientSigningCapability) -> anyhow::Result<()> {
+        self.create_active_with_bulletin(account, false).await
+    }
+
+    pub async fn create_active_with_bulletin(
+        &self,
+        account: &ClientSigningCapability,
+        sealed_bulletin: bool,
+    ) -> anyhow::Result<()> {
         let did = identity::Did::new(account.did())?;
         FreshBackendStore::observe(&self.data, &self.lock)
             .await?
+            .with_shared_sealed_bulletin(sealed_bulletin)
             .initialize_with_connection(
                 &self.key,
                 &self.identity,

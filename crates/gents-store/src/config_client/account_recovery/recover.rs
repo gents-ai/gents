@@ -15,7 +15,7 @@ use crate::local::file_lock::FileLock;
 /// What the account key signed: one holder and cut per account, genesis and
 /// term.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct RecordedRecoveryVote {
+pub(crate) struct RecordedRecoveryVote {
     account: String,
     genesis: String,
     term: u64,
@@ -70,24 +70,7 @@ impl GraphqlEndpoint {
         .await?;
         verify_proposal(&proposal, status_genesis, held_genesis.as_deref(), expected)?;
 
-        let vote = RecordedRecoveryVote {
-            account: account.to_string(),
-            genesis: proposal.genesis_hex(),
-            term: proposal.term(),
-            holder: proposal.holder_key(),
-            cut_height: proposal.cut_height(),
-            cut_block: proposal.cut_block_hex(),
-        };
-        let votes = paths.account_recovery_votes_path();
-        let lock = paths.account_recovery_votes_lock_path();
-        let recorded = vote.clone();
-        nuclei::task::spawn_blocking(move || record_recovery_vote(&votes, &lock, &recorded))
-            .join()
-            .await
-            .map_err(|error| AccountRecoveryError::Journal {
-                path: paths.account_recovery_votes_path().display().to_string(),
-                source: std::io::Error::other(error.to_string()),
-            })??;
+        let vote = journal_recovery_proposal(paths, &account, &proposal).await?;
 
         let approval = proposal
             .approve((&owner, &account))
@@ -109,6 +92,32 @@ impl GraphqlEndpoint {
         }
         Ok(receipt)
     }
+}
+
+pub(crate) async fn journal_recovery_proposal(
+    paths: &DesktopPaths,
+    account: &identity::Did,
+    proposal: &AccountRecoveryProposal,
+) -> Result<RecordedRecoveryVote, AccountRecoveryError> {
+    let vote = RecordedRecoveryVote {
+        account: account.to_string(),
+        genesis: proposal.genesis_hex(),
+        term: proposal.term(),
+        holder: proposal.holder_key(),
+        cut_height: proposal.cut_height(),
+        cut_block: proposal.cut_block_hex(),
+    };
+    let votes = paths.account_recovery_votes_path();
+    let lock = paths.account_recovery_votes_lock_path();
+    let recorded = vote.clone();
+    nuclei::task::spawn_blocking(move || record_recovery_vote(&votes, &lock, &recorded))
+        .join()
+        .await
+        .map_err(|error| AccountRecoveryError::Journal {
+            path: paths.account_recovery_votes_path().display().to_string(),
+            source: std::io::Error::other(error.to_string()),
+        })??;
+    Ok(vote)
 }
 
 async fn answer<T>(response: net::http::Response) -> Result<T, AccountRecoveryError>
@@ -144,7 +153,7 @@ fn normalize_hex(value: &str) -> String {
 /// Sign only for the genesis the runtime's status names, the one this
 /// client's delegations to the home already named (`held_genesis`), and the
 /// expected one, and for the expected holder.
-pub(super) fn verify_proposal(
+pub(crate) fn verify_proposal(
     proposal: &AccountRecoveryProposal,
     status_genesis: &str,
     held_genesis: Option<&str>,

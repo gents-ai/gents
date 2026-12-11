@@ -71,10 +71,11 @@ async fn two_listed_devices_approve_a_handover_between_them() -> anyhow::Result<
     let certificate = hand_over(
         &paired.active,
         &backup_key,
-        paired
+        &[paired
             .backup
             .embedded_vera()
-            .expect("the backup runs its node"),
+            .expect("the backup runs its node")
+            as &dyn crate::local::document_acp::TermApprover],
         None,
     )
     .await?;
@@ -84,7 +85,7 @@ async fn two_listed_devices_approve_a_handover_between_them() -> anyhow::Result<
 
     paired
         .backup
-        .take_over_embedded_vera(paired.backup_keys()?, certificate.clone())
+        .take_over_embedded_vera(certificate.clone())
         .await?;
     let discarded = paired
         .active
@@ -117,13 +118,7 @@ async fn the_last_device_takes_over_with_the_account_key_and_removes_the_lost_on
     let certificate = take_over_alone(&paired.backup, (&paired.owner, &account)).await?;
     assert!(certificate.devices.is_empty(), "no device approval");
     assert_eq!(certificate.approvals.len(), 1, "{certificate:?}");
-    super::super::switch::take_over(
-        &paired.backup_home.data,
-        &paired.backup,
-        &paired.backup_home.key,
-        certificate,
-    )
-    .await?;
+    super::super::switch::take_over(&paired.backup_home.data, &paired.backup, certificate).await?;
     assert!(is_active(&paired.backup).await);
 
     remove_device(
@@ -217,10 +212,11 @@ async fn a_successor_that_approved_another_change_is_moved_to_the_next_term_by_t
     let certificate = hand_over(
         &paired.active,
         &backup_key,
-        paired
+        &[paired
             .backup
             .embedded_vera()
-            .expect("the backup runs its node"),
+            .expect("the backup runs its node")
+            as &dyn crate::local::document_acp::TermApprover],
         Some((&paired.owner, &account)),
     )
     .await?;
@@ -228,7 +224,7 @@ async fn a_successor_that_approved_another_change_is_moved_to_the_next_term_by_t
     assert_eq!(certificate.approvals.len(), 1, "the account approves it");
     paired
         .backup
-        .take_over_embedded_vera(paired.backup_keys()?, certificate.clone())
+        .take_over_embedded_vera(certificate.clone())
         .await?;
     paired
         .active
@@ -251,10 +247,11 @@ async fn without_the_account_a_refused_handover_leaves_the_home_where_it_was() -
     let refused = hand_over(
         &paired.active,
         &backup_key,
-        paired
+        &[paired
             .backup
             .embedded_vera()
-            .expect("the backup runs its node"),
+            .expect("the backup runs its node")
+            as &dyn crate::local::document_acp::TermApprover],
         None,
     )
     .await;

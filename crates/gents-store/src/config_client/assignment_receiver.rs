@@ -110,14 +110,27 @@ impl TransactionFailure for ReceiverError {
 
 impl ReceiverError {
     fn retryable(&self) -> bool {
-        let unavailable = matches!(
-            self,
-            Self::Store(ConfigClientError::DecisionReadUnanswered)
-                | Self::Provider(AssignmentReadError::Provider(defra_node::Error::DacPolicy(
-                    db::DacPolicyError::Assignments(acp::AssignmentReadError::Unavailable(_)),
-                )))
-        );
+        let unavailable = match self {
+            Self::Store(ConfigClientError::DecisionReadUnanswered) => true,
+            Self::Provider(AssignmentReadError::Provider(error)) => matches!(
+                dac_policy_error(error),
+                Some(db::DacPolicyError::Assignments(
+                    acp::AssignmentReadError::Unavailable(_)
+                ))
+            ),
+            _ => false,
+        };
         retry(unavailable, matches!(self, Self::Overtaken))
+    }
+}
+
+/// The DAC policy refusal in a node error. DefraDB answers it directly, or
+/// inside the database error when the database refused the read.
+pub(crate) fn dac_policy_error(error: &defra_node::Error) -> Option<&db::DacPolicyError> {
+    match error {
+        defra_node::Error::DacPolicy(error) => Some(error),
+        defra_node::Error::Db(db::Error::DacPolicy(error)) => Some(error),
+        _ => None,
     }
 }
 
@@ -729,7 +742,14 @@ mod tests {
                 acp::AssignmentReadError::Invalid("invalid proof".into()),
             )),
         ));
+        let refused_by_database =
+            ReceiverError::Provider(AssignmentReadError::Provider(defra_node::Error::Db(
+                db::Error::DacPolicy(Box::new(db::DacPolicyError::Assignments(
+                    acp::AssignmentReadError::Unavailable("offline".into()),
+                ))),
+            )));
         assert!(unavailable.retryable());
+        assert!(refused_by_database.retryable());
         assert!(ReceiverError::Overtaken.retryable());
         assert!(!invalid.retryable());
         assert!(!ReceiverError::Provider(AssignmentReadError::Unsupported).retryable());

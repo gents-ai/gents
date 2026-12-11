@@ -58,10 +58,11 @@ async fn handed_over(paired: &Paired) -> anyhow::Result<vera_embedded::TermCerti
     Ok(hand_over(
         &paired.active,
         &backup_key,
-        paired
+        &[paired
             .backup
             .embedded_vera()
-            .expect("the backup runs its node"),
+            .expect("the backup runs its node")
+            as &dyn crate::local::document_acp::TermApprover],
         None,
     )
     .await?)
@@ -81,7 +82,6 @@ async fn after_a_handover_each_device_restarts_in_the_part_it_took() -> anyhow::
     take_over(
         &paired.backup_home.data,
         &paired.backup,
-        &paired.backup_home.key,
         certificate.clone(),
     )
     .await?;
@@ -132,7 +132,7 @@ async fn a_switch_whose_part_was_never_recorded_restarts_in_the_part_vera_holds(
     begin(&paired.backup_home.data, PendingSwitch::Active)?;
     paired
         .backup
-        .take_over_embedded_vera(paired.backup_keys()?, certificate.clone())
+        .take_over_embedded_vera(certificate.clone())
         .await?;
     begin_follow(&paired.active_home.data, &certificate).await?;
     paired
@@ -173,7 +173,6 @@ async fn a_device_another_holds_a_later_term_than_restarts_as_its_backup() -> an
     take_over(
         &paired.backup_home.data,
         &paired.backup,
-        &paired.backup_home.key,
         certificate.clone(),
     )
     .await?;

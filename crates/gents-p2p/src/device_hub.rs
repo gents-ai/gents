@@ -11,7 +11,7 @@
 use std::net::SocketAddr;
 use std::path::Path;
 
-use defra_node::defra_pinc::load_or_generate_seed;
+use defra_node::defra_pinc::{load_or_generate_seed, PincAllowlistConfig};
 use defra_node::{spawn_pinc_hub, PincHubConfig};
 
 /// The most hubs a node names.
@@ -69,6 +69,22 @@ impl std::fmt::Debug for DeviceHub {
     }
 }
 
+/// Read or create a file-backed PINC identity and return its public peer ID.
+pub async fn device_peer_id(edge: &edge::Edge, key_file: &Path) -> Result<String, DeviceHubError> {
+    let key_file = key_file.to_path_buf();
+    edge.spawn(async move {
+        let seed = load_or_generate_seed(Some(&key_file)).await?;
+        Ok(hex::encode(
+            ed25519_dalek::SigningKey::from_bytes(&seed)
+                .verifying_key()
+                .as_bytes(),
+        ))
+    })
+    .await
+    .map_err(DeviceHubError::Runtime)?
+    .map_err(DeviceHubError::Start)
+}
+
 /// Run a hub with the relay role at `bind`, under the key kept in
 /// `key_file` (created there on first use), so its ticket survives a restart
 /// at the same address.
@@ -76,6 +92,7 @@ pub async fn run_device_hub(
     edge: &edge::Edge,
     key_file: &Path,
     bind: SocketAddr,
+    members: impl IntoIterator<Item = String>,
 ) -> Result<DeviceHub, DeviceHubError> {
     let scope = edge.scope();
     let edge = scope.edge().clone();
@@ -87,7 +104,8 @@ pub async fn run_device_hub(
         .map_err(DeviceHubError::Start)?;
     let mut config = PincHubConfig::new(seed, bind);
     config.relay = true;
-    let (ticket, task) = spawn_pinc_hub(config, edge)
+    config.members = PincAllowlistConfig::Explicit(members.into_iter().collect());
+    let (ticket, _, task) = spawn_pinc_hub(config, edge)
         .await
         .map_err(DeviceHubError::Start)?;
     Ok(DeviceHub {

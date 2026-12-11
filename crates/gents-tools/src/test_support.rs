@@ -1,3 +1,7 @@
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::OnceLock;
+
 pub fn tool_policy(ceiling: &crate::surface::ToolCeiling) -> &crate::surface::ToolPolicySurface {
     ceiling.policy()
 }
@@ -263,4 +267,71 @@ impl MixedSigningStore {
     pub async fn shutdown(self) {
         self.node().shutdown().await.expect("shut down store");
     }
+}
+
+/// The standalone filesystem runner for runtime tests and portable test archives.
+pub fn native_fs_runner() -> PathBuf {
+    static RUNNER: OnceLock<PathBuf> = OnceLock::new();
+    RUNNER
+        .get_or_init(|| {
+            if std::env::var_os("GENTS_TEST_BINARIES_PREBUILT").is_some() {
+                let name = if cfg!(windows) {
+                    "gents-fs-runner.exe"
+                } else {
+                    "gents-fs-runner"
+                };
+                let test = std::env::current_exe().expect("test executable path");
+                // Cargo puts test binaries in deps/ or in build/<package>/<hash>/out/.
+                return test
+                    .ancestors()
+                    .skip(1)
+                    .take(5)
+                    .map(|directory| directory.join(name))
+                    .find(|path| path.is_file())
+                    .expect("the test build did not include gents-fs-runner");
+            }
+            let manifest_dir = PathBuf::from(
+                std::env::var_os("CARGO_MANIFEST_DIR").expect("runtime CARGO_MANIFEST_DIR"),
+            );
+            let repo_root = manifest_dir
+                .ancestors()
+                .nth(2)
+                .expect("the manifest should be under workspace crates/");
+            let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+            let output = Command::new(cargo)
+                .args([
+                    "build",
+                    "--locked",
+                    "--profile",
+                    "fast-dev",
+                    "-p",
+                    "gents-fs-runner",
+                    "--bin",
+                    "gents-fs-runner",
+                    "--features",
+                    "test-fixtures",
+                    "--message-format=json",
+                ])
+                .current_dir(repo_root)
+                .output()
+                .expect("build the native filesystem runner");
+            assert!(
+                output.status.success(),
+                "gents-fs-runner build failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                .find_map(|message| {
+                    if message["reason"] != "compiler-artifact"
+                        || message["target"]["name"] != "gents-fs-runner"
+                    {
+                        return None;
+                    }
+                    message["executable"].as_str().map(PathBuf::from)
+                })
+                .expect("Cargo reported no native filesystem runner executable")
+        })
+        .clone()
 }

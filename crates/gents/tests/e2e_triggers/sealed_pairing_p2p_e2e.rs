@@ -363,7 +363,7 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     let (backup, _) = joining_home.serve().await.unwrap();
     let backup_hosted = backup.embedded_vera().expect("the backup runs its node");
     assert!(!backup_hosted.is_active().await);
-    assert_eq!(backup_hosted.consensus_key(), hosted.consensus_key());
+    assert_eq!(backup_hosted.record(), hosted.record());
 
     let users =
         format!("type Users @policy(id: \"{policy}\", resource: \"users\") {{ name: String }}");

@@ -13,6 +13,8 @@ use crate::{
 
 mod accounts;
 mod backend;
+#[cfg(feature = "vera")]
+mod bulletin;
 mod config;
 mod config_documents;
 mod docs;
@@ -35,6 +37,8 @@ mod work;
 
 pub(crate) use accounts::*;
 pub(crate) use backend::*;
+#[cfg(feature = "vera")]
+pub(crate) use bulletin::*;
 pub(crate) use config::*;
 pub(crate) use config_documents::*;
 pub(crate) use docs::*;
@@ -331,6 +335,9 @@ pub(crate) enum AutomationCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum UtilsCommand {
+    #[cfg(feature = "vera")]
+    #[command(about = "Manage encrypted Vera bulletins while the local home is stopped")]
+    Bulletin(BulletinArgs),
     #[command(about = "Query, write and export application documents and schemas")]
     Data {
         #[command(subcommand)]

@@ -1,3 +1,4 @@
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -17,6 +18,8 @@ mod device_desk;
 mod device_state;
 #[cfg(feature = "vera")]
 mod device_sync;
+#[cfg(feature = "vera")]
+pub mod device_transport;
 mod devices;
 #[cfg(feature = "vera")]
 mod embedded_vera;
@@ -26,15 +29,21 @@ mod external_vera;
 mod host_answer;
 mod http_edge;
 #[cfg(feature = "vera")]
+pub(crate) mod offline_recovery;
+#[cfg(feature = "vera")]
 mod pairing;
 mod reach;
 mod role;
+#[cfg(feature = "vera")]
+pub mod sealed_bulletin;
 #[cfg(feature = "vera")]
 mod switch;
 #[cfg(feature = "vera")]
 mod terms;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "vera")]
+mod voter;
 
 #[cfg(feature = "vera")]
 pub use autoswitch::{leave, take_over_when_gone, Moved};
@@ -78,10 +87,51 @@ pub(crate) use role::{settle_learned_holder, settle_refused, settle_started};
 pub use switch::{follow, take_over};
 #[cfg(feature = "vera")]
 pub use terms::{hand_over, take_over_alone, Account, TermApprover};
+#[cfg(feature = "vera")]
+pub use voter::enroll_voter;
 
 const VERA_DIR_NAME: &str = "vera";
 const NODE_DIR_NAME: &str = "node";
 pub(crate) const DEPLOYMENT_RECORD: &str = ".gents-embedded-vera-deployment";
+
+/// Checkpoint pins carried in operator-provisioned trust or a follower anchor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VeraFinalityCheckpoint {
+    pub activation_commitment: [u8; 32],
+    pub activation_epoch: NonZeroU64,
+    pub epoch_length: NonZeroU64,
+    pub required_through: NonZeroU64,
+}
+
+impl VeraFinalityCheckpoint {
+    fn validate(&self) -> Result<()> {
+        if self.required_through < self.activation_epoch {
+            return Err(DocumentAcpError::InvalidClusterTrust {
+                reason: "required ML-DSA epoch precedes activation".into(),
+            });
+        }
+        if self
+            .required_through
+            .get()
+            .checked_mul(self.epoch_length.get())
+            .is_none()
+        {
+            return Err(DocumentAcpError::InvalidClusterTrust {
+                reason: "required ML-DSA epoch exceeds the block height range".into(),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// The genesis and checkpoint pins provisioned together for an external host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VeraClusterTransition {
+    pub genesis_id: [u8; 32],
+    pub checkpoint: VeraFinalityCheckpoint,
+}
 
 /// Independently provisioned identity of a shared Vera deployment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,6 +143,8 @@ pub struct VeraDeploymentAnchor {
     pub deployment: u64,
     pub consensus_key: String,
     pub genesis_id: [u8; 32],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finality_transition: Option<VeraFinalityCheckpoint>,
     /// External standalone Vera JSON-RPC endpoints exported by an `ExternalHost`.
     /// Omitted for embedded hosts reached through a local forwarded loopback port.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -103,6 +155,9 @@ impl VeraDeploymentAnchor {
     pub fn validate(&self) -> Result<()> {
         validate_chain_id(self.deployment)?;
         validate_consensus_key(&self.consensus_key)?;
+        if let Some(checkpoint) = &self.finality_transition {
+            checkpoint.validate()?;
+        }
         if !self.rpc_urls.is_empty() {
             normalize_rpc_urls(&self.rpc_urls)?;
         }
@@ -112,6 +167,9 @@ impl VeraDeploymentAnchor {
     pub fn into_validated(mut self) -> Result<Self> {
         validate_chain_id(self.deployment)?;
         self.consensus_key = validate_consensus_key(&self.consensus_key)?;
+        if let Some(checkpoint) = &self.finality_transition {
+            checkpoint.validate()?;
+        }
         if !self.rpc_urls.is_empty() {
             self.rpc_urls = normalize_rpc_urls(&self.rpc_urls)?;
         }
@@ -125,28 +183,40 @@ impl VeraDeploymentAnchor {
 pub struct VeraClusterTrust {
     pub chain_id: u64,
     pub consensus_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finality_transition: Option<VeraClusterTransition>,
 }
 
 impl VeraClusterTrust {
     pub fn validate(&self) -> Result<()> {
         validate_chain_id(self.chain_id)?;
         validate_consensus_key(&self.consensus_key)?;
+        if let Some(transition) = &self.finality_transition {
+            transition.checkpoint.validate()?;
+        }
         Ok(())
     }
 
     pub fn into_validated(mut self) -> Result<Self> {
         validate_chain_id(self.chain_id)?;
         self.consensus_key = validate_consensus_key(&self.consensus_key)?;
+        if let Some(transition) = &self.finality_transition {
+            transition.checkpoint.validate()?;
+        }
         Ok(self)
     }
 }
 
 /// How a fresh home's document access control is shared.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "role", rename_all = "lowercase", deny_unknown_fields)]
 pub enum VeraConnection {
-    #[default]
-    Solo,
+    /// A home on this device alone. `sealed_bulletin` enables the sealed
+    /// bulletin in the deployment's genesis.
+    Solo {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        sealed_bulletin: bool,
+    },
     /// Shared by `account`'s devices, of which this one is `device`.
     Shared {
         account: identity::Did,
@@ -163,13 +233,15 @@ pub enum VeraConnection {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "part", rename_all = "lowercase", deny_unknown_fields)]
 pub enum SharedDevice {
-    /// Validates the home with the signing material it keeps.
+    /// Validates the home under the voter key its node keeps in its own
+    /// directory.
     Active,
     /// Follows the active device it reaches at `active`, signing nothing.
     /// Pairing with the active device gives a device this part
     /// (`pair_device`, `FreshBackendStore::initialize_paired`), and so does
-    /// a switch that moves the home to another device (`role`); the signing
-    /// material, kept for a later takeover, stays with the store key.
+    /// a switch that moves the home to another device (`role`). It takes
+    /// over under its own voter key once the account enrolled it
+    /// (`enroll_voter`); no signing material comes from another device.
     Backup { active: std::net::SocketAddr },
     /// Bootstrapped the home on the external cluster whose chain is
     /// `deployment`, trusting its `consensus_key`.
@@ -178,6 +250,8 @@ pub enum SharedDevice {
         rpc_urls: Vec<String>,
         deployment: u64,
         consensus_key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        finality_transition: Option<VeraClusterTransition>,
     },
     /// Joined a home on an external cluster from the `anchor` its
     /// bootstrapping device exported, with the account-signed registration
@@ -188,6 +262,14 @@ pub enum SharedDevice {
         anchor: Box<VeraDeploymentAnchor>,
         device_registration: Option<serde_json::Value>,
     },
+}
+
+impl Default for VeraConnection {
+    fn default() -> Self {
+        Self::Solo {
+            sealed_bulletin: false,
+        }
+    }
 }
 
 impl SharedDevice {
@@ -204,7 +286,7 @@ impl VeraConnection {
     /// Whether the home runs on an external cluster, with no node of its own.
     pub fn is_external(&self) -> bool {
         match self {
-            Self::Solo => false,
+            Self::Solo { .. } => false,
             Self::Shared { device, .. } => device.is_external(),
         }
     }
@@ -225,7 +307,7 @@ impl VeraConnection {
     pub fn shared_account(&self) -> Option<&identity::Did> {
         match self {
             Self::Shared { account, .. } => Some(account),
-            Self::Solo => None,
+            Self::Solo { .. } => None,
         }
     }
 
@@ -237,7 +319,7 @@ impl VeraConnection {
                     | SharedDevice::ExternalFollower { rpc_urls, .. },
                 ..
             } => Some(rpc_urls),
-            Self::Solo
+            Self::Solo { .. }
             | Self::Shared {
                 device: SharedDevice::Active | SharedDevice::Backup { .. },
                 ..
@@ -247,7 +329,7 @@ impl VeraConnection {
 
     pub fn validate(&self) -> Result<()> {
         match self {
-            Self::Solo
+            Self::Solo { .. }
             | Self::Shared {
                 device: SharedDevice::Active | SharedDevice::Backup { .. },
                 ..
@@ -258,12 +340,16 @@ impl VeraConnection {
                         rpc_urls,
                         deployment,
                         consensus_key,
+                        finality_transition,
                     },
                 ..
             } => {
                 normalize_rpc_urls(rpc_urls)?;
                 validate_chain_id(*deployment)?;
                 validate_consensus_key(consensus_key)?;
+                if let Some(transition) = finality_transition {
+                    transition.checkpoint.validate()?;
+                }
                 Ok(())
             }
             Self::Shared {
@@ -286,7 +372,7 @@ impl VeraConnection {
     }
 }
 
-/// Where a home keeps its embedded node's signing material.
+/// Where a home keeps its device key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum HeldKeys {
@@ -326,6 +412,11 @@ pub(crate) struct Deployment {
     /// its part.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) membership: Option<Membership>,
+    /// Whether this device joined the home by pairing: it validates from the
+    /// home's genesis record, where the device that created the home reopens
+    /// what it created.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) joined: bool,
     /// A switch of this device's part that began and whose outcome is not
     /// recorded yet (`DeviceRole.Pending`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -341,7 +432,8 @@ pub(crate) struct Deployment {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Membership {
-    /// The home's genesis record, which a backup's node follows from.
+    /// The home's genesis record, which the node of a device that joined
+    /// the home starts from.
     pub(crate) record: String,
     /// The account-signed registration of this device's Node, which every
     /// open checks against the account and the transport scope.
@@ -399,6 +491,10 @@ pub enum DocumentAcpError {
     },
     #[error("sharing a Vera deployment requires a Vera home")]
     ShareRequiresVera,
+    #[error("sealed bulletin requires a fresh embedded Vera home")]
+    SealedBulletinRequiresVera,
+    #[error("hybrid transport requires a fresh embedded Vera home")]
+    HybridTransportRequiresVera,
     #[error("this version of Gents cannot open this home; update Gents on this device")]
     Unavailable,
     #[error(
@@ -628,6 +724,8 @@ impl DocumentAcpError {
             | Self::DevicesDamaged
             | Self::Record { .. } => Some(IncompatibleStoreKind::UnsupportedOrCorrupt),
             Self::ShareRequiresVera
+            | Self::SealedBulletinRequiresVera
+            | Self::HybridTransportRequiresVera
             | Self::Switch { .. }
             | Self::Unavailable
             | Self::NodeKeyCannotSign { .. }
@@ -705,6 +803,60 @@ pub fn runtime_signs_with_held_user_key(provider: DocumentAcp) -> Result<()> {
         DocumentAcp::Local => Ok(()),
         DocumentAcp::Vera => Err(DocumentAcpError::HeldUserKey),
     }
+}
+
+/// Stage the device-local signing key and return its proof of possession.
+/// A device that follows an external Vera deployment can send this proof
+/// to its operators for enrollment.
+#[cfg(feature = "vera")]
+pub async fn stage_node_hybrid_worker(
+    node: &defra_node::Node,
+) -> vera::Result<vera_modules::vera::command_keys::CommandKeyChange> {
+    let acp = node
+        .vera_acp()
+        .ok_or_else(|| vera::ProviderError::Unsupported("this home does not use Vera".into()))?;
+    acp.stage_hybrid_worker().await
+}
+
+/// Stage the device-local Vera worker key and prepare its enrollment for
+/// operator approval on this home's embedded deployment. Restart after the
+/// signed request is finalized.
+#[cfg(feature = "vera")]
+pub async fn prepare_node_hybrid_enrollment(
+    node: &defra_node::Node,
+    expires_at: u64,
+) -> vera_embedded::Result<vera_embedded::AdministrativeRequest> {
+    let hosted = node
+        .embedded_vera()
+        .ok_or_else(|| vera::ProviderError::Unsupported("this home does not host Vera".into()))?;
+    let change = stage_node_hybrid_worker(node).await?;
+    hosted.hybrid_enrollment_request(change, expires_at).await
+}
+
+/// Stage a replacement in the device's protected keyring. Keep the change
+/// for exact submission retries until Vera certifies its generation.
+#[cfg(feature = "vera")]
+pub async fn stage_node_hybrid_worker_rotation(
+    node: &defra_node::Node,
+    expected_generation: std::num::NonZeroU64,
+) -> vera::Result<vera_modules::vera::command_keys::CommandKeyChange> {
+    let acp = node
+        .vera_acp()
+        .ok_or_else(|| vera::ProviderError::Unsupported("this home does not use Vera".into()))?;
+    acp.stage_hybrid_worker_rotation(expected_generation).await
+}
+
+/// Certify the staged key under the current worker generation. Restart the
+/// home after this completes to activate the replacement.
+#[cfg(feature = "vera")]
+pub async fn rotate_node_hybrid_worker(
+    node: &defra_node::Node,
+    change: &vera_modules::vera::command_keys::CommandKeyChange,
+) -> vera::Result<()> {
+    let acp = node
+        .vera_acp()
+        .ok_or_else(|| vera::ProviderError::Unsupported("this home does not use Vera".into()))?;
+    acp.rotate_hybrid_worker(change).await
 }
 
 /// The provider's time `node`'s Vera access control reports, in Unix
@@ -964,7 +1116,7 @@ pub(crate) fn recorded_deployment(data: &Path) -> Result<Option<Deployment>> {
         Ok(deployment) => {
             if !deployment.connection.is_external() && deployment.keys.is_none() {
                 return Err(match deployment.connection {
-                    VeraConnection::Solo => DocumentAcpError::OldEmbeddedHome { path },
+                    VeraConnection::Solo { .. } => DocumentAcpError::OldEmbeddedHome { path },
                     VeraConnection::Shared { .. } => DocumentAcpError::KeysMissing,
                 });
             }
@@ -1024,7 +1176,7 @@ pub fn recorded_device_group(data: &Path) -> Result<Option<(identity::Did, Strin
             VeraConnection::Shared { ref device, .. } if !device.is_external() => deployment
                 .transport
                 .map(|scope| (scope.account, scope.group)),
-            VeraConnection::Solo | VeraConnection::Shared { .. } => None,
+            VeraConnection::Solo { .. } | VeraConnection::Shared { .. } => None,
         }),
     )
 }
@@ -1041,7 +1193,7 @@ pub(super) fn policy_ids_for_connection(
     use gents_protocol::schemas::HomePolicyIds;
     match connection {
         None => HomePolicyIds::node_store(),
-        Some(VeraConnection::Solo) => HomePolicyIds::embedded_vera(),
+        Some(VeraConnection::Solo { .. }) => HomePolicyIds::embedded_vera(),
         Some(VeraConnection::Shared { .. }) => HomePolicyIds::embedded_vera_transport_v2(),
     }
 }
@@ -1112,10 +1264,8 @@ pub(crate) async fn created(
                         replaced: Vec::new(),
                     }];
                 }
-                deployment.keys = Some(
-                    embedded_vera::keep_keys(node, key_of_device, validates, key, &vera_dir(data))
-                        .await?,
-                );
+                deployment.keys =
+                    Some(embedded_vera::keep_device(key_of_device, key, &vera_dir(data)).await?);
             }
             #[cfg(not(feature = "vera"))]
             let _ = (data, key, device, &mut deployment);
@@ -1144,19 +1294,17 @@ fn lock_deployment_record(data: &Path) -> std::io::Result<crate::local::file_loc
 /// part in its shared home, with the account-signed `registration` of its
 /// Node.
 #[cfg(feature = "vera")]
-pub(crate) async fn membership_of(
+pub(crate) fn membership_of(
     node: &defra_node::Node,
     registration: serde_json::Value,
 ) -> Result<Membership> {
-    let deployment = node
+    let record = node
         .embedded_vera()
         .ok_or(DocumentAcpError::Unavailable)?
-        .export()
-        .await
-        .map_err(|source| DocumentAcpError::KeysNotKept(Box::new(source)))?;
+        .record()
+        .to_vec();
     Ok(Membership {
-        record: String::from_utf8(deployment.record().to_vec())
-            .map_err(|_| DocumentAcpError::KeysDamaged)?,
+        record: String::from_utf8(record).map_err(|_| DocumentAcpError::KeysDamaged)?,
         registration,
     })
 }
@@ -1268,7 +1416,7 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
                 use acp::RemotePolicies as _;
                 let audience = node.vera_acp()?.light_client_status().ok()?.delegation?;
                 (
-                    Some(&anchor.consensus_key),
+                    Some(anchor.consensus_key.clone()),
                     audience.genesis_id == Some(anchor.genesis_id)
                         && audience.deployment == anchor.deployment,
                 )
@@ -1285,21 +1433,26 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
                 use acp::RemotePolicies as _;
                 let audience = node.vera_acp()?.light_client_status().ok()?.delegation?;
                 (
-                    Some(consensus_key),
+                    Some(consensus_key.clone()),
                     audience.genesis_id.is_some() && audience.deployment == *deployment,
                 )
             }
-            VeraConnection::Solo
+            VeraConnection::Solo { .. }
             | VeraConnection::Shared {
                 device: SharedDevice::Active | SharedDevice::Backup { .. },
                 ..
-            } => (hosted.as_ref().map(|trust| &trust.consensus_key), true),
+            } => (
+                hosted
+                    .as_ref()
+                    .map(|trust| hex::encode(&trust.home.historical_key)),
+                true,
+            ),
         };
         if !accepts_deployment(connection.is_external(), hosted.is_some(), same_deployment) {
             return None;
         }
         Some(Deployment {
-            consensus_key: key?.clone(),
+            consensus_key: key?,
             keys: None,
             connection: connection.clone(),
             transport: None,
@@ -1308,6 +1461,7 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
             dialable: None,
             devices: Vec::new(),
             membership: None,
+            joined: false,
             pending: None,
             pending_handover: None,
         })
@@ -1467,7 +1621,7 @@ pub(crate) async fn configure_preflight(
 }
 
 enum Open<'a> {
-    Fresh(&'a VeraConnection),
+    Fresh(&'a VeraConnection, bool),
     /// A paired device's new home, from the record the pairing gives it and
     /// the device key it carries, which the home keeps once its node runs.
     #[cfg(feature = "vera")]
@@ -1476,6 +1630,7 @@ enum Open<'a> {
     Serve,
 }
 
+#[cfg(all(test, feature = "vera"))]
 pub(crate) async fn configure_fresh(
     builder: defra_node::NodeBuilder,
     data: &Path,
@@ -1484,7 +1639,31 @@ pub(crate) async fn configure_fresh(
     node: &Arc<dyn NodeIdentity>,
     connection: &VeraConnection,
 ) -> Result<(defra_node::NodeBuilder, NewDevice)> {
-    apply(builder, data, key, Open::Fresh(connection), requested, node).await
+    configure_fresh_with_bulletin(builder, data, key, requested, node, connection, false).await
+}
+
+pub(crate) async fn configure_fresh_with_bulletin(
+    builder: defra_node::NodeBuilder,
+    data: &Path,
+    key: &StoreKey,
+    requested: DocumentAcp,
+    node: &Arc<dyn NodeIdentity>,
+    connection: &VeraConnection,
+    shared_sealed_bulletin: bool,
+) -> Result<(defra_node::NodeBuilder, NewDevice)> {
+    if shared_sealed_bulletin
+        && !matches!(
+            connection,
+            VeraConnection::Shared {
+                device: SharedDevice::Active,
+                ..
+            }
+        )
+    {
+        return Err(DocumentAcpError::SealedBulletinRequiresVera);
+    }
+    let open = Open::Fresh(connection, shared_sealed_bulletin);
+    apply(builder, data, key, open, requested, node).await
 }
 
 /// The builder of a paired device's new home at `data`, whose record will
@@ -1520,13 +1699,26 @@ async fn apply(
 ) -> Result<(defra_node::NodeBuilder, NewDevice)> {
     let available = cfg!(feature = "vera");
     let fresh = match open {
-        Open::Fresh(_) => true,
+        Open::Fresh(..) => true,
         #[cfg(feature = "vera")]
         Open::Paired(..) => true,
         Open::Preflight | Open::Serve => false,
     };
     match admit(data, fresh, requested, node.as_ref(), available)? {
-        DocumentAcp::Local if matches!(open, Open::Fresh(connection) if *connection != VeraConnection::Solo) => {
+        DocumentAcp::Local
+            if matches!(
+                open,
+                Open::Fresh(
+                    VeraConnection::Solo {
+                        sealed_bulletin: true
+                    },
+                    _
+                ) | Open::Fresh(_, true)
+            ) =>
+        {
+            Err(DocumentAcpError::SealedBulletinRequiresVera)
+        }
+        DocumentAcp::Local if matches!(open, Open::Fresh(connection, _) if !matches!(connection, VeraConnection::Solo { .. })) => {
             Err(DocumentAcpError::ShareRequiresVera)
         }
         DocumentAcp::Local => Ok((
@@ -1558,7 +1750,7 @@ async fn apply(
 #[cfg(feature = "vera")]
 fn external_connection(data: &Path, open: &Open<'_>) -> Result<Option<VeraConnection>> {
     let connection = match open {
-        Open::Fresh(connection) => (*connection).clone(),
+        Open::Fresh(connection, _) => (*connection).clone(),
         Open::Paired(..) => return Ok(None),
         Open::Preflight | Open::Serve => {
             recorded_deployment(data)?
@@ -1595,6 +1787,7 @@ async fn configure_cluster(
                 &anchor.consensus_key,
                 anchor.deployment,
                 Some(anchor.genesis_id),
+                anchor.finality_transition.as_ref(),
             ),
         ),
         VeraConnection::Shared {
@@ -1603,16 +1796,25 @@ async fn configure_cluster(
                     rpc_urls,
                     deployment,
                     consensus_key,
+                    finality_transition,
                 },
             ..
-        } => (rpc_urls, (consensus_key, *deployment, None)),
-        VeraConnection::Solo
+        } => (
+            rpc_urls,
+            (
+                consensus_key,
+                *deployment,
+                finality_transition.as_ref().map(|pins| pins.genesis_id),
+                finality_transition.as_ref().map(|pins| &pins.checkpoint),
+            ),
+        ),
+        VeraConnection::Solo { .. }
         | VeraConnection::Shared {
             device: SharedDevice::Active | SharedDevice::Backup { .. },
             ..
         } => return Err(DocumentAcpError::Unavailable),
     };
-    let (consensus_key, deployment_id, genesis_id) = target;
+    let (consensus_key, deployment_id, genesis_id, finality_transition) = target;
     let selected = select_healthy_rpc_url(rpc_urls, deployment_id).await?;
     embedded_vera::configure_external(
         builder,
@@ -1621,6 +1823,7 @@ async fn configure_cluster(
             consensus_key,
             deployment_id,
             genesis_id,
+            finality_transition,
         },
         data,
         key,
@@ -1641,8 +1844,9 @@ fn vera_config(
     let recorded;
     let starting;
     let mut given = None;
+    let shared_sealed_bulletin = matches!(open, Open::Fresh(_, true));
     let (connection, held, kept, devices) = match open {
-        Open::Fresh(connection) => (connection, None, None, Vec::new()),
+        Open::Fresh(connection, _) => (connection, None, None, Vec::new()),
         Open::Paired(deployment, device) => {
             given = Some(device);
             (
@@ -1692,31 +1896,33 @@ fn vera_config(
                 device: SharedDevice::Backup { active },
                 ..
             },
-            None,
+            held,
         ) => embedded_vera::Role::Backup {
             record: genesis()?,
             active: *active,
-            keys: embedded_vera::BackupKeys::Given(
-                given.take().ok_or(DocumentAcpError::PairingRequired)?,
-            ),
-        },
-        (
-            VeraConnection::Shared {
-                device: SharedDevice::Backup { active },
-                ..
+            keys: match held {
+                None => {
+                    embedded_vera::Keys::New(given.take().ok_or(DocumentAcpError::PairingRequired)?)
+                }
+                Some(Some(held)) => embedded_vera::Keys::Held(held),
+                Some(None) => return Err(DocumentAcpError::KeysMissing),
             },
-            Some(Some(held)),
-        ) => embedded_vera::Role::Backup {
-            record: genesis()?,
-            active: *active,
-            keys: embedded_vera::BackupKeys::Held(held),
         },
         (_, None) => {
             let device = embedded_vera::new_device()?;
             new_device = Some(device.clone());
-            embedded_vera::Role::Active(embedded_vera::Keys::Deal(Box::new(device)))
+            embedded_vera::Role::Active {
+                keys: embedded_vera::Keys::New(Box::new(device)),
+                record: None,
+            }
         }
-        (_, Some(Some(held))) => embedded_vera::Role::Active(embedded_vera::Keys::Held(held)),
+        (_, Some(Some(held))) => embedded_vera::Role::Active {
+            keys: embedded_vera::Keys::Held(held),
+            record: match kept {
+                Some(kept) if kept.joined => Some(genesis()?),
+                _ => None,
+            },
+        },
         (_, Some(None)) => return Err(DocumentAcpError::KeysMissing),
     };
     if given.is_some() {
@@ -1726,6 +1932,13 @@ fn vera_config(
         ensure_present(data)?;
     }
     let account = connection.shared_account();
+    let sealed_bulletin = match connection {
+        VeraConnection::Solo { sealed_bulletin } => *sealed_bulletin,
+        VeraConnection::Shared { .. } => match kept.and_then(|kept| kept.membership.as_ref()) {
+            Some(membership) => embedded_vera::sealed_bulletin(membership.record.as_bytes())?,
+            None => shared_sealed_bulletin,
+        },
+    };
     let config = embedded_vera::config(
         &embedded_vera::Place {
             node_dir: &node_dir(data),
@@ -1734,6 +1947,7 @@ fn vera_config(
             dialable,
         },
         account,
+        sealed_bulletin,
         key,
         node,
         role,

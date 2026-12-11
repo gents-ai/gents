@@ -699,14 +699,33 @@ async fn serve_foreground(
     }
 
     let device_hub = match args.always_on {
-        Some(bind) => Some(
-            gents_p2p::device_hub::run_device_hub(
-                &executor,
-                &home_dir.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME),
-                bind,
+        Some(bind) => {
+            let mut members = Vec::new();
+            if args.p2p_transport != P2pTransportArg::None {
+                let path = server_p2p_key_path(&home_dir, &args)?;
+                members.push(gents_p2p::device_hub::device_peer_id(&executor, &path).await?);
+            }
+            let devices = gents_store::local::document_acp::recorded_devices(&data_dir)?;
+            for address in devices
+                .iter()
+                .filter_map(|device| device.peer_address.as_deref())
+            {
+                let (peer, _) = defra_node::defra_pinc::parse_public_peer_addr(address)
+                    .with_context(|| {
+                        format!("reading PINC address for an enrolled device: {address}")
+                    })?;
+                members.push(peer.as_str().to_owned());
+            }
+            Some(
+                gents_p2p::device_hub::run_device_hub(
+                    &executor,
+                    &home_dir.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME),
+                    bind,
+                    members,
+                )
+                .await?,
             )
-            .await?,
-        ),
+        }
         None => None,
     };
     let listed_hubs = shared_home_hubs(&data_dir, identity.did(), device_hub.as_ref()).await?;
@@ -2003,6 +2022,18 @@ async fn shared_home_hubs(
     .await
 }
 
+fn server_p2p_key_path(home_dir: &Path, args: &ServeArgs) -> Result<PathBuf> {
+    let path = args
+        .p2p_secret_key_path
+        .clone()
+        .unwrap_or_else(|| default_p2p_secret_key_path(home_dir));
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("creating P2P key directory {}", parent.display()))?;
+    }
+    Ok(path)
+}
+
 fn resolve_server_p2p_config(
     home_dir: &Path,
     args: &ServeArgs,
@@ -2037,14 +2068,7 @@ fn resolve_server_p2p_config(
         rate_limit_rate,
     )?;
 
-    let secret_key_path = args
-        .p2p_secret_key_path
-        .clone()
-        .unwrap_or_else(|| default_p2p_secret_key_path(home_dir));
-    if let Some(parent) = secret_key_path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("creating P2P key directory {}", parent.display()))?;
-    }
+    let secret_key_path = server_p2p_key_path(home_dir, args)?;
     let bind = SocketAddr::new(
         args.p2p_bind_addr
             .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)),

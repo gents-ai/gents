@@ -130,7 +130,7 @@ pub(super) fn parts(deployment: &Deployment) -> Option<(Part, Pending)> {
         VeraConnection::Shared { device, .. } => {
             Some((part_of(device)?, pending_of(deployment.pending.as_ref())))
         }
-        VeraConnection::Solo => None,
+        VeraConnection::Solo { .. } => None,
     }
 }
 

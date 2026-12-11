@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
-use std::sync::OnceLock;
 
 use gents::{DocumentRuntimeOptions, Gents};
 use gents_documents::{
@@ -102,12 +101,18 @@ impl Cycle {
     }
 
     async fn runtime(&self, root: &Path) -> Gents {
+        let fs_runner =
+            nuclei::task::spawn_blocking(gents_tools::test_support::native_fs_runner).await;
         Gents::from_default_agent_documents(
             self.db.node.clone(),
             self.db.node_identity.clone(),
             DocumentRuntimeOptions {
                 backend_admission: Some(self.db.backend_admission()),
                 tool_ceiling: ToolCeiling::readwrite(root),
+                native_executables: gents_tools::native::NativeExecutables {
+                    fs_runner: Some(fs_runner),
+                    ..Default::default()
+                },
                 ..Default::default()
             },
         )
@@ -179,7 +184,6 @@ async fn change_unit_pack_completes_writer_seal_review_and_host_integration() {
         ))
         .try_init();
     let _p2p = super::P2P_E2E_LOCK.lock().await;
-    nuclei::task::spawn_blocking(ensure_native_fs_runner_for_test).await;
     let target = live_target().await;
     let (root, repo, base_sha) = repository_fixture().await;
     let cycle = Cycle::install(
@@ -406,7 +410,6 @@ async fn change_unit_pack_rejection_records_terminal_result_without_integration(
         ))
         .try_init();
     let _p2p = super::P2P_E2E_LOCK.lock().await;
-    nuclei::task::spawn_blocking(ensure_native_fs_runner_for_test).await;
     let target = live_target().await;
     let (root, repo, base_sha) = repository_fixture().await;
     let cycle = Cycle::install(
@@ -520,7 +523,6 @@ async fn failed_stage_outcome_reaches_the_existing_supervisor_session() {
         ))
         .try_init();
     let _p2p = super::P2P_E2E_LOCK.lock().await;
-    nuclei::task::spawn_blocking(ensure_native_fs_runner_for_test).await;
     let backend = failure_inbox_backend();
     let (root, repo, base_sha) = repository_fixture().await;
     let cycle = Cycle::install(
@@ -606,83 +608,6 @@ async fn failed_stage_outcome_reaches_the_existing_supervisor_session() {
         .unwrap()
         .is_empty());
     runtime.shutdown().await;
-}
-
-fn cargo_profile_dir(executable: &Path) -> Option<&Path> {
-    let parent = executable.parent()?;
-    if parent.file_name().and_then(|name| name.to_str()) == Some("deps") {
-        return parent.parent();
-    }
-    if parent.file_name().and_then(|name| name.to_str()) == Some("out") {
-        let build_dir = parent.parent()?.parent()?.parent()?;
-        if build_dir.file_name().and_then(|name| name.to_str()) == Some("build") {
-            return build_dir.parent();
-        }
-    }
-    None
-}
-
-fn has_adjacent_fs_runner(current: &Path) -> bool {
-    let runner_name = if cfg!(windows) {
-        "gents-fs-runner.exe"
-    } else {
-        "gents-fs-runner"
-    };
-    let Some(parent) = current.parent() else {
-        return false;
-    };
-    let mut dirs = vec![parent.to_path_buf()];
-    if let Some(profile_dir) = cargo_profile_dir(current) {
-        dirs.push(profile_dir.to_path_buf());
-    }
-    if let Some(grandparent) = parent.parent() {
-        dirs.push(grandparent.to_path_buf());
-    }
-    dirs.into_iter()
-        .any(|directory| directory.join(runner_name).is_file())
-}
-
-fn ensure_native_fs_runner_for_test() {
-    static BUILT: OnceLock<()> = OnceLock::new();
-    BUILT.get_or_init(|| {
-        let current = std::env::current_exe().expect("integration-test binary path");
-        if std::env::var_os("GENTS_TEST_BINARIES_PREBUILT").is_some() {
-            assert!(
-                has_adjacent_fs_runner(&current),
-                "GENTS_TEST_BINARIES_PREBUILT is set but no gents-fs-runner is adjacent to the test binary"
-            );
-            return;
-        }
-        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(2)
-            .expect("gents manifest should be under workspace crates/");
-        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-        let profile_dir = cargo_profile_dir(&current)
-            .or_else(|| current.parent().and_then(Path::parent))
-            .expect("Cargo profile directory");
-        let profile = profile_dir
-            .file_name()
-            .and_then(|name| name.to_str())
-            .expect("Cargo profile directory has a name");
-        let profile = if profile == "debug" { "dev" } else { profile };
-        let status = Command::new(cargo)
-            .args(["build", "-p", "gents-fs-runner"])
-            .args(["--profile", profile])
-            .arg("--target-dir")
-            .arg(profile_dir.parent().expect("Cargo target directory"))
-            .current_dir(repo_root)
-            .status()
-            .expect("building native filesystem runner for workspace cycle test");
-        assert!(
-            status.success(),
-            "gents-fs-runner must build for workspace cycle test"
-        );
-        assert!(
-            has_adjacent_fs_runner(&current),
-            "gents-fs-runner test binary must be adjacent to integration-test binary after build"
-        );
-    });
 }
 
 async fn apply_documents(

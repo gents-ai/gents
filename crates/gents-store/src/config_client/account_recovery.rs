@@ -10,6 +10,8 @@ use crate::local::document_acp::DocumentAcpError;
 
 #[cfg(feature = "vera")]
 mod recover;
+#[cfg(feature = "vera")]
+pub(crate) use recover::{journal_recovery_proposal, verify_proposal};
 
 /// What the client expects the recovery to name, each in hexadecimal: the
 /// home's genesis and the transport key of the device that takes the home.

@@ -11,7 +11,7 @@ default = ["defra-node/native", "defra-node/http"]
 typescript = ["gents-loop/typescript", "gents-protocol/typescript"]
 # Carries the single-validator Vera node a home may decide document access
 # through. It runs on a runtime of its own; see AGENTS.md.
-vera = ["defra-node/embedded-vera", "dep:commonware-codec", "dep:vera", "dep:vera-embedded", "dep:vera-node", "dep:pinc-crypto"]
+vera = ["defra-node/embedded-vera", "dep:commonware-codec", "dep:vera", "dep:vera-embedded", "dep:vera-node", "dep:pinc-crypto", "dep:ed25519-dalek"]
 live-e2e = []
 test-home-guard = []
 test-fixtures = ["test-home-guard", "gents-protocol/test-fixtures"]
@@ -32,6 +32,7 @@ async-trait = "0.1"
 base64.workspace = true
 blake3 = "1"
 chrono.workspace = true
+commonware-codec = { workspace = true, optional = true }
 crdt.workspace = true
 crypto.workspace = true
 cursor.workspace = true
@@ -72,8 +73,8 @@ uuid.workspace = true
 workers.workspace = true
 vera-crypto.workspace = true
 vera-delegation.workspace = true
+ed25519-dalek = { version = "3", optional = true }
 hex = "0.4"
-commonware-codec = { workspace = true, optional = true }
 vera = { workspace = true, optional = true }
 vera-embedded = { workspace = true, optional = true, features = ["node"] }
 vera-modules.workspace = true

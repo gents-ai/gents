@@ -212,6 +212,16 @@ const AWS_LC_LOCK_CALLERS: &[(&str, usize, &str)] = &[
         "vera-node -> commonware-cryptography unconditionally depends on aws-lc-rs on x86_64/aarch64",
     ),
     (
+        "commonware-cryptography-ml-dsa",
+        1,
+        "Vera uses Commonware's AWS-LC-backed ML-DSA implementation for post-quantum certificates",
+    ),
+    (
+        "quinn-proto",
+        1,
+        "Reqwest records this optional HTTP/3 dependency in Cargo.lock; the Gents Vera CLI does not enable HTTP/3",
+    ),
+    (
         "rustls",
         1,
         "defradb.rs defra-http/server enables net/hybrid-tls -> rustls/prefer-post-quantum -> aws_lc_rs",

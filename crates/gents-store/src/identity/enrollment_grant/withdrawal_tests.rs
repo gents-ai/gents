@@ -495,11 +495,13 @@ fn vera(
     runtime: &crate::identity::KeyIdentity,
 ) -> anyhow::Result<EmbeddedVeraConfig> {
     Ok(EmbeddedVeraConfig {
+        transport: defra_node::EmbeddedVeraTransport::default(),
         device: defra_node::EmbeddedVeraDevice::Alone,
         dialable: None,
         data_dir: directory.join("vera"),
         deployment: EmbeddedVeraDeployment {
             chain_id: 9414,
+            sealed_bulletin: false,
             threshold: 1,
             devices: Vec::new(),
             operator_keys: vec![

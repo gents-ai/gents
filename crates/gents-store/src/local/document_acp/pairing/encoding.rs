@@ -4,45 +4,41 @@
 //!
 //! A version byte, then each part after its four-byte big-endian length:
 //! the account, the consensus key, the joining device's key seed, the
-//! validator key, the consensus share, the genesis record, the address of
-//! the active device, the device list as JSON, the account-signed
-//! registration of the joining device's Node as JSON and the joining
-//! device's transport scope as JSON. Nothing follows the last part.
+//! genesis record, the address of the active device, the device list as
+//! JSON, the account-signed registration of the joining device's Node as
+//! JSON and the joining device's transport scope as JSON. Nothing follows
+//! the last part.
 //!
-//! Version 2 added the registration and the scope; a version 1 pairing,
-//! which carries neither, is refused.
+//! Version 3 carries no validator key and no consensus share; a pairing of
+//! an earlier version is refused.
 
 use std::net::SocketAddr;
 
-use vera_embedded::{DeviceKey, SoloDeployment, SoloKeys};
+use vera_embedded::DeviceKey;
 use zeroize::Zeroizing;
 
 use super::{DocumentAcpError, HomeDevice, Pairing, Result};
 use crate::schema::catalog::SharedTransportHome;
 
-const VERSION: u8 = 2;
+const VERSION: u8 = 3;
 
 /// The longest encoding a pairing has; a sealed pairing adds its envelope.
 pub(super) const MAX_PAIRING_BYTES: usize = 40 * 1024;
 
 pub(super) fn encode(pairing: &Pairing) -> Result<Zeroizing<Vec<u8>>> {
-    let keys = pairing.deployment.keys();
     let devices =
         serde_json::to_vec(&pairing.devices).map_err(|_| DocumentAcpError::PairingDamaged)?;
-    let (seed, validator_key, share) =
-        (pairing.device.encode(), keys.validator_key(), keys.share());
+    let seed = pairing.device.encode();
     let active = pairing.active.to_string();
     let registration =
         serde_json::to_vec(&pairing.registration).map_err(|_| DocumentAcpError::PairingDamaged)?;
     let transport =
         serde_json::to_vec(&pairing.transport).map_err(|_| DocumentAcpError::PairingDamaged)?;
-    let parts: [&[u8]; 10] = [
+    let parts: [&[u8]; 8] = [
         pairing.account.as_str().as_bytes(),
         pairing.consensus_key.as_bytes(),
         &seed,
-        &validator_key,
-        &share,
-        pairing.deployment.record(),
+        &pairing.record,
         active.as_bytes(),
         &devices,
         &registration,
@@ -81,11 +77,7 @@ pub(super) fn decode(encoded: &[u8]) -> Result<Pairing> {
     let account = text(next()?)?;
     let consensus_key = text(next()?)?.to_owned();
     let device = DeviceKey::decode(next()?).map_err(|_| DocumentAcpError::PairingDamaged)?;
-    let validator_key = next()?;
-    let share = next()?;
-    let keys =
-        SoloKeys::decode(validator_key, share).map_err(|_| DocumentAcpError::PairingDamaged)?;
-    let record = next()?;
+    let record = next()?.to_vec();
     let active: SocketAddr = text(next()?)?
         .parse()
         .map_err(|_| DocumentAcpError::PairingDamaged)?;
@@ -102,7 +94,7 @@ pub(super) fn decode(encoded: &[u8]) -> Result<Pairing> {
         account: identity::Did::new(account).map_err(|_| DocumentAcpError::PairingDamaged)?,
         consensus_key,
         device,
-        deployment: SoloDeployment::new(record, keys),
+        record,
         devices,
         active,
         registration,

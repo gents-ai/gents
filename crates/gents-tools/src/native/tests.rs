@@ -1,6 +1,5 @@
 use gents_protocol::tool_names::{AGENT_TOOL_NAME, AGENT_TOOL_NAMES, PROCESS_TOOL_NAME};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::time::Duration;
 
 #[cfg(target_os = "macos")]
@@ -447,54 +446,13 @@ fn temp_root(name: &str) -> PathBuf {
     path
 }
 
-fn ensure_native_fs_runner_for_test() {
-    static BUILT: OnceLock<()> = OnceLock::new();
-    BUILT.get_or_init(|| {
-        // A gate shard runs archived binaries with no Cargo build state; the
-        // archive carries gents-fs-runner beside the test binaries.
-        if std::env::var_os("GENTS_TEST_BINARIES_PREBUILT").is_some() {
-            assert!(
-                native_fs_runner_binary_for_current_test().is_some(),
-                "GENTS_TEST_BINARIES_PREBUILT is set but no gents-fs-runner is adjacent to the test binary"
-            );
-            return;
-        }
-        let repo_root = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("runtime CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(2)
-            .expect("gents manifest should be under workspace crates/")
-            .to_path_buf();
-        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
-        let executable = std::env::current_exe().expect("current native test executable");
-        let profile_dir = native_runner::cargo_profile_dir(&executable)
-            .or_else(|| executable.parent().and_then(Path::parent))
-            .expect("native test executable is under a Cargo profile directory");
-        let profile = profile_dir
-            .file_name()
-            .and_then(|name| name.to_str())
-            .expect("Cargo profile directory has a name");
-        let profile = if profile == "debug" { "dev" } else { profile };
-        let status = std::process::Command::new(cargo)
-            .args(["build", "-p", "gents-fs-runner", "--features", "test-fixtures"])
-            .args(["--profile", profile])
-            .arg("--target-dir")
-            .arg(profile_dir.parent().expect("Cargo target directory"))
-            .current_dir(repo_root)
-            .status()
-            .expect("building gents-fs-runner test binary");
-        assert!(
-            status.success(),
-            "gents-fs-runner test binary must build before native filesystem tool tests"
-        );
-        assert!(
-            native_fs_runner_binary_for_current_test().is_some(),
-            "gents-fs-runner test binary must be adjacent to test binary after build"
-        );
-    });
-}
-
-fn native_fs_runner_binary_for_current_test() -> Option<PathBuf> {
-    native_runner::adjacent_runner_binary()
+fn native_test_context(root: PathBuf) -> ToolContext {
+    ToolContext::new(root, false)
+        .unwrap()
+        .with_native_executables(super::NativeExecutables {
+            fs_runner: Some(crate::test_support::native_fs_runner()),
+            ..Default::default()
+        })
 }
 
 #[test]
@@ -563,13 +521,12 @@ fn tool_outcome_state(outcome: &gents_loop::tool_call_lifecycle::ToolOutcome) ->
 
 #[nuclei::test]
 async fn native_filesystem_deadline_preempts_single_poll_blocker_and_advances_queue() {
-    ensure_native_fs_runner_for_test();
     let _env = FS_RUNNER_BLOCKERS.lock().await;
     for case in gents_lean_vocab::families::contracts_native_filesystem_boundary::cases() {
         let root = temp_root(&format!("gents-native-boundary-{}", case.input.tool_name));
         std::fs::write(root.join("first.txt"), "first request\n").unwrap();
         std::fs::write(root.join("second.txt"), "second request\n").unwrap();
-        let context = ToolContext::new(root.clone(), false).unwrap();
+        let context = native_test_context(root.clone());
 
         let blocking_tool = |entered: &Path,
                              gate: &Path,
@@ -1124,11 +1081,10 @@ async fn read_write_overlay_meets_unrestricted_bash_to_workspace_write() {
 
 #[nuclei::test]
 async fn raw_json_escape_hatch_returns_structured_output() {
-    ensure_native_fs_runner_for_test();
     let root = temp_root("gents-raw-json");
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(root.join("src/lib.rs"), "pub fn hi() {}\n").unwrap();
-    let tool = ListFilesTool::new(ToolContext::new(root.clone(), false).unwrap(), 100);
+    let tool = ListFilesTool::new(native_test_context(root.clone()), 100);
 
     let output = gents_loop::tool::Tool::call(
         &tool,
@@ -1161,7 +1117,6 @@ async fn raw_json_escape_hatch_returns_structured_output() {
 async fn list_files_skips_permission_denied_subtrees() {
     use std::os::unix::fs::PermissionsExt;
 
-    ensure_native_fs_runner_for_test();
     let root = temp_root("gents-list-files-perms");
     std::fs::write(root.join("visible.txt"), "ok").unwrap();
     let restricted = root.join("restricted");
@@ -1169,7 +1124,7 @@ async fn list_files_skips_permission_denied_subtrees() {
     std::fs::write(restricted.join("nested/secret.txt"), "hidden").unwrap();
     std::fs::set_permissions(&restricted, std::fs::Permissions::from_mode(0o000)).unwrap();
 
-    let tool = ListFilesTool::new(ToolContext::new(root.clone(), false).unwrap(), 100);
+    let tool = ListFilesTool::new(native_test_context(root.clone()), 100);
     let output = gents_loop::tool::Tool::call(
         &tool,
         ListFilesArgs {
@@ -1195,13 +1150,12 @@ async fn list_files_skips_permission_denied_subtrees() {
 
 #[nuclei::test]
 async fn list_files_ignores_common_generated_directories_by_default() {
-    ensure_native_fs_runner_for_test();
     let root = temp_root("gents-list-files-ignored");
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::create_dir_all(root.join("target/debug")).unwrap();
     std::fs::write(root.join("src/lib.rs"), "pub fn hi() {}\n").unwrap();
     std::fs::write(root.join("target/debug/app"), "compiled").unwrap();
-    let tool = ListFilesTool::new(ToolContext::new(root.clone(), false).unwrap(), 100);
+    let tool = ListFilesTool::new(native_test_context(root.clone()), 100);
 
     let output = gents_loop::tool::Tool::call(
         &tool,
@@ -1228,13 +1182,12 @@ async fn list_files_ignores_common_generated_directories_by_default() {
 
 #[nuclei::test]
 async fn glob_returns_compact_matches() {
-    ensure_native_fs_runner_for_test();
     let root = temp_root("gents-glob");
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::create_dir_all(root.join("target/debug")).unwrap();
     std::fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
     std::fs::write(root.join("target/debug/main.rs"), "generated\n").unwrap();
-    let tool = GlobTool::new(ToolContext::new(root.clone(), false).unwrap(), 100);
+    let tool = GlobTool::new(native_test_context(root.clone()), 100);
 
     let output = gents_loop::tool::Tool::call(
         &tool,
@@ -1260,7 +1213,6 @@ async fn glob_returns_compact_matches() {
 
 #[nuclei::test]
 async fn grep_returns_compact_line_numbered_matches() {
-    ensure_native_fs_runner_for_test();
     let root = temp_root("gents-grep");
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(
@@ -1268,7 +1220,7 @@ async fn grep_returns_compact_line_numbered_matches() {
         "fn main() {\n    println!(\"hello\");\n}\n",
     )
     .unwrap();
-    let tool = GrepTool::new(ToolContext::new(root.clone(), false).unwrap(), 100);
+    let tool = GrepTool::new(native_test_context(root.clone()), 100);
 
     let output = gents_loop::tool::Tool::call(
         &tool,
@@ -3670,9 +3622,7 @@ static FS_RUNNER_BLOCKERS: nuclei::sync::Mutex<()> = nuclei::sync::Mutex::const_
 
 #[nuclei::test]
 async fn native_tool_blocking_calls_register_their_managed_executor() {
-    ensure_native_fs_runner_for_test();
-    let runner = native_fs_runner_binary_for_current_test()
-        .expect("native filesystem runner test binary")
+    let runner = crate::test_support::native_fs_runner()
         .to_string_lossy()
         .into_owned();
     let _env = FS_RUNNER_BLOCKERS.lock().await;
@@ -3682,7 +3632,7 @@ async fn native_tool_blocking_calls_register_their_managed_executor() {
         std::fs::write(root.join("first.txt"), "first request\n").unwrap();
         let gate = root.join("gate");
         let entered = root.join("entered");
-        let context = ToolContext::new(root.clone(), false).unwrap();
+        let context = native_test_context(root.clone());
         let context = context
             .clone()
             .with_runner_blocker(gents_fs_runner::TraversalBlocker {

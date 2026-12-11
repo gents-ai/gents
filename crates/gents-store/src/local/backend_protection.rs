@@ -251,7 +251,7 @@ pub async fn build_configured(
         if let Some(record) = record {
             use document_acp::{SharedDevice, VeraConnection};
             match (record.connection, record.transport, record.membership) {
-                (VeraConnection::Solo, None, None) => {}
+                (VeraConnection::Solo { .. }, None, None) => {}
                 (
                     VeraConnection::Shared {
                         account,
@@ -443,6 +443,7 @@ pub struct FreshBackendStore<'a> {
     data: PathBuf,
     _lock: &'a StoreLock,
     durability: storage::backends::DurabilityMode,
+    shared_sealed_bulletin: bool,
 }
 
 impl<'a> FreshBackendStore<'a> {
@@ -460,12 +461,20 @@ impl<'a> FreshBackendStore<'a> {
             data,
             _lock: lock,
             durability: storage::backends::DurabilityMode::Immediate,
+            shared_sealed_bulletin: false,
         })
     }
 
     #[must_use]
     pub fn with_durability(mut self, durability: storage::backends::DurabilityMode) -> Self {
         self.durability = durability;
+        self
+    }
+
+    /// Enable encrypted bulletin in a newly created shared Vera home's genesis.
+    #[must_use]
+    pub fn with_shared_sealed_bulletin(mut self, enabled: bool) -> Self {
+        self.shared_sealed_bulletin = enabled;
         self
     }
 
@@ -483,7 +492,7 @@ impl<'a> FreshBackendStore<'a> {
             node,
             nac_owner,
             document_acp,
-            &document_acp::VeraConnection::Solo,
+            &document_acp::VeraConnection::default(),
             None,
         )
         .await
@@ -540,9 +549,16 @@ impl<'a> FreshBackendStore<'a> {
         .with_storage_durability(self.durability)
         .with_node_identity_did(did.clone())
         .with_node_acp_owner(nac_owner.as_str());
-        let (builder, new_device) =
-            document_acp::configure_fresh(builder, &self.data, key, document_acp, node, connection)
-                .await?;
+        let (builder, new_device) = document_acp::configure_fresh_with_bulletin(
+            builder,
+            &self.data,
+            key,
+            document_acp,
+            node,
+            connection,
+            self.shared_sealed_bulletin,
+        )
+        .await?;
         let (builder, host_setup) = if let document_acp::VeraConnection::Shared {
             account,
             device:
@@ -588,7 +604,7 @@ impl<'a> FreshBackendStore<'a> {
             {
                 postponed_device_group::admit(&node, &did, &anchor.account, false).await?;
             }
-            if !matches!(connection, document_acp::VeraConnection::Solo) {
+            if !matches!(connection, document_acp::VeraConnection::Solo { .. }) {
                 crate::schema::catalog::ensure_admission_schema(&node)
                     .await
                     .map_err(|error| BackendProtectionError::Schema(error.into()))?;
@@ -619,7 +635,7 @@ impl<'a> FreshBackendStore<'a> {
                                 .as_mut()
                                 .ok_or(BackendProtectionError::InvalidProvenance)?
                                 .membership =
-                                Some(document_acp::membership_of(&node, registration).await?);
+                                Some(document_acp::membership_of(&node, registration)?);
                         }
                         #[cfg(not(feature = "vera"))]
                         let _ = (account_signer, device);
@@ -858,6 +874,22 @@ impl<'a> ProtectedBackendStore<'a> {
         self
     }
 
+    /// Recover a stopped backup without opening ACP or serving the runtime.
+    #[cfg(feature = "vera")]
+    pub async fn recover_stopped_home(
+        &self,
+        key: &StoreKey,
+        node: &Arc<dyn NodeIdentity>,
+        signer: &crate::config_client::ClientSigningCapability,
+        paths: &crate::client_journal::paths::DesktopPaths,
+        expected: &crate::config_client::account_recovery::RecoveryExpectation,
+    ) -> anyhow::Result<gents_protocol::operations::p2p::AccountRecoveryReceipt> {
+        document_acp::offline_recovery::recover_locked(
+            &self.data, key, node, signer, paths, expected,
+        )
+        .await
+    }
+
     /// State whether the node is a backup that owes requests instead of
     /// asking the node.
     #[cfg(any(test, feature = "test-fixtures"))]
@@ -987,6 +1019,7 @@ impl ProtectedBackendStore<'_> {
     /// names. A shared home whose node refuses that part for the term it
     /// holds has its record settled and starts once more in the part it
     /// then names (`DeviceRole.settle`).
+    /// The serving node owns the persistent compiled-query cache.
     #[cfg_attr(
         not(feature = "vera"),
         expect(
@@ -1011,6 +1044,7 @@ impl ProtectedBackendStore<'_> {
             )
             .map_err(|error| BackendProtectionError::Schema(error.into()))?
             .with_storage_durability(self.durability)
+            .with_compiled_queries(false)
             .with_node_identity_did(did.to_owned())
             .with_node_acp_enabled();
             let builder = match gents_protocol::graphql::process_edge() {

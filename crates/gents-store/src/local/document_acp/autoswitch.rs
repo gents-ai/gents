@@ -189,7 +189,7 @@ pub(crate) async fn leave_bounded(
     let incoming = peer(peers, &successor)?;
     let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
     let certificate =
-        terms::hand_over_bounded(node, &successor, incoming.as_ref(), account, deadline).await?;
+        terms::hand_over_bounded(node, &successor, &approvers_of(peers), account, deadline).await?;
     let active = match begin_handover_follow(data, &certificate).await {
         Ok(active) => active,
         Err(error) => {
@@ -274,20 +274,26 @@ fn stale(node: &defra_node::Node, freshness: Duration) -> bool {
         .is_none_or(|newest| now.saturating_sub(newest) >= freshness.as_secs())
 }
 
+/// The `peers` as the devices a term change asks for approval.
+fn approvers_of(peers: &[Arc<dyn DevicePeer>]) -> Vec<&dyn super::TermApprover> {
+    peers
+        .iter()
+        .map(|peer| peer.as_ref() as &dyn super::TermApprover)
+        .collect()
+}
+
 /// The certificate of `change`, approved by this device's `hosted` node and
-/// the backup `other`, or in the next term by `account` when `other`
-/// approved another change and the account is at hand.
+/// the majority of listed devices among the `others`, or in the next term by
+/// `account` when a device approved another change and the account is at
+/// hand.
 async fn by_devices(
     hosted: &defra_node::EmbeddedVeraNode,
-    other: &dyn DevicePeer,
+    others: &[Arc<dyn DevicePeer>],
     change: TermChange,
     account: Option<Account<'_>>,
 ) -> Result<TermCertificate> {
-    let own = super::TermApprover::approve_term(hosted, &change)
-        .await
-        .map_err(|error| DocumentAcpError::NotMoved(Box::new(error)))?;
-    let error = match other.approve_term(&change).await {
-        Ok(theirs) => return Ok(TermCertificate::by_devices(change, vec![own, theirs])),
+    let error = match terms::by_majority(hosted, change, &approvers_of(others)).await {
+        Ok(certificate) => return Ok(certificate),
         Err(error) => error,
     };
     let (refusal, approved) = refusal_of(&error);
@@ -302,9 +308,9 @@ async fn by_devices(
 /// On a backup of the shared home at `data`, whose running node is `node`
 /// and whose store key is `key`: when its newest block is older than
 /// `freshness` and the `active` device does not answer, take the home over
-/// if this device leads among itself and the `backups` that answer. Another
-/// backup that answers approves the takeover with this device; with none,
-/// `account` approves it (`take_over_alone`).
+/// if this device leads among itself and the `backups` that answer. Every
+/// backup that answers is asked to approve the takeover with this device;
+/// with none, `account` approves it (`take_over_alone`).
 pub async fn take_over_when_gone(
     data: &Path,
     node: &defra_node::Node,
@@ -341,7 +347,7 @@ pub async fn take_over_when_gone(
         let path = data.join(super::DEPLOYMENT_RECORD);
         nuclei::task::spawn_blocking(move || {
             Ok::<_, DocumentAcpError>(super::embedded_vera::transport_key(
-                &super::embedded_vera::held(&data, &key)?.0,
+                &super::embedded_vera::held(&data, &key)?,
             ))
         })
         .join()
@@ -365,17 +371,17 @@ pub async fn take_over_when_gone(
         return Ok(Moved::Stayed);
     }
     let certificate = match (approvers(!others.is_empty()), chosen(&others), account) {
-        (Approvers::Devices, Some(other), account) => {
+        (Approvers::Devices, Some(_), account) => {
             let change = hosted
                 .takeover_change()
                 .await
                 .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
-            by_devices(hosted, peer(backups, &other.key)?.as_ref(), change, account).await?
+            by_devices(hosted, backups, change, account).await?
         }
         (_, _, Some(account)) => terms::take_over_alone(node, account).await?,
         _ => return Err(DocumentAcpError::MoveNeedsAccount),
     };
-    switch::take_over(data, node, key, certificate).await?;
+    switch::take_over(data, node, certificate).await?;
     Ok(Moved::To(own.key))
 }
 

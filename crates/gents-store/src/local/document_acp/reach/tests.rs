@@ -45,6 +45,7 @@ fn shared(
     Deployment {
         consensus_key: "recorded".into(),
         keys: Some(HeldKeys::Sealed),
+        joined: false,
         connection: VeraConnection::Shared {
             account: identity::Did::new("did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76")
                 .unwrap(),
@@ -99,7 +100,7 @@ fn only_the_active_device_of_a_home_that_lists_another_is_dialed() {
     assert!(!dialed(&backup, NODE));
 
     let mut solo = listing;
-    solo.connection = VeraConnection::Solo;
+    solo.connection = VeraConnection::default();
     assert!(!dialed(&solo, NODE));
 }
 
@@ -178,7 +179,7 @@ fn a_stated_reach_is_kept_and_lists_the_device_where_it_is_dialed() {
 fn a_home_on_one_device_states_no_reach() {
     let data = tempfile::tempdir().unwrap();
     let mut solo = shared(None, None, at(4000));
-    solo.connection = VeraConnection::Solo;
+    solo.connection = VeraConnection::default();
     solo.devices.clear();
     record(data.path(), &solo).unwrap();
     state_reach(

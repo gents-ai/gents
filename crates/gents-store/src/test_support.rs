@@ -113,7 +113,7 @@ where
 /// Re-runs `read` after each `changed` until it returns `Ok`, or returns the
 /// last `Err`, rendered, once `read` has given that same answer for
 /// `ceiling` however often `changed` fires.
-async fn observe_until<T, L, F, C>(
+pub(crate) async fn observe_until<T, L, F, C>(
     ceiling: std::time::Duration,
     mut changed: C,
     mut read: F,

@@ -2,6 +2,8 @@
 //!
 //! Lean models live in `crates/gents/proofs/Proofs/Clients/`; unit test helpers live in `src/test_support.rs`.
 
+#![recursion_limit = "256"]
+
 use gents_service::home_state::default_data_dir;
 use gents_service::home_state::home_graphql_endpoint;
 use gents_service::home_state::init_config_path;
@@ -567,6 +569,8 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
                 }
                 DebugCommand::Fleet { command } => commands::fleet::dispatch(command).await,
             },
+            #[cfg(feature = "vera")]
+            UtilsCommand::Bulletin(args) => commands::bulletin::run(args).await,
             UtilsCommand::Eval { command } => commands::eval::dispatch(command, runtime).await,
             UtilsCommand::Optimization { command } => {
                 commands::optimization::dispatch(command, runtime).await
@@ -668,9 +672,8 @@ pub(crate) async fn resolve_config_access(
     home: Option<&Path>,
     explicit_graphql: Option<&str>,
 ) -> Result<(ConfigAccess, PathBuf)> {
-    let (access, home, _) =
-        resolve_config_access_inner(home, explicit_graphql, false, None).await?;
-    Ok((access, home))
+    let resolved = resolve_config_access_inner(home, explicit_graphql, false, None).await?;
+    Ok((resolved.access, resolved.home))
 }
 
 /// [`resolve_config_access`] for a caller holding the home's exclusive plugin
@@ -680,9 +683,8 @@ pub(crate) async fn resolve_config_access_under_plugin_store(
     home: &Path,
     guard: &gents_pack::plugin::store::StoreGuard,
 ) -> Result<(ConfigAccess, PathBuf)> {
-    let (access, home, _) =
-        resolve_config_access_inner(Some(home), None, false, Some(guard)).await?;
-    Ok((access, home))
+    let resolved = resolve_config_access_inner(Some(home), None, false, Some(guard)).await?;
+    Ok((resolved.access, resolved.home))
 }
 
 pub(crate) async fn resolve_pack_config_access(
@@ -693,7 +695,18 @@ pub(crate) async fn resolve_pack_config_access(
     PathBuf,
     Option<gents_store::config_client::GraphqlEndpoint>,
 )> {
-    resolve_config_access_inner(home, explicit_graphql, true, None).await
+    let resolved = resolve_config_access_inner(home, explicit_graphql, true, None).await?;
+    Ok((resolved.access, resolved.home, resolved.endpoint))
+}
+
+struct ResolvedConfigAccess {
+    access: ConfigAccess,
+    home: PathBuf,
+    endpoint: Option<gents_store::config_client::GraphqlEndpoint>,
+    #[cfg(feature = "vera")]
+    store_key: Option<gents_store::local::store_key::StoreKey>,
+    #[cfg(feature = "vera")]
+    operator_identity: Option<std::sync::Arc<dyn gents_store::identity::NodeIdentity>>,
 }
 
 async fn resolve_config_access_inner(
@@ -701,11 +714,7 @@ async fn resolve_config_access_inner(
     explicit_graphql: Option<&str>,
     local_http: bool,
     plugin_guard: Option<&gents_pack::plugin::store::StoreGuard>,
-) -> Result<(
-    ConfigAccess,
-    PathBuf,
-    Option<gents_store::config_client::GraphqlEndpoint>,
-)> {
+) -> Result<ResolvedConfigAccess> {
     use gents_store::identity::NodeIdentity as _;
     let home_dir = resolve_home_dir(home);
     if let Some(guard) = plugin_guard {
@@ -717,11 +726,15 @@ async fn resolve_config_access_inner(
         .filter(|value| !value.is_empty())
     {
         let endpoint = resolve_graphql_endpoint(Some(graphql), home).await?;
-        return Ok((
-            ConfigAccess::Graphql(endpoint.with_client_signed_agent_creates()),
-            home_dir,
-            None,
-        ));
+        return Ok(ResolvedConfigAccess {
+            access: ConfigAccess::Graphql(endpoint.with_client_signed_agent_creates()),
+            home: home_dir,
+            endpoint: None,
+            #[cfg(feature = "vera")]
+            store_key: None,
+            #[cfg(feature = "vera")]
+            operator_identity: None,
+        });
     }
     if let Some(runtime_state) = read_runtime_state(&home_dir)? {
         if graphql_endpoint_available(&runtime_state.graphql).await {
@@ -733,11 +746,15 @@ async fn resolve_config_access_inner(
             ) {
                 task.detach();
             }
-            return Ok((
-                ConfigAccess::Graphql(endpoint.with_client_signed_agent_creates()),
-                home_dir,
-                None,
-            ));
+            return Ok(ResolvedConfigAccess {
+                access: ConfigAccess::Graphql(endpoint.with_client_signed_agent_creates()),
+                home: home_dir,
+                endpoint: None,
+                #[cfg(feature = "vera")]
+                store_key: None,
+                #[cfg(feature = "vera")]
+                operator_identity: None,
+            });
         }
     }
 
@@ -856,7 +873,15 @@ async fn resolve_config_access_inner(
         })?;
     gents_store::local::store_key::upgrade::finish(&data_dir)?;
     owner_staged.serve(&node, runtime_identity.clone());
-    Ok((access, home_dir, local_endpoint))
+    Ok(ResolvedConfigAccess {
+        access,
+        home: home_dir,
+        endpoint: local_endpoint,
+        #[cfg(feature = "vera")]
+        store_key: Some(store_key),
+        #[cfg(feature = "vera")]
+        operator_identity: Some(runtime_identity),
+    })
 }
 
 #[cfg(test)]

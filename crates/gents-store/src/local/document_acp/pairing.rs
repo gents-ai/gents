@@ -1,13 +1,17 @@
 //! Pairing a device with a shared home: the active device gives the joining
-//! device its device key, the deployment's export, the home's device list and
-//! where to reach the active device, and the joining device creates its home
-//! from them (`FreshBackendStore::initialize_paired`, from [`paired_home`])
-//! and starts as a backup.
+//! device its device key, the home's genesis record, the home's device list
+//! and where to reach the active device, and the joining device creates its
+//! home from them (`FreshBackendStore::initialize_paired`, from
+//! [`paired_home`]) and starts as a backup.
 //!
-//! The joining device's key is generated on the active device, so it exists
-//! on both devices until the pairing ends; the active device keeps no copy:
-//! it lists only the key's public half, and the private half leaves with the
-//! [`Pairing`] and is erased when that is dropped.
+//! No signing material of the home travels: the genesis record is public,
+//! and the joining device votes under the voter key its own node generates,
+//! which the account enrols once the device follows the home
+//! (`device_state::enroll_voter`). The joining device's transport key is
+//! generated on the active device, so it exists on both devices until the
+//! pairing ends; the active device keeps no copy: it lists only the key's
+//! public half, and the private half leaves with the [`Pairing`] and is
+//! erased when that is dropped.
 //!
 //! The active device holds the account's key, through the account's own
 //! client ([`pair_device`]'s `owner`): it registers the joining device's
@@ -45,7 +49,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gents_protocol::enrollment::{decode_listen_address, decode_offer, EnrollmentRequestRecord};
-use vera_embedded::{DeviceChange, DeviceKey, SoloDeployment};
+use vera_embedded::{DeviceChange, DeviceKey};
 
 use super::device_state::{self, AdministerNext};
 use super::devices::DeviceList;
@@ -87,14 +91,15 @@ impl JoiningDevice {
 }
 
 /// What the active device gives a device it pairs with: everything the
-/// device needs to follow the home and, later, to take it over. It holds the
-/// device's private key and the home's signing material, which are erased
-/// when it is dropped.
+/// device needs to follow the home. It holds the device's private transport
+/// key, which is erased when it is dropped, and none of the home's signing
+/// material.
 pub struct Pairing {
     account: identity::Did,
     consensus_key: String,
     device: DeviceKey,
-    deployment: SoloDeployment,
+    /// The home's genesis record.
+    record: Vec<u8>,
     devices: Vec<HomeDevice>,
     active: SocketAddr,
     /// The account-signed registration of the joining device's Node.
@@ -255,7 +260,7 @@ async fn pair_device_inner(
             device: SharedDevice::ExternalHost { .. } | SharedDevice::ExternalFollower { .. },
             ..
         } => return Err(DocumentAcpError::OnExternalCluster),
-        VeraConnection::Solo => return Err(DocumentAcpError::NotShared),
+        VeraConnection::Solo { .. } => return Err(DocumentAcpError::NotShared),
     };
     let scope = record
         .transport
@@ -301,10 +306,7 @@ async fn pair_device_inner(
     }
     let candidate =
         identity::Did::new(&joining.node).map_err(|_| DocumentAcpError::PairingMismatch)?;
-    let deployment = hosted
-        .export()
-        .await
-        .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
+    let genesis = hosted.record().to_vec();
     let device = embedded_vera::new_device()?;
     let key = embedded_vera::transport_key(&device);
     let device_node = owner
@@ -370,7 +372,7 @@ async fn pair_device_inner(
             account: account.clone(),
             consensus_key: record.consensus_key,
             device,
-            deployment,
+            record: genesis,
             devices,
             active,
             registration,
@@ -551,11 +553,10 @@ async fn rollback_admit(
 }
 
 /// A paired device's new home before it is recorded: its record, and the
-/// device key and signing material it keeps once its node runs.
+/// device key it keeps once its node runs.
 pub(crate) struct PairedHome {
     deployment: Deployment,
     device: DeviceKey,
-    takeover: SoloDeployment,
 }
 
 impl PairedHome {
@@ -569,17 +570,16 @@ impl PairedHome {
         self.device.clone()
     }
 
-    /// Keep the device key and the deployment's export where the home at
-    /// `data` keeps its store key `key`, and return the home's record, with
-    /// the listener the home's running `node` bound.
+    /// Keep the device key where the home at `data` keeps its store key
+    /// `key`, and return the home's record, with the listener the home's
+    /// running `node` bound.
     pub(crate) async fn keep(
         self,
         data: &Path,
         key: &StoreKey,
         node: &defra_node::Node,
     ) -> Result<Deployment> {
-        let keys =
-            embedded_vera::keep_paired(self.device, self.takeover, key, &vera_dir(data)).await?;
+        let keys = embedded_vera::keep_device(self.device, key, &vera_dir(data)).await?;
         let mut deployment = Deployment {
             keys: Some(keys),
             ..self.deployment
@@ -617,8 +617,7 @@ pub(crate) fn paired_home(data: &Path, pairing: Pairing, node: &str) -> Result<P
     {
         return Err(DocumentAcpError::PairingDamaged);
     }
-    let record = String::from_utf8(pairing.deployment.record().to_vec())
-        .map_err(|_| DocumentAcpError::PairingDamaged)?;
+    let record = String::from_utf8(pairing.record).map_err(|_| DocumentAcpError::PairingDamaged)?;
     if recorded_deployment(data)?.is_some() {
         return Err(DocumentAcpError::DeploymentReplaced {
             path: data.join(DEPLOYMENT_RECORD),
@@ -643,11 +642,11 @@ pub(crate) fn paired_home(data: &Path, pairing: Pairing, node: &str) -> Result<P
                 record,
                 registration: pairing.registration,
             }),
+            joined: true,
             pending: None,
             pending_handover: None,
         },
         device: pairing.device,
-        takeover: pairing.deployment,
     })
 }
 

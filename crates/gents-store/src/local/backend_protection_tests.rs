@@ -1,4 +1,5 @@
 use super::backend_protection::ProtectedBackendStore;
+use super::document_acp::{DocumentAcp, VeraConnection};
 use super::{home, store_key::StoreKey};
 use crate::identity::NodeIdentity;
 use anyhow::Context;
@@ -65,7 +66,11 @@ struct LockedStore {
     node: std::sync::Arc<dyn NodeIdentity>,
 }
 
-async fn locked_fresh_store(home: &std::path::Path) -> anyhow::Result<LockedStore> {
+async fn locked_fresh_store(
+    home: &std::path::Path,
+    document_acp: DocumentAcp,
+    connection: &VeraConnection,
+) -> anyhow::Result<LockedStore> {
     let data = home.join("data");
     let (lock_home, lock_data) = (home.to_owned(), data.clone());
     let lock = nuclei::task::spawn_blocking(move || {
@@ -90,11 +95,13 @@ async fn locked_fresh_store(home: &std::path::Path) -> anyhow::Result<LockedStor
     .await?;
     super::backend_protection::FreshBackendStore::observe(&data, &lock)
         .await?
-        .initialize(
+        .initialize_with_connection(
             &key,
             &node,
             &identity::Did::new(owner.did())?,
-            super::document_acp::DocumentAcp::Local,
+            document_acp,
+            connection,
+            None,
         )
         .await?;
     Ok(LockedStore {
@@ -106,7 +113,213 @@ async fn locked_fresh_store(home: &std::path::Path) -> anyhow::Result<LockedStor
 }
 
 async fn fresh_protected_store(home: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
-    Ok(locked_fresh_store(home).await?.data)
+    Ok(
+        locked_fresh_store(home, DocumentAcp::Local, &VeraConnection::default())
+            .await?
+            .data,
+    )
+}
+
+#[cfg(feature = "vera")]
+#[nuclei::test]
+async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Result<()> {
+    use crate::local::document_acp::prepare_node_hybrid_enrollment;
+    use crate::local::document_acp::sealed_bulletin::{BulletinKeyError, SealedBulletinKeys};
+    use crate::node_extension::Extensions;
+    use crate::test_support::{unreached_deadline_at, NoToolSources};
+    use std::{num::NonZeroU64, sync::Arc};
+    use vera::vera_rs::SealedPost;
+    use vera_embedded::{
+        AdministrativeRequest, DeviceChange, OperatorApproval, SignedAdministrativeRequest,
+    };
+
+    let directory = tempfile::tempdir()?;
+    let store = locked_fresh_store(
+        directory.path(),
+        DocumentAcp::Vera,
+        &VeraConnection::Solo {
+            sealed_bulletin: true,
+        },
+    )
+    .await?;
+    let open = async || {
+        let (node, _) = ProtectedBackendStore::open(&store.data, &store.key, &store.lock)
+            .await?
+            .preflight(&store.key, &store.node, DocumentAcp::Vera)
+            .await?
+            .start_node_with_projection(
+                &store.key,
+                store.node.clone(),
+                std::convert::identity,
+                Arc::new(NoToolSources),
+                Vec::new(),
+                &Extensions::none(),
+            )
+            .await?;
+        Ok::<_, anyhow::Error>(node)
+    };
+    let device_key = vera_embedded::DeviceKey::generate()?;
+    let device_seed: [u8; 32] = device_key.encode().as_slice().try_into()?;
+    let transport_key = device_key.public_key();
+    let device: &[u8; 32] = transport_key.as_ref().try_into()?;
+    let version = NonZeroU64::MIN;
+    let absent = "0".repeat(64);
+
+    let first = open().await?;
+    let hosted = first.embedded_vera().context("solo home hosts Vera")?;
+    let deployed = hosted.record().to_vec();
+    let genesis: serde_json::Value = serde_json::from_slice(&deployed)?;
+    assert_eq!(genesis["sealed_bulletin"], serde_json::Value::Bool(true));
+    let expires_at = unreached_deadline_at().timestamp().try_into()?;
+    let request = hosted
+        .device_request(DeviceChange::Add(transport_key.clone()), expires_at)
+        .await?;
+    let approve = async |request: AdministrativeRequest| {
+        let signature = store.node.sign(&request.signing_digest()?).await?;
+        Ok::<_, anyhow::Error>(SignedAdministrativeRequest {
+            request,
+            approvals: vec![OperatorApproval {
+                signer: 0,
+                signature: hex::encode(signature),
+                webauthn: None,
+            }],
+        })
+    };
+    hosted.administer(&approve(request).await?).await?;
+    let enrollment = prepare_node_hybrid_enrollment(&first, expires_at).await?;
+    hosted.administer(&approve(enrollment).await?).await?;
+    first.shutdown().await?;
+    drop(first);
+    let first = open().await?;
+    let plaintext = b"protected home bulletin";
+    let prepared_path = directory.path().join("prepared-bulletin");
+    let (public, post_id) = {
+        let keys = SealedBulletinKeys::for_home(&first, &store.data, &store.key)?;
+        assert!(matches!(
+            keys.open_post("inbox", &absent, device, version).await,
+            Err(BulletinKeyError::Keyring(
+                defra_node::keyring::Error::NotFound(_)
+            ))
+        ));
+        keys.register_namespace("inbox").await?;
+        keys.enable_namespace("inbox").await?;
+        let public = keys.stage_reader("inbox", &device_seed, version).await?;
+        keys.set_reader("inbox", *device, Some(&public)).await?;
+        let post = keys.prepare_post("inbox", &[*device], plaintext).await?;
+        std::fs::write(&prepared_path, post.encode()?)?;
+        let id = keys.publish_post(&post).await?;
+        (public, id)
+    };
+    first.shutdown().await?;
+    drop(first);
+
+    let reopened = open().await?;
+    let restarted = reopened
+        .embedded_vera()
+        .context("reopened hybrid Vera home")?
+        .record();
+    assert_eq!(restarted, deployed.as_slice());
+    let keys = SealedBulletinKeys::for_home(&reopened, &store.data, &store.key)?;
+    assert_eq!(
+        keys.stage_reader("inbox", &device_seed, version).await?,
+        public
+    );
+    let prepared = SealedPost::decode(&std::fs::read(&prepared_path)?)?;
+    assert_eq!(keys.publish_post(&prepared).await?, post_id);
+    assert_eq!(
+        keys.open_post("inbox", &post_id, device, version)
+            .await?
+            .as_deref(),
+        Some(plaintext.as_slice()),
+    );
+    assert!(keys
+        .open_post("inbox", &absent, device, version)
+        .await?
+        .is_none());
+    reopened.shutdown().await?;
+    Ok(())
+}
+
+#[cfg(feature = "vera")]
+#[nuclei::test]
+async fn solo_vera_worker_writes_after_operator_enrollment_and_reopen() -> anyhow::Result<()> {
+    use crate::config_client::ConfigAccess;
+    use crate::local::document_acp::{
+        prepare_node_hybrid_enrollment, rotate_node_hybrid_worker,
+        stage_node_hybrid_worker_rotation,
+    };
+    use crate::node_extension::Extensions;
+    use crate::test_support::{unreached_deadline_at, NoToolSources};
+    use std::sync::Arc;
+    use vera_embedded::{OperatorApproval, SignedAdministrativeRequest};
+
+    let directory = tempfile::tempdir()?;
+    let store = locked_fresh_store(
+        directory.path(),
+        DocumentAcp::Vera,
+        &VeraConnection::default(),
+    )
+    .await?;
+    let open = async || {
+        let (node, _) = ProtectedBackendStore::open(&store.data, &store.key, &store.lock)
+            .await?
+            .preflight(&store.key, &store.node, DocumentAcp::Vera)
+            .await?
+            .start_node_with_projection(
+                &store.key,
+                store.node.clone(),
+                std::convert::identity,
+                Arc::new(NoToolSources),
+                Vec::new(),
+                &Extensions::none(),
+            )
+            .await?;
+        Ok::<_, anyhow::Error>(node)
+    };
+    let node = open().await?;
+    let expires_at = unreached_deadline_at().timestamp().try_into()?;
+    let request = prepare_node_hybrid_enrollment(&node, expires_at).await?;
+    let signature = store.node.sign(&request.signing_digest()?).await?;
+    let signed = SignedAdministrativeRequest {
+        request,
+        approvals: vec![OperatorApproval {
+            signer: 0,
+            signature: hex::encode(signature),
+            webauthn: None,
+        }],
+    };
+    node.embedded_vera()
+        .context("solo home hosts Vera")?
+        .administer(&signed)
+        .await?;
+    node.shutdown().await?;
+    drop(node);
+
+    let reopened = open().await?;
+    let written = ConfigAccess::write_local(
+        &reopened,
+        "test.hybrid_worker.enrolled",
+        "mutation { create_ToolFileInventory(input: {tool_call_doc_id: \"hybrid-worker\"}) { _docID } }",
+    )
+    .await?;
+    crate::graphql::created_doc_id(&written, "ToolFileInventory")?;
+    let first = std::num::NonZeroU64::MIN;
+    let replacement = stage_node_hybrid_worker_rotation(&reopened, first).await?;
+    rotate_node_hybrid_worker(&reopened, &replacement).await?;
+    reopened.shutdown().await?;
+    drop(reopened);
+
+    let rotated = open().await?;
+    rotate_node_hybrid_worker(&rotated, &replacement).await?;
+    let written = ConfigAccess::write_local(
+        &rotated,
+        "test.hybrid_worker.rotated",
+        "mutation { create_ToolFileInventory(input: {tool_call_doc_id: \"rotated-worker\"}) { _docID } }",
+    )
+    .await?;
+    crate::graphql::created_doc_id(&written, "ToolFileInventory")?;
+    rotated.shutdown().await?;
+    Ok(())
 }
 
 #[cfg(any(target_vendor = "apple", target_os = "linux"))]
@@ -122,7 +335,12 @@ const IDLE_DEFAULT_POOL_TEST: &str =
 async fn temporary_store_nodes_leave_no_idle_default_pool() -> anyhow::Result<()> {
     let directory = match std::env::var_os(IDLE_DEFAULT_POOL_CHILD) {
         Some(home) => {
-            let store = locked_fresh_store(std::path::Path::new(&home)).await?;
+            let store = locked_fresh_store(
+                std::path::Path::new(&home),
+                DocumentAcp::Local,
+                &VeraConnection::default(),
+            )
+            .await?;
             assert_no_idle_default_pool("fresh-store initialization");
             let ids = super::document_acp::recorded_policy_ids(&store.data)?;
             assert_eq!(
@@ -286,7 +504,12 @@ async fn the_next_node_waits_for_a_stopped_nodes_engine_to_release_the_store() -
 {
     use tracing_subscriber::layer::SubscriberExt as _;
     let directory = tempfile::tempdir()?;
-    let store = locked_fresh_store(directory.path()).await?;
+    let store = locked_fresh_store(
+        directory.path(),
+        DocumentAcp::Local,
+        &VeraConnection::default(),
+    )
+    .await?;
     let (node, _admission) = ProtectedBackendStore::open(&store.data, &store.key, &store.lock)
         .await?
         .preflight(

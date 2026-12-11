@@ -29,7 +29,7 @@ def nativePermissions : List String :=
    "add-dac-relation", "delete-dac-relation", "add-dac-policy",
    "re-enable-nac", "disable-nac", "purge-nac", "get-nac-status",
    "add-nac-relation", "delete-nac-relation",
-   "patch-collection", "get-collection", "truncate-collection",
+   "create-collection", "patch-collection", "get-collection", "truncate-collection",
    "read-document", "update-document", "delete-document",
    "list-index", "new-index", "delete-index", "new-encrypted-index",
    "list-encrypted-index", "list-all-encrypted-index", "delete-encrypted-index",
@@ -45,7 +45,7 @@ def nativePermissions : List String :=
 and switching document or node access control off, back on, or clearing it. -/
 def withheldFromNode : List String :=
   ["bypass-dac", "enable-dac", "disable-dac", "purge-dac", "re-enable-nac", "disable-nac",
-   "purge-nac"]
+   "purge-nac", "create-collection"]
 
 /-- What the Node holds, the NAC owner being the init User
 (`NodeProvisioning.nacOwner`): every native permission but `withheldFromNode`,

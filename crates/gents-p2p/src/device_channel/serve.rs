@@ -110,6 +110,42 @@ impl DeviceChannelHandler {
                     reason: error.to_string(),
                 },
             },
+            Ask::VoterEnrollment { expires_at } => {
+                match self.desk.voter_enrollment(expires_at).await {
+                    Ok(request) => Answer::VoterEnrollment {
+                        request: Box::new(request),
+                    },
+                    Err(error) => Answer::Declined {
+                        reason: error.to_string(),
+                    },
+                }
+            }
+            Ask::TransportEnrollment { context, retained } => {
+                match self.desk.transport_enrollment(context, retained).await {
+                    Ok(staged) => Answer::TransportEnrollment {
+                        key_id: staged.key_id,
+                        proof: hex::encode(staged.enrollment.encode()),
+                    },
+                    Err(error) => Answer::Declined {
+                        reason: error.to_string(),
+                    },
+                }
+            }
+            Ask::TransportBinding { context, evidence } => {
+                match serde_json::from_value(*evidence) {
+                    Ok(evidence) => {
+                        match self.desk.install_transport_binding(context, evidence).await {
+                            Ok(()) => Answer::TransportInstalled,
+                            Err(error) => Answer::Declined {
+                                reason: error.to_string(),
+                            },
+                        }
+                    }
+                    Err(error) => Answer::Declined {
+                        reason: error.to_string(),
+                    },
+                }
+            }
             Ask::ApproveTerm { change } => match self.desk.approve_term(&from, &change).await {
                 Ok(approval) => Answer::Approved { approval },
                 Err(ApprovalError::ApprovedOther(change)) => {
