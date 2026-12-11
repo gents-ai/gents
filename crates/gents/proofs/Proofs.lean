@@ -12,6 +12,7 @@ import Proofs.Shared.ToolPolicy.CommandVerbs
 import Proofs.Automation.Process
 import Proofs.Store.Persistence
 import Proofs.Store.SchemaInstall
+import Proofs.Store.SchemaView
 import Proofs.Store.StorageObservation
 import Proofs.Store.StorageWriteGate
 import Proofs.Store.TransactionFence

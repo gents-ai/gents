@@ -6,6 +6,26 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+- `db schema view create` refuses a view that would serve documents past
+  their `@policy`: a view that stores a copy of its source (a materialized
+  view or a `@downsample`, which DefraDB builds without access control) when
+  its source collection, a relation or relation ID its query names, the
+  parent of a `@chunk` collection it reads, or a view it reads has a
+  `@policy`; a view of any storage that reads such a collection through an
+  existing materialized view or `@downsample`; a view over a Gents-managed
+  collection; and a view declaring its own `@policy`, a `@downsample`
+  target's included, which keeps no reader from its rows. A virtual view
+  (`@materialized(if: false)`)
+  over a protected collection is admitted and shows each reader only what the
+  source's policy allows; a refused `@downsample` has no such form.
+  `db schema collection update` and `db schema version activate` refuse a
+  change that would leave such a view, including one that gives a `@policy`
+  to a collection a stored view already reads. The store owner
+  (`ConfigAccess::add_schema_view`, `patch_collection_schema`,
+  `activate_collection_version`) enforces the same rule for every caller and
+  decides and publishes one such change at a time on a node, so two
+  concurrent changes cannot each pass on definitions the other is replacing.
+
 ## 1.0.0-rc5 - 2026-12-10
 
 - The runtime migrates off Tokio onto `nuclei`, `edge`, and `workers` across the
