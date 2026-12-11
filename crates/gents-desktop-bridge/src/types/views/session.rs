@@ -773,6 +773,11 @@ pub struct SessionLiveDeltaView {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[ts(optional = nullable)]
     pub inference_activity: Option<String>,
+    /// The model the provider refused, while `inference_activity` is
+    /// `credits_required`.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    #[ts(optional = nullable)]
+    pub inference_refused_model: Option<String>,
     pub status: Option<String>,
     pub content: Option<SessionLiveTextPatchView>,
     pub reasoning: Option<SessionLiveTextPatchView>,
@@ -801,6 +806,11 @@ pub struct DesktopSessionSnapshot {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[ts(optional = nullable)]
     pub inference_activity: Option<String>,
+    /// The model the provider refused, while `inference_activity` is
+    /// `credits_required`.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    #[ts(optional = nullable)]
+    pub inference_refused_model: Option<String>,
     pub latest_request_id: Option<String>,
     pub retry_eligibility: RetryEligibilityView,
     pub latest_request_outcome: Option<RequestOutcomeView>,

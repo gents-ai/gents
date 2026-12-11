@@ -14,6 +14,7 @@ pub enum InferenceActivity {
     AwaitingProvider,
     Working,
     Retrying,
+    CreditsRequired,
     Waiting,
     Unavailable,
 }
@@ -26,6 +27,16 @@ pub struct InferenceObservation {
     pub sequence: u64,
     pub observed_at: u64,
     pub activity: InferenceActivity,
+    #[serde(default)]
+    pub refused_model: Option<String>,
+}
+
+/// An activity the runtime reported, with the model the provider refused
+/// while the activity is [`InferenceActivity::CreditsRequired`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObservedActivity {
+    pub activity: InferenceActivity,
+    pub refused_model: Option<String>,
 }
 
 /// A selection epoch fences reads started before a switch or reconnect. The
@@ -108,7 +119,7 @@ impl super::ClientRuntime {
         epoch: u64,
         incoming: InferenceObservation,
         elapsed: u64,
-    ) -> Option<InferenceActivity> {
+    ) -> Option<ObservedActivity> {
         let mut owners = self
             .inference_observations
             .lock()
@@ -122,7 +133,15 @@ impl super::ClientRuntime {
             return None;
         }
         owner.receive(epoch, incoming);
-        owner.project(elapsed, 5_000)
+        let activity = owner.project(elapsed, 5_000)?;
+        Some(ObservedActivity {
+            activity,
+            refused_model: owner
+                .observation
+                .as_ref()
+                .filter(|_| activity == InferenceActivity::CreditsRequired)
+                .and_then(|observation| observation.refused_model.clone()),
+        })
     }
 }
 
@@ -180,6 +199,7 @@ mod tests {
                                     sequence: item.sequence,
                                     observed_at: item.observed_at,
                                     activity: item.activity,
+                                    refused_model: None,
                                 },
                             );
                             owner.observation.as_ref().map(|o| o.activity)
