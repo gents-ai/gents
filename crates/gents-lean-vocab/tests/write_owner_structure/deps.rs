@@ -181,27 +181,27 @@ const WASMTIME_DUPLICATES: &[(&str, usize, &str)] = &[
     (
         "cranelift-codegen",
         2,
-        "afterburner / gents-pack use wasmtime 49 (cranelift 0.136) while defradb.rs lens uses wasmtime 50 (cranelift 0.137)",
+        "afterburner / gents-pack use wasmtime 49 (cranelift 0.136) while defradb.rs lens uses wasmtime 51 (cranelift 0.138)",
     ),
     (
         "wasm-encoder",
         3,
-        "wasmtime 49 (0.258), afterburner-wasi -> wast 260 (0.260), wasmtime 50 (0.261)",
+        "wasmtime 49 (0.258), afterburner-wasi -> wast 260 (0.260), wasmtime 51 (0.263)",
     ),
     (
         "wasmparser",
         3,
-        "wasmtime 49 (0.258), afterburner-wasi (0.260), wasmtime 50 (0.261)",
+        "wasmtime 49 (0.258), afterburner-wasi (0.260), wasmtime 51 (0.263)",
     ),
     (
         "wasmprinter",
         2,
-        "wasmtime 49 (0.258) while defradb.rs lens uses wasmtime 50 (0.261)",
+        "wasmtime 49 (0.258) while defradb.rs lens uses wasmtime 51 (0.263)",
     ),
     (
         "wasmtime",
         2,
-        "afterburner / gents-pack use wasmtime 49 while defradb.rs lens uses wasmtime 50",
+        "afterburner / gents-pack use wasmtime 49 while defradb.rs lens uses wasmtime 51",
     ),
 ];
 
@@ -210,6 +210,11 @@ const AWS_LC_LOCK_CALLERS: &[(&str, usize, &str)] = &[
         "commonware-cryptography",
         1,
         "vera-node -> commonware-cryptography unconditionally depends on aws-lc-rs on x86_64/aarch64",
+    ),
+    (
+        "quinn-proto",
+        1,
+        "vera-client / vera-light-client 0.2.1 enable reqwest/rustls -> reqwest/__rustls-aws-lc-rs -> weak dep quinn?/rustls-aws-lc-rs -> quinn-proto (uncompiled; http3 is disabled)",
     ),
     (
         "rustls",
