@@ -8,20 +8,19 @@ description = "Hands-free voice conversation for Gents clients: listening, turns
 
 [dependencies]
 base64.workspace = true
-bytes.workspace = true
 earshot = "2.0.0"
-futures-util = "0.3"
+edge.workspace = true
 gents-documents = { path = "../gents-documents" }
 gents-protocol = { path = "../gents-protocol", default-features = false }
+net.workspace = true
+nuclei.workspace = true
 rapidhash.workspace = true
 regex = "1"
-reqwest = { workspace = true, features = ["multipart", "stream"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["process", "sync", "time", "macros", "rt", "io-util"] }
 tracing.workspace = true
 
 [dev-dependencies]
 gents-lean-vocab = { path = "../gents-lean-vocab" }
-tokio = { workspace = true, features = ["full", "test-util"] }
+edge = { workspace = true, features = ["testing"] }
