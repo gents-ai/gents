@@ -6,7 +6,7 @@ use crate::claude_messages_body::{
 use gents_protocol::error_chain::ErrorChain;
 
 pub(super) mod dispatch;
-mod plaintext_replay;
+pub(crate) mod plaintext_replay;
 pub(super) mod repair;
 pub(super) mod tagged_history;
 pub(super) mod turn_budget;
@@ -267,29 +267,41 @@ pub enum HistoryReader {
 }
 
 /// Lean `PromptAssembly.RequestContext.keepsStoredContext`.
-pub fn keeps_stored_context(reader: HistoryReader, current_request: bool) -> bool {
+pub fn keeps_stored_context(
+    reader: HistoryReader,
+    current_request: bool,
+    covered_by_prune_cursor: bool,
+) -> bool {
     match reader {
-        HistoryReader::Dispatch | HistoryReader::AdmissionEstimate => current_request,
+        HistoryReader::Dispatch | HistoryReader::AdmissionEstimate => {
+            current_request || !covered_by_prune_cursor
+        }
         HistoryReader::Summarizer => false,
     }
 }
 
-/// `rows` as `reader` reads them: without stored `<context>` rows unless
-/// `reader` keeps them for the row's request scope.
-pub fn stored_history<T, F, C>(
+/// `rows` as `reader` reads them: keeping runtime `<context>` rows according to
+/// `keeps_stored_context(reader, current_request, covered_by_prune_cursor)`.
+pub fn stored_history<T, R, C, P>(
     reader: HistoryReader,
     rows: Vec<T>,
-    message: F,
+    is_runtime_context: R,
     is_current_request: C,
+    is_covered_by_prune_cursor: P,
 ) -> Vec<T>
 where
-    F: Fn(&T) -> &Message,
+    R: Fn(&T) -> bool,
     C: Fn(&T) -> bool,
+    P: Fn(&T) -> bool,
 {
     rows.into_iter()
         .filter(|row| {
-            !is_request_context_message(message(row))
-                || keeps_stored_context(reader, is_current_request(row))
+            !is_runtime_context(row)
+                || keeps_stored_context(
+                    reader,
+                    is_current_request(row),
+                    is_covered_by_prune_cursor(row),
+                )
         })
         .collect()
 }

@@ -16,9 +16,15 @@ pub struct TaggedMessage {
     /// the row and never rebuilt from its text.
     pub stub_receipts: Vec<crate::compaction::history::StubReceipt>,
     /// True when this row is a stored `<context>` message from the current
-    /// resumed request (kept in place across resume; stripped for prior
-    /// requests and summarization).
+    /// resumed request (governs memory injection and resume fallback).
     pub current_request_context: bool,
+    /// True when this row is a runtime `<context>` row identified by canonical
+    /// publication key (`authored:<req>:context`), distinct from user-authored
+    /// text that happens to start/end with `<context>`.
+    pub is_runtime_context: bool,
+    /// True when this row lies at or behind the active sticky pruning cursor
+    /// (`sequence <= effective_prune_cursor`).
+    pub covered_by_prune_cursor: bool,
 }
 
 impl TaggedMessage {
@@ -31,6 +37,8 @@ impl TaggedMessage {
             block_indices: Vec::new(),
             stub_receipts: Vec::new(),
             current_request_context: false,
+            is_runtime_context: false,
+            covered_by_prune_cursor: false,
         }
     }
 }

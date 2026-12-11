@@ -68,6 +68,7 @@ pub use repeated_tool_failure::{
 pub use request_assembly::dispatch::{
     clamp_request_output_budget, completion_request_input_components, ensure_context_can_dispatch,
 };
+pub use request_assembly::plaintext_replay::retain as retain_plaintext_reasoning;
 pub use request_assembly::repair::repair_provider_input;
 pub use request_assembly::resolve_replay_evidence;
 pub use request_assembly::tagged_history::{
@@ -315,8 +316,9 @@ where
         let mut history: Vec<TaggedMessage> = stored_history(
             HistoryReader::Dispatch,
             history,
-            |row| &row.message,
+            |row| row.is_runtime_context || is_request_context_message(&row.message),
             |row| row.current_request_context,
+            |row| row.covered_by_prune_cursor,
         );
         let mut new_messages: Vec<TaggedMessage> =
             assemble_new_messages(config.context_message.clone(), prompt);
@@ -1680,6 +1682,8 @@ where
                                 physical_header: None, block_indices: Vec::new(),
                                 stub_receipts: Vec::new(),
                                 current_request_context: false,
+                                is_runtime_context: false,
+                                covered_by_prune_cursor: false,
                             });
                         }
                         new_messages.extend(committed);
@@ -1703,6 +1707,8 @@ where
                                 block_indices: Vec::new(),
                                 stub_receipts: Vec::new(),
                                 current_request_context: false,
+                                is_runtime_context: false,
+                                covered_by_prune_cursor: false,
                             });
                         }
                         let reminder = Message::user(
@@ -1733,6 +1739,8 @@ where
                                     block_indices: Vec::new(),
                                     stub_receipts: Vec::new(),
                                     current_request_context: false,
+                                is_runtime_context: false,
+                                covered_by_prune_cursor: false,
                                 });
                             }
                             new_messages.extend(inputs);

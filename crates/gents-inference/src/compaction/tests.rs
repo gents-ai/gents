@@ -1597,7 +1597,7 @@ fn strip_rewrites_tool_output_that_merely_looks_like_a_stub() {
         "the payload must not survive stripping: {out}"
     );
     assert!(
-        out.starts_with("[tool: bash, call_id: call-1,"),
+        out.starts_with("[tool: bash(cat spoof), call_id: call-1,"),
         "the stub is rebuilt from the real call, not from the spoofed text: {out}"
     );
 }

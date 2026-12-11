@@ -22,7 +22,7 @@ type Captured = RenderedRequestCapturingHttpClient<ProviderHttpClient>;
 pub enum BackendClient {
     OpenAiChatCompletions(OpenAiChatClient<SessionTaggingHttpClient<Captured>>),
     OpenAiResponses(OpenAiResponsesClient<SessionTaggingHttpClient<Captured>>),
-    OpenRouter(OpenAiChatClient<Captured>),
+    OpenRouter(OpenAiChatClient<SessionTaggingHttpClient<Captured>>),
     ChatGptCodex(
         OpenAiResponsesClient<
             crate::clients::chatgpt_codex::ChatGptCodexHttpClient<
@@ -181,7 +181,9 @@ pub async fn build_backend_client(
             let client = OpenAiChatClient::openrouter(
                 api_key,
                 &agent.backend_endpoint,
-                RenderedRequestCapturingHttpClient::new(api_key_http(&cache, &node, agent)?),
+                SessionTaggingHttpClient::new(RenderedRequestCapturingHttpClient::new(
+                    api_key_http(&cache, &node, agent)?,
+                )),
             )
             .with_context(|| build_context.clone())?;
             Ok(BackendClient::OpenRouter(client))

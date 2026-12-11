@@ -46,7 +46,7 @@ theorem fresh_request_needs_no_continuation (assistantTail : Bool) :
 /-- On a fresh request, dispatch appends the authored prompt; Turn-0 `<context>`
 is prepended beside it by the loop before publication. On a resumed execution
 (`resume = true`), when `hasStoredContext = true` Turn-0's `<context>` is
-already retained in place by `RequestContext.keepsStoredContext .dispatch true`,
+already retained in place by `RequestContext.keepsStoredContext .dispatch true _`,
 so resume never appends a duplicate trailing `<context>` and still appends
 `continuation` when the durable frontier ends on an assistant turn. When
 `hasStoredContext = false` (a retry of a failed parent request whose `<context>`
@@ -80,23 +80,6 @@ theorem resume_with_stored_context_after_assistant_appends_continuation
     (history : List α) (authored continuation : α) (context : Option α) :
     entryWithContext true history authored continuation context true true =
       history ++ [continuation] := rfl
-
-/-- Whether a persisted tool result is preserved verbatim rather than stubbed
-when assembling provider history. Tool results from prior completed requests
-are stripped when the user sends their next message; tool results belonging to
-the currently resumed request stay verbatim so backend park/resume preserves
-both model visibility and the prompt prefix cache. -/
-def preservesToolOutputOnResume (resume sameRequest : Bool) : Bool :=
-  resume && sameRequest
-
-theorem fresh_request_strips_prior_tool_output (sameRequest : Bool) :
-    preservesToolOutputOnResume false sameRequest = false := rfl
-
-theorem resumed_other_request_strips_tool_output :
-    preservesToolOutputOnResume true false = false := rfl
-
-theorem resumed_current_request_preserves_tool_output :
-    preservesToolOutputOnResume true true = true := rfl
 
 def publishesAuthoredInput (resume : Bool) : Bool := !resume
 

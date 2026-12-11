@@ -351,6 +351,7 @@ def networkProtocolResource : String → Option String
   | "RenderedRequestBlock" => some "children"
   | "ProviderContextReduction" => some "children"
   | "CompactionEntry" => some "children"
+  | "PruneEntry" => some "children"
   | "InferenceCall" => some "children"
   | "GoalObservation" => some "children"
   | "CallbackInvocation" => some "agent_children"

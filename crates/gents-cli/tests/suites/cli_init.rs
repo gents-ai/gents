@@ -136,7 +136,7 @@ async fn init_bootstraps_backend_default_agent_and_tools_idempotently() -> Resul
         },
         ExpectedModes {
             file_tools_mode: "ReadOnly",
-            bash_mode: "ReadOnly",
+            bash_mode: None,
             prompt_snippet: "read-only operating mode",
         },
     )
@@ -180,7 +180,7 @@ async fn init_bootstraps_backend_default_agent_and_tools_idempotently() -> Resul
         },
         ExpectedModes {
             file_tools_mode: "ReadOnly",
-            bash_mode: "ReadOnly",
+            bash_mode: None,
             prompt_snippet: "read-only operating mode",
         },
     )
@@ -563,7 +563,7 @@ async fn init_supports_provider_auth_backend_fields() -> Result<()> {
         },
         ExpectedModes {
             file_tools_mode: "ReadOnly",
-            bash_mode: "ReadOnly",
+            bash_mode: None,
             prompt_snippet: "read-only operating mode",
         },
     )
@@ -879,7 +879,7 @@ async fn init_accepts_explicit_backend_and_model_together() -> Result<()> {
         },
         ExpectedModes {
             file_tools_mode: "ReadOnly",
-            bash_mode: "ReadOnly",
+            bash_mode: None,
             prompt_snippet: "read-only operating mode",
         },
     )
@@ -1414,7 +1414,7 @@ async fn init_with_write_tools_bootstraps_write_defaults() -> Result<()> {
         },
         ExpectedModes {
             file_tools_mode: "ReadWrite",
-            bash_mode: "Unrestricted",
+            bash_mode: Some("Unrestricted"),
             prompt_snippet: "write-capable local tools",
         },
     )

@@ -155,7 +155,7 @@ pub fn help_patch_contracts(resource: Option<&str>) -> Value {
             patch_contract(
                 SelfConfigTarget::Compaction,
                 json!({
-                    "display_name":"string|null","strategy":"StripToolResults|StripThenSummarize|null; absent uses StripThenSummarize","threshold":"number 0..1|null; default 0.75","keep_recent_tokens":"non-negative integer|null","tool_result_max_chars":"positive integer|null","summary_max_output_tokens":"positive integer|null","summary_file_list_max":"non-negative integer|null","inference_profile_id":"existing same-node profile ID|null; never another account of the current provider","tags":"array<string>; default []"
+                    "display_name":"string|null","strategy":"StripToolResults|StripThenSummarize|null; absent uses StripThenSummarize","threshold":"number 0..1|null; default 0.75","keep_recent_tokens":"non-negative integer|null","tool_result_max_chars":"positive integer|null","summary_max_output_tokens":"positive integer|null","summary_file_list_max":"non-negative integer|null","inference_profile_id":"existing same-node profile ID|null; never another account of the current provider","prune_mode":"off|cache_ttl|null; default cache_ttl (sticky cross-request tool-result pruning only when prompt cache is cold)","prune_cache_ttl_seconds":"positive integer|null; optional override for provider prompt-cache TTL in seconds","tags":"array<string>; default []"
                 }),
             ),
         ],

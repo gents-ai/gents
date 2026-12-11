@@ -223,6 +223,8 @@ async fn seeded_replay_of_a_folded_turn_keeps_authored_input_through_checkpoint_
                     block_indices: Vec::new(),
                     stub_receipts: Vec::new(),
                     current_request_context: false,
+                    is_runtime_context: false,
+                    covered_by_prune_cursor: false,
                 };
             let signer = agent_config.agent_identity.managed_agent_signer().unwrap();
             gents_session::session::provider_context_reduction::persist(

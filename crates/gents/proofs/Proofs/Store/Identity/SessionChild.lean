@@ -47,7 +47,7 @@ theorem goal_without_session_permission_is_unchanged (state : State)
 
 /-- Trusted runtime publication conditioned on authenticating the selected
 agent. This includes provider captures, their session-scoped content blocks,
-provider reductions, compaction entries and goal observations. The native
+provider reductions, compaction entries, prune entries and goal observations. The native
 parent is the physical session, including for every block in a capture. ACP1
 does not enforce this actor equality on arbitrary direct creates. User-authored
 Goals and claims and user-created fork copies retain their actual creator as

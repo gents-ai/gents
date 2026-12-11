@@ -35,6 +35,13 @@ pub struct ReplayRowAssociation {
     /// message. Defaults to false on older checkpoints.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub current_request_context: bool,
+    /// True when this row is a runtime-published `<context>` message identified
+    /// by canonical key.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_runtime_context: bool,
+    /// True when this row is covered by the session's active sticky prune cursor.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub covered_by_prune_cursor: bool,
 }
 
 impl ReplayRowAssociation {
@@ -46,6 +53,8 @@ impl ReplayRowAssociation {
             message_time: row.message_time,
             stub_receipts: row.stub_receipts.clone(),
             current_request_context: row.current_request_context,
+            is_runtime_context: row.is_runtime_context,
+            covered_by_prune_cursor: row.covered_by_prune_cursor,
         }
     }
 
@@ -58,6 +67,8 @@ impl ReplayRowAssociation {
             block_indices: self.block_indices,
             stub_receipts: self.stub_receipts,
             current_request_context: self.current_request_context,
+            is_runtime_context: self.is_runtime_context,
+            covered_by_prune_cursor: self.covered_by_prune_cursor,
         }
     }
 }
@@ -1233,6 +1244,8 @@ mod tests {
             block_indices: Vec::new(),
             stub_receipts: Vec::new(),
             current_request_context: false,
+            is_runtime_context: false,
+            covered_by_prune_cursor: false,
         }
     }
 
@@ -1244,6 +1257,8 @@ mod tests {
             block_indices: vec![0],
             stub_receipts: Vec::new(),
             current_request_context: false,
+            is_runtime_context: false,
+            covered_by_prune_cursor: false,
         }
     }
 

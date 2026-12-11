@@ -145,6 +145,7 @@ pub(super) async fn render_request_context_message(
     tool_config: &gents_tools::surface::AgentToolSurfaceConfig,
     request: &AgentRequest,
     frozen_instruction_manifest: Option<&str>,
+    skill_reminders: Option<String>,
 ) -> Result<Option<Message>> {
     let creation =
         gents_session::request::context::request_creation_context(access, request).await?;
@@ -159,6 +160,7 @@ pub(super) async fn render_request_context_message(
         instructions,
         creation.cause,
         creation.opening,
+        skill_reminders,
         Some(&current_time),
     )
     .map(|body| Message::user(format!("<context>\n{body}\n</context>"))))

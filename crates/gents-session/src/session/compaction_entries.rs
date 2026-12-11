@@ -390,6 +390,7 @@ pub async fn load_prompt_compaction_state_with_access(
             .last()
             .and_then(|row| row.compacted_through_sequence),
         generation: compaction_generation(active_rows)?,
+        generation_len: active_rows.len(),
         is_latest_generation: active_len == rows.len(),
     };
     tracing::Span::current().record("compaction_entry_count", rows.len() as i64);

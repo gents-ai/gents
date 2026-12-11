@@ -16,7 +16,28 @@ use gents_loop::provider::http::{
 use gents_loop::provider_call::ProviderCall;
 use net::http::header::HeaderName;
 
+use serde::{Deserialize, Serialize};
+
 const SESSION_ID_HEADER: &str = "x-session-id";
+
+/// Which HTTP routing header carries the session identifier for sticky prefix
+/// cache routing (Lean `Runtime.CompletionParameters.InferenceRoutingHeader`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InferenceRoutingHeader {
+    XSessionId,
+    XGrokConvId,
+    None,
+}
+
+/// Lean `Runtime.CompletionParameters.inferenceRoutingHeader`.
+pub fn inference_routing_header(provider: &str) -> InferenceRoutingHeader {
+    match provider {
+        "Vllm" | "OpenAiCompatible" | "OpenRouter" => InferenceRoutingHeader::XSessionId,
+        "XaiGrokOAuth" => InferenceRoutingHeader::XGrokConvId,
+        _ => InferenceRoutingHeader::None,
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct SessionTaggingHttpClient<H = super::provider_http::ProviderHttpClient> {
@@ -141,5 +162,12 @@ mod tests {
         );
         assert!(!tagged.headers().contains_key("bad header"));
         assert!(!tagged.headers().contains_key("x-bad-value"));
+    }
+
+    #[test]
+    fn inference_routing_header_matches_lean() {
+        gents_lean_vocab::families::runtime_completion_parameters_inference_routing_header_cases::replay(
+            |input| inference_routing_header(&input.provider),
+        );
     }
 }

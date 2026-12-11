@@ -640,15 +640,23 @@ fn request_additional_params(
     agent_config: &ResolvedAgent,
     request: &AgentRequest,
 ) -> Option<serde_json::Value> {
+    let responses = agent_config.openai_wire_api == OpenAiWireApi::Responses;
     match agent_config.backend_provider_kind {
         BackendProviderKind::OpenAiCompatible | BackendProviderKind::Vllm => {
-            openai_cache_scope_params(request)
+            if responses {
+                prompt_cache_key_params(request)
+            } else {
+                openai_cache_scope_params(request)
+            }
         }
-        BackendProviderKind::ChatGptCodex => {
-            let scope = normalize_cache_scope(request.session_id.as_str())
-                .or_else(|| normalize_cache_scope(request.request_id.as_str()))?;
-            Some(serde_json::json!({ "prompt_cache_key": scope }))
+        BackendProviderKind::XaiGrokOAuth => {
+            if responses {
+                prompt_cache_key_params(request)
+            } else {
+                None
+            }
         }
+        BackendProviderKind::ChatGptCodex => prompt_cache_key_params(request),
         BackendProviderKind::ClaudeCliSubscription => {
             let session = normalize_cache_scope(request.session_id.as_str())?;
             Some(
@@ -656,7 +664,6 @@ fn request_additional_params(
             )
         }
         BackendProviderKind::OpenRouter
-        | BackendProviderKind::XaiGrokOAuth
         | BackendProviderKind::AnthropicApiKey
         | BackendProviderKind::ClaudeBedrock
         | BackendProviderKind::ClaudeVertex
@@ -668,10 +675,116 @@ fn request_additional_params(
     }
 }
 
+fn prompt_cache_key_params(request: &AgentRequest) -> Option<serde_json::Value> {
+    let scope = normalize_cache_scope(request.session_id.as_str())
+        .or_else(|| normalize_cache_scope(request.request_id.as_str()))?;
+    Some(serde_json::json!({ "prompt_cache_key": scope }))
+}
+
 fn openai_cache_scope_params(request: &AgentRequest) -> Option<serde_json::Value> {
     let scope = normalize_cache_scope(request.session_id.as_str())
         .or_else(|| normalize_cache_scope(request.request_id.as_str()))?;
     Some(serde_json::json!({ "user": scope }))
+}
+
+/// Loads durable per-session cache freshness evidence from the newest
+/// provider-reached `InferenceCall` (`started_at != null`) for this
+/// `(node_did, agent_did, session_id, model_name, backend_id)` route.
+/// Storage or decode errors return `CacheEvidence::Unknown`, which classifies
+/// fail-closed as `.Warm` (never silently `.NoPriorTouch`).
+pub(crate) async fn load_session_cache_evidence(
+    access: &gents_store::config_client::ConfigAccess,
+    agent_config: &ResolvedAgent,
+    node_did: &str,
+    session_id: &str,
+) -> (
+    gents_loop::compaction::prune_cursor::CacheEvidence,
+    Option<DateTime<Utc>>,
+) {
+    use gents_loop::compaction::prune_cursor::{
+        effective_ttl_seconds, CacheEvidence, OpenAiRetention,
+    };
+
+    let backend_filter = agent_config
+        .backend_id
+        .as_deref()
+        .filter(|id| !id.trim().is_empty())
+        .map(|id| {
+            format!(
+                r#", {{ backend_id: {{ _eq: "{}" }} }}"#,
+                escape_graphql_string(id)
+            )
+        })
+        .unwrap_or_default();
+    let query = format!(
+        r#"{{
+            InferenceCall(
+                filter: {{ _and: [
+                    {{ node_did: {{ _eq: "{}" }} }},
+                    {{ agent_did: {{ _eq: "{}" }} }},
+                    {{ session_id: {{ _eq: "{}" }} }},
+                    {{ model_name: {{ _eq: "{}" }} }},
+                    {{ call_kind: {{ _eq: "inference" }} }},
+                    {{ started_at: {{ _neq: null }} }}{backend_filter}
+                ] }},
+                order: [{{ started_at: DESC }}, {{ call_seq: DESC }}],
+                limit: 1
+            ) {{
+                started_at
+            }}
+        }}"#,
+        escape_graphql_string(node_did),
+        escape_graphql_string(&agent_config.agent_did),
+        escape_graphql_string(session_id),
+        escape_graphql_string(&agent_config.model_name),
+    );
+    let response = match access.execute(&query).await {
+        Ok(resp) => resp,
+        Err(error) => {
+            tracing::warn!(
+                session_id,
+                error = format!("{error:#}"),
+                "loading session cache freshness evidence failed; treating cache as unknown/warm"
+            );
+            return (CacheEvidence::Unknown, None);
+        }
+    };
+    let Some(rows) = response
+        .get("data")
+        .and_then(|data| data.get("InferenceCall"))
+        .and_then(serde_json::Value::as_array)
+    else {
+        return (CacheEvidence::Unknown, None);
+    };
+    let Some(newest) = rows.first() else {
+        return (CacheEvidence::NoPriorTouch, None);
+    };
+    let Some(started_str) = newest.get("started_at").and_then(serde_json::Value::as_str) else {
+        return (CacheEvidence::Unknown, None);
+    };
+    let Ok(started_at) =
+        DateTime::parse_from_rfc3339(started_str.trim()).map(|dt| dt.with_timezone(&Utc))
+    else {
+        return (CacheEvidence::Unknown, None);
+    };
+    let Ok(started_at_sec) = u64::try_from(started_at.timestamp()) else {
+        return (CacheEvidence::Unknown, None);
+    };
+    let write_ttl_sec = effective_ttl_seconds(
+        agent_config.backend_provider_kind.as_str(),
+        agent_config.backend_provider_kind == BackendProviderKind::ClaudeCliSubscription,
+        true,
+        false,
+        OpenAiRetention::Default30m,
+        agent_config.compaction_prune_cache_ttl_seconds(),
+    );
+    (
+        CacheEvidence::Touched {
+            started_at_sec,
+            write_ttl_sec,
+        },
+        Some(started_at),
+    )
 }
 
 fn normalize_cache_scope(value: &str) -> Option<String> {
