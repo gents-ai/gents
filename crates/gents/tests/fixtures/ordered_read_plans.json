@@ -189,16 +189,6 @@
   },
   {
     "read": {
-      "path": "crates/gents-eval/src/runner/embedded/live.rs",
-      "collection": "AgentToolCall",
-      "arguments": "order: { started_at: DESC }, limit: 1"
-    },
-    "bindings": [
-      {}
-    ]
-  },
-  {
-    "read": {
       "path": "crates/gents-session/src/request/lifecycle/claim.rs",
       "collection": "AgentMessage",
       "arguments": "filter: { $GENTS_scope$ }, order: { sequence: DESC }, limit: 1"
