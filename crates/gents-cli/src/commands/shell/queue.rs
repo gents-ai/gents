@@ -17,9 +17,9 @@ pub(super) const NOT_READ: &str = "The queue is still loading. Try again.";
 /// the entries the shell shows.
 pub(super) type Read = (PendingQueueSnapshot, Vec<Queued>);
 
-/// The session's queue, read once the node shows a request of it waiting, and again on each
-/// change of the sessions while the tab was last told some or a request waits. `told` is whether
-/// the tab was last told any, none before the first read.
+/// The session's queue, read once the node shows a request of it waiting behind a running or
+/// starting turn, and again on each change of the sessions while the tab was last told some or a
+/// request waits. `told` is whether the tab was last told any, none before the first read.
 pub(super) async fn read(
     access: &ConfigAccess,
     node: &str,
@@ -30,8 +30,13 @@ pub(super) async fn read(
     sessions: bool,
 ) -> Option<Result<Read, String>> {
     let requests = observed.requests_for_session_for_node(session, node);
-    let pending = Some(RequestLifecycleState::Pending);
-    let waiting = requests.iter().any(|row| row.lifecycle_state == pending);
+    let mut states = requests.iter().filter_map(|row| row.lifecycle_state);
+    let running = states.any(RequestLifecycleState::is_unsettled_execution);
+    let pending = requests
+        .iter()
+        .filter(|row| row.lifecycle_state == Some(RequestLifecycleState::Pending))
+        .count();
+    let waiting = pending > usize::from(!running);
     let due = match told {
         None => waiting,
         Some(shown) => sessions && (waiting || shown),
@@ -39,8 +44,6 @@ pub(super) async fn read(
     if !due {
         return None;
     }
-    let mut states = requests.iter().filter_map(|row| row.lifecycle_state);
-    let running = states.any(RequestLifecycleState::is_unsettled_execution);
     let read = pending_user_queue(access, node, session, requester?).await;
     let read = read.map(|snapshot| {
         let shown = shown(&snapshot, running);
