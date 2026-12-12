@@ -17,7 +17,7 @@ pub struct ToolCallEnvelope {
 }
 
 #[derive(Default)]
-struct DefinitionGroups(nuclei::sync::Mutex<RapidHashMap<String, ToolCallExtensions>>);
+struct DefinitionGroups(crate::rt::sync::Mutex<RapidHashMap<String, ToolCallExtensions>>);
 
 impl ToolCallEnvelope {
     pub(crate) fn for_definitions(&self) -> Self {
@@ -26,19 +26,19 @@ impl ToolCallEnvelope {
 
     /// Definitions in one provider request can share a discovery result,
     /// including a failure. The next request gets a new group.
-    pub async fn definition_group<T>(&self, key: &str) -> Arc<nuclei::sync::OnceCell<T>>
+    pub async fn definition_group<T>(&self, key: &str) -> Arc<T>
     where
-        T: Any + Send + Sync,
+        T: Any + Send + Sync + Default,
     {
         let Some(groups) = self.extensions.get::<DefinitionGroups>() else {
-            return Arc::new(nuclei::sync::OnceCell::new());
+            return Arc::<T>::default();
         };
         let mut groups = groups.0.lock().await;
         let entry = groups.entry(key.to_owned()).or_default();
-        if let Some(cell) = entry.get::<Arc<nuclei::sync::OnceCell<T>>>() {
+        if let Some(cell) = entry.get::<Arc<T>>() {
             return cell.clone();
         }
-        let cell = Arc::new(nuclei::sync::OnceCell::new());
+        let cell = Arc::<T>::default();
         *entry = std::mem::take(entry).with(cell.clone());
         cell
     }

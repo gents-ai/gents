@@ -122,7 +122,9 @@ impl ToolDyn for FlatRemoteTool {
         context: &'a gents_loop::tool::ToolCallEnvelope,
     ) -> BoxFuture<'a, ToolDefinition> {
         Box::pin(async move {
-            let group = context.definition_group(&self.service_id).await;
+            let group = context
+                .definition_group::<nuclei::sync::OnceCell<_>>(&self.service_id)
+                .await;
             let catalog = group.get_or_init(|| async {
                 match self.catalog().await {
                     Ok(catalog) => Some(catalog),
