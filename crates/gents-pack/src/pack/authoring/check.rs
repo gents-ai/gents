@@ -366,7 +366,10 @@ fn check_non_portable_plugin_pins(
     manifest: &PackManifest,
     problems: &mut Vec<String>,
 ) {
-    let prefix = format!("{}/", gents_documents::PLUGIN_SOURCE_NAMESPACE);
+    let prefix = format!(
+        "{}/",
+        gents_documents::source_workspace::PLUGIN_SOURCE_NAMESPACE
+    );
     for tools in &config.tools {
         for plugin in tools
             .integrations

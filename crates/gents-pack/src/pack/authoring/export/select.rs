@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use gents_documents::source_workspace::{
-    PluginSpec, SourceKind, SourceSpec, SourceTree, PLUGIN_SOURCE_NAMESPACE,
+    PluginSpec, SourceKind, SourceSpec, SourceTree, StoredWorkspace, PLUGIN_SOURCE_NAMESPACE,
 };
 use gents_documents::{
     references_of, AgentTargetDocument, DatastoreToolSurfaceDocument, EventSource, PageDocument,
@@ -104,6 +104,16 @@ pub(super) struct Closure {
     /// explicitly selected (`--source ID` / tag) or pulled by a wired
     /// `node/NAME` entry in an exported `Tools`.
     pub plugins: BTreeSet<String>,
+    /// Header + decoded spec of each selected/pulled plugin workspace, used to
+    /// lazily load and verify only the referenced workspace trees inside the
+    /// export snapshot.
+    pub workspace_specs: BTreeMap<String, (StoredWorkspace, PluginSpec)>,
+    /// Plugin workspaces pulled solely via a wired `node/NAME` selection in an
+    /// exported `Tools` (not explicitly named via `--source`), checked for
+    /// unbuilt drift against their newest install receipt.
+    pub wired_plugins: BTreeSet<String>,
+    /// Populated once the referenced workspace trees are lazily loaded and
+    /// verified.
     pub source_plugins: BTreeMap<String, (SourceTree, PluginSpec)>,
 }
 
@@ -129,11 +139,12 @@ fn tagged(document: &Value, tags: &BTreeSet<String>) -> bool {
 
 /// The selection and everything it references, or every reason it cannot be
 /// a pack: a selected ID that is not on the node, and each reference that
-/// leaves the selection for something a pack cannot carry.
+/// leaves the selection for something a pack cannot carry. Operates over
+/// workspace headers only so unrelated workspaces are never read.
 pub(super) fn close(
     node_did: &str,
     snapshot: &BTreeMap<Collection, Vec<Value>>,
-    workspaces: &BTreeMap<String, SourceTree>,
+    workspaces: &BTreeMap<String, StoredWorkspace>,
     selection: &ExportSelection,
 ) -> Result<Closure> {
     let live: BTreeMap<(Collection, String), &Value> = snapshot
@@ -169,26 +180,27 @@ pub(super) fn close(
     }
     let mut selected_sources: BTreeSet<String> = BTreeSet::new();
     let mut plugins = BTreeSet::new();
-    let mut source_plugins: BTreeMap<String, (SourceTree, PluginSpec)> = BTreeMap::new();
+    let mut workspace_specs: BTreeMap<String, (StoredWorkspace, PluginSpec)> = BTreeMap::new();
+    let mut wired_plugins: BTreeSet<String> = BTreeSet::new();
     for id in &selection.sources {
-        let Some(tree) = workspaces.get(id) else {
+        let Some(ws) = workspaces.get(id) else {
             refusals.push(format!(
                 "SourceWorkspace/{id} is not on this node, or not readable by the exporting actor"
             ));
             continue;
         };
-        if tree.header.kind != SourceKind::Plugin {
+        if ws.document.kind != SourceKind::Plugin {
             refusals.push(format!(
                 "SourceWorkspace/{id} is a {} workspace; pack export carries plugin workspaces only",
-                tree.header.kind
+                ws.document.kind
             ));
             continue;
         }
-        match SourceSpec::decode(tree.header.kind, &tree.header.spec) {
+        match SourceSpec::decode(ws.document.kind, &ws.document.spec) {
             Ok(SourceSpec::Plugin(spec)) => {
                 selected_sources.insert(id.clone());
                 plugins.insert(id.clone());
-                source_plugins.insert(id.clone(), (tree.clone(), spec));
+                workspace_specs.insert(id.clone(), (ws.clone(), spec));
             }
             Ok(_) => unreachable!("SourceKind::Plugin decodes as SourceSpec::Plugin"),
             Err(error) => {
@@ -200,30 +212,37 @@ pub(super) fn close(
     }
     if !selection.tags.is_empty() {
         let before_docs = queue.len();
-        let before_sources = selected_sources.len();
+        let mut matched_workspace_tag = false;
         queue.extend(
             live.iter()
                 .filter(|(_, document)| tagged(document, &selection.tags))
                 .map(|(key, _)| key.clone()),
         );
-        for (id, tree) in workspaces {
-            if tree.header.kind == SourceKind::Plugin
-                && tree
-                    .header
+        for (id, ws) in workspaces {
+            if ws.document.kind == SourceKind::Plugin
+                && ws
+                    .document
                     .tags
                     .iter()
                     .any(|tag| selection.tags.contains(tag))
             {
-                if let Ok(SourceSpec::Plugin(spec)) =
-                    SourceSpec::decode(tree.header.kind, &tree.header.spec)
-                {
-                    selected_sources.insert(id.clone());
-                    plugins.insert(id.clone());
-                    source_plugins.insert(id.clone(), (tree.clone(), spec));
+                matched_workspace_tag = true;
+                match SourceSpec::decode(ws.document.kind, &ws.document.spec) {
+                    Ok(SourceSpec::Plugin(spec)) => {
+                        selected_sources.insert(id.clone());
+                        plugins.insert(id.clone());
+                        workspace_specs.insert(id.clone(), (ws.clone(), spec));
+                    }
+                    Ok(_) => unreachable!("SourceKind::Plugin decodes as SourceSpec::Plugin"),
+                    Err(error) => {
+                        refusals.push(format!(
+                            "SourceWorkspace/{id} matched tag selection but has an invalid plugin spec: {error}"
+                        ));
+                    }
                 }
             }
         }
-        if queue.len() == before_docs && selected_sources.len() == before_sources {
+        if queue.len() == before_docs && !matched_workspace_tag {
             refusals.push(format!(
                 "no document carries the tag {}",
                 selection
@@ -257,7 +276,7 @@ pub(super) fn close(
             });
         }
     };
-    for (id, (_, spec)) in &source_plugins {
+    for (id, (_, spec)) in &workspace_specs {
         for name in spec.data.iter().flat_map(|data| &data.collections) {
             pull_collection(
                 name,
@@ -380,21 +399,21 @@ pub(super) fn close(
                         continue;
                     };
                     let target = format!("SourceWorkspace/{name}");
-                    let Some(tree) = workspaces.get(name) else {
+                    let Some(ws) = workspaces.get(name) else {
                         refusals.push(format!(
                             "{source} selects plugin {}, and {target}, the source a pack would build it from, is not on this node or not readable by the exporting actor",
                             plugin.plugin
                         ));
                         continue;
                     };
-                    if tree.header.kind != SourceKind::Plugin {
+                    if ws.document.kind != SourceKind::Plugin {
                         refusals.push(format!(
                             "{source} selects plugin {}, but {target} is a {} workspace, not a plugin workspace",
-                            plugin.plugin, tree.header.kind
+                            plugin.plugin, ws.document.kind
                         ));
                         continue;
                     }
-                    let spec = match SourceSpec::decode(tree.header.kind, &tree.header.spec) {
+                    let spec = match SourceSpec::decode(ws.document.kind, &ws.document.spec) {
                         Ok(SourceSpec::Plugin(spec)) => spec,
                         Ok(_) => unreachable!("SourceKind::Plugin decodes as SourceSpec::Plugin"),
                         Err(error) => {
@@ -413,7 +432,8 @@ pub(super) fn close(
                         for col in spec.data.iter().flat_map(|data| &data.collections) {
                             pull_collection(col, format!("{target} data.collections"), &mut pulled);
                         }
-                        source_plugins.insert(name.to_owned(), (tree.clone(), spec));
+                        wired_plugins.insert(name.to_owned());
+                        workspace_specs.insert(name.to_owned(), (ws.clone(), spec));
                     }
                 }
             }
@@ -455,7 +475,9 @@ pub(super) fn close(
         pulled,
         collections,
         plugins,
-        source_plugins,
+        workspace_specs,
+        wired_plugins,
+        source_plugins: BTreeMap::new(),
     })
 }
 
@@ -478,5 +500,62 @@ mod tests {
             "{message}"
         );
         assert!(!message.contains("Notes"), "{message}");
+    }
+
+    #[test]
+    fn overlapping_source_and_tag_selection_succeeds_and_invalid_tag_spec_is_refused() {
+        let valid_ws = StoredWorkspace {
+            doc_id: "ws-1".into(),
+            document: gents_documents::source_workspace::SourceWorkspaceDocument {
+                workspace_id: "double".into(),
+                node_did: "did:key:n".into(),
+                kind: SourceKind::Plugin,
+                display_name: None,
+                description: None,
+                spec: serde_json::json!({"language": "js"}),
+                tags: vec!["pack".into()],
+                membership_rev: 0,
+                file_count: 0,
+                created_at: "2026-01-01T00:00:00.000Z".into(),
+                updated_at: "2026-01-01T00:00:00.000Z".into(),
+            },
+        };
+        let workspaces = BTreeMap::from([("double".to_owned(), valid_ws)]);
+        let selection = ExportSelection {
+            sources: ["double".to_owned()].into(),
+            tags: ["pack".to_owned()].into(),
+            ..Default::default()
+        };
+        let closure = close("did:key:n", &BTreeMap::new(), &workspaces, &selection).unwrap();
+        assert!(closure.plugins.contains("double"));
+
+        let broken_ws = StoredWorkspace {
+            doc_id: "ws-2".into(),
+            document: gents_documents::source_workspace::SourceWorkspaceDocument {
+                workspace_id: "broken".into(),
+                node_did: "did:key:n".into(),
+                kind: SourceKind::Plugin,
+                display_name: None,
+                description: None,
+                spec: serde_json::json!({"bad": true}),
+                tags: vec!["badtag".into()],
+                membership_rev: 0,
+                file_count: 0,
+                created_at: "2026-01-01T00:00:00.000Z".into(),
+                updated_at: "2026-01-01T00:00:00.000Z".into(),
+            },
+        };
+        let broken = BTreeMap::from([("broken".to_owned(), broken_ws)]);
+        let bad_sel = ExportSelection {
+            tags: ["badtag".to_owned()].into(),
+            ..Default::default()
+        };
+        let err = close("did:key:n", &BTreeMap::new(), &broken, &bad_sel)
+            .err()
+            .expect("invalid tag-matched plugin spec must be refused");
+        assert!(
+            format!("{err:#}").contains("invalid plugin spec"),
+            "{err:#}"
+        );
     }
 }

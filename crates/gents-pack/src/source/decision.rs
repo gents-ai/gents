@@ -69,13 +69,20 @@ pub enum Target {
     View,
 }
 
+/// What building a plugin workspace of `language` compiles (Lean
+/// `Pack.SourceBuild.pluginTargetOf`), delegating to the single JS/TS
+/// language classifier in `js_compile`.
+pub fn plugin_target_of(language: &str) -> Target {
+    match crate::plugin::js_compile::JsLanguage::parse(language) {
+        Some(_) => Target::PluginScript,
+        None => Target::PluginNative,
+    }
+}
+
 /// What building `spec` compiles.
 pub fn target_of(spec: &SourceSpec) -> Target {
     match spec {
-        SourceSpec::Plugin(plugin) => match plugin.language.trim().to_ascii_lowercase().as_str() {
-            "js" | "javascript" | "ts" | "typescript" => Target::PluginScript,
-            _ => Target::PluginNative,
-        },
+        SourceSpec::Plugin(plugin) => plugin_target_of(&plugin.language),
         SourceSpec::Lens(lens) => match lens.mode {
             LensMode::Preset => Target::LensPreset,
             LensMode::Module => Target::LensModule,

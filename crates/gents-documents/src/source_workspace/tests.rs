@@ -94,6 +94,52 @@ fn attestation_matches_the_lean_model() {
     );
 }
 
+#[test]
+fn delete_digest_admission_matches_the_lean_model() {
+    families::identity_source_workspace_access_delete_digest_admitted_cases::replay(|input| {
+        delete_digest_admitted(&input.expected_digest, &input.current_digest)
+    });
+}
+
+#[test]
+fn workspace_delete_digest_changes_on_malformed_file_edits() {
+    let header = SourceWorkspaceDocument {
+        workspace_id: "probe".into(),
+        node_did: "did:key:node".into(),
+        kind: SourceKind::Plugin,
+        display_name: None,
+        description: None,
+        spec: json!({"ratio": 1.5}),
+        tags: Vec::new(),
+        membership_rev: 1,
+        file_count: 1,
+        created_at: "2026-01-01T00:00:00.000Z".into(),
+        updated_at: "2026-01-01T00:00:00.000Z".into(),
+    };
+    let tree_a = SourceTree {
+        header: header.clone(),
+        files: vec![StoredFile {
+            doc_id: "f1".into(),
+            document: SourceFileDocument {
+                workspace_doc_id: "ws1".into(),
+                path: "src/main.js".into(),
+                created_at: "2026-01-01T00:00:00.000Z".into(),
+                text: Some("a".into()),
+                blob: Some("deadbeef".into()),
+            },
+        }],
+    };
+    let mut tree_b = tree_a.clone();
+    tree_b.files[0].document.text = Some("b".into());
+    assert_eq!(tree_a.digest(), None);
+    assert_eq!(tree_b.digest(), None);
+    assert_ne!(
+        workspace_delete_digest("ws1", &tree_a),
+        workspace_delete_digest("ws1", &tree_b),
+        "malformed file edits must still invalidate workspace_delete_digest"
+    );
+}
+
 /// `AccessClassification.documentsWrapped`.
 #[test]
 fn a_store_failure_keeps_its_access_classification() {

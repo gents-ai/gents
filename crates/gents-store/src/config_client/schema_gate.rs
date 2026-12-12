@@ -53,6 +53,16 @@ impl SchemaPermission {
             Self::AddView => NodePermission::ViewAdd,
         }
     }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::GetCollection => "get-collection",
+            Self::PatchCollection => "patch-collection",
+            Self::SetMigration => "set-migration",
+            Self::AddLens => "add-lens",
+            Self::AddView => "add-view",
+        }
+    }
 }
 
 fn defra_checks(call: SchemaCall) -> Vec<SchemaPermission> {

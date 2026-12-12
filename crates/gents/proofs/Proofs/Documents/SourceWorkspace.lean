@@ -374,9 +374,11 @@ procedural-macro crate or a path dependency, the toolchain selectors a
 rustup-proxied cargo reads, a Go module's files, the plugin compiler's own
 manifests and the package manifests of the scripting languages.
 
-Decision: the list holds every language `Pack.SourceBuild.hostCompiler`
-admits, and a language whose toolchain obeys another authored file is
-admitted only together with that file's name here. -/
+Decision: the list holds every manifest file obeyed by host-compiled toolchains
+(`Pack.SourceBuild.hostCompiler`) as well as the package manifests of in-process
+scripting languages (`package.json`, `tsconfig.json`), and any new language
+whose toolchain obeys an authored file is admitted only together with that
+file's name here. -/
 def obeyedNames : List String :=
   ["build.rs", "cargo.toml", "cargo.lock", "rust-toolchain", "rust-toolchain.toml",
     "go.mod", "go.sum", "go.work", "go.work.sum", "afb.toml", "manifold.json",

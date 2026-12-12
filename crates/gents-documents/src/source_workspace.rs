@@ -33,9 +33,10 @@ pub use spec::{
     SourceSpec, ViewSpec, PLUGIN_SOURCE_NAMESPACE,
 };
 pub use store::{
-    create_receipt, create_workspace, delete_file, delete_workspace, delete_workspace_checked,
-    files_admitted, grant_reader, put_file, read_tree, read_workspace, revoke_reader,
-    spec_admitted, workspace_delete_digest, FileContent, NewWorkspace, SourceTree, StoredFile,
+    create_receipt, create_workspace, delete_digest_admitted, delete_file, delete_workspace,
+    delete_workspace_checked, delete_workspace_checked_in_txn, files_admitted, grant_reader,
+    put_file, read_tree, read_workspace, revoke_reader, spec_admitted, workspace_delete_digest,
+    FileContent, NewWorkspace, SourceTree, StoredFile,
 };
 pub use trust::{
     attested_by_node, attested_receipts, file_writer_current, observed_owner, owner_read,

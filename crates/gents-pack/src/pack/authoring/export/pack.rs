@@ -91,8 +91,21 @@ pub async fn export_pack(
         is_valid_pack_name(namespace),
         "pack namespaces are snake_case, not {namespace:?}"
     );
-    let (snapshot, workspaces) = access
+    let is_embedded = access.local_node().is_some();
+    let node_identity_did = identity::Did::new(node_did)
+        .map_err(|error| anyhow::anyhow!("the node DID is not ACP-addressable: {error}"))?;
+    let owner_reader = if is_embedded {
+        node_identity_did.clone()
+    } else if let Some(actor) = access.actor_did() {
+        identity::Did::new(actor).map_err(|error| {
+            anyhow::anyhow!("the exporting actor DID is not ACP-addressable: {error}")
+        })?
+    } else {
+        node_identity_did.clone()
+    };
+    let closure = access
         .transact_readonly("pack.export", |txn| {
+            let (node_identity_did, owner_reader) = (&node_identity_did, &owner_reader);
             Box::pin(async move {
                 let docs =
                     super::snapshot::read_owned_documents_in_txn(txn, node_did, &|collection| {
@@ -102,19 +115,98 @@ pub async fn export_pack(
                 let headers =
                     gents_documents::source_workspace::list_workspaces(txn, node_did, None, &[])
                         .await?;
-                let mut workspaces = BTreeMap::new();
-                for ws in headers {
-                    if let Some(tree) =
+                let header_map: BTreeMap<String, _> = headers
+                    .into_iter()
+                    .map(|ws| (ws.document.workspace_id.clone(), ws))
+                    .collect();
+                let mut closure = close(node_did, &docs, &header_map, selection)?;
+                let mut refusals = Vec::new();
+                for (id, (ws, spec)) in &closure.workspace_specs {
+                    let Some(tree) =
                         gents_documents::source_workspace::read_tree(txn, &ws.doc_id).await?
-                    {
-                        workspaces.insert(ws.document.workspace_id, tree);
+                    else {
+                        refusals.push(format!(
+                            "SourceWorkspace/{id} disappeared before its files could be read"
+                        ));
+                        continue;
+                    };
+                    let check = tree.tree_check();
+                    if check != gents_documents::source_workspace::TreeCheck::Admitted {
+                        refusals.push(format!(
+                            "SourceWorkspace/{id} files are not admitted ({check:?})"
+                        ));
+                        continue;
                     }
+                    let budget = tree.budget();
+                    if budget != gents_documents::source_workspace::Budget::Admitted {
+                        refusals.push(format!(
+                            "SourceWorkspace/{id} exceeds workspace budget ({budget:?})"
+                        ));
+                        continue;
+                    }
+                    let mut untrusted = None;
+                    for file in &tree.files {
+                        let trusted = if is_embedded {
+                            gents_documents::source_workspace::file_writer_current(
+                                txn,
+                                node_identity_did,
+                                &ws.doc_id,
+                                &file.doc_id,
+                            )
+                            .await?
+                        } else {
+                            gents_documents::source_workspace::observed_owner(
+                                txn,
+                                owner_reader,
+                                gents_protocol::schemas::SOURCE_FILE_NAME,
+                                &file.doc_id,
+                            )
+                            .await?
+                            .is_some()
+                        };
+                        if !trusted {
+                            untrusted = Some(file.document.path.clone());
+                            break;
+                        }
+                    }
+                    if let Some(path) = untrusted {
+                        refusals.push(format!(
+                            "SourceWorkspace/{id} file {path:?} was written by an actor who can no longer update this workspace; delete and rewrite it before exporting"
+                        ));
+                        continue;
+                    }
+                    if is_embedded && closure.wired_plugins.contains(id) {
+                        let receipts = gents_documents::source_workspace::attested_receipts(
+                            txn,
+                            node_identity_did,
+                            &ws.doc_id,
+                            Some("install"),
+                        )
+                        .await?;
+                        if let Some(installed) = receipts.own.last() {
+                            if tree.digest().as_deref()
+                                != Some(installed.document.source_digest.as_str())
+                            {
+                                refusals.push(format!(
+                                    "SourceWorkspace/{id} changed after the installed build of node/{id}; rebuild and install it (or pass --source {id} explicitly) before exporting"
+                                ));
+                                continue;
+                            }
+                        }
+                    }
+                    closure
+                        .source_plugins
+                        .insert(id.clone(), (tree, spec.clone()));
                 }
-                Ok::<_, anyhow::Error>((docs, workspaces))
+                anyhow::ensure!(
+                    refusals.is_empty(),
+                    "this selection cannot be exported as a pack:\n- {}",
+                    refusals.join("\n- ")
+                );
+                Ok::<_, anyhow::Error>(closure)
             })
         })
         .await?;
-    let closure = close(node_did, &snapshot, &workspaces, selection)?;
     let mut schemas = BTreeMap::new();
     for collection in &closure.collections {
         schemas.insert(

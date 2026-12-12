@@ -628,6 +628,10 @@ impl ConfigCommandTool {
     }
 
     async fn source_preview_delete(&self, argv: &[String]) -> Result<String> {
+        anyhow::ensure!(
+            self.preview,
+            "source preview delete is not granted for this agent"
+        );
         let parsed = ParsedArgs::parse_allowed(
             argv,
             &[],

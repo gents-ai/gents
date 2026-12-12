@@ -349,15 +349,20 @@ impl ConfigCommandTool {
                 Ok("ux preview PLUGIN  render page/ID, a listed id or a page file in the real sandbox with this node's data (compiles .tsx/.ts/.jsx/.mts via oxc); ux preview --help\nPage: [\"help\",\"ux\"]".to_owned())
             }
             "lint" => {
-                anyhow::ensure!(
-                    file_mode != gents_documents::FileToolMode::Off,
-                    "ux lint requires file access on this agent"
-                );
-                let mut out = String::from(
-                    "ux lint FILE  static lint on one page file inside the tool root (compiles .tsx/.ts/.jsx/.mts via oxc); page/ID lints a stored Page document\n",
-                );
+                let mut out = String::new();
+                if file_mode != gents_documents::FileToolMode::Off {
+                    out.push_str(
+                        "ux lint FILE  static lint on one page file inside the tool root (compiles .tsx/.ts/.jsx/.mts via oxc); page/ID lints a stored Page document\n",
+                    );
+                } else {
+                    out.push_str(
+                        "ux lint FILE requires file access on this agent; lint a stored page with page lint ID instead.\n",
+                    );
+                }
                 if has_tools || pack_install {
-                    out.push_str("page lint ID  static lint on a stored page's module and stylesheet\n");
+                    out.push_str(
+                        "page lint ID  static lint on a stored page's module and stylesheet\n",
+                    );
                 }
                 out.push_str("Page: [\"help\",\"ux\"]");
                 Ok(out)

@@ -221,7 +221,7 @@ fn lens_refusal(
     };
     CommandGuidance {
         message: format!(
-            "source {id} pins lens {} at {}, but its verified build is {} for use {}; a view binds the build its spec.lens.cid names, built for use view. Nothing was installed.",
+            "source {id} pins lens {} at {}, but its verified build is {} for use {}; a view binds the build its spec.lens.cid names, built for use view. After updating spec.lens.cid, run source build {id} before retrying source install. Nothing was installed.",
             binding.source,
             binding.cid,
             lens.observed.cid,
@@ -835,7 +835,10 @@ impl ConfigCommandTool {
             .map(|collection| {
                 json!({
                     "tool": gents_protocol::tool_names::DB_TOOL_NAME,
-                    "args": {"argv": ["query", "find", collection]},
+                    "args": {
+                        "argv": ["query", "find"],
+                        "options": {"collection": collection},
+                    },
                 })
             });
         ordered! {
@@ -848,7 +851,7 @@ impl ConfigCommandTool {
             "receipt_id": attested.document.receipt_id,
             "build_receipt_id": at.receipt.document.receipt_id,
             "next_call": view_query,
-            "guidance": "Query the view by its collection name with db [\"query\",\"find\",COLLECTION].",
+            "guidance": "Query the view by its collection name with db [\"query\",\"find\"] and options.collection.",
         }
         .pretty()
     }
@@ -884,9 +887,11 @@ impl ConfigCommandTool {
                     "build_receipt_id".to_owned(),
                     json!(receipt.document.receipt_id),
                 ),
-                ("pins_to_move".to_owned(), json!(pins.moving())),
                 ("pins_left".to_owned(), json!(pins_left)),
             ]);
+            if !pins.moving().is_empty() {
+                preview.insert("selections_to_move".to_owned(), json!(pins.moving()));
+            }
             if !ready {
                 preview.insert(
                     "guidance".to_owned(),

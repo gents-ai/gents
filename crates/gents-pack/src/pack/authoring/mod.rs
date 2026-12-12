@@ -24,7 +24,6 @@ pub use inspect::{preview_config, verify_located_pack, verify_pack_file};
 pub use names::{pack_name, to_snake_case, Names};
 pub use scaffold::{scaffold, tool_markdown, write_plugin_source, ScaffoldInput, ScaffoldReport};
 pub use source::{
-    add_source_plugin, manifest_entry, manifest_entry_for_spec, materialize_plugin_layout,
-    PluginLayout,
+    add_source_plugin, manifest_entry, materialize_plugin_layout, tool_markdown_body, PluginLayout,
 };
 pub use template::Template;

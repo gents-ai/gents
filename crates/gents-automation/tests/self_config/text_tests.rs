@@ -2728,4 +2728,27 @@ async fn source_page_plugin_ux_help_and_receipts_stay_within_ceilings() {
         ux_help_no_preview.starts_with("ux:") && ux_help_no_preview.contains("page lint ID"),
         "{ux_help_no_preview}"
     );
+
+    // help ux lint works even when file_mode is Off (directing to page lint ID),
+    // and source preview delete requires preview grant.
+    let mut no_files = config(&["tools"]);
+    no_files.agent_did = fixture.agent_did().to_owned();
+    no_files.preview = false;
+    no_files.process_ceiling.file_mode = gents_documents::FileToolMode::Off;
+    let no_files_tools = fixture.tools_with_config(&no_files);
+    let ux_lint_no_files = text(&no_files_tools, json!({"argv": ["help", "ux", "lint"]})).await;
+    assert!(
+        ux_lint_no_files.contains("page lint ID")
+            && ux_lint_no_files.contains("requires file access"),
+        "{ux_lint_no_files}"
+    );
+    let preview_refused = refused(
+        &no_files_tools,
+        json!({"argv": ["source", "preview", "delete", "anything"]}),
+    )
+    .await;
+    assert!(
+        preview_refused.contains("source preview delete is not granted"),
+        "{preview_refused}"
+    );
 }

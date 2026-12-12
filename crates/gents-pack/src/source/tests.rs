@@ -8,6 +8,12 @@ fn host_compiler_replays_the_model() {
 }
 
 #[test]
+fn plugin_target_of_replays_the_model() {
+    use gents_lean_vocab::families::pack_source_build_plugin_target_cases as family;
+    family::replay::<Target>(|input| plugin_target_of(&input.language));
+}
+
+#[test]
 fn cases_required_replays_the_model() {
     use gents_lean_vocab::families::pack_source_build_cases_required as family;
     family::replay::<SourceKind>(|input| cases_required(input.kind));

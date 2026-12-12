@@ -1000,7 +1000,7 @@ pub async fn application_collection_users(
                 ),
             },
             release_with: match coordinate
-                .strip_prefix(gents_documents::PLUGIN_SOURCE_NAMESPACE)
+                .strip_prefix(gents_documents::source_workspace::PLUGIN_SOURCE_NAMESPACE)
                 .and_then(|name| name.strip_prefix('/'))
             {
                 Some(source) => format!(

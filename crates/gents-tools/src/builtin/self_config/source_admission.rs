@@ -33,7 +33,10 @@ pub(crate) fn scratch_holder() -> String {
 }
 
 pub(crate) fn coordinate_of(id: &str) -> String {
-    format!("{}/{id}", gents_documents::PLUGIN_SOURCE_NAMESPACE)
+    format!(
+        "{}/{id}",
+        gents_documents::source_workspace::PLUGIN_SOURCE_NAMESPACE
+    )
 }
 
 /// A build's sealed object, read back and hashed again.

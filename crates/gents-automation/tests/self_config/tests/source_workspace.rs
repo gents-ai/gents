@@ -233,7 +233,7 @@ async fn a_plugin_workspace_builds_is_attested_and_installs_only_its_verified_bu
     std::fs::write(&sealed, &bytes).unwrap();
 
     let previewed = ok(&tools, preview.clone()).await;
-    assert_eq!(previewed["pins_to_move"], json!([]), "{previewed}");
+    assert_eq!(previewed["selections_to_move"], Value::Null, "{previewed}");
     let first = ok(&tools, previewed["apply_with"].clone()).await;
     assert_eq!(first["installed"], true, "{first}");
     assert_eq!(first["plugin"], "node/probe", "{first}");
@@ -273,7 +273,7 @@ async fn a_plugin_workspace_builds_is_attested_and_installs_only_its_verified_bu
     assert_ne!(second["artifact_digest"], first["digest"], "{second}");
     let previewed = ok(&tools, preview.clone()).await;
     assert_eq!(
-        previewed["pins_to_move"].as_array().map(Vec::len),
+        previewed["selections_to_move"].as_array().map(Vec::len),
         Some(1),
         "{previewed}"
     );
@@ -300,7 +300,7 @@ async fn a_plugin_workspace_builds_is_attested_and_installs_only_its_verified_bu
     assert_eq!(blocked["ready"], false, "{blocked}");
     assert_eq!(blocked["digest"], Value::Null, "{blocked}");
     assert_eq!(blocked["apply_with"], Value::Null, "{blocked}");
-    assert_eq!(blocked["pins_to_move"], json!([]), "{blocked}");
+    assert_eq!(blocked["selections_to_move"], Value::Null, "{blocked}");
     assert_eq!(blocked["pins_left"][0]["pin"], custom, "{blocked}");
     ok(&tools, pin_to(&first["digest"])).await;
     let previewed = ok(&tools, preview.clone()).await;
@@ -308,7 +308,7 @@ async fn a_plugin_workspace_builds_is_attested_and_installs_only_its_verified_bu
     let moved = ok(&tools, previewed["apply_with"].clone()).await;
     assert_eq!(moved["committed"], true, "{moved}");
     assert_eq!(
-        moved["selections_moved"], previewed["pins_to_move"],
+        moved["selections_moved"], previewed["selections_to_move"],
         "{moved}"
     );
     assert!(moved.get("pins_moved").is_none(), "{moved}");
@@ -1586,6 +1586,17 @@ async fn source_list_paginates_with_cursor_and_next_cursor() {
     assert_eq!(page2["items"][0]["id"], "gamma", "{page2}");
     assert_eq!(page2["page"]["truncated"], false, "{page2}");
     assert_eq!(page2["page"]["next_cursor"], Value::Null, "{page2}");
+
+    let zero_limit = call(
+        &tools,
+        json!({"argv": ["source", "list"], "options": {"limit": 0}}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        zero_limit.contains("positive integer"),
+        "limit=0 must be refused: {zero_limit}"
+    );
 }
 
 #[nuclei::test]
@@ -1639,31 +1650,88 @@ async fn source_delete_checks_digest_and_cleanup_removes_source_workspaces() {
         "{stale}"
     );
 
-    // Cleanup preview and remove also handle source=ID.
+    // Mixed cleanup preview/remove over both a Page document and a SourceWorkspace
+    // runs atomically: a stale digest leaves BOTH intact; a fresh digest removes BOTH.
+    ok(
+        &tools,
+        json!({
+            "argv": ["page", "create", "ephemeral_page"],
+            "set": {
+                "display_name": "Ephemeral",
+                "module": "export default { id: 'ephemeral_page', name: 'Ephemeral', register(ctx) { ctx.registerMany([]); } };"
+            }
+        }),
+    )
+    .await;
     let cleanup_preview = ok(
         &tools,
-        json!({"argv": ["cleanup", "preview"], "options": {"target": ["source=ephemeral"]}}),
+        json!({
+            "argv": ["cleanup", "preview"],
+            "options": {"target": ["page=ephemeral_page", "source=ephemeral"]}
+        }),
     )
     .await;
     assert_eq!(cleanup_preview["committed"], false, "{cleanup_preview}");
-    assert_eq!(
-        cleanup_preview["targets"][0]["collection"], "SourceWorkspace",
-        "{cleanup_preview}"
+    let stale_digest = cleanup_preview["plan_digest"].as_str().unwrap().to_owned();
+    ok(
+        &tools,
+        json!({
+            "argv": ["source", "file", "write", "ephemeral", "src/main.js"],
+            "set": {"text": "module.exports = () => ({ ok: 3 });"}
+        }),
+    )
+    .await;
+    let mixed_stale = call(
+        &tools,
+        json!({
+            "argv": ["cleanup", "remove"],
+            "options": {
+                "target": ["page=ephemeral_page", "source=ephemeral"],
+                "digest": stale_digest
+            }
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        mixed_stale.contains("changed after preview"),
+        "{mixed_stale}"
     );
-    let digest = cleanup_preview["plan_digest"].as_str().unwrap().to_owned();
+    ok(&tools, json!({"argv": ["page", "get", "ephemeral_page"]})).await;
+
+    let fresh_preview = ok(
+        &tools,
+        json!({
+            "argv": ["cleanup", "preview"],
+            "options": {"target": ["page=ephemeral_page", "source=ephemeral"]}
+        }),
+    )
+    .await;
+    let digest = fresh_preview["plan_digest"].as_str().unwrap().to_owned();
     let removed = ok(
         &tools,
         json!({
             "argv": ["cleanup", "remove"],
-            "options": {"target": ["source=ephemeral"], "digest": digest}
+            "options": {
+                "target": ["page=ephemeral_page", "source=ephemeral"],
+                "digest": digest
+            }
         }),
     )
     .await;
     assert_eq!(removed["committed"], true, "{removed}");
+    assert!(
+        removed["retire_receipts"]["ephemeral"].is_string(),
+        "{removed}"
+    );
     let gone = call(&tools, json!({"argv": ["source", "get", "ephemeral"]}))
         .await
         .unwrap_err();
     assert!(gone.contains("does not exist"), "{gone}");
+    let page_gone = call(&tools, json!({"argv": ["page", "get", "ephemeral_page"]}))
+        .await
+        .unwrap_err();
+    assert!(page_gone.contains("no owned Page"), "{page_gone}");
 }
 
 #[nuclei::test]
@@ -1808,24 +1876,9 @@ async fn source_install_receipts_and_recovery_guidance_are_coherent() {
                 "spec": {
                     "query": "Item { label }",
                     "sdl": "type ItemsA { label: String }",
-                    "lens": {"source": "keep_a", "cid": "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+                    "lens": {"source": "keep_a", "cid": real_cid}
                 },
                 "files": {"tests/one.json": "{\"documents\":{\"Item\":[{\"label\":\"a\"},{\"label\":\"b\"}]},\"expect\":[{\"label\":\"a\"}]}"}
-            }
-        }),
-    )
-    .await;
-    // Update to real cid, build, then point to stale cid? Instead: build with real_cid, then rebuild lens with changed arg so cid changes!
-    ok(
-        &tools,
-        json!({
-            "argv": ["source", "update", "items_a"],
-            "set": {
-                "spec": {
-                    "query": "Item { label }",
-                    "sdl": "type ItemsA { label: String }",
-                    "lens": {"source": "keep_a", "cid": real_cid}
-                }
             }
         }),
     )
@@ -1885,7 +1938,13 @@ async fn source_install_receipts_and_recovery_guidance_are_coherent() {
     assert_eq!(installed_view["installed"], true, "{installed_view}");
     assert_eq!(
         installed_view["next_call"],
-        json!({"tool": "db", "args": {"argv": ["query", "find", "ItemsA"]}}),
+        json!({
+            "tool": "db",
+            "args": {
+                "argv": ["query", "find"],
+                "options": {"collection": "ItemsA"}
+            }
+        }),
         "{installed_view}"
     );
     assert!(

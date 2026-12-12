@@ -392,6 +392,7 @@ fn command_switches(argv: &[String]) -> &'static [&'static str] {
         ["pack", "remove", ..] | ["pack", "preview", "remove", ..] => pack::PACK_REMOVE_SWITCHES,
         ["pack", "wire", ..] | ["pack", "preview", "wire", ..] => pack::PACK_WIRE_SWITCHES,
         ["source", "build", ..] => &["install"],
+        ["source", "run", ..] => &["inverse"],
         ["source", "file", "edit", ..] => &["replace-all"],
         _ => &[],
     }

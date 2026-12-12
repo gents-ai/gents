@@ -180,7 +180,6 @@ pub use page::{
     MAX_UX_DATA_SURFACE_ID_LEN, PAGE_AREAS,
 };
 pub use skill::{SkillDocument, SKILL_FIELDS};
-pub use source_workspace::{PluginCase, PLUGIN_SOURCE_NAMESPACE};
 
 mod command_task_run;
 pub use command_task_run::{

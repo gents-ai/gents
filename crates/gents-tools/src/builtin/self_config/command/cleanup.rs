@@ -1,14 +1,16 @@
 use super::*;
 use chrono::Utc;
-use gents_documents::operations::delete;
+use gents_documents::operations::{delete, OperationFailure};
 use gents_documents::source_workspace::{
-    delete_workspace_checked, workspace_delete_digest, SourceWorkspaceError, StoredWorkspace,
+    delete_digest_admitted, delete_workspace_checked_in_txn, find_workspace, read_tree,
+    workspace_delete_digest, SourceWorkspaceError, StoredWorkspace,
 };
 use gents_protocol::file_changes::content_hash;
 use gents_protocol::operations::document::{
-    DocumentDeleteError, DocumentDeletePreview, OperationActor,
+    DocumentDeleteError, DocumentDeletePreview, DocumentDeleteReceipt, OperationActor,
 };
 use gents_session::session::output_render::ordered;
+use gents_store::config_client::{ConfigClientError, TransactionFailure};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum CleanupTarget {
@@ -30,6 +32,62 @@ struct PlannedSource {
     id: String,
     workspace: StoredWorkspace,
     content_digest: String,
+}
+
+#[derive(Debug)]
+enum MixedCleanupError {
+    Document(OperationFailure<DocumentDeleteError>),
+    Source(SourceWorkspaceError),
+    SourceMissing(String),
+    StaleDigest,
+    Store(ConfigClientError),
+}
+
+impl From<OperationFailure<DocumentDeleteError>> for MixedCleanupError {
+    fn from(error: OperationFailure<DocumentDeleteError>) -> Self {
+        Self::Document(error)
+    }
+}
+
+impl From<SourceWorkspaceError> for MixedCleanupError {
+    fn from(error: SourceWorkspaceError) -> Self {
+        Self::Source(error)
+    }
+}
+
+impl From<ConfigClientError> for MixedCleanupError {
+    fn from(error: ConfigClientError) -> Self {
+        Self::Store(error)
+    }
+}
+
+impl TransactionFailure for MixedCleanupError {
+    fn config_client_error(&self) -> Option<&ConfigClientError> {
+        match self {
+            Self::Document(error) => error.config_client_error(),
+            Self::Source(error) => error.config_client_error(),
+            Self::Store(error) => Some(error),
+            Self::SourceMissing(_) | Self::StaleDigest => None,
+        }
+    }
+}
+
+enum MixedPreviewOutcome {
+    Refused {
+        refusal: &'static str,
+        error: DocumentDeleteError,
+    },
+    Admitted {
+        doc_preview: Option<DocumentDeleteReceipt>,
+        planned_sources: Vec<PlannedSource>,
+        plan_digest: String,
+    },
+}
+
+struct MixedCommitOutcome {
+    doc_receipt: Option<DocumentDeleteReceipt>,
+    deleted_sources: Vec<(PlannedSource, Option<String>)>,
+    plan_digest: String,
 }
 
 impl ConfigCommandTool {
@@ -218,6 +276,8 @@ impl ConfigCommandTool {
             receipt_targets,
             receipt.plan_digest,
             repeat_targets,
+            None,
+            None,
         )
     }
 
@@ -229,144 +289,228 @@ impl ConfigCommandTool {
         expected_digest: Option<&str>,
     ) -> Result<String> {
         let access = self.core.access()?;
-        let owner = self.node_did.clone();
+        let owner = self.node_did.as_str();
         let policy = gents_inference::resolved::ProviderProfilePolicy;
-        let doc_preview = if doc_targets.is_empty() {
-            None
-        } else {
-            let removals = doc_targets
-                .iter()
-                .map(|(_, target, id)| (target.collection(), id.clone()))
-                .collect::<Vec<_>>();
-            match delete::preview_delete(
-                &access,
-                "self_config.cleanup_preview",
-                &owner,
-                &removals,
-                OperationActor::Agent,
-                &policy,
-            )
-            .await
-            .map_err(|error| delete_failure(error, doc_targets))?
-            {
-                DocumentDeletePreview::Admitted(receipt) => Some(receipt),
-                DocumentDeletePreview::Refused { refusal, error } => {
-                    let guidance = delete_guidance(&error, doc_targets);
-                    return ordered! {
-                        "admitted": false,
-                        "committed": false,
-                        "refusal": refusal.as_str(),
-                        "message": guidance.message,
-                        "next_call": guidance.next_call,
-                    }
-                    .pretty();
-                }
-            }
-        };
-        let mut planned_sources = Vec::with_capacity(source_targets.len());
-        for (resource, id) in source_targets {
-            let workspace = self.source_workspace(id).await?;
-            let tree = self.source_tree(&workspace).await?;
-            let content_digest = workspace_delete_digest(&workspace.doc_id, &tree);
-            planned_sources.push(PlannedSource {
-                resource: resource.clone(),
-                id: id.clone(),
-                workspace,
-                content_digest,
-            });
-        }
-        let plan_digest = combined_cleanup_digest(
-            doc_preview
-                .as_ref()
-                .map(|receipt| receipt.plan_digest.as_str()),
-            &planned_sources,
-        );
-        let mut receipt_targets = Vec::new();
-        if let Some(receipt) = &doc_preview {
-            for (deleted, (resource, _, _)) in receipt.targets.iter().zip(doc_targets) {
-                receipt_targets.push(json!({
-                    "resource": resource,
-                    "collection": deleted.collection,
-                    "id": deleted.id,
-                    "content_digest": deleted.content_digest,
-                }));
-            }
-        }
-        for source in &planned_sources {
-            receipt_targets.push(json!({
-                "resource": source.resource,
-                "collection": "SourceWorkspace",
-                "id": source.id,
-                "content_digest": source.content_digest,
-            }));
-        }
+        let removals: Vec<_> = doc_targets
+            .iter()
+            .map(|(_, target, id)| (target.collection(), id.clone()))
+            .collect();
         let repeat_targets = doc_targets
             .iter()
             .map(|(resource, _, id)| format!("{resource}={id}"))
             .chain(
-                planned_sources
+                source_targets
                     .iter()
-                    .map(|source| format!("{}={}", source.resource, source.id)),
+                    .map(|(resource, id)| format!("{resource}={id}")),
             )
             .collect::<Vec<_>>();
-        if preview {
-            return self.render_cleanup_receipt(true, receipt_targets, plan_digest, repeat_targets);
-        }
-        if expected_digest != Some(plan_digest.as_str()) {
-            return Err(CommandGuidance {
-                message: "cleanup target set changed after preview; run cleanup preview again before removing.".to_owned(),
-                next_call: json!({
-                    "argv": ["cleanup", "preview"],
-                    "options": {"target": repeat_targets},
-                }),
-            }
-            .into());
-        }
-        self.execution.enter_mutation();
-        if let Some(receipt) = &doc_preview {
-            let removals = doc_targets
-                .iter()
-                .map(|(_, target, id)| (target.collection(), id.clone()))
-                .collect::<Vec<_>>();
-            delete::delete(
-                &access,
-                "self_config.cleanup_remove",
-                &owner,
-                &removals,
-                OperationActor::Agent,
-                Some(receipt.plan_digest.as_str()),
-                &policy,
-            )
-            .await
-            .map_err(|error| delete_failure(error, doc_targets))?;
-        }
-        for source in &planned_sources {
-            let digest = delete_workspace_checked(
-                &access,
-                &source.workspace.doc_id,
-                &source.content_digest,
-                Utc::now(),
-            )
-            .await
-            .map_err(|error| match error {
-                SourceWorkspaceError::DeleteDigestMismatch { .. } => CommandGuidance {
-                    message: format!(
-                        "source {} changed after cleanup preview; run cleanup preview again before removing.",
-                        source.id
-                    ),
+
+        let map_mixed_error = |error: MixedCleanupError| -> anyhow::Error {
+            match error {
+                MixedCleanupError::Document(failure) => {
+                    let error = failure.finish(DocumentDeleteError::Passthrough);
+                    delete_failure(error, doc_targets)
+                }
+                MixedCleanupError::Source(SourceWorkspaceError::DeleteDigestMismatch { .. })
+                | MixedCleanupError::StaleDigest => CommandGuidance {
+                    message: "cleanup target set changed after preview; run cleanup preview again before removing.".to_owned(),
                     next_call: json!({
                         "argv": ["cleanup", "preview"],
                         "options": {"target": repeat_targets},
                     }),
                 }
                 .into(),
-                other => anyhow::Error::new(other),
-            })?;
-            let _ = self
-                .source_retired(&source.workspace, digest.unwrap_or_default())
-                .await;
+                MixedCleanupError::SourceMissing(id) => CommandGuidance {
+                    message: format!(
+                        "source {id} does not exist on this node, or this agent cannot read it."
+                    ),
+                    next_call: json!({"argv": ["source", "list"]}),
+                }
+                .into(),
+                MixedCleanupError::Source(other) => anyhow::Error::new(other),
+                MixedCleanupError::Store(other) => anyhow::Error::new(other),
+            }
+        };
+
+        if preview {
+            let outcome = access
+                .transact_readonly("self_config.cleanup_preview", |txn| {
+                    let (removals, policy) = (&removals, &policy);
+                    Box::pin(async move {
+                        let doc_preview = if removals.is_empty() {
+                            None
+                        } else {
+                            match delete::preview_delete_in_txn(
+                                txn,
+                                owner,
+                                removals,
+                                OperationActor::Agent,
+                                policy,
+                            )
+                            .await?
+                            {
+                                DocumentDeletePreview::Admitted(receipt) => Some(receipt),
+                                DocumentDeletePreview::Refused { refusal, error } => {
+                                    return Ok(MixedPreviewOutcome::Refused {
+                                        refusal: refusal.as_str(),
+                                        error,
+                                    });
+                                }
+                            }
+                        };
+                        let planned_sources =
+                            plan_sources_in_txn(txn, owner, source_targets).await?;
+                        let plan_digest = combined_cleanup_digest(
+                            doc_preview
+                                .as_ref()
+                                .map(|receipt| receipt.plan_digest.as_str()),
+                            &planned_sources,
+                        );
+                        Ok::<_, MixedCleanupError>(MixedPreviewOutcome::Admitted {
+                            doc_preview,
+                            planned_sources,
+                            plan_digest,
+                        })
+                    })
+                })
+                .await
+                .map_err(map_mixed_error)?;
+
+            return match outcome {
+                MixedPreviewOutcome::Refused { refusal, error } => {
+                    let guidance = delete_guidance(&error, doc_targets);
+                    ordered! {
+                        "admitted": false,
+                        "committed": false,
+                        "refusal": refusal,
+                        "message": guidance.message,
+                        "next_call": guidance.next_call,
+                    }
+                    .pretty()
+                }
+                MixedPreviewOutcome::Admitted {
+                    doc_preview,
+                    planned_sources,
+                    plan_digest,
+                } => {
+                    let receipt_targets =
+                        build_receipt_targets(doc_preview.as_ref(), doc_targets, &planned_sources);
+                    self.render_cleanup_receipt(
+                        true,
+                        receipt_targets,
+                        plan_digest,
+                        repeat_targets,
+                        None,
+                        None,
+                    )
+                }
+            };
         }
-        self.render_cleanup_receipt(false, receipt_targets, plan_digest, repeat_targets)
+
+        let expected = expected_digest.context("cleanup remove requires --digest")?;
+        self.execution.enter_mutation();
+        let committed = access
+            .transact_signed_conflict_rebuild("self_config.cleanup_remove", |txn| {
+                let (access, removals, policy) = (&access, &removals, &policy);
+                Box::pin(async move {
+                    let doc_preview = if removals.is_empty() {
+                        None
+                    } else {
+                        match delete::preview_delete_in_txn(
+                            txn,
+                            owner,
+                            removals,
+                            OperationActor::Agent,
+                            policy,
+                        )
+                        .await?
+                        {
+                            DocumentDeletePreview::Admitted(receipt) => Some(receipt),
+                            DocumentDeletePreview::Refused { error, .. } => {
+                                return Err(MixedCleanupError::Document(
+                                    OperationFailure::Operation(error),
+                                ));
+                            }
+                        }
+                    };
+                    let planned_sources = plan_sources_in_txn(txn, owner, source_targets).await?;
+                    let plan_digest = combined_cleanup_digest(
+                        doc_preview
+                            .as_ref()
+                            .map(|receipt| receipt.plan_digest.as_str()),
+                        &planned_sources,
+                    );
+                    if !delete_digest_admitted(expected, &plan_digest) {
+                        return Err(MixedCleanupError::StaleDigest);
+                    }
+                    let doc_receipt = if let Some(preview_receipt) = &doc_preview {
+                        Some(
+                            delete::delete_in_txn(
+                                txn,
+                                owner,
+                                removals,
+                                OperationActor::Agent,
+                                Some(preview_receipt.plan_digest.as_str()),
+                                policy,
+                            )
+                            .await?,
+                        )
+                    } else {
+                        None
+                    };
+                    let now = Utc::now();
+                    let mut deleted_sources = Vec::with_capacity(planned_sources.len());
+                    for source in planned_sources {
+                        let source_digest = delete_workspace_checked_in_txn(
+                            access,
+                            txn,
+                            &source.workspace.doc_id,
+                            &source.content_digest,
+                            now,
+                        )
+                        .await?;
+                        deleted_sources.push((source, source_digest));
+                    }
+                    Ok::<_, MixedCleanupError>(MixedCommitOutcome {
+                        doc_receipt,
+                        deleted_sources,
+                        plan_digest,
+                    })
+                })
+            })
+            .await
+            .map_err(map_mixed_error)?;
+
+        let mut retire_receipts = serde_json::Map::new();
+        let mut receipt_errors = serde_json::Map::new();
+        let mut planned_sources = Vec::with_capacity(committed.deleted_sources.len());
+        for (source, source_digest) in committed.deleted_sources {
+            match self
+                .source_retired(&source.workspace, source_digest.unwrap_or_default())
+                .await
+            {
+                Ok(receipt_id) => {
+                    retire_receipts.insert(source.id.clone(), json!(receipt_id));
+                }
+                Err(error) => {
+                    receipt_errors.insert(source.id.clone(), json!(format!("{error:#}")));
+                }
+            }
+            planned_sources.push(source);
+        }
+        let receipt_targets = build_receipt_targets(
+            committed.doc_receipt.as_ref(),
+            doc_targets,
+            &planned_sources,
+        );
+        self.render_cleanup_receipt(
+            false,
+            receipt_targets,
+            committed.plan_digest,
+            repeat_targets,
+            (!retire_receipts.is_empty()).then_some(Value::Object(retire_receipts)),
+            (!receipt_errors.is_empty()).then_some(Value::Object(receipt_errors)),
+        )
     }
 
     fn render_cleanup_receipt(
@@ -375,11 +519,15 @@ impl ConfigCommandTool {
         receipt_targets: Vec<Value>,
         plan_digest: String,
         repeat_targets: Vec<String>,
+        retire_receipts: Option<Value>,
+        receipt_errors: Option<Value>,
     ) -> Result<String> {
         ordered! {
             "committed": !preview,
             "operation": if preview { "preview cleanup" } else { "cleanup" },
             "targets": receipt_targets,
+            "retire_receipts": retire_receipts,
+            "receipt_errors": receipt_errors,
             "effect": if preview {
                 "No documents were changed. Repeat the same exact targets and plan digest with cleanup remove to revalidate and apply atomically."
             } else {
@@ -394,6 +542,57 @@ impl ConfigCommandTool {
         }
         .pretty()
     }
+}
+
+async fn plan_sources_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    owner: &str,
+    source_targets: &[(String, String)],
+) -> std::result::Result<Vec<PlannedSource>, MixedCleanupError> {
+    let mut planned = Vec::with_capacity(source_targets.len());
+    for (resource, id) in source_targets {
+        let Some(workspace) = find_workspace(txn, owner, id).await? else {
+            return Err(MixedCleanupError::SourceMissing(id.clone()));
+        };
+        let Some(tree) = read_tree(txn, &workspace.doc_id).await? else {
+            return Err(MixedCleanupError::SourceMissing(id.clone()));
+        };
+        let content_digest = workspace_delete_digest(&workspace.doc_id, &tree);
+        planned.push(PlannedSource {
+            resource: resource.clone(),
+            id: id.clone(),
+            workspace,
+            content_digest,
+        });
+    }
+    Ok(planned)
+}
+
+fn build_receipt_targets(
+    doc_receipt: Option<&DocumentDeleteReceipt>,
+    doc_targets: &[(String, SelfConfigTarget, String)],
+    planned_sources: &[PlannedSource],
+) -> Vec<Value> {
+    let mut receipt_targets = Vec::new();
+    if let Some(receipt) = doc_receipt {
+        for (deleted, (resource, _, _)) in receipt.targets.iter().zip(doc_targets) {
+            receipt_targets.push(json!({
+                "resource": resource,
+                "collection": deleted.collection,
+                "id": deleted.id,
+                "content_digest": deleted.content_digest,
+            }));
+        }
+    }
+    for source in planned_sources {
+        receipt_targets.push(json!({
+            "resource": source.resource,
+            "collection": "SourceWorkspace",
+            "id": source.id,
+            "content_digest": source.content_digest,
+        }));
+    }
+    receipt_targets
 }
 
 fn combined_cleanup_digest(doc_digest: Option<&str>, sources: &[PlannedSource]) -> String {

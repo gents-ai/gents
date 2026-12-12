@@ -251,7 +251,7 @@ fn is_page_source_file(target: &str) -> bool {
         .is_some_and(|ext| {
             matches!(
                 ext.to_ascii_lowercase().as_str(),
-                "js" | "jsx" | "ts" | "tsx" | "mts"
+                "js" | "mjs" | "jsx" | "ts" | "tsx" | "mts"
             )
         })
 }

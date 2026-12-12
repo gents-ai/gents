@@ -214,11 +214,6 @@ async fn a_plugin_built_on_the_node_exports_as_the_packs_plugin_and_runs_where_i
         json!([{"plugin": "fixture/double"}]),
         "the Tools select the pack's plugin, unpinned: {config}"
     );
-    assert_eq!(
-        config["plugin_sources"],
-        Value::Null,
-        "the pack's plugin directory is the one copy of the source: {config}"
-    );
     let manifest = gents_pack::pack::authoring::read_manifest(&report.dir).unwrap();
     let plugin = &manifest.metadata.plugins[0];
     assert_eq!(

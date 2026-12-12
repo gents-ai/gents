@@ -101,28 +101,6 @@ pub fn missing_data_grant_warning(
     ))
 }
 
-/// The manifest entry the build owner compiles for `plugin_id` and its spec:
-/// sealed (no manifold), with the spec's schema and data declaration.
-pub fn manifest_entry_for_spec(plugin_id: &str, spec: &PluginSpec) -> PackPlugin {
-    PackPlugin {
-        name: plugin_id.to_owned(),
-        description: spec
-            .description
-            .clone()
-            .filter(|text| !text.trim().is_empty())
-            .unwrap_or_else(|| format!("{plugin_id} tool.")),
-        artifact: format!("{PLUGIN_ARTIFACT_PREFIX}{plugin_id}.afb"),
-        source: Some(format!("{PLUGIN_ARTIFACT_PREFIX}{plugin_id}")),
-        language: spec.language.trim().to_ascii_lowercase(),
-        input_schema: spec
-            .input_schema
-            .clone()
-            .unwrap_or_else(|| json!({"type": "object"})),
-        data: spec.data.clone(),
-        ..PackPlugin::default()
-    }
-}
-
 /// The manifest entry for a laid-out plugin build.
 pub fn manifest_entry(layout: &PluginLayout) -> PackPlugin {
     PackPlugin {
@@ -142,6 +120,11 @@ pub fn manifest_entry(layout: &PluginLayout) -> PackPlugin {
         data: layout.data.clone(),
         ..PackPlugin::default()
     }
+}
+
+/// The single owner for a plugin's generated `TOOL.md` / `README.md` body.
+pub fn tool_markdown_body(plugin: &PackPlugin) -> String {
+    format!("# {}\n\n{}\n", plugin.name, plugin.description)
 }
 
 /// The version of the next build, so each install is a distinct, ordered
@@ -184,79 +167,96 @@ fn write_scaffolded_plugin(
             .with_context(|| format!("writing case {name}"))?;
     }
     let (instructions, _) = super::scaffold::tool_markdown(&plugin.name);
-    dir.write(
-        &instructions,
-        format!("# {}\n\n{}\n", plugin.name, plugin.description),
-    )
-    .with_context(|| format!("writing {instructions}"))
+    dir.write(&instructions, tool_markdown_body(plugin))
+        .with_context(|| format!("writing {instructions}"))
+}
+
+impl PluginLayout {
+    /// Extracts and validates one plugin layout from a workspace tree and spec,
+    /// rejecting colliding source paths, nested test paths, and colliding case names.
+    pub fn from_tree(tree: &SourceTree, spec: &PluginSpec) -> Result<Self> {
+        let id = &tree.header.workspace_id;
+        let language = spec.language.trim().to_ascii_lowercase();
+        let main = super::build::plugin_entry(&language)
+            .and_then(|entry| entry.strip_prefix("source/"))
+            .with_context(|| format!("gents cannot build {:?} plugins", spec.language))?;
+        let entry_path = spec.entry.clone().unwrap_or_else(|| format!("src/{main}"));
+        let mut entry_source = None;
+        let mut modules = Vec::new();
+        let mut cases = Vec::new();
+        let mut destinations: BTreeMap<&str, &str> = BTreeMap::new();
+        let mut case_destinations: BTreeMap<String, &str> = BTreeMap::new();
+        for file in &tree.files {
+            let path = file.document.path.as_str();
+            let destination = match role_of(path) {
+                Role::Case => {
+                    let leaf = path.strip_prefix("tests/").unwrap_or(path);
+                    anyhow::ensure!(
+                        !leaf.contains('/'),
+                        "case file {path:?} must be directly under tests/ (nested test paths are not supported)"
+                    );
+                    let name = leaf.strip_suffix(".json").unwrap_or(leaf).to_owned();
+                    if let Some(other) = case_destinations.insert(name.clone(), path) {
+                        anyhow::bail!(
+                            "case files {path:?} and {other:?} both map to tests/{name}.json"
+                        );
+                    }
+                    let text = file
+                        .document
+                        .text
+                        .clone()
+                        .with_context(|| format!("case file {path:?} holds no text"))?;
+                    cases.push((name, text));
+                    continue;
+                }
+                Role::Source | Role::Asset if path == entry_path => {
+                    entry_source = Some(
+                        file.document
+                            .text
+                            .clone()
+                            .with_context(|| format!("entry file {path:?} holds no text"))?,
+                    );
+                    main
+                }
+                Role::Source | Role::Asset => {
+                    let destination = path.strip_prefix("src/").unwrap_or(path);
+                    let bytes = file
+                        .document
+                        .bytes()
+                        .with_context(|| format!("file {path:?} holds neither text nor a blob"))?;
+                    modules.push((PathBuf::from(destination), bytes));
+                    destination
+                }
+            };
+            if let Some(other) = destinations.insert(destination, path) {
+                anyhow::bail!(
+                    "files {path:?} and {other:?} both map to plugins/{id}/source/{destination}"
+                );
+            }
+        }
+        cases.sort_by(|left, right| left.0.cmp(&right.0));
+        let layout = Self {
+            plugin_id: id.clone(),
+            description: spec.description.clone(),
+            language,
+            entry_source: entry_source.with_context(|| {
+                format!("plugin workspace {id:?} has no entry file {entry_path:?}")
+            })?,
+            input_schema: spec.input_schema.clone(),
+            data: spec.data.clone(),
+            modules,
+            cases,
+        };
+        layout.validate()?;
+        Ok(layout)
+    }
 }
 
 /// Adds a plugin `SourceWorkspace` tree to the pack being edited: copies all
 /// `Role::Source` / `Role::Asset` files into `plugins/<name>/source/...` and
 /// all `Role::Case` files into `plugins/<name>/tests/...`.
 pub fn add_source_plugin(pack: &mut PackEdit, tree: &SourceTree, spec: &PluginSpec) -> Result<()> {
-    let id = &tree.header.workspace_id;
-    let language = spec.language.trim().to_ascii_lowercase();
-    let main = super::build::plugin_entry(&language)
-        .and_then(|entry| entry.strip_prefix("source/"))
-        .with_context(|| format!("gents cannot build {:?} plugins", spec.language))?;
-    let entry_path = spec.entry.clone().unwrap_or_else(|| format!("src/{main}"));
-    let mut entry_source = None;
-    let mut modules = Vec::new();
-    let mut cases = Vec::new();
-    let mut destinations: BTreeMap<&str, &str> = BTreeMap::new();
-    for file in &tree.files {
-        let path = file.document.path.as_str();
-        let destination = match role_of(path) {
-            Role::Case => {
-                let leaf = path.strip_prefix("tests/").unwrap_or(path);
-                let name = leaf.strip_suffix(".json").unwrap_or(leaf).to_owned();
-                let text = file
-                    .document
-                    .text
-                    .clone()
-                    .with_context(|| format!("case file {path:?} holds no text"))?;
-                cases.push((name, text));
-                continue;
-            }
-            Role::Source | Role::Asset if path == entry_path => {
-                entry_source = Some(
-                    file.document
-                        .text
-                        .clone()
-                        .with_context(|| format!("entry file {path:?} holds no text"))?,
-                );
-                main
-            }
-            Role::Source | Role::Asset => {
-                let destination = path.strip_prefix("src/").unwrap_or(path);
-                let bytes = file
-                    .document
-                    .bytes()
-                    .with_context(|| format!("file {path:?} holds neither text nor a blob"))?;
-                modules.push((PathBuf::from(destination), bytes));
-                destination
-            }
-        };
-        if let Some(other) = destinations.insert(destination, path) {
-            anyhow::bail!(
-                "files {path:?} and {other:?} both map to plugins/{id}/source/{destination}"
-            );
-        }
-    }
-    cases.sort_by(|left, right| left.0.cmp(&right.0));
-    let layout = PluginLayout {
-        plugin_id: id.clone(),
-        description: spec.description.clone(),
-        language,
-        entry_source: entry_source
-            .with_context(|| format!("plugin workspace {id:?} has no entry file {entry_path:?}"))?,
-        input_schema: spec.input_schema.clone(),
-        data: spec.data.clone(),
-        modules,
-        cases,
-    };
-    layout.validate()?;
+    let layout = PluginLayout::from_tree(tree, spec)?;
     let plugin = manifest_entry(&layout);
     plugin.validate()?;
     pack.add(PackAddition::Plugin {
@@ -414,5 +414,65 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(missing_data_grant_warning("double", None, &[plain]), None);
+    }
+
+    #[test]
+    fn plugin_layout_rejects_nested_and_colliding_test_cases() {
+        use gents_documents::source_workspace::{
+            SourceFileDocument, SourceKind, SourceWorkspaceDocument, StoredFile,
+        };
+
+        let make_tree = |paths: &[&str]| SourceTree {
+            header: SourceWorkspaceDocument {
+                workspace_id: "double".into(),
+                node_did: "did:key:n".into(),
+                kind: SourceKind::Plugin,
+                display_name: None,
+                description: None,
+                spec: json!({"language": "js"}),
+                tags: Vec::new(),
+                membership_rev: 0,
+                file_count: paths.len() as u64,
+                created_at: "2026-01-01T00:00:00.000Z".into(),
+                updated_at: "2026-01-01T00:00:00.000Z".into(),
+            },
+            files: paths
+                .iter()
+                .enumerate()
+                .map(|(idx, path)| StoredFile {
+                    doc_id: format!("f-{idx}"),
+                    document: SourceFileDocument {
+                        workspace_doc_id: "ws-1".into(),
+                        path: (*path).to_owned(),
+                        created_at: "2026-01-01T00:00:00.000Z".into(),
+                        text: Some(if *path == "src/main.js" {
+                            "module.exports = () => ({});".into()
+                        } else {
+                            "{}".into()
+                        }),
+                        blob: None,
+                    },
+                })
+                .collect(),
+        };
+        let spec: PluginSpec = serde_json::from_value(json!({"language": "js"})).unwrap();
+
+        let nested =
+            PluginLayout::from_tree(&make_tree(&["src/main.js", "tests/sub/a.json"]), &spec)
+                .unwrap_err();
+        assert!(
+            format!("{nested:#}").contains("nested test paths"),
+            "{nested:#}"
+        );
+
+        let colliding = PluginLayout::from_tree(
+            &make_tree(&["src/main.js", "tests/foo", "tests/foo.json"]),
+            &spec,
+        )
+        .unwrap_err();
+        assert!(
+            format!("{colliding:#}").contains("tests/foo.json"),
+            "{colliding:#}"
+        );
     }
 }

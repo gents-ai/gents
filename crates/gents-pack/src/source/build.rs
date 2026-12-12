@@ -360,6 +360,7 @@ pub(super) fn layout(snapshot: &SourceSnapshot) -> Result<Layout, SourceBuildErr
     let mut modules = Vec::new();
     let mut cases = Vec::new();
     let mut destinations: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut case_destinations: BTreeMap<String, &str> = BTreeMap::new();
     for file in &snapshot.tree.files {
         let path = file.document.path.as_str();
         let content = || SourceBuildError::FileContent {
@@ -367,8 +368,24 @@ pub(super) fn layout(snapshot: &SourceSnapshot) -> Result<Layout, SourceBuildErr
         };
         let destination = match role_of(path) {
             Role::Case => {
+                let leaf = path.strip_prefix("tests/").unwrap_or(path);
+                if leaf.contains('/') {
+                    return Err(SourceBuildError::Destination {
+                        path: path.to_owned(),
+                        other: path.to_owned(),
+                        destination: format!("tests/{leaf}"),
+                    });
+                }
+                let name = case_name(path);
+                if let Some(other) = case_destinations.insert(name.clone(), path) {
+                    return Err(SourceBuildError::Destination {
+                        path: path.to_owned(),
+                        other: other.to_owned(),
+                        destination: format!("tests/{name}.json"),
+                    });
+                }
                 cases.push(SourceCase {
-                    name: case_name(path),
+                    name,
                     text: file.document.text.clone().ok_or_else(content)?,
                 });
                 continue;
@@ -600,7 +617,7 @@ fn compile_and_seal_script_plugin(
         },
         package: afterburner_afb::manifest::Package {
             name: id.clone(),
-            namespace: gents_documents::PLUGIN_SOURCE_NAMESPACE.to_owned(),
+            namespace: gents_documents::source_workspace::PLUGIN_SOURCE_NAMESPACE.to_owned(),
             version: version.to_owned(),
             language: layout.plugin.language.clone(),
             entry: entry.to_owned(),
@@ -643,7 +660,7 @@ fn compile_and_seal_script_plugin(
     }
 
     let mut files = BTreeMap::new();
-    let readme = format!("# {}\n\n{}\n", plugin.name, plugin.description);
+    let readme = plugin_source::tool_markdown_body(&plugin);
     files.insert("README.md".to_owned(), readme.as_bytes().to_vec());
     files.insert(instructions.clone(), readme.into_bytes());
     let mut assets = vec![
@@ -666,9 +683,9 @@ fn compile_and_seal_script_plugin(
         "name": id,
         "version": version,
         "description": plugin.description,
-        "authors": [format!("{} contributors", gents_documents::PLUGIN_SOURCE_NAMESPACE)],
+        "authors": [format!("{} contributors", gents_documents::source_workspace::PLUGIN_SOURCE_NAMESPACE)],
         "tags": [],
-        "namespace": gents_documents::PLUGIN_SOURCE_NAMESPACE,
+        "namespace": gents_documents::source_workspace::PLUGIN_SOURCE_NAMESPACE,
         "dependencies": [],
         "plugins": [serde_json::to_value(&plugin).map_err(|error| SourceBuildError::Materialize(error.into()))?],
         "assets": assets,
@@ -796,7 +813,12 @@ pub async fn build_plugin_workspace(
             build.verdict = build_verdict(false, true, required, case_summary(&[], false));
         }
         Ok((plugin, sealed)) => {
-            build.checks = vec![admission_check(&home, &sealed), data_grant_check(&layout)];
+            let sealed = std::sync::Arc::new(sealed);
+            let admission = {
+                let (home, sealed) = (home.clone(), sealed.clone());
+                off_runtime(move || Ok(admission_check(&home, &sealed))).await?
+            };
+            build.checks = vec![admission, data_grant_check(&layout)];
             let single = request.single_case;
             let selected = select_cases(&layout.cases, single)?;
             let artifact = sealed
@@ -828,9 +850,9 @@ pub async fn build_plugin_workspace(
                 case_summary(&outcomes, single.is_some()),
             );
             build.artifact_bytes = Some(artifact.len() as u64);
-            build.archive_digest = Some(sealed.archive_digest);
-            build.artifact_digest = Some(sealed.artifact_digest);
-            build.sealed_path = Some(sealed.path);
+            build.archive_digest = Some(sealed.archive_digest.clone());
+            build.artifact_digest = Some(sealed.artifact_digest.clone());
+            build.sealed_path = Some(sealed.path.clone());
         }
     }
     release(lease).await?;

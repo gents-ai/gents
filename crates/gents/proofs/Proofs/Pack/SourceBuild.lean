@@ -43,6 +43,20 @@ def kindOf : Target → Kind
   | .page => .page
   | .view => .view
 
+/-- Normalizes a plugin workspace's declared language (ASCII whitespace trimmed
+and lowercased) and maps it to its build target. JS/TS plugins compile in
+process via `oxc` and Afterburner's embedded QuickJS-in-WASM engine; every
+other language compiles through a host toolchain child. -/
+def pluginTargetOf (language : String) : Target :=
+  match language.trim.toLower with
+  | "js" | "javascript" | "ts" | "typescript" => .pluginScript
+  | _ => .pluginNative
+
+theorem pluginTargetOf_is_always_plugin (language : String) :
+    kindOf (pluginTargetOf language) = .plugin := by
+  unfold pluginTargetOf
+  split <;> rfl
+
 inductive Step where
   | compile
   | checks

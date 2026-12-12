@@ -208,6 +208,19 @@ inductive DeleteResult where
   | refused
   deriving DecidableEq, Repr
 
+/-- Whether a delete confirmation presents the exact non-empty content-bound
+digest of the workspace tree observed inside the deleting transaction. Decision:
+an empty expected digest or any mismatch refuses the delete so a stale preview
+or an unpreviewed delete never removes a changed workspace. -/
+def deleteDigestAdmitted (expectedDigest currentDigest : String) : Bool :=
+  expectedDigest != "" && expectedDigest == currentDigest
+
+theorem deleteDigestAdmitted_iff (expectedDigest currentDigest : String) :
+    deleteDigestAdmitted expectedDigest currentDigest = true ↔
+      expectedDigest ≠ "" ∧ expectedDigest = currentDigest := by
+  unfold deleteDigestAdmitted
+  simp [Bool.and_eq_true]
+
 /-- An actor that does not read the workspace is told there is none; one that
 reads it and may not delete it is refused; nothing changes for either. -/
 def workspaceDelete (state : State) (actor workspace : String) (files : List String) :

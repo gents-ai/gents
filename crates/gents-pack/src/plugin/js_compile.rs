@@ -24,6 +24,10 @@ pub const MAX_STAGED_ENTRIES: usize = 256;
 /// Maximum compiled `.afb` archive size produced in process.
 pub const MAX_OUTPUT_AFB_BYTES: usize = 16 * 1024 * 1024;
 
+/// Maximum delimiter nesting depth `(`, `[`, `{` admitted before handing
+/// untrusted JS/TS source to recursive-descent parsers (`oxc` / `afterburner`).
+pub const MAX_SYNTAX_NESTING_DEPTH: usize = 128;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JsLanguage {
     Js,
@@ -58,6 +62,8 @@ pub enum JsCompileError {
         #[source]
         source: std::str::Utf8Error,
     },
+    #[error("source file {path:?} exceeds the {limit}-level syntax nesting limit")]
+    NestingTooDeep { path: String, limit: usize },
     #[error("transpiling TypeScript {path:?}: {message}")]
     TranspileTs { path: String, message: String },
     #[error("lowering JavaScript {path:?}: {message}")]
@@ -141,11 +147,145 @@ pub fn compile_embedded_js(
     Ok(bytes)
 }
 
+/// Linear pre-parse check for `(`, `[`, `{` nesting depth outside string
+/// literals and comments so pathological inputs fail cleanly before reaching
+/// recursive-descent parsers.
+fn check_nesting_depth(rel_path: &str, source: &str) -> Result<(), JsCompileError> {
+    let bytes = source.as_bytes();
+    let mut index = 0usize;
+    let mut depth = 0usize;
+    let mut template_expr_depths: Vec<usize> = Vec::new();
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte == b'/' && index + 1 < bytes.len() {
+            match bytes[index + 1] {
+                b'/' => {
+                    index += 2;
+                    while index < bytes.len() && bytes[index] != b'\n' {
+                        index += 1;
+                    }
+                    continue;
+                }
+                b'*' => {
+                    index += 2;
+                    while index + 1 < bytes.len()
+                        && !(bytes[index] == b'*' && bytes[index + 1] == b'/')
+                    {
+                        index += 1;
+                    }
+                    index = (index + 2).min(bytes.len());
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        if byte == b'\'' || byte == b'"' {
+            let quote = byte;
+            index += 1;
+            while index < bytes.len() {
+                if bytes[index] == b'\\' {
+                    index = (index + 2).min(bytes.len());
+                    continue;
+                }
+                if bytes[index] == quote {
+                    index += 1;
+                    break;
+                }
+                index += 1;
+            }
+            continue;
+        }
+        if byte == b'`' {
+            index += 1;
+            while index < bytes.len() {
+                if bytes[index] == b'\\' {
+                    index = (index + 2).min(bytes.len());
+                    continue;
+                }
+                if bytes[index] == b'$' && index + 1 < bytes.len() && bytes[index + 1] == b'{' {
+                    depth += 1;
+                    if depth > MAX_SYNTAX_NESTING_DEPTH {
+                        return Err(JsCompileError::NestingTooDeep {
+                            path: rel_path.to_owned(),
+                            limit: MAX_SYNTAX_NESTING_DEPTH,
+                        });
+                    }
+                    template_expr_depths.push(depth);
+                    index += 2;
+                    break;
+                }
+                if bytes[index] == b'`' {
+                    index += 1;
+                    break;
+                }
+                index += 1;
+            }
+            continue;
+        }
+        match byte {
+            b'(' | b'[' | b'{' => {
+                depth += 1;
+                if depth > MAX_SYNTAX_NESTING_DEPTH {
+                    return Err(JsCompileError::NestingTooDeep {
+                        path: rel_path.to_owned(),
+                        limit: MAX_SYNTAX_NESTING_DEPTH,
+                    });
+                }
+            }
+            b')' | b']' => {
+                depth = depth.saturating_sub(1);
+            }
+            b'}' => {
+                if template_expr_depths.last().copied() == Some(depth) {
+                    template_expr_depths.pop();
+                    depth = depth.saturating_sub(1);
+                    index += 1;
+                    while index < bytes.len() {
+                        if bytes[index] == b'\\' {
+                            index = (index + 2).min(bytes.len());
+                            continue;
+                        }
+                        if bytes[index] == b'$'
+                            && index + 1 < bytes.len()
+                            && bytes[index + 1] == b'{'
+                        {
+                            depth += 1;
+                            if depth > MAX_SYNTAX_NESTING_DEPTH {
+                                return Err(JsCompileError::NestingTooDeep {
+                                    path: rel_path.to_owned(),
+                                    limit: MAX_SYNTAX_NESTING_DEPTH,
+                                });
+                            }
+                            template_expr_depths.push(depth);
+                            index += 2;
+                            break;
+                        }
+                        if bytes[index] == b'`' {
+                            index += 1;
+                            break;
+                        }
+                        index += 1;
+                    }
+                    continue;
+                }
+                depth = depth.saturating_sub(1);
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    Ok(())
+}
+
 fn transpile_js_or_ts_bytes(
     rel_path: &str,
     bytes: &[u8],
     is_ts_entry: bool,
+    remaining_budget: usize,
 ) -> Result<Vec<u8>, JsCompileError> {
+    if bytes.len() > remaining_budget {
+        return Err(JsCompileError::BundleTooLarge { bytes: bytes.len() });
+    }
     let path = Path::new(rel_path);
     let is_ts = is_ts_entry
         || path.extension().is_some_and(|ext| {
@@ -165,7 +305,9 @@ fn transpile_js_or_ts_bytes(
         path: rel_path.to_owned(),
         source,
     })?;
-    let source = exports::without_imports_in_exports(&strip_bom_and_hashbang(source), path);
+    check_nesting_depth(rel_path, source)?;
+    let stripped = strip_bom_and_hashbang(source);
+    let source = exports::without_imports_in_exports(&stripped, path, remaining_budget)?;
     let lowered = if is_ts {
         afterburner::ts::transpile_no_source_map(&source, path).map_err(|error| {
             JsCompileError::TranspileTs {
@@ -179,6 +321,11 @@ fn transpile_js_or_ts_bytes(
             message: error.to_string(),
         })?
     };
+    if lowered.len() > remaining_budget {
+        return Err(JsCompileError::BundleTooLarge {
+            bytes: lowered.len(),
+        });
+    }
     Ok(lowered.into_bytes())
 }
 
@@ -256,8 +403,13 @@ fn build_embedded_js_bundle(afb: &Afb, language: JsLanguage) -> Result<String, J
         let mut seen = BTreeMap::<String, String>::new();
         let mut staged_bytes: usize = 0;
         for (rel_path, bytes) in &afb.source {
-            let rewritten =
-                transpile_js_or_ts_bytes(rel_path, bytes, is_ts_lang && rel_path == entry)?;
+            let remaining = MAX_SCRIPT_BYTES.saturating_sub(staged_bytes);
+            let rewritten = transpile_js_or_ts_bytes(
+                rel_path,
+                bytes,
+                is_ts_lang && rel_path == entry,
+                remaining,
+            )?;
             let modules = std::iter::once((js_virtual_path(rel_path), rewritten))
                 .chain(forwarding_modules(rel_path));
             for (virtual_path, module) in modules {
@@ -306,7 +458,7 @@ fn build_embedded_js_bundle(afb: &Afb, language: JsLanguage) -> Result<String, J
             .ok_or_else(|| JsCompileError::MissingEntry {
                 entry: entry.to_owned(),
             })?;
-        let bytes = transpile_js_or_ts_bytes(entry, raw, is_ts_lang)?;
+        let bytes = transpile_js_or_ts_bytes(entry, raw, is_ts_lang, MAX_SCRIPT_BYTES)?;
         String::from_utf8(bytes).map_err(|error| JsCompileError::InvalidUtf8 {
             path: entry.to_owned(),
             source: error.utf8_error(),
@@ -449,5 +601,37 @@ mod tests {
             .unwrap();
         assert_eq!(outcome.verdict, crate::plugin::PluginVerdict::Success);
         assert_eq!(outcome.output, serde_json::json!({"out": 21}));
+    }
+
+    #[test]
+    fn rejects_deeply_nested_syntax_without_crashing() {
+        let deep = format!(
+            "module.exports = () => {};\n",
+            "(".repeat(512) + "1" + &")".repeat(512)
+        );
+        let sources = BTreeMap::from([("source/main.js".to_owned(), deep.into_bytes())]);
+        let err = compile_embedded_js(
+            "deep",
+            &test_manifest("js", "source/main.js"),
+            &Manifold::sealed(),
+            &sources,
+            JsLanguage::Js,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, JsCompileError::NestingTooDeep { .. }),
+            "expected NestingTooDeep, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn enforces_incremental_cap_in_export_rewriting() {
+        let source = r#"import { alpha, beta } from "./dep.js"; export { alpha, beta };"#;
+        let err = exports::without_imports_in_exports(source, Path::new("source/main.js"), 80)
+            .unwrap_err();
+        assert!(
+            matches!(err, JsCompileError::BundleTooLarge { .. }),
+            "expected BundleTooLarge during incremental export rewrite, got {err:?}"
+        );
     }
 }

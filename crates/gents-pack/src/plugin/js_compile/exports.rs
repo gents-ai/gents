@@ -9,6 +9,8 @@ use oxc::ast::ast::{
 use oxc::parser::Parser;
 use oxc::span::{GetSpan, SourceType, Span};
 
+use super::JsCompileError;
+
 struct NamedImport<'s> {
     local: &'s str,
     imported: &'s str,
@@ -20,6 +22,8 @@ struct Rewrite<'s> {
     imports: Vec<NamedImport<'s>>,
     binding: String,
     edits: Vec<(Range<usize>, String)>,
+    projected_bytes: usize,
+    max_bytes: usize,
 }
 
 impl<'s> Rewrite<'s> {
@@ -27,15 +31,39 @@ impl<'s> Rewrite<'s> {
         &self.source[span.start as usize..span.end as usize]
     }
 
-    fn default_export(&mut self, export: &ExportDefaultDeclaration<'_>) {
+    fn push_edit(
+        &mut self,
+        range: Range<usize>,
+        replacement: String,
+    ) -> Result<(), JsCompileError> {
+        let removed = range.end.saturating_sub(range.start);
+        let added = replacement.len();
+        self.projected_bytes = self
+            .projected_bytes
+            .saturating_sub(removed)
+            .checked_add(added)
+            .ok_or(JsCompileError::BundleTooLarge { bytes: usize::MAX })?;
+        if self.projected_bytes > self.max_bytes {
+            return Err(JsCompileError::BundleTooLarge {
+                bytes: self.projected_bytes,
+            });
+        }
+        self.edits.push((range, replacement));
+        Ok(())
+    }
+
+    fn default_export(
+        &mut self,
+        export: &ExportDefaultDeclaration<'_>,
+    ) -> Result<(), JsCompileError> {
         let (start, end) = (export.span.start as usize, export.span.end as usize);
         let inner = export.declaration.span();
         let (inner_start, inner_end) = (inner.start as usize, inner.end as usize);
         let declared = match &export.declaration {
-            ExportDefaultDeclarationKind::TSInterfaceDeclaration(_) => return,
+            ExportDefaultDeclarationKind::TSInterfaceDeclaration(_) => return Ok(()),
             ExportDefaultDeclarationKind::FunctionDeclaration(function) => {
                 if function.body.is_none() {
-                    return;
+                    return Ok(());
                 }
                 function.id.as_ref().map(|id| id.name.as_str())
             }
@@ -46,50 +74,66 @@ impl<'s> Rewrite<'s> {
         };
         match declared {
             Some(name) => {
-                self.edits.push((start..inner_start, String::new()));
-                self.edits
-                    .push((inner_end..end, format!(" export default {name};")));
+                self.push_edit(start..inner_start, String::new())?;
+                self.push_edit(inner_end..end, format!(" export default {name};"))?;
             }
             None => {
-                let binding = &self.binding;
-                self.edits
-                    .push((start..inner_start, format!("const {binding} = (")));
-                self.edits
-                    .push((inner_end..end, format!("); export default {binding};")));
+                let binding = self.binding.clone();
+                self.push_edit(start..inner_start, format!("const {binding} = ("))?;
+                self.push_edit(inner_end..end, format!("); export default {binding};"))?;
             }
         }
+        Ok(())
     }
 
-    fn export_list(&mut self, export: &ExportNamedDeclaration<'_>) {
+    fn export_list(&mut self, export: &ExportNamedDeclaration<'_>) -> Result<(), JsCompileError> {
         let mut kept = Vec::new();
         let mut forwarded = String::new();
+        let span_len = (export.span.end as usize).saturating_sub(export.span.start as usize);
+        let base_without_export = self.projected_bytes.saturating_sub(span_len);
+        let mut kept_bytes = 0usize;
         for specifier in &export.specifiers {
             let local = specifier.local.name();
             let import = (!specifier.export_kind.is_type())
                 .then(|| self.imports.iter().find(|import| import.local == local))
                 .flatten();
             match import {
-                Some(import) => forwarded.push_str(&format!(
-                    " export {{ {} as {} }} from {};",
-                    import.imported,
-                    self.text(specifier.exported.span()),
-                    import.module
-                )),
-                None => kept.push(self.text(specifier.span)),
+                Some(import) => {
+                    let piece = format!(
+                        " export {{ {} as {} }} from {};",
+                        import.imported,
+                        self.text(specifier.exported.span()),
+                        import.module
+                    );
+                    let next_total = base_without_export
+                        .saturating_add(kept_bytes)
+                        .saturating_add(forwarded.len())
+                        .saturating_add(piece.len());
+                    if next_total > self.max_bytes {
+                        return Err(JsCompileError::BundleTooLarge { bytes: next_total });
+                    }
+                    forwarded.push_str(&piece);
+                }
+                None => {
+                    let text = self.text(specifier.span);
+                    kept_bytes = kept_bytes.saturating_add(text.len() + 2);
+                    kept.push(text);
+                }
             }
         }
         if forwarded.is_empty() {
-            return;
+            return Ok(());
         }
         let kept = if kept.is_empty() {
             String::new()
         } else {
             format!("export {{ {} }};", kept.join(", "))
         };
-        self.edits.push((
+        let replacement = format!("{kept}{forwarded}");
+        self.push_edit(
             export.span.start as usize..export.span.end as usize,
-            format!("{kept}{forwarded}"),
-        ));
+            replacement,
+        )
     }
 }
 
@@ -106,22 +150,38 @@ impl<'s> Rewrite<'s> {
 /// overrun (`afterburner/src/esm.rs`, `rewrite_esm_to_cjs`). It rewrites the
 /// references in every other statement where they stand, and a re-export
 /// holds none.
-pub(super) fn without_imports_in_exports(source: &str, path: &Path) -> String {
+pub(super) fn without_imports_in_exports(
+    source: &str,
+    path: &Path,
+    max_bytes: usize,
+) -> Result<String, JsCompileError> {
+    if source.len() > max_bytes {
+        return Err(JsCompileError::BundleTooLarge {
+            bytes: source.len(),
+        });
+    }
     let allocator = Allocator::default();
     let source_type = SourceType::from_path(path).unwrap_or(SourceType::mjs());
     let parsed = Parser::new(&allocator, source, source_type).parse();
     if !parsed.errors.is_empty() {
-        return source.to_owned();
+        return Ok(source.to_owned());
     }
     let mut binding = String::from("__gents_default");
     while source.contains(&binding) {
         binding.push('_');
+        if binding.len() > max_bytes {
+            return Err(JsCompileError::BundleTooLarge {
+                bytes: binding.len(),
+            });
+        }
     }
     let mut rewrite = Rewrite {
         source,
         imports: Vec::new(),
         binding,
         edits: Vec::new(),
+        projected_bytes: source.len(),
+        max_bytes,
     };
     for statement in &parsed.program.body {
         let Statement::ImportDeclaration(import) = statement else {
@@ -144,13 +204,13 @@ pub(super) fn without_imports_in_exports(source: &str, path: &Path) -> String {
     }
     for statement in &parsed.program.body {
         match statement {
-            Statement::ExportDefaultDeclaration(export) => rewrite.default_export(export),
+            Statement::ExportDefaultDeclaration(export) => rewrite.default_export(export)?,
             Statement::ExportNamedDeclaration(export)
                 if export.declaration.is_none()
                     && export.source.is_none()
                     && !export.export_kind.is_type() =>
             {
-                rewrite.export_list(export)
+                rewrite.export_list(export)?;
             }
             _ => {}
         }
@@ -160,6 +220,9 @@ pub(super) fn without_imports_in_exports(source: &str, path: &Path) -> String {
     let mut out = source.to_owned();
     for (range, text) in edits {
         out.replace_range(range, &text);
+        if out.len() > max_bytes {
+            return Err(JsCompileError::BundleTooLarge { bytes: out.len() });
+        }
     }
-    out
+    Ok(out)
 }

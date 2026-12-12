@@ -152,26 +152,13 @@ enum SchemaCommandError {
     Other(#[from] anyhow::Error),
 }
 
-fn schema_permission_name(
-    permission: gents_store::config_client::schema_gate::SchemaPermission,
-) -> &'static str {
-    use gents_store::config_client::schema_gate::SchemaPermission;
-    match permission {
-        SchemaPermission::GetCollection => "get-collection",
-        SchemaPermission::PatchCollection => "patch-collection",
-        SchemaPermission::SetMigration => "set-migration",
-        SchemaPermission::AddLens => "add-lens",
-        SchemaPermission::AddView => "add-view",
-    }
-}
-
 fn format_missing_permissions(
     missing: &[gents_store::config_client::schema_gate::SchemaPermission],
 ) -> String {
     missing
         .iter()
         .copied()
-        .map(schema_permission_name)
+        .map(gents_store::config_client::schema_gate::SchemaPermission::as_str)
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -1185,14 +1172,22 @@ impl SchemaTool {
                 } else if let SchemaCommandError::MigrationPermissionRefused { missing, .. } =
                     &failure
                 {
+                    use gents_store::config_client::schema_gate::{
+                        required, SchemaCall, SchemaPermission,
+                    };
                     let missing_permissions: Vec<&'static str> = missing
                         .iter()
                         .copied()
-                        .map(schema_permission_name)
+                        .map(SchemaPermission::as_str)
                         .collect();
+                    let required_permissions: Vec<&'static str> =
+                        required(SchemaCall::PatchWithMigration)
+                            .into_iter()
+                            .map(SchemaPermission::as_str)
+                            .collect();
                     json!({
                         "missing_permissions": missing_permissions,
-                        "required_permissions": ["get-collection", "patch-collection", "set-migration"],
+                        "required_permissions": required_permissions,
                         "action": "Ask the node administrator to grant the missing node permissions, then retry the update.",
                     })
                 } else if let SchemaCommandError::View(error) = &failure {
