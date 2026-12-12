@@ -594,9 +594,43 @@ impl<'a> WaitWake<'a> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    test,
+    derive(serde::Deserialize, serde::Serialize),
+    serde(rename_all = "snake_case")
+)]
+enum WaitRead {
+    Pending,
+    Terminal,
+    QueryTimeout,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    test,
+    derive(serde::Deserialize, serde::Serialize),
+    serde(rename_all = "snake_case")
+)]
+enum WaitDisposition {
+    Poll,
+    Finish,
+    Follow,
+}
+
+fn wait_disposition(observed: WaitRead, idle_budget_left: bool) -> WaitDisposition {
+    match observed {
+        WaitRead::Terminal => WaitDisposition::Finish,
+        WaitRead::Pending | WaitRead::QueryTimeout if idle_budget_left => WaitDisposition::Poll,
+        _ => WaitDisposition::Follow,
+    }
+}
+
 pub async fn wait<F, Fut>(
     access: &ConfigAccess,
     input: RequestWaitInput,
+    last_state: &mut Option<RequestLifecycleState>,
     mut progress: F,
 ) -> Result<(AgentRequestRow, CanonicalRequestOutput), RequestOperationError>
 where
@@ -622,77 +656,53 @@ where
         {
             last_progress_at = nuclei::time::Instant::now();
         }
-        let row = follower.read(access).await?;
-        if let Some(row) = row.as_ref() {
-            if follower.follow_successor(row)? {
+        let pair = match follower.observe(access, last_state).await {
+            Ok(follow::Observation::Successor) => continue,
+            Ok(follow::Observation::Absent) => None,
+            Ok(follow::Observation::Read(pair)) => Some(pair),
+            Err(error) => {
+                let observed = if gents_store::config_client::access_error(&error)
+                    .is_some_and(ConfigClientError::is_query_timeout)
+                {
+                    WaitRead::QueryTimeout
+                } else {
+                    WaitRead::Unavailable
+                };
+                let remaining = idle_timeout.saturating_sub(last_progress_at.elapsed());
+                if wait_disposition(observed, !remaining.is_zero()) != WaitDisposition::Poll {
+                    return Err(error);
+                }
+                wake.wait_for_change(remaining, poll, true).await;
                 continue;
             }
-        }
-        let observed = match row.as_ref() {
-            Some(row) => Some(
-                crate::session::observe_request_output(access, row)
-                    .await
-                    .map_err(RequestOperationError::passthrough)?,
-            ),
-            None => None,
         };
-        if let Some(observation) = observed.as_ref().and_then(follow::refused_observation) {
-            return Err(RequestOperationError::OutputUnavailable {
-                request_id: request.request_id.clone(),
-                observation,
-            });
-        }
-        let marker = follow::WaitProgressMarker::of(row.as_ref(), observed.as_ref());
+        let row = pair.as_ref().map(|pair| &pair.0);
+        let output = pair.as_ref().map(|pair| &pair.1);
+        let marker = follow::WaitProgressMarker::of(row, output);
         if last_marker.as_ref() != Some(&marker) {
             last_marker = Some(marker);
             last_progress_at = nuclei::time::Instant::now();
         }
-        let timed_out = |row: Option<&AgentRequestRow>| RequestOperationError::WaitTimedOut {
-            request_id: request.request_id.clone(),
-            timeout_secs,
-            state: row
-                .and_then(|row| row.lifecycle_state)
-                .map_or("absent", RequestLifecycleState::as_str)
-                .to_owned(),
-        };
-        if let (Some(row), Some(output)) = (row, observed) {
-            if row
-                .lifecycle_state
-                .is_some_and(RequestLifecycleState::is_terminal)
-            {
-                match output {
-                    CanonicalRequestOutput::Loading => {
-                        let elapsed = last_progress_at.elapsed();
-                        if elapsed >= idle_timeout {
-                            return Err(timed_out(Some(&row)));
-                        }
-                        let remaining = idle_timeout.saturating_sub(elapsed);
-                        wake.wait_for_change(remaining, poll, true).await;
-                        continue;
-                    }
-                    CanonicalRequestOutput::TerminalNoMessage
-                    | CanonicalRequestOutput::TerminalMessage { .. } => return Ok((row, output)),
-                    other => {
-                        return Err(RequestOperationError::OutputUnavailable {
-                            request_id: request.request_id.clone(),
-                            observation: follow::terminal_refusal(&other),
-                        })
-                    }
-                }
-            }
-            let elapsed = last_progress_at.elapsed();
-            if elapsed >= idle_timeout {
-                return Err(timed_out(Some(&row)));
-            }
-            let remaining = idle_timeout.saturating_sub(elapsed);
-            wake.wait_for_change(remaining, poll, false).await;
+        let state = row.and_then(|row| row.lifecycle_state);
+        let terminal = state.is_some_and(RequestLifecycleState::is_terminal);
+        let observed = if terminal && !matches!(output, Some(CanonicalRequestOutput::Loading)) {
+            WaitRead::Terminal
         } else {
-            let elapsed = last_progress_at.elapsed();
-            if elapsed >= idle_timeout {
-                return Err(timed_out(None));
+            WaitRead::Pending
+        };
+        let remaining = idle_timeout.saturating_sub(last_progress_at.elapsed());
+        match (wait_disposition(observed, !remaining.is_zero()), pair) {
+            (WaitDisposition::Poll, _) => wake.wait_for_change(remaining, poll, terminal).await,
+            (WaitDisposition::Finish, Some(pair)) => return Ok(*pair),
+            _ => {
+                return Err(RequestOperationError::WaitTimedOut {
+                    request_id: request.request_id.clone(),
+                    timeout_secs,
+                    state: state
+                        .map_or("absent", RequestLifecycleState::as_str)
+                        .to_owned(),
+                })
             }
-            let remaining = idle_timeout.saturating_sub(elapsed);
-            wake.wait_for_change(remaining, poll, false).await;
         }
     }
 }
@@ -754,6 +764,44 @@ pub async fn interrupt(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[nuclei::test]
+    async fn a_failed_receipt_read_retains_the_sent_request() {
+        let home = gents_documents::test_support::SignedHome::start(
+            "receipt-unavailable",
+            crate::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let agent = gents_inference::test_support::default_agent(&home).await;
+        let receipt = send(
+            &home.user_access,
+            &home.user,
+            MessageSendInput {
+                node_did: home.node_did().to_owned(),
+                agent_did: Some(agent.agent_did),
+                content: "one turn".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let unsigned = ConfigAccess::graphql_as(home.store.graphql_endpoint(), home.user.did());
+        let error = read::receipt(
+            &unsigned,
+            &receipt.node_did,
+            &receipt.session_id,
+            home.user.did(),
+            &receipt.request_id,
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(error, RequestOperationError::ReceiptUnavailable { request_id, session_id, .. }
+            if request_id == receipt.request_id && session_id == receipt.session_id)
+        );
+        home.store.node.shutdown().await.unwrap();
+    }
 
     /// The accept gate spares a waiter every update outside its own document.
     #[test]
@@ -926,6 +974,7 @@ mod tests {
                 timeout_secs: 15,
                 poll_secs: 1,
             },
+            &mut None,
             move || {
                 let polls = Arc::clone(&polls_in_cb);
                 let agent_access = agent_access.clone();
@@ -1135,6 +1184,7 @@ mod tests {
                     timeout_secs: gents_store::test_support::STALL_CEILING.as_secs(),
                     poll_secs: 1,
                 },
+                &mut None,
                 || async { Ok(false) },
             ),
         )

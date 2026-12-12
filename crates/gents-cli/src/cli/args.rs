@@ -154,7 +154,7 @@ pub(crate) struct Cli {
     /// Agent to open or message instead of the node's default. See `gents config agent list`.
     #[arg(long, value_name = "AGENT_DID", value_parser = parse_agent_did)]
     pub(crate) agent: Option<String>,
-    /// Send MESSAGE to the agent, print its reply and exit, without opening an interface.
+    /// Send MESSAGE and print the reply. Exit 4 means the message was sent but the wait stopped. Follow the printed request ID to avoid sending it twice.
     #[arg(short = 'p', long = "print", value_name = "MESSAGE", value_parser = parse_message)]
     pub(crate) print: Option<String>,
     /// Steer the running turn instead of queueing after it

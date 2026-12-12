@@ -301,6 +301,10 @@ pub fn refused_exit_code(error: &(dyn std::error::Error + 'static)) -> Option<i3
     gents_client_ops::refused_exit_code(error)
 }
 
+pub fn wait_stopped_exit_code(error: &(dyn std::error::Error + 'static)) -> Option<i32> {
+    commands::chat::wait_stopped_exit_code(error)
+}
+
 /// The CLI, over the field CRDT types this binary composes.
 ///
 /// Gents names no type's crate, so `crdts` is the entry point's own list; a
