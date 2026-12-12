@@ -6132,7 +6132,6 @@ dependencies = [
  "libc",
  "net",
  "nuclei",
- "oxc",
  "rapidhash",
  "semver 1.0.28",
  "serde",
