@@ -196,6 +196,9 @@ pub struct SelfConfigToolConfig {
     /// Whether the Agent's Tools enable the schema tool, which installing a
     /// lens or a view source needs.
     pub enable_schema_tool: bool,
+    /// Whether the Agent's effective tool surface grants `host.bash` write
+    /// access (`BashMode::Unrestricted` with a write-capable execution mode).
+    pub host_bash_write: bool,
     pub process_ceiling: SelfConfigProcessCeiling,
     /// The request's selected plugin tools, which `config plugin run` calls
     /// as the agent's own tool call would.
@@ -374,9 +377,6 @@ impl ToolSurface {
 
     pub fn tool_names(&self) -> Vec<String> {
         let mut names = self.host_tools.tool_names();
-        if self.self_config.enabled {
-            names.push("provider_limits".into());
-        }
         if self.include_meta_tools {
             names.extend(crate::mcp::meta::presented_tool_names(
                 self.remote_tools.as_ref().unwrap_or(&Default::default()),
@@ -484,27 +484,6 @@ impl ToolSurface {
                 Vec::new()
             },
         ));
-        if self.self_config.enabled {
-            let agent = runtime
-                .agent_identity
-                .as_deref()
-                .context("provider limits require the selected agent identity")?;
-            let signer = agent
-                .managed_agent_signer()
-                .ok_or(gents_store::config_client::ConfigClientError::ManagedAgentSignerRequired)?;
-            tools.push(Box::new(
-                gents_inference::usage_observation::ProviderLimitsTool {
-                    node: runtime.node.clone(),
-                    node_did: runtime.node_did.clone(),
-                    cache: runtime.usage_cache.clone(),
-                    evidence: gents_store::config_client::ConfigAccess::local_with_agent_signer(
-                        runtime.node.clone(),
-                        identity::Did::new(agent.did())?,
-                        signer,
-                    )?,
-                },
-            ));
-        }
         if self.include_meta_tools {
             tools.extend(
                 build_meta_tools(crate::mcp::meta::MetaToolContext {

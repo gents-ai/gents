@@ -40,6 +40,16 @@ where
                 .task_hook_records()
                 .resume(&request.doc_id, &request.request_id, &request.node_did)
                 .await?;
+            if !record.hooks.is_empty() {
+                anyhow::ensure!(
+                    self.tool_config.permits_host_bash_write(),
+                    "task hooks require host.bash write access"
+                );
+                anyhow::ensure!(
+                    record.cwd.is_absolute(),
+                    "task hooks require an admitted absolute host root"
+                );
+            }
             if let Some(guard) = &record.root_guard {
                 guard
                     .validate(&self.node, self.agent_config.agent_identity.as_ref())
@@ -54,7 +64,13 @@ where
             request.agent_did == self.agent_config.agent_did,
             "task hook request does not belong to the selected Agent"
         );
-        let cwd = self.task_hook_cwd().await?;
+        let host_bash_write = self.tool_config.permits_host_bash_write();
+        let cwd = if hooks.is_empty() {
+            PathBuf::new()
+        } else {
+            anyhow::ensure!(host_bash_write, "task hooks require host.bash write access");
+            self.task_hook_cwd().await?
+        };
         let record = self
             .background_execution_registry
             .task_hook_records()
@@ -64,6 +80,7 @@ where
                 node_did: request.node_did.clone(),
                 agent_did: self.agent_config.agent_did.clone(),
                 cwd: cwd.clone(),
+                host_bash_write,
                 root_guard: self.root_execution_guard.clone(),
                 hooks: hooks.clone(),
                 attempts: Vec::new(),
@@ -71,20 +88,39 @@ where
         Ok((hooks, cwd, Some(record), task_owned, None))
     }
 
-    /// Task hooks run from the agent_config's host-tools root or the runtime
-    /// cwd when it has none; a hook never runs inside the request's workspace
-    /// overlay while workspace integration remains an open design question.
+    /// Task hooks run only from an admitted host root; never fall back to the
+    /// daemon process's working directory.
     async fn task_hook_cwd(&self) -> Result<PathBuf> {
         if let Some(guard) = &self.root_execution_guard {
             guard
                 .validate(&self.node, self.agent_config.agent_identity.as_ref())
                 .await?;
-            if let Some(root) = guard.selected_root.clone() {
-                return Ok(root);
-            }
+            let root = guard.selected_root.clone().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "task hooks require an admitted host workspace root; refusing to fall back to the daemon working directory"
+                )
+            })?;
+            anyhow::ensure!(
+                root.is_absolute(),
+                "task hooks require an admitted absolute host root"
+            );
+            return Ok(root);
         }
-        std::env::current_dir()
-            .map_err(|error| anyhow::anyhow!("resolving the runtime cwd for a task hook: {error}"))
+        if let Some(root) = self
+            .tool_config
+            .host_tools()
+            .write_root()
+            .or_else(|| self.tool_config.host_tools().bash_write_root())
+        {
+            anyhow::ensure!(
+                root.is_absolute(),
+                "task hooks require an admitted absolute host root"
+            );
+            return Ok(root.to_path_buf());
+        }
+        anyhow::bail!(
+            "task hooks require an admitted host workspace root; refusing to fall back to the daemon working directory"
+        )
     }
 
     /// Runs the owned work and its workspace completion; terminalization stays

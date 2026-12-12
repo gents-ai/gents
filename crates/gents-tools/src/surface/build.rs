@@ -94,7 +94,8 @@ pub(super) fn build_host_tools(request: HostToolsRequest<'_>) -> Result<ToolSet>
     }
 
     if !matches!(file_tools, FileToolMode::Off) {
-        builder = builder.read_file_tools_with_limits(file_limits);
+        builder = builder
+            .read_file_tools_with_limits_and_search(file_limits, matches!(bash, BashMode::Off));
     }
 
     if matches!(file_tools, FileToolMode::ReadWrite) {

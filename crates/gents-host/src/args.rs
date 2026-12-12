@@ -182,6 +182,12 @@ pub struct ServeArgs {
     )]
     pub bash_mode: Option<BashModeArg>,
     #[arg(
+        long,
+        default_value_t = false,
+        help = "Opt into the LSP tool under the runtime tool ceiling (off by default)"
+    )]
+    pub enable_lsp: bool,
+    #[arg(
         long = "deny-read-path",
         value_name = "PATH",
         help = "Path the runtime's sandboxed child processes must never read (repeatable)"

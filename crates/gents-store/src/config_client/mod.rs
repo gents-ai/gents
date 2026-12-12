@@ -787,14 +787,6 @@ pub trait ConfigRead: Send + Sync {
     ) -> Result<Value> {
         Err(ConfigClientError::ReadVariablesUnsupported)
     }
-
-    /// The hosting node's read-only `runtime_reader` access for `owner` when
-    /// this reader runs on the node that serves `owner` and is acting as a
-    /// different principal. Used only for node-scoped inventory counts that
-    /// never disclose unreadable documents to the caller.
-    fn runtime_reader_access(&self, _owner: &str) -> Option<ConfigAccess> {
-        None
-    }
 }
 
 #[async_trait::async_trait]
@@ -813,16 +805,6 @@ impl ConfigRead for ConfigAccess {
         variables: &Value,
     ) -> Result<Value> {
         self.execute_with_variables(document, variables).await
-    }
-
-    fn runtime_reader_access(&self, owner: &str) -> Option<ConfigAccess> {
-        let node = self.local_node()?;
-        if node.node_identity_did() != Some(owner) || self.actor_did().as_deref() == Some(owner) {
-            return None;
-        }
-        identity::Did::new(owner)
-            .ok()
-            .map(|did| ConfigAccess::local_as(node.clone(), did))
     }
 }
 
@@ -844,16 +826,6 @@ impl ConfigRead for ConfigApplyTxn<'_> {
     ) -> Result<Value> {
         graphql::ensure_query_document(document)?;
         self.execute_with_variables(document, variables).await
-    }
-
-    fn runtime_reader_access(&self, owner: &str) -> Option<ConfigAccess> {
-        let node = self.local_node()?;
-        if node.node_identity_did() != Some(owner) || self.actor_did() == Some(owner) {
-            return None;
-        }
-        identity::Did::new(owner)
-            .ok()
-            .map(|did| ConfigAccess::local_as(node.clone(), did))
     }
 }
 

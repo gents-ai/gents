@@ -1846,7 +1846,6 @@ fn tools_for_package(
             })
         }
     };
-    let privileged = !matches!(tool_package, ToolPackageArg::Minimal);
     Tools {
         tools_id: tools_id.to_string(),
         node_did: node_did.to_string(),
@@ -1864,8 +1863,8 @@ fn tools_for_package(
         remote: None,
         agents: None,
         built_ins: Some(BuiltInTools {
-            enable_goal_tools: privileged.then_some(true),
-            enable_goal_creation: Some(writes),
+            enable_goal_tools: None,
+            enable_goal_creation: None,
             enable_session_history_tool: None,
             enable_memory_tool: None,
             memory_recall: None,

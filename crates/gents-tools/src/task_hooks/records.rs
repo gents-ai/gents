@@ -24,6 +24,8 @@ pub struct TaskHookRecord {
     pub agent_did: String,
     pub cwd: PathBuf,
     #[serde(default)]
+    pub host_bash_write: bool,
+    #[serde(default)]
     pub root_guard: Option<crate::surface::RootExecutionGuard>,
     pub hooks: Vec<TaskHook>,
     #[serde(default)]
@@ -67,6 +69,7 @@ pub struct TaskHookRecordStore {
     live: Arc<Mutex<RapidHashSet<String>>>,
     recoveries: Arc<Mutex<Vec<nuclei::Task<()>>>>,
     shutdown: CancellationToken,
+    allows_host_bash_write: bool,
 }
 
 impl Default for TaskHookRecordStore {
@@ -86,11 +89,21 @@ impl TaskHookRecordStore {
             live: Arc::default(),
             recoveries: Arc::default(),
             shutdown: CancellationToken::new(),
+            allows_host_bash_write: true,
         }
     }
 
     pub fn durable(dir: PathBuf) -> Self {
         Self::with_storage(HostRecordStore::Durable(dir))
+    }
+
+    pub fn with_host_bash_write(mut self, allowed: bool) -> Self {
+        self.allows_host_bash_write = allowed;
+        self
+    }
+
+    pub fn allows_host_bash_write(&self) -> bool {
+        self.allows_host_bash_write
     }
 
     pub async fn wait_for_recoveries(&self) {
@@ -360,6 +373,7 @@ async fn recover_record(
     handle: TaskHookRecordHandle,
     agent_identity: Option<Arc<dyn gents_store::identity::NodeIdentity>>,
     shutdown: CancellationToken,
+    store_allows_bash_write: bool,
 ) {
     for attempt in record
         .attempts
@@ -378,6 +392,22 @@ async fn recover_record(
     }
     let remaining = record.remaining_cleanup();
     if remaining.is_empty() {
+        handle.release().await;
+        return;
+    }
+    if !store_allows_bash_write || !record.host_bash_write || !record.cwd.is_absolute() {
+        tracing::error!(
+            request_id = %record.request_id,
+            cwd = %record.cwd.display(),
+            store_allows_bash_write,
+            record_host_bash_write = record.host_bash_write,
+            "refusing recovered task cleanup without host.bash write access and an absolute root"
+        );
+        for hook in &remaining {
+            handle
+                .attempt_refused(&hook.hook_id, HookCommandResult::LaunchFailed)
+                .await;
+        }
         handle.release().await;
         return;
     }
@@ -406,8 +436,12 @@ async fn recover_record(
         handle.release().await;
         return;
     }
-    let exec = ManagedTaskHookExec::new(record.cwd.clone(), TaskHookCancellation::under(&shutdown))
-        .with_record(Some(handle.clone()));
+    let exec = ManagedTaskHookExec::new(
+        record.cwd.clone(),
+        TaskHookCancellation::under(&shutdown),
+        store_allows_bash_write && record.host_bash_write,
+    )
+    .with_record(Some(handle.clone()));
     for attempt in run_finally(&remaining, &exec)
         .await
         .iter()
@@ -500,6 +534,7 @@ pub async fn recover_task_hook_records(
             handle,
             Some(agent_identity),
             store.shutdown.clone(),
+            store.allows_host_bash_write,
         ));
         let mut recoveries = locked(&store.recoveries);
         recoveries.retain(|recovery| !recovery.is_finished());
@@ -519,6 +554,7 @@ mod backend_resume_tests {
             node_did: "did:test:node".into(),
             agent_did: "did:test:agent".into(),
             cwd: directory.to_owned(),
+            host_bash_write: true,
             root_guard: None,
             hooks: vec![TaskHook {
                 hook_id: "prepare".into(),

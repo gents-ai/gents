@@ -51,6 +51,7 @@ impl PackInstaller {
         let drift = gents_pack::operations::pack::drift_policy(edited);
         let grants_guard = std::sync::Arc::new(PackGrantsGuard::new(
             self.core.held_grants().clone(),
+            self.core.host_bash_write(),
             self.core.node_did().to_owned(),
             drift,
             std::iter::once(&prepared.config)
@@ -251,16 +252,19 @@ fn schema_summary(schema: &impl serde::Serialize) -> anyhow::Result<Value> {
 /// outlive the shipped one, so a selection is judged by the live row.
 pub(super) struct PackGrantsGuard {
     held_grants: ops::OperatorGrants,
+    host_bash_write: bool,
     node_did: String,
     drift: gents_pack::pack::DriftPolicy,
     shipped_tools: rapidhash::RapidHashMap<String, serde_json::Map<String, Value>>,
     shipped_contexts: rapidhash::RapidHashMap<String, Option<String>>,
     shipped_agents: Vec<(String, Option<String>)>,
+    shipped_tasks: Vec<gents_documents::Task>,
 }
 
 impl PackGrantsGuard {
     pub(super) fn new<'a>(
         held_grants: ops::OperatorGrants,
+        host_bash_write: bool,
         node_did: String,
         drift: gents_pack::pack::DriftPolicy,
         configs: impl Iterator<Item = &'a gents_documents::PackConfig>,
@@ -268,6 +272,7 @@ impl PackGrantsGuard {
         let mut shipped_tools = rapidhash::RapidHashMap::default();
         let mut shipped_contexts = rapidhash::RapidHashMap::default();
         let mut shipped_agents = Vec::new();
+        let mut shipped_tasks = Vec::new();
         for config in configs {
             for tools in &config.tools {
                 let candidate = serde_json::to_value(tools)?
@@ -292,14 +297,17 @@ impl PackGrantsGuard {
                     .map(ToOwned::to_owned);
                 shipped_agents.push((agent.agent_did.clone(), context_id));
             }
+            shipped_tasks.extend(config.tasks.iter().cloned());
         }
         Ok(Self {
             held_grants,
+            host_bash_write,
             node_did,
             drift,
             shipped_tools,
             shipped_contexts,
             shipped_agents,
+            shipped_tasks,
         })
     }
 
@@ -452,6 +460,70 @@ impl PackGrantsGuard {
                     before_tools.as_ref(),
                     after_tools.as_ref(),
                 )?;
+            }
+        }
+        for task in &self.shipped_tasks {
+            if task.command.is_some() {
+                anyhow::ensure!(
+                    self.host_bash_write,
+                    "pack Task {:?} carries Task.command, which requires host.bash write access",
+                    task.task_id
+                );
+            }
+            if !task.hooks.is_empty() {
+                anyhow::ensure!(
+                    self.host_bash_write,
+                    "pack Task {:?} carries Task.hooks, which require host.bash write access",
+                    task.task_id
+                );
+                let target_did = task.agent_did.trim();
+                anyhow::ensure!(
+                    !target_did.is_empty(),
+                    "pack Task {:?} carries Task.hooks without naming a target Agent",
+                    task.task_id
+                );
+                let shipped_context = self
+                    .shipped_agents
+                    .iter()
+                    .find(|(did, _)| did == target_did)
+                    .map(|(_, ctx)| ctx.clone());
+                let context_id = match shipped_context {
+                    Some(ctx) if self.drift != gents_pack::pack::DriftPolicy::Keep => ctx,
+                    other => {
+                        let live = self
+                            .read_doc_in_txn(
+                                txn,
+                                gents_store::collection::Collection::Agent,
+                                target_did,
+                            )
+                            .await?;
+                        live.as_ref()
+                            .and_then(|doc| doc.get("context_id"))
+                            .and_then(Value::as_str)
+                            .filter(|id| !id.is_empty())
+                            .map(ToOwned::to_owned)
+                            .or_else(|| other.flatten())
+                    }
+                };
+                let effective_tools = self
+                    .effective_context_tools_in_txn(txn, context_id.as_deref())
+                    .await?
+                    .ok_or_else(|| {
+                        anyhow!(
+                            "pack Task {:?} carries Task.hooks for Agent ({target_did}), which lacks host.bash write access",
+                            task.task_id
+                        )
+                    })?;
+                let tools: gents_documents::Tools =
+                    serde_json::from_value(Value::Object(effective_tools))?;
+                let target_allows_bash_write =
+                    crate::surface::ResolvedToolSelection::from_document(&tools)
+                        .is_ok_and(|selection| selection.permits_host_bash_write());
+                anyhow::ensure!(
+                    target_allows_bash_write,
+                    "pack Task {:?} carries Task.hooks for Agent ({target_did}), which lacks host.bash write access",
+                    task.task_id
+                );
             }
         }
         Ok(())

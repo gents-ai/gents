@@ -166,6 +166,11 @@ impl ToolPolicyBash {
         }
     }
 
+    pub fn permits_write(&self) -> bool {
+        matches!(self.tool, BashMode::Unrestricted)
+            && matches!(self.execution_mode, CommandExecutionMode::Unrestricted)
+    }
+
     fn meet(&self, other: &Self) -> Self {
         Self {
             tool: meet_bash_mode(self.tool, other.tool),
@@ -390,6 +395,7 @@ impl ToolPolicySurface {
         };
         policy.cli_tools = EndpointScope::Only(BTreeMap::new());
         policy.external_import = !matches!(file, FileToolMode::Off);
+        policy.lsp = false;
         policy
     }
 

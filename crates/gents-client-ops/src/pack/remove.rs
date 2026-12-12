@@ -131,8 +131,7 @@ pub async fn ensure_home_plugins_unreferenced(
     match observation {
         gents_pack::pack::PluginRetirementObservation::Observed => {}
         _ => {
-            return match gents_pack::pack::decide_plugin_retirement(observation, &[], &[], &removed)
-            {
+            return match gents_pack::pack::decide_plugin_retirement(observation, &[], &removed) {
                 gents_pack::pack::PluginRetirementDecision::Allow => Ok(()),
                 _ => Err(gents_pack::pack::PackRemovalError::NodeUnobserved.into()),
             };

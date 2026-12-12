@@ -303,6 +303,7 @@ fn record(
         node_did: did.to_owned(),
         agent_did: agent_did.to_owned(),
         cwd: cwd.to_path_buf(),
+        host_bash_write: true,
         root_guard: None,
         hooks,
         attempts,

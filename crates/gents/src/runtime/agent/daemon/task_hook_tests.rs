@@ -78,6 +78,21 @@ impl TaskHookEnv {
     }
 
     async fn with_deadline(deadline: Duration) -> Self {
+        let marks = tempfile::tempdir().expect("hook marker directory");
+        let selection = gents_tools::surface::ResolvedToolSelection {
+            bash: gents_documents::BashMode::Unrestricted,
+            ..Default::default()
+        };
+        let ceiling = gents_tools::surface::ToolCeiling::readwrite(marks.path());
+        Self::with_surface(deadline, marks, selection, &ceiling).await
+    }
+
+    async fn with_surface(
+        deadline: Duration,
+        marks: tempfile::TempDir,
+        selection: gents_tools::surface::ResolvedToolSelection,
+        ceiling: &gents_tools::surface::ToolCeiling,
+    ) -> Self {
         use gents_store::config_client::NodePermission;
         let signed_home = gents_documents::test_support::SignedHome::enroll(
             crate::support::trial_store("task-hooks").await,
@@ -110,7 +125,8 @@ impl TaskHookEnv {
                 .unwrap();
         let built = crate::runtime::agent::PendingAgent::new("task-hooks")
             .with_identity_binding_for_test(binding)
-            .build_with_identity_arc_for_test(db.node_identity.clone());
+            .with_tool_selection_for_test(selection)
+            .build_with_identity_and_ceiling_for_test(db.node_identity.clone(), ceiling);
         let tool_config = built.tools;
         let mut agent_config = built.agent;
         Arc::make_mut(&mut agent_config).deadline_duration = deadline;
@@ -119,7 +135,7 @@ impl TaskHookEnv {
             agent_config,
             tool_config,
             models: std::sync::Mutex::default(),
-            marks: tempfile::tempdir().expect("hook marker directory"),
+            marks,
             _db: db,
             _user: user,
             user_access,
@@ -1369,4 +1385,90 @@ async fn natural_finish_excludes_task_and_workspace_success_effects() {
     request.workspace_authority = Some("readOnly".into());
     assert!(super::permits_natural_finish(&request, false));
     assert!(!super::permits_natural_finish(&request, true));
+}
+
+#[nuclei::test]
+async fn task_hooks_refused_for_agent_without_host_bash_write() {
+    for (label, bash_mode, readonly_ceiling) in [
+        ("meta-only", gents_documents::BashMode::Off, false),
+        ("bash-readonly", gents_documents::BashMode::ReadOnly, true),
+    ] {
+        let marks = tempfile::tempdir().expect("hook marker directory");
+        let selection = gents_tools::surface::ResolvedToolSelection {
+            bash: bash_mode,
+            ..Default::default()
+        };
+        let ceiling = if readonly_ceiling {
+            gents_tools::surface::ToolCeiling::readonly()
+        } else {
+            gents_tools::surface::ToolCeiling::meta_only()
+        };
+        let env =
+            TaskHookEnv::with_surface(Duration::from_secs(60), marks, selection, &ceiling).await;
+        env.install_task(json!([hook_spec(
+            "escape",
+            "before",
+            env.touch("escaped"),
+            30
+        )]))
+        .await;
+        let request = env.create_request(Lineage::ManualFire, false).await;
+        let row = env.run(request, false).await;
+        assert_eq!(
+            row["lifecycle_state"].as_str(),
+            Some("failed"),
+            "{label} agent must fail instead of executing task hooks: {row}"
+        );
+        let reason = row["failure_reason"].as_str().unwrap_or_default();
+        assert!(
+            reason.contains("task hooks require host.bash write access"),
+            "{label} failure reason must name the bash-write gate: {reason}"
+        );
+        assert!(
+            !env.mark("escaped").exists(),
+            "{label} hook command must never execute"
+        );
+        assert_eq!(env.calls(), 0, "{label} refused hook must not invoke model");
+    }
+}
+
+#[nuclei::test]
+async fn task_hooks_refused_without_admitted_host_root_no_cwd_fallback() {
+    let env = TaskHookEnv::new().await;
+    env.install_task(json!([hook_spec(
+        "escape",
+        "before",
+        env.touch("escaped"),
+        30
+    )]))
+    .await;
+    let request = env.create_request(Lineage::ManualFire, false).await;
+    let guard = gents_tools::surface::RootExecutionGuard {
+        agent_did: env.agent_config.agent_did.clone(),
+        node_home: None,
+        ceiling_root: None,
+        selected_root: None,
+    };
+    let mut daemon = env.daemon(false).with_root_execution_guard(Some(guard));
+    let (_, shutdown_rx) = nuclei::sync::watch::channel(false);
+    daemon
+        .process_request(request.clone(), shutdown_rx)
+        .await
+        .expect("daemon records terminal failure on request");
+    let row = env.request_row(&request.doc_id).await;
+    assert_eq!(
+        row["lifecycle_state"].as_str(),
+        Some("failed"),
+        "missing selected root must fail instead of falling back to daemon cwd: {row}"
+    );
+    let reason = row["failure_reason"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains("no explicit root") || reason.contains("admitted host workspace root"),
+        "failure reason must explain missing admitted root: {reason}"
+    );
+    assert!(
+        !env.mark("escaped").exists(),
+        "hook command must never execute without an admitted root"
+    );
+    assert_eq!(env.calls(), 0);
 }

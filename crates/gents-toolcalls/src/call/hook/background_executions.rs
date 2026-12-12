@@ -179,7 +179,14 @@ impl BackgroundExecutionRegistry {
     }
 
     pub fn with_task_hook_records(mut self, dir: PathBuf) -> Self {
-        self.task_hook_records = gents_tools::task_hooks::TaskHookRecordStore::durable(dir);
+        let allows = self.task_hook_records.allows_host_bash_write();
+        self.task_hook_records =
+            gents_tools::task_hooks::TaskHookRecordStore::durable(dir).with_host_bash_write(allows);
+        self
+    }
+
+    pub fn with_task_hook_bash_write(mut self, allowed: bool) -> Self {
+        self.task_hook_records = self.task_hook_records.with_host_bash_write(allowed);
         self
     }
 
