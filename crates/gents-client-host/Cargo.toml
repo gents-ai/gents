@@ -34,7 +34,7 @@ gents-tools = { workspace = true }
 gents-automation = { workspace = true }
 gents-observe = { workspace = true }
 gents-loop = { workspace = true }
-gents-server = { package = "gents-cli", path = "../gents-cli", default-features = false }
+gents-client-ops.workspace = true
 gents-host.workspace = true
 gents-desktop-core.workspace = true
 gents-protocol.workspace = true
@@ -56,7 +56,6 @@ windows-sys = { version = "0.61.2", features = [
 ] }
 
 [dev-dependencies]
-gents-eval = { workspace = true, features = ["test-fixtures"] }
 gents-host = { workspace = true, features = ["test-fixtures"] }
 gents-service = { workspace = true, features = ["test-home-guard"] }
 gents-desktop-core = { workspace = true, features = ["test-fixtures", "typescript"] }

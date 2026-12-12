@@ -11,7 +11,7 @@ use gents_pack::plugin::js_compile::{self, JsLanguage};
 #[cfg(test)]
 use gents_pack::plugin::script_engine::{EMBEDDED_JS_BUNDLE_MEMBER, EMBEDDED_JS_RUNTIME_TARGET};
 
-pub(crate) fn describe_source(path: &Path) -> String {
+pub fn describe_source(path: &Path) -> String {
     if !path.exists() {
         "which is missing".to_owned()
     } else if path.is_file() {
@@ -39,7 +39,7 @@ fn validate_source_language(owner: &str, declared: &str) -> Result<SourceLang> {
     Ok(lang)
 }
 
-pub(crate) fn load_and_validate(owner: &str, dir: &Path) -> Result<pkg::LocalPackage> {
+pub fn load_and_validate(owner: &str, dir: &Path) -> Result<pkg::LocalPackage> {
     anyhow::ensure!(
         dir.join("afb.toml").is_file(),
         "{owner} declares source {dir:?}, {}; its source must be its own Afterburner package \
@@ -56,12 +56,7 @@ pub(crate) fn load_and_validate(owner: &str, dir: &Path) -> Result<pkg::LocalPac
     Ok(local)
 }
 
-pub(crate) fn compile(
-    owner: &str,
-    dir: &Path,
-    local: pkg::LocalPackage,
-    out_path: &Path,
-) -> Result<()> {
+pub fn compile(owner: &str, dir: &Path, local: pkg::LocalPackage, out_path: &Path) -> Result<()> {
     if let Some(parent) = out_path.parent() {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("creating {}", parent.display()))?;
@@ -196,10 +191,8 @@ impl Drop for StdoutToStderr {
 }
 
 #[cfg(test)]
-/// Serializes external compiler calls because their toolchains share scratch files.
 pub(crate) fn compile_lock() -> &'static std::sync::Mutex<()> {
-    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
-    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+    crate::test_support::compile_lock()
 }
 
 #[cfg(test)]
@@ -526,7 +519,7 @@ mod tests {
             let _guard = compile_lock()
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            crate::commands::pack::build::build_pack(&dir, None).unwrap_or_else(|error| {
+            crate::pack::build::build_pack(&dir, None).unwrap_or_else(|error| {
                 panic!("building the promotion pack must succeed: {error:#}")
             });
         }
@@ -561,7 +554,7 @@ mod tests {
             let _guard = compile_lock()
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            crate::commands::pack::build::build_pack(&pack, None)
+            crate::pack::build::build_pack(&pack, None)
                 .unwrap_or_else(|error| panic!("building the js workflow must succeed: {error:#}"));
         }
         let cases = gents_toolcalls::plugin::authoring_test::run_plugin_cases(&pack)

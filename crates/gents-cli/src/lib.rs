@@ -2,30 +2,22 @@
 //!
 //! Lean models live in `crates/gents/proofs/Proofs/Clients/`; unit test helpers live in `src/test_support.rs`.
 
+#[cfg(test)]
 use gents_service::home_state::default_data_dir;
-use gents_service::home_state::home_graphql_endpoint;
-use gents_service::home_state::init_config_path;
+#[cfg(test)]
 use gents_service::home_state::load_initialized_home_identity;
+#[cfg(test)]
 use gents_service::home_state::read_init_config;
-use gents_service::home_state::read_runtime_state;
-use gents_service::home_state::resolve_graphql_endpoint;
 use gents_service::home_state::resolve_home_dir;
 use gents_service::keychain_wait;
-use std::fs;
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::path::Path;
 
 use anyhow::{Context, Result};
 use clap::Parser;
 #[cfg(test)]
 use gents::defra_node::NodeBuilder;
 
-pub mod accounts {
-    pub use crate::commands::accounts::{remove_account, request_usage_reads, UsageReads};
-}
-/// The job next-call rules the desktop shares with `gents automation job`.
-pub mod jobs {
-    pub use crate::commands::job::next_calls;
-}
 mod cli;
 mod commands;
 mod config_bundle;
@@ -36,10 +28,7 @@ mod graphql_access;
 mod interactive_backend;
 mod next_call;
 mod operation_failure;
-pub mod packs;
 mod request_helpers;
-mod resolve_helpers;
-pub mod server_host;
 mod shared;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -49,10 +38,17 @@ use cli::*;
 
 use config_bundle::*;
 use config_import::*;
-use config_writes::ConfigAccess;
+pub(crate) use gents_client_ops::access::{
+    absolutize, current_keychain_wait, embedded_runtime_options, host_executable,
+    overwritable_home, resolve_config_access, server_start_failure_hint, shell_word,
+};
+pub(crate) use gents_client_ops::args::{
+    resolve_backend_config_with_preset, BackendResolutionMode,
+};
+pub(crate) use gents_client_ops::report::{print_json, print_ndjson};
+pub(crate) use gents_client_ops::DEFAULT_LOG_FILTER;
 use graphql_access::*;
 use request_helpers::*;
-use resolve_helpers::*;
 
 #[cfg(test)]
 #[ctor::ctor]
@@ -60,29 +56,7 @@ fn select_unit_test_homes() {
     gents_service::home_state::use_unit_test_homes();
 }
 
-const DEFAULT_INIT_ENDPOINT: &str = "http://127.0.0.1:8080/v1";
-const DEFAULT_INIT_MODEL_NAME: &str = "google/gemma-4-12B-it-qat-q4_0-gguf";
-const DEFAULT_OLLAMA_ENDPOINT: &str = "http://localhost:11434/v1";
-const DEFAULT_OLLAMA_MODEL_NAME: &str = "hf.co/google/gemma-4-12B-it-qat-q4_0-gguf";
-const DEFAULT_CHATGPT_CODEX_MODEL_NAME: &str = "gpt-6-astra";
-const DEFAULT_XAI_GROK_OAUTH_MODEL_NAME: &str = "grok-4.7";
 const DEFAULT_INTERACTIVE_WAIT_TIMEOUT_SECS: u64 = 86_400;
-const DEFAULT_LOG_FILTER: &str = concat!(
-    "warn,",
-    "gents_host::serve=info,",
-    "gents_store::local::store_key=info,",
-    "gents::shutdown=info,",
-    "gents::runtime::agent::runtime=info,",
-    "gents::runtime::agent::daemon=info,",
-    "gents::runtime::agent::reconcile=info,",
-    "gents::runtime::agent::loop_stream=info,",
-    "gents::turn::provider_input=info,",
-    "gents::inference::clients::chatgpt_codex=info,",
-    "gents::tools::call::hook=info,",
-    "gents::session::sessions=info,",
-    "gents::request::streaming=info,",
-    "gents::triggers::engine=info"
-);
 const ROOT_HELP_TEMPLATE: &str = "\
 {about-with-newline}
 {usage-heading} {usage}
@@ -314,23 +288,6 @@ Examples:
   gents config export --root ./my-agent --home /path/to/home --bind-node-did home";
 pub(crate) const CONFIG_EXPORT_FORMAT: &str = "gents-config/v2";
 
-pub use commands::prepare_runtime::prepare_runtime_after_unlock;
-
-/// Embedded editor launches must never trigger a system authentication dialog.
-/// Explicit credential access remains with the existing browser or store-unlock owner.
-pub fn run_cli_without_keychain_prompts(
-    crdts: gents_store::local::crdt_extension::CrdtExtensions,
-) -> Result<()> {
-    without_keychain_prompts(|| run_cli(crdts).result)
-}
-
-/// The platform interaction prohibition is process-wide and retains any inherited
-/// prohibition. Native startup uses it when creating fresh credential custody.
-pub fn without_keychain_prompts<T>(operation: impl FnOnce() -> Result<T>) -> Result<T> {
-    let _interaction = gents_service::process_resources::prevent_keychain_prompts(true)?;
-    operation()
-}
-
 /// What the CLI did, and the stderr its entry point reports a failure on.
 pub struct CliExit {
     pub stderr: gents_session::native_logging::Stderr,
@@ -341,26 +298,7 @@ pub struct CliExit {
 /// error the CLI returned: each kind of refusal has one so the supervisor can
 /// tell a refusal from a crash and stop retrying it.
 pub fn refused_exit_code(error: &(dyn std::error::Error + 'static)) -> Option<i32> {
-    if let Some(store) =
-        gents_store::local::storage_backend::incompatible_store(error, std::path::Path::new(""))
-    {
-        return Some(gents_service::native_service::incompatible_store_exit_code(
-            store.kind,
-        ));
-    }
-    if gents_store::local::crdt_extension::unregistered_stored_crdt(error).is_some() {
-        return Some(gents_service::native_service::UNREGISTERED_STORE_CRDT_EXIT_CODE);
-    }
-    // The store key, the recorded identity and a home's signing keys are all
-    // Keychain custody: each is refused the same way, since the rest of its
-    // home is unchanged and retrying it cannot succeed until access does.
-    let key_unreadable = gents_store::local::store_key::store_key_unavailable(error).is_some()
-        || gents_store::identity::identity_key_unavailable(error).is_some()
-        || matches!(
-            gents_store::local::document_acp::DocumentAcpError::in_chain(error),
-            Some(gents_store::local::document_acp::DocumentAcpError::KeysLocked { .. })
-        );
-    key_unreadable.then_some(gents_service::native_service::STORE_KEY_UNAVAILABLE_EXIT_CODE)
+    gents_client_ops::refused_exit_code(error)
 }
 
 /// The CLI, over the field CRDT types this binary composes.
@@ -447,7 +385,7 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
             return commands::native_fs_runner::native_fs_runner(args);
         }
         Some(Command::PluginBuild(args)) => {
-            return packs::plugin_build(args.dir, args.test).await;
+            return gents_client_ops::packs::plugin_build(args.dir, args.test).await;
         }
         Some(Command::DocsBundle(args)) => return commands::docs_bundle::docs_bundle(args),
         Some(Command::Shell(args)) => return commands::start::shell(args, runtime).await,
@@ -652,255 +590,12 @@ async fn service_command(command: ServiceCommand) -> Result<()> {
     .await
 }
 
-pub(crate) fn current_keychain_wait(user_home: &Path) -> Option<String> {
-    let now_unix = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs());
-    let record = keychain_wait::read(&keychain_wait::wait_file(user_home))?;
-    record
-        .is_current(now_unix, gents_service::native_service::process_exists)
-        .then(|| keychain_wait::message(&record))
-}
-
-fn absolutize(path: PathBuf) -> Result<PathBuf> {
-    if path.is_absolute() {
-        Ok(path)
-    } else {
-        Ok(std::env::current_dir()
-            .context("resolving current directory")?
-            .join(path))
-    }
-}
-
-pub(crate) fn host_executable() -> Option<PathBuf> {
-    std::env::current_exe().ok()
-}
-
-pub(crate) fn embedded_runtime_options() -> gents::DocumentRuntimeOptions {
-    gents::DocumentRuntimeOptions {
-        native_executables: gents_tools::native::NativeExecutables {
-            host: host_executable(),
-            ..Default::default()
-        },
-        ..Default::default()
-    }
-}
-
-/// A path as one shell word, for a command printed for a person to paste. Only an
-/// interior NUL cannot be quoted, and no path has one.
-pub(crate) fn shell_word(path: &Path) -> String {
-    let path = path.to_string_lossy();
-    shlex::try_quote(&path).map_or_else(|_| path.to_string(), |quoted| quoted.into_owned())
-}
-
-pub(crate) async fn resolve_config_access(
-    home: Option<&Path>,
-    explicit_graphql: Option<&str>,
-) -> Result<(ConfigAccess, PathBuf)> {
-    let (access, home, _) =
-        resolve_config_access_inner(home, explicit_graphql, false, None).await?;
-    Ok((access, home))
-}
-
-/// [`resolve_config_access`] for a caller holding the home's exclusive plugin
-/// store lock across the access, so an offline open reads installed plugins
-/// under that guard instead of contending with it.
-pub(crate) async fn resolve_config_access_under_plugin_store(
-    home: &Path,
-    guard: &gents_pack::plugin::store::StoreGuard,
-) -> Result<(ConfigAccess, PathBuf)> {
-    let (access, home, _) =
-        resolve_config_access_inner(Some(home), None, false, Some(guard)).await?;
-    Ok((access, home))
-}
-
-pub(crate) async fn resolve_pack_config_access(
-    home: Option<&Path>,
-    explicit_graphql: Option<&str>,
-) -> Result<(
-    ConfigAccess,
-    PathBuf,
-    Option<gents_store::config_client::GraphqlEndpoint>,
-)> {
-    resolve_config_access_inner(home, explicit_graphql, true, None).await
-}
-
-async fn resolve_config_access_inner(
-    home: Option<&Path>,
-    explicit_graphql: Option<&str>,
-    local_http: bool,
-    plugin_guard: Option<&gents_pack::plugin::store::StoreGuard>,
-) -> Result<(
-    ConfigAccess,
-    PathBuf,
-    Option<gents_store::config_client::GraphqlEndpoint>,
-)> {
-    use gents_store::identity::NodeIdentity as _;
-    let home_dir = resolve_home_dir(home);
-    if let Some(guard) = plugin_guard {
-        guard.for_home(&home_dir)?;
-    }
-    let client_identity = gents_service::home_state::client_identity_for(&home_dir).await?;
-    if let Some(graphql) = explicit_graphql
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        let endpoint = resolve_graphql_endpoint(Some(graphql), home).await?;
-        return Ok((
-            ConfigAccess::Graphql(endpoint.with_client_signed_agent_creates()),
-            home_dir,
-            None,
-        ));
-    }
-    if let Some(runtime_state) = read_runtime_state(&home_dir)? {
-        if graphql_endpoint_available(&runtime_state.graphql).await {
-            let endpoint = home_graphql_endpoint(&home_dir, runtime_state.graphql).await?;
-            if let Some(task) = gents_store::config_client::owed::spawn_settlement(
-                endpoint.clone(),
-                runtime_state.node_did,
-                |failed| tracing::warn!("{failed}"),
-            ) {
-                task.detach();
-            }
-            return Ok((
-                ConfigAccess::Graphql(endpoint.with_client_signed_agent_creates()),
-                home_dir,
-                None,
-            ));
-        }
-    }
-
-    let config = read_init_config(&home_dir)?.context("home is not initialized")?;
-    gents_store::local::document_acp::ensure_home_opens(&config)?;
-    let data_dir = default_data_dir(&home_dir);
-    anyhow::ensure!(
-        nuclei::fs::metadata(&data_dir)
-            .await
-            .is_ok_and(|metadata| metadata.is_dir()),
-        "the initialized data directory {} is unavailable",
-        data_dir.display()
-    );
-    gents_store::local::backend_protection::refuse_other_lineage(&data_dir)?;
-    let claim = gents_store::local::home::acquire_store(
-        &home_dir,
-        &data_dir,
-        gents_store::local::home::STORE_RELEASE_WAIT,
-    )
-    .await
-    .map_err(|error| {
-        let held = error.lock_held().is_some();
-        let error = anyhow::Error::from(error);
-        if held {
-            error.context(
-                "the home's store is in use; to act through the running runtime, rerun with --graphql",
-            )
-        } else {
-            error
-        }
-    })?;
-    let store_key =
-        gents_store::local::store_key::open_home_store_key(&home_dir, &data_dir).await?;
-    let protected = gents_store::local::backend_protection::ProtectedBackendStore::open(
-        &data_dir, &store_key, &claim,
-    )
-    .await?;
-    let runtime_identity = load_initialized_home_identity(&home_dir, &config)?;
-    let protected = protected
-        .preflight(&store_key, &runtime_identity, config.document_acp)
-        .await?;
-    // Offline client writes are signed by the client key and travel through
-    // this owned node's loopback endpoint, as `gents init` publishes them.
-    let (listener, address) = nuclei::task::spawn_blocking(|| -> std::io::Result<_> {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
-        let address = listener.local_addr()?;
-        Ok((listener, address))
-    })
-    .await?;
-    let endpoint = gents_store::config_client::GraphqlEndpoint::as_principal(
-        format!("http://{address}/api/v0/graphql"),
-        client_identity.did(),
-    )
-    .with_client_signing_capability(client_identity.client_signing_capability()?)?
-    .with_client_signed_agent_creates();
-    // Owner-staged relationship changes of those writes are decided by this
-    // node's own route, as the serving runtime decides them.
-    let owner_staged = gents_store::config_client::OwnerStagedRoute::new();
-    let owner_staged_router = owner_staged.router();
-    let fence_route = owner_staged.clone();
-    let router_transform: std::sync::Arc<dyn Fn(axum::Router) -> axum::Router + Send + Sync> =
-        std::sync::Arc::new(move |router| fence_route.wrap_relationship_fence(router));
-    let http: Option<gents::runtime::node_start::HttpConfigFactory> = Some(Box::new(move || {
-        let cloned = listener
-            .try_clone()
-            .expect("cloning bound loopback listener");
-        gents::defra_node::HttpConfig::with_listener(cloned)
-            .expect("building HTTP config from bound listener")
-            .with_extra_routes(owner_staged_router.clone())
-            .with_router_transform(router_transform.clone())
-    }));
-    let (node, _admission) = match plugin_guard {
-        Some(guard) => {
-            gents::runtime::node_start::start_node_under_plugin_store(
-                protected,
-                &store_key,
-                runtime_identity.clone(),
-                http,
-                None,
-                gents_tools::surface::ToolCeiling::meta_only(),
-                guard,
-            )
-            .await?
-        }
-        None => {
-            gents::runtime::node_start::start_node(
-                protected,
-                &store_key,
-                runtime_identity.clone(),
-                http,
-                None,
-                gents_tools::surface::ToolCeiling::meta_only(),
-                &home_dir,
-            )
-            .await?
-        }
-    };
-    let endpoint = endpoint
-        .with_local_home_schema(&node)?
-        .with_reported_delegation_audience(gents_store::local::document_acp::status_reports(
-            config.document_acp,
-            gents_store::local::document_acp::node_delegation_audience(&node),
-        ))?;
-    let migration_node = node.clone();
-    let access = ConfigAccess::claimed_local_as(
-        node.clone(),
-        claim,
-        identity::Did::new(client_identity.did().to_owned())?,
-    )?
-    .with_client_signed_writes_through(endpoint.clone())?;
-    let local_endpoint = local_http.then_some(endpoint);
-    gents_store::schema::catalog::ensure_runtime_owned(migration_node)
-        .await
-        .map_err(|error| {
-            gents_store::local::storage_backend::classify_store_error(error, &data_dir)
-        })?;
-    gents_store::local::store_key::upgrade::finish(&data_dir)?;
-    owner_staged.serve(&node, runtime_identity.clone());
-    Ok((access, home_dir, local_endpoint))
-}
-
 #[cfg(test)]
 pub(crate) async fn persistent_node_builder(
     home_dir: &Path,
     data_dir: &Path,
 ) -> Result<NodeBuilder> {
-    gents_store::local::storage_backend::reject_legacy_store(data_dir)?;
-    let key = gents_store::local::store_key::open_home_store_key(home_dir, data_dir).await?;
-    Ok(gents_store::local::store_key::persistent_builder(
-        data_dir,
-        &key,
-        gents_store::local::storage_backend::StoreMemory::SERVER,
-    )?
-    .with_edge(gents_store::test_support::test_edge()))
+    gents_client_ops::test_support::persistent_node_builder(home_dir, data_dir).await
 }
 
 #[cfg(test)]
@@ -929,87 +624,6 @@ pub(crate) fn require_non_empty<'a>(field: &str, value: &'a str) -> Result<&'a s
     Ok(trimmed)
 }
 
-/// `home` must come from [`overwritable_home`]; the held store lock is kept so
-/// a runtime cannot take the store while it is wiped.
-pub(crate) fn dangerously_overwrite_home(home: &Path, keep: &Path) -> Result<()> {
-    remove_tree_except(home, keep)
-        .with_context(|| format!("dangerously overwriting {}", home.display()))
-}
-
-pub(crate) fn overwritable_home(
-    home_dir: &Path,
-    user_home: Option<&Path>,
-) -> Result<Option<PathBuf>> {
-    if home_dir.as_os_str().is_empty() {
-        anyhow::bail!("refusing to dangerously overwrite an empty home path");
-    }
-    let home = match fs::canonicalize(home_dir) {
-        Ok(home) => home,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => {
-            return Err(error).with_context(|| format!("resolving {}", home_dir.display()))
-        }
-    };
-    if home.parent().is_none() {
-        anyhow::bail!(
-            "refusing to dangerously overwrite {} (the filesystem root)",
-            home_dir.display()
-        );
-    }
-    let Some(user_home) = user_home.filter(|path| !path.as_os_str().is_empty()) else {
-        anyhow::bail!(
-            "refusing to dangerously overwrite {}: the user home directory cannot be determined, so it cannot be shown not to be inside the home",
-            home_dir.display()
-        );
-    };
-    let user_home = fs::canonicalize(user_home).with_context(|| {
-        format!(
-            "refusing to dangerously overwrite {}: the user home directory {} cannot be resolved, so it cannot be shown not to be inside the home",
-            home_dir.display(),
-            user_home.display()
-        )
-    })?;
-    if user_home.starts_with(&home) {
-        anyhow::bail!(
-            "refusing to dangerously overwrite {}: it resolves to {}, which is or contains the user home directory; pass a dedicated gents home instead",
-            home_dir.display(),
-            home.display()
-        );
-    }
-    if !home.is_dir() {
-        anyhow::bail!("{} is not a directory", home_dir.display());
-    }
-    Ok(Some(home))
-}
-
-fn remove_tree_except(dir: &Path, keep: &Path) -> Result<()> {
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        if path == keep {
-            continue;
-        }
-        let file_type = entry.file_type()?;
-        if file_type.is_dir() && keep.starts_with(&path) {
-            remove_tree_except(&path, keep)?;
-        } else if file_type.is_dir() {
-            fs::remove_dir_all(&path)?;
-        } else {
-            fs::remove_file(&path)?;
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn server_start_failure_hint(home_dir: &Path) -> String {
-    format!(
-        "Next:\n  1. For the default local backend, run `llama-server -hf {DEFAULT_INIT_MODEL_NAME}` and make sure it is listening on {DEFAULT_INIT_ENDPOINT}\n  2. Point the backend elsewhere: save the output of `gents config backend show <ID> --home {home}` without its `_docID`, edit `endpoint`, and load it with `gents config backend set --file <backend.json> --home {home}` (`gents config backend list --home {home}` names the backend)\n  3. Inspect the initialized home at {}\n  4. If persisted runtime state is stale, run `gents runtime reset --home {}`",
-        init_config_path(home_dir).display(),
-        home_dir.display(),
-        home = shell_word(home_dir),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1020,6 +634,7 @@ mod tests {
     use gents_store::identity::NodeIdentity as _;
     #[cfg(not(feature = "vera"))]
     use std::collections::BTreeMap;
+    use std::path::PathBuf;
 
     #[test]
     fn an_unstamped_store_missing_a_crdt_type_exits_with_the_refusal_code() {

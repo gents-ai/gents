@@ -315,7 +315,7 @@ mod tests {
             seed_fields: BTreeMap::from([("files".to_string(), "/files/0".to_string())]),
         };
 
-        let _guard = crate::commands::afterburner_build::compile_lock()
+        let _guard = gents_client_ops::test_support::compile_lock()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let (_, _, bound) = admit_prepare_step(

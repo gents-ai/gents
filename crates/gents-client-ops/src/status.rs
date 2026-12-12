@@ -11,17 +11,16 @@ use serde_json::{json, Value};
 
 use std::io::IsTerminal as _;
 
-use crate::cli::args::StatusArgs;
-use crate::cli::output_format::OutputFormat;
-use crate::config_writes::ConfigAccess;
-use crate::current_keychain_wait;
-use crate::print_json;
+use crate::access::current_keychain_wait;
+use crate::args::{OutputFormat, StatusArgs};
+use crate::report::print_json;
 use gents_service::home_state::read_runtime_state;
 use gents_service::home_state::resolve_graphql_endpoint;
 use gents_service::home_state::resolve_home_dir;
 use gents_service::home_state::resolve_node_did;
+use gents_store::config_client::ConfigAccess;
 
-pub(crate) async fn status(args: StatusArgs) -> Result<()> {
+pub async fn status(args: StatusArgs) -> Result<()> {
     let format = match args.output {
         Some(format) => {
             format.ensure_supported("status", &[OutputFormat::Text, OutputFormat::Json])?
@@ -138,7 +137,7 @@ fn status_summary(output: &Value, home_flag: &str) -> Vec<String> {
     lines
 }
 
-pub(crate) async fn load_runtime_status_output(
+pub async fn load_runtime_status_output(
     home: Option<&Path>,
     graphql: &GraphqlEndpoint,
     node_did: &str,
@@ -290,7 +289,7 @@ pub(crate) async fn load_runtime_status_output(
     Ok(output)
 }
 
-pub(crate) async fn load_liveness_value(graphql: &GraphqlEndpoint, node_did: &str) -> Value {
+pub async fn load_liveness_value(graphql: &GraphqlEndpoint, node_did: &str) -> Value {
     let runtime_status = fetch_runtime_status(graphql).await.ok();
     liveness_value(runtime_status.as_ref(), graphql, node_did).await
 }
@@ -325,7 +324,7 @@ async fn liveness_value(
 
 /// The runtime's measured backend probes keyed by backend ID, only when the
 /// runtime serving `graphql` is `node_did`'s: probes carry no owner scope.
-pub(crate) async fn load_runtime_backend_probes(
+pub async fn load_runtime_backend_probes(
     graphql: &GraphqlEndpoint,
     node_did: &str,
 ) -> BTreeMap<String, Value> {
@@ -354,7 +353,7 @@ fn runtime_backend_probes(status: &Value, node_did: &str) -> BTreeMap<String, Va
 /// Waits for the runtime's answer, which the runtime bounds by its own
 /// budgets; a total timeout here dropped a live runtime's answer on a loaded
 /// host (`tla/RuntimeStatusLiveness.tla`, `ClientWindow`).
-pub(crate) async fn fetch_runtime_status(graphql: &GraphqlEndpoint) -> Result<Value> {
+pub async fn fetch_runtime_status(graphql: &GraphqlEndpoint) -> Result<Value> {
     let status_url = gents_host::readiness::runtime_status_url(graphql)?;
     let client = gents_protocol::graphql::store_http_client_builder()
         .and_then(net::http::ClientBuilder::build)

@@ -73,7 +73,7 @@ mod tests {
         )
         .unwrap();
         {
-            let _guard = crate::commands::afterburner_build::compile_lock()
+            let _guard = gents_client_ops::test_support::compile_lock()
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             super::super::build::build_pack(&dir, Some(&root.path().join("out.pack"))).unwrap();

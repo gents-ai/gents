@@ -1,11 +1,11 @@
-use crate::cli::*;
+use crate::args::{ManifestNodeDidBindingArg, ScopeArgs};
 use anyhow::Result;
 use gents_pack::pack::PackManifest;
 use std::collections::BTreeMap;
 
 /// An uninitialized home has no node, so no runtime to wake: the next start
 /// resolves the plugin store as it is.
-pub(crate) async fn plugin_notification_scope(
+pub async fn plugin_notification_scope(
     home: &std::path::Path,
 ) -> Result<Option<(gents_store::config_client::ConfigAccess, String)>> {
     if !gents_store::local::home::init_config_path(home).is_file() {
@@ -22,10 +22,7 @@ pub(crate) async fn plugin_notification_scope(
 
 /// Tells the home's node that `coordinate`'s plugins were retired, which
 /// releases the node's record of them.
-pub(crate) async fn record_plugin_retirement(
-    home: &std::path::Path,
-    coordinate: &str,
-) -> Result<()> {
+pub async fn record_plugin_retirement(home: &std::path::Path, coordinate: &str) -> Result<()> {
     if !gents_store::local::home::init_config_path(home).is_file() {
         return Ok(());
     }
@@ -52,7 +49,7 @@ pub(crate) async fn record_plugin_retirement(
     result.map_err(Into::into)
 }
 
-pub(crate) fn warn_on_unrecorded_removal(coordinate: &str, recorded: Result<()>) {
+pub fn warn_on_unrecorded_removal(coordinate: &str, recorded: Result<()>) {
     if let Err(error) = recorded {
         tracing::warn!(
             coordinate,
@@ -63,7 +60,7 @@ pub(crate) fn warn_on_unrecorded_removal(coordinate: &str, recorded: Result<()>)
     }
 }
 
-pub(super) async fn resolve_plugin_slot_owner(
+pub async fn resolve_plugin_slot_owner(
     scope: &ScopeArgs,
     manifest: &PackManifest,
     requested: &BTreeMap<String, String>,
@@ -95,21 +92,22 @@ pub(super) async fn resolve_plugin_slot_owner(
     Ok(Some(owner))
 }
 
-pub(crate) async fn resolve_scope_owner(
+pub async fn resolve_scope_owner(
     scope: &ScopeArgs,
 ) -> Result<(gents_store::config_client::ConfigAccess, String)> {
     let (access, _) =
-        crate::resolve_config_access(scope.home.as_deref(), scope.graphql.as_deref()).await?;
+        crate::access::resolve_config_access(scope.home.as_deref(), scope.graphql.as_deref())
+            .await?;
     scope_owner(scope, access).await
 }
 
 /// [`resolve_scope_owner`] for a home whose exclusive plugin store lock the
 /// caller holds.
-pub(crate) async fn resolve_home_owner_under_plugin_store(
+pub async fn resolve_home_owner_under_plugin_store(
     home: &std::path::Path,
     guard: &gents_pack::plugin::store::StoreGuard,
 ) -> Result<(gents_store::config_client::ConfigAccess, String)> {
-    let (access, _) = crate::resolve_config_access_under_plugin_store(home, guard).await?;
+    let (access, _) = crate::access::resolve_config_access_under_plugin_store(home, guard).await?;
     let scope = ScopeArgs {
         home: Some(home.to_path_buf()),
         graphql: None,
@@ -122,7 +120,7 @@ async fn scope_owner(
     scope: &ScopeArgs,
     access: gents_store::config_client::ConfigAccess,
 ) -> Result<(gents_store::config_client::ConfigAccess, String)> {
-    let owner = super::super::config::binding::resolve_target_node_did(
+    let owner = crate::access::resolve_target_node_did(
         scope.node_did.as_deref(),
         if scope.node_did.is_some() {
             None

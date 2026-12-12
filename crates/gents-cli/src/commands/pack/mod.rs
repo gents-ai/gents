@@ -1,34 +1,23 @@
-pub(crate) mod account;
-pub(crate) mod build;
-mod cache;
+pub(crate) use gents_client_ops::pack::{account, build, cache, registry, remove, update, wire};
 mod check;
 mod edit;
 mod export;
 mod import;
 mod inspect;
-mod install;
-pub(crate) mod registry;
-mod remove;
-pub(crate) use remove::{
-    ensure_home_plugins_unreferenced, remove_home_install_with_guard, remove_value,
-};
 mod scaffold;
 mod scenario;
-mod scope;
 mod server;
 mod source;
 mod test;
-pub(crate) mod update;
-pub(crate) mod wire;
 use crate::cli::*;
 use anyhow::Result;
-pub(crate) use install::{install, install_documents_pack, install_value};
-pub(crate) use scope::{
-    plugin_notification_scope, record_plugin_retirement, resolve_home_owner_under_plugin_store,
-    resolve_scope_owner, warn_on_unrecorded_removal,
+#[cfg(test)]
+pub(crate) use gents_client_ops::pack::scope;
+pub(crate) use gents_client_ops::pack::{
+    ensure_home_plugins_unreferenced, install, plugin_notification_scope, record_plugin_retirement,
+    remove_home_install_with_guard, resolve_scope_owner, warn_on_unrecorded_removal,
 };
 use serde_json::json;
-use source::asset_cache_root;
 pub(crate) use source::{resolve_subject_pack, single_slot, single_slot_agent, SubjectPack};
 
 use gents_pack::pack::PackChangeError;
@@ -79,82 +68,10 @@ pub(crate) async fn dispatch(command: PackCommand, edge: edge::Edge) -> Result<(
 }
 #[cfg(test)]
 pub(crate) mod test_support {
-    use std::path::{Path, PathBuf};
-
-    pub(crate) fn fixture_dir(name: &str) -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../gents/tests/fixtures/packs")
-            .join(name)
-    }
-
-    pub(crate) fn every_fixture_dir() -> Vec<PathBuf> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../gents/tests/fixtures/packs");
-        let mut dirs: Vec<PathBuf> = std::fs::read_dir(&root)
-            .unwrap_or_else(|error| panic!("reading {}: {error:#}", root.display()))
-            .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| path.join("manifest.json").is_file())
-            .collect();
-        dirs.sort();
-        dirs
-    }
-
-    pub(crate) fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
-        std::fs::create_dir_all(to)?;
-        for entry in std::fs::read_dir(from)? {
-            let entry = entry?;
-            let target = to.join(entry.file_name());
-            if entry.file_type()?.is_dir() {
-                copy_tree(&entry.path(), &target)?;
-            } else {
-                std::fs::copy(entry.path(), &target)?;
-            }
-        }
-        Ok(())
-    }
-
-    pub(crate) fn build_unbuilt_plugins(dir: &Path, manifest: &gents_pack::pack::PackManifest) {
-        for plugin in &manifest.metadata.plugins {
-            if plugin.source.is_some() && !dir.join(&plugin.artifact).is_file() {
-                super::build::build_plugin(dir, manifest, plugin)
-                    .unwrap_or_else(|error| panic!("building plugin {}: {error:#}", plugin.name));
-            }
-        }
-    }
-
-    pub(crate) fn local_pack_source(
-        dir: &Path,
-        home: &Path,
-    ) -> gents_pack::pack::resolved_pack::ResolvedPack {
-        let archive =
-            gents_pack::pack::local::open(&gents_pack::pack::local::LocalName::Path(dir), home)
-                .unwrap_or_else(|error| panic!("opening {}: {error:#}", dir.display()));
-        gents_pack::pack::resolved_pack::ResolvedPack::received(
-            archive,
-            gents_pack::pack::PackSource::Local { file_name: None },
-        )
-        .unwrap_or_else(|error| panic!("receiving {}: {error:#}", dir.display()))
-    }
-
-    pub(crate) fn fixture_pack_source(
-        name: &str,
-        home: &Path,
-    ) -> gents_pack::pack::resolved_pack::ResolvedPack {
-        local_pack_source(&fixture_dir(name), home)
-    }
-
-    pub(crate) fn assets_pack_dir(namespace: &str, name: &str, version: &str) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        copy_tree(&fixture_dir("assets_fixture"), dir.path()).unwrap();
-        let path = dir.path().join("manifest.json");
-        let mut manifest: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        manifest["namespace"] = namespace.into();
-        manifest["name"] = name.into();
-        manifest["version"] = version.into();
-        std::fs::write(path, serde_json::to_vec(&manifest).unwrap()).unwrap();
-        dir
-    }
+    pub(crate) use gents_client_ops::test_support::{
+        build_unbuilt_plugins, copy_tree, every_fixture_dir, fixture_dir, fixture_pack_source,
+        local_pack_source,
+    };
 }
 
 async fn list(args: PackListArgs) -> Result<()> {

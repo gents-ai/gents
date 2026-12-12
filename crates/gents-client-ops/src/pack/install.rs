@@ -1,6 +1,6 @@
 use super::scope::resolve_plugin_slot_owner;
 use super::{plugin_notification_scope, resolve_scope_owner};
-use crate::cli::*;
+use crate::args::{ManifestNodeDidBindingArg, OutputFormat, PackInstallArgs, ScopeArgs};
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use gents_pack::operations::pack::{admit_digest, parse_inference_slots};
@@ -16,7 +16,7 @@ use gents_protocol::operations::pack::{PackActor, PackOperation};
 use serde_json::json;
 
 /// The engine's request for `args`, with its home resolved.
-pub(crate) fn install_request(args: &PackInstallArgs) -> DocumentsInstallRequest {
+pub fn install_request(args: &PackInstallArgs) -> DocumentsInstallRequest {
     DocumentsInstallRequest {
         home: gents_service::home_state::resolve_home_dir(args.scope.home.as_deref()),
         remote: args.scope.graphql.is_some(),
@@ -36,7 +36,7 @@ pub(crate) fn install_request(args: &PackInstallArgs) -> DocumentsInstallRequest
 /// The documents pack install: the CLI's single site that writes a documents
 /// pack and its dependencies. `explicit` is false only when the pack is
 /// installed as another pack's dependency.
-pub(crate) async fn install_documents_pack(
+pub async fn install_documents_pack(
     access: &gents_store::config_client::ConfigAccess,
     owner: &str,
     pack: &ResolvedPack,
@@ -207,8 +207,8 @@ async fn plugin_inference_needs(
 /// Offline command access owns its node and store claim. DefraDB background
 /// tasks may retain the database after a handle drops, so shutdown must finish
 /// before this command releases its access. HTTP access has no owned node here.
-#[cfg(test)]
-pub(super) async fn install_documents_command_with_local(
+#[cfg(any(test, feature = "test-fixtures"))]
+pub async fn install_documents_command_with_local(
     access: gents_store::config_client::ConfigAccess,
     pack: &ResolvedPack,
     args: &PackInstallArgs,
@@ -216,7 +216,7 @@ pub(super) async fn install_documents_command_with_local(
 ) -> Result<(), PackChangeError> {
     let (receipt, failed_step) =
         Box::pin(install_documents_report(access, pack, args, local_endpoint)).await?;
-    crate::print_json(&receipt)?;
+    crate::report::print_json(&receipt)?;
     match failed_step {
         Some(failed) => Err(anyhow::anyhow!(
             "the pack is installed, but {failed}; the receipt above lists each step that failed and the command that completes it"
@@ -229,7 +229,7 @@ pub(super) async fn install_documents_command_with_local(
 /// The install's receipt, and the step that failed after the install
 /// committed: the pack is on the node by then, so its receipt is returned
 /// with the failed step named rather than lost with the error.
-pub(super) async fn install_documents_report(
+pub async fn install_documents_report(
     access: gents_store::config_client::ConfigAccess,
     pack: &ResolvedPack,
     args: &PackInstallArgs,
@@ -244,7 +244,7 @@ pub(super) async fn install_documents_report(
             } else {
                 Some(ManifestNodeDidBindingArg::Home)
             };
-            let owner = super::super::config::binding::resolve_target_node_did(
+            let owner = crate::access::resolve_target_node_did(
                 args.scope.node_did.as_deref(),
                 if args.scope.node_did.is_some() {
                     None
@@ -386,9 +386,9 @@ pub(super) async fn install_documents_report(
     result
 }
 
-pub(crate) async fn install(args: PackInstallArgs) -> Result<(), PackChangeError> {
+pub async fn install(args: PackInstallArgs) -> Result<(), PackChangeError> {
     let (receipt, failed_step) = Box::pin(install_report(args)).await?;
-    crate::print_json(&receipt)?;
+    crate::report::print_json(&receipt)?;
     match failed_step {
         Some(failed) => Err(anyhow::anyhow!(
             "the pack is installed, but {failed}; the receipt above lists each step that failed and the command that completes it"
@@ -398,12 +398,10 @@ pub(crate) async fn install(args: PackInstallArgs) -> Result<(), PackChangeError
     }
 }
 
-pub(crate) async fn install_value(
-    args: PackInstallArgs,
-) -> Result<serde_json::Value, PackChangeError> {
+pub async fn install_value(args: PackInstallArgs) -> Result<serde_json::Value, PackChangeError> {
     let (receipt, failed_step) = Box::pin(install_report(args)).await?;
     match failed_step {
-        Some(failed) => Err(crate::request_helpers::pack_change_error_with_report(
+        Some(failed) => Err(crate::report::pack_change_error_with_report(
             anyhow::anyhow!(
                 "the pack is installed, but {failed}; the receipt above lists each step that failed and the command that completes it"
             )
@@ -435,12 +433,10 @@ async fn install_report(
         error,
     })?;
     check_wire_target(pack.manifest(), &args.wire)?;
-    args.output.ensure_supported(
-        "config pack install",
-        &[crate::cli::output_format::OutputFormat::Json],
-    )?;
+    args.output
+        .ensure_supported("config pack install", &[OutputFormat::Json])?;
     if pack.manifest().has_documents() {
-        let (access, _, local_endpoint) = crate::resolve_pack_config_access(
+        let (access, _, local_endpoint) = crate::access::resolve_pack_config_access(
             args.scope.home.as_deref(),
             args.scope.graphql.as_deref(),
         )

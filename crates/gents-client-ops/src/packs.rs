@@ -7,13 +7,11 @@ use gents_protocol::operations::pack::EditedDocuments;
 use gents_store::config_client::ConfigAccess;
 use serde_json::Value;
 
-use crate::cli::args::{JobPromoteArgs, PluginBindArgs, PluginUnbindArgs};
-use crate::cli::{
-    PackAccountArgs, PackDriftArgs, PackInstallArgs, PackLoginArgs, PackRemoveArgs, PackUpdateArgs,
-    PackWireArgs, ScopeArgs,
+use crate::args::{
+    JobPromoteArgs, OutputFormat, PackAccountArgs, PackDriftArgs, PackInstallArgs, PackLoginArgs,
+    PackRemoveArgs, PackUpdateArgs, PackWireArgs, PluginBindArgs, PluginUnbindArgs, ScopeArgs,
 };
-use crate::commands::pack as command;
-use crate::output_format::OutputFormat;
+use crate::pack as command;
 
 fn drift(edited: EditedDocuments) -> PackDriftArgs {
     PackDriftArgs {
@@ -134,7 +132,7 @@ pub async fn core_packs(home: PathBuf) -> Result<Value> {
 /// [`core_packs`], with `archives` as the release's `(coordinate, .pack
 /// bytes)`.
 pub async fn core_packs_from(home: PathBuf, archives: &[(&str, &[u8])]) -> Result<Value> {
-    use crate::commands::init::default_packs as owner;
+    use crate::init::default_packs as owner;
     let packs = owner::status(&home, StarterBundle::embedded(), archives).await?;
     Ok(serde_json::json!({ "packs": packs }))
 }
@@ -155,7 +153,7 @@ pub async fn enable_core_packs_from(
     packs: Vec<String>,
     archives: &[(&str, &[u8])],
 ) -> Result<Value> {
-    use crate::commands::init::default_packs as owner;
+    use crate::init::default_packs as owner;
     let packs = packs
         .iter()
         .map(|pack| owner::core_pack(StarterBundle::embedded(), &home, pack))
@@ -166,13 +164,8 @@ pub async fn enable_core_packs_from(
 /// Installs each core pack `home` lacks from `archives`, as `init
 /// --engineer` leaves it. Returns `{installed, not_installed}`.
 pub async fn install_core_packs_from(home: PathBuf, archives: &[(&str, &[u8])]) -> Result<Value> {
-    crate::commands::init::default_packs::install_missing(
-        &home,
-        StarterBundle::embedded(),
-        archives,
-        None,
-    )
-    .await
+    crate::init::default_packs::install_missing(&home, StarterBundle::embedded(), archives, None)
+        .await
 }
 
 /// Wires the installed `plugin` into `agent`'s Tools and Context (or with
@@ -205,7 +198,7 @@ pub async fn promote(
     name: Option<String>,
     agent: Option<String>,
 ) -> Result<Value> {
-    crate::commands::job::job_promote_value(JobPromoteArgs {
+    crate::jobs::job_promote_value(JobPromoteArgs {
         scope: scope(home),
         selector,
         name,
@@ -222,7 +215,7 @@ pub async fn promote(
 pub async fn dynamic_workflows(home: PathBuf) -> Result<Value> {
     use gents_protocol::job::{JobState, JobView};
     use gents_toolcalls::background::job::view::{list_jobs, JobFilter, StateFilter};
-    let (access, home) = crate::resolve_config_access(Some(&home), None).await?;
+    let (access, home) = crate::access::resolve_config_access(Some(&home), None).await?;
     let views = list_jobs(
         &access,
         &JobFilter {
@@ -232,7 +225,7 @@ pub async fn dynamic_workflows(home: PathBuf) -> Result<Value> {
         },
     )
     .await
-    .map_err(crate::commands::job::read_error)?;
+    .map_err(crate::jobs::read_error)?;
     let promotions = gents_toolcalls::background::job::promote::list_promotions(&home)?;
     let mut scripts: std::collections::BTreeMap<&str, Vec<&JobView>> = Default::default();
     for view in views
@@ -285,8 +278,8 @@ pub async fn dynamic_workflows(home: PathBuf) -> Result<Value> {
 /// call id: its view, script and promotions.
 pub async fn dynamic_workflow(home: PathBuf, selector: String) -> Result<Value> {
     let actor = gents_service::home_state::resolve_node_did(Some(&home), None)?;
-    let (access, home) = crate::resolve_config_access(Some(&home), None).await?;
-    let view = crate::commands::job::resolve_job(&access, &actor, &selector, None).await?;
+    let (access, home) = crate::access::resolve_config_access(Some(&home), None).await?;
+    let view = crate::jobs::resolve_job(&access, &actor, &selector, None).await?;
     let run = gents_toolcalls::background::job::promote::load_dynamic_run(
         &access,
         gents_toolcalls::background::job::view::JobKey::RowDocId(view.row_doc_id),
@@ -369,14 +362,14 @@ pub async fn bind_plugin_slot(
 ) -> Result<Value> {
     match profile {
         Some(profile) => {
-            crate::commands::plugin::bind::bind_value(PluginBindArgs {
+            crate::plugin_bind::bind_value(PluginBindArgs {
                 name: plugin,
                 profile,
                 scope: scope(home),
             })
             .await
         }
-        None => crate::commands::plugin::bind::unbind_value(PluginUnbindArgs {
+        None => crate::plugin_bind::unbind_value(PluginUnbindArgs {
             name: plugin,
             home: Some(home),
         }),
@@ -460,7 +453,7 @@ pub async fn plugin_build(dir: PathBuf, run_cases: bool) -> Result<()> {
     } else {
         None
     };
-    crate::print_json(&serde_json::json!({ "cases": cases }))
+    crate::report::print_json(&serde_json::json!({ "cases": cases }))
 }
 
 /* ---- Pages: what the desktop's document door reads ---- */
@@ -546,17 +539,16 @@ mod tests {
         use sha2::Digest as _;
         use std::sync::atomic::Ordering;
 
-        let dir = crate::commands::pack::test_support::assets_pack_dir("acme", "demo", "1.0.0");
+        let dir = crate::pack::test_support::assets_pack_dir("acme", "demo", "1.0.0");
         let (bytes, _) = gents_pack::pack::archive::pack_dir(dir.path()).unwrap();
         let digest = format!("{:x}", sha2::Sha256::digest(&bytes));
         let (base_url, state) =
-            crate::commands::pack::registry::tests::serve_fake_pack("demo", "1.0.0", bytes, digest)
-                .await;
+            crate::pack::registry::tests::serve_fake_pack("demo", "1.0.0", bytes, digest).await;
 
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("node");
         let desktop = temp.path().join("desktop");
-        let cli = crate::cli::Cli::try_parse_from([
+        let cli = crate::runtime_cli::RuntimeCli::try_parse_from([
             "gents",
             "init",
             "--home",
@@ -572,10 +564,12 @@ mod tests {
             &format!("{base_url}/"),
         ])
         .unwrap();
-        let Some(crate::cli::Command::Init(init_args)) = cli.command else {
+        let crate::runtime_cli::RuntimeCommand::Init(init_args) = cli.command else {
             panic!("expected init command");
         };
-        crate::commands::init::init_home(init_args).await.unwrap();
+        crate::init::init_home(*init_args, &crate::init::NoopInitHooks)
+            .await
+            .unwrap();
         assert_eq!(
             gents_store::local::home::recorded_registry(&home).as_deref(),
             Some(base_url.as_str())
@@ -610,7 +604,7 @@ mod tests {
         let signed_in = login(
             home.clone(),
             None,
-            crate::commands::pack::registry::tests::FAKE_TOKEN.into(),
+            crate::pack::registry::tests::FAKE_TOKEN.into(),
         )
         .await
         .unwrap();

@@ -40,7 +40,7 @@ pub struct UsageWindowView {
 pub(crate) async fn account_usage_views(
     access: &gents_store::config_client::ConfigAccess,
     node_did: &str,
-    reads: Option<&gents_server::accounts::UsageReads>,
+    reads: Option<&gents_client_ops::accounts::UsageReads>,
 ) -> anyhow::Result<Vec<AccountUsageView>> {
     use gents_inference::usage_observation::{account_usage::UsageSource, UsageRead};
 
@@ -120,7 +120,7 @@ pub async fn read(
         let graphql = core
             .operator_graphql(node_did)
             .ok_or_else(|| anyhow::anyhow!("the node has no operator endpoint"))?;
-        gents_server::accounts::request_usage_reads(
+        gents_client_ops::accounts::request_usage_reads(
             signer.as_ref(),
             &graphql,
             trigger,

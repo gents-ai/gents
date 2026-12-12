@@ -16,8 +16,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::resolve_job;
-use crate::cli::{PackDriftArgs, PackInstallArgs, ScopeArgs};
-use crate::output_format::OutputFormat;
+use crate::args::{OutputFormat, PackDriftArgs, PackInstallArgs, ScopeArgs};
 use gents_pack::pack::plugin_wire::{wire_in, WireRequest};
 
 /// A stage of a promotion; `promote` reports each one before it starts.
@@ -183,7 +182,7 @@ pub async fn promote(
 
     report(PromoteStep::Build);
     let building = dir.clone();
-    nuclei::task::spawn_blocking(move || crate::commands::pack::build::build_pack(&building, None))
+    nuclei::task::spawn_blocking(move || crate::pack::build::build_pack(&building, None))
         .await
         .context("promote build failed")?;
 
@@ -239,7 +238,7 @@ pub async fn promote(
             home,
         )
         .await?;
-        crate::commands::pack::install_documents_pack(access, actor, &source, &install, true)
+        crate::pack::install_documents_pack(access, actor, &source, &install, true)
             .await
             .map_err(gents_pack::pack::PackChangeError::into_anyhow)
     }

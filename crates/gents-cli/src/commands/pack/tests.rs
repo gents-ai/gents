@@ -1,8 +1,10 @@
-use super::install::install_documents_command_with_local;
 use super::scope::resolve_plugin_slot_owner;
 use super::source::names_a_directory;
 use super::*;
 use anyhow::Context;
+use gents_client_ops::access::resolve_pack_config_access;
+use gents_client_ops::pack::install::install_documents_command_with_local;
+use gents_client_ops::pack::install::install_documents_report;
 use gents_pack::pack::install_flow::check_wire_target;
 use gents_pack::pack::resolved_pack::{materialize_cached_pack, resolve_pack_source, ResolvedPack};
 use gents_pack::pack::{PackChangeError, PackManifest};
@@ -292,10 +294,9 @@ async fn documents_command_closes_its_owned_store_on_success_and_failure() {
         let pack = resolve_pack_source(&args.package, None, home.path())
             .await
             .unwrap();
-        let (access, _, local_endpoint) =
-            crate::resolve_pack_config_access(Some(home.path()), None)
-                .await
-                .unwrap();
+        let (access, _, local_endpoint) = resolve_pack_config_access(Some(home.path()), None)
+            .await
+            .unwrap();
         let query = "{ Tools(limit: 1) { _docID } }";
         let before = access.execute(query).await.unwrap();
         assert!(before["data"]["Tools"].is_array(), "{before}");
@@ -484,9 +485,9 @@ async fn a_plugins_pack_asking_for_authority_is_a_typed_refusal() {
     )
     .unwrap();
     let install = |grant_authority| {
-        crate::packs::install(
+        gents_client_ops::packs::install(
             home.path().to_owned(),
-            crate::packs::PackInstall {
+            gents_client_ops::packs::PackInstall {
                 package: pack.path().to_str().unwrap().to_owned(),
                 edited: EditedDocuments::Refuse,
                 grant_authority,
@@ -527,9 +528,9 @@ async fn update_returns_the_edited_refusal_for_one_package() {
         format!("{:x}", sha2::Sha256::digest(&bytes))
     };
     let (registry, _state) =
-        super::registry::tests::serve_fake_pack("demo_pack", "1.1.0", bytes, digest).await;
+        gents_client_ops::test_support::serve_fake_pack("demo_pack", "1.1.0", bytes, digest).await;
     let update = |edited| {
-        crate::packs::update(
+        gents_client_ops::packs::update(
             home.path().to_owned(),
             Some("gents/demo_pack".to_owned()),
             Some(registry.clone()),
@@ -577,7 +578,7 @@ async fn remove_returns_the_edited_refusal() {
         .unwrap();
     edit_demo_tools(home.path()).await;
 
-    let error = crate::packs::remove(
+    let error = gents_client_ops::packs::remove(
         home.path().to_owned(),
         "gents/demo_pack".to_owned(),
         EditedDocuments::Refuse,
@@ -973,15 +974,14 @@ async fn a_repeated_install_grants_the_dependency_agents_a_failed_grant_missed()
     let source = resolve_pack_source(&args.package, None, home.path())
         .await
         .unwrap();
-    let (access, _, local_endpoint) = crate::resolve_pack_config_access(Some(home.path()), None)
+    let (access, _, local_endpoint) = resolve_pack_config_access(Some(home.path()), None)
         .await
         .unwrap();
     gents_tools::surface::FAIL_GRANTS_FOR
         .lock()
         .unwrap()
         .push("fixture/retryworker".to_owned());
-    let outcome =
-        super::install::install_documents_report(access, &source, &args, local_endpoint).await;
+    let outcome = install_documents_report(access, &source, &args, local_endpoint).await;
     gents_tools::surface::FAIL_GRANTS_FOR
         .lock()
         .unwrap()
@@ -1502,15 +1502,14 @@ async fn a_failed_reader_grant_keeps_the_install_receipt() {
     let source = resolve_pack_source(&args.package, None, home.path())
         .await
         .unwrap();
-    let (access, _, local_endpoint) = crate::resolve_pack_config_access(Some(home.path()), None)
+    let (access, _, local_endpoint) = resolve_pack_config_access(Some(home.path()), None)
         .await
         .unwrap();
     gents_tools::surface::FAIL_GRANTS_FOR
         .lock()
         .unwrap()
         .push("fixture/grantfail".to_owned());
-    let outcome =
-        super::install::install_documents_report(access, &source, &args, local_endpoint).await;
+    let outcome = install_documents_report(access, &source, &args, local_endpoint).await;
     gents_tools::surface::FAIL_GRANTS_FOR
         .lock()
         .unwrap()
@@ -1603,4 +1602,21 @@ async fn a_pack_shipping_a_command_task_installs_only_with_grant_authority() {
     install_from(home.path(), dir.path(), Vec::new())
         .await
         .expect("reinstalling the same command needs no new grant");
+}
+
+#[test]
+fn the_commands_wiring_names_parse() {
+    use clap::Parser as _;
+    for command in [
+        gents_pack::pack::plugin_wire::explain_tools_command("did:key:agent"),
+        gents_tools::surface::publish_root_command("did:key:node", "/srv/root", "did:key:agent"),
+        gents_tools::surface::grant_reader_command("/srv/root", "did:key:agent"),
+    ] {
+        let arguments = command.split(' ').map(|word| match word {
+            "<url>" => "http://127.0.0.1:9191/api/v1/graphql",
+            word => word,
+        });
+        crate::cli::Cli::try_parse_from(arguments)
+            .unwrap_or_else(|error| panic!("{command}: {error}"));
+    }
 }

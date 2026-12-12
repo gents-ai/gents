@@ -120,19 +120,7 @@ async fn chosen_agent(
 }
 
 /// The node's default agent, as its DefaultAgentSelection document names it.
-pub(crate) async fn default_agent(access: &ConfigAccess, node_did: &str) -> Result<String> {
-    access
-        .read_view(
-            &gents_documents::views::config::DefaultAgentSelectionList::new(node_did).limit(1),
-        )
-        .await?
-        .into_iter()
-        .next()
-        .and_then(|row| row.document.default_agent_did)
-        .map(|did| did.trim().to_owned())
-        .filter(|did| !did.is_empty())
-        .with_context(|| format!("node {node_did} names no default agent"))
-}
+pub(crate) use gents_client_ops::access::default_agent;
 
 /// The node's latest published readiness, once its router has taken on the active generation,
 /// or at once if its router failed: a router can fail before it takes on its generation, and

@@ -57,11 +57,15 @@ pub(super) async fn read(
     let query_sent = query.to_string();
     let access = work.access();
     let (installed, slots, account, registry, tags) = nuclei::join!(
-        call(runtime, home, |home| crate::packs::installed(home, None)),
-        call(runtime, home, crate::packs::plugin_slots),
-        call(runtime, home, |home| crate::packs::whoami(home, None)),
+        call(runtime, home, |home| gents_client_ops::packs::installed(
+            home, None
+        )),
+        call(runtime, home, gents_client_ops::packs::plugin_slots),
+        call(runtime, home, |home| gents_client_ops::packs::whoami(
+            home, None
+        )),
         call(runtime, home, move |home| {
-            crate::packs::search(Some(home), None, query_sent, page)
+            gents_client_ops::packs::search(Some(home), None, query_sent, page)
         }),
         tags(&access, node_did),
     );
@@ -390,9 +394,9 @@ pub(super) async fn install(
     slots: Vec<String>,
 ) -> Result<Value, PackChangeError> {
     let install = move |home| {
-        crate::packs::install(
+        gents_client_ops::packs::install(
             home,
-            crate::packs::PackInstall {
+            gents_client_ops::packs::PackInstall {
                 package: pack,
                 inference_slots: slots,
                 edited: documents(edited),
@@ -411,7 +415,8 @@ pub(super) async fn update(
     pack: String,
     edited: EditedChoice,
 ) -> Result<Value, PackChangeError> {
-    let update = move |home| crate::packs::update(home, Some(pack), None, documents(edited));
+    let update =
+        move |home| gents_client_ops::packs::update(home, Some(pack), None, documents(edited));
     change(&runtime, &home, update).await
 }
 
@@ -421,7 +426,7 @@ pub(super) async fn remove(
     home: PathBuf,
     pack: String,
 ) -> Result<Value, PackChangeError> {
-    let remove = move |home| crate::packs::remove(home, pack, EditedDocuments::Refuse);
+    let remove = move |home| gents_client_ops::packs::remove(home, pack, EditedDocuments::Refuse);
     change(&runtime, &home, remove).await
 }
 
@@ -603,7 +608,7 @@ pub(super) fn search_form(query: &str) -> Form {
 /// The profiles `plugin`'s model calls can run on (`PacksPanel.tsx:312-331`), read again once the
 /// home's runtime answers.
 pub(super) async fn choose_slot(runtime: Handle, home: PathBuf, plugin: String) -> Update {
-    let slots = guarded(runtime, home, crate::packs::plugin_slots).await;
+    let slots = guarded(runtime, home, gents_client_ops::packs::plugin_slots).await;
     slot_choices(&plugin, slots.as_ref().map_err(String::as_str))
 }
 
@@ -647,7 +652,7 @@ pub(super) async fn bind(
     plugin: String,
     profile: Option<String>,
 ) -> Result<Value, String> {
-    let bind = move |home| crate::packs::bind_plugin_slot(home, plugin, profile);
+    let bind = move |home| gents_client_ops::packs::bind_plugin_slot(home, plugin, profile);
     guarded(runtime, home, bind).await
 }
 
@@ -675,7 +680,7 @@ pub(super) async fn sign_in(
     home: PathBuf,
     token: String,
 ) -> Result<Value, String> {
-    let login = move |home| crate::packs::login(home, None, token);
+    let login = move |home| gents_client_ops::packs::login(home, None, token);
     guarded(runtime, home, login).await
 }
 
@@ -687,14 +692,17 @@ pub(super) fn signed_in(done: Result<Value, String>) -> Result<String, FormError
 
 /// `PacksPanel.tsx:222-227`, once the home's runtime answers.
 pub(super) async fn sign_out(runtime: Handle, home: PathBuf) -> Result<Value, String> {
-    guarded(runtime, home, |home| crate::packs::logout(home, None)).await
+    guarded(runtime, home, |home| {
+        gents_client_ops::packs::logout(home, None)
+    })
+    .await
 }
 
 /// A registry pack's page, read from the registry alone.
 pub(super) async fn page(runtime: Handle, home: PathBuf, pack: String, installed: bool) -> Update {
     let asked = pack.clone();
     let info = call(&runtime, &home, move |home| {
-        crate::packs::info(Some(home), None, asked)
+        gents_client_ops::packs::info(Some(home), None, asked)
     })
     .await;
     pack_page(&pack, installed, info.as_ref().map_err(String::as_str))

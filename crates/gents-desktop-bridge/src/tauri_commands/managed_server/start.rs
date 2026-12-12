@@ -180,9 +180,9 @@ where
         } else {
             preflight_fresh_home_port(&node_home, user_status_signer(state).await.as_ref()).await?;
         }
-        gents_server::server_host::ensure_standard_home(
+        gents_client_ops::server_host::ensure_standard_home(
             crate::runtime_setup::desktop_edge(),
-            gents_server::server_host::ProvisionOptions {
+            gents_client_ops::server_host::ProvisionOptions {
                 home: node_home.clone(),
                 desktop_root: state.policy.desktop_paths.root().to_path_buf(),
                 node_name: node_name.to_string(),
