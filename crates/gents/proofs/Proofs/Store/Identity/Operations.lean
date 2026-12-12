@@ -314,6 +314,7 @@ def networkProtocolResource : String → Option String
   | "Page" => some "configuration"
   | "PluginSource" => some "configuration"
   | "VoiceProfile" => some "configuration"
+  | "VoiceDictionary" => some "configuration"
   | "PackInstallation" => some "configuration"
   | "Schedule" => some "configuration"
   | "FileInventoryRequest" => some "configuration"

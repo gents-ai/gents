@@ -16,6 +16,7 @@ inductive Collection where
   | page
   | pluginSource
   | voiceProfile
+  | voiceDictionary
   deriving DecidableEq, Repr, ToJson
 
 def visible (_collection : Collection) (readable sameNode : Bool) : Bool :=

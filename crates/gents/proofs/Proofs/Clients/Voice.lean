@@ -103,6 +103,12 @@ inductive Event where
   | misheard
   /-- The approval was answered elsewhere or expired. -/
   | settled
+  /-- The reply's chunk reached its bound and more of it is still coming. -/
+  | rest
+  /-- The user asked for the kept rest of the reply. -/
+  | resume
+  /-- The answer was not about the offer: it is a new user turn. -/
+  | newTurn
   deriving DecidableEq, Repr
 
 /-- What the engine does. -/
@@ -127,6 +133,8 @@ inductive Action where
   /-- The interjection was noise: play on what was paused, say what was held,
   ask the approval the turn waits on, or end a turn that finished meanwhile. -/
   | release
+  /-- Say the chunk was long and ask whether to hear the rest; the rest is kept. -/
+  | offer
   deriving DecidableEq, Repr
 
 structure Transition where
@@ -138,7 +146,10 @@ structure Transition where
 words of that speech hush the reply, stop the turn and are sent, and noise
 lets the reply play on.
 Speech over an approval question answers it and leaves the waiting turn
-running. An event a phase does not expect leaves it unchanged. -/
+running. A chunk that reaches its bound is offered and its rest kept, so a long
+reply never traps the user in it; the answer is read by `answered`, a yes
+resuming the kept sentences without a new turn and anything else sending a new
+one. An event a phase does not expect leaves it unchanged. -/
 def step : Phase → Event → Transition
   | .listening, .speech => ⟨.hearing, []⟩
   | .hearing, .words => ⟨.thinking, [.send]⟩
@@ -147,17 +158,25 @@ def step : Phase → Event → Transition
   | .thinking, .sentence => ⟨.speaking, [.say]⟩
   | .thinking, .done => ⟨.listening, []⟩
   | .thinking, .approval => ⟨.asking, [.ask]⟩
+  | .thinking, .rest => ⟨.asking, [.offer]⟩
   | .speaking, .speech => ⟨.interjecting, [.pause]⟩
   | .speaking, .sentence => ⟨.speaking, [.say]⟩
   | .speaking, .done => ⟨.listening, []⟩
   | .speaking, .approval => ⟨.asking, [.ask]⟩
+  | .speaking, .rest => ⟨.asking, [.offer]⟩
+  | .asking, .approval => ⟨.asking, [.hush, .ask]⟩
   | .asking, .speech => ⟨.answering, [.hush]⟩
   | .asking, .settled => ⟨.thinking, [.hush]⟩
+  | .asking, .done => ⟨.thinking, []⟩
   | .answering, .words => ⟨.answering, [.answer]⟩
   | .answering, .noise => ⟨.asking, [.ask]⟩
   | .answering, .understood => ⟨.thinking, []⟩
+  | .answering, .resume => ⟨.speaking, [.say]⟩
+  | .answering, .newTurn => ⟨.thinking, [.interrupt, .send]⟩
   | .answering, .misheard => ⟨.asking, [.ask]⟩
   | .answering, .settled => ⟨.thinking, []⟩
+  | .answering, .approval => ⟨.asking, [.hush, .ask]⟩
+  | .answering, .rest => ⟨.asking, [.offer]⟩
   | .interjecting, .words => ⟨.thinking, [.hush, .interrupt, .send]⟩
   | .interjecting, .noise => ⟨.thinking, [.release]⟩
   | .interjecting, .sentence => ⟨.interjecting, [.hold]⟩
@@ -175,23 +194,49 @@ theorem only_words_hush_an_interjection (event : Event)
 theorem noise_resumes_the_reply : step .interjecting .noise = ⟨.thinking, [.release]⟩ := rfl
 
 theorem only_words_stop_the_turn (phase : Phase) (event : Event)
-    (h : .interrupt ∈ (step phase event).actions) : phase = .interjecting ∧ event = .words := by
+    (h : .interrupt ∈ (step phase event).actions) :
+    (phase = .interjecting ∧ event = .words) ∨ (phase = .answering ∧ event = .newTurn) := by
   cases phase <;> cases event <;> simp_all [step]
 
+/-- A yes or a no answers the approval without stopping the turn that waits on
+it; only words that are no answer at all are a new turn, and that one stops it. -/
 theorem an_answer_never_stops_the_waiting_turn (phase : Phase) (event : Event)
-    (h : phase = .asking ∨ phase = .answering) :
+    (h : .answer ∈ (step phase event).actions) :
     .interrupt ∉ (step phase event).actions := by
-  rcases h with rfl | rfl <;> cases event <;> simp [step]
+  cases phase <;> cases event <;> simp_all [step]
 
+/-- An approval that replaces one being asked, or one the user is answering, is
+hushed in before it is asked: a queued question behind the old one would be
+answered by words the user said to the old one. -/
+theorem a_replacing_approval_is_hushed_in :
+    step .answering .approval = ⟨.asking, [.hush, .ask]⟩ := rfl
+
+theorem a_replacing_approval_is_hushed_in_while_asking :
+    step .asking .approval = ⟨.asking, [.hush, .ask]⟩ := rfl
+
+/-- The kept rest is offered again once the approval that superseded its offer
+is answered or settled, and never played without the user asking for it. -/
+theorem the_kept_rest_is_offered_again : step .answering .rest = ⟨.asking, [.offer]⟩ := rfl
+
+theorem the_kept_rest_is_offered_again_after_a_settled_approval :
+    step .thinking .rest = ⟨.asking, [.offer]⟩ := rfl
+
+/-- A turn is sent only for the user's own words: the words that ended their
+hearing, or an answer that was not about the rest offer. -/
 theorem only_the_users_words_are_sent (phase : Phase) (event : Event)
     (h : .send ∈ (step phase event).actions) :
-    (phase = .hearing ∨ phase = .interjecting) ∧ event = .words := by
+    ((phase = .hearing ∨ phase = .interjecting) ∧ event = .words)
+      ∨ (phase = .answering ∧ event = .newTurn) := by
   cases phase <;> cases event <;> simp_all [step]
 
 theorem nothing_is_said_while_the_user_speaks (event : Event) (phase : Phase)
-    (h : phase = .hearing ∨ phase = .answering ∨ phase = .interjecting) :
+    (h : phase = .hearing ∨ phase = .interjecting) :
     .say ∉ (step phase event).actions := by
-  rcases h with rfl | rfl | rfl <;> cases event <;> simp [step]
+  rcases h with rfl | rfl <;> cases event <;> simp [step]
+
+/-- The kept rest is said once the user asks for it, and never before. -/
+theorem the_kept_rest_is_said_only_when_asked :
+    step .answering .resume = ⟨.speaking, [.say]⟩ := rfl
 
 theorem echo_alone_never_takes_the_turn : userSpeaks .playing .brief = false := rfl
 
@@ -254,5 +299,101 @@ theorem silence_is_never_consent (yes no fillers : List (List String)) :
 phrases written as text. -/
 def understand (text : String) (yes no fillers : List String) : Answer :=
   answer (words text) (yes.map words) (no.map words) (fillers.map words)
+
+/-- What the conversation last asked the user, which its next words answer. -/
+inductive Ask where
+  /-- A tool approval: yes allows it once, no denies it. -/
+  | approval
+  /-- Whether to hear the rest of a chunk that reached its bound. -/
+  | rest
+  deriving DecidableEq, Repr
+
+/-- What an understood answer does. -/
+inductive Outcome where
+  /-- The verdict answers the tool approval; the reply carries on. -/
+  | answered
+  /-- The answer was neither yes nor no: ask the approval again. -/
+  | reask
+  /-- The user asked for the rest: say what was kept. -/
+  | rest
+  /-- Anything else is a new user turn; the kept rest is dropped. -/
+  | send
+  deriving DecidableEq, Repr
+
+/-- What an answer does, by what was asked. A yes to the rest offer says the
+kept sentences without a new agent turn; a no, or any other answer, is a new
+turn. -/
+def answered : Ask → Answer → Outcome
+  | .approval, .yes => .answered
+  | .approval, .no => .answered
+  | .approval, .other => .reask
+  | .rest, .yes => .rest
+  | .rest, .no => .send
+  | .rest, .other => .send
+
+/-- What a spoken reply answers, by what was asked. Only a rest phrase asks for
+the kept sentences, and only at the rest offer; at an approval the same words
+are not an answer the grammar knows, so they are asked again rather than
+approving the call. -/
+def asked (ask : Ask) (text : String) (yes no fillers rest : List String) : Answer :=
+  match ask with
+  | .approval => understand text yes no fillers
+  | .rest =>
+      if (rest.map words).any (mentions (words text)) then .yes
+      else understand text yes no fillers
+
+/-- Whether a chunk long enough to offer the rest keeps more of the reply. A
+bound of zero never offers, so it keeps nothing. -/
+def restPending (spoken : Nat) (bound : Nat) (more : Bool) : Bool :=
+  more && bound > 0 && spoken >= bound
+
+/-- A phrase as the grammar compares it: its words joined by single spaces, so
+`"Go  on!"` and `"go on"` are one phrase. -/
+def phraseKey (phrase : String) : String := " ".intercalate (words phrase)
+
+/-- Whether any phrase of `right` reads inside a phrase of `left`, or the same
+as one. An answer is read by `mentions` for a no and by covering the words for
+a yes, so containment, not only equality, is what makes lists clash. -/
+def shares (left right : List String) : Bool :=
+  left.any fun l => right.any fun r =>
+    let key := words l
+    decide (key ≠ []) && mentions key (words r)
+
+/-- Whether a layered script's phrase lists cannot be used: a yes word that is
+also a no or a rest word would answer the wrong question, because any no word
+reads as a no and only a yes word approves. -/
+def overlaps (yes no rest : List String) : Bool :=
+  shares yes no || shares no yes || shares yes rest || shares rest yes
+    || shares no rest || shares rest no
+
+/-- A non-empty phrase reads inside itself. -/
+theorem mentions_self {phrase : List String} (read : phrase ≠ []) : mentions phrase phrase = true := by
+  unfold mentions
+  rw [Bool.and_eq_true]
+  refine ⟨by simpa using read, ?_⟩
+  rw [List.any_eq_true]
+  refine ⟨0, List.mem_range.mpr (Nat.lt_succ_of_le (Nat.zero_le _)), ?_⟩
+  simp
+
+theorem shares_of_mem {left right : List String} {phrase : String}
+    (h : phrase ∈ left) (shared : phrase ∈ right) (read : words phrase ≠ []) :
+    shares left right = true := by
+  unfold shares
+  rw [List.any_eq_true]
+  refine ⟨phrase, h, ?_⟩
+  rw [List.any_eq_true]
+  refine ⟨phrase, shared, ?_⟩
+  rw [Bool.and_eq_true]
+  refine ⟨?_, ?_⟩
+  · exact decide_eq_true read
+  · exact mentions_self read
+
+/-- A non-empty phrase in two of the lists is refused. -/
+theorem a_shared_phrase_is_refused {yes no rest : List String} {phrase : String}
+    (h : phrase ∈ yes) (shared : phrase ∈ no) (read : words phrase ≠ []) :
+    overlaps yes no rest = true := by
+  unfold overlaps
+  simp only [Bool.or_eq_true]
+  exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (shares_of_mem h shared read)))))
 
 end Voice

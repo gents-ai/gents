@@ -55,6 +55,7 @@ config_bundle! {
         pub pages: Vec<PageDocument>,
         pub plugin_sources: Vec<PluginSourceDocument>,
         pub voice_profiles: Vec<VoiceProfile>,
+        pub voice_dictionaries: Vec<VoiceDictionary>,
     }
 }
 
@@ -100,5 +101,6 @@ config_bundle! {
         pub pages: Vec<PageDocument>,
         pub plugin_sources: Vec<PluginSourceDocument>,
         pub voice_profiles: Vec<VoiceProfile>,
+        pub voice_dictionaries: Vec<VoiceDictionary>,
     }
 }

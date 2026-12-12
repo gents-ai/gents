@@ -52,7 +52,7 @@ def signedCreateCollections : Family CollectionInput SignedCreate where
     "InferenceSampling", "InferenceExecution", "InferenceRetryPolicy", "ToolServiceRegistry",
     "ProjectionAcpBinding", "Task", "Schedule", "EventSource", "Trigger", "Callback",
     "CallbackBinding", "CallbackModule", "RepositoryPlacement", "EvalDefinition", "Page",
-    "PluginSource", "VoiceProfile", "NotBundled"] : List String).map fun collection => { collection }
+    "PluginSource", "VoiceProfile", "VoiceDictionary", "NotBundled"] : List String).map fun collection => { collection }
   model := fun i =>
     { supported := Configuration.clientSignedCreateCollection i.collection
       updateSupported := Configuration.clientSignedUpdateSupported i.collection }

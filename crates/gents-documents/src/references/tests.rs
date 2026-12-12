@@ -401,11 +401,7 @@ fn referenced_collections_matches_references_of_for_every_collection() {
                 "language":"en",
                 "transcription":{"url":"http://h/v1/audio/transcriptions","model":"m"},
                 "speech":{"url":"https://h/v1/audio/speech","model":"m","sample_rate":16000},
-                "phrases":{
-                    "say":{"approval":"{question}?","approval_again":"{question}?",
-                        "approved":"ok","denied":"no","no_answer":"hmm"},
-                    "yes":["yes"], "no":["no"]
-                }
+                "dictionary_ids":["voice-words"]
             })],
             Collection::Node
             | Collection::InferenceBackend
@@ -420,6 +416,11 @@ fn referenced_collections_matches_references_of_for_every_collection() {
             | Collection::Page
             | Collection::PluginSource
             | Collection::CallbackModule => vec![json!({"node_did":"owner"})],
+            Collection::VoiceDictionary => vec![json!({
+                "node_did":"owner", "dictionary_id":"words",
+                "say":{"approval":"{question}"},
+                "yes":["yes"], "no":["no"]
+            })],
         }
     };
     for collection in Collection::ALL {

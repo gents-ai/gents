@@ -5,21 +5,27 @@ pub const RATE: u32 = 16_000;
 /// earshot scores 16 ms frames.
 const FRAME: usize = 256;
 const FRAME_MILLIS: u32 = 16;
-/// A frame scored at least this is voiced. Measured against Silero on 60
-/// recorded phrases: onset 32 ms later at p50, speech ends 64 ms earlier.
-const VOICED: f32 = 0.7;
 /// Three voiced frames in a row make a run; a single loud frame does not.
 const RUN_FRAMES: u32 = 3;
 /// Audio kept from before a run starts, so its first syllable is transcribed.
 const PREROLL: usize = (RATE as usize) * 3 / 10;
-/// A run quieter than this RMS (-36 dBFS) is not the user. Measured through a
-/// voice-processed headset: speech -21 to -29 dBFS; echo residue, breaths and
-/// clicks -42 dBFS and quieter.
-const LOUD_RMS: f64 = 519.0;
-/// Audio quieter than this RMS (-60 dBFS) is silence when trimming a turn.
-const SILENT_RMS: f64 = 33.0;
 /// Silence kept around the speech in a trimmed turn.
 const MARGIN: usize = (RATE as usize) / 10;
+
+/// What the listener scores with, from the resolved voice script. The numbers
+/// are the pack's: a different microphone or language may need different ones.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Levels {
+    /// A frame scored at least this is voiced. Measured against Silero on 60
+    /// recorded phrases: onset 32 ms later at p50, speech ends 64 ms earlier.
+    pub voiced: f32,
+    /// A run quieter than this RMS (-36 dBFS) is not the user. Measured
+    /// through a voice-processed headset: speech -21 to -29 dBFS; echo
+    /// residue, breaths and clicks -42 dBFS and quieter.
+    pub loud_rms: f64,
+    /// Audio quieter than this RMS (-60 dBFS) is silence when trimming a turn.
+    pub silent_rms: f64,
+}
 
 /// Where the microphone is, after the latest frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,6 +39,7 @@ pub struct Observation {
 }
 
 pub struct Listener {
+    levels: Levels,
     detector: earshot::Detector,
     leftover: Vec<i16>,
     run: u32,
@@ -46,9 +53,10 @@ pub struct Listener {
     voiced: u32,
 }
 
-impl Default for Listener {
-    fn default() -> Self {
+impl Listener {
+    pub fn new(levels: Levels) -> Self {
         Self {
+            levels,
             detector: earshot::Detector::default(),
             leftover: Vec::with_capacity(FRAME),
             run: 0,
@@ -80,7 +88,8 @@ impl Listener {
             self.leftover.extend_from_slice(&rest[..take]);
             rest = &rest[take..];
             if self.leftover.len() == FRAME {
-                let voiced = self.detector.predict(self.leftover.as_slice()).as_f32() >= VOICED;
+                let voiced =
+                    self.detector.predict(self.leftover.as_slice()).as_f32() >= self.levels.voiced;
                 self.run_energy = if voiced {
                     self.run_energy + energy(&self.leftover)
                 } else {
@@ -113,7 +122,8 @@ impl Listener {
             },
             pause_millis: self.pause.saturating_mul(FRAME_MILLIS),
             loud: self.run > 0
-                && self.run_energy / f64::from(self.run * FRAME as u32) >= LOUD_RMS * LOUD_RMS,
+                && self.run_energy / f64::from(self.run * FRAME as u32)
+                    >= self.levels.loud_rms * self.levels.loud_rms,
         }
     }
 
@@ -152,8 +162,8 @@ fn energy(samples: &[i16]) -> f64 {
 /// The part of a turn between its first and last sound, with a margin of
 /// silence; `None` when it is all silence. Transcription turns silence into
 /// words nobody said.
-pub fn speech_span(turn: &[i16]) -> Option<&[i16]> {
-    let sounding = |frame: &[i16]| energy(frame) / frame.len() as f64 >= SILENT_RMS * SILENT_RMS;
+pub fn speech_span(turn: &[i16], silent_rms: f64) -> Option<&[i16]> {
+    let sounding = |frame: &[i16]| energy(frame) / frame.len() as f64 >= silent_rms * silent_rms;
     let first = turn.chunks(FRAME).position(sounding)?;
     let last = turn.chunks(FRAME).rposition(sounding)?;
     let start = (first * FRAME).saturating_sub(MARGIN);
@@ -165,9 +175,17 @@ pub fn speech_span(turn: &[i16]) -> Option<&[i16]> {
 mod tests {
     use super::*;
 
+    fn levels() -> Levels {
+        Levels {
+            voiced: 0.7,
+            loud_rms: 519.0,
+            silent_rms: 33.0,
+        }
+    }
+
     #[test]
     fn silence_is_never_a_run_and_the_pause_grows() {
-        let mut listener = Listener::default();
+        let mut listener = Listener::new(levels());
         let mut observation = Observation::default();
         for _ in 0..50 {
             observation = listener.push(&[0; 320]);
@@ -178,10 +196,10 @@ mod tests {
 
     #[test]
     fn a_turn_is_trimmed_to_its_sound_and_silence_is_nothing() {
-        assert_eq!(speech_span(&[0; 16_000]), None);
+        assert_eq!(speech_span(&[0; 16_000], 33.0), None);
         let mut turn = vec![0; 16_000];
         turn[8_000..9_000].fill(3_000);
-        let span = speech_span(&turn).unwrap();
+        let span = speech_span(&turn, 33.0).unwrap();
         assert!(
             span.len() <= 1_000 + 2 * MARGIN + 2 * FRAME,
             "{}",
@@ -192,7 +210,7 @@ mod tests {
 
     #[test]
     fn an_open_turn_starts_with_the_preroll_and_records_what_follows() {
-        let mut listener = Listener::default();
+        let mut listener = Listener::new(levels());
         for _ in 0..40 {
             listener.push(&[1; 320]);
         }

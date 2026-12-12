@@ -344,6 +344,43 @@ impl ConfigReferences {
         Ok(())
     }
 
+    /// The profile's dictionaries in the order it names them, resolved into
+    /// the script a conversation would run. Every one must be present: a write
+    /// that leaves one out is refused by the reference check first.
+    fn voice_script(&self, profile: &VoiceProfile) -> Result<Option<VoiceScript>> {
+        if profile.dictionary_ids.is_empty() {
+            return Ok(None);
+        }
+        let mut layered = Vec::with_capacity(profile.dictionary_ids.len());
+        for id in &profile.dictionary_ids {
+            let value = self
+                .documents
+                .get(&(Collection::VoiceDictionary, id.clone()))
+                .with_context(|| {
+                    format!(
+                        "voice profile {} names dictionary {id:?}",
+                        profile.voice_profile_id
+                    )
+                })?;
+            layered.push(decode::<VoiceDictionary>(value)?);
+        }
+        Ok(Some(VoiceScript::resolve(&layered)?))
+    }
+
+    /// Refuses a profile whose layered script a conversation could not run.
+    fn validate_layered_voice(&self, profile: &VoiceProfile) -> Result<()> {
+        if let Some(script) = self.voice_script(profile)? {
+            script.compile()?;
+            return Ok(());
+        }
+        ensure!(
+            !profile.dictionary_ids.is_empty(),
+            "voice profile {} names no dictionaries",
+            profile.voice_profile_id
+        );
+        Ok(())
+    }
+
     fn required_references(
         &self,
         collection: Collection,
@@ -659,7 +696,35 @@ impl ConfigReferences {
             Collection::EvalDefinition => decode::<EvalDefinition>(value)?.validate()?,
             Collection::Page => decode::<PageDocument>(value)?.validate()?,
             Collection::PluginSource => decode::<PluginSourceDocument>(value)?.validate()?,
-            Collection::VoiceProfile => decode::<VoiceProfile>(value)?.validate()?,
+            Collection::VoiceProfile => {
+                let doc: VoiceProfile = decode(value)?;
+                doc.validate()?;
+                // A profile is its dictionaries layered: overlapping yes, no
+                // and rest phrases, a missing key or a stacked cap only shows
+                // once they are resolved, so a write is refused here rather
+                // than the conversation failing to start later.
+                self.validate_layered_voice(&doc)?;
+            }
+            Collection::VoiceDictionary => {
+                let doc: VoiceDictionary = decode(value)?;
+                doc.validate()?;
+                // A dictionary installed into a profile already naming it can
+                // make that profile unusable; each such profile is resolved
+                // again and refused if the layering no longer holds.
+                for ((kind, _), other) in &self.documents {
+                    if *kind != Collection::VoiceProfile {
+                        continue;
+                    }
+                    let profile: VoiceProfile = decode(other)?;
+                    if profile
+                        .dictionary_ids
+                        .iter()
+                        .any(|id| id == &doc.dictionary_id)
+                    {
+                        self.validate_layered_voice(&profile)?;
+                    }
+                }
+            }
             Collection::Skill | Collection::CallbackModule => {}
         }
         Ok(())
@@ -859,8 +924,12 @@ pub fn references_of(
             if let Some(id) = doc.agent_did.as_deref() {
                 push(Collection::Agent, id, "agent_did")?;
             }
+            for dictionary in &doc.dictionary_ids {
+                push(Collection::VoiceDictionary, dictionary, "dictionary_ids")?;
+            }
         }
-        Collection::Node
+        Collection::VoiceDictionary
+        | Collection::Node
         | Collection::InferenceBackend
         | Collection::InferenceSampling
         | Collection::InferenceRetryPolicy
@@ -909,7 +978,8 @@ fn referenced_collections(collection: Collection) -> &'static [Collection] {
             Collection::EventSource,
             Collection::Callback,
         ],
-        Collection::VoiceProfile => &[Collection::Agent],
+        Collection::VoiceProfile => &[Collection::Agent, Collection::VoiceDictionary],
+        Collection::VoiceDictionary => &[],
         Collection::Node
         | Collection::InferenceBackend
         | Collection::InferenceSampling

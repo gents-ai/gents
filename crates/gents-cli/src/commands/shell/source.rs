@@ -45,6 +45,7 @@ use nuclei::sync::CancellationToken;
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde_json::Value;
 
+use super::approvals::{self, ApprovalAsk, Approvals};
 use super::sections::{self, new_id};
 use super::tree::git_changes;
 use super::voice::{self, Following, ShellAgent, Speaking, VoiceCall};
@@ -162,6 +163,11 @@ pub(super) async fn run(
     let asked = read_mailbox(work.clone(), true).await;
     source.asked(asked);
     source.reread_work();
+    // Held for the conversation's life and marked seen as each question is
+    // passed on: a receiver taken again on every pass would be "changed" from
+    // the moment one question arrived, and spin the loop.
+    let mut approval_watch = source.approvals.as_ref().map(|approvals| approvals.watch());
+    let mut watched_run = source.speaking.as_ref().map(|speaking| speaking.id);
     let mut lost = None;
     let next = loop {
         nuclei::select! {
@@ -172,6 +178,7 @@ pub(super) async fn run(
                 None => break None,
             },
             Some(call) = voice_called.recv() => source.voice_call(call).await,
+            _ = waiting_approval(&mut approval_watch) => {}
             Some(event) = watched.recv() => match event {
                 Watched::Ended(Feed::Chat(_), error) => {
                     lost = Some(closed(error));
@@ -179,6 +186,18 @@ pub(super) async fn run(
                 }
                 event => source.watched(event),
             },
+        }
+        // The conversation may have started or stopped above: its queue watch
+        // follows it, and a question that arrives is marked seen as it is
+        // passed on, so the loop then waits for the next one.
+        source.follow_approvals();
+        if let Some(watch) = &mut approval_watch {
+            watch.borrow_and_update();
+        }
+        let run = source.speaking.as_ref().map(|speaking| speaking.id);
+        if run != watched_run {
+            watched_run = run;
+            approval_watch = source.approvals.as_ref().map(|approvals| approvals.watch());
         }
     };
     // The feeds end once nothing reads them, and a waiting sign-in once cancelled; the rest
@@ -202,6 +221,17 @@ struct Runnable {
     agents: Vec<Agent>,
     /// Why the node's default agent cannot run, while it cannot.
     unready: Option<String>,
+}
+
+/// Resolves when the watched approval queue reports a change, or never while
+/// no conversation runs.
+async fn waiting_approval(watch: &mut Option<nuclei::sync::watch::Receiver<Option<ApprovalAsk>>>) {
+    match watch {
+        Some(receiver) => {
+            let _ = receiver.changed().await;
+        }
+        None => std::future::pending().await,
+    }
 }
 
 async fn runnable(access: &ConfigAccess, node: &str) -> Result<Runnable, String> {
@@ -929,6 +959,8 @@ struct Source {
     /// The Engineer DID when opened with `gents --yolo`.
     unrestricted_agent: Option<String>,
     speaking: Option<Speaking>,
+    /// What the followed turn's plugin approval queue reported last.
+    approvals: Option<Approvals>,
     /// Numbers each conversation started.
     voice_runs: u64,
     voice_calls: mpsc::UnboundedSender<VoiceCall>,
@@ -999,6 +1031,7 @@ impl Source {
             skills: RapidHashMap::new(),
             unrestricted_agent: None,
             speaking: None,
+            approvals: None,
             voice_runs: 0,
             voice_calls: mpsc::unbounded_channel().0,
         }
@@ -2898,15 +2931,35 @@ impl Source {
                 Vec::new()
             }
         };
-        let profile = voice::pick(profiles, &self.principal, &agent);
+        let Some(profile) = voice::pick(profiles, &agent) else {
+            let missing = "voice needs a voice profile: install the voice pack".to_owned();
+            return self.tell(Update::Notice(missing));
+        };
+        let view = gents_documents::views::config::VoiceDictionaryList::new(&self.principal);
+        let dictionaries = match work.access().read_view(&view).await {
+            Ok(rows) => rows.into_iter().map(|row| row.document).collect(),
+            Err(error) => {
+                tracing::warn!("voice dictionaries: {error}");
+                Vec::new()
+            }
+        };
+        let script = match voice::script(&profile, dictionaries) {
+            Ok(script) => script,
+            Err(message) => return self.tell(Update::Notice(format!("voice: {message}"))),
+        };
         let calls = self.voice_calls.clone();
-        let mut voice =
-            match gents_voice::start(ShellAgent { calls }, profile, &host, self.runtime.clone())
-                .await
-            {
-                Ok(voice) => voice,
-                Err(error) => return self.tell(Update::Notice(format!("voice: {error}"))),
-            };
+        let mut voice = match gents_voice::start(
+            ShellAgent { calls },
+            profile,
+            script,
+            &host,
+            self.runtime.clone(),
+        )
+        .await
+        {
+            Ok(voice) => voice,
+            Err(error) => return self.tell(Update::Notice(format!("voice: {error}"))),
+        };
         self.voice_runs += 1;
         let id = self.voice_runs;
         let mut phase = voice.phase();
@@ -2942,6 +2995,7 @@ impl Source {
             }
             let _ = watching.send(Watched::VoiceEnded(id));
         });
+        self.approvals = Some(approvals::follow(&self.home, session.clone()));
         self.speaking = Some(Speaking {
             id,
             tab,
@@ -2950,12 +3004,14 @@ impl Source {
             voice,
             turn: None,
         });
+        self.follow_approvals();
     }
 
     fn stop_voice(&mut self) {
         let Some(speaking) = self.speaking.take() else {
             return;
         };
+        self.approvals = None;
         self.tell(Update::Voice(None));
         self.spawn(async move {
             if let Err(error) = speaking.voice.stop().await {
@@ -2976,6 +3032,7 @@ impl Source {
         let Some(speaking) = self.speaking.take() else {
             return;
         };
+        self.approvals = None;
         self.tell(Update::Voice(None));
         let updates = self.updates.clone();
         self.spawn(async move {
@@ -3038,6 +3095,39 @@ impl Source {
                     self.interrupt(session, turn).await;
                 }
             }
+            VoiceCall::Decide {
+                approval,
+                allow,
+                reply,
+            } => {
+                let decided = approvals::decide(&self.home, approval, allow).await;
+                if let Err(error) = &decided {
+                    self.tell(Update::Notice(format!("voice approval: {error:#}")));
+                }
+                let _ = reply.send(
+                    decided.map_err(|error| gents_voice::VoiceError::Agent(format!("{error:#}"))),
+                );
+            }
+        }
+    }
+
+    /// Tells the followed turn what its plugin approval queue shows: a
+    /// waiting question is asked aloud, and one answered or expired is
+    /// settled.
+    fn follow_approvals(&mut self) {
+        let Some(approvals) = self.approvals.as_ref() else {
+            return;
+        };
+        let waiting = approvals.watch();
+        let waiting = waiting.borrow();
+        let Some(speaking) = &mut self.speaking else {
+            return;
+        };
+        let Some(following) = &mut speaking.turn else {
+            return;
+        };
+        for event in voice::approval_changed(following, waiting.as_ref()) {
+            let _ = following.events.try_send(event);
         }
     }
 
