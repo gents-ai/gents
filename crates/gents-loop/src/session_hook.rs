@@ -19,11 +19,19 @@ pub type WorkerlessForeground<'a> =
 /// names one (Lean `WorkerCapacity.releasesWhileWaiting`). The runtime owns the
 /// permit; the loop and the tool layer only hand futures through this.
 pub trait RequestWorker: Send + Sync {
-    /// Runs `work` with the worker given back while `tool_name`'s call waits, if
-    /// that call's own work happens in another process.
+    /// Records that `internal_call_id`'s call works in the request's own
+    /// process, so the request keeps its worker while it runs (Lean
+    /// `WorkerCapacity.inProcessCallsKeepTheWorker`).
+    fn keeps_the_worker(&self, internal_call_id: &str, tool_name: &str, arguments: &str);
+    /// Ends that call's work, so it no longer holds the worker.
+    fn releases_the_worker(&self, internal_call_id: &str);
+    /// Runs `work` with the worker given back while `tool_name`'s call with
+    /// `arguments` waits on another process and no call of the request works in
+    /// its own process.
     fn released_while<'a>(
         self: std::sync::Arc<Self>,
         tool_name: &'a str,
+        arguments: &'a str,
         work: WorkerlessForeground<'a>,
     ) -> WorkerlessForeground<'a>;
 }
@@ -95,11 +103,14 @@ pub trait SessionHook: Send + Sync {
 
     async fn bind_tool_surface(&self, _tools: std::sync::Arc<Vec<Box<dyn crate::tool::ToolDyn>>>) {}
 
-    /// `context` is the envelope of the request the loop runs for.
+    /// `context` is the envelope of the request the loop runs for, and `args`
+    /// the call's arguments, whose verb decides whether it waits on a process
+    /// of its own.
     async fn run_foreground_tool(
         &self,
         _name: &str,
         _internal_id: &str,
+        _args: &str,
         call: ForegroundCall,
         context: &ToolCallEnvelope,
     ) -> ForegroundResult {

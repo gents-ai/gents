@@ -61,6 +61,10 @@ pub(crate) struct WorkerLease {
     /// A request's waits share one lease, so it holds no worker while any of
     /// them runs.
     waits: Mutex<usize>,
+    /// The request's calls that work in its own process: they keep its worker
+    /// while they run, so no wait of it lends the worker (Lean
+    /// `WorkerCapacity.inProcessCallsKeepTheWorker`).
+    in_process: Mutex<RapidHashSet<String>>,
 }
 
 /// The worker permit one request execution owns from dequeue until it returns.
@@ -129,10 +133,19 @@ fn daemon_needed(busy: usize, daemons: usize, free_workers: usize) -> bool {
 }
 
 /// Lean `WorkerCapacity.givesTheWorkerBackFor`: only a call that waits on an
-/// external process gives the worker back, and only while the level waits with
-/// fewer than its cap of workers given back.
-fn gives_the_worker_back_for(tool_name: &str, waiting: usize, wait_cap: usize) -> bool {
-    WorkerLease::releases_while_waiting(tool_name) && waiting < wait_cap
+/// external process gives the worker back, only while none of the request's
+/// calls works in its own process, and only while the level waits with fewer
+/// than its cap of workers given back.
+fn gives_the_worker_back_for(
+    tool_name: &str,
+    waiting: usize,
+    wait_cap: usize,
+    argv: &[String],
+    in_process_calls: usize,
+) -> bool {
+    WorkerLease::releases_while_waiting(tool_name, argv)
+        && in_process_calls == 0
+        && waiting < wait_cap
 }
 
 impl WorkerCapacity {
@@ -245,9 +258,21 @@ impl WorkerCapacity {
     /// queued for a worker gives that claim up too: it waits again, so it holds
     /// nothing until the wait ends. The cap is read under the lock that applies
     /// it, so two requests of one level cannot both pass it.
-    fn wait_ticket(&self, ticket: &WorkerTicket, tool_name: &str) {
+    fn wait_ticket(
+        &self,
+        ticket: &WorkerTicket,
+        tool_name: &str,
+        argv: &[String],
+        in_process_calls: usize,
+    ) {
         let mut inner = self.inner();
-        if !gives_the_worker_back_for(tool_name, inner.waiting.len(), self.wait_cap) {
+        if !gives_the_worker_back_for(
+            tool_name,
+            inner.waiting.len(),
+            self.wait_cap,
+            argv,
+            in_process_calls,
+        ) {
             return;
         }
         let queued = inner.resuming.iter().any(|(queued, _)| queued == ticket);
@@ -362,11 +387,54 @@ impl WorkerCapacity {
 
 impl WorkerLease {
     /// Lean `WorkerCapacity.releasesWhileWaiting`: only a call that waits on a
-    /// program outside the request's process gives the worker back; every other
-    /// tool does its work here and keeps it.
-    fn releases_while_waiting(tool_name: &str) -> bool {
-        use gents_protocol::tool_names::{BASH_TOOL_NAME, PROCESS_TOOL_NAME};
-        tool_name == BASH_TOOL_NAME || tool_name == PROCESS_TOOL_NAME
+    /// program outside the request's process gives the worker back, and of the
+    /// `process` verbs only `wait` does; every other call does its work here and
+    /// keeps it.
+    fn releases_while_waiting(tool_name: &str, argv: &[String]) -> bool {
+        use gents_protocol::tool_names::{ProcessVerb, BASH_TOOL_NAME, PROCESS_TOOL_NAME};
+        tool_name == BASH_TOOL_NAME
+            || (tool_name == PROCESS_TOOL_NAME
+                && ProcessVerb::classify_argv(argv) == ProcessVerb::Wait)
+    }
+
+    /// The words a call carries, as Lean `ToolPolicy.CommandVerbs` reads them to
+    /// classify its verb.
+    fn call_argv(tool_name: &str, arguments: &str) -> Vec<String> {
+        if tool_name == gents_protocol::tool_names::PROCESS_TOOL_NAME {
+            gents_protocol::tool_names::process_argv_from_str(arguments)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Lean `WorkerCapacity.inProcessCallsKeepTheWorker`: counts a call of the
+    /// request that does its work in the request's own process, so the request
+    /// keeps its worker while it runs. A call that waits on another process is
+    /// no such call.
+    fn keeps_the_worker(&self, internal_call_id: &str, tool_name: &str, arguments: &str) {
+        if Self::releases_while_waiting(tool_name, &Self::call_argv(tool_name, arguments)) {
+            return;
+        }
+        self.in_process
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert(internal_call_id.to_owned());
+    }
+
+    /// Ends that call's work; a call that never kept the worker records nothing.
+    fn releases_the_worker(&self, internal_call_id: &str) {
+        self.in_process
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(internal_call_id);
+    }
+
+    /// The calls of the request that work in its own process now.
+    fn in_process_calls(&self) -> usize {
+        self.in_process
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .len()
     }
 
     /// Lean `WorkerCapacity.beginWait`: counts one more wait in flight and
@@ -404,12 +472,18 @@ impl WorkerLease {
         true
     }
 
-    /// Gives the worker back while `tool_name`'s call waits on another process.
-    async fn released_while<F>(self: &Arc<Self>, tool_name: &str, work: F) -> F::Output
+    /// Gives the worker back while `tool_name`'s call waits on another process
+    /// and none of the request's calls works in its own process.
+    async fn released_while<F>(
+        self: &Arc<Self>,
+        tool_name: &str,
+        argv: &[String],
+        work: F,
+    ) -> F::Output
     where
         F: Future,
     {
-        let Some(wait) = WaitGuard::begin(self, tool_name) else {
+        let Some(wait) = WaitGuard::begin(self, tool_name, argv) else {
             return work.await;
         };
         let output = work.await;
@@ -431,13 +505,20 @@ struct WaitGuard {
 impl WaitGuard {
     /// Lean `WorkerCapacity.beginWait`: only the first wait of a lease gives the
     /// worker back, only while its level is under its cap of waits given back,
-    /// and a call that works in the request's own process is no wait at all.
-    fn begin(lease: &Arc<WorkerLease>, tool_name: &str) -> Option<Self> {
-        if !WorkerLease::releases_while_waiting(tool_name) {
+    /// and a call that leaves a call of the request working in its own process
+    /// is no wait at all.
+    fn begin(lease: &Arc<WorkerLease>, tool_name: &str, argv: &[String]) -> Option<Self> {
+        if !WorkerLease::releases_while_waiting(tool_name, argv) {
+            return None;
+        }
+        let in_process_calls = lease.in_process_calls();
+        if in_process_calls > 0 {
             return None;
         }
         if lease.begin_wait() {
-            lease.capacity.wait_ticket(&lease.ticket, tool_name);
+            lease
+                .capacity
+                .wait_ticket(&lease.ticket, tool_name, argv, in_process_calls);
         }
         Some(Self {
             lease: lease.clone(),
@@ -462,14 +543,26 @@ impl Drop for WaitGuard {
 }
 
 impl gents_loop::session_hook::RequestWorker for WorkerLease {
+    fn keeps_the_worker(&self, internal_call_id: &str, tool_name: &str, arguments: &str) {
+        WorkerLease::keeps_the_worker(self, internal_call_id, tool_name, arguments);
+    }
+
+    fn releases_the_worker(&self, internal_call_id: &str) {
+        WorkerLease::releases_the_worker(self, internal_call_id);
+    }
+
     fn released_while<'a>(
         self: Arc<Self>,
         tool_name: &'a str,
+        arguments: &'a str,
         work: gents_loop::session_hook::WorkerlessForeground<'a>,
     ) -> gents_loop::session_hook::WorkerlessForeground<'a> {
         // Qualified: `self.released_while(...)` would pick this trait method
         // again and recurse forever.
-        Box::pin(async move { WorkerLease::released_while(&self, tool_name, work).await })
+        Box::pin(async move {
+            let argv = WorkerLease::call_argv(tool_name, arguments);
+            WorkerLease::released_while(&self, tool_name, &argv, work).await
+        })
     }
 }
 
@@ -512,6 +605,7 @@ impl UnboundActiveGuard {
             ticket,
             marker,
             waits: Mutex::new(0),
+            in_process: Mutex::new(RapidHashSet::default()),
         }))
     }
 }
@@ -581,7 +675,7 @@ mod tests {
         for raw in pre.waiting.iter().chain(pre.resuming.iter()) {
             let key = ticket(raw);
             let lease = holding(capacity, &key).await;
-            capacity.wait_ticket(&key, gents_protocol::tool_names::BASH_TOOL_NAME);
+            capacity.wait_ticket(&key, gents_protocol::tool_names::BASH_TOOL_NAME, &[], 0);
             assert!(capacity.is_waiting(&key), "staged wait");
             leases.insert(key, lease);
         }
@@ -635,6 +729,7 @@ mod tests {
     fn nested_waits<'a>(
         lease: &'a Arc<WorkerLease>,
         tool_name: &'a str,
+        argv: &'a [String],
         count: usize,
         inner: std::pin::Pin<Box<dyn Future<Output = StateWire> + 'a>>,
     ) -> std::pin::Pin<Box<dyn Future<Output = StateWire> + 'a>> {
@@ -643,7 +738,11 @@ mod tests {
         }
         Box::pin(async move {
             lease
-                .released_while(tool_name, nested_waits(lease, tool_name, count - 1, inner))
+                .released_while(
+                    tool_name,
+                    argv,
+                    nested_waits(lease, tool_name, argv, count - 1, inner),
+                )
                 .await
         })
     }
@@ -653,6 +752,7 @@ mod tests {
         capacity: &Arc<WorkerCapacity>,
         lease: &Arc<WorkerLease>,
         tool_name: &str,
+        argv: &[String],
         depth: usize,
     ) -> StateWire {
         let observed = Arc::new(Mutex::new(None));
@@ -664,7 +764,7 @@ mod tests {
                 state
             })
         };
-        let mut waits = nested_waits(lease, tool_name, depth + 1, inner);
+        let mut waits = nested_waits(lease, tool_name, argv, depth + 1, inner);
         let _ = poll_once(waits.as_mut());
         let state = observed.lock().unwrap().clone();
         state.expect("the last wait of the case ran its work")
@@ -679,10 +779,12 @@ mod tests {
     ) -> StateWire {
         let tool_name = gents_protocol::tool_names::BASH_TOOL_NAME;
         let inner = Box::pin(async move {
-            lease.released_while(tool_name, Box::pin(async {})).await;
+            lease
+                .released_while(tool_name, &[], Box::pin(async {}))
+                .await;
             observe(capacity)
         });
-        nested_waits(lease, tool_name, depth.saturating_sub(1), inner).await
+        nested_waits(lease, tool_name, &[], depth.saturating_sub(1), inner).await
     }
 
     #[nuclei::test]
@@ -703,6 +805,17 @@ mod tests {
                 case.input.name
             );
             let key = ticket(&case.input.operation.ticket);
+            // The request's own calls in flight, as the runtime counts them
+            // while its batch runs one of them (Lean `beginWait`'s
+            // `inProcessCalls`).
+            let in_process: Vec<String> = (0..case.input.operation.in_process_calls)
+                .map(|index| format!("{}-in-process-{index}", case.input.name))
+                .collect();
+            if let Some(lease) = leases.get(&key) {
+                for call in &in_process {
+                    lease.keeps_the_worker(call, "edit", "{}");
+                }
+            }
             let observed = match case.input.operation.kind.as_str() {
                 "acquire" => match admit(&capacity, &key).await {
                     Some(lease) => {
@@ -736,9 +849,11 @@ mod tests {
                     let lease = leases
                         .get(&key)
                         .expect("a fixture waits the worker it holds");
+                    let argv = case.input.operation.argv.clone();
                     let observed = lease
                         .released_while(
                             &case.input.operation.tool_name,
+                            &argv,
                             Box::pin(async { observe(&capacity) }),
                         )
                         .await;
@@ -765,6 +880,7 @@ mod tests {
                             &capacity,
                             lease,
                             &case.input.operation.tool_name,
+                            &case.input.operation.argv,
                             case.input.operation.depth as usize,
                         )
                         .await,
@@ -780,6 +896,11 @@ mod tests {
                 }
                 other => panic!("no production operation {other}"),
             };
+            if let Some(lease) = leases.get(&key) {
+                for call in &in_process {
+                    lease.releases_the_worker(call);
+                }
+            }
             case.check(observed);
         }
     }
@@ -809,6 +930,7 @@ mod tests {
         let observed = lease
             .released_while(
                 gents_protocol::tool_names::BASH_TOOL_NAME,
+                &[],
                 Box::pin(async {
                     let waited = (
                         capacity.is_waiting(&ticket),
@@ -852,6 +974,7 @@ mod tests {
         let observed = lease
             .released_while(
                 gents_protocol::tool_names::BASH_TOOL_NAME,
+                &[],
                 Box::pin(async {
                     let next = admit(&capacity, &next).await;
                     let outer = next.is_some();
@@ -859,6 +982,7 @@ mod tests {
                     let inner = lease
                         .released_while(
                             gents_protocol::tool_names::BASH_TOOL_NAME,
+                            &[],
                             Box::pin(async { capacity.holds_a_worker(&ticket) }),
                         )
                         .await;
@@ -878,7 +1002,8 @@ mod tests {
     }
 
     /// A tool call whose work runs inside the request's own process keeps the
-    /// request's worker for it, so the level admits no one else meanwhile (Lean
+    /// request's worker for it, so the level admits no one else meanwhile, and a
+    /// call that waits beside it lends nothing either (Lean
     /// `WorkerCapacity.in_process_calls_keep_the_worker`).
     #[nuclei::test]
     async fn in_process_calls_keep_the_worker() {
@@ -892,21 +1017,46 @@ mod tests {
             gents_protocol::tool_names::DB_TOOL_NAME,
             gents_protocol::tool_names::META_TOOL_NAMES[2],
         ] {
+            lease.keeps_the_worker("call", tool_name, "{}");
             let observed = lease
                 .released_while(
                     tool_name,
+                    &[],
                     Box::pin(async {
                         let admitted = admit(&capacity, &next).await.is_some();
                         (capacity.holds_a_worker(&ticket), admitted)
                     }),
                 )
                 .await;
+            lease.releases_the_worker("call");
             assert_eq!(
                 observed,
                 (true, false),
                 "{tool_name} works in the request's process, so the request keeps its worker"
             );
         }
+
+        lease.keeps_the_worker(
+            "read",
+            gents_protocol::tool_names::EDIT_FILE_TOOL_NAME,
+            "{}",
+        );
+        let observed = lease
+            .released_while(
+                gents_protocol::tool_names::BASH_TOOL_NAME,
+                &[],
+                Box::pin(async {
+                    let admitted = admit(&capacity, &next).await.is_some();
+                    (capacity.holds_a_worker(&ticket), admitted)
+                }),
+            )
+            .await;
+        lease.releases_the_worker("read");
+        assert_eq!(
+            observed,
+            (true, false),
+            "a call that waits beside one working here lends no worker either"
+        );
     }
 
     /// A wait whose work is dropped mid-flight, as a stream dropped in the
@@ -922,6 +1072,7 @@ mod tests {
         let (end, ended) = nuclei::sync::oneshot::channel::<()>();
         let mut wait = Box::pin(lease.released_while(
             gents_protocol::tool_names::BASH_TOOL_NAME,
+            &[],
             Box::pin(async move {
                 let _ = ended.await;
             }),
@@ -960,6 +1111,7 @@ mod tests {
         let (end, ended) = nuclei::sync::oneshot::channel::<()>();
         let mut first = Box::pin(lease.released_while(
             gents_protocol::tool_names::BASH_TOOL_NAME,
+            &[],
             Box::pin(async move {
                 let _ = ended.await;
             }),
@@ -980,6 +1132,7 @@ mod tests {
 
         let mut second = Box::pin(lease.released_while(
             gents_protocol::tool_names::BASH_TOOL_NAME,
+            &[],
             Box::pin(std::future::pending::<()>()),
         ));
         assert!(poll_once(second.as_mut()).is_pending());
@@ -1009,8 +1162,9 @@ mod tests {
         });
     }
 
-    /// Only a call on an external process gives the worker back, and only while
-    /// its level waits with fewer than its cap of requests given back (Lean
+    /// Only a call on an external process gives the worker back, only while the
+    /// request has no call of its own in flight, and only while its level waits
+    /// with fewer than its cap of requests given back (Lean
     /// `WorkerCapacity.givesTheWorkerBackFor`).
     #[test]
     fn gives_the_worker_back_follows_the_lean_model() {
@@ -1020,6 +1174,8 @@ mod tests {
                     &input.tool_name,
                     usize::try_from(input.waiting).unwrap(),
                     usize::try_from(input.wait_cap).unwrap(),
+                    &input.argv,
+                    usize::try_from(input.in_process_calls).unwrap(),
                 )
             },
         );
@@ -1047,6 +1203,7 @@ mod tests {
 
         let mut wait = Box::pin(lease.released_while(
             gents_protocol::tool_names::BASH_TOOL_NAME,
+            &[],
             Box::pin(std::future::pending::<()>()),
         ));
         assert!(
@@ -1074,6 +1231,7 @@ mod tests {
 
         let mut first_wait = Box::pin(first_lease.released_while(
             gents_protocol::tool_names::BASH_TOOL_NAME,
+            &[],
             Box::pin(std::future::pending::<()>()),
         ));
         assert!(poll_once(first_wait.as_mut()).is_pending());
@@ -1084,6 +1242,7 @@ mod tests {
 
         let mut second_wait = Box::pin(second_lease.released_while(
             gents_protocol::tool_names::BASH_TOOL_NAME,
+            &[],
             Box::pin(std::future::pending::<()>()),
         ));
         assert!(poll_once(second_wait.as_mut()).is_pending());
@@ -1140,7 +1299,7 @@ mod tests {
             let Some(lease) = admit(capacity, &ticket).await else {
                 break;
             };
-            capacity.wait_ticket(&ticket, gents_protocol::tool_names::BASH_TOOL_NAME);
+            capacity.wait_ticket(&ticket, gents_protocol::tool_names::BASH_TOOL_NAME, &[], 0);
             leases.push(lease);
             slots.push(slot);
         }

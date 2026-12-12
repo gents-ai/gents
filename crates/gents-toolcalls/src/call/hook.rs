@@ -1126,6 +1126,7 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
         &self,
         name: &str,
         internal_id: &str,
+        args: &str,
         call: gents_loop::session_hook::ForegroundCall,
         context: &gents_loop::tool::ToolCallEnvelope,
     ) -> gents_loop::session_hook::ForegroundResult {
@@ -1141,7 +1142,7 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
             .as_ref()
             .and_then(std::sync::Weak::upgrade)
         {
-            Some(worker) => worker.released_while(name, work).await,
+            Some(worker) => worker.released_while(name, args, work).await,
             None => work.await,
         }
     }
@@ -1345,7 +1346,14 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
         args: &str,
         context: &gents_loop::tool::ToolCallEnvelope,
     ) -> ToolCallHookAction {
-        DefraSessionHook::on_tool_call(
+        let worker = self
+            .request_worker
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade);
+        if let Some(worker) = worker.as_ref() {
+            worker.keeps_the_worker(internal_call_id, tool_name, args);
+        }
+        let action = DefraSessionHook::on_tool_call(
             self,
             tool_name,
             tool_call_id,
@@ -1353,7 +1361,11 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
             args,
             context,
         )
-        .await
+        .await;
+        if let (Some(worker), false) = (worker, matches!(action, ToolCallHookAction::Continue)) {
+            worker.releases_the_worker(internal_call_id);
+        }
+        action
     }
 
     async fn on_tool_admission_rejected(
@@ -1383,7 +1395,7 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
         args: &str,
         outcome: &gents_loop::tool_call_lifecycle::ToolOutcome,
     ) -> ToolResultHookAction {
-        DefraSessionHook::on_tool_result(
+        let action = DefraSessionHook::on_tool_result(
             self,
             tool_name,
             tool_call_id,
@@ -1391,7 +1403,15 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
             args,
             outcome,
         )
-        .await
+        .await;
+        if let Some(worker) = self
+            .request_worker
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+        {
+            worker.releases_the_worker(internal_call_id);
+        }
+        action
     }
 
     async fn foreground_live_output_writer(

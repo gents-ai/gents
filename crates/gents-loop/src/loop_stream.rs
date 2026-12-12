@@ -1596,10 +1596,11 @@ where
                             let execution_name = tool_name.clone();
                             let execution_id = internal_call_id.clone();
                             let execution_context = tool_context.clone();
+                            let execution_args = tool_args.clone();
                             let (reply, result) = crate::rt::sync::oneshot::channel();
                             yield OwnedLoopItem::ForegroundWork(Box::pin(async move {
                                 let execution = match execution_hook {
-                                    Some(hook) => hook.run_foreground_tool(&execution_name, &execution_id, call, &execution_context).await,
+                                    Some(hook) => hook.run_foreground_tool(&execution_name, &execution_id, &execution_args, call, &execution_context).await,
                                     None => crate::session_hook::ForegroundResult::Settled(call(crate::tool::ToolCallEnvelope::default().with_extensions(execution_context.extensions().clone()), None).await),
                                 };
                                 let _ = reply.send(execution);

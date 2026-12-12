@@ -206,8 +206,14 @@ where
             });
             let execution = match hook.as_ref() {
                 Some(hook) => {
-                    hook.run_foreground_tool(&call.function.name, &internal_id, call_fn, &context)
-                        .await
+                    hook.run_foreground_tool(
+                        &call.function.name,
+                        &internal_id,
+                        &args,
+                        call_fn,
+                        &context,
+                    )
+                    .await
                 }
                 None => ForegroundResult::Settled(
                     call_fn(
