@@ -99,11 +99,13 @@ impl ConflictSurface {
 }
 
 /// One attempt scheduled by the deterministic conflict-graph wave allocator.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WaveAttempt {
     pub attempt_id: String,
     pub case_id: String,
     pub conflicts: ConflictSurface,
+    pub core_packs: Vec<String>,
+    pub enabled_core_packs: Vec<String>,
 }
 
 /// One conflict-free wave of attempts eligible to share a single server generation.
@@ -113,6 +115,33 @@ pub struct Wave {
     pub wave_id: String,
     pub attempt_ids: Vec<String>,
     pub reserved_keys: BTreeSet<ConflictKey>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub core_packs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub enabled_core_packs: Vec<String>,
+}
+
+/// Normalizes `(core_packs, enabled_core_packs)` to canonical starter coordinates
+/// (preserving unknown spellings verbatim) in deterministic sorted order.
+pub fn canonical_core_pack_profile(
+    core_packs: &[String],
+    enabled_core_packs: &[String],
+) -> (Vec<String>, Vec<String>) {
+    let bundle = gents_pack::pack::core_packs::StarterBundle::embedded();
+    let normalize = |items: &[String]| -> Vec<String> {
+        items
+            .iter()
+            .map(|coord| {
+                bundle
+                    .by_coordinate(coord)
+                    .map(|pack| pack.coordinate.to_owned())
+                    .unwrap_or_else(|| coord.trim().to_owned())
+            })
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    };
+    (normalize(core_packs), normalize(enabled_core_packs))
 }
 
 /// Complete conflict-free wave partition of a set of pooled attempts.
@@ -131,63 +160,79 @@ pub fn allocate_waves(attempts: &[WaveAttempt]) -> WavePlan {
 
 /// Variant of [`allocate_waves`] that also caps each wave at `max_wave_size`
 /// attempts when `Some(cap)` is given (a cap of `0` is clamped to `1`).
+///
+/// Attempts are partitioned deterministically by canonical
+/// `(core_packs, enabled_core_packs)` first so waves with different shared core
+/// packs never mix on the same server generation.
 pub fn allocate_waves_with_cap(attempts: &[WaveAttempt], max_wave_size: Option<usize>) -> WavePlan {
     if attempts.is_empty() {
         return WavePlan::default();
     }
     let cap = max_wave_size.map(|limit| limit.max(1));
-    let attempt_keys: Vec<BTreeSet<ConflictKey>> = attempts
-        .iter()
-        .map(|attempt| attempt.conflicts.keys())
-        .collect();
 
-    let mut inverted: RapidHashMap<&ConflictKey, Vec<usize>> = RapidHashMap::new();
-    for (index, keys) in attempt_keys.iter().enumerate() {
-        for key in keys {
-            inverted.entry(key).or_default().push(index);
-        }
+    let mut groups: BTreeMap<(Vec<String>, Vec<String>), Vec<&WaveAttempt>> = BTreeMap::new();
+    for attempt in attempts {
+        let profile = canonical_core_pack_profile(&attempt.core_packs, &attempt.enabled_core_packs);
+        groups.entry(profile).or_default().push(attempt);
     }
 
-    let mut degrees = vec![0usize; attempts.len()];
-    for (index, keys) in attempt_keys.iter().enumerate() {
-        let mut neighbors: RapidHashSet<usize> = RapidHashSet::new();
-        for key in keys {
-            if let Some(sharers) = inverted.get(key) {
-                for &other in sharers {
-                    if other != index {
-                        neighbors.insert(other);
+    let mut waves: Vec<Wave> = Vec::new();
+    for ((core_packs, enabled_core_packs), group) in groups {
+        let attempt_keys: Vec<BTreeSet<ConflictKey>> = group
+            .iter()
+            .map(|attempt| attempt.conflicts.keys())
+            .collect();
+
+        let mut inverted: RapidHashMap<&ConflictKey, Vec<usize>> = RapidHashMap::new();
+        for (index, keys) in attempt_keys.iter().enumerate() {
+            for key in keys {
+                inverted.entry(key).or_default().push(index);
+            }
+        }
+
+        let mut degrees = vec![0usize; group.len()];
+        for (index, keys) in attempt_keys.iter().enumerate() {
+            let mut neighbors: RapidHashSet<usize> = RapidHashSet::new();
+            for key in keys {
+                if let Some(sharers) = inverted.get(key) {
+                    for &other in sharers {
+                        if other != index {
+                            neighbors.insert(other);
+                        }
                     }
                 }
             }
+            degrees[index] = neighbors.len();
         }
-        degrees[index] = neighbors.len();
-    }
 
-    let mut order: Vec<usize> = (0..attempts.len()).collect();
-    order.sort_by(|&left, &right| {
-        (Reverse(degrees[left]), attempts[left].attempt_id.as_str())
-            .cmp(&(Reverse(degrees[right]), attempts[right].attempt_id.as_str()))
-    });
-
-    let mut waves: Vec<Wave> = Vec::new();
-    for index in order {
-        let keys = &attempt_keys[index];
-        let attempt_id = &attempts[index].attempt_id;
-        let chosen = waves.iter_mut().find(|wave| {
-            cap.is_none_or(|limit| wave.attempt_ids.len() < limit)
-                && wave.reserved_keys.is_disjoint(keys)
+        let mut order: Vec<usize> = (0..group.len()).collect();
+        order.sort_by(|&left, &right| {
+            (Reverse(degrees[left]), group[left].attempt_id.as_str())
+                .cmp(&(Reverse(degrees[right]), group[right].attempt_id.as_str()))
         });
-        if let Some(wave) = chosen {
-            wave.attempt_ids.push(attempt_id.clone());
-            wave.reserved_keys.extend(keys.iter().cloned());
-        } else {
-            let wave_index = waves.len();
-            waves.push(Wave {
-                wave_index,
-                wave_id: format!("wave-{wave_index:03}"),
-                attempt_ids: vec![attempt_id.clone()],
-                reserved_keys: keys.clone(),
+
+        let group_start = waves.len();
+        for index in order {
+            let keys = &attempt_keys[index];
+            let attempt_id = &group[index].attempt_id;
+            let chosen = waves[group_start..].iter_mut().find(|wave| {
+                cap.is_none_or(|limit| wave.attempt_ids.len() < limit)
+                    && wave.reserved_keys.is_disjoint(keys)
             });
+            if let Some(wave) = chosen {
+                wave.attempt_ids.push(attempt_id.clone());
+                wave.reserved_keys.extend(keys.iter().cloned());
+            } else {
+                let wave_index = waves.len();
+                waves.push(Wave {
+                    wave_index,
+                    wave_id: format!("wave-{wave_index:03}"),
+                    attempt_ids: vec![attempt_id.clone()],
+                    reserved_keys: keys.clone(),
+                    core_packs: core_packs.clone(),
+                    enabled_core_packs: enabled_core_packs.clone(),
+                });
+            }
         }
     }
 
@@ -334,6 +379,17 @@ fn inspect_fixture_document(collection: &str, document: &Value, surface: &mut Co
             if let Some(list) = document.get("collections").and_then(Value::as_array) {
                 for entry in list.iter().filter_map(Value::as_str) {
                     surface.record_app_collection(entry);
+                }
+            }
+        }
+        "Tools" => {
+            if let Some(datastore) = document.get("datastore").and_then(Value::as_object) {
+                for key in ["defra_query_collections", "write_collections"] {
+                    if let Some(list) = datastore.get(key).and_then(Value::as_array) {
+                        for entry in list.iter().filter_map(Value::as_str) {
+                            surface.record_app_collection(entry);
+                        }
+                    }
                 }
             }
         }
@@ -540,6 +596,7 @@ mod tests {
                 attempt_id: id.to_owned(),
                 case_id: id.to_owned(),
                 conflicts,
+                ..Default::default()
             }
         };
 
@@ -599,16 +656,19 @@ mod tests {
                 attempt_id: "case-1#t0".to_owned(),
                 case_id: "case-1".to_owned(),
                 conflicts: surface.clone(),
+                ..Default::default()
             },
             WaveAttempt {
                 attempt_id: "case-1#t1".to_owned(),
                 case_id: "case-1".to_owned(),
                 conflicts: surface.clone(),
+                ..Default::default()
             },
             WaveAttempt {
                 attempt_id: "case-1#t2".to_owned(),
                 case_id: "case-1".to_owned(),
                 conflicts: surface,
+                ..Default::default()
             },
         ];
 
@@ -674,11 +734,13 @@ mod tests {
                 attempt_id: "orders-case#0".to_owned(),
                 case_id: "orders-case".to_owned(),
                 conflicts: s0,
+                ..Default::default()
             },
             WaveAttempt {
                 attempt_id: "summary-view-case#0".to_owned(),
                 case_id: "summary-view-case".to_owned(),
                 conflicts: s1,
+                ..Default::default()
             },
         ]);
         assert_eq!(plan.wave_count, 2);
@@ -691,6 +753,7 @@ mod tests {
                 attempt_id: format!("pure-{i}"),
                 case_id: format!("pure-{i}"),
                 conflicts: ConflictSurface::default(),
+                ..Default::default()
             })
             .collect();
 
@@ -727,6 +790,57 @@ mod tests {
         assert!(
             surface.app_collections.is_empty(),
             "runtime collection Agent must not cause app-collection conflicts: {surface:?}"
+        );
+    }
+
+    #[test]
+    fn distinct_core_pack_profiles_partition_into_separate_deterministic_waves() {
+        let make = |id: &str, core: &[&str], enabled: &[&str]| WaveAttempt {
+            attempt_id: id.to_owned(),
+            case_id: id.to_owned(),
+            conflicts: ConflictSurface::default(),
+            core_packs: core.iter().map(|s| (*s).to_owned()).collect(),
+            enabled_core_packs: enabled.iter().map(|s| (*s).to_owned()).collect(),
+        };
+
+        let attempts = vec![
+            make("a1", &["gents/script", "gents/pack_builder"], &[]),
+            make("b1", &["gents/pack_builder"], &[]),
+            make("a2", &["pack_builder", "script"], &[]),
+            make("c1", &["gents/script"], &[]),
+            make("c2", &["gents/script"], &["gents/script"]),
+        ];
+        let mut reversed = attempts.clone();
+        reversed.reverse();
+
+        let fwd = allocate_waves(&attempts);
+        let rev = allocate_waves(&reversed);
+        assert_eq!(fwd, rev);
+        assert_eq!(fwd.wave_count, 4);
+        let shared = fwd
+            .waves
+            .iter()
+            .find(|w| w.attempt_ids.contains(&"a1".to_owned()))
+            .unwrap();
+        assert_eq!(shared.attempt_ids, vec!["a1", "a2"]);
+        assert_eq!(
+            shared.core_packs,
+            vec!["gents/pack_builder", "gents/script"]
+        );
+        assert!(shared.enabled_core_packs.is_empty());
+        let c1_wave = fwd
+            .waves
+            .iter()
+            .find(|w| w.attempt_ids.contains(&"c1".to_owned()))
+            .unwrap();
+        let c2_wave = fwd
+            .waves
+            .iter()
+            .find(|w| w.attempt_ids.contains(&"c2".to_owned()))
+            .unwrap();
+        assert_ne!(
+            c1_wave.wave_id, c2_wave.wave_id,
+            "identical core_packs with differing enabled_core_packs must separate into distinct waves"
         );
     }
 }

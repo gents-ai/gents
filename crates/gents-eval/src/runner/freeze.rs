@@ -120,12 +120,21 @@ pub async fn freeze(
     request: &RunRequest,
     isolation: Isolation,
 ) -> Result<FrozenRun> {
+    freeze_with_archives(access, request, isolation, gents_core_packs::archives()).await
+}
+
+pub(crate) async fn freeze_with_archives(
+    access: &ConfigAccess,
+    request: &RunRequest,
+    isolation: Isolation,
+    archives: gents::core_packs::Archives<'_>,
+) -> Result<FrozenRun> {
     validate_purpose(&request.purpose)?;
     validate_evaluator(&request.evaluator_did)?;
     validate_cell_identity(request)?;
     validate_seed_range(request)?;
     let definition = load_definition(access, &request.owner, &request.definition_id).await?;
-    validate_core_packs(&definition, gents_core_packs::archives())?;
+    validate_core_packs(&definition, archives)?;
     validate_harness(&definition)?;
     let case_ids = select_cases(request, &definition)?;
 
@@ -222,12 +231,32 @@ pub async fn freeze(
     })
 }
 
+#[cfg(test)]
 pub(crate) async fn thaw(
     access: &ConfigAccess,
     owner: &str,
     run_id: &str,
     runs_dir: &Path,
     isolation: Isolation,
+) -> Result<FrozenRun> {
+    thaw_with_archives(
+        access,
+        owner,
+        run_id,
+        runs_dir,
+        isolation,
+        gents_core_packs::archives(),
+    )
+    .await
+}
+
+pub(crate) async fn thaw_with_archives(
+    access: &ConfigAccess,
+    owner: &str,
+    run_id: &str,
+    runs_dir: &Path,
+    isolation: Isolation,
+    archives: gents::core_packs::Archives<'_>,
 ) -> Result<FrozenRun> {
     let record = load_run(access, owner, run_id)
         .await?
@@ -263,7 +292,7 @@ pub(crate) async fn thaw(
             definition
         }
     };
-    validate_core_packs(&definition, gents_core_packs::archives())?;
+    validate_core_packs(&definition, archives)?;
 
     let mut cells = Vec::with_capacity(record.origin.cells.len());
     for spec in &record.origin.cells {

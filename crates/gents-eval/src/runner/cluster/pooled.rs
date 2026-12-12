@@ -46,6 +46,24 @@ pub struct PooledWaveSpec {
     /// [`PooledTenantProvisioner::prepare_wave_home`] to provision every
     /// tenant on the wave's bootstrap store before the shared server boots.
     pub trials: Vec<TrialSpec>,
+    /// Canonical starter core packs shared read-only by every trial in this wave.
+    pub core_packs: Vec<String>,
+    /// Canonical enabled starter core packs shared by every trial in this wave.
+    pub enabled_core_packs: Vec<String>,
+    /// Maximum number of trials the runner may execute concurrently inside this wave.
+    pub trial_concurrency: usize,
+}
+
+impl PooledWaveSpec {
+    /// Effective concurrent trials this wave server must serve simultaneously.
+    pub fn effective_concurrency(&self) -> usize {
+        let tenants = self.trials.len().max(self.co_tenants.len()).max(1);
+        if self.trial_concurrency == 0 {
+            tenants
+        } else {
+            tenants.min(self.trial_concurrency).max(1)
+        }
+    }
 }
 
 /// One tenant leased on a shared pooled server generation for a single trial.
@@ -80,6 +98,7 @@ pub struct WaveBootstrapContext<'a> {
     pub operator_identity: &'a Arc<dyn NodeIdentity>,
     pub operator_capability: &'a ClientSigningCapability,
     pub spec: &'a PooledWaveSpec,
+    pub core_pack_archives: gents::core_packs::Archives<'a>,
 }
 
 /// Borrowed view of the live shared server backing a pooled wave.
@@ -189,12 +208,14 @@ struct WaveBootParams<'a> {
     operator_identity: Arc<dyn NodeIdentity>,
     operator_capability: ClientSigningCapability,
     provisioner: &'a dyn PooledTenantProvisioner,
+    core_pack_archives: gents::core_packs::Archives<'a>,
     edge: &'a edge::Edge,
 }
 
 impl PooledServerGeneration {
     /// Boots one fresh `gents runtime server` child process (`--bash-mode off`,
     /// `--p2p-transport none`) for a pooled wave.
+    #[allow(clippy::too_many_arguments)]
     pub async fn boot_child_process(
         binary: &Path,
         waves_root: &Path,
@@ -202,6 +223,7 @@ impl PooledServerGeneration {
         operator_identity: Arc<dyn NodeIdentity>,
         operator_capability: ClientSigningCapability,
         provisioner: &dyn PooledTenantProvisioner,
+        core_pack_archives: gents::core_packs::Archives<'_>,
         edge: &edge::Edge,
     ) -> Result<Self> {
         let server_id = format!(
@@ -219,6 +241,7 @@ impl PooledServerGeneration {
                 operator_identity,
                 operator_capability,
                 provisioner,
+                core_pack_archives,
                 edge,
             },
         )
@@ -242,6 +265,7 @@ impl PooledServerGeneration {
             operator_identity,
             operator_capability,
             provisioner,
+            core_pack_archives,
             edge,
         } = params;
         let home_dir = wave_dir.join("home");
@@ -266,6 +290,7 @@ impl PooledServerGeneration {
                 operator_identity: &operator_identity,
                 operator_capability: &operator_capability,
                 spec,
+                core_pack_archives,
             })
             .await;
         let shutdown_result = home.node.shutdown().await;
@@ -327,6 +352,7 @@ impl PooledServerGeneration {
     }
 
     /// Boots one fresh in-process runtime server (`BashMode::Off`) for a pooled wave.
+    #[allow(clippy::too_many_arguments)]
     pub async fn boot_in_process(
         runtime_options: &DocumentRuntimeOptions,
         waves_root: &Path,
@@ -334,6 +360,7 @@ impl PooledServerGeneration {
         operator_identity: Arc<dyn NodeIdentity>,
         operator_capability: ClientSigningCapability,
         provisioner: &dyn PooledTenantProvisioner,
+        core_pack_archives: gents::core_packs::Archives<'_>,
         edge: &edge::Edge,
     ) -> Result<Self> {
         let server_id = format!(
@@ -351,6 +378,7 @@ impl PooledServerGeneration {
                 operator_identity,
                 operator_capability,
                 provisioner,
+                core_pack_archives,
                 edge,
             },
         )
@@ -377,6 +405,7 @@ impl PooledServerGeneration {
             operator_identity,
             operator_capability,
             provisioner,
+            core_pack_archives,
             edge,
         } = params;
         let home_dir = wave_dir.join("home");
@@ -401,6 +430,7 @@ impl PooledServerGeneration {
                 operator_identity: &operator_identity,
                 operator_capability: &operator_capability,
                 spec,
+                core_pack_archives,
             })
             .await
         {

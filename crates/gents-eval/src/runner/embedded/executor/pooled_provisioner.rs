@@ -4,14 +4,19 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use gents_documents::inference_defaults::{DEFAULT_MAX_CONCURRENT, DEFAULT_MAX_QUEUE_DEPTH};
 use gents_documents::{
     collection_supports_tenant_id, DesiredStateApplyDocument, DesiredStateApplyPlan,
-    InferenceSampling, PackConfig,
+    InferenceSampling, PackConfig, PluginToolRef, SkillDocument,
 };
+use gents_pack::pack::core_packs::{enabled_wiring, init_wiring, StarterBundle};
 use gents_pack::pack::{
-    digest_declared_assets, load_pack_install_config_with_provisioner, AgentProvisioner,
-    InstalledVia, PackInstallOptions, PackManifest,
+    declared_paths, digest_declared_assets, load_pack_config,
+    load_pack_install_config_with_provisioner, AgentProvisioner, InstalledVia, PackInstallOptions,
+    PackManifest,
 };
+use gents_pack::plugin::install::install_pack_plugins;
+use gents_pack::plugin::Manifold;
 use gents_store::collection::Collection;
 use gents_store::config_client::{ClientSigningCapability, ConfigAccess, NodePermission};
 use gents_store::identity::{
@@ -26,11 +31,47 @@ use super::install::{
     apply, bind_fixture_actors, bind_fixture_owner, create_document, desired, frozen_slot_bindings,
     install_schema, object, own, read_pack, trusted_fixture_schema, workspace_path,
 };
+use crate::runner::cluster::wave::canonical_core_pack_profile;
 use crate::runner::cluster::{
-    authenticated_graphql_access, LeasedTenant, PooledTenantProvisioner, PooledWorkload,
-    SharedWaveServer, TenantHandle, WaveBootstrapContext,
+    authenticated_graphql_access, extract_conflict_surface_from_spec, LeasedTenant,
+    PooledTenantProvisioner, PooledWorkload, SharedWaveServer, TenantHandle, WaveBootstrapContext,
 };
 use crate::runner::executor::{InferenceBinding, TrialSpec};
+
+const TENANT_RUNTIME_POLICY_RESOURCES: &[&str] = &[
+    "sessions",
+    "delivered_requests",
+    "session_interrupts",
+    "goal_controls",
+    "goal_receipts",
+    "goal_policies",
+    "request_retry_budgets",
+    "children",
+    "agent_children",
+    "agent_memory",
+    "agent_memory_facts",
+];
+
+fn tenant_runtime_query_collections() -> BTreeSet<String> {
+    let mut collections: BTreeSet<String> = Collection::ALL
+        .into_iter()
+        .filter(|collection| collection_supports_tenant_id(*collection))
+        .map(|collection| collection.graphql_type().to_owned())
+        .collect();
+    for (name, resource) in gents_protocol::schemas::IDENTITY_POLICY_BINDINGS {
+        if TENANT_RUNTIME_POLICY_RESOURCES.contains(resource) {
+            collections.insert((*name).to_owned());
+        }
+    }
+    collections.insert(gents_protocol::schemas::MAILBOX_ITEM_NAME.to_owned());
+    collections
+}
+
+#[derive(Default)]
+struct PreparedCorePacks {
+    plugins: Vec<PluginToolRef>,
+    skills: Vec<SkillDocument>,
+}
 
 struct PreparedTenant {
     tenant_id: String,
@@ -100,6 +141,9 @@ impl PooledTenantProvisioner for MultiTenantProvisioner {
             ctx.home.node.clone(),
             ::identity::Did::new(ctx.operator_identity.did())?,
         );
+        let wave_core_packs = prepare_wave_core_packs(ctx)
+            .await
+            .with_context(|| format!("installing shared core packs for wave {}", ctx.wave_id))?;
         let mut installed_backends: BTreeMap<String, (Value, String)> = BTreeMap::new();
         let mut wave_prepared: Vec<(String, PreparedTenant)> =
             Vec::with_capacity(ctx.spec.trials.len());
@@ -110,6 +154,7 @@ impl PooledTenantProvisioner for MultiTenantProvisioner {
                 ctx,
                 spec,
                 &tenant_id,
+                &wave_core_packs,
                 &node_admin_access,
                 &runtime_nac_access,
                 &planning_access,
@@ -187,10 +232,12 @@ impl PooledTenantProvisioner for MultiTenantProvisioner {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn provision_one_tenant(
     ctx: &WaveBootstrapContext<'_>,
     spec: &TrialSpec,
     tenant_id: &str,
+    wave_core_packs: &PreparedCorePacks,
     node_admin_access: &ConfigAccess,
     runtime_nac_access: &ConfigAccess,
     planning_access: &ConfigAccess,
@@ -229,6 +276,7 @@ async fn provision_one_tenant(
         node_did,
         tenant_id,
         &spec.inference,
+        ctx.spec.effective_concurrency(),
         installed_backends,
     )
     .await?;
@@ -258,10 +306,6 @@ async fn provision_one_tenant(
     anyhow::ensure!(
         manifest.metadata.plugins.is_empty(),
         "pooled tenant mode refuses subject packs with plugins"
-    );
-    anyhow::ensure!(
-        spec.core_packs.is_empty() && spec.enabled_core_packs.is_empty(),
-        "pooled tenant mode refuses core packs; route to Dedicated"
     );
 
     let provisioner = AgentProvisioner::local(&ctx.home.node, ctx.home.node_identity.as_ref());
@@ -295,8 +339,8 @@ async fn provision_one_tenant(
     let mut config = bound
         .bind_inference(&manifest, &slots)
         .context("applying pooled pack inference bindings")?;
-    clamp_pack_tools_to_tenant_ceiling(&mut config);
 
+    let mut pack_schemas = Vec::with_capacity(manifest.schemas.len());
     let mut policy_app_collections = BTreeSet::new();
     for path in &manifest.schemas {
         let bytes = assets
@@ -304,11 +348,19 @@ async fn provision_one_tenant(
             .with_context(|| format!("pack has no schema asset {path:?}"))?;
         let sdl =
             std::str::from_utf8(bytes).with_context(|| format!("decoding pack schema {path:?}"))?;
+        pack_schemas.push(sdl.to_owned());
         record_policy_collections(sdl, &mut policy_app_collections);
         install_schema(runtime_nac_access, sdl)
             .await
             .with_context(|| format!("installing pack schema {path:?}"))?;
     }
+
+    let query_allowlist = tenant_query_allowlist(spec, &pack_schemas);
+    scope_pack_tools_defra_query(&mut config, &query_allowlist);
+    clamp_pack_tools_to_tenant_ceiling(&mut config);
+    attach_core_packs_to_tenant_config(&mut config, &agent_did, wave_core_packs)
+        .context("wiring shared core packs onto pooled tenant config")?;
+    clamp_pack_tools_to_tenant_ceiling(&mut config);
 
     // Tenant configuration documents (`Agent`, `Tools`, `AgentContext`,
     // `InferenceProfile`, `InferenceSampling`, ...) include `Agent` and `Tools`
@@ -441,6 +493,7 @@ async fn provision_one_tenant(
             workspace: &workspace_root,
             manifest: &manifest,
             assets: &assets,
+            query_allowlist: &query_allowlist,
         },
         &fixtures,
         &mut policy_app_collections,
@@ -508,18 +561,21 @@ async fn ensure_shared_backend(
     node_did: &str,
     tenant_id: &str,
     binding: &InferenceBinding,
+    wave_concurrency: usize,
     installed_backends: &mut BTreeMap<String, (Value, String)>,
 ) -> Result<(String, String)> {
-    let mut backend = binding.backend.clone();
-    own(&mut backend, "InferenceBackend", node_did)?;
-    let requested_id = backend
+    let mut normalized_backend = binding.backend.clone();
+    own(&mut normalized_backend, "InferenceBackend", node_did)?;
+    let requested_id = normalized_backend
         .get("backend_id")
         .and_then(Value::as_str)
         .context("pooled trial InferenceBackend has no backend_id")?
         .to_owned();
 
     let effective_id = match installed_backends.get(&requested_id) {
-        Some((existing_value, existing_doc_id)) if *existing_value == backend => {
+        Some((existing_normalized, existing_doc_id))
+            if *existing_normalized == normalized_backend =>
+        {
             return Ok((requested_id, existing_doc_id.clone()));
         }
         Some(_) => {
@@ -530,8 +586,10 @@ async fn ensure_shared_backend(
         None => requested_id,
     };
 
+    let mut scaled_backend = normalized_backend.clone();
+    scale_shared_backend_concurrency(&mut scaled_backend, wave_concurrency)?;
     let plan =
-        DesiredStateApplyPlan::new(vec![desired(Collection::InferenceBackend, backend.clone())])?;
+        DesiredStateApplyPlan::new(vec![desired(Collection::InferenceBackend, scaled_backend)])?;
     apply(node_admin_access, "eval.pooled.install_backend", &plan)
         .await
         .context("installing shared node-level inference backend")?;
@@ -557,7 +615,10 @@ async fn ensure_shared_backend(
         })
         .await?;
 
-    installed_backends.insert(effective_id.clone(), (backend, backend_doc_id.clone()));
+    installed_backends.insert(
+        effective_id.clone(),
+        (normalized_backend, backend_doc_id.clone()),
+    );
     Ok((effective_id, backend_doc_id))
 }
 
@@ -696,6 +757,7 @@ struct TenantFixtureContext<'a> {
     workspace: &'a Path,
     manifest: &'a PackManifest,
     assets: &'a BTreeMap<String, Vec<u8>>,
+    query_allowlist: &'a [String],
 }
 
 async fn install_tenant_fixtures(
@@ -726,6 +788,9 @@ async fn install_tenant_fixtures(
                 && gents_protocol::schemas::identity_policy_resource(collection.graphql_type())
                     == Some("configuration")
         }) {
+            if collection == Collection::Tools {
+                scope_tools_json_defra_query(&mut document, ctx.query_allowlist);
+            }
             tag_tenant_id(&mut document, collection, ctx.tenant_id);
             configuration_docs.push(desired(collection, document));
             continue;
@@ -771,4 +836,595 @@ async fn install_tenant_fixtures(
     }
 
     Ok(policy_app_doc_ids)
+}
+
+async fn prepare_wave_core_packs(ctx: &WaveBootstrapContext<'_>) -> Result<PreparedCorePacks> {
+    let (wave_core, wave_enabled) = resolve_wave_core_pack_profile(ctx)?;
+    let bundle = StarterBundle::embedded();
+    let enabled_set: BTreeSet<&str> = wave_enabled.iter().map(String::as_str).collect();
+    for coordinate in &wave_enabled {
+        let pack = bundle.by_coordinate(coordinate).with_context(|| {
+            format!("pooled wave refuses non-starter enabled core pack {coordinate:?}")
+        })?;
+        anyhow::ensure!(
+            !enabled_wiring(pack.profile).consent_dynamic,
+            "pooled wave refuses opt-in dynamic core pack {coordinate:?}; route to Dedicated"
+        );
+    }
+
+    let mut prepared = PreparedCorePacks::default();
+    let mut seen_plugins: BTreeSet<String> = BTreeSet::new();
+    let mut seen_skills: BTreeSet<String> = BTreeSet::new();
+    let sealed = Manifold::sealed();
+
+    let mut wave_packs: BTreeSet<&str> = wave_core.iter().map(String::as_str).collect();
+    wave_packs.extend(wave_enabled.iter().map(String::as_str));
+
+    for coordinate in wave_packs {
+        let pack = bundle
+            .by_coordinate(coordinate)
+            .with_context(|| format!("pooled wave refuses non-starter core pack {coordinate:?}"))?;
+        let wiring = if enabled_set.contains(pack.coordinate) {
+            enabled_wiring(pack.profile)
+        } else {
+            init_wiring(pack.profile)
+        };
+        anyhow::ensure!(
+            !wiring.consent_dynamic,
+            "pooled wave refuses opt-in dynamic core pack {}; route to Dedicated",
+            pack.coordinate
+        );
+        if !wiring.wired {
+            continue;
+        }
+        let source = gents::core_packs::resolve(
+            ctx.home.path(),
+            pack.coordinate,
+            ctx.core_pack_archives,
+            None,
+        )
+        .await
+        .with_context(|| format!("resolving shared core pack {}", pack.coordinate))?;
+        let resolved = source.resolved_pack();
+        let manifest = resolved.manifest();
+
+        if !manifest.metadata.plugins.is_empty() {
+            let mut plugin_assets: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+            for path in declared_paths(manifest) {
+                plugin_assets.insert(path.clone(), resolved.asset(&path)?.to_vec());
+            }
+            let home_path = ctx.home.path().to_path_buf();
+            let manifest_clone = manifest.clone();
+            let pack_digest = resolved.digest().to_owned();
+            let installed = nuclei::task::spawn_blocking(move || {
+                install_pack_plugins(
+                    &home_path,
+                    &manifest_clone,
+                    &pack_digest,
+                    |path| {
+                        plugin_assets
+                            .get(path)
+                            .map(Vec::as_slice)
+                            .with_context(|| format!("core pack missing asset {path:?}"))
+                    },
+                    true,
+                )
+            })
+            .await
+            .with_context(|| {
+                format!(
+                    "installing shared core pack plugins for {}",
+                    pack.coordinate
+                )
+            })?;
+
+            for plugin in installed {
+                if !plugin_safe_for_tenant_engineer(&plugin, &sealed) {
+                    tracing::debug!(
+                        wave_id = %ctx.wave_id,
+                        pack = %pack.coordinate,
+                        plugin = %plugin.name,
+                        "skipping host-effect or job core-pack plugin for TenantEngineer"
+                    );
+                    continue;
+                }
+                let plugin_coord = format!("{}/{}", plugin.namespace, plugin.name);
+                if seen_plugins.insert(plugin_coord.clone()) {
+                    prepared.plugins.push(PluginToolRef {
+                        plugin: plugin_coord,
+                        digest: Some(plugin.digest),
+                        tool_calls: wiring.tool_calls,
+                        input_fields: Vec::new(),
+                        job: None,
+                    });
+                }
+            }
+        }
+
+        if manifest.config.is_some() {
+            let pack_config = load_pack_config(
+                manifest,
+                &PackInstallOptions {
+                    node_did: ctx.node_did.to_owned(),
+                },
+                &|path| Ok(resolved.asset(path)?.to_vec()),
+                &crate::runner::freeze::pack::eval_pack_env_var,
+            )
+            .with_context(|| format!("loading config from shared core pack {}", pack.coordinate))?;
+            for skill in pack_config.skills {
+                if seen_skills.insert(skill.skill_id.clone()) {
+                    prepared.skills.push(skill);
+                }
+            }
+        }
+    }
+
+    Ok(prepared)
+}
+
+fn resolve_wave_core_pack_profile(
+    ctx: &WaveBootstrapContext<'_>,
+) -> Result<(Vec<String>, Vec<String>)> {
+    let profile = if ctx.spec.core_packs.is_empty()
+        && ctx.spec.enabled_core_packs.is_empty()
+        && !ctx.spec.trials.is_empty()
+    {
+        canonical_core_pack_profile(
+            &ctx.spec.trials[0].core_packs,
+            &ctx.spec.trials[0].enabled_core_packs,
+        )
+    } else {
+        canonical_core_pack_profile(&ctx.spec.core_packs, &ctx.spec.enabled_core_packs)
+    };
+    for trial in &ctx.spec.trials {
+        let trial_profile =
+            canonical_core_pack_profile(&trial.core_packs, &trial.enabled_core_packs);
+        anyhow::ensure!(
+            trial_profile == profile,
+            "pooled wave {} mixes core pack profiles: wave={:?}, trial {}={:?}",
+            ctx.wave_id,
+            profile,
+            trial.trial_id,
+            trial_profile
+        );
+    }
+    Ok(profile)
+}
+
+fn plugin_safe_for_tenant_engineer(
+    installed: &gents_pack::plugin::store::InstalledPlugin,
+    sealed: &Manifold,
+) -> bool {
+    let ceiling = installed.ceiling();
+    !installed.declaration.job.0
+        && installed.declaration.service.is_none()
+        && !ceiling.child_process
+        && ceiling.fs == sealed.fs
+        && ceiling.env == sealed.env
+}
+
+fn surface_tool_names_in_pack(config: &PackConfig, tools: &gents_documents::Tools) -> Vec<String> {
+    let Some(ids) = tools
+        .datastore
+        .as_ref()
+        .and_then(|datastore| datastore.datastore_tool_surface_ids.as_deref())
+        .filter(|ids| !ids.is_empty())
+    else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    for id in ids {
+        let Some(surface) = config
+            .datastore_tool_surfaces
+            .iter()
+            .find(|surface| surface.surface_id == *id && surface.enabled)
+        else {
+            continue;
+        };
+        for entry in surface.entries.as_deref().unwrap_or(&[]) {
+            let name = entry.tool_name();
+            if !names.iter().any(|existing| existing == name) {
+                names.push(name.to_owned());
+            }
+        }
+    }
+    names
+}
+
+fn attach_core_packs_to_tenant_config(
+    config: &mut PackConfig,
+    agent_did: &str,
+    core_packs: &PreparedCorePacks,
+) -> Result<()> {
+    if core_packs.skills.is_empty() && core_packs.plugins.is_empty() {
+        return Ok(());
+    }
+    let mut existing_skills: BTreeSet<String> =
+        config.skills.iter().map(|s| s.skill_id.clone()).collect();
+    for skill in &core_packs.skills {
+        if existing_skills.insert(skill.skill_id.clone()) {
+            config.skills.push(skill.clone());
+        }
+    }
+    let context_id = config
+        .agents
+        .iter()
+        .find(|agent| agent.agent_did == agent_did)
+        .and_then(|agent| agent.context_id.clone())
+        .with_context(|| {
+            format!(
+                "pooled agent {agent_did} has no context_id to attach shared core-pack skills/plugins"
+            )
+        })?;
+    let context = config
+        .contexts
+        .iter_mut()
+        .find(|context| context.context_id == context_id)
+        .with_context(|| {
+            format!(
+                "pooled agent {agent_did} references missing AgentContext {context_id:?} while wiring shared core packs"
+            )
+        })?;
+    for skill in &core_packs.skills {
+        if !context.skill_ids.iter().any(|id| id == &skill.skill_id) {
+            context.skill_ids.push(skill.skill_id.clone());
+        }
+    }
+    if core_packs.plugins.is_empty() {
+        return Ok(());
+    }
+    let tools_id = context.tools_id.clone().with_context(|| {
+        format!(
+            "pooled agent {agent_did} context {context_id:?} has no tools_id to wire shared core-pack plugins"
+        )
+    })?;
+    let tools_index = config
+        .tools
+        .iter()
+        .position(|tools| tools.tools_id == tools_id)
+        .with_context(|| {
+            format!(
+                "pooled agent {agent_did} context {context_id:?} references missing Tools {tools_id:?} while wiring shared core-pack plugins"
+            )
+        })?;
+    let surface_tools = surface_tool_names_in_pack(config, &config.tools[tools_index]);
+    let tools = &mut config.tools[tools_index];
+    let before = tools.clone();
+    let plugins = tools
+        .integrations
+        .get_or_insert_with(Default::default)
+        .plugins
+        .get_or_insert_with(Vec::new);
+    for core_plugin in &core_packs.plugins {
+        if let Some(existing) = plugins
+            .iter_mut()
+            .find(|entry| entry.plugin == core_plugin.plugin)
+        {
+            *existing = core_plugin.clone();
+        } else {
+            plugins.push(core_plugin.clone());
+        }
+    }
+    tools.list_hidden_after_wiring_with_surface_tools(&before, &surface_tools, &surface_tools);
+    tools.validate()?;
+    Ok(())
+}
+
+fn tenant_query_allowlist(spec: &TrialSpec, pack_schemas: &[String]) -> Vec<String> {
+    let mut allowed = tenant_runtime_query_collections();
+    let surface = extract_conflict_surface_from_spec(spec, pack_schemas);
+    allowed.extend(surface.app_collections);
+    allowed.into_iter().collect()
+}
+
+fn scope_pack_tools_defra_query(config: &mut PackConfig, allowlist: &[String]) {
+    if allowlist.is_empty() {
+        return;
+    }
+    for tools in &mut config.tools {
+        if let Some(datastore) = tools.datastore.as_mut() {
+            if datastore.enable_defra_query == Some(true)
+                && datastore
+                    .defra_query_collections
+                    .as_ref()
+                    .is_none_or(Vec::is_empty)
+            {
+                datastore.defra_query_collections = Some(allowlist.to_vec());
+            }
+        }
+    }
+}
+
+fn scope_tools_json_defra_query(document: &mut Value, allowlist: &[String]) {
+    if allowlist.is_empty() {
+        return;
+    }
+    let Some(datastore) = document.get_mut("datastore").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let enabled = datastore.get("enable_defra_query").and_then(Value::as_bool) == Some(true);
+    let empty_allowlist = datastore
+        .get("defra_query_collections")
+        .and_then(Value::as_array)
+        .is_none_or(Vec::is_empty);
+    if enabled && empty_allowlist {
+        datastore.insert("defra_query_collections".to_owned(), json!(allowlist));
+    }
+}
+
+pub(crate) fn scaled_shared_backend_max_concurrent(
+    base_per_trial: Option<i64>,
+    wave_concurrency: usize,
+) -> i64 {
+    let active_trials = i64::try_from(wave_concurrency.max(1)).unwrap_or(i64::MAX);
+    let per_trial = base_per_trial
+        .filter(|&value| value > 0)
+        .unwrap_or(DEFAULT_MAX_CONCURRENT)
+        .max(1);
+    per_trial.saturating_mul(active_trials)
+}
+
+fn scale_shared_backend_concurrency(backend: &mut Value, wave_concurrency: usize) -> Result<()> {
+    let obj = object(backend, "InferenceBackend")?;
+    let active_trials = i64::try_from(wave_concurrency.max(1)).unwrap_or(i64::MAX);
+    let base_per_trial = obj.get("max_concurrent").and_then(Value::as_i64);
+    let scaled = scaled_shared_backend_max_concurrent(base_per_trial, wave_concurrency);
+    obj.insert("max_concurrent".to_owned(), json!(scaled));
+    match obj.get("max_queue_depth").and_then(Value::as_i64) {
+        Some(0) => {}
+        Some(existing) if existing > 0 => {
+            obj.insert(
+                "max_queue_depth".to_owned(),
+                json!(existing.saturating_mul(active_trials)),
+            );
+        }
+        Some(_) => {}
+        None if active_trials > 1 => {
+            obj.insert(
+                "max_queue_depth".to_owned(),
+                json!(DEFAULT_MAX_QUEUE_DEPTH.saturating_mul(active_trials)),
+            );
+        }
+        None => {}
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gents_documents::{BuiltInTools, DatastoreTools, SelfConfigTools, Tools};
+
+    #[test]
+    fn shared_backend_max_concurrent_scales_with_wave_concurrency() {
+        assert_eq!(
+            scaled_shared_backend_max_concurrent(None, 1),
+            DEFAULT_MAX_CONCURRENT
+        );
+        assert_eq!(
+            scaled_shared_backend_max_concurrent(None, 2),
+            scaled_shared_backend_max_concurrent(Some(DEFAULT_MAX_CONCURRENT), 2)
+        );
+        assert_eq!(
+            scaled_shared_backend_max_concurrent(None, 16),
+            DEFAULT_MAX_CONCURRENT * 16
+        );
+        assert_eq!(scaled_shared_backend_max_concurrent(Some(2), 8), 16);
+        assert_eq!(scaled_shared_backend_max_concurrent(Some(1), 16), 16);
+
+        let mut backend = json!({
+            "backend_id": "b1",
+            "name": "B1",
+            "provider_kind": "OpenAiCompatible",
+            "endpoint": "http://127.0.0.1:8080/v1",
+            "auth": { "kind": "unauthenticated" }
+        });
+        scale_shared_backend_concurrency(&mut backend, 16).unwrap();
+        assert_eq!(
+            backend["max_concurrent"],
+            json!(DEFAULT_MAX_CONCURRENT * 16)
+        );
+        assert_eq!(
+            backend["max_queue_depth"],
+            json!(DEFAULT_MAX_QUEUE_DEPTH * 16)
+        );
+
+        let mut fail_fast = json!({
+            "backend_id": "b2",
+            "name": "B2",
+            "provider_kind": "OpenAiCompatible",
+            "endpoint": "http://127.0.0.1:8080/v1",
+            "auth": { "kind": "unauthenticated" },
+            "max_concurrent": 2,
+            "max_queue_depth": 0
+        });
+        scale_shared_backend_concurrency(&mut fail_fast, 8).unwrap();
+        assert_eq!(fail_fast["max_concurrent"], json!(16));
+        assert_eq!(fail_fast["max_queue_depth"], json!(0));
+
+        let mut bounded_queue = json!({
+            "backend_id": "b3",
+            "name": "B3",
+            "provider_kind": "OpenAiCompatible",
+            "endpoint": "http://127.0.0.1:8080/v1",
+            "auth": { "kind": "unauthenticated" },
+            "max_concurrent": 1,
+            "max_queue_depth": 5
+        });
+        scale_shared_backend_concurrency(&mut bounded_queue, 4).unwrap();
+        assert_eq!(bounded_queue["max_concurrent"], json!(4));
+        assert_eq!(bounded_queue["max_queue_depth"], json!(20));
+    }
+
+    #[test]
+    fn tenant_runtime_query_collections_match_real_schema_and_exclude_node_and_secret_collections()
+    {
+        let collections = tenant_runtime_query_collections();
+        assert!(collections.contains("Agent"));
+        assert!(collections.contains("AgentSessionGoalControl"));
+        assert!(collections.contains("GoalStopPolicy"));
+        assert!(collections.contains("AgentSessionGoalReceipt"));
+        assert!(collections.contains("AgentMemory"));
+        assert!(collections.contains("AgentMemoryProblem"));
+        assert!(collections.contains("MailboxItem"));
+        for forbidden in [
+            "Node",
+            "BackendCredential",
+            "OAuthCredential",
+            "PackSecret",
+            "Tenant",
+            "TenantRegistration",
+            "InferenceBackend",
+            "ToolServiceRegistry",
+            "WorkspaceRoot",
+            "PackInstallation",
+            "GoalControl",
+            "GoalPolicy",
+            "GoalReceipt",
+            "AgentMemoryFact",
+        ] {
+            assert!(
+                !collections.contains(forbidden),
+                "unexpected collection {forbidden:?} in tenant_runtime_query_collections"
+            );
+        }
+        for name in &collections {
+            assert!(
+                gents_store::schema::catalog::is_runtime_collection(name),
+                "derived tenant query collection {name:?} is not a real runtime collection"
+            );
+        }
+    }
+
+    #[test]
+    fn core_pack_skills_and_pinned_plugins_survive_tenant_tools_ceiling_clamp_and_hide_script_tools(
+    ) {
+        let mut config = PackConfig {
+            agents: vec![serde_json::from_value(json!({
+                "agent_did": "did:key:eng",
+                "node_did": "did:key:node",
+                "creation_nonce": "nonce-1",
+                "context_id": "eng-ctx",
+                "inference_profile_id": "prof-1",
+                "enabled": true
+            }))
+            .unwrap()],
+            contexts: vec![serde_json::from_value(json!({
+                "context_id": "eng-ctx",
+                "node_did": "did:key:node",
+                "tools_id": "eng-tools"
+            }))
+            .unwrap()],
+            tools: vec![Tools {
+                tools_id: "eng-tools".to_owned(),
+                node_did: "did:key:node".to_owned(),
+                built_ins: Some(BuiltInTools {
+                    enable_session_history_tool: Some(true),
+                    enable_memory_tool: Some(true),
+                    ..Default::default()
+                }),
+                datastore: Some(DatastoreTools {
+                    enable_defra_query: Some(true),
+                    ..Default::default()
+                }),
+                self_config: Some(SelfConfigTools {
+                    enable_self_config: Some(true),
+                    self_config_categories: Some(vec![
+                        "agent".to_owned(),
+                        "tools".to_owned(),
+                        "automation".to_owned(),
+                        "policy".to_owned(),
+                    ]),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let expected_digest =
+            "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let core_packs = PreparedCorePacks {
+            plugins: vec![PluginToolRef {
+                plugin: "gents/script".to_owned(),
+                digest: Some(expected_digest.to_owned()),
+                tool_calls: true,
+                input_fields: Vec::new(),
+                job: None,
+            }],
+            skills: vec![serde_json::from_value(json!({
+                "skill_id": "gents::pack_authoring",
+                "node_did": "did:key:node",
+                "name": "pack_authoring",
+                "description": "Build packs",
+                "instructions": "Follow rules"
+            }))
+            .unwrap()],
+        };
+
+        scope_pack_tools_defra_query(&mut config, &["Agent".to_owned(), "Order".to_owned()]);
+        clamp_pack_tools_to_tenant_ceiling(&mut config);
+        attach_core_packs_to_tenant_config(&mut config, "did:key:eng", &core_packs).unwrap();
+        clamp_pack_tools_to_tenant_ceiling(&mut config);
+
+        assert_eq!(config.skills.len(), 1);
+        assert_eq!(config.contexts[0].skill_ids, vec!["gents::pack_authoring"]);
+        let clamped_tools = &config.tools[0];
+        let plugins = clamped_tools
+            .integrations
+            .as_ref()
+            .and_then(|i| i.plugins.as_ref())
+            .expect("pinned gents/script plugin must survive tenant ceiling clamp");
+        assert_eq!(plugins.len(), 1);
+        assert_eq!(plugins[0].plugin, "gents/script");
+        assert_eq!(plugins[0].digest.as_deref(), Some(expected_digest));
+        assert!(plugins[0].tool_calls);
+        let ds = clamped_tools.datastore.as_ref().unwrap();
+        assert_eq!(ds.enable_defra_query, Some(true));
+        assert_eq!(
+            ds.defra_query_collections.as_deref(),
+            Some(&["Agent".to_owned(), "Order".to_owned()][..])
+        );
+        assert!(
+            clamped_tools
+                .hidden_tool_names
+                .iter()
+                .any(|name| name == "db"),
+            "wiring gents/script must apply presentation hiding identically to dedicated wiring: {:?}",
+            clamped_tools.hidden_tool_names
+        );
+    }
+
+    #[test]
+    fn attach_core_packs_fails_explicitly_when_agent_lacks_tools_for_plugins() {
+        let mut config = PackConfig {
+            agents: vec![serde_json::from_value(json!({
+                "agent_did": "did:key:eng",
+                "node_did": "did:key:node",
+                "creation_nonce": "nonce-1",
+                "context_id": "eng-ctx",
+                "inference_profile_id": "prof-1",
+                "enabled": true
+            }))
+            .unwrap()],
+            contexts: vec![serde_json::from_value(json!({
+                "context_id": "eng-ctx",
+                "node_did": "did:key:node"
+            }))
+            .unwrap()],
+            ..Default::default()
+        };
+        let core_packs = PreparedCorePacks {
+            plugins: vec![PluginToolRef {
+                plugin: "gents/script".to_owned(),
+                digest: Some("sha256:deadbeef".to_owned()),
+                tool_calls: true,
+                input_fields: Vec::new(),
+                job: None,
+            }],
+            skills: Vec::new(),
+        };
+        let err = attach_core_packs_to_tenant_config(&mut config, "did:key:eng", &core_packs)
+            .expect_err("missing tools_id must fail instead of silently dropping plugins");
+        assert!(err.to_string().contains("no tools_id"), "{err:#}");
+    }
 }

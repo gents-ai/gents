@@ -916,6 +916,10 @@ impl TrialExecutor for HostDrivenExecutor {
             && self.placement.node_count() == 1
     }
 
+    fn core_pack_archives(&self) -> gents::core_packs::Archives<'_> {
+        self.core_pack_archives
+    }
+
     async fn begin_pooled_wave(&self, spec: &PooledWaveSpec) -> Result<String> {
         if !self.supports_pooled() {
             return Err(ClusterError::PooledProvisionerUnavailable.into());
@@ -943,6 +947,7 @@ impl TrialExecutor for HostDrivenExecutor {
                     evaluator.clone(),
                     capability.clone(),
                     provisioner.as_ref(),
+                    self.core_pack_archives,
                     &self.edge,
                 )
                 .await?
@@ -955,6 +960,7 @@ impl TrialExecutor for HostDrivenExecutor {
                     evaluator.clone(),
                     capability.clone(),
                     provisioner.as_ref(),
+                    self.core_pack_archives,
                     &self.edge,
                 )
                 .await?

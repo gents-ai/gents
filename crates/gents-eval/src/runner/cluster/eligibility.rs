@@ -1,7 +1,11 @@
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::Path;
 
-use gents_documents::{EvalCapture, EvalCase, EvalDefinition, EvalFixtureDocument, EvalFixtures};
+use gents_documents::{
+    EvalCapture, EvalCase, EvalCheckRef, EvalDefinition, EvalFixtureDocument, EvalFixtures,
+};
+use gents_pack::pack::core_packs::{enabled_wiring, init_wiring, StarterBundle};
 use gents_pack::pack::PackManifest;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -104,6 +108,7 @@ pub enum DedicatedReason {
     NodeInfrastructureFixture { collection: String },
     InheritedNodeOrForensicsFixture { detail: String },
     WorkspaceFileFixture { detail: String },
+    TenantCeilingCapability { detail: String },
 }
 
 impl fmt::Display for DedicatedReason {
@@ -125,6 +130,9 @@ impl fmt::Display for DedicatedReason {
             Self::WorkspaceFileFixture { detail } => {
                 write!(f, "workspace file fixture/capture ({detail})")
             }
+            Self::TenantCeilingCapability { detail } => {
+                write!(f, "capability outside TenantEngineer ceiling ({detail})")
+            }
         }
     }
 }
@@ -136,6 +144,7 @@ pub struct EligibilityContext {
     pub subject_pack_has_plugins: bool,
     pub pack_schemas: Vec<String>,
     pub explicit_opt_out: bool,
+    pub subject_tenant_ceiling_blockers: Vec<String>,
 }
 
 impl EligibilityContext {
@@ -145,16 +154,42 @@ impl EligibilityContext {
             tools_unrestricted_bash,
             ..Self::default()
         };
-        let Ok(bytes) = std::fs::read(pack_dir.join("manifest.json")) else {
-            return ctx;
+        let manifest_path = pack_dir.join("manifest.json");
+        let bytes = match std::fs::read(&manifest_path) {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                ctx.subject_tenant_ceiling_blockers
+                    .push(format!("unreadable subject manifest.json ({err})"));
+                return ctx;
+            }
         };
-        let Ok(manifest) = serde_json::from_slice::<PackManifest>(&bytes) else {
-            return ctx;
+        let manifest = match serde_json::from_slice::<PackManifest>(&bytes) {
+            Ok(manifest) => manifest,
+            Err(err) => {
+                ctx.subject_tenant_ceiling_blockers
+                    .push(format!("invalid subject manifest.json ({err})"));
+                return ctx;
+            }
         };
         ctx.subject_pack_has_plugins = !manifest.metadata.plugins.is_empty();
         for relative in &manifest.schemas {
             if let Ok(sdl) = std::fs::read_to_string(pack_dir.join(relative)) {
                 ctx.pack_schemas.push(sdl);
+            }
+        }
+        if let Some(config_path) = manifest.config.as_deref() {
+            match std::fs::read(pack_dir.join(config_path))
+                .map_err(|err| err.to_string())
+                .and_then(|config_bytes| {
+                    serde_json::from_slice::<Value>(&config_bytes).map_err(|err| err.to_string())
+                }) {
+                Ok(config) => {
+                    inspect_subject_pack_config(&config, &mut ctx.subject_tenant_ceiling_blockers);
+                }
+                Err(err) => {
+                    ctx.subject_tenant_ceiling_blockers
+                        .push(format!("unreadable subject config {config_path} ({err})"));
+                }
             }
         }
         ctx
@@ -216,46 +251,41 @@ pub fn classify_case(
     if ctx.subject_pack_has_plugins {
         reasons.push(DedicatedReason::SubjectPackHasPlugins);
     }
-    for coordinate in &definition.subject.core_packs {
+    for detail in &ctx.subject_tenant_ceiling_blockers {
         push_unique(
             &mut reasons,
-            DedicatedReason::PackOrWasmInstallFixture {
-                detail: format!("core pack {coordinate}"),
+            DedicatedReason::TenantCeilingCapability {
+                detail: detail.clone(),
             },
         );
     }
-    for coordinate in &definition.subject.enabled_core_packs {
-        push_unique(
-            &mut reasons,
-            DedicatedReason::PackOrWasmInstallFixture {
-                detail: format!("enabled core pack {coordinate}"),
-            },
-        );
-    }
+    inspect_core_packs(
+        &definition.subject.core_packs,
+        &definition.subject.enabled_core_packs,
+        &mut reasons,
+    );
 
     let mut fixture_server_seen = false;
+    let mut has_task_fixture = false;
     for fixtures in [definition.fixtures.as_ref(), case.fixtures.as_ref()]
         .into_iter()
         .flatten()
     {
-        inspect_fixtures(fixtures, &mut reasons, &mut fixture_server_seen);
+        inspect_fixtures(
+            fixtures,
+            &mut reasons,
+            &mut fixture_server_seen,
+            &mut has_task_fixture,
+        );
     }
 
     for stage in &case.stages {
-        if stage.prompt.contains(URL_TOKEN)
-            || stage
-                .continuation
-                .as_ref()
-                .is_some_and(|continuation| continuation.prompt.contains(URL_TOKEN))
-        {
-            fixture_server_seen = true;
-        }
-        if let Some(seed) = &stage.seed {
-            inspect_stage_seed(seed, &mut reasons, &mut fixture_server_seen);
-        }
-        for capture in &stage.capture {
-            inspect_capture(capture, &mut reasons, &mut fixture_server_seen);
-        }
+        inspect_stage(
+            stage,
+            has_task_fixture,
+            &mut reasons,
+            &mut fixture_server_seen,
+        );
     }
     if fixture_server_seen {
         reasons.push(DedicatedReason::FixtureServerRequired);
@@ -325,10 +355,191 @@ pub fn resolve_scope(
     }
 }
 
+fn inspect_core_packs(
+    core_packs: &[String],
+    enabled_core_packs: &[String],
+    reasons: &mut Vec<DedicatedReason>,
+) {
+    let bundle = StarterBundle::embedded();
+    for coordinate in core_packs {
+        match bundle.by_coordinate(coordinate) {
+            None => push_unique(
+                reasons,
+                DedicatedReason::PackOrWasmInstallFixture {
+                    detail: format!("non-starter core pack {coordinate}"),
+                },
+            ),
+            Some(pack) if init_wiring(pack.profile).consent_dynamic => push_unique(
+                reasons,
+                DedicatedReason::TenantCeilingCapability {
+                    detail: format!("dynamic init core pack {}", pack.coordinate),
+                },
+            ),
+            Some(_) => {}
+        }
+    }
+    for coordinate in enabled_core_packs {
+        match bundle.by_coordinate(coordinate) {
+            None => push_unique(
+                reasons,
+                DedicatedReason::PackOrWasmInstallFixture {
+                    detail: format!("non-starter enabled core pack {coordinate}"),
+                },
+            ),
+            Some(pack) if enabled_wiring(pack.profile).consent_dynamic => push_unique(
+                reasons,
+                DedicatedReason::TenantCeilingCapability {
+                    detail: format!("enabled opt-in dynamic core pack {}", pack.coordinate),
+                },
+            ),
+            Some(_) => {}
+        }
+    }
+}
+
+fn inspect_subject_pack_config(config: &Value, blockers: &mut Vec<String>) {
+    let engineer_tools_id = find_engineer_tools_id(config);
+    if let Some(targets) = config.get("agent_targets").and_then(Value::as_array) {
+        for target in targets {
+            if let Some(target_id) = target.get("target_id").and_then(Value::as_str) {
+                if target_id != "engineer" {
+                    blockers.push(format!("subject agent_target {target_id}"));
+                }
+            }
+        }
+    }
+    if let Some(tools_list) = config.get("tools").and_then(Value::as_array) {
+        for tools in tools_list {
+            let tools_id = tools
+                .get("tools_id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if engineer_tools_id.as_deref() == Some(tools_id) {
+                if let Some(target_ids) = tools
+                    .get("agents")
+                    .and_then(|agents| agents.get("target_ids"))
+                    .and_then(Value::as_array)
+                {
+                    for tid in target_ids.iter().filter_map(Value::as_str) {
+                        if tid != "engineer" {
+                            blockers.push(format!("subject engineer agents target {tid}"));
+                        }
+                    }
+                }
+                continue;
+            }
+            if tools_id.ends_with(":wide-open") {
+                continue;
+            }
+            if let Some(detail) = tools_json_exceeds_tenant_ceiling(tools) {
+                blockers.push(format!("subject tools {tools_id} ({detail})"));
+            }
+        }
+    }
+}
+
+fn find_engineer_tools_id(config: &Value) -> Option<String> {
+    let agents = config.get("agents")?.as_array()?;
+    let engineer = agents.iter().find(|agent| {
+        agent
+            .get("tags")
+            .and_then(Value::as_array)
+            .is_some_and(|tags| {
+                tags.iter().any(|tag| {
+                    tag.as_str() == Some(gents_tools::builtin::self_config::ENGINEER_AGENT_TAG)
+                })
+            })
+    })?;
+    let context_id = engineer.get("context_id")?.as_str()?;
+    let contexts = config.get("contexts")?.as_array()?;
+    let context = contexts
+        .iter()
+        .find(|ctx| ctx.get("context_id").and_then(Value::as_str) == Some(context_id))?;
+    context
+        .get("tools_id")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
+fn tools_json_exceeds_tenant_ceiling(doc: &Value) -> Option<&'static str> {
+    if let Some(host) = doc.get("host").and_then(Value::as_object) {
+        let files_on = host
+            .get("files")
+            .and_then(|f| f.get("mode"))
+            .and_then(Value::as_str)
+            .is_some_and(|mode| !mode.eq_ignore_ascii_case("off"));
+        let bash_on = host
+            .get("bash")
+            .and_then(|b| b.get("mode"))
+            .and_then(Value::as_str)
+            .is_some_and(|mode| !mode.eq_ignore_ascii_case("off"));
+        let cli_on = host
+            .get("cli")
+            .and_then(Value::as_array)
+            .is_some_and(|cli| !cli.is_empty());
+        if files_on || bash_on || cli_on {
+            return Some("host tools");
+        }
+    }
+    if doc
+        .get("remote")
+        .and_then(|r| r.get("services"))
+        .and_then(Value::as_array)
+        .is_some_and(|services| !services.is_empty())
+    {
+        return Some("remote MCP services");
+    }
+    if let Some(agents) = doc.get("agents").and_then(Value::as_object) {
+        let enabled = agents.get("enabled").and_then(Value::as_bool) == Some(true);
+        let has_targets = agents
+            .get("target_ids")
+            .and_then(Value::as_array)
+            .is_some_and(|ids| !ids.is_empty());
+        if enabled || has_targets {
+            return Some("agent delegation");
+        }
+    }
+    if let Some(built_ins) = doc.get("built_ins").and_then(Value::as_object) {
+        if built_ins.get("enable_schema_tool").and_then(Value::as_bool) == Some(true) {
+            return Some("schema DDL (enable_schema_tool)");
+        }
+        if built_ins.get("enable_p2p_tool").and_then(Value::as_bool) == Some(true)
+            || built_ins
+                .get("enable_p2p_mutations")
+                .and_then(Value::as_bool)
+                == Some(true)
+        {
+            return Some("P2P tools");
+        }
+        if built_ins
+            .get("enable_external_import_tool")
+            .and_then(Value::as_bool)
+            == Some(true)
+        {
+            return Some("external import tool");
+        }
+    }
+    None
+}
+
+fn task_json_has_host_execution(doc: &Value) -> bool {
+    let has_command = doc
+        .get("command")
+        .is_some_and(|value| !value.is_null() && value != &Value::String(String::new()));
+    let has_hooks = doc.get("hooks").is_some_and(|value| match value {
+        Value::Null => false,
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(map) => !map.is_empty(),
+        _ => true,
+    });
+    has_command || has_hooks
+}
+
 fn inspect_fixtures(
     fixtures: &EvalFixtures,
     reasons: &mut Vec<DedicatedReason>,
     fixture_server_seen: &mut bool,
+    has_task_fixture: &mut bool,
 ) {
     for file in &fixtures.files {
         if file.contents.contains(URL_TOKEN) {
@@ -351,6 +562,9 @@ fn inspect_fixtures(
         }
     }
     for doc in &fixtures.documents {
+        if doc.collection == "Task" {
+            *has_task_fixture = true;
+        }
         if doc.collection == SERVER_COLLECTION || value_contains_token(&doc.document, URL_TOKEN) {
             *fixture_server_seen = true;
         }
@@ -391,8 +605,388 @@ fn inspect_fixtures(
                     detail: format!("pre-seeded {} document", doc.collection),
                 },
             );
+        } else {
+            inspect_tenant_ceiling_document(&doc.collection, &doc.document, "fixture", reasons);
         }
     }
+}
+
+fn inspect_tenant_ceiling_document(
+    collection: &str,
+    document: &Value,
+    origin: &str,
+    reasons: &mut Vec<DedicatedReason>,
+) {
+    match collection {
+        "AgentTarget" => push_unique(
+            reasons,
+            DedicatedReason::TenantCeilingCapability {
+                detail: format!("{origin} AgentTarget"),
+            },
+        ),
+        "Tools" => {
+            if let Some(detail) = tools_json_exceeds_tenant_ceiling(document) {
+                push_unique(
+                    reasons,
+                    DedicatedReason::TenantCeilingCapability {
+                        detail: format!("{origin} Tools ({detail})"),
+                    },
+                );
+            }
+        }
+        "Task" if task_json_has_host_execution(document) => push_unique(
+            reasons,
+            DedicatedReason::TenantCeilingCapability {
+                detail: format!("{origin} Task command/hooks"),
+            },
+        ),
+        _ => {}
+    }
+}
+
+fn inspect_stage(
+    stage: &gents_documents::EvalStage,
+    has_task_fixture: bool,
+    reasons: &mut Vec<DedicatedReason>,
+    fixture_server_seen: &mut bool,
+) {
+    if stage.prompt.contains(URL_TOKEN)
+        || stage
+            .continuation
+            .as_ref()
+            .is_some_and(|continuation| continuation.prompt.contains(URL_TOKEN))
+    {
+        *fixture_server_seen = true;
+    }
+    if let Some(seed) = &stage.seed {
+        inspect_stage_seed(seed, reasons, fixture_server_seen);
+    }
+
+    let has_task_capture = stage.capture.iter().any(|capture| {
+        matches!(
+            capture,
+            EvalCapture::Documents { collection, .. } if collection == "Task"
+        )
+    });
+    let mut mailbox_captures = BTreeSet::new();
+    let mut delegation_request_captures = BTreeSet::new();
+    let prompt_non_empty = !stage.prompt.trim().is_empty();
+
+    for capture in &stage.capture {
+        inspect_capture(capture, reasons, fixture_server_seen);
+        if let EvalCapture::Documents {
+            name,
+            collection,
+            filter,
+            fields,
+            ..
+        } = capture
+        {
+            if collection == "MailboxItem" {
+                mailbox_captures.insert(name.as_str());
+            } else if (collection == "AgentRequest"
+                && is_delegation_request_capture(
+                    filter,
+                    fields,
+                    prompt_non_empty,
+                    stage.seed.is_some(),
+                    has_task_fixture || has_task_capture,
+                ))
+                || (collection == "AgentSession" && value_contains_key(filter, "agent_did"))
+                || (collection == "AgentToolCall" && is_delegation_tool_call_capture(filter))
+            {
+                delegation_request_captures.insert(name.as_str());
+            }
+        }
+    }
+    for check in &stage.checks {
+        inspect_check(
+            check,
+            &mailbox_captures,
+            &delegation_request_captures,
+            reasons,
+        );
+    }
+}
+
+fn is_delegation_request_capture(
+    filter: &Value,
+    fields: &[String],
+    prompt_non_empty: bool,
+    has_seed: bool,
+    has_task_context: bool,
+) -> bool {
+    if value_contains_key(filter, "caused_by_parent_request_id")
+        || value_contains_key(filter, "caused_by_parent_tool_call_doc_id")
+        || value_contains_key(filter, "request_hop")
+        || fields.iter().any(|field| {
+            matches!(
+                field.as_str(),
+                "caused_by_parent_request_id" | "caused_by_parent_tool_call_doc_id" | "request_hop"
+            )
+        })
+    {
+        return true;
+    }
+    prompt_non_empty
+        && !has_seed
+        && !has_task_context
+        && !value_contains_token(filter, "$session")
+        && !value_contains_key(filter, "caused_by_trigger_id")
+}
+
+fn is_delegation_tool_call_capture(filter: &Value) -> bool {
+    filter
+        .get("tool_name")
+        .and_then(|value| value.get("_eq").or(Some(value)))
+        .and_then(Value::as_str)
+        .is_some_and(|name| matches!(name, "agent" | "agent_new" | "agent_message"))
+}
+
+fn inspect_check(
+    check: &EvalCheckRef,
+    mailbox_captures: &BTreeSet<&str>,
+    delegation_request_captures: &BTreeSet<&str>,
+    reasons: &mut Vec<DedicatedReason>,
+) {
+    match check.check.as_str() {
+        "schema_matches" => push_unique(
+            reasons,
+            DedicatedReason::TenantCeilingCapability {
+                detail: "schema DDL (schema_matches)".to_owned(),
+            },
+        ),
+        "handoff_occurred" => push_unique(
+            reasons,
+            DedicatedReason::TenantCeilingCapability {
+                detail: "agent handoff".to_owned(),
+            },
+        ),
+        "captured_rows_count" => {
+            let min = check.params.get("min").and_then(Value::as_u64).unwrap_or(0);
+            if min > 0 {
+                if let Some(name) = check.params.get("name").and_then(Value::as_str) {
+                    flag_required_capture(
+                        name,
+                        mailbox_captures,
+                        delegation_request_captures,
+                        reasons,
+                    );
+                }
+            }
+        }
+        "captured_fields_match" => {
+            let min_rows = check
+                .params
+                .get("min_rows")
+                .and_then(Value::as_u64)
+                .unwrap_or(1);
+            if min_rows > 0 {
+                if let Some(name) = check.params.get("name").and_then(Value::as_str) {
+                    flag_required_capture(
+                        name,
+                        mailbox_captures,
+                        delegation_request_captures,
+                        reasons,
+                    );
+                }
+            }
+        }
+        "tool_calls_expected" => inspect_tool_calls_expected(&check.params, reasons),
+        "crew_spec_match" => inspect_crew_spec_match(
+            &check.params,
+            mailbox_captures,
+            delegation_request_captures,
+            reasons,
+        ),
+        _ => {}
+    }
+}
+
+const TENANT_UNAVAILABLE_TOOL_NAMES: &[&str] = &[
+    "bash",
+    "read",
+    "write",
+    "edit",
+    "list",
+    "glob",
+    "grep",
+    "browser_exec",
+    "workflow",
+    "p2p",
+    "schema",
+    "external_import",
+];
+
+fn inspect_tool_calls_expected(params: &Value, reasons: &mut Vec<DedicatedReason>) {
+    let Some(required) = params.get("required").and_then(Value::as_array) else {
+        return;
+    };
+    for entry in required {
+        let tool_name = entry
+            .as_str()
+            .or_else(|| entry.get("tool").and_then(Value::as_str))
+            .or_else(|| entry.get("name").and_then(Value::as_str));
+        let Some(name) = tool_name else {
+            continue;
+        };
+        let lower = name.to_ascii_lowercase();
+        if TENANT_UNAVAILABLE_TOOL_NAMES.contains(&lower.as_str())
+            || lower.contains("mailbox")
+            || lower.starts_with("mcp__")
+        {
+            push_unique(
+                reasons,
+                DedicatedReason::TenantCeilingCapability {
+                    detail: format!("tool_calls_expected requires unavailable tool {name}"),
+                },
+            );
+        }
+        if lower == "config" {
+            if let Some(argv) = entry.get("argv").and_then(Value::as_array) {
+                if let Some(cmd) = argv.first().and_then(Value::as_str) {
+                    if matches!(cmd, "node" | "backend" | "profile" | "mcp_service" | "pack") {
+                        push_unique(
+                            reasons,
+                            DedicatedReason::TenantCeilingCapability {
+                                detail: format!("tool_calls_expected requires config {cmd}"),
+                            },
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn flag_required_capture(
+    name: &str,
+    mailbox_captures: &BTreeSet<&str>,
+    delegation_request_captures: &BTreeSet<&str>,
+    reasons: &mut Vec<DedicatedReason>,
+) {
+    if mailbox_captures.contains(name) {
+        push_unique(
+            reasons,
+            DedicatedReason::TenantCeilingCapability {
+                detail: "engineer-mailbox (MailboxItem)".to_owned(),
+            },
+        );
+    }
+    if delegation_request_captures.contains(name) {
+        push_unique(
+            reasons,
+            DedicatedReason::TenantCeilingCapability {
+                detail: "agent delegation (tools.agents)".to_owned(),
+            },
+        );
+    }
+}
+
+fn inspect_crew_spec_match(
+    params: &Value,
+    mailbox_captures: &BTreeSet<&str>,
+    delegation_request_captures: &BTreeSet<&str>,
+    reasons: &mut Vec<DedicatedReason>,
+) {
+    if let Some(present) = params.get("present").and_then(Value::as_array) {
+        for entry in present {
+            let min = entry.get("min").and_then(Value::as_u64).unwrap_or(0);
+            if min > 0 {
+                if let Some(name) = entry.get("capture").and_then(Value::as_str) {
+                    flag_required_capture(
+                        name,
+                        mailbox_captures,
+                        delegation_request_captures,
+                        reasons,
+                    );
+                }
+            }
+        }
+    }
+    if let Some(rows) = params.get("rows").and_then(Value::as_array) {
+        for entry in rows {
+            if let Some(name) = entry.get("capture").and_then(Value::as_str) {
+                flag_required_capture(name, mailbox_captures, delegation_request_captures, reasons);
+            }
+        }
+    }
+    if let Some(links) = params.get("links").and_then(Value::as_array) {
+        for entry in links {
+            for key in ["capture", "target_capture"] {
+                if let Some(name) = entry.get(key).and_then(Value::as_str) {
+                    flag_required_capture(
+                        name,
+                        mailbox_captures,
+                        delegation_request_captures,
+                        reasons,
+                    );
+                }
+            }
+        }
+    }
+    let Some(expects) = params
+        .get("agents")
+        .and_then(|agents| agents.get("expect"))
+        .and_then(Value::as_array)
+    else {
+        return;
+    };
+    for expect in expects {
+        let Some(tool_checks) = expect.get("tools").and_then(Value::as_array) else {
+            continue;
+        };
+        for tool_check in tool_checks {
+            if tool_check.get("absent").and_then(Value::as_bool) == Some(true) {
+                continue;
+            }
+            let field = tool_check
+                .get("field")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let equals = tool_check.get("equals");
+            if let Some(detail) = crew_tool_expectation_exceeds_ceiling(field, equals) {
+                push_unique(
+                    reasons,
+                    DedicatedReason::TenantCeilingCapability {
+                        detail: detail.to_owned(),
+                    },
+                );
+            }
+        }
+    }
+}
+
+fn crew_tool_expectation_exceeds_ceiling(
+    field: &str,
+    equals: Option<&Value>,
+) -> Option<&'static str> {
+    let is_off_or_empty = |v: Option<&Value>| match v {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => true,
+        Some(Value::String(s)) => s.eq_ignore_ascii_case("off") || s.is_empty(),
+        Some(Value::Array(items)) => items.is_empty(),
+        _ => false,
+    };
+    if field.starts_with("host.") && !is_off_or_empty(equals) {
+        return Some("host tools");
+    }
+    if field.starts_with("remote.") && !is_off_or_empty(equals) {
+        return Some("remote MCP services");
+    }
+    if field.starts_with("agents.") && !is_off_or_empty(equals) {
+        return Some("agent delegation (tools.agents)");
+    }
+    if matches!(
+        field,
+        "built_ins.enable_schema_tool"
+            | "built_ins.enable_p2p_tool"
+            | "built_ins.enable_p2p_mutations"
+            | "built_ins.enable_external_import_tool"
+    ) && equals == Some(&Value::Bool(true))
+    {
+        return Some("privileged built-in tool");
+    }
+    None
 }
 
 fn inspect_stage_seed(
@@ -433,6 +1027,8 @@ fn inspect_stage_seed(
                 collection: seed.collection.clone(),
             },
         );
+    } else {
+        inspect_tenant_ceiling_document(&seed.collection, &seed.document, "stage seed", reasons);
     }
 }
 
@@ -462,9 +1058,22 @@ fn inspect_capture(
                         collection: collection.clone(),
                     },
                 );
+            } else if collection == "AgentTarget" {
+                push_unique(
+                    reasons,
+                    DedicatedReason::TenantCeilingCapability {
+                        detail: "capture AgentTarget".to_owned(),
+                    },
+                );
             }
         }
         EvalCapture::Schema { collections, .. } => {
+            push_unique(
+                reasons,
+                DedicatedReason::TenantCeilingCapability {
+                    detail: "schema DDL (enable_schema_tool)".to_owned(),
+                },
+            );
             for collection in collections {
                 if PACK_INSTALL_COLLECTIONS.contains(&collection.as_str()) {
                     push_unique(
@@ -505,6 +1114,16 @@ fn inspect_capture(
                 }
             }
         }
+    }
+}
+
+fn value_contains_key(value: &Value, needle: &str) -> bool {
+    match value {
+        Value::Object(map) => {
+            map.contains_key(needle) || map.values().any(|item| value_contains_key(item, needle))
+        }
+        Value::Array(items) => items.iter().any(|item| value_contains_key(item, needle)),
+        _ => false,
     }
 }
 
@@ -697,15 +1316,92 @@ mod tests {
                 },
             ),
             (
-                "installed_core_pack",
-                json!({ "core_packs": ["gents/script"] }),
-                plain_case("core-pack-installed-case"),
+                "non_starter_core_pack",
+                json!({ "core_packs": ["vendor/custom_pack"] }),
+                plain_case("non-starter-core-pack-case"),
                 EligibilityContext::default(),
             ),
             (
-                "enabled_core_pack",
-                json!({ "core_packs": ["gents/script"], "enabled_core_packs": ["gents/script"] }),
-                plain_case("core-pack-enabled-case"),
+                "enabled_dynamic_workflows",
+                json!({
+                    "core_packs": ["gents/dynamic_workflows"],
+                    "enabled_core_packs": ["gents/dynamic_workflows"]
+                }),
+                plain_case("enabled-dynamic-workflows-case"),
+                EligibilityContext::default(),
+            ),
+            (
+                "schema_ddl_capture",
+                json!({}),
+                {
+                    let mut c = plain_case("schema-ddl-case");
+                    c["stages"][0]["capture"] = json!([{
+                        "kind": "schema",
+                        "name": "schema",
+                        "collections": ["Order"]
+                    }]);
+                    c
+                },
+                EligibilityContext::default(),
+            ),
+            (
+                "mailbox_write_required",
+                json!({}),
+                {
+                    let mut c = plain_case("mailbox-write-case");
+                    c["stages"][0]["capture"] = json!([{
+                        "kind": "documents",
+                        "name": "inbox",
+                        "collection": "MailboxItem",
+                        "filter": {},
+                        "fields": ["title"]
+                    }]);
+                    c["stages"][0]["checks"] = json!([{
+                        "check": "captured_rows_count",
+                        "tier": "acceptance",
+                        "params": { "name": "inbox", "min": 1 }
+                    }]);
+                    c
+                },
+                EligibilityContext::default(),
+            ),
+            (
+                "agent_delegation_capture",
+                json!({}),
+                {
+                    let mut c = plain_case("delegation-case");
+                    c["stages"][0]["capture"] = json!([{
+                        "kind": "documents",
+                        "name": "targets",
+                        "collection": "AgentTarget",
+                        "filter": {},
+                        "fields": ["target_id"]
+                    }]);
+                    c
+                },
+                EligibilityContext::default(),
+            ),
+            (
+                "specialist_host_files_required",
+                json!({}),
+                {
+                    let mut c = plain_case("specialist-files-case");
+                    c["stages"][0]["checks"] = json!([{
+                        "check": "crew_spec_match",
+                        "tier": "acceptance",
+                        "params": {
+                            "agents": {
+                                "expect": [{
+                                    "tools": [{
+                                        "field": "host.files.mode",
+                                        "equals": "ReadOnly"
+                                    }]
+                                }]
+                            }
+                        }
+                    }]);
+                    c
+                },
                 EligibilityContext::default(),
             ),
             (
@@ -748,6 +1444,90 @@ mod tests {
                 },
                 EligibilityContext::default(),
             ),
+            (
+                "tool_calls_expected_browser_exec",
+                json!({}),
+                {
+                    let mut c = plain_case("tool-browser-case");
+                    c["stages"][0]["checks"] = json!([{
+                        "check": "tool_calls_expected",
+                        "tier": "acceptance",
+                        "params": { "required": [{ "tool": "browser_exec" }] }
+                    }]);
+                    c
+                },
+                EligibilityContext::default(),
+            ),
+            (
+                "tool_calls_expected_config_backend",
+                json!({}),
+                {
+                    let mut c = plain_case("tool-config-backend-case");
+                    c["stages"][0]["checks"] = json!([{
+                        "check": "tool_calls_expected",
+                        "tier": "acceptance",
+                        "params": { "required": [{ "tool": "config", "argv": ["backend", "upsert"] }] }
+                    }]);
+                    c
+                },
+                EligibilityContext::default(),
+            ),
+            (
+                "captured_fields_match_mailbox_default_min_rows",
+                json!({}),
+                {
+                    let mut c = plain_case("mailbox-fields-case");
+                    c["stages"][0]["capture"] = json!([{
+                        "kind": "documents",
+                        "name": "mail",
+                        "collection": "MailboxItem",
+                        "filter": {},
+                        "fields": ["title"]
+                    }]);
+                    c["stages"][0]["checks"] = json!([{
+                        "check": "captured_fields_match",
+                        "tier": "acceptance",
+                        "params": {
+                            "name": "mail",
+                            "expect": [{ "field": "title", "equals": "alert" }]
+                        }
+                    }]);
+                    c
+                },
+                EligibilityContext::default(),
+            ),
+            (
+                "crew_spec_match_rows_mailbox",
+                json!({}),
+                {
+                    let mut c = plain_case("mailbox-crew-rows-case");
+                    c["stages"][0]["capture"] = json!([{
+                        "kind": "documents",
+                        "name": "mail",
+                        "collection": "MailboxItem",
+                        "filter": {},
+                        "fields": ["title"]
+                    }]);
+                    c["stages"][0]["checks"] = json!([{
+                        "check": "crew_spec_match",
+                        "tier": "acceptance",
+                        "params": {
+                            "rows": [{ "capture": "mail", "expect": [] }]
+                        }
+                    }]);
+                    c
+                },
+                EligibilityContext::default(),
+            ),
+            (
+                "unreadable_subject_pack_dir_fails_closed",
+                json!({}),
+                plain_case("unreadable-pack-case"),
+                EligibilityContext::from_pack_dir(
+                    Path::new("/nonexistent/gents-eval-unreadable-pack-dir"),
+                    false,
+                ),
+            ),
         ];
 
         for (label, subject_extra, case_val, ctx) in cases {
@@ -773,5 +1553,48 @@ mod tests {
                 "{label} under Pooled must refuse explicitly"
             );
         }
+    }
+
+    #[test]
+    fn standard_starter_core_packs_and_zero_leak_mailbox_checks_classify_as_pooled() {
+        let mut case = plain_case("engineer-pure-db");
+        case["stages"][0]["capture"] = json!([{
+            "kind": "documents",
+            "name": "leak_mail",
+            "collection": "MailboxItem",
+            "filter": {},
+            "fields": ["title"]
+        }]);
+        case["stages"][0]["checks"] = json!([{
+            "check": "crew_spec_match",
+            "tier": "acceptance",
+            "params": {
+                "present": [{ "capture": "leak_mail", "max": 0 }]
+            }
+        }]);
+        let def = base_definition(
+            json!({
+                "core_packs": [
+                    "gents/pack_builder",
+                    "gents/web",
+                    "gents/dynamic_workflows",
+                    "gents/charts",
+                    "gents/data_tables",
+                    "gents/script"
+                ]
+            }),
+            case,
+        );
+        let decision = classify_case(&def, &def.cases[0], &EligibilityContext::default());
+        assert!(
+            matches!(
+                decision,
+                EligibilityDecision::Pooled {
+                    workload: PooledWorkload::StrictAcp,
+                    ..
+                }
+            ),
+            "standard starter core packs must classify as Pooled, got {decision:?}"
+        );
     }
 }

@@ -72,7 +72,7 @@ use futures::StreamExt;
 use nuclei::sync::CancellationToken;
 
 use crate::checks::CheckRegistry;
-use crate::runner::freeze::thaw;
+use crate::runner::freeze::{freeze_with_archives, thaw_with_archives};
 use crate::runner::liveness::{cancel_requested, clear_cancel, marker_poll, refuse_if_held};
 use crate::runner::outage::{breaker_count, ProviderGate};
 use crate::runner::progress::ProgressWriter;
@@ -222,7 +222,14 @@ pub async fn run(
     cancel: CancellationToken,
     options: &RunOptions,
 ) -> Result<RunOutcome> {
-    let frozen = prepare_run(access, request, executor.isolation()).await?;
+    refuse_if_held(&run_dir(&request.runs_dir, &request.run_id)?)?;
+    let frozen = freeze_with_archives(
+        access,
+        request,
+        executor.isolation(),
+        executor.core_pack_archives(),
+    )
+    .await?;
     clear_cancel(&frozen.run_dir)?;
     let recorder = DocumentRecorder::new(access);
     execute_frozen(&frozen, &recorder, executor, registry, cancel, options).await
@@ -242,12 +249,13 @@ pub async fn resume(
     cancel: CancellationToken,
     options: &RunOptions,
 ) -> Result<RunOutcome> {
-    let frozen = thaw(
+    let frozen = thaw_with_archives(
         access,
         location.owner,
         location.run_id,
         location.runs_dir,
         executor.isolation(),
+        executor.core_pack_archives(),
     )
     .await?;
     clear_cancel(&frozen.run_dir)?;
@@ -318,6 +326,7 @@ pub(crate) async fn execute_frozen(
             executor.supports_pooled(),
             executor.wants_script_key(),
             wave_cap,
+            concurrency,
         )?;
         {
             let trial_context = TrialContext {
@@ -610,6 +619,7 @@ fn partition_for_scope(
     supports_pooled: bool,
     wants_script_key: bool,
     max_wave_size: usize,
+    trial_concurrency: usize,
 ) -> Result<PartitionedPass> {
     if scope == ScopeSelection::Pooled && !supports_pooled {
         return Err(ClusterError::PooledProvisionerUnavailable.into());
@@ -662,6 +672,8 @@ fn partition_for_scope(
                     attempt_id: slot.trial_id.clone(),
                     case_id: slot.case_id.clone(),
                     conflicts,
+                    core_packs: frozen.definition.subject.core_packs.clone(),
+                    enabled_core_packs: frozen.definition.subject.enabled_core_packs.clone(),
                 });
                 pooled_by_id.insert(slot.trial_id.clone(), (slot.clone(), workload));
             }
@@ -726,6 +738,9 @@ fn partition_for_scope(
                 co_tenants: wave.attempt_ids,
                 workloads,
                 trials,
+                core_packs: wave.core_packs,
+                enabled_core_packs: wave.enabled_core_packs,
+                trial_concurrency,
             },
             wave_slots,
         ));
