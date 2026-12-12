@@ -74,7 +74,7 @@ use nuclei::sync::CancellationToken;
 use crate::checks::CheckRegistry;
 use crate::runner::freeze::{freeze_with_archives, thaw_with_archives};
 use crate::runner::liveness::{cancel_requested, clear_cancel, marker_poll, refuse_if_held};
-use crate::runner::outage::{breaker_count, ProviderGate};
+use crate::runner::outage::{breaker_step, ProviderGate};
 use crate::runner::progress::ProgressWriter;
 use crate::runner::trial::{execute_trial, Slot, TrialContext, ViewWriter};
 use crate::TrialRecord;
@@ -189,6 +189,9 @@ pub struct RunOptions {
     /// before it stops.
     pub provider_wait_limit: Duration,
     pub provider_probe_gap: Duration,
+    /// Optional per-trial wall-clock timeout in seconds (`--trial-timeout`).
+    /// Absent, a trial runs until its stages finish or the run is cancelled.
+    pub trial_timeout_secs: Option<u64>,
 }
 
 impl Default for RunOptions {
@@ -201,6 +204,7 @@ impl Default for RunOptions {
             poll_backoff_cap: Duration::from_secs(60),
             provider_wait_limit: Duration::from_secs(15 * 60),
             provider_probe_gap: Duration::from_secs(10),
+            trial_timeout_secs: None,
         }
     }
 }
@@ -336,6 +340,7 @@ pub(crate) async fn execute_frozen(
                 registry,
                 cancel: &cancel,
                 trial_budget: options.trial_budget.as_ref(),
+                trial_timeout: options.trial_timeout_secs.map(Duration::from_secs),
                 provider: &provider,
                 progress: &progress,
                 views: &views,
@@ -353,27 +358,86 @@ pub(crate) async fn execute_frozen(
                 if pass_state.halted(&frozen.run_dir, &cancel) {
                     break;
                 }
-                let _wave_permit = match &options.wave_budget {
-                    Some(budget) => Some(
-                        with_heartbeat(
+                let _wave_permit =
+                    match &options.wave_budget {
+                        Some(budget) => match with_heartbeat_and_cancel(
                             &progress,
+                            &frozen.run_dir,
+                            &cancel,
                             heartbeat_gap,
                             marker_poll(options),
                             budget.0.acquire(),
                         )
                         .await
-                        .map_err(|_| anyhow::anyhow!("pooled wave budget semaphore closed"))?,
-                    ),
-                    None => None,
-                };
-                let server_id = with_heartbeat(
+                        {
+                            Some(permit) => Some(permit.map_err(|_| {
+                                anyhow::anyhow!("pooled wave budget semaphore closed")
+                            })?),
+                            None => break,
+                        },
+                        None => None,
+                    };
+                let mut wave_guard = ActiveWaveGuard::new(executor, wave_spec.wave_id.clone());
+                let begin_future = with_heartbeat_and_cancel(
                     &progress,
+                    &frozen.run_dir,
+                    &cancel,
                     heartbeat_gap,
                     marker_poll(options),
                     executor.begin_pooled_wave(wave_spec),
-                )
-                .await?;
-                let mut wave_guard = ActiveWaveGuard::new(executor, wave_spec.wave_id.clone());
+                );
+                let server_id = match options.trial_timeout_secs {
+                    Some(secs) => {
+                        let timeout = Duration::from_secs(secs);
+                        match nuclei::time::timeout(timeout, begin_future).await {
+                            Ok(Some(Ok(server_id))) => server_id,
+                            Ok(Some(Err(error))) => return Err(error),
+                            Ok(None) => break,
+                            Err(_) => {
+                                tracing::warn!(
+                                    run_id,
+                                    wave_id = %wave_spec.wave_id,
+                                    timeout_secs = secs,
+                                    "pooled wave exceeded bootstrap timeout; recording wave slots as timeout not_evidence and continuing"
+                                );
+                                drop(wave_guard);
+                                for planned_slot in wave_slots {
+                                    if pass_state.halted(&frozen.run_dir, &cancel) {
+                                        break;
+                                    }
+                                    match crate::runner::trial::record_bootstrap_timeout(
+                                        &trial_context,
+                                        planned_slot,
+                                        timeout,
+                                    )
+                                    .await
+                                    {
+                                        Ok(Slot::Completed {
+                                            attempt, retryable, ..
+                                        }) => {
+                                            pass_state.outcome.completed += 1;
+                                            if retryable {
+                                                pass_state.outcome.not_evidence += 1;
+                                                pass_state.retried.push(attempt);
+                                            }
+                                        }
+                                        Ok(_) => {}
+                                        Err(error) => {
+                                            *pass_state.failed = Some(error);
+                                            break;
+                                        }
+                                    }
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    None => match begin_future.await {
+                        Some(Ok(server_id)) => server_id,
+                        Some(Err(error)) => return Err(error),
+                        None => break,
+                    },
+                };
                 tracing::info!(
                     run_id,
                     wave_id = %wave_spec.wave_id,
@@ -394,14 +458,29 @@ pub(crate) async fn execute_frozen(
                     && pass_state.tripped.is_none()
                     && !*pass_state.unanswered
                     && !cancel.is_cancelled();
-                let finish_result = with_heartbeat(
-                    &progress,
-                    heartbeat_gap,
-                    marker_poll(options),
-                    executor.finish_pooled_wave(&wave_spec.wave_id, run_oracle),
+                let finish_result = match nuclei::time::timeout(
+                    Duration::from_secs(120),
+                    with_heartbeat(
+                        &progress,
+                        heartbeat_gap,
+                        marker_poll(options),
+                        executor.finish_pooled_wave(&wave_spec.wave_id, run_oracle),
+                    ),
                 )
-                .await;
-                wave_guard.disarm();
+                .await
+                {
+                    Ok(result) => {
+                        wave_guard.disarm();
+                        result
+                    }
+                    Err(_) => {
+                        drop(wave_guard);
+                        Err(anyhow::anyhow!(
+                            "pooled wave {} exceeded finalization timeout of 120s",
+                            wave_spec.wave_id
+                        ))
+                    }
+                };
                 match finish_result {
                     Ok(report) => {
                         tracing::info!(
@@ -607,6 +686,35 @@ where
             output = &mut future => return output,
             _ = ticker.tick() => {
                 progress.heartbeat(heartbeat_gap);
+            }
+        }
+    }
+}
+
+async fn with_heartbeat_and_cancel<F, T>(
+    progress: &ProgressWriter,
+    run_dir: &Path,
+    cancel: &CancellationToken,
+    heartbeat_gap: Duration,
+    poll_gap: Duration,
+    future: F,
+) -> Option<T>
+where
+    F: std::future::Future<Output = T>,
+{
+    let mut future = std::pin::pin!(future);
+    let mut ticker = nuclei::time::interval(poll_gap);
+    ticker.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
+    loop {
+        nuclei::select! {
+            biased;
+            output = &mut future => return Some(output),
+            () = cancel.cancelled() => return None,
+            _ = ticker.tick() => {
+                progress.heartbeat(heartbeat_gap);
+                if cancel_requested(run_dir, cancel) {
+                    return None;
+                }
             }
         }
     }
@@ -827,14 +935,18 @@ async fn run_planned_group(
                 attempt,
                 retryable,
                 provider_answers,
+                timed_out,
             } => {
                 state.outcome.completed += 1;
-                *state.consecutive = breaker_count(*state.consecutive, retryable, provider_answers);
+                *state.consecutive =
+                    breaker_step(*state.consecutive, retryable, provider_answers, timed_out);
                 if !retryable {
                     continue;
                 }
                 state.retried.push(attempt);
-                if provider_answers && *state.consecutive >= trial_context.frozen.breaker_threshold
+                if !timed_out
+                    && provider_answers
+                    && *state.consecutive >= trial_context.frozen.breaker_threshold
                 {
                     state.outcome.breaker_tripped = true;
                     state.tripped.get_or_insert(*state.consecutive);

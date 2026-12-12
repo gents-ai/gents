@@ -362,7 +362,67 @@ mod tests {
                 Some("GENTS_EVAL_SCOPE"),
                 "{command}"
             );
+            assert_eq!(
+                env(command, "trial_timeout").as_deref(),
+                Some("GENTS_EVAL_TRIAL_TIMEOUT"),
+                "{command}"
+            );
         }
+        let parse_without_env = |argv: &[&str]| -> EvalCommand {
+            use clap::FromArgMatches;
+            let matches = crate::cli::Cli::command()
+                .mut_subcommand("utils", |utils| {
+                    utils.mut_subcommand("eval", |eval| {
+                        eval.mut_subcommands(|sub| sub.mut_args(|arg| arg.env(None)))
+                    })
+                })
+                .try_get_matches_from(
+                    ["gents", "utils", "eval"]
+                        .into_iter()
+                        .chain(argv.iter().copied()),
+                )
+                .unwrap();
+            let cli = crate::cli::Cli::from_arg_matches(&matches).unwrap();
+            let Some(crate::cli::Command::Utils {
+                command: crate::cli::UtilsCommand::Eval { command: cmd },
+            }) = cli.command
+            else {
+                panic!("not an eval command");
+            };
+            cmd
+        };
+        assert_eq!(
+            parse_without_env(&["batch", "--plan", "p", "--concurrency", "4"]).trial_timeout_secs(),
+            None
+        );
+        assert_eq!(
+            parse_without_env(&[
+                "batch",
+                "--plan",
+                "p",
+                "--concurrency",
+                "4",
+                "--trial-timeout",
+                "2400"
+            ])
+            .trial_timeout_secs(),
+            Some(2400)
+        );
+        assert_eq!(
+            parse_without_env(&["run", "d", "--cell", "a=/p", "--trial-timeout", "900"])
+                .trial_timeout_secs(),
+            Some(900)
+        );
+        assert_eq!(
+            parse_without_env(&["resume", "r", "--trial-timeout", "1800"]).trial_timeout_secs(),
+            Some(1800)
+        );
+        assert_eq!(
+            crate::cli::parse_optional_positive_secs(""),
+            Ok(crate::cli::OptionalPositiveSecs(None))
+        );
+        assert!(crate::cli::parse_optional_positive_secs("0").is_err());
+        assert!(crate::cli::parse_optional_positive_secs("abc").is_err());
         assert_eq!(
             eval_command(&["batch", "--plan", "p", "--concurrency", "4"]).placement_scope(),
             crate::cli::EvalScopeModeArg::Auto

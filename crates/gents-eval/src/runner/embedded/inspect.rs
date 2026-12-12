@@ -15,7 +15,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(super) const POOLED_REQUESTS_FILE: &str = "pooled_requests.json";
 pub(super) const POOLED_TRANSCRIPT_FILE: &str = "pooled_transcript.json";
-pub(super) const POOLED_EVIDENCE_FILE: &str = "pooled_evidence.json";
+pub(crate) const POOLED_EVIDENCE_FILE: &str = "pooled_evidence.json";
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct RetainedRequest {

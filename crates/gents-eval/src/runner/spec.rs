@@ -46,6 +46,7 @@ pub(super) fn trial_spec(
         }),
         progress: StageProgress::default(),
         review: review::StageReview::new(case),
+        partial_evidence: Default::default(),
     })
 }
 

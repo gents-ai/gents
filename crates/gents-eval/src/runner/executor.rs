@@ -28,6 +28,72 @@ pub enum Isolation {
     Process,
 }
 
+/// Thread-safe slot where an executor snapshots completed stage evidence
+/// (including scope and pooled provenance) before post-stage I/O or cluster
+/// shutdown, so forced teardown drop never loses decided subject failures or
+/// pooled provenance.
+#[derive(Clone, Default)]
+pub struct PartialEvidenceSlot(std::sync::Arc<std::sync::Mutex<Option<TrialEvidence>>>);
+
+impl PartialEq for PartialEvidenceSlot {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for PartialEvidenceSlot {}
+
+impl std::fmt::Debug for PartialEvidenceSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PartialEvidenceSlot")
+    }
+}
+
+impl PartialEvidenceSlot {
+    pub fn store(&self, evidence: TrialEvidence) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(evidence);
+    }
+
+    pub fn push_stage(&self, stage: StageEvidence) {
+        let mut guard = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(evidence) = guard.as_mut() {
+            evidence.stages.push(stage);
+            evidence.anchor = Anchor {
+                terminal_states: evidence
+                    .stages
+                    .iter()
+                    .filter_map(|s| s.terminal_state)
+                    .collect(),
+                requests: evidence
+                    .stages
+                    .iter()
+                    .filter(|s| s.request_id.is_some())
+                    .count() as u32,
+                inference_calls: evidence
+                    .stages
+                    .iter()
+                    .map(|s| s.inference_calls.len() as u32)
+                    .sum(),
+            };
+            evidence.evidence_digest =
+                TrialEvidence::digest(&evidence.stages, &evidence.usage, &evidence.anchor);
+        }
+    }
+
+    pub fn take(&self) -> Option<TrialEvidence> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrialSpec {
     pub trial_id: String,
@@ -56,6 +122,8 @@ pub struct TrialSpec {
     pub progress: StageProgress,
     #[serde(skip)]
     pub review: super::review::StageReview,
+    #[serde(skip)]
+    pub partial_evidence: PartialEvidenceSlot,
 }
 
 impl TrialSpec {
@@ -91,6 +159,7 @@ impl TrialSpec {
             script_key: None,
             progress: StageProgress::default(),
             review: Default::default(),
+            partial_evidence: PartialEvidenceSlot::default(),
         }
     }
 }
@@ -293,6 +362,10 @@ pub struct StageEvidence {
     /// Set when a pre-prompt fixture-seed stage drifted (`Eval.seedDriftOutcome`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub seed_drifted: bool,
+    /// Set when this stage was ended by the trial's cancellation token rather
+    /// than a subject or runtime failure of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cancelled: bool,
     pub provider_reason: Option<ProviderReason>,
     pub messages: Vec<MessageEvidence>,
     pub tool_calls: Vec<ToolCallEvidence>,

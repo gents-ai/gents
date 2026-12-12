@@ -3,7 +3,7 @@
 #
 #   scripts/evals/run-ladder.sh [SUITE|all|list] [TRIALS] [CONCURRENCY]
 #       [--backend TARGET | --target TARGET] [--trials N] [--concurrency N]
-#       [--scope auto|pooled|dedicated] [--suites-dir DIR]
+#       [--scope auto|pooled|dedicated] [--trial-timeout SECS] [--suites-dir DIR]
 #
 # Defaults: 3 trials per case; 4 trials at once (floor(4 / PER_TRIAL) when
 # GENTS_EVAL_PER_TRIAL is set); train + validation.
@@ -17,6 +17,8 @@
 # GENTS_EVAL_HOME: isolated home directory for the batch.
 # GENTS_EVAL_PER_TRIAL: concurrent calls per trial; unset, each trial's backend
 #   leaves max_concurrent to the shipped default, as `gents init` writes it.
+# GENTS_EVAL_TRIAL_TIMEOUT: per-trial wall-clock timeout in seconds (default 2400;
+#   set to 0 or empty to disable).
 # GENTS_EVAL_REASONING overrides the target profile's reasoning_effort (defaulting to high), and GENTS_EVAL_TEMPERATURE defaults to 1.
 #   Set GENTS_EVAL_TOP_P to override the provider's nucleus sampling default.
 #   An empty temperature or top_p leaves that parameter to the provider.
@@ -46,6 +48,7 @@ usage() { awk 'NR > 1 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$0"; ex
 POSITIONAL=()
 TARGET=${GENTS_EVAL_TARGET:-workstation-1}
 SCOPE=${GENTS_EVAL_SCOPE:-auto}
+TRIAL_TIMEOUT=${GENTS_EVAL_TRIAL_TIMEOUT-2400}
 NAMED_TRIALS=
 NAMED_CONCURRENCY=
 while [ $# -gt 0 ]; do
@@ -54,6 +57,7 @@ while [ $# -gt 0 ]; do
     --trials) [ $# -ge 2 ] || usage; NAMED_TRIALS=$2; shift 2 ;;
     --concurrency) [ $# -ge 2 ] || usage; NAMED_CONCURRENCY=$2; shift 2 ;;
     --scope) [ $# -ge 2 ] || usage; SCOPE=$2; shift 2 ;;
+    --trial-timeout) [ $# -ge 2 ] || usage; TRIAL_TIMEOUT=$2; shift 2 ;;
     --suites-dir) [ $# -ge 2 ] || usage; export GENTS_EVAL_SUITES_DIR=$2; shift 2 ;;
     -h|--help) usage 0 ;;
     --*) usage ;;
@@ -92,6 +96,14 @@ for level in "${SELECTED[@]}"; do
 done
 [[ "$TRIALS" =~ ^[1-9][0-9]*$ && "$CONCURRENCY" =~ ^[1-9][0-9]*$ ]] || usage
 [[ "$SCOPE" =~ ^(auto|pooled|dedicated)$ ]] || { echo "--scope must be auto, pooled or dedicated, not $SCOPE" >&2; exit 2; }
+if [[ "$TRIAL_TIMEOUT" =~ ^0+$ ]]; then TRIAL_TIMEOUT=; fi
+[[ -z "$TRIAL_TIMEOUT" || "$TRIAL_TIMEOUT" =~ ^[1-9][0-9]*$ ]] || { echo "--trial-timeout must be a non-negative integer of seconds (0 disables), not $TRIAL_TIMEOUT" >&2; exit 2; }
+BATCH_TIMEOUT_ARGS=()
+RESUME_TIMEOUT_TEXT=""
+if [ -n "$TRIAL_TIMEOUT" ]; then
+  BATCH_TIMEOUT_ARGS=(--trial-timeout "$TRIAL_TIMEOUT")
+  RESUME_TIMEOUT_TEXT=" --trial-timeout $TRIAL_TIMEOUT"
+fi
 [[ -z "$PER_TRIAL" || "$PER_TRIAL" =~ ^[1-9][0-9]*$ ]] || usage
 [ -f "$TARGET_FILE" ] || { echo "no target $TARGET_FILE" >&2; exit 2; }
 if [ -n "$PER_TRIAL" ]; then
@@ -277,7 +289,7 @@ BATCH_LOG="$EVAL_HOME/batch-$STAMP.log"
 FIRST_RUN_ID=$(python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["runs"][0]["args"]; print(a[a.index("--run-id")+1])' "$PLAN")
 echo "saved batch plan: $PLAN" >&2
 echo "requested active trial cap: $TRIAL_CONCURRENCY with $PER_TRIAL_TEXT; the eval runner holds embedded trials to its per-process ceiling; provider/background calls are not globally capped" >&2
-(cd "$EVAL_HOME/work" && exec "$GENTS" utils eval batch --plan "$PLAN" --concurrency "$TRIAL_CONCURRENCY" --scope "$SCOPE" --home "$EVAL_HOME") >"$BATCH_LOG" 2>&1 &
+(cd "$EVAL_HOME/work" && exec env -u GENTS_EVAL_TRIAL_TIMEOUT "$GENTS" utils eval batch --plan "$PLAN" --concurrency "$TRIAL_CONCURRENCY" --scope "$SCOPE" ${BATCH_TIMEOUT_ARGS[@]+"${BATCH_TIMEOUT_ARGS[@]}"} --home "$EVAL_HOME") >"$BATCH_LOG" 2>&1 &
 BATCH_PID=$!
 WATCH_COMMAND="$GENTS utils eval watch $FIRST_RUN_ID --home $EVAL_HOME"
 if [ "$WATCH" = web ]; then WATCH_COMMAND="http://127.0.0.1:$WEB_PORT"; fi
@@ -297,6 +309,6 @@ wait "$BATCH_PID" || status=$?
 trap - INT
 if [ "$status" != 0 ]; then tail -n 20 "$BATCH_LOG" >&2; fi
 python3 "$SUITES" banner "$DIVERGENCES" "${RECEIPTS[@]}" >&2
-echo "resume saved batch: $GENTS utils eval batch --plan $PLAN --concurrency $TRIAL_CONCURRENCY --scope $SCOPE --home $EVAL_HOME" >&2
+echo "resume saved batch: env -u GENTS_EVAL_TRIAL_TIMEOUT $GENTS utils eval batch --plan $PLAN --concurrency $TRIAL_CONCURRENCY --scope $SCOPE$RESUME_TIMEOUT_TEXT --home $EVAL_HOME" >&2
 echo "saved plan: $PLAN; inspect each run with $GENTS utils eval show <run-id> --home $EVAL_HOME" >&2
 exit "$status"

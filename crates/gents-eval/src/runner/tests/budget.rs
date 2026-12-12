@@ -99,6 +99,7 @@ async fn cancelled_budget_wait_creates_no_attempt_and_does_not_leak_capacity() {
         registry: &registry,
         cancel: &cancel,
         trial_budget: Some(&budget),
+        trial_timeout: None,
         progress: &progress,
         views: &views,
     };
@@ -165,6 +166,7 @@ async fn stopped_budget_wait_finishes_without_waiting_for_unrelated_capacity() {
         registry: &registry,
         cancel: &cancel,
         trial_budget: Some(&budget),
+        trial_timeout: None,
         progress: &progress,
         views: &views,
     };
