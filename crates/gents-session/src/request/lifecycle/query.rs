@@ -359,6 +359,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn session_followup_admission_matches_lean() {
+        use crate::request::lifecycle::arrival_order::observed_claim_allowed;
+        use gents_lean_vocab::families::triggers_durable_session_followup_allowed as family;
+
+        let observed = |id: &str, state, position| {
+            let row = AgentRequestRow {
+                doc_id: Some(id.into()),
+                session_id: Some("session".into()),
+                lifecycle_state: Some(state),
+                ..Default::default()
+            };
+            let mut observation = claim_observation(&row, "node", None);
+            observation.arrival = Some(position);
+            observation
+        };
+        let next = observed("next", RequestLifecycleState::Pending, 2);
+        for case in family::cases::<RequestLifecycleState>() {
+            let first = observed("first", case.input.earlier, 1);
+            case.check(observed_claim_allowed(&next, &[first]));
+        }
+    }
+
+    #[test]
     fn a_parked_or_resuming_row_is_running_in_the_claim_gate() {
         for state in RequestLifecycleState::ALL {
             let row = AgentRequestRow {
