@@ -229,12 +229,6 @@ pub(crate) async fn ensure_replaced_plugins_match<R>(
 where
     R: ConfigRead + ?Sized,
 {
-    if replacements.is_empty() {
-        return Ok(None);
-    }
-    if !can_observe_node(access, owner).await {
-        return Err(super::PackRemovalError::NodeUnobserved.into());
-    }
     Ok(plugin_pin_conflicts(access, owner, replacements)
         .await?
         .first()

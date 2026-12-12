@@ -338,7 +338,6 @@ impl RootExecutionGuard {
                 resolved_candidate,
                 denial,
                 policy.configured,
-                !policy.published.is_empty(),
                 disabled_covering,
             )),
         }
@@ -352,7 +351,6 @@ impl RootExecutionGuard {
         denied: PathBuf,
         denial: RootDenialReason,
         policy_configured: bool,
-        has_readable_published_roots: bool,
         disabled_covering: bool,
     ) -> anyhow::Error {
         if disabled_covering {
@@ -364,7 +362,7 @@ impl RootExecutionGuard {
                 denial_kind: RootDenialKind::of(denial),
             }
             .into()
-        } else if policy_configured && !has_readable_published_roots {
+        } else if policy_configured {
             ToolRootRefusal::ReaderMissing {
                 agent_did: self.agent_did.clone(),
                 root: None,
