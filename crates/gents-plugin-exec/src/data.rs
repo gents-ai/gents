@@ -136,7 +136,7 @@ fn stamp_name(stamp: Stamp) -> &'static str {
     }
 }
 
-const PLUGIN_DATA_HELP_POINTER: &str = r#"see config {"argv":["help","plugin-source"]}"#;
+const PLUGIN_DATA_HELP_POINTER: &str = r#"see config {"argv":["help","source","plugin"]}"#;
 
 fn format_declared_list(items: &[String]) -> String {
     if items.is_empty() {
@@ -910,14 +910,14 @@ mod tests {
             message.contains("job_row_doc_id")
                 && message.contains("tool")
                 && message.contains("data.stamped")
-                && message.contains(r#"config {"argv":["help","plugin-source"]}"#),
+                && message.contains(r#"config {"argv":["help","source","plugin"]}"#),
             "{message}"
         );
     }
 
     #[test]
     fn write_refusals_name_the_missing_declaration_and_help_pointer() {
-        let help = r#"config {"argv":["help","plugin-source"]}"#;
+        let help = r#"config {"argv":["help","source","plugin"]}"#;
         let base_grant = || PluginData {
             declaration: PluginDataDeclaration {
                 collections: vec!["Note".into()],

@@ -161,11 +161,7 @@ async fn a_plugin_workspace_builds_is_attested_and_installs_only_its_verified_bu
         }),
         "the verified build is sealed by its digest: {sealed:?}"
     );
-    let shown = ok(
-        &tools,
-        json!({"argv":["source","show"],"target_id":"probe"}),
-    )
-    .await;
+    let shown = ok(&tools, json!({"argv":["source","get"],"target_id":"probe"})).await;
     assert_eq!(shown["build"]["outcome"], "verified", "{shown}");
     assert_eq!(shown["build_current"], true, "{shown}");
     assert_eq!(shown["source_digest"], built["source_digest"], "{shown}");
@@ -237,7 +233,7 @@ async fn a_plugin_workspace_builds_is_attested_and_installs_only_its_verified_bu
     std::fs::write(&sealed, &bytes).unwrap();
 
     let previewed = ok(&tools, preview.clone()).await;
-    assert_eq!(previewed["pins_to_move"], json!([]), "{previewed}");
+    assert_eq!(previewed["selections_to_move"], Value::Null, "{previewed}");
     let first = ok(&tools, previewed["apply_with"].clone()).await;
     assert_eq!(first["installed"], true, "{first}");
     assert_eq!(first["plugin"], "node/probe", "{first}");
@@ -277,7 +273,7 @@ async fn a_plugin_workspace_builds_is_attested_and_installs_only_its_verified_bu
     assert_ne!(second["artifact_digest"], first["digest"], "{second}");
     let previewed = ok(&tools, preview.clone()).await;
     assert_eq!(
-        previewed["pins_to_move"].as_array().map(Vec::len),
+        previewed["selections_to_move"].as_array().map(Vec::len),
         Some(1),
         "{previewed}"
     );
@@ -304,13 +300,18 @@ async fn a_plugin_workspace_builds_is_attested_and_installs_only_its_verified_bu
     assert_eq!(blocked["ready"], false, "{blocked}");
     assert_eq!(blocked["digest"], Value::Null, "{blocked}");
     assert_eq!(blocked["apply_with"], Value::Null, "{blocked}");
-    assert_eq!(blocked["pins_to_move"], json!([]), "{blocked}");
+    assert_eq!(blocked["selections_to_move"], Value::Null, "{blocked}");
     assert_eq!(blocked["pins_left"][0]["pin"], custom, "{blocked}");
     ok(&tools, pin_to(&first["digest"])).await;
     let previewed = ok(&tools, preview.clone()).await;
     assert_eq!(previewed["ready"], true, "{previewed}");
     let moved = ok(&tools, previewed["apply_with"].clone()).await;
-    assert_eq!(moved["pins_moved"], previewed["pins_to_move"], "{moved}");
+    assert_eq!(moved["committed"], true, "{moved}");
+    assert_eq!(
+        moved["selections_moved"], previewed["selections_to_move"],
+        "{moved}"
+    );
+    assert!(moved.get("pins_moved").is_none(), "{moved}");
     assert_eq!(moved["digest"], second["artifact_digest"], "{moved}");
     let after = ok(&tools, json!({"argv":["tools","get"]})).await;
     assert_eq!(
@@ -328,8 +329,13 @@ async fn a_plugin_workspace_builds_is_attested_and_installs_only_its_verified_bu
         json!({"argv":["source","build"],"target_id":"probe","options":{"install":true}}),
     )
     .await;
+    assert_eq!(chained["committed"], true, "{chained}");
     assert_eq!(chained["installed"], true, "{chained}");
-    assert_eq!(chained["pins_moved"], moved["pins_moved"], "{chained}");
+    assert_eq!(
+        chained["selections_moved"], moved["selections_moved"],
+        "{chained}"
+    );
+    assert!(chained.get("pins_moved").is_none(), "{chained}");
     assert_ne!(chained["digest"], moved["digest"], "{chained}");
     let moved = chained;
 
@@ -340,19 +346,30 @@ async fn a_plugin_workspace_builds_is_attested_and_installs_only_its_verified_bu
         json!({"argv":["source","file","delete","probe","tests/smoke.json"]}),
     )
     .await;
-    let deleted = ok(
+    let no_digest = call(
         &tools,
         json!({"argv":["source","delete"],"target_id":"probe"}),
     )
-    .await;
-    assert_eq!(deleted["deleted"], "probe", "{deleted}");
-    assert!(deleted["retire_receipt"].is_string(), "{deleted}");
-    let gone = call(
-        &tools,
-        json!({"argv":["source","show"],"target_id":"probe"}),
-    )
     .await
     .unwrap_err();
+    assert!(no_digest.contains("options.digest"), "{no_digest}");
+    let delete_preview = ok(
+        &tools,
+        json!({"argv":["source","preview","delete"],"target_id":"probe"}),
+    )
+    .await;
+    assert_eq!(delete_preview["committed"], false, "{delete_preview}");
+    assert_eq!(
+        delete_preview["operation"], "preview delete",
+        "{delete_preview}"
+    );
+    let deleted = ok(&tools, delete_preview["apply_with"].clone()).await;
+    assert_eq!(deleted["committed"], true, "{deleted}");
+    assert_eq!(deleted["deleted"], "probe", "{deleted}");
+    assert!(deleted["retire_receipt"].is_string(), "{deleted}");
+    let gone = call(&tools, json!({"argv":["source","get"],"target_id":"probe"}))
+        .await
+        .unwrap_err();
     assert!(gone.contains("does not exist on this node"), "{gone}");
     let nothing = call(&tools, preview).await.unwrap_err();
     assert!(nothing.contains("no longer exists"), "{nothing}");
@@ -376,11 +393,7 @@ async fn a_receipt_the_node_did_not_write_admits_nothing() {
     let absent = call(&tools, preview.clone()).await.unwrap_err();
     assert!(absent.contains("has no build on this node"), "{absent}");
 
-    let shown = ok(
-        &tools,
-        json!({"argv":["source","show"],"target_id":"probe"}),
-    )
-    .await;
+    let shown = ok(&tools, json!({"argv":["source","get"],"target_id":"probe"})).await;
     let node_did = fixture.node_did().to_owned();
     let workspace = fixture
         .agent_access()
@@ -428,11 +441,7 @@ async fn a_receipt_the_node_did_not_write_admits_nothing() {
         foreign.contains("has no build attested by this node"),
         "{foreign}"
     );
-    let shown = ok(
-        &tools,
-        json!({"argv":["source","show"],"target_id":"probe"}),
-    )
-    .await;
+    let shown = ok(&tools, json!({"argv":["source","get"],"target_id":"probe"})).await;
     assert_eq!(shown["untrusted_receipts"], 1, "{shown}");
     assert_eq!(shown["build"], Value::Null, "{shown}");
 }
@@ -443,7 +452,7 @@ async fn a_receipt_the_node_did_not_write_admits_nothing() {
 async fn source_writes_compose_and_refuse_before_writing() {
     let home = tempfile::tempdir().unwrap();
     let (_fixture, tools) = fileless_tool("source-writes", home.path()).await;
-    let show = |id: &str| json!({"argv":["source","show"],"target_id":id});
+    let show = |id: &str| json!({"argv":["source","get"],"target_id":id});
     let create =
         |id: &str, set: Value| json!({"argv":["source","create"],"target_id":id,"set":set});
     ok(
@@ -699,7 +708,7 @@ async fn a_preset_lens_builds_installs_and_migrates_old_documents() {
         .with_tools_category(true);
     let options = json!({
         "patch":[{"op":"add","path":"/Note/Fields/-","value":{"Name":"heading","Kind":"String"}}],
-        "migration":{"Lenses":[{"Source":"heading"}]},
+        "migration":{"lenses":[{"source":"heading"}]},
     });
     let preview_update = || {
         schema(
@@ -791,7 +800,13 @@ async fn a_preset_lens_builds_installs_and_migrates_old_documents() {
     let refused = schema(&tool, &["collection", "update"], "Note", apply.clone())
         .await
         .unwrap_err();
-    assert!(refused.contains("set_migration"), "{refused}");
+    assert!(refused.contains("set-migration"), "{refused}");
+    let refused_json: Value = serde_json::from_str(&refused).unwrap();
+    assert_eq!(
+        refused_json["recovery"]["missing_permissions"],
+        json!(["set-migration"]),
+        "{refused_json}"
+    );
     assert_eq!(
         rows(&fixture, "Note", "title").await,
         json!([{"title":"old"}])
@@ -839,7 +854,7 @@ async fn a_view_lens_is_refused_by_a_migration() {
         "Tag",
         json!({
             "patch":[{"op":"add","path":"/Tag/Fields/-","value":{"Name":"kind","Kind":"String"}}],
-            "migration":{"Lenses":[{"Source":"only_a"}]},
+            "migration":{"lenses":[{"source":"only_a"}]},
         }),
     )
     .await
@@ -854,7 +869,7 @@ async fn a_view_lens_is_refused_by_a_migration() {
         "Tag",
         json!({
             "patch":[{"op":"add","path":"/Tag/Fields/-","value":{"Name":"kind","Kind":"String"}}],
-            "migration":{"Lenses":[{"Source":"absent"}]},
+            "migration":{"lenses":[{"source":"absent"}]},
         }),
     )
     .await
@@ -1419,5 +1434,524 @@ async fn an_agent_with_projected_schema_tool_installs_a_lens_backed_view_without
     assert_eq!(
         rows(&fixture, "AuthorFull", "full").await,
         json!([{"full":"ada"}])
+    );
+}
+
+#[nuclei::test]
+async fn a_fileless_agent_without_pack_authority_builds_installs_and_runs_a_multifile_ts_plugin_while_native_is_refused(
+) {
+    let home = tempfile::tempdir().unwrap();
+    let home_path = std::fs::canonicalize(home.path()).unwrap();
+    let fixture =
+        gents_automation::test_support::self_config_fixture("source-ts-no-authority").await;
+    fixture.grant_selected_configuration().await;
+    fixture.grant_pack_install().await;
+    let mut tool_config = gents_plugin_exec::test_support::self_config::config(&["tools"]);
+    tool_config.agent_did = fixture.agent_did().to_owned();
+    tool_config.preview = true;
+    tool_config.enable_pack_install = true;
+    tool_config.enable_pack_authority = false;
+    let tools = fixture.tools_with_plugins(
+        &tool_config,
+        std::sync::Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+            home_path.clone(),
+        ))),
+    );
+
+    ok(
+        &tools,
+        json!({
+            "argv": ["source", "create"],
+            "target_id": "ts_math",
+            "set": {
+                "kind": "plugin",
+                "spec": {"language": "ts", "description": "Multiplies in TS."},
+                "files": {
+                    "src/scale.ts": "export function scale(n: number, factor: number): number { return n * factor; }\n",
+                    "src/main.ts": "import { scale } from './scale';\nexport default (input: { n: number }) => ({ out: scale(input.n, 3) });\n",
+                    "tests/triple.json": "{\"input\":{\"n\":7},\"expect\":{\"out\":21}}"
+                }
+            }
+        }),
+    )
+    .await;
+
+    let built = ok(&tools, json!({"argv": ["source", "build", "ts_math"]})).await;
+    assert_eq!(built["verified"], true, "{built}");
+    assert_eq!(built["passed"], 1, "{built}");
+
+    let receipts = ok(&tools, json!({"argv": ["source", "receipts", "ts_math"]})).await;
+    assert_eq!(receipts["items"][0]["outcome"], "verified", "{receipts}");
+    let node_access = fixture.node_access();
+    let node_did = identity::Did::new(fixture.node_did()).unwrap();
+    let stored = node_access
+        .transact_readonly("test.read_receipt", |txn| {
+            let node_did = &node_did;
+            Box::pin(async move {
+                let ws = find_workspace(txn, node_did.as_str(), "ts_math")
+                    .await?
+                    .expect("ts_math workspace");
+                gents_documents::source_workspace::attested_receipts(
+                    txn,
+                    node_did,
+                    &ws.doc_id,
+                    Some("build"),
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+    let toolchain = &stored.own.last().expect("build receipt").document.toolchain;
+    assert_eq!(toolchain["place"], "in_process", "{toolchain}");
+    assert_eq!(
+        toolchain["runtime"], "oxc, afterburner-quickjs-wasm",
+        "{toolchain}"
+    );
+
+    let ran = ok(
+        &tools,
+        json!({"argv": ["source", "run", "ts_math"], "options": {"input": "{\"n\":10}"}}),
+    )
+    .await;
+    assert_eq!(ran["output"], json!({"out": 30}), "{ran}");
+
+    let installed = install(&tools, "ts_math").await;
+    assert_eq!(installed["installed"], true, "{installed}");
+    assert_eq!(installed["plugin"], "node/ts_math", "{installed}");
+
+    let live = ok(
+        &tools,
+        json!({"argv": ["plugin", "run", "node/ts_math"], "options": {"input": "{\"n\":14}"}}),
+    )
+    .await;
+    assert_eq!(live["output"], json!({"out": 42}), "{live}");
+
+    // A native Rust plugin without enable_pack_authority is still refused.
+    ok(
+        &tools,
+        json!({
+            "argv": ["source", "create"],
+            "target_id": "native_probe",
+            "set": {
+                "kind": "plugin",
+                "spec": {"language": "rust"},
+                "files": {
+                    "src/main.rs": "fn main() {}",
+                    "tests/smoke.json": "{\"input\":{},\"expect\":{}}"
+                }
+            }
+        }),
+    )
+    .await;
+    let refused = call(&tools, json!({"argv": ["source", "build", "native_probe"]}))
+        .await
+        .unwrap_err();
+    assert!(
+        refused.contains("enable_pack_authority"),
+        "native plugin build must require enable_pack_authority: {refused}"
+    );
+}
+
+#[nuclei::test]
+async fn source_list_paginates_with_cursor_and_next_cursor() {
+    let home = tempfile::tempdir().unwrap();
+    let (_fixture, tools) = fileless_tool("source-cursor", home.path()).await;
+    for id in ["gamma", "alpha", "beta"] {
+        ok(
+            &tools,
+            json!({
+                "argv": ["source", "create", id],
+                "set": {"kind": "plugin", "spec": {"language": "js"}}
+            }),
+        )
+        .await;
+    }
+    let page1 = ok(
+        &tools,
+        json!({"argv": ["source", "list"], "options": {"limit": 2}}),
+    )
+    .await;
+    assert_eq!(page1["items"].as_array().unwrap().len(), 2, "{page1}");
+    assert_eq!(page1["items"][0]["id"], "alpha", "{page1}");
+    assert_eq!(page1["items"][1]["id"], "beta", "{page1}");
+    assert_eq!(page1["page"]["total"], 3, "{page1}");
+    assert_eq!(page1["page"]["returned"], 2, "{page1}");
+    assert_eq!(page1["page"]["truncated"], true, "{page1}");
+    assert_eq!(page1["page"]["next_cursor"], "beta", "{page1}");
+    assert!(page1.get("truncated").is_none(), "{page1}");
+
+    let page2 = ok(&tools, page1["next_call"].clone()).await;
+    assert_eq!(page2["items"].as_array().unwrap().len(), 1, "{page2}");
+    assert_eq!(page2["items"][0]["id"], "gamma", "{page2}");
+    assert_eq!(page2["page"]["truncated"], false, "{page2}");
+    assert_eq!(page2["page"]["next_cursor"], Value::Null, "{page2}");
+
+    let zero_limit = call(
+        &tools,
+        json!({"argv": ["source", "list"], "options": {"limit": 0}}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        zero_limit.contains("positive integer"),
+        "limit=0 must be refused: {zero_limit}"
+    );
+}
+
+#[nuclei::test]
+async fn source_delete_checks_digest_and_cleanup_removes_source_workspaces() {
+    let home = tempfile::tempdir().unwrap();
+    let (_fixture, tools) = fileless_tool("source-delete-cleanup", home.path()).await;
+    ok(
+        &tools,
+        json!({
+            "argv": ["source", "create", "ephemeral"],
+            "set": {
+                "kind": "plugin",
+                "spec": {"language": "js"},
+                "files": {"src/main.js": "module.exports = () => ({ ok: true });"}
+            }
+        }),
+    )
+    .await;
+
+    let missing_digest = call(&tools, json!({"argv": ["source", "delete", "ephemeral"]}))
+        .await
+        .unwrap_err();
+    assert!(
+        missing_digest.contains("preview") && missing_digest.contains("delete"),
+        "{missing_digest}"
+    );
+
+    let preview = ok(
+        &tools,
+        json!({"argv": ["source", "preview", "delete", "ephemeral"]}),
+    )
+    .await;
+    assert_eq!(preview["committed"], false, "{preview}");
+    assert_eq!(preview["operation"], "preview delete", "{preview}");
+    assert!(preview["plan_digest"].is_string(), "{preview}");
+
+    // Mutate after preview: stale digest is refused.
+    ok(
+        &tools,
+        json!({
+            "argv": ["source", "file", "write", "ephemeral", "src/main.js"],
+            "set": {"text": "module.exports = () => ({ ok: 2 });"}
+        }),
+    )
+    .await;
+    let stale = call(&tools, preview["apply_with"].clone())
+        .await
+        .unwrap_err();
+    assert!(
+        stale.contains("changed after the delete preview"),
+        "{stale}"
+    );
+
+    // Mixed cleanup preview/remove over both a Page document and a SourceWorkspace
+    // runs atomically: a stale digest leaves BOTH intact; a fresh digest removes BOTH.
+    ok(
+        &tools,
+        json!({
+            "argv": ["page", "create", "ephemeral_page"],
+            "set": {
+                "display_name": "Ephemeral",
+                "module": "export default { id: 'ephemeral_page', name: 'Ephemeral', register(ctx) { ctx.registerMany([]); } };"
+            }
+        }),
+    )
+    .await;
+    let cleanup_preview = ok(
+        &tools,
+        json!({
+            "argv": ["cleanup", "preview"],
+            "options": {"target": ["page=ephemeral_page", "source=ephemeral"]}
+        }),
+    )
+    .await;
+    assert_eq!(cleanup_preview["committed"], false, "{cleanup_preview}");
+    let stale_digest = cleanup_preview["plan_digest"].as_str().unwrap().to_owned();
+    ok(
+        &tools,
+        json!({
+            "argv": ["source", "file", "write", "ephemeral", "src/main.js"],
+            "set": {"text": "module.exports = () => ({ ok: 3 });"}
+        }),
+    )
+    .await;
+    let mixed_stale = call(
+        &tools,
+        json!({
+            "argv": ["cleanup", "remove"],
+            "options": {
+                "target": ["page=ephemeral_page", "source=ephemeral"],
+                "digest": stale_digest
+            }
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        mixed_stale.contains("changed after preview"),
+        "{mixed_stale}"
+    );
+    ok(&tools, json!({"argv": ["page", "get", "ephemeral_page"]})).await;
+
+    let fresh_preview = ok(
+        &tools,
+        json!({
+            "argv": ["cleanup", "preview"],
+            "options": {"target": ["page=ephemeral_page", "source=ephemeral"]}
+        }),
+    )
+    .await;
+    let digest = fresh_preview["plan_digest"].as_str().unwrap().to_owned();
+    let removed = ok(
+        &tools,
+        json!({
+            "argv": ["cleanup", "remove"],
+            "options": {
+                "target": ["page=ephemeral_page", "source=ephemeral"],
+                "digest": digest
+            }
+        }),
+    )
+    .await;
+    assert_eq!(removed["committed"], true, "{removed}");
+    assert!(
+        removed["retire_receipts"]["ephemeral"].is_string(),
+        "{removed}"
+    );
+    let gone = call(&tools, json!({"argv": ["source", "get", "ephemeral"]}))
+        .await
+        .unwrap_err();
+    assert!(gone.contains("does not exist"), "{gone}");
+    let page_gone = call(&tools, json!({"argv": ["page", "get", "ephemeral_page"]}))
+        .await
+        .unwrap_err();
+    assert!(page_gone.contains("no owned Page"), "{page_gone}");
+}
+
+#[nuclei::test]
+async fn source_create_is_atomic_and_refuses_experience() {
+    let home = tempfile::tempdir().unwrap();
+    let (fixture, _) = fileless_tool("source-atomic-exp", home.path()).await;
+    let mut cfg = gents_plugin_exec::test_support::self_config::config(&["tools"]);
+    cfg.agent_did = fixture.agent_did().to_owned();
+    cfg.preview = true;
+    cfg.memory_enabled = true;
+    let tools = fixture.tools_with_config(&cfg);
+
+    let bad_file = call(
+        &tools,
+        json!({
+            "argv": ["source", "create", "half_baked"],
+            "set": {
+                "kind": "plugin",
+                "spec": {"language": "js"},
+                "files": {"../escape.js": "module.exports = () => ({});"}
+            }
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(bad_file.contains("refused"), "{bad_file}");
+    let absent = call(&tools, json!({"argv": ["source", "get", "half_baked"]}))
+        .await
+        .unwrap_err();
+    assert!(
+        absent.contains("does not exist"),
+        "invalid set.files must leave no workspace behind: {absent}"
+    );
+
+    let exp_err = call(
+        &tools,
+        json!({
+            "argv": ["source", "create", "with_exp"],
+            "set": {"kind": "plugin", "spec": {"language": "js"}},
+            "experience": {
+                "problem_key": "test",
+                "what": "create source",
+                "rationale": "testing experience refusal",
+                "predicted": ["refused"]
+            }
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        exp_err.contains("memory attempt"),
+        "experience on source must be refused with memory attempt guidance: {exp_err}"
+    );
+}
+
+#[nuclei::test]
+async fn source_install_receipts_and_recovery_guidance_are_coherent() {
+    let home = tempfile::tempdir().unwrap();
+    let home_path = std::fs::canonicalize(home.path()).unwrap();
+    let (fixture, tools) = fileless_schema_tool("source-coherence", &home_path).await;
+    fixture
+        .grant_agent_node_permissions(&SCHEMA_PERMISSIONS)
+        .await;
+    fixture.add_collection("type Item { label: String }").await;
+
+    // 1. EntryMissing next_call carries set.text.
+    ok(
+        &tools,
+        json!({
+            "argv": ["source", "create", "missing_entry"],
+            "set": {"kind": "plugin", "spec": {"language": "js"}}
+        }),
+    )
+    .await;
+    let missing_err_raw = call(
+        &tools,
+        json!({"argv": ["source", "build", "missing_entry"]}),
+    )
+    .await
+    .unwrap_err();
+    let missing_err: Value = serde_json::from_str(
+        missing_err_raw
+            .strip_prefix("tool call error: ")
+            .unwrap_or(&missing_err_raw),
+    )
+    .unwrap();
+    assert_eq!(
+        missing_err["recovery"]["next_call"]["set"]["text"],
+        json!(""),
+        "{missing_err}"
+    );
+
+    // 2. Plugin install with no moved pins emits committed:true, no pins_moved, omits selections_moved.
+    ok(
+        &tools,
+        json!({
+            "argv": ["source", "build", "clean_plug"],
+            "set": {
+                "kind": "plugin",
+                "spec": {"language": "js"},
+                "files": {
+                    "src/main.js": "module.exports = (input) => ({ ok: true });",
+                    "tests/one.json": "{\"input\":{},\"expect\":{\"ok\":true}}"
+                }
+            }
+        }),
+    )
+    .await;
+    let installed_plug = install(&tools, "clean_plug").await;
+    assert_eq!(installed_plug["committed"], true, "{installed_plug}");
+    assert!(
+        installed_plug.get("pins_moved").is_none(),
+        "{installed_plug}"
+    );
+    assert!(
+        installed_plug.get("selections_moved").is_none(),
+        "empty selections_moved must be omitted: {installed_plug}"
+    );
+
+    // 3. View install emits committed:true and db query find next_call; stale lens CID emits executable set.spec object.
+    ok(
+        &tools,
+        json!({
+            "argv": ["source", "create", "keep_a"],
+            "set": {
+                "kind": "lens",
+                "spec": {"mode": "preset", "preset": "filter", "arguments": {"src": "label", "value": "a"}, "use": "view"},
+                "files": {"tests/keep.json": "{\"input\":[{\"label\":\"a\"},{\"label\":\"b\"}],\"expect\":[{\"label\":\"a\"}]}"}
+            }
+        }),
+    )
+    .await;
+    let built_lens = verified(&tools, "keep_a").await;
+    let real_cid = built_lens["artifact_digest"].as_str().unwrap().to_owned();
+
+    ok(
+        &tools,
+        json!({
+            "argv": ["source", "create", "items_a"],
+            "set": {
+                "kind": "view",
+                "spec": {
+                    "query": "Item { label }",
+                    "sdl": "type ItemsA { label: String }",
+                    "lens": {"source": "keep_a", "cid": real_cid}
+                },
+                "files": {"tests/one.json": "{\"documents\":{\"Item\":[{\"label\":\"a\"},{\"label\":\"b\"}]},\"expect\":[{\"label\":\"a\"}]}"}
+            }
+        }),
+    )
+    .await;
+    verified(&tools, "items_a").await;
+
+    // Now change lens argument and rebuild lens so items_a's pinned cid is stale.
+    ok(
+        &tools,
+        json!({
+            "argv": ["source", "update", "keep_a"],
+            "set": {
+                "spec": {"mode": "preset", "preset": "filter", "arguments": {"src": "label", "value": "b"}, "use": "view"},
+                "files": {"tests/keep.json": "{\"input\":[{\"label\":\"a\"},{\"label\":\"b\"}],\"expect\":[{\"label\":\"b\"}]}"}
+            }
+        }),
+    )
+    .await;
+    let rebuilt_lens = verified(&tools, "keep_a").await;
+    let new_cid = rebuilt_lens["artifact_digest"].as_str().unwrap().to_owned();
+
+    let stale_lens_raw = call(
+        &tools,
+        json!({"argv": ["source", "preview", "install", "items_a"]}),
+    )
+    .await
+    .unwrap_err();
+    let stale_lens_err: Value = serde_json::from_str(
+        stale_lens_raw
+            .strip_prefix("tool call error: ")
+            .unwrap_or(&stale_lens_raw),
+    )
+    .unwrap();
+    let fix_call = &stale_lens_err["recovery"]["next_call"];
+    assert!(
+        fix_call["set"]["spec"].is_object(),
+        "lens_refusal next_call must carry a JSON object for set.spec: {stale_lens_err}"
+    );
+    assert_eq!(
+        fix_call["set"]["spec"]["lens"]["cid"], new_cid,
+        "{stale_lens_err}"
+    );
+
+    // Apply the returned recovery call directly, update case, rebuild, and install the view.
+    ok(&tools, fix_call.clone()).await;
+    ok(
+        &tools,
+        json!({
+            "argv": ["source", "file", "write", "items_a", "tests/one.json"],
+            "set": {"text": "{\"documents\":{\"Item\":[{\"label\":\"a\"},{\"label\":\"b\"}]},\"expect\":[{\"label\":\"b\"}]}"}
+        }),
+    )
+    .await;
+    verified(&tools, "items_a").await;
+    let installed_view = install(&tools, "items_a").await;
+    assert_eq!(installed_view["committed"], true, "{installed_view}");
+    assert_eq!(installed_view["installed"], true, "{installed_view}");
+    assert_eq!(
+        installed_view["next_call"],
+        json!({
+            "tool": "db",
+            "args": {
+                "argv": ["query", "find"],
+                "options": {"collection": "ItemsA"}
+            }
+        }),
+        "{installed_view}"
+    );
+    assert!(
+        !installed_view["guidance"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("schema tool"),
+        "{installed_view}"
     );
 }

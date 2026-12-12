@@ -71,6 +71,7 @@ afterburner-afb = { git = "https://github.com/afterburner-sh/afterburner.git", r
 afterburner-core = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" }
 afterburner = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1", default-features = false, features = [
     "afb-run",
+    "ts",
 ] }
 # The page compiler (src/plugin/ux/compile.rs). Pinned to the oxc Afterburner
 # builds with, so the workspace links one oxc.

@@ -14,6 +14,7 @@ import Proofs.Tools.SchemaCollections
 import Proofs.Tools.SourceInstall
 import Proofs.Conformance.Family
 import Proofs.Conformance.Functions.Documents
+import Proofs.Conformance.Functions.Pack
 
 namespace Lsp
 deriving instance Lean.ToJson for LspAction
@@ -112,8 +113,6 @@ namespace SourceInstall
 
 deriving instance Lean.ToJson for
   WorkspaceRead, ReceiptRead, ArtifactRead, PreviewRead, Step, Fix, Grant, Chain
-
-deriving instance Lean.ToJson for Pack.SourceBuild.Target
 
 attribute [conformance_function]
   admission selectStep refusalFix buildGrants installGrants chain publishedAlone

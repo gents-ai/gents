@@ -1619,7 +1619,7 @@ mod data_calls {
         )
         .await;
         let answers = results_of(&call);
-        let help = r#"config {"argv":["help","plugin-source"]}"#;
+        let help = r#"config {"argv":["help","source","plugin"]}"#;
         let other = refusal(&answers["other"]);
         assert!(
             other.contains("data.collections") && other.contains(help),

@@ -10,7 +10,8 @@ use tracing::{debug, info};
 
 use super::compatibility::{
     reject_unknown_lineage, validate_bindings, validate_file_image_bindings,
-    validate_file_image_policy, validate_runtime_locality, verify_lineages,
+    validate_file_image_policy, validate_retired_collections, validate_runtime_locality,
+    verify_lineages,
 };
 use super::{Catalog, SchemaError, FILE_COLLECTION_POLICIES};
 
@@ -57,6 +58,7 @@ pub async fn ensure_runtime_owned(
 
 pub async fn ensure_runtime(node: &EmbeddedNode) -> Result<()> {
     let ids = crate::local::document_acp::node_policy_ids(node);
+    validate_retired_collections(node, ids)?;
     validate_runtime_locality(node, ids)?;
     ensure(node, super::runtime_catalog(ids)).await?;
     validate_runtime_locality(node, ids)

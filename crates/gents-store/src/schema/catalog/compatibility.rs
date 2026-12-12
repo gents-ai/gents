@@ -13,7 +13,10 @@ type Result<T, E = SchemaError> = std::result::Result<T, E>;
 /// a store whose branchability or identity policies another Gents version
 /// declared, for a home whose policies have `ids`. Callers decide from it
 /// whether this build can take the store.
+const RETIRED_HOUSEHOLD_COLLECTIONS: &[&str] = &["PluginSource"];
+
 pub async fn validate_existing_schema(node: &EmbeddedNode, ids: &HomePolicyIds) -> Result<()> {
+    validate_retired_collections(node, ids)?;
     validate_runtime_locality(node, ids)?;
     validate_bindings(node, super::runtime_catalog(ids), ids).await
 }
@@ -22,7 +25,42 @@ pub async fn validate_existing_schema(node: &EmbeddedNode, ids: &HomePolicyIds) 
 /// policies have `ids`. Callers may read these versions through ConfigAccess
 /// while another process owns the store.
 pub fn check_lineages(all_versions: &[CollectionVersion], ids: &HomePolicyIds) -> Result<()> {
+    check_retired_versions(all_versions, ids)?;
     check_lineage_versions(all_versions, super::runtime_catalog(ids))
+}
+
+pub(super) fn validate_retired_collections(node: &EmbeddedNode, ids: &HomePolicyIds) -> Result<()> {
+    let household = ids.id(BuiltInPolicy::Household);
+    for &name in RETIRED_HOUSEHOLD_COLLECTIONS {
+        if node.get_collection(name)?.is_some_and(|collection| {
+            collection
+                .policy
+                .as_ref()
+                .is_some_and(|policy| policy.id == household)
+        }) {
+            return Err(SchemaError::RetiredCollection {
+                collection: name.to_owned(),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn check_retired_versions(all_versions: &[CollectionVersion], ids: &HomePolicyIds) -> Result<()> {
+    let household = ids.id(BuiltInPolicy::Household);
+    for version in all_versions {
+        if RETIRED_HOUSEHOLD_COLLECTIONS.contains(&version.name.as_str())
+            && version
+                .policy
+                .as_ref()
+                .is_some_and(|policy| policy.id == household)
+        {
+            return Err(SchemaError::RetiredCollection {
+                collection: version.name.clone(),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// DefraDB omits branchability from schema CIDs and rejects changes to it.

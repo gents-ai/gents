@@ -2,6 +2,18 @@ use super::*;
 use gents_documents::source_workspace::SourceKind;
 
 #[test]
+fn host_compiler_replays_the_model() {
+    use gents_lean_vocab::families::pack_source_build_host_compiler as family;
+    family::replay::<Target>(|input| host_compiler(input.target));
+}
+
+#[test]
+fn plugin_target_of_replays_the_model() {
+    use gents_lean_vocab::families::pack_source_build_plugin_target_cases as family;
+    family::replay::<Target>(|input| plugin_target_of(&input.language));
+}
+
+#[test]
 fn cases_required_replays_the_model() {
     use gents_lean_vocab::families::pack_source_build_cases_required as family;
     family::replay::<SourceKind>(|input| cases_required(input.kind));
@@ -98,6 +110,16 @@ mod plugin_build {
         }
     }
 
+    fn probe_native() -> SourceSnapshot {
+        snapshot(
+            json!({"language": "rust"}),
+            &[
+                ("src/main.rs", "fn main() {}"),
+                ("tests/echo.json", r#"{"input": {}, "expect": {}}"#),
+            ],
+        )
+    }
+
     fn probe() -> SourceSnapshot {
         snapshot(
             json!({"language": "js"}),
@@ -112,7 +134,7 @@ mod plugin_build {
     async fn a_compiler_changes_nothing_but_the_artifact_it_was_asked_for() {
         let home = tempfile::tempdir().unwrap();
         let scratch = ScratchRoot::open(home.path()).unwrap();
-        let snapshot = probe();
+        let snapshot = probe_native();
         let compiler = HostileSourceCompiler {
             artifact: crate::plugin::test_fixtures::build_plugin_afb(
                 crate::plugin::test_fixtures::ECHO_WAT,
@@ -133,11 +155,11 @@ mod plugin_build {
         .unwrap();
         assert_eq!(build.verdict, Verdict::Verified, "{build:?}");
         let laid_out = layout(&snapshot).unwrap();
-        let declared = crate::pack::authoring::source::manifest_entry(&laid_out.document);
+        let declared = crate::pack::authoring::source::manifest_entry(&laid_out.plugin);
         let lease = scratch
             .acquire(ScratchClass::Source, WORKSPACE, "test")
             .unwrap();
-        let coordinate = laid_out.document.coordinate();
+        let coordinate = laid_out.plugin.coordinate();
         let archive_digest = build.archive_digest.clone().unwrap();
         let sealed = open_sealed(&lease, &coordinate, &archive_digest)
             .unwrap()
@@ -244,7 +266,7 @@ mod plugin_build {
     fn the_manifest_is_made_only_of_hashed_inputs() {
         let laid_out = layout(&probe()).unwrap();
         assert_eq!(
-            laid_out.document.description, None,
+            laid_out.plugin.description, None,
             "the header's description is not part of the source digest"
         );
         let described = layout(&snapshot(
@@ -252,6 +274,64 @@ mod plugin_build {
             &[("src/main.js", "x")],
         ))
         .unwrap();
-        assert_eq!(described.document.description.as_deref(), Some("Echoes."));
+        assert_eq!(described.plugin.description.as_deref(), Some("Echoes."));
+    }
+
+    #[nuclei::test]
+    async fn a_script_plugin_compiles_in_process_without_calling_the_host_compiler() {
+        let home = tempfile::tempdir().unwrap();
+        let scratch = ScratchRoot::open(home.path()).unwrap();
+        let snapshot = snapshot(
+            json!({"language": "ts"}),
+            &[
+                (
+                    "src/helper.ts",
+                    "export function double(n: number): number { return n * 2; }\n",
+                ),
+                (
+                    "src/main.ts",
+                    "import { double } from './helper';\nexport default (input: { n: number }) => ({ doubled: double(input.n) });\n",
+                ),
+                (
+                    "tests/double.json",
+                    r#"{"input": {"n": 21}, "expect": {"doubled": 42}}"#,
+                ),
+            ],
+        );
+        // HostileSourceCompiler returns an echo WASM artifact if invoked; for
+        // PluginScript it must never run — the sealed artifact must be the
+        // embedded QuickJS bundle compiled in process.
+        let compiler = HostileSourceCompiler {
+            artifact: Vec::new(),
+        };
+        let runner = RecordingSourceCases::default();
+        let build = build_plugin_workspace(PluginBuildRequest {
+            scratch: &scratch,
+            home: home.path(),
+            snapshot: &snapshot,
+            holder: "test",
+            schemas: &BTreeMap::new(),
+            single_case: None,
+            compiler: &compiler,
+            runner: &runner,
+        })
+        .await
+        .unwrap();
+        assert_eq!(build.verdict, Verdict::Verified, "{build:?}");
+        let lease = scratch
+            .acquire(ScratchClass::Source, WORKSPACE, "test")
+            .unwrap();
+        let sealed = open_sealed(
+            &lease,
+            "node/probe",
+            build.archive_digest.as_deref().unwrap(),
+        )
+        .unwrap()
+        .expect("the build's sealed archive");
+        let afb =
+            afterburner_afb::Afb::from_bytes(sealed.archive.plugin_artifact("probe").unwrap())
+                .unwrap();
+        assert!(crate::plugin::script_engine::is_embedded_js(&afb));
+        lease.release().unwrap();
     }
 }

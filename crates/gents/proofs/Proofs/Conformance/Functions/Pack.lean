@@ -80,9 +80,24 @@ end Pack.CollectionPolicy
 
 namespace Pack.SourceBuild
 
-deriving instance Lean.ToJson for CaseOutcome, CaseSummary, Verdict
+deriving instance Lean.ToJson for Target, CaseOutcome, CaseSummary, Verdict
 
-attribute [conformance_function] casesRequired verdict
+attribute [conformance_function] hostCompiler casesRequired verdict
+
+structure PluginLanguageInput where
+  language : String
+  deriving Lean.ToJson
+
+@[conformance_family]
+def pluginTargetCases : Conformance.Family PluginLanguageInput Target where
+  inputs := [
+    "js", "javascript", "ts", "typescript",
+    "JS", "JavaScript", "Ts", " TypeScript ", "\tjs\n", "  JAVASCRIPT  ",
+    "\u00a0js", "\u00a0ts",
+    "rust", "go", "python", "c", "cpp", "ruby",
+    "", "   ", "jsx", "tsx", "mjs", "node", "wasm"
+  ].map fun language => { language }
+  model := fun input => pluginTargetOf input.language
 
 end Pack.SourceBuild
 

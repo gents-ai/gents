@@ -110,12 +110,6 @@ async fn a_plugin_built_on_the_node_exports_as_the_packs_plugin_and_runs_where_i
         &access,
         vec![
             (
-                Collection::PluginSource,
-                json!({"node_did":owner,"plugin_id":"double","language":"js","description":"Doubles n.","source":source,
-                    "input_schema":{"type":"object","properties":{"n":{"type":"number"}}},
-                    "tests":{"cases":[{"name":"two","input":{"n":2},"expect":{"n":4}}]}}),
-            ),
-            (
                 Collection::Tools,
                 json!({"node_did":owner,"tools_id":tools_id,"integrations":{"plugins":[
                     {"plugin":"node/double","digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}
@@ -128,11 +122,165 @@ async fn a_plugin_built_on_the_node_exports_as_the_packs_plugin_and_runs_where_i
         ],
     )
     .await;
+    let ws_doc_id = access
+        .transact_write("test.pack_export.seed_source", |txn| {
+            let owner = owner.clone();
+            Box::pin(async move {
+                let node_doc = gents_documents::configuration_node_doc(txn, &owner, None).await?;
+                let spec = json!({
+                    "language": "js",
+                    "description": "Doubles n.",
+                    "input_schema": {"type": "object", "properties": {"n": {"type": "number"}}}
+                });
+                let ws_doc_id = gents_documents::source_workspace::create_workspace(
+                    txn,
+                    &node_doc,
+                    &gents_documents::source_workspace::NewWorkspace {
+                        node_did: &owner,
+                        workspace_id: "double",
+                        kind: gents_documents::source_workspace::SourceKind::Plugin,
+                        display_name: None,
+                        description: None,
+                        spec: &spec,
+                        tags: &[],
+                    },
+                    chrono::Utc::now(),
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(ws_doc_id)
+            })
+        })
+        .await
+        .unwrap();
+    access
+        .transact_write("test.pack_export.seed_source_files", |txn| {
+            let ws_doc_id = ws_doc_id.clone();
+            Box::pin(async move {
+                let now = chrono::Utc::now();
+                gents_documents::source_workspace::put_file(
+                    txn,
+                    &ws_doc_id,
+                    "src/main.js",
+                    gents_documents::source_workspace::FileContent::Text(source),
+                    now,
+                )
+                .await?;
+                let case_text = json!({"input":{"n":2},"expect":{"n":4}}).to_string();
+                gents_documents::source_workspace::put_file(
+                    txn,
+                    &ws_doc_id,
+                    "tests/two.json",
+                    gents_documents::source_workspace::FileContent::Text(&case_text),
+                    now,
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
     let out = tempfile::tempdir().unwrap();
     let selection = |documents: Vec<(Collection, String)>| ExportSelection {
         documents: documents.into_iter().collect(),
         ..ExportSelection::default()
     };
+    let missing_receipt = export_pack(
+        &access,
+        &owner,
+        &out.path().join("doubler-no-receipt"),
+        "doubler",
+        "fixture",
+        None,
+        &selection(vec![(Collection::Agent, worker.agent_did.clone())]),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        format!("{missing_receipt:#}").contains("has no installed build receipt for node/double"),
+        "{missing_receipt:#}"
+    );
+
+    let node_access = ConfigAccess::local_as(
+        origin.node.clone(),
+        identity::Did::new(origin.node_identity.did()).unwrap(),
+    );
+    let seed_install_receipt = |sequence: u64, source_digest: String| {
+        let node_access = node_access.clone();
+        let owner = owner.clone();
+        let ws_doc_id = ws_doc_id.clone();
+        async move {
+            node_access
+                .transact_write("test.pack_export.seed_install_receipt", |txn| {
+                    let owner = owner.clone();
+                    let ws_doc_id = ws_doc_id.clone();
+                    let source_digest = source_digest.clone();
+                    Box::pin(async move {
+                        let node_doc =
+                            gents_documents::configuration_node_doc(txn, &owner, None).await?;
+                        let receipt = gents_documents::source_workspace::SourceReceiptDocument {
+                            node_doc_id: node_doc,
+                            workspace_doc_id: ws_doc_id,
+                            receipt_id: format!("install-{sequence}"),
+                            attempt_id: format!("attempt-{sequence}"),
+                            sequence,
+                            phase: "install".into(),
+                            kind: gents_documents::source_workspace::SourceKind::Plugin,
+                            source_digest,
+                            inputs: Value::Null,
+                            toolchain: Value::Null,
+                            outcome: "installed".into(),
+                            cases: Value::Null,
+                            checks: Value::Null,
+                            archive_digest: None,
+                            artifact_digest: None,
+                            artifact_bytes: None,
+                            build_receipt_id: None,
+                            installed_ref: Some("node/double".into()),
+                            requester_did: owner,
+                            caused_by_request_doc_id: None,
+                            caused_by_tool_call_doc_id: None,
+                            created_at: chrono::Utc::now().to_rfc3339(),
+                        };
+                        gents_documents::source_workspace::create_receipt(txn, &receipt).await?;
+                        Ok::<_, anyhow::Error>(())
+                    })
+                })
+                .await
+                .unwrap();
+        }
+    };
+
+    seed_install_receipt(1, "sha256:stale".into()).await;
+    let drifted = export_pack(
+        &access,
+        &owner,
+        &out.path().join("doubler-drifted"),
+        "doubler",
+        "fixture",
+        None,
+        &selection(vec![(Collection::Agent, worker.agent_did.clone())]),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        format!("{drifted:#}").contains("changed after the installed build of node/double"),
+        "{drifted:#}"
+    );
+
+    let current_digest = access
+        .transact_readonly("test.pack_export.tree_digest", |txn| {
+            let ws_doc_id = ws_doc_id.clone();
+            Box::pin(async move {
+                let tree = gents_documents::source_workspace::read_tree(txn, &ws_doc_id)
+                    .await?
+                    .expect("seeded workspace");
+                Ok::<_, anyhow::Error>(tree.digest().expect("canonical source digest"))
+            })
+        })
+        .await
+        .unwrap();
+    seed_install_receipt(2, current_digest).await;
+
     let report = export_pack(
         &access,
         &owner,
@@ -147,7 +295,7 @@ async fn a_plugin_built_on_the_node_exports_as_the_packs_plugin_and_runs_where_i
     assert_eq!(report.plugins, ["fixture/double"]);
     assert!(
         report.by_reference.iter().any(|pulled| {
-            pulled.part == "PluginSource/double"
+            pulled.part == "SourceWorkspace/double"
                 && pulled.via == format!("Tools/{tools_id} integrations.plugins")
         }),
         "{:?}",
@@ -162,11 +310,6 @@ async fn a_plugin_built_on_the_node_exports_as_the_packs_plugin_and_runs_where_i
         config["tools"][0]["integrations"]["plugins"],
         json!([{"plugin": "fixture/double"}]),
         "the Tools select the pack's plugin, unpinned: {config}"
-    );
-    assert_eq!(
-        config["plugin_sources"],
-        Value::Null,
-        "the pack's plugin directory is the one copy of the source: {config}"
     );
     let manifest = gents_pack::pack::authoring::read_manifest(&report.dir).unwrap();
     let plugin = &manifest.metadata.plugins[0];
@@ -185,7 +328,7 @@ async fn a_plugin_built_on_the_node_exports_as_the_packs_plugin_and_runs_where_i
         source
     );
     let case: Value = serde_json::from_str(
-        &std::fs::read_to_string(report.dir.join("plugins/double/tests/01_two.json")).unwrap(),
+        &std::fs::read_to_string(report.dir.join("plugins/double/tests/two.json")).unwrap(),
     )
     .unwrap();
     assert_eq!(case, json!({"input":{"n":2},"expect":{"n":4}}));
@@ -287,7 +430,7 @@ async fn a_plugin_built_on_the_node_exports_as_the_packs_plugin_and_runs_where_i
     .unwrap_err();
     let refused = format!("{refused:#}");
     assert!(
-        refused.contains("selects plugin node/absent, and PluginSource/absent"),
+        refused.contains("selects plugin node/absent, and SourceWorkspace/absent"),
         "{refused}"
     );
     assert!(

@@ -336,6 +336,9 @@ pub(crate) struct PackExportArgs {
     /// schedule. Repeatable; what a selected document references comes along.
     #[arg(long = "select", value_name = "KIND=ID")]
     pub(crate) select: Vec<String>,
+    /// A plugin SourceWorkspace ID to export as a pack plugin. Repeatable.
+    #[arg(long)]
+    pub(crate) source: Vec<String>,
     /// An application collection whose schema to export. Repeatable.
     #[arg(long)]
     pub(crate) collection: Vec<String>,

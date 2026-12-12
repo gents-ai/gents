@@ -206,7 +206,7 @@ impl ConfigCommandTool {
 
     /// The Node's record that a workspace was deleted; its receipts outlive
     /// it.
-    pub(super) async fn source_retired(
+    pub(in crate::builtin::self_config::command) async fn source_retired(
         &self,
         workspace: &StoredWorkspace,
         source_digest: String,
@@ -274,7 +274,7 @@ impl ConfigCommandTool {
             "items": items,
             "untrusted_receipts": rows.others.len(),
             "note": "Newest first: this node's receipts. Rows another writer left are counted, not shown.",
-            "next_call": json!({"argv":["source","show",id]}),
+            "next_call": json!({"argv":["source","get",id]}),
         }
         .pretty()
     }

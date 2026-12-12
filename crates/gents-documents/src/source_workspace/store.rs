@@ -145,9 +145,8 @@ pub struct NewWorkspace<'a> {
 
 /// Creates the header, its `parent` relationship to the Node document
 /// `node_doc_id` and that Node's owner and administrators as managers of its
-/// readers, in the caller's transaction. The creator owns the workspace; its
-/// files are created in a later transaction, because a gate may be decided
-/// on state certified before this one.
+/// readers, in the caller's transaction. The creator owns the workspace, so
+/// initial files may be written in the same transaction via [`put_file`].
 pub async fn create_workspace(
     txn: &ConfigApplyTxn<'_>,
     node_doc_id: &str,
@@ -468,6 +467,73 @@ pub async fn revoke_reader(
         .await?)
 }
 
+/// Whether `expected_digest` authorizes deleting a workspace whose current
+/// content-bound delete digest is `current_digest` (Lean
+/// `Identity.SourceWorkspaceAccess.deleteDigestAdmitted`).
+pub fn delete_digest_admitted(expected_digest: &str, current_digest: &str) -> bool {
+    !expected_digest.is_empty() && expected_digest == current_digest
+}
+
+fn canonical_json_value(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
+            entries.sort_by_key(|(left, _)| *left);
+            let mut sorted = serde_json::Map::with_capacity(entries.len());
+            for (key, item) in entries {
+                sorted.insert(key.clone(), canonical_json_value(item));
+            }
+            Value::Object(sorted)
+        }
+        Value::Array(items) => Value::Array(items.iter().map(canonical_json_value).collect()),
+        _ => value.clone(),
+    }
+}
+
+/// The content-bound digest of a workspace's header and every file as stored,
+/// for delete confirmation. Always hashes every raw file's path and content
+/// fields (never an `Option` digest) and canonicalizes `spec` object keys
+/// recursively, so any edit to any file or header field invalidates a prior
+/// preview while key ordering in `spec` stays stable.
+pub fn workspace_delete_digest(workspace_doc_id: &str, tree: &SourceTree) -> String {
+    let mut files: Vec<&StoredFile> = tree.files.iter().collect();
+    files.sort_by(|left, right| {
+        (left.document.path.as_str(), left.doc_id.as_str())
+            .cmp(&(right.document.path.as_str(), right.doc_id.as_str()))
+    });
+    let file_rows: Vec<Value> = files
+        .into_iter()
+        .map(|file| {
+            json!([
+                file.doc_id,
+                file.document.path,
+                file.document
+                    .text
+                    .as_deref()
+                    .map(|text| gents_protocol::file_changes::content_hash(text.as_bytes())),
+                file.document
+                    .blob
+                    .as_deref()
+                    .map(|blob| gents_protocol::file_changes::content_hash(blob.as_bytes())),
+            ])
+        })
+        .collect();
+    let payload = json!({
+        "doc_id": workspace_doc_id,
+        "workspace_id": tree.header.workspace_id,
+        "kind": tree.header.kind.as_str(),
+        "spec": canonical_json_value(&tree.header.spec),
+        "display_name": tree.header.display_name,
+        "description": tree.header.description,
+        "tags": tree.header.tags,
+        "membership_rev": tree.header.membership_rev,
+        "file_count": tree.header.file_count,
+        "updated_at": tree.header.updated_at,
+        "files": file_rows,
+    });
+    gents_protocol::file_changes::content_hash(payload.to_string().as_bytes())
+}
+
 /// Deletes the workspace as its owner or as the owner or an administrator of
 /// its Node: one transaction writes the header, withdraws every `reader` and
 /// deletes the header and every file it finds.
@@ -485,6 +551,51 @@ pub async fn delete_workspace(
     access
         .transact_signed_conflict_rebuild("source_workspace.delete", |txn| {
             Box::pin(async move { delete_in(access, txn, workspace_doc_id, now).await })
+        })
+        .await
+}
+
+/// Re-checks [`workspace_delete_digest`] via [`delete_digest_admitted`] and
+/// deletes the workspace inside the caller's transaction, returning the
+/// deleted tree's source digest.
+pub async fn delete_workspace_checked_in_txn(
+    access: &ConfigAccess,
+    txn: &ConfigApplyTxn<'_>,
+    workspace_doc_id: &str,
+    expected_digest: &str,
+    now: DateTime<Utc>,
+) -> Result<Option<String>> {
+    let Some(tree) = read_tree(txn, workspace_doc_id).await? else {
+        return Err(SourceWorkspaceError::WorkspaceMissing {
+            doc_id: workspace_doc_id.to_owned(),
+        });
+    };
+    let actual = workspace_delete_digest(workspace_doc_id, &tree);
+    if !delete_digest_admitted(expected_digest, &actual) {
+        return Err(SourceWorkspaceError::DeleteDigestMismatch {
+            expected: expected_digest.to_owned(),
+            actual,
+        });
+    }
+    let digest = tree.digest();
+    delete_in(access, txn, workspace_doc_id, now).await?;
+    Ok(digest)
+}
+
+/// Like [`delete_workspace`], re-checking [`workspace_delete_digest`] inside
+/// the delete transaction and returning the deleted tree's source digest.
+pub async fn delete_workspace_checked(
+    access: &ConfigAccess,
+    workspace_doc_id: &str,
+    expected_digest: &str,
+    now: DateTime<Utc>,
+) -> Result<Option<String>> {
+    access
+        .transact_signed_conflict_rebuild("source_workspace.delete", |txn| {
+            Box::pin(async move {
+                delete_workspace_checked_in_txn(access, txn, workspace_doc_id, expected_digest, now)
+                    .await
+            })
         })
         .await
 }

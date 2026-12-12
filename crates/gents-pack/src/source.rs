@@ -18,7 +18,7 @@ pub use build::{
     SourceCompiler,
 };
 pub use decision::{
-    build_verdict, case_summary, cases_required, checks_ok, host_compiler, target_of, CaseOutcome,
-    CaseSummary, CheckResult, Target, Verdict,
+    build_verdict, case_summary, cases_required, checks_ok, host_compiler, plugin_target_of,
+    target_of, CaseOutcome, CaseSummary, CheckResult, Target, Verdict,
 };
 pub use snapshot::{snapshot, SourceSnapshot};

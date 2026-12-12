@@ -53,7 +53,6 @@ config_bundle! {
         pub repository_placements: Vec<RepositoryPlacement>,
         pub eval_definitions: Vec<EvalDefinition>,
         pub pages: Vec<PageDocument>,
-        pub plugin_sources: Vec<PluginSourceDocument>,
     }
 }
 
@@ -97,6 +96,5 @@ config_bundle! {
         pub repository_placements: Vec<RepositoryPlacement>,
         pub eval_definitions: Vec<EvalDefinition>,
         pub pages: Vec<PageDocument>,
-        pub plugin_sources: Vec<PluginSourceDocument>,
     }
 }

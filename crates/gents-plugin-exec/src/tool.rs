@@ -136,7 +136,7 @@ impl PluginTool {
         };
         let writes: Vec<DataWrite> = serde_json::from_value(writes).map_err(|error| {
             tool_error(format!(
-                "plugin writes must be [{{op: \"insert\"|\"update\"|\"delete\", collection, doc_id?, fields, on_conflict?: \"ignore\"|\"fail\"}}]: {error} — see config {{\"argv\":[\"help\",\"plugin-source\"]}}"
+                "plugin writes must be [{{op: \"insert\"|\"update\"|\"delete\", collection, doc_id?, fields, on_conflict?: \"ignore\"|\"fail\"}}]: {error} — see config {{\"argv\":[\"help\",\"source\",\"plugin\"]}}"
             ))
         })?;
         if writes.is_empty() {
@@ -330,7 +330,7 @@ impl PluginTool {
         let (why, next) = match service {
             "data_calls" => (
                 "the plugin declares no data grant (data is absent)".to_owned(),
-                format!("set data.collections and data.ops (e.g. {{\"collections\":[...],\"ops\":[\"query\",\"insert\"]}}) and rebuild with [\"plugin\",\"build\",\"{name}\"] — see config {{\"argv\":[\"help\",\"plugin-source\"]}}"),
+                format!("set spec.data.collections and spec.data.ops (e.g. {{\"collections\":[...],\"ops\":[\"query\",\"insert\"]}}) and rebuild with [\"source\",\"build\",\"{name}\"] — see config {{\"argv\":[\"help\",\"source\",\"plugin\"]}}"),
             ),
             "tool_calls" => (
                 format!("your Tools do not select {coordinate} with tool_calls: true"),

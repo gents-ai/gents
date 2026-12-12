@@ -173,10 +173,6 @@ impl ConfigCommandTool {
                         SelfConfigTarget::Page => {
                             read!(config::PageList::new(&self.node_did).id(id), document)
                         }
-                        SelfConfigTarget::PluginSource => read!(
-                            config::PluginSourceList::new(&self.node_did).id(id),
-                            document
-                        ),
                         SelfConfigTarget::InferenceProfile => {
                             read!(ProfileList::new(&self.node_did).profile_id(id), profile)
                         }

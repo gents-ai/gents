@@ -8,6 +8,23 @@ use serde_json::Value;
 
 use crate::UxDataSurface;
 
+/// The namespace a plugin built from a node's own source is installed under.
+/// It is the plugin's owning pack namespace in the plugin store, so a
+/// registry pack cannot claim the same coordinate by accident.
+pub const PLUGIN_SOURCE_NAMESPACE: &str = "node";
+
+/// One case a build runs against the compiled artifact: the plugin is called
+/// with `input` and must succeed, returning `expect` when that is given.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginCase {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub input: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect: Option<Value>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceKind {
@@ -56,7 +73,6 @@ pub enum LensMode {
     Preset,
     /// A WebAssembly module the author supplies at `entry`, as text or binary.
     Module,
-    Rust,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

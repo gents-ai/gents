@@ -21,7 +21,6 @@ pub enum SelfConfigTarget {
     DatastoreToolSurface,
     Skill,
     Page,
-    PluginSource,
 }
 pub const SELF_CONFIG_CATEGORIES: [&str; 8] = [
     "agent",
@@ -34,7 +33,7 @@ pub const SELF_CONFIG_CATEGORIES: [&str; 8] = [
     "policy",
 ];
 pub const DEFAULT_SELF_CONFIG_CATEGORIES: [&str; 3] = ["agent", "tools", "profile"];
-pub const ALL_SELF_CONFIG_TARGETS: [SelfConfigTarget; 19] = [
+pub const ALL_SELF_CONFIG_TARGETS: [SelfConfigTarget; 18] = [
     SelfConfigTarget::Agent,
     SelfConfigTarget::AgentContext,
     SelfConfigTarget::Compaction,
@@ -53,7 +52,6 @@ pub const ALL_SELF_CONFIG_TARGETS: [SelfConfigTarget; 19] = [
     SelfConfigTarget::DatastoreToolSurface,
     SelfConfigTarget::Skill,
     SelfConfigTarget::Page,
-    SelfConfigTarget::PluginSource,
 ];
 impl SelfConfigTarget {
     pub fn collection(self) -> gents_store::collection::Collection {
@@ -76,7 +74,6 @@ impl SelfConfigTarget {
             Self::DatastoreToolSurface => gents_store::collection::Collection::DatastoreToolSurface,
             Self::Skill => gents_store::collection::Collection::Skill,
             Self::Page => gents_store::collection::Collection::Page,
-            Self::PluginSource => gents_store::collection::Collection::PluginSource,
         }
     }
     pub fn collection_name(self) -> &'static str {
@@ -97,8 +94,7 @@ impl SelfConfigTarget {
             | Self::AgentTarget
             | Self::DatastoreToolSurface
             | Self::Skill
-            | Self::Page
-            | Self::PluginSource => "tools",
+            | Self::Page => "tools",
             Self::Compaction
             | Self::InferenceProfile
             | Self::InferenceSampling

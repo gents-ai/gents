@@ -558,13 +558,55 @@ async fn a_page_and_a_plugin_source_export_with_the_surface_the_page_is_granted(
                 Collection::Page,
                 json!({"node_did":owner,"page_id":"notes","display_name":"Notes","module":"export default { id: 'notes', name: 'Notes', register() {} };\n","data":[{"surface":"ticket-notes","tools":["list_notes"]}]}),
             ),
-            (
-                Collection::PluginSource,
-                json!({"node_did":owner,"plugin_id":"double","language":"js","source":"module.exports = (input) => ({ n: input.n * 2 });\n","data":{"collections":["DeskTicket"],"ops":["query"]}}),
-            ),
         ],
     )
     .await;
+    let ws_doc_id = access
+        .transact_write("test.pack_export.seed_source", |txn| {
+            let owner = owner.clone();
+            Box::pin(async move {
+                let node_doc = gents_documents::configuration_node_doc(txn, &owner, None).await?;
+                let spec =
+                    json!({"language":"js","data":{"collections":["DeskTicket"],"ops":["query"]}});
+                let ws_doc_id = gents_documents::source_workspace::create_workspace(
+                    txn,
+                    &node_doc,
+                    &gents_documents::source_workspace::NewWorkspace {
+                        node_did: &owner,
+                        workspace_id: "double",
+                        kind: gents_documents::source_workspace::SourceKind::Plugin,
+                        display_name: None,
+                        description: None,
+                        spec: &spec,
+                        tags: &[],
+                    },
+                    chrono::Utc::now(),
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(ws_doc_id)
+            })
+        })
+        .await
+        .unwrap();
+    access
+        .transact_write("test.pack_export.seed_source_file", |txn| {
+            let ws_doc_id = ws_doc_id.clone();
+            Box::pin(async move {
+                gents_documents::source_workspace::put_file(
+                    txn,
+                    &ws_doc_id,
+                    "src/main.js",
+                    gents_documents::source_workspace::FileContent::Text(
+                        "module.exports = (input) => ({ n: input.n * 2 });\n",
+                    ),
+                    chrono::Utc::now(),
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
     let out = tempfile::tempdir().unwrap();
     let dir = out.path().join("notes_app");
     let report = export_pack(
@@ -575,11 +617,8 @@ async fn a_page_and_a_plugin_source_export_with_the_surface_the_page_is_granted(
         "fixture",
         None,
         &ExportSelection {
-            documents: [
-                (Collection::Page, "notes".to_owned()),
-                (Collection::PluginSource, "double".to_owned()),
-            ]
-            .into(),
+            documents: [(Collection::Page, "notes".to_owned())].into(),
+            sources: ["double".to_owned()].into(),
             ..ExportSelection::default()
         },
     )
@@ -595,7 +634,7 @@ async fn a_page_and_a_plugin_source_export_with_the_surface_the_page_is_granted(
             ("DatastoreToolSurface/ticket-notes", "Page/notes data"),
             (
                 "collection/DeskTicket",
-                "PluginSource/double data.collections"
+                "SourceWorkspace/double data.collections"
             ),
             (
                 "collection/TicketNote",
@@ -607,12 +646,12 @@ async fn a_page_and_a_plugin_source_export_with_the_surface_the_page_is_granted(
         serde_json::from_str(&std::fs::read_to_string(dir.join("pack_config.json")).unwrap())
             .unwrap();
     assert_eq!(config["pages"][0]["page_id"], "notes");
-    assert_eq!(config["plugin_sources"][0]["plugin_id"], "double");
+    assert_eq!(report.plugins, ["fixture/double"]);
     assert_eq!(
         config["datastore_tool_surfaces"][0]["surface_id"],
         "ticket-notes"
     );
-    assert!(report.check.problems.is_empty(), "{:?}", report.check);
+    assert_eq!(report.check.unbuilt, ["double"], "{:?}", report.check);
     assert!(
         std::fs::read_dir(dir.join("schemas"))
             .unwrap()

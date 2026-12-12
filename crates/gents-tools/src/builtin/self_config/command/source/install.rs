@@ -54,7 +54,7 @@ fn page_revision(stored: &serde_json::Map<String, Value>) -> Option<String> {
 fn lens_alone(id: &str) -> CommandGuidance {
     CommandGuidance {
         message: format!(
-            "source {id} is a lens, which is not installed alone: a view publishes it by naming it in spec.lens, and a schema collection update applies a migration lens with options.migration {{\"Lenses\":[{{\"Source\":\"{id}\"}}]}}. Nothing was installed."
+            "source {id} is a lens, which is not installed alone: a view publishes it by naming it in spec.lens, and a schema collection update applies a migration lens with options.migration {{\"lenses\":[{{\"source\":\"{id}\"}}]}}. Nothing was installed."
         ),
         next_call: json!({"argv":["source","list"],"options":{"kind":"view"}}),
     }
@@ -192,7 +192,12 @@ fn refusal(
 }
 
 /// A view's lens that its install cannot bind, and the call that fixes it.
-fn lens_refusal(id: &str, binding: &LensBinding, lens: Option<&LensRead>) -> CommandGuidance {
+fn lens_refusal(
+    id: &str,
+    spec: &Value,
+    binding: &LensBinding,
+    lens: Option<&LensRead>,
+) -> CommandGuidance {
     let Some(lens) = lens.filter(|lens| lens.observed.admission == Step::Admit) else {
         return CommandGuidance {
             message: format!(
@@ -203,15 +208,26 @@ fn lens_refusal(id: &str, binding: &LensBinding, lens: Option<&LensRead>) -> Com
             next_call: json!({"argv":["source","build",binding.source]}),
         };
     };
+    let next_call = if lens.observed.lens_use == gents_documents::source_workspace::LensUse::View {
+        let mut updated = spec.clone();
+        if let Some(lens_obj) = updated.get_mut("lens").and_then(Value::as_object_mut) {
+            lens_obj.insert("cid".to_owned(), json!(lens.observed.cid));
+            json!({"argv":["source","update",id],"set":{"spec":updated}})
+        } else {
+            json!({"argv":["source","get",id]})
+        }
+    } else {
+        json!({"argv":["source","get",id]})
+    };
     CommandGuidance {
         message: format!(
-            "source {id} pins lens {} at {}, but its verified build is {} for use {}; a view binds the build its spec.lens.cid names, built for use view. Nothing was installed.",
+            "source {id} pins lens {} at {}, but its verified build is {} for use {}; a view binds the build its spec.lens.cid names, built for use view. After updating spec.lens.cid, run source build {id} before retrying source install. Nothing was installed.",
             binding.source,
             binding.cid,
             lens.observed.cid,
             lens.observed.lens_use.as_str()
         ),
-        next_call: json!({"argv":["source","update",id],"set":{"spec":"SPEC with lens.cid set to the lens build's artifact_digest"}}),
+        next_call,
     }
 }
 
@@ -504,7 +520,13 @@ impl ConfigCommandTool {
                 SealedBuild::Plugin(_) | SealedBuild::Page(_) | SealedBuild::Lens(_) => None,
             }
             .context("only a plan that binds a lens refuses one")?;
-            return Err(lens_refusal(id, binding, admission.bound.lens.as_ref()).into());
+            return Err(lens_refusal(
+                id,
+                &workspace.document.spec,
+                binding,
+                admission.bound.lens.as_ref(),
+            )
+            .into());
         }
         let at = Installing {
             id,
@@ -658,14 +680,20 @@ impl ConfigCommandTool {
                 "previewing and installing the same build again writes it",
             )
             .await?;
+        let next_call = if super::super::ux_preview::renders(self.ux_preview_assets.as_deref()) {
+            json!({"argv":["ux","preview",format!("page/{}", at.id)]})
+        } else {
+            json!({"argv":["page","lint",at.id]})
+        };
         ordered! {
+            "committed": true,
             "installed": true,
             "page": at.id,
             "replaced": replaces,
             "installed_ref": installed_ref,
             "receipt_id": attested.document.receipt_id,
             "build_receipt_id": at.receipt.document.receipt_id,
-            "next_call": json!({"argv":["page","lint",at.id]}),
+            "next_call": next_call,
         }
         .pretty()
     }
@@ -801,7 +829,20 @@ impl ConfigCommandTool {
                 "the view is published, and the node keeps no record of which install published it, so the receipt cannot be written later",
             )
             .await?;
+        let view_query = collections
+            .first()
+            .and_then(Value::as_str)
+            .map(|collection| {
+                json!({
+                    "tool": gents_protocol::tool_names::DB_TOOL_NAME,
+                    "args": {
+                        "argv": ["query", "find"],
+                        "options": {"collection": collection},
+                    },
+                })
+            });
         ordered! {
+            "committed": true,
             "installed": true,
             "view": at.id,
             "collections": collections,
@@ -809,7 +850,8 @@ impl ConfigCommandTool {
             "installed_ref": installed_ref,
             "receipt_id": attested.document.receipt_id,
             "build_receipt_id": at.receipt.document.receipt_id,
-            "guidance": "Query the view by its collection name through the schema tool.",
+            "next_call": view_query,
+            "guidance": "Query the view by its collection name with db [\"query\",\"find\"] and options.collection.",
         }
         .pretty()
     }
@@ -830,22 +872,44 @@ impl ConfigCommandTool {
             .collect();
         let ready = pins.publication() == Publication::Published;
         if at.preview {
-            return ordered! {
-                    "committed": false,
-                    "ready": ready,
-                    "plugin": coordinate,
-                    "digest": ready.then_some(&token),
-                    "archive_digest": sealed.archive_digest,
-                    "artifact_digest": sealed.artifact_digest,
-                    "source_digest": receipt.document.source_digest,
-                    "build_receipt_id": receipt.document.receipt_id,
-                    "pins_to_move": pins.moving(),
-                    "pins_left": pins_left,
-                    "guidance": (!ready).then_some("Each of pins_left pins this plugin to a digest the install does not replace; publishing beside it would change what it selects. Move or clear that pin with tools update, then preview again."),
-                    "apply_with": ready.then(|| json!({"argv":["source","install",id],"options":{"digest":token}})),
-                    "next_call": (!ready).then(|| json!({"argv":["tools","get"]})),
-                }
-                .pretty();
+            let mut preview = serde_json::Map::from_iter([
+                ("committed".to_owned(), json!(false)),
+                ("ready".to_owned(), json!(ready)),
+                ("plugin".to_owned(), json!(coordinate)),
+                ("digest".to_owned(), json!(ready.then_some(&token))),
+                ("archive_digest".to_owned(), json!(sealed.archive_digest)),
+                ("artifact_digest".to_owned(), json!(sealed.artifact_digest)),
+                (
+                    "source_digest".to_owned(),
+                    json!(receipt.document.source_digest),
+                ),
+                (
+                    "build_receipt_id".to_owned(),
+                    json!(receipt.document.receipt_id),
+                ),
+                ("pins_left".to_owned(), json!(pins_left)),
+            ]);
+            if !pins.moving().is_empty() {
+                preview.insert("selections_to_move".to_owned(), json!(pins.moving()));
+            }
+            if !ready {
+                preview.insert(
+                    "guidance".to_owned(),
+                    json!("Each of pins_left pins this plugin to a digest the install does not replace; publishing beside it would change what it selects. Move or clear that pin with tools update, then preview again."),
+                );
+            }
+            preview.insert(
+                "apply_with".to_owned(),
+                if ready {
+                    json!({"argv":["source","install",id],"options":{"digest":token}})
+                } else {
+                    Value::Null
+                },
+            );
+            if !ready {
+                preview.insert("next_call".to_owned(), json!({"argv":["tools","get"]}));
+            }
+            return Ok(serde_json::to_string_pretty(&Value::Object(preview))?);
         }
         if !ready {
             return Err(CommandGuidance {
@@ -965,14 +1029,14 @@ impl ConfigCommandTool {
                 format!("{coordinate} is installed, but the node's record does not name this install; preview {id} again")
             })?;
         ordered! {
+            "committed": true,
             "installed": true,
             "plugin": coordinate,
             "digest": sealed.artifact_digest,
             "installed_ref": installed_ref,
             "receipt_id": attested.document.receipt_id,
             "build_receipt_id": receipt.document.receipt_id,
-            "pins_moved": pins.moving(),
-            "selections_moved": pins.moving(),
+            "selections_moved": (!pins.moving().is_empty()).then_some(pins.moving()),
             "selection": json!({"plugin": coordinate, "digest": sealed.artifact_digest}),
             "next_call": json!({"argv":["pack","preview","wire",coordinate]}),
             "guidance": "Installed is not selected: pack wire selects it on your Tools.",

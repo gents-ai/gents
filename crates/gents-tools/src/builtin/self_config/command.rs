@@ -8,8 +8,6 @@ pub mod agents;
 pub(super) mod agents;
 mod args;
 mod authoring;
-#[cfg(any(test, feature = "test-fixtures"))]
-pub use authoring::{RebuildTestPause, REBUILD_TEST_PAUSE};
 mod automation;
 mod automation_inventory;
 mod cleanup;
@@ -89,16 +87,12 @@ const HELP_INDEX: &[(&str, &str)] = &[
         "page",
         "a desktop page held on this node as a document, or shipped in a pack",
     ),
-    (
-        "plugin-source",
-        "one plugin's source; plugin build compiles it",
-    ),
     ("source", "workspaces to build and install"),
     (
         "policy",
         "node permissions, document policies and relationships, as this agent",
     ),
-    ("plugin", "build, run, inspect and select plugins"),
+    ("plugin", "inspect, run and select installed plugins"),
     (
         "ux",
         "render a pack's UI page in the real sandbox: ux preview",
@@ -198,7 +192,7 @@ impl ConfigCommandParams {
                 | ["agent", "preview", "edit" | "default", ..]
                 | ["backend" | "profile", "preview", "create", ..]
                 | ["pack", "preview", "install" | "update" | "remove", ..]
-                | ["source", "preview", "install", ..]
+                | ["source", "preview", "install" | "delete", ..]
                 | ["source", "file", _, ..] => 3,
                 ["trigger", "explain", ..] => 2,
                 ["datastore" | "agent-target" | "execution", "get" | "create" | "edit", ..]
@@ -208,9 +202,9 @@ impl ConfigCommandParams {
                 | ["profile", "create", ..]
                 | ["skill", "get", ..]
                 | ["pack", "get" | "install" | "update" | "remove", ..]
-                | ["plugin", "get" | "run" | "build", ..]
+                | ["plugin", "get" | "run", ..]
                 | ["page", "lint", ..]
-                | ["source", "show" | "create" | "update" | "delete" | "tag" | "untag" | "grant" | "revoke" | "build" | "run" | "install" | "receipts", ..] => 2,
+                | ["source", "get" | "create" | "update" | "delete" | "tag" | "untag" | "grant" | "revoke" | "build" | "run" | "install" | "receipts", ..] => 2,
                 ["task", "run", ..] => 2,
                 ["automation", "get" | "preview" | "edit", _, ..] => 3,
                 ["get", ..] => 1,
@@ -398,6 +392,7 @@ fn command_switches(argv: &[String]) -> &'static [&'static str] {
         ["pack", "remove", ..] | ["pack", "preview", "remove", ..] => pack::PACK_REMOVE_SWITCHES,
         ["pack", "wire", ..] | ["pack", "preview", "wire", ..] => pack::PACK_WIRE_SWITCHES,
         ["source", "build", ..] => &["install"],
+        ["source", "run", ..] => &["inverse"],
         ["source", "file", "edit", ..] => &["replace-all"],
         _ => &[],
     }
@@ -646,7 +641,7 @@ impl Tool for ConfigCommandTool {
             let argv = args.into_argv()?;
             if experience.is_some() && !accepts_experience(&argv) && argv.first().map(String::as_str) != Some("batch") {
                 anyhow::bail!(
-                    "experience is recorded only by an edit, create, clone, disable, default or update write; remove it from this call, or record the attempt with memory attempt"
+                    "experience is recorded only by configuration document writes (edit, create, clone, disable, default, update; not source, pack or policy calls); remove it from this call, or record the attempt with memory attempt"
                 );
             }
             previewing = argv.iter().any(|word| word == "preview");
@@ -839,9 +834,6 @@ impl ConfigCommandTool {
             "plugin" if argv.get(1).is_some_and(|verb| verb == "run") => {
                 self.plugin_run(&argv[2..]).await
             }
-            "plugin" if argv.get(1).is_some_and(|verb| verb == "build") => {
-                self.plugin_build(&argv[2..]).await
-            }
             "plugin" => self.plugin(&argv[1..]),
             "page" => self.page(&argv[1..]).await,
             "source" => self.source(&argv[1..]).await,
@@ -920,9 +912,12 @@ impl ConfigCommandTool {
 /// cleanup or policy call records nothing, so experience is refused before it
 /// can run.
 fn accepts_experience(argv: &[String]) -> bool {
-    let Some((_, rest)) = argv.split_first() else {
+    let Some((resource, rest)) = argv.split_first() else {
         return false;
     };
+    if matches!(resource.as_str(), "source" | "pack" | "policy") {
+        return false;
+    }
     let rest = match rest.first().map(String::as_str) {
         Some("preview") => &rest[1..],
         _ => rest,

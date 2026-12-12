@@ -171,15 +171,6 @@ pub(super) async fn config_rm(spec: ConfigDocumentSpec, args: ConfigShowArgs) ->
     )
     .await
     .map_err(|error| delete_failure(spec, error))?;
-    if spec.collection == Collection::PluginSource && args.graphql.is_none() {
-        let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
-        let build_id = id.clone();
-        nuclei::task::spawn_blocking(move || {
-            gents_pack::pack::authoring::remove_plugin_source_build_root(&home, &build_id)
-        })
-        .await
-        .context("cleaning up deleted plugin source build directory")?;
-    }
     match output {
         OutputFormat::Json => print_json(&json!({
             "collection": spec.collection.graphql_type(),
@@ -412,7 +403,6 @@ pub(crate) async fn query_collection(
             Collection::DatastoreToolSurface => config!(config::DatastoreToolSurfaceList),
             Collection::Skill => config!(config::SkillList),
             Collection::Page => config!(config::PageList),
-            Collection::PluginSource => config!(config::PluginSourceList),
             Collection::ToolServiceRegistry => {
                 read!(gents_documents::views::mcp::ServiceInventory {
                     node_did,

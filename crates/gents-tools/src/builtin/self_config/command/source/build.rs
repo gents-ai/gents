@@ -24,7 +24,7 @@ use gents_pack::source::view::{
 use gents_pack::source::{
     build_plugin_workspace, snapshot, target_of, CaseOutcome, CaseResult, CheckResult,
     CompileFailure, PluginBuildRequest, SealedPlugin, SourceBuild, SourceBuildError, SourceCase,
-    SourceCaseRunner, SourceCompiler, SourceSnapshot, Verdict,
+    SourceCaseRunner, SourceCompiler, SourceSnapshot, Target, Verdict,
 };
 use gents_store::local::scratch::ScratchRoot;
 
@@ -96,7 +96,7 @@ fn snapshot_refusal(id: &str, error: SourceBuildError) -> anyhow::Error {
         ),
         SourceBuildError::EntryMissing { path } => (
             format!("source {id} was not built: it has no entry file {path}."),
-            json!({"argv":["source","file","write",id,path]}),
+            json!({"argv":["source","file","write",id,path],"set":{"text":""}}),
         ),
         SourceBuildError::CaseMissing { name } => (
             format!("source {id} has no case {name:?}; cases are files under tests/."),
@@ -253,8 +253,6 @@ impl ConfigCommandTool {
                     workspace.document.kind
                 );
                     self.source_update_from(&workspace, &fields).await?;
-                    self.source_put_files(&workspace.doc_id, &fields.files()?)
-                        .await?;
                     self.source_workspace(id).await?
                 }
                 None if fields.is_empty() => self.source_workspace(id).await?,
@@ -290,14 +288,25 @@ impl ConfigCommandTool {
         let holder = scratch_holder();
         let (scratch, snapshot_ref, holder) = (&scratch, &snapshot, holder.as_str());
         let toolchain = |build: &SourceBuild| match &spec {
-            SourceSpec::Plugin(plugin) => json!({
-                "builder": "gents",
-                "place": "host_compiler_child",
-                "compiler": plugin.language,
-                "target": "afb",
-                "version": build.version,
-                "generation": build.generation,
-            }),
+            SourceSpec::Plugin(plugin) => match target {
+                Target::PluginScript => json!({
+                    "builder": "gents",
+                    "place": "in_process",
+                    "compiler": plugin.language,
+                    "runtime": "oxc, afterburner-quickjs-wasm",
+                    "target": "afb",
+                    "version": build.version,
+                    "generation": build.generation,
+                }),
+                _ => json!({
+                    "builder": "gents",
+                    "place": "host_compiler_child",
+                    "compiler": plugin.language,
+                    "target": "afb",
+                    "version": build.version,
+                    "generation": build.generation,
+                }),
+            },
             SourceSpec::Lens(lens) => json!({
                 "builder": "gents",
                 "place": "in_process",
@@ -496,7 +505,7 @@ impl ConfigCommandTool {
                         ))
                         .collect::<String>()
                 ),
-                next_call: json!({"argv":["source","show",id]}),
+                next_call: json!({"argv":["source","get",id]}),
             },
             Verdict::CasesFailed => CommandGuidance {
                 message: format!(

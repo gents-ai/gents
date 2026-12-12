@@ -31,7 +31,6 @@ impl ConfigCommandTool {
         let has_node = self.categories.contains("node");
         let has_tools = self.categories.contains("tools");
         let file_mode = self.process_ceiling.file_mode;
-        let plugin_build_granted = has_tools && held.pack_install && held.pack_authority;
         if matches!(requested, "documents" | "document" | "docs" | "doc") {
             bail!(
                 "config manages Gents configuration resources, not application documents. Use the db tool (query, mutate, schema) for application data (or grant them in Tools). Granted config resources: {}. See [\"help\"]",
@@ -95,7 +94,7 @@ impl ConfigCommandTool {
                 enabled.join(", ")
             );
         };
-        if !self.preview && command.first() == Some(&"preview") {
+        if !self.preview && requested != "ux" && command.first() == Some(&"preview") {
             bail!("{resource} preview is not granted for this agent");
         }
         if resource == "agent" {
@@ -113,26 +112,23 @@ impl ConfigCommandTool {
                 return self.render_own_agent_page();
             }
         }
+        if requested == "ux" {
+            return self.render_ux_help(&command, renders, has_tools, held.pack_install, file_mode);
+        }
         if resource == "page" && command.is_empty() && !has_tools {
-            return self.render_ux_only_page(renders);
+            return Ok(self.render_ux_page(renders, false, held.pack_install));
         }
         if resource == "cleanup" && command.is_empty() {
             return Ok(self.render_cleanup_page());
         }
-        if matches!(resource, "plugin" | "plugin-source" | "pack") && command.is_empty() {
+        if matches!(resource, "plugin" | "pack") && command.is_empty() {
             return Ok(self.render_plugin_or_pack_page(
                 resource,
-                plugin_build_granted,
                 has_tools,
                 held.pack_install,
                 held.pack_authority,
                 file_mode,
             ));
-        }
-        if resource == "plugin" && command.first() == Some(&"build") && !plugin_build_granted {
-            bail!(
-                "plugin build requires the tools category plus enable_pack_install and enable_pack_authority"
-            );
         }
         if resource == "pack" {
             ensure_pack_help_command_granted(&command, self.preview, file_mode)?;
@@ -177,37 +173,37 @@ impl ConfigCommandTool {
             {
                 return Ok((*text).to_owned());
             }
-            if requested == "ux" && command.first() == Some(&"preview") && !renders {
-                bail!("ux preview requires a build with a page renderer");
-            }
-            if requested == "ux"
-                && command.first() == Some(&"lint")
-                && file_mode == gents_documents::FileToolMode::Off
-            {
-                bail!("ux lint requires file access on this agent");
-            }
             if !has_tools {
                 let verb = command.first().copied().unwrap_or_default();
                 let allowed_ux = match verb {
                     "list" | "module" => true,
-                    "lint" => requested == "ux" && file_mode != gents_documents::FileToolMode::Off,
-                    "preview" => requested == "ux" && renders,
+                    "lint" => held.pack_install,
                     _ => false,
                 };
                 if !allowed_ux {
                     bail!("page {verb} requires the tools category");
                 }
             }
-            if requested == "ux" || command.first() == Some(&"lint") {
+            if command.first() == Some(&"lint") {
                 if let Some(text) = command_help(resource, &page, &command) {
                     return Ok(text);
                 }
             }
         }
         if resource == "source" {
+            let grants = super::source::help::SourceHelpGrants {
+                preview: self.preview,
+                pack_install: held.pack_install,
+                pack_authority: held.pack_authority,
+                schema_tool: self.schema_tool,
+                renders,
+            };
+            if command.is_empty() {
+                return Ok(super::source::help::render_page(grants));
+            }
             if let Some(text) = command
                 .first()
-                .and_then(|kind| super::source::help::topic(kind))
+                .and_then(|kind| super::source::help::topic(kind, grants))
             {
                 return Ok(text);
             }
@@ -336,22 +332,72 @@ impl ConfigCommandTool {
         ))
     }
 
-    fn render_ux_only_page(&self, renders: bool) -> Result<String> {
+    fn render_ux_help(
+        &self,
+        command: &[&str],
+        renders: bool,
+        has_tools: bool,
+        pack_install: bool,
+        file_mode: gents_documents::FileToolMode,
+    ) -> Result<String> {
+        let Some(&verb) = command.first() else {
+            return Ok(self.render_ux_page(renders, has_tools, pack_install));
+        };
+        match verb {
+            "preview" => {
+                anyhow::ensure!(renders, "ux preview requires a build with a page renderer");
+                Ok("ux preview PLUGIN  render page/ID, a listed id or a page file in the real sandbox with this node's data (compiles .tsx/.ts/.jsx/.mts via oxc); ux preview --help\nPage: [\"help\",\"ux\"]".to_owned())
+            }
+            "lint" => {
+                let mut out = String::new();
+                if file_mode != gents_documents::FileToolMode::Off {
+                    out.push_str(
+                        "ux lint FILE  static lint on one page file inside the tool root (compiles .tsx/.ts/.jsx/.mts via oxc); page/ID lints a stored Page document\n",
+                    );
+                } else {
+                    out.push_str(
+                        "ux lint FILE requires file access on this agent; lint a stored page with page lint ID instead.\n",
+                    );
+                }
+                if has_tools || pack_install {
+                    out.push_str(
+                        "page lint ID  static lint on a stored page's module and stylesheet\n",
+                    );
+                }
+                out.push_str("Page: [\"help\",\"ux\"]");
+                Ok(out)
+            }
+            "list" => Ok("ux list  options: limit, cursor; every page on this node with its door, areas and data grants\nPage: [\"help\",\"ux\"]".to_owned()),
+            "module" => Ok("ux module ID  the module the desktop receives for a listed id, source capped at 64 KiB\nPage: [\"help\",\"ux\"]".to_owned()),
+            _ => Ok(self.render_ux_page(renders, has_tools, pack_install)),
+        }
+    }
+
+    fn render_ux_page(&self, renders: bool, has_tools: bool, pack_install: bool) -> String {
         let mut lines = vec![
-            "page: inspect desktop UI pages on this node (read/ux grants via pack).".to_owned(),
+            "ux: inspect, lint and preview desktop UI pages on this node.".to_owned(),
             "  ux list  options: limit, cursor; every page on this node with its door, areas and data grants".to_owned(),
             "  ux module ID  the module the desktop receives for a listed id, source capped at 64 KiB".to_owned(),
         ];
         if self.process_ceiling.file_mode != gents_documents::FileToolMode::Off {
             lines.push(
-                "  ux lint FILE  the static lint on one page file inside the tool root".to_owned(),
+                "  ux lint FILE  static lint on one page file inside the tool root (compiles .tsx/.ts/.jsx/.mts via oxc); page/ID lints a stored page".to_owned(),
+            );
+        }
+        if has_tools || pack_install {
+            lines.push(
+                "  page lint ID  static lint on a stored page's module and stylesheet".to_owned(),
             );
         }
         if renders {
             lines.push("  ux preview PLUGIN  render page/ID, a listed id or a page file in the real sandbox".to_owned());
         }
-        lines.push("Next: [\"ux\",\"list\"]. Creating or editing Page documents requires the tools category.".to_owned());
-        Ok(lines.join("\n"))
+        if has_tools {
+            lines.push("Next: [\"ux\",\"list\"]. Author Page documents with [\"help\",\"page\"] or [\"help\",\"source\",\"page\"].".to_owned());
+        } else {
+            lines.push("Next: [\"ux\",\"list\"]. Creating or editing Page documents requires the tools category.".to_owned());
+        }
+        lines.join("\n")
     }
 
     fn render_cleanup_page(&self) -> String {
@@ -392,7 +438,6 @@ impl ConfigCommandTool {
     fn render_plugin_or_pack_page(
         &self,
         resource: &str,
-        plugin_build_granted: bool,
         has_tools: bool,
         pack_install: bool,
         pack_authority: bool,
@@ -403,77 +448,29 @@ impl ConfigCommandTool {
         let mut commands: Vec<&str> = Vec::new();
         match resource {
             "plugin" => {
-                if plugin_build_granted {
-                    commands.push(full.commands[0]);
-                }
-                commands.extend(&full.commands[1..]);
+                commands.extend(full.commands);
                 let mut notes =
                     String::from("get returns the exact artifact digest and pinned selection.");
-                if plugin_build_granted {
-                    notes.push_str(" For data-reading or data-writing plugins, declare data ({collections, ops: [query|insert|update|delete], stamped?}) in PluginSource (see [\"help\",\"plugin-source\"] for a full example) and rebuild with [\"plugin\",\"build\",NAME]; rebuilds automatically move pins on Tools already selecting node/NAME (selections_moved).");
-                } else if has_tools {
-                    notes.push_str(" Editing PluginSource documents uses plugin-source (compiling/installing with plugin build requires enable_pack_install and enable_pack_authority).");
+                if has_tools {
+                    notes.push_str(" To author or rebuild a node plugin, use source workspaces (see [\"help\",\"source\",\"plugin\"]); installing a verified source build automatically moves pins on Tools already selecting node/NAME (selections_moved).");
                 }
                 if pack_install {
                     notes.push_str(" Installed is not selected: pack wire PACKAGE (or pack wire node/NAME for a source-built plugin) selects its plugins on your Tools in one call without hand-editing integrations.plugins.");
                 } else if has_tools {
                     notes.push_str(" Read tools get and update integrations.plugins while preserving existing entries.");
                 }
-                notes.push_str(" Never hand-edit ~/.gents/plugin-builds/, afb.toml, manifold.json, or ~/.gents/plugins/installed/. Operator authority is enforced by the plugin store; model input cannot grant it.");
+                notes.push_str(" Never hand-edit afb.toml, manifold.json, or ~/.gents/plugins/installed/. Operator authority is enforced by the plugin store; model input cannot grant it.");
                 let mut out = format!("plugin: {}\n", full.what);
                 for line in commands {
                     let _ = writeln!(out, "  {line}");
                 }
                 let _ = writeln!(out, "{notes}");
-                if plugin_build_granted {
-                    for (title, steps) in recipes("plugin").into_iter().take(1) {
-                        let _ = writeln!(out, "Recipe: {title}");
-                        for (index, (call, then)) in steps.iter().enumerate() {
-                            let _ = writeln!(out, "  {} {}", index + 1, render_call(call));
-                            if let Some(then) = then {
-                                let _ = writeln!(out, "     then {then}");
-                            }
-                        }
-                    }
-                }
                 let next = if pack_install {
                     format!("Call pack wire PACKAGE to select the plugin on your Tools, then call it on {timing}.")
                 } else {
                     format!("Call [\"plugin\",\"list\"] or [\"plugin\",\"run\",\"NAMESPACE/NAME\"] (tools update selects it for {timing}).")
                 };
                 let _ = write!(out, "Next: {next}");
-                out
-            }
-            "plugin-source" => {
-                let mut out = String::new();
-                if plugin_build_granted {
-                    let _ = writeln!(out, "plugin-source: {}", full.what);
-                    let _ = writeln!(out, "Fields of PluginSource: description, language, source, input_schema, data, tests, tags.");
-                    let _ = writeln!(
-                        out,
-                        "Field shapes: append --help to the create or edit command."
-                    );
-                    let _ = writeln!(out, "{}", full.notes);
-                    for (title, steps) in recipes("plugin-source").into_iter().take(1) {
-                        let _ = writeln!(out, "Recipe: {title}");
-                        for (index, (call, then)) in steps.iter().enumerate() {
-                            let _ = writeln!(out, "  {} {}", index + 1, render_call(call));
-                            if let Some(then) = then {
-                                let _ = writeln!(out, "     then {then}");
-                            }
-                        }
-                    }
-                    let _ = write!(out, "Next: {}", full.next);
-                } else {
-                    let _ = writeln!(out, "plugin-source: a plugin's source held on this node as a document (language, source, input_schema, data, tests).");
-                    let _ = writeln!(
-                        out,
-                        "Verbs: list | get ID | create ID | update ID | delete ID."
-                    );
-                    let _ = writeln!(out, "Fields of PluginSource: description, language, source, input_schema, data, tests, tags. Append --help to create/update for shapes.");
-                    let _ = writeln!(out, "{}", full.notes);
-                    let _ = write!(out, "Next: inspect with [\"plugin-source\",\"list\"] (building/installing with plugin build requires enable_pack_install and enable_pack_authority).");
-                }
                 out
             }
             "pack" => {
@@ -625,7 +622,7 @@ fn pack_notes(schema_tool: bool, pack_authority: bool, timing: &str) -> String {
         ""
     };
     format!(
-        "Bind declared inference slots to profiles on account-free or default-account backends. A pack directory must be spelled ./DIR (else looked up by name); local paths stay inside the tool root. Authoring needs pack grant (readwrite files for scaffold/add/build/test, read-only for check/verify){authority_clause}. A directory install refuses plugin source: build first, then preview the .pack. Digests open the home store; names check the home store then registry (bare NAME uses gents/). Pack authority grants plugin permissions (preview: would_grant; receipt: granted_authority); without it permissions and higher limits need operator approval. Inspect installation_blockers; a preview with ready:false supplies no apply call. Installing does not select model tools: pack wire PACKAGE writes integrations.plugins for {timing}. A pack can carry workflow plugins (`job: true` in manifest.json); selecting one exposes a model tool named after the plugin (the name part of its namespace/name) that runs as a background job (job runs are listed only by an operator on the host CLI `gents automation job list`, not by shelling out from an agent). Data-writing plugins declare plugins[].data ({{collections, ops: [query|insert|update|delete], stamped?}}) matching schemas/*.graphql ([\"help\",\"plugin-source\"]). Never hand-edit ~/.gents/plugin-builds/, afb.toml, manifold.json, or ~/.gents/plugins/installed/; rebuild with pack build or plugin build. Remove deletes pack documents and retires unused plugins{with_collections_clause}."
+        "Bind declared inference slots to profiles on account-free or default-account backends. A pack directory must be spelled ./DIR (else looked up by name); local paths stay inside the tool root. Authoring needs pack grant (readwrite files for scaffold/add/build/test, read-only for check/verify){authority_clause}. A directory install refuses plugin source: build first, then preview the .pack. Digests open the home store; names check the home store then registry (bare NAME uses gents/). Pack authority grants plugin permissions (preview: would_grant; receipt: granted_authority); without it permissions and higher limits need operator approval. Inspect installation_blockers; a preview with ready:false supplies no apply call. Installing does not select model tools: pack wire PACKAGE writes integrations.plugins for {timing}. A pack can carry workflow plugins (`job: true` in manifest.json); selecting one exposes a model tool named after the plugin (the name part of its namespace/name) that runs as a background job (job runs are listed only by an operator on the host CLI `gents automation job list`, not by shelling out from an agent). Data-writing plugins declare plugins[].data ({{collections, ops: [query|insert|update|delete], stamped?}}) matching schemas/*.graphql ([\"help\",\"source\",\"plugin\"]). Never hand-edit afb.toml, manifold.json, or ~/.gents/plugins/installed/; rebuild with pack build or source build. Remove deletes pack documents and retires unused plugins{with_collections_clause}."
     )
 }
 
@@ -660,7 +657,6 @@ pub(super) fn help_resource(word: &str) -> &str {
         "skills" => "skill",
         "pages" | "ux" => "page",
         "plugins" => "plugin",
-        "plugin_source" | "plugin-sources" | "plugin_sources" => "plugin-source",
         "packs" => "pack",
         "policies" => "policy",
         "mcp_service" | "mcp-services" | "mcp_services" => "mcp-service",
@@ -924,7 +920,7 @@ pub(super) fn page(resource: &str) -> Option<Page> {
                 "cleanup preview  options.target: RESOURCE=ID or a list of them",
                 "cleanup remove  options.digest from the preview and the same options.target",
             ],
-            notes: "RESOURCE: agent, context, tools, agent-target, profile, sampling, execution, retry-policy, compaction, backend, mcp-service, task, schedule, trigger, event-source, datastore, skill, page, plugin-source. Datastore surfaces and skills are removable once unreferenced. Application collections are emptied and removed with the schema tool (collection empty, collection remove) once nothing here names them. Remove refuses if any target changed since the preview. Agent and context need the agent catalog grant.",
+            notes: "RESOURCE: agent, context, tools, agent-target, profile, sampling, execution, retry-policy, compaction, backend, mcp-service, task, schedule, trigger, event-source, datastore, skill, page, source. Datastore surfaces, skills and source workspaces are removable once unreferenced. Application collections are emptied and removed with the schema tool (collection empty, collection remove) once nothing here names them. Remove refuses if any target changed since the preview. Agent and context need the agent catalog grant.",
             next: "read back to confirm the targets are gone.",
         },
         "policy" => Page {
@@ -940,7 +936,7 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             next: "policy get to see what you hold; policy check --permission NAME to test one permission.",
         },
         "page" => Page {
-            what: "a desktop page held on this node as a document: one plain ES module (no JSX or TypeScript), an optional stylesheet and the datastore tools it may run (tools grant). The desktop loads it from the selected node in its own frame and reloads it when the document changes.",
+            what: "a desktop page held on this node as a document: one ES module, optional stylesheet and datastore tool grants (tools grant). TypeScript/JSX compiles in process via oxc in source (kind: \"page\"), ux lint/preview, and pack build; page create/update stores compiled ESM directly.",
             commands: &[
                 "ux lint FILE  the static lint on one page file inside the tool root, compiling a .tsx, .ts, .jsx or .mts entry first; page/ID lints a page document",
                 "page lint ID  the static lint on a stored page's module and stylesheet",
@@ -957,16 +953,10 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             notes: super::source::help::NOTES,
             next: super::source::help::NEXT,
         },
-        "plugin-source" => Page {
-            what: "a plugin's source held on this node as a document: its language, one entry file's text, input schema, data declaration and test cases (tools grant). plugin build NAME compiles, tests and installs it.",
-            commands: &[],
-            notes: "The document's ID is the plugin's name; it installs as node/NAME. Each set replaces the whole field. Deleting the document does not uninstall a plugin already built from it. For data access, set data: {collections: [existing application collections], ops: [query|insert|update|delete], stamped?: {field: caller_did|session_id|request_doc_id|tool_call_doc_id|job_row_doc_id|chain_root_doc_id}} (use \"insert\", not \"create\"; there is no unique_keys field in data). Omit stamped fields from write.fields because the host fills them; on_conflict (\"ignore\"|\"fail\") works only on insert and uses @index(unique: true) from the collection's SDL automatically. Never hand-edit ~/.gents/plugin-builds/, afb.toml, manifold.json, or ~/.gents/plugins/installed/ — edit PluginSource and rebuild with config [\"plugin\",\"build\",NAME].",
-            next: "plugin build NAME; it reports the digest, the build error, or each failing case.",
-        },
         "plugin" => Page {
-            what: "build a plugin from source held on this node, then inspect and try installed plugins; installation and model tool selection are separate steps.",
-            commands: &["plugin build NAME  set: the plugin-source fields (language, source, input_schema, data, tests, description); saves them as the PluginSource document NAME, compiles in the command sandbox, runs the cases and installs node/NAME. Omit set to rebuild the saved document. Needs the pack and pack authority grants", "plugin list  options: limit, cursor", "plugin get NAMESPACE/NAME", "plugin run NAMESPACE/NAME  options.input: the plugin's JSON input; runs it once as your tool call does, serving its data and granted host requests, and returns its output"],
-            notes: "get returns the exact artifact digest and pinned selection. For data-reading or data-writing plugins, declare data ({collections, ops: [query|insert|update|delete], stamped?}) in PluginSource (see [\"help\",\"plugin-source\"] for a full example) and rebuild with [\"plugin\",\"build\",NAME]; rebuilds automatically move pins on Tools already selecting node/NAME (selections_moved). Installed is not selected: pack wire PACKAGE (or pack wire node/NAME for a source-built plugin) selects its plugins on your Tools in one call without hand-editing integrations.plugins (if you lack the pack grant, read tools get and update integrations.plugins while preserving existing entries). Never hand-edit ~/.gents/plugin-builds/, afb.toml, manifold.json, or ~/.gents/plugins/installed/. Operator authority is enforced by the plugin store; model input cannot grant it.",
+            what: "inspect and try installed plugins; installation and model tool selection are separate steps. To author or rebuild node plugins, use source workspaces ([\"help\",\"source\",\"plugin\"]).",
+            commands: &["plugin list  options: limit, cursor", "plugin get NAMESPACE/NAME", "plugin run NAMESPACE/NAME  options.input: the plugin's JSON input; runs it once as your tool call does, serving its data and granted host requests, and returns its output"],
+            notes: "get returns the exact artifact digest and pinned selection. To author or rebuild node plugins (including data-reading or data-writing plugins), use source workspaces ([\"help\",\"source\",\"plugin\"]); installing a verified source build automatically moves pins on Tools already selecting node/NAME (selections_moved). Installed is not selected: pack wire PACKAGE (or pack wire node/NAME for a source-built plugin) selects its plugins on your Tools in one call without hand-editing integrations.plugins (if you lack the pack grant, read tools get and update integrations.plugins while preserving existing entries). Never hand-edit afb.toml, manifold.json, or ~/.gents/plugins/installed/. Operator authority is enforced by the plugin store; model input cannot grant it.",
             next: "Call pack preview wire PACKAGE (or pack wire node/NAME) to select the plugin on your Tools, then call it in your next turn.",
         },
         "pack" => Page {
@@ -981,13 +971,13 @@ pub(super) fn page(resource: &str) -> Option<Page> {
                 "pack [preview] wire PACKAGE [--remove]  options.agent; selects its plugins",
                 "pack scaffold NAME  from scratch (prefer pack export for live docs); options: namespace (default gents), template, language, page (true)",
                 "pack add PART ID  options.dir: the pack (default tool root); PART: agent (options.slot), task (options.agent), trigger (options.task, options.on), schema (ID is the collection), skill (options.from), plugin (options.language or options.prebuilt), page",
-                "pack export NAME  prefer over scaffold for live docs; options: dir (default NAME), version (semver), namespace, collection, tag, IDs per kind (agent, context, tools, skill, compaction, datastore, agent-target, task, trigger, event-source, schedule, page, plugin-source)",
+                "pack export NAME  prefer over scaffold for live docs; options: dir (default NAME), version (semver), namespace, collection, tag, source (plugin workspace ID), IDs per kind (agent, context, tools, skill, compaction, datastore, agent-target, task, trigger, event-source, schedule, page)",
                 "pack check [DIR]  every validation an install runs; reports unverified in problems' place, never full success",
                 "pack build [DIR]  compiles plugin source in the command sandbox, then writes the .pack beside DIR",
                 "pack test [DIR]  compiles plugin source and runs its tests/*.json cases in the command sandbox; options.case: one case file name, for that case's whole returned output and expect",
                 "pack verify PACK  verify a built .pack file in place",
             ],
-            notes: "Bind declared inference slots to profiles on account-free or default-account backends. A pack directory must be spelled ./DIR (else looked up by name); local paths stay inside the tool root. Authoring needs pack grant (readwrite files for scaffold/add/build/test, read-only for check/verify); compiling plugins also needs pack authority (self_config.enable_pack_authority) and runs offline in the command sandbox. A directory install refuses plugin source: build first, then preview the .pack. Digests open the home store; names check the home store then registry (bare NAME uses gents/). Pack authority grants plugin permissions (preview: would_grant; receipt: granted_authority); without it permissions and higher limits need operator approval. Inspect installation_blockers; a preview with ready:false supplies no apply call. Installing does not select model tools: pack wire PACKAGE writes integrations.plugins for your next turn. A pack can carry workflow plugins (`job: true` in manifest.json); selecting one exposes a model tool named after the plugin (the name part of its namespace/name) that runs as a background job (job runs are listed only by an operator on the host CLI `gents automation job list`, not by shelling out from an agent). Data-writing plugins declare plugins[].data ({collections, ops: [query|insert|update|delete], stamped?}) matching schemas/*.graphql ([\"help\",\"plugin-source\"]). Never hand-edit ~/.gents/plugin-builds/, afb.toml, manifold.json, or ~/.gents/plugins/installed/; rebuild with pack build or plugin build. Remove deletes pack documents and retires unused plugins; --with-collections removes unreferenced collections (schema grant).",
+            notes: "Bind declared inference slots to profiles on account-free or default-account backends. A pack directory must be spelled ./DIR (else looked up by name); local paths stay inside the tool root. Authoring needs pack grant (readwrite files for scaffold/add/build/test, read-only for check/verify); compiling plugins also needs pack authority (self_config.enable_pack_authority) and runs offline in the command sandbox. A directory install refuses plugin source: build first, then preview the .pack. Digests open the home store; names check the home store then registry (bare NAME uses gents/). Pack authority grants plugin permissions (preview: would_grant; receipt: granted_authority); without it permissions and higher limits need operator approval. Inspect installation_blockers; a preview with ready:false supplies no apply call. Installing does not select model tools: pack wire PACKAGE writes integrations.plugins for your next turn. A pack can carry workflow plugins (`job: true` in manifest.json); selecting one exposes a model tool named after the plugin (the name part of its namespace/name) that runs as a background job (job runs are listed only by an operator on the host CLI `gents automation job list`, not by shelling out from an agent). Data-writing plugins declare plugins[].data ({collections, ops: [query|insert|update|delete], stamped?}) matching schemas/*.graphql ([\"help\",\"source\",\"plugin\"]). Never hand-edit afb.toml, manifold.json, or ~/.gents/plugins/installed/; rebuild with pack build or source build. Remove deletes pack documents and retires unused plugins; --with-collections removes unreferenced collections (schema grant).",
             next: "Inspect plugin selection with plugin get, or call an installed workflow plugin by its tool name in your next turn (operators inspect runs on the host CLI `gents automation job list`).",
         },
         _ => return None,
@@ -1026,36 +1016,6 @@ pub fn recipes(resource: &str) -> Vec<(&'static str, Vec<Step>)> {
         "source" => vec![(
             "write, build and install a plugin from a source workspace",
             super::source::help::recipe(),
-        )],
-        "plugin-source" => vec![(
-            "build, test, and wire a data-writing plugin",
-            vec![
-                (
-                    json!({"argv":["plugin","build"],"target_id":"log_note","set":{"language":"js","description":"Appends a Note row.","source":"module.exports = (input) => ({ ok: true, writes: [{ op: 'insert', collection: 'Note', fields: { key: input.key, body: input.body }, on_conflict: 'ignore' }] });","input_schema":{"type":"object","properties":{"key":{"type":"string"},"body":{"type":"string"}},"required":["key","body"]},"data":{"collections":["Note"],"ops":["query","insert"],"stamped":{"owner":"caller_did"}},"tests":[{"name":"inserts","input":{"key":"k1","body":"hi"},"expect":{"ok":true,"writes":[{"op":"insert","collection":"Note","fields":{"key":"k1","body":"hi"},"on_conflict":"ignore"}]}}]}}),
-                    Some("Note must exist on this node (with owner: String, and @index(unique: true) on key for on_conflict). Omit stamped fields from write.fields — the host fills them. Rebuilds auto-move pins on Tools already selecting node/log_note."),
-                ),
-                (
-                    json!({"argv":["plugin","run","node/log_note"],"options":{"input":{"key":"k1","body":"hi"}}}),
-                    Some("exercises data_calls and writes with your agent identity"),
-                ),
-                (
-                    json!({"argv":["pack","wire","node/log_note"]}),
-                    Some("selects node/log_note on your Tools without hand-editing integrations.plugins; call log_note on your next top-level tool call (not later lines inside the same script call); return from the script and call the tool next without ending your reply"),
-                ),
-            ],
-        )],
-        "plugin" => vec![(
-            "write, test, install and run a plugin without a file",
-            vec![
-                (
-                    json!({"argv":["plugin","build"],"target_id":"double","set":{"language":"js","description":"Doubles n.","source":"module.exports = (input) => ({ n: input.n * 2 });","input_schema":{"type":"object","properties":{"n":{"type":"number"}},"required":["n"]},"tests":[{"name":"two","input":{"n":2},"expect":{"n":4}}]}}),
-                    Some("a failed build or case installs nothing; fix set.source and build again"),
-                ),
-                (
-                    json!({"argv":["plugin","run","node/double"],"options":{"input":{"n":21}}}),
-                    None,
-                ),
-            ],
         )],
         "pack" => vec![(
             "install a pack and feed it from your own automation",
@@ -1459,47 +1419,14 @@ mod pack_page_tests {
     }
 
     #[test]
-    fn plugin_source_plugin_and_pack_help_document_data_authoring_and_forbid_internal_edits() {
-        let source = page("plugin-source").expect("plugin-source help page exists");
-        for phrase in [
-            "query|insert|update|delete",
-            "caller_did",
-            "Omit stamped fields from write.fields",
-            "@index(unique: true)",
-            "~/.gents/plugin-builds/",
-            "afb.toml",
-            "manifold.json",
-            "~/.gents/plugins/installed/",
-        ] {
-            assert!(
-                source.notes.contains(phrase),
-                "plugin-source notes missing {phrase:?}: {}",
-                source.notes
-            );
-        }
-        let source_recipes = super::recipes("plugin-source");
-        assert_eq!(source_recipes.len(), 1);
-        let recipe_json = serde_json::to_string(&source_recipes[0].1).unwrap();
-        for token in [
-            "\"plugin\",\"build\"",
-            "\"collections\":[\"Note\"]",
-            "\"ops\":[\"query\",\"insert\"]",
-            "\"stamped\":{\"owner\":\"caller_did\"}",
-            "\"on_conflict\":\"ignore\"",
-            "\"pack\",\"wire\",\"node/log_note\"",
-        ] {
-            assert!(
-                recipe_json.contains(token),
-                "plugin-source recipe missing {token:?}: {recipe_json}"
-            );
-        }
+    fn plugin_and_pack_help_document_source_authoring_and_forbid_internal_edits() {
+        assert!(page("plugin-source").is_none());
 
         let plugin = page("plugin").expect("plugin help page exists");
         for phrase in [
-            "[\"help\",\"plugin-source\"]",
+            "[\"help\",\"source\",\"plugin\"]",
             "selections_moved",
             "pack wire",
-            "~/.gents/plugin-builds/",
             "afb.toml",
             "manifold.json",
             "~/.gents/plugins/installed/",
@@ -1516,8 +1443,7 @@ mod pack_page_tests {
         assert!(!pack.what.is_empty());
         for phrase in [
             "plugins[].data",
-            "[\"help\",\"plugin-source\"]",
-            "~/.gents/plugin-builds/",
+            "[\"help\",\"source\",\"plugin\"]",
             "afb.toml",
             "manifold.json",
             "~/.gents/plugins/installed/",
@@ -1566,7 +1492,7 @@ mod accepted_command_tests {
                 "{name} is listed but refused"
             );
         }
-        for accepted in ["page", "plugin-source"] {
+        for accepted in ["page", "source"] {
             assert!(
                 listed.contains(&accepted),
                 "{accepted} is accepted but unlisted"

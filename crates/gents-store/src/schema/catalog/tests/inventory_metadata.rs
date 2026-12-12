@@ -72,3 +72,50 @@ async fn retired_image_demand_rows_survive_startup() {
     );
     node.shutdown().await.expect("shut down test node");
 }
+
+#[nuclei::test]
+async fn retired_plugin_source_collection_refuses_incompatible_home() {
+    let node = common::fresh_node().await;
+    let ids = gents_protocol::schemas::HomePolicyIds::node_store();
+    let sdl = format!(
+        r#"type PluginSource @policy(id: "{}", resource: "configuration") {{
+            plugin_id: String @index(unique: true)
+            node_did: String @index
+        }}"#,
+        ids.id(gents_protocol::schemas::BuiltInPolicy::Household)
+    );
+    node.add_collection(&sdl).await.unwrap();
+    let err = crate::schema::catalog::validate_existing_schema(&node, ids)
+        .await
+        .expect_err("legacy household PluginSource must be refused");
+    assert!(
+        matches!(
+            err,
+            crate::schema::catalog::SchemaError::RetiredCollection { ref collection }
+                if collection == "PluginSource"
+        ),
+        "{err:?}"
+    );
+    assert_eq!(
+        err.refusal(),
+        Some(gents_protocol::operations::install_repair::IncompatibleStoreKind::OtherVersionSchema)
+    );
+    let versions = node.get_all_collection_versions().await.unwrap();
+    assert!(matches!(
+        crate::schema::catalog::check_lineages(&versions, ids),
+        Err(crate::schema::catalog::SchemaError::RetiredCollection { ref collection })
+            if collection == "PluginSource"
+    ));
+    let ensure_err = ensure_runtime(&node)
+        .await
+        .expect_err("ensure_runtime must refuse legacy household PluginSource");
+    assert!(
+        matches!(
+            ensure_err,
+            crate::schema::catalog::SchemaError::RetiredCollection { ref collection }
+                if collection == "PluginSource"
+        ),
+        "{ensure_err:?}"
+    );
+    node.shutdown().await.expect("shut down test node");
+}

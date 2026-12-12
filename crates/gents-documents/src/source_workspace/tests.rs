@@ -94,6 +94,93 @@ fn attestation_matches_the_lean_model() {
     );
 }
 
+#[test]
+fn delete_digest_admission_matches_the_lean_model() {
+    families::identity_source_workspace_access_delete_digest_admitted_cases::replay(|input| {
+        delete_digest_admitted(&input.expected_digest, &input.current_digest)
+    });
+}
+
+#[test]
+fn workspace_delete_digest_changes_on_malformed_file_edits() {
+    let header = SourceWorkspaceDocument {
+        workspace_id: "probe".into(),
+        node_did: "did:key:node".into(),
+        kind: SourceKind::Plugin,
+        display_name: None,
+        description: None,
+        spec: json!({"ratio": 1.5}),
+        tags: Vec::new(),
+        membership_rev: 1,
+        file_count: 1,
+        created_at: "2026-01-01T00:00:00.000Z".into(),
+        updated_at: "2026-01-01T00:00:00.000Z".into(),
+    };
+    let tree_a = SourceTree {
+        header: header.clone(),
+        files: vec![StoredFile {
+            doc_id: "f1".into(),
+            document: SourceFileDocument {
+                workspace_doc_id: "ws1".into(),
+                path: "src/main.js".into(),
+                created_at: "2026-01-01T00:00:00.000Z".into(),
+                text: Some("a".into()),
+                blob: Some("deadbeef".into()),
+            },
+        }],
+    };
+    let mut tree_b = tree_a.clone();
+    tree_b.files[0].document.text = Some("b".into());
+    assert_eq!(tree_a.digest(), None);
+    assert_eq!(tree_b.digest(), None);
+    assert_ne!(
+        workspace_delete_digest("ws1", &tree_a),
+        workspace_delete_digest("ws1", &tree_b),
+        "malformed file edits must still invalidate workspace_delete_digest"
+    );
+}
+
+#[test]
+fn workspace_delete_digest_is_canonical_over_spec_key_order_and_binds_file_count() {
+    let spec_a: Value = serde_json::from_str(
+        r#"{"language":"js","data":{"ops":["query"],"collections":["Item"]}}"#,
+    )
+    .unwrap();
+    let spec_b: Value = serde_json::from_str(
+        r#"{"data":{"collections":["Item"],"ops":["query"]},"language":"js"}"#,
+    )
+    .unwrap();
+    let make_tree = |spec: Value, file_count: u64| SourceTree {
+        header: SourceWorkspaceDocument {
+            workspace_id: "probe".into(),
+            node_did: "did:key:node".into(),
+            kind: SourceKind::Plugin,
+            display_name: None,
+            description: None,
+            spec,
+            tags: Vec::new(),
+            membership_rev: 1,
+            file_count,
+            created_at: "2026-01-01T00:00:00.000Z".into(),
+            updated_at: "2026-01-01T00:00:00.000Z".into(),
+        },
+        files: Vec::new(),
+    };
+    let tree_a = make_tree(spec_a, 1);
+    let tree_b = make_tree(spec_b, 1);
+    let tree_c = make_tree(tree_a.header.spec.clone(), 2);
+    assert_eq!(
+        workspace_delete_digest("ws1", &tree_a),
+        workspace_delete_digest("ws1", &tree_b),
+        "reordered spec keys must produce the same delete digest"
+    );
+    assert_ne!(
+        workspace_delete_digest("ws1", &tree_a),
+        workspace_delete_digest("ws1", &tree_c),
+        "file_count must be bound into the delete digest"
+    );
+}
+
 /// `AccessClassification.documentsWrapped`.
 #[test]
 fn a_store_failure_keeps_its_access_classification() {

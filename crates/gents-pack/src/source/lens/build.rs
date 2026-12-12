@@ -110,9 +110,6 @@ fn module_of(spec: &LensSpec, snapshot: &SourceSnapshot) -> Result<Vec<u8>, Stri
                 .map_err(|error| format!("{entry}: {error}"))?
                 .into_owned()
         }
-        LensMode::Rust => {
-            return Err("this runtime does not compile Rust lenses: it ships no vendored lens_sdk toolchain. Use mode preset, or mode module with a .wat or .wasm entry".to_owned())
-        }
     };
     if bytes.len() as u64 > MAX_LENS_MODULE_BYTES {
         return Err(format!(
@@ -182,7 +179,7 @@ pub async fn build_lens_workspace(
     };
     let preset = match spec.mode {
         LensMode::Preset => spec.preset.as_deref().and_then(Preset::named),
-        LensMode::Module | LensMode::Rust => None,
+        LensMode::Module => None,
     };
     let roundtrips = selected.iter().any(|case| {
         serde_json::from_str::<Value>(&case.text)

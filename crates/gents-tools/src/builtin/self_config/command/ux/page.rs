@@ -14,7 +14,9 @@ impl ConfigCommandTool {
         &self,
         argv: &[String],
     ) -> Result<String> {
-        self.ensure_resource("tools")?;
+        if !(self.categories.contains("tools") || self.core.held_grants().pack_install) {
+            self.ensure_resource("tools")?;
+        }
         match argv {
             [verb, id] if verb == "lint" => self.page_lint(id).await,
             _ => bail!(

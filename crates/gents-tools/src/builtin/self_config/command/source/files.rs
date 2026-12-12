@@ -53,36 +53,6 @@ enum Edit {
 }
 
 impl ConfigCommandTool {
-    pub(super) async fn source_put_files(
-        &self,
-        workspace_doc_id: &str,
-        files: &BTreeMap<String, String>,
-    ) -> Result<()> {
-        if files.is_empty() {
-            return Ok(());
-        }
-        self.execution.enter_mutation();
-        Ok(self
-            .core
-            .access()?
-            .transact_write("source.files", |txn| {
-                Box::pin(async move {
-                    for (path, text) in files {
-                        put_file(
-                            txn,
-                            workspace_doc_id,
-                            path,
-                            FileContent::Text(text),
-                            Utc::now(),
-                        )
-                        .await?;
-                    }
-                    Ok::<_, SourceWorkspaceError>(())
-                })
-            })
-            .await?)
-    }
-
     async fn source_put(&self, workspace_doc_id: &str, path: &str, bytes: &[u8]) -> Result<()> {
         let content = match std::str::from_utf8(bytes) {
             Ok(text) if !path.starts_with("assets/") => FileContent::Text(text),

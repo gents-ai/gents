@@ -130,6 +130,24 @@ deriving instance Lean.ToJson for OwnerRead, DeleteResult
 
 attribute [conformance_function] attestedByNode passesReceiptGate
 
+structure DeleteDigestInput where
+  expected_digest : String
+  current_digest : String
+  deriving Lean.ToJson
+
+@[conformance_family]
+def deleteDigestAdmittedCases : Conformance.Family DeleteDigestInput Bool where
+  inputs := [
+    ⟨"sha256:aaa", "sha256:aaa"⟩,
+    ⟨"sha256:aaa", "sha256:bbb"⟩,
+    ⟨"", "sha256:aaa"⟩,
+    ⟨"", ""⟩,
+    ⟨"sha256:aaa", ""⟩,
+    ⟨"sha256:aaa ", "sha256:aaa"⟩,
+    ⟨" sha256:aaa", "sha256:aaa"⟩
+  ]
+  model := fun input => deleteDigestAdmitted input.expected_digest input.current_digest
+
 end Identity.SourceWorkspaceAccess
 
 namespace Identity.SchemaMigrationGate

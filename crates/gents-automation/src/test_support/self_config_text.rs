@@ -79,8 +79,8 @@ pub fn pack_builder_skills() -> Vec<gents_documents::skills::Skill> {
         ),
         (
             "gents::plugins",
-            "Author, test, and build Gents WASM plugins (plugin build, data_calls, writes) for deterministic rules or calculations.",
-            &["config plugin", "config plugin-source"],
+            "Author, test, and build Gents WASM plugins (source workspaces, data_calls, writes) for deterministic rules or calculations.",
+            &["config plugin", "config source"],
         ),
         (
             "gents::automation",

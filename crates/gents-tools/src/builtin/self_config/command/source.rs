@@ -12,15 +12,15 @@ mod receipts;
 use super::*;
 use chrono::Utc;
 use gents_documents::source_workspace::{
-    admitted_tags, canonical_tags, create_workspace, delete_workspace, files_admitted,
-    find_workspace, grant_reader, list_workspaces, read_tree, read_workspace, revoke_reader,
-    spec_admitted, update_workspace, FileContent, NewWorkspace, SourceKind, SourceTree,
-    SourceWorkspaceError, StoredWorkspace, WorkspaceChange,
+    admitted_tags, canonical_tags, create_workspace, delete_workspace_checked, files_admitted,
+    find_workspace, grant_reader, list_workspaces, put_file, read_tree, read_workspace,
+    revoke_reader, spec_admitted, update_workspace, workspace_delete_digest, FileContent,
+    NewWorkspace, SourceKind, SourceTree, SourceWorkspaceError, StoredWorkspace, WorkspaceChange,
 };
 use gents_session::session::output_render::ordered;
 use gents_store::config_client::ConfigAccess;
 
-const HEADER_FIELDS: [&str; 4] = ["spec", "description", "display_name", "tags"];
+const UPDATE_FIELDS: [&str; 5] = ["spec", "description", "display_name", "tags", "files"];
 
 /// The `set` and `clear` of a source call, by field.
 #[derive(Default)]
@@ -178,9 +178,10 @@ impl ConfigCommandTool {
         };
         match (verb.as_str(), rest.first().map(String::as_str)) {
             ("list", _) => self.source_list(rest).await,
-            ("show", _) => self.source_show(rest).await,
+            ("get", _) => self.source_get(rest).await,
             ("create", _) => self.source_create(rest).await,
             ("update", _) => self.source_update(rest).await,
+            ("preview", Some("delete")) => self.source_preview_delete(&rest[1..]).await,
             ("delete", _) => self.source_delete(rest).await,
             ("tag", _) => self.source_tag(rest, true).await,
             ("untag", _) => self.source_tag(rest, false).await,
@@ -194,7 +195,7 @@ impl ConfigCommandTool {
             ("receipts", _) => self.source_receipts(rest).await,
             _ => Err(CommandGuidance {
                 message: format!(
-                    "unknown source command {:?}; source has list, show, create, update, delete, tag, untag, grant, revoke, file, build, run, preview install, install and receipts.",
+                    "unknown source command {:?}; source has list, get, create, update, preview delete, delete, tag, untag, grant, revoke, file, build, run, preview install, install and receipts.",
                     argv.join(" ")
                 ),
                 next_call: json!({"argv":["help","source"]}),
@@ -265,13 +266,13 @@ impl ConfigCommandTool {
             argv,
             &[],
             Some((
-                &["kind", "tag", "limit"],
-                "source list takes options kind, tag (repeatable; every one must be present) and limit",
+                &["kind", "tag", "limit", "cursor"],
+                "source list takes options kind, tag (repeatable; every one must be present), limit and cursor",
             )),
         )?;
         anyhow::ensure!(
             parsed.positionals.is_empty(),
-            "source list takes no ID; use [\"source\",\"show\",ID]"
+            "source list takes no ID; use [\"source\",\"get\",ID]"
         );
         let kind: Option<SourceKind> = parsed
             .one("kind")?
@@ -280,8 +281,9 @@ impl ConfigCommandTool {
             .context("options.kind is one of plugin, lens, page, view")?;
         let tags = parsed.options.get("tag").cloned().unwrap_or_default();
         let limit = parse_limit(&parsed)?;
+        let cursor = parsed.one("cursor")?;
         let owner = self.node_did.as_str();
-        let workspaces = self
+        let mut workspaces = self
             .core
             .access()?
             .transact_readonly("source.list", |txn| {
@@ -289,19 +291,55 @@ impl ConfigCommandTool {
                 Box::pin(async move { list_workspaces(txn, owner, kind, tags).await })
             })
             .await?;
-        let truncated = workspaces.len() > limit;
-        let items: Vec<Value> = workspaces.iter().take(limit).map(listed).collect();
+        workspaces
+            .sort_by(|left, right| left.document.workspace_id.cmp(&right.document.workspace_id));
+        let total = workspaces.len();
+        let remaining: Vec<&StoredWorkspace> = workspaces
+            .iter()
+            .filter(|workspace| cursor.is_none_or(|c| workspace.document.workspace_id.as_str() > c))
+            .collect();
+        let truncated = remaining.len() > limit;
+        let items: Vec<Value> = remaining.iter().take(limit).map(|ws| listed(ws)).collect();
+        let next_cursor = truncated
+            .then(|| {
+                items
+                    .last()
+                    .and_then(|item| item["id"].as_str())
+                    .map(ToOwned::to_owned)
+            })
+            .flatten();
+        let next_call = match &next_cursor {
+            Some(next) => {
+                let mut options = serde_json::Map::new();
+                if let Some(kind) = kind {
+                    options.insert("kind".into(), json!(kind));
+                }
+                if !tags.is_empty() {
+                    options.insert("tag".into(), json!(tags));
+                }
+                options.insert("limit".into(), json!(limit));
+                options.insert("cursor".into(), json!(next));
+                json!({"argv":["source","list"],"options":options})
+            }
+            None => json!({"argv":["source","get","<ID>"]}),
+        };
         ordered! {
             "items": items,
-            "truncated": truncated.then_some(true),
-            "next_call": json!({"argv":["source","show","<ID>"]}),
+            "page": json!({
+                "limit": limit,
+                "total": total,
+                "returned": items.len(),
+                "truncated": truncated,
+                "next_cursor": next_cursor,
+            }),
+            "next_call": next_call,
         }
         .pretty()
     }
 
-    async fn source_show(&self, argv: &[String]) -> Result<String> {
+    async fn source_get(&self, argv: &[String]) -> Result<String> {
         let [id] = argv else {
-            bail!("source show takes one workspace ID");
+            bail!("source get takes one workspace ID");
         };
         let workspace = self.source_workspace(id).await?;
         let tree = self.source_tree(&workspace).await?;
@@ -371,9 +409,10 @@ impl ConfigCommandTool {
         self.execution.enter_mutation();
         let doc_id = access
             .transact_write("source.create", |txn| {
-                let (node_doc, tags) = (&node_doc, &tags);
+                let (node_doc, tags, files) = (&node_doc, &tags, &files);
                 Box::pin(async move {
-                    create_workspace(
+                    let now = Utc::now();
+                    let doc_id = create_workspace(
                         txn,
                         node_doc,
                         &NewWorkspace {
@@ -385,19 +424,22 @@ impl ConfigCommandTool {
                             spec,
                             tags,
                         },
-                        Utc::now(),
+                        now,
                     )
-                    .await
+                    .await?;
+                    for (path, text) in files {
+                        put_file(txn, &doc_id, path, FileContent::Text(text), now).await?;
+                    }
+                    Ok::<_, SourceWorkspaceError>(doc_id)
                 })
             })
             .await
             .map_err(|error| match &error {
                 SourceWorkspaceError::Store(store) if store.is_create_refused() => anyhow!(
-                    "source {id} was not created: the node refused it. A workspace named {id} may already exist ([\"source\",\"show\",{id:?}]), or this agent may not create one"
+                    "source {id} was not created: the node refused it. A workspace named {id} may already exist ([\"source\",\"get\",{id:?}]), or this agent may not create one"
                 ),
                 _ => anyhow::Error::new(error),
             })?;
-        self.source_put_files(&doc_id, &files).await?;
         Ok(doc_id)
     }
 
@@ -433,14 +475,14 @@ impl ConfigCommandTool {
         .pretty()
     }
 
-    /// Applies the header fields of `fields` to an existing workspace, once
-    /// every field of the call, its files too, is admitted.
+    /// Applies the header fields and `set.files` of `fields` to an existing
+    /// workspace in one transaction, once every field of the call is admitted.
     pub(super) async fn source_update_from(
         &self,
         workspace: &StoredWorkspace,
         fields: &SourceFields,
     ) -> Result<()> {
-        fields.checked(workspace.document.kind)?;
+        let files = fields.checked(workspace.document.kind)?;
         let tags = fields.tags()?;
         let change = WorkspaceChange {
             display_name: fields.text("display_name")?,
@@ -448,16 +490,27 @@ impl ConfigCommandTool {
             spec: fields.set.get("spec"),
             tags: tags.as_deref(),
         };
+        let has_header = change.display_name.is_some()
+            || change.description.is_some()
+            || change.spec.is_some()
+            || change.tags.is_some();
         let (doc_id, kind) = (workspace.doc_id.as_str(), workspace.document.kind);
         self.execution.enter_mutation();
         Ok(self
             .core
             .access()?
             .transact_write("source.update", |txn| {
-                let change = &change;
-                Box::pin(
-                    async move { update_workspace(txn, doc_id, kind, change, Utc::now()).await },
-                )
+                let (change, files) = (&change, &files);
+                Box::pin(async move {
+                    let now = Utc::now();
+                    if has_header {
+                        update_workspace(txn, doc_id, kind, change, now).await?;
+                    }
+                    for (path, text) in files {
+                        put_file(txn, doc_id, path, FileContent::Text(text), now).await?;
+                    }
+                    Ok::<_, SourceWorkspaceError>(())
+                })
             })
             .await?)
     }
@@ -468,16 +521,16 @@ impl ConfigCommandTool {
             &[],
             Some((
                 &["set", "clear"],
-                "source update takes one workspace ID, set (spec, description, display_name, tags) and clear (description, display_name, tags); it takes no options",
+                "source update takes one workspace ID, set (spec, description, display_name, tags, files) and clear (description, display_name, tags); it takes no options",
             )),
         )?;
         let [id] = parsed.positionals.as_slice() else {
             bail!("source update takes one workspace ID");
         };
-        let fields = SourceFields::of(&parsed, &HEADER_FIELDS)?;
+        let fields = SourceFields::of(&parsed, &UPDATE_FIELDS)?;
         anyhow::ensure!(
             !fields.is_empty(),
-            "source update needs set or clear: spec, description, display_name, tags"
+            "source update needs set or clear: spec, description, display_name, tags, files"
         );
         let workspace = self.source_workspace(id).await?;
         self.source_update_from(&workspace, &fields).await?;
@@ -569,23 +622,86 @@ impl ConfigCommandTool {
             "id": id,
             "reader": reader.as_str(),
             "reads": grant,
-            "next_call": json!({"argv":["source","show",id]}),
+            "next_call": json!({"argv":["source","get",id]}),
+        }
+        .pretty()
+    }
+
+    async fn source_preview_delete(&self, argv: &[String]) -> Result<String> {
+        anyhow::ensure!(
+            self.preview,
+            "source preview delete is not granted for this agent"
+        );
+        let parsed = ParsedArgs::parse_allowed(
+            argv,
+            &[],
+            Some((
+                &[],
+                "source preview delete takes one workspace ID and no options",
+            )),
+        )?;
+        let [id] = parsed.positionals.as_slice() else {
+            bail!("source preview delete takes one workspace ID");
+        };
+        let workspace = self.source_workspace(id).await?;
+        let tree = self.source_tree(&workspace).await?;
+        let plan_digest = workspace_delete_digest(&workspace.doc_id, &tree);
+        ordered! {
+            "committed": false,
+            "operation": "preview delete",
+            "id": id,
+            "kind": workspace.document.kind,
+            "files": tree.files.len(),
+            "plan_digest": plan_digest,
+            "note": "No documents were changed. What was installed from this workspace stays installed.",
+            "apply_with": json!({"argv":["source","delete",id],"options":{"digest":plan_digest}}),
         }
         .pretty()
     }
 
     async fn source_delete(&self, argv: &[String]) -> Result<String> {
-        let [id] = argv else {
+        let parsed = ParsedArgs::parse_allowed(
+            argv,
+            &[],
+            Some((
+                &["digest"],
+                "source delete takes one workspace ID and options.digest from source preview delete",
+            )),
+        )?;
+        let [id] = parsed.positionals.as_slice() else {
             bail!("source delete takes one workspace ID");
         };
+        let Some(expected_digest) = parsed.one("digest")? else {
+            return Err(CommandGuidance {
+                message: format!("source delete needs options.digest from the preview of {id}."),
+                next_call: json!({"argv":["source","preview","delete",id]}),
+            }
+            .into());
+        };
         let workspace = self.source_workspace(id).await?;
-        let digest = self.source_tree(&workspace).await?.digest();
         self.execution.enter_mutation();
-        delete_workspace(&self.core.access()?, &workspace.doc_id, Utc::now()).await?;
+        let digest = delete_workspace_checked(
+            &self.core.access()?,
+            &workspace.doc_id,
+            expected_digest,
+            Utc::now(),
+        )
+        .await
+        .map_err(|error| match error {
+            SourceWorkspaceError::DeleteDigestMismatch { .. } => CommandGuidance {
+                message: format!(
+                    "source {id} changed after the delete preview; preview delete again before deleting."
+                ),
+                next_call: json!({"argv":["source","preview","delete",id]}),
+            }
+            .into(),
+            other => anyhow::Error::new(other),
+        })?;
         let retired = self
             .source_retired(&workspace, digest.unwrap_or_default())
             .await;
         ordered! {
+            "committed": true,
             "deleted": id,
             "retire_receipt": retired.as_ref().ok(),
             "receipt_error": retired.as_ref().err().map(|error| format!("{error:#}")),

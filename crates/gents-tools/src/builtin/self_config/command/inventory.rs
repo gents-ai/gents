@@ -36,7 +36,6 @@ pub(super) fn target_resource_name(target: SelfConfigTarget) -> &'static str {
         SelfConfigTarget::DatastoreToolSurface => "datastore",
         SelfConfigTarget::Skill => "skill",
         SelfConfigTarget::Page => "page",
-        SelfConfigTarget::PluginSource => "plugin-source",
     }
 }
 
@@ -309,9 +308,6 @@ impl ConfigCommandTool {
                                 read!(config::SkillList::new(&self.node_did))
                             }
                             SelfConfigTarget::Page => read!(config::PageList::new(&self.node_did)),
-                            SelfConfigTarget::PluginSource => {
-                                read!(config::PluginSourceList::new(&self.node_did))
-                            }
                             _ => unreachable!(
                                 "specialized inventory dispatched before configuration views"
                             ),
