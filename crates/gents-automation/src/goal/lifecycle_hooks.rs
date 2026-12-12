@@ -691,8 +691,7 @@ impl TaskGoalAssignment {
                     let now = DateTime::parse_from_rfc3339(at)
                         .context("claim time is not RFC 3339")?
                         .with_timezone(&Utc);
-                    let pre =
-                        GoalState::of(&goal).context("existing Goal has an unknown status")?;
+                    let pre = GoalState::of(goal).context("existing Goal has an unknown status")?;
                     let post = apply_operator_status_transition(pre, GoalStatus::Active)?;
                     serde_json::json!({
                         "tokens_used": goal.tokens_used.unwrap_or_default().max(0),

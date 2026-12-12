@@ -421,7 +421,7 @@ async fn stop_claimed_continuation_in_txn(
     record_failure: bool,
     now: DateTime<Utc>,
 ) -> Result<Option<String>> {
-    let state = crate::goal::GoalState::of(&goal).context("goal has an unknown status")?;
+    let state = crate::goal::GoalState::of(goal).context("goal has an unknown status")?;
     let action = if state.status == GoalStatus::Active {
         GoalAction::Pause
     } else {
