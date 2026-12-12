@@ -16,7 +16,7 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::background::job::admit::{meet, StepChild};
+use crate::background::job::admit::{meet, terminal_for, StepChild};
 use crate::background::job::ancestry::started_by_job;
 use crate::background::job::control::resume_echo;
 use crate::background::job::driver::JobRuntime;
@@ -634,15 +634,21 @@ async fn session_jobs(
     Ok(jobs)
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct StepSnapshot {
+    pub(super) revision: u64,
+    pub(super) terminal_children: u32,
+}
+
 /// The input of one job step, read from the row, its caller request, the
 /// plugin record, the caller's live job settings and the derived children,
-/// with the progress revision it was built from.
+/// with the revision and terminal count before projecting the latest attempt per slot.
 pub async fn build_step_input(
     access: &ConfigAccess,
     runtime: &JobRuntime,
     row_doc_id: &str,
     step: StepKind<'_>,
-) -> Result<(JobStepInput, u64)> {
+) -> Result<(JobStepInput, StepSnapshot)> {
     let (row, call) = read_call(access, row_doc_id).await?;
     let caller = load_agent_request_by_doc_id_with_access(access, &row.request_doc_id)
         .await?
@@ -701,8 +707,13 @@ pub async fn build_step_input(
         dynamic_targets: dynamic.dynamic_targets,
     };
     let chain = chain_of(access, row_doc_id, pin.as_ref()).await?;
+    let root = pin
+        .as_ref()
+        .map_or(row_doc_id, |pin| pin.chain_root_doc_id.as_str());
+    let mut terminal_children = 0;
     let mut children: BTreeMap<String, JobChildView> = BTreeMap::new();
     for (child, view) in derive_children(access, &chain, ceiling.result_bytes).await? {
+        terminal_children += u32::from(terminal_for(root, &child));
         if children
             .get(&child.slot)
             .is_none_or(|kept| kept.attempt <= view.attempt)
@@ -729,10 +740,7 @@ pub async fn build_step_input(
         protocol: 1,
         job: JobRef {
             row_doc_id: row_doc_id.to_owned(),
-            chain_root_doc_id: pin.as_ref().map_or_else(
-                || row_doc_id.to_owned(),
-                |pin| pin.chain_root_doc_id.clone(),
-            ),
+            chain_root_doc_id: root.to_owned(),
             chain,
             handle: pin
                 .as_ref()
@@ -765,7 +773,13 @@ pub async fn build_step_input(
         jobs: session_jobs(access, &row.session_id, &row.tool_name).await?,
         state,
     };
-    Ok((input, revision))
+    Ok((
+        input,
+        StepSnapshot {
+            revision,
+            terminal_children,
+        },
+    ))
 }
 
 #[cfg(test)]
@@ -1486,7 +1500,7 @@ pub(crate) mod tests {
     };
     use gents_protocol::plugin::{PluginExecutionReceipt, PluginExecutionVerdict};
 
-    use super::{build_step_input, StepKind};
+    use super::{build_step_input, StepKind, StepSnapshot};
     use crate::background::job::driver::JobRuntime;
     use crate::background::job::records::{
         write_pin_in_txn, write_progress_in_txn, write_step_state_in_txn, HostProgressFacts,
@@ -1869,7 +1883,7 @@ pub(crate) mod tests {
             .unwrap();
         }
 
-        async fn later(&self, row: &str) -> anyhow::Result<(JobStepInput, u64)> {
+        async fn later(&self, row: &str) -> anyhow::Result<(JobStepInput, StepSnapshot)> {
             build_step_input(&self.access, &self.runtime, row, StepKind::Later).await
         }
     }
@@ -1896,7 +1910,7 @@ pub(crate) mod tests {
             assert_eq!(input.agent_budget, Some(7));
         };
         let binding = binding(Some(live.clone()));
-        let (step0, revision) = build_step_input(
+        let (step0, snapshot) = build_step_input(
             &job.access,
             &job.runtime,
             &row,
@@ -1905,7 +1919,7 @@ pub(crate) mod tests {
         .await
         .unwrap();
         check(&step0);
-        assert_eq!(revision, 0);
+        assert_eq!(snapshot.revision, 0);
         job.write_pin(&row, &job.pin(&row, None)).await;
         let (later, _) = job.later(&row).await.unwrap();
         check(&later);
@@ -1988,8 +2002,8 @@ pub(crate) mod tests {
         );
         job.write_pin(&row, &pin).await;
         job.write_progress(&row, JobState::Running, 2).await;
-        let (input, revision) = job.later(&row).await.unwrap();
-        assert_eq!(revision, 1);
+        let (input, snapshot) = job.later(&row).await.unwrap();
+        assert_eq!(snapshot.revision, 1);
         assert_eq!(
             input.ceiling,
             JobCeilingView {

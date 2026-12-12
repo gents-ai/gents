@@ -1,6 +1,7 @@
 ---- MODULE PluginJobCrashObservation ----
 \* lean: none
-\* crates: gents
+\* crates: gents, gents-toolcalls
+\* models: Recovery.pluginJobStepCommitAllowed, PluginJob.Step.wakes
 (***************************************************************************)
 (* `plugin_job_survives_a_restart_mid_panel` kills a worker runtime after  *)
 (* at least one job child is processing, then reboots on the retained      *)
@@ -28,12 +29,17 @@
 (* before sending the Unix socket frame (the CI failure of 2026-11-25 on   *)
 (* PR #4239). Another child can transition from `pending` to `processing`  *)
 (* during the IPC round-trip before `SIGKILL`, get recovered as `failed`,  *)
-(* and break the stale-snapshot assertion. The product is exonerated.      *)
+(* and break the stale-snapshot assertion.                                *)
+(*                                                                         *)
+(* OnlyDeliveredTerminals checks the rebooted job driver. Without panel    *)
+(* validation, a child can finish after a waiting guest reads its input.    *)
+(* The commit then acknowledges that result and loses the last wake.       *)
 (***************************************************************************)
 
 EXTENDS Naturals
 
 CONSTANTS
+  ValidatePanel,
   SampleAfterKill    \* TRUE: parent reads store after SIGKILL; FALSE: worker snapshots pre-IPC
 
 Children == {1, 2, 3}
@@ -42,17 +48,22 @@ VARIABLES
   worker,    \* running | signalled | killed
   parent,    \* waiting | killing | rebooting | done
   store,     \* per child: pending | processing | completed | failed
+  delivered, acknowledged, stepping,
   observed   \* per child: none | pending | processing
 
-vars == <<worker, parent, store, observed>>
+panel == <<delivered, acknowledged, stepping>>
+vars == <<worker, parent, store, observed, panel>>
 
 TypeOK ==
+  /\ delivered \subseteq Children /\ acknowledged \subseteq Children
+  /\ stepping \in BOOLEAN
   /\ worker \in {"running", "signalled", "killed"}
   /\ parent \in {"waiting", "killing", "rebooting", "done"}
   /\ store \in [Children -> {"pending", "processing", "completed", "failed"}]
   /\ observed \in [Children -> {"none", "pending", "processing"}]
 
 Init ==
+  /\ delivered = {} /\ acknowledged = {} /\ stepping = FALSE
   /\ worker = "running"
   /\ parent = "waiting"
   /\ store = [c \in Children |-> "pending"]
@@ -65,7 +76,7 @@ ClaimChild(c) ==
   /\ worker \in {"running", "signalled"}
   /\ store[c] = "pending"
   /\ store' = [store EXCEPT ![c] = "processing"]
-  /\ UNCHANGED <<worker, parent, observed>>
+  /\ UNCHANGED <<worker, parent, observed, panel>>
 
 \* Once at least one child is processing, the worker signals readiness to
 \* the parent over the Unix socket. With `SampleAfterKill = FALSE`, it also
@@ -76,7 +87,7 @@ SignalReady ==
   /\ worker' = "signalled"
   /\ parent' = "killing"
   /\ observed' = IF SampleAfterKill THEN observed ELSE store
-  /\ UNCHANGED <<store>>
+  /\ UNCHANGED <<store, panel>>
 
 \* Parent kills and reaps the worker. With `SampleAfterKill = TRUE`, it
 \* opens the retained store with zero live writers and snapshots `store`
@@ -87,27 +98,43 @@ KillWorker ==
   /\ worker' = "killed"
   /\ parent' = "rebooting"
   /\ observed' = IF SampleAfterKill THEN store ELSE observed
-  /\ UNCHANGED <<store>>
+  /\ UNCHANGED <<store, panel>>
 
-\* Recovery runtime boots: crashed processing children are recovered as
-\* failed, and still-pending children run to completion.
-RebootRecover ==
+Terminals == {c \in Children : store[c] \in {"completed", "failed"}}
+
+RecoverChild(c) ==
   /\ parent = "rebooting"
-  /\ worker = "killed"
-  /\ parent' = "done"
-  /\ store' = [c \in Children |->
-       IF store[c] = "processing" THEN "failed"
-       ELSE IF store[c] = "pending" THEN "completed"
-       ELSE store[c]]
-  /\ UNCHANGED <<worker, observed>>
+  /\ c \notin Terminals
+  /\ store' = [store EXCEPT ![c] = IF @ = "processing" THEN "failed" ELSE "completed"]
+  /\ UNCHANGED <<worker, parent, observed, panel>>
+
+\* At a fixed revision children only finish. The guest waits for the panel
+\* if any child is live. A rejected step has no effects and reads again.
+ReadPanel ==
+  /\ parent = "rebooting" /\ ~stepping
+  /\ Terminals # acknowledged
+  /\ delivered' = Terminals /\ stepping' = TRUE
+  /\ UNCHANGED <<worker, parent, store, observed, acknowledged>>
+
+CommitPanel ==
+  /\ stepping
+  /\ stepping' = FALSE
+  /\ acknowledged' = IF ValidatePanel /\ delivered # Terminals
+                      THEN acknowledged ELSE Terminals
+  /\ parent' = IF delivered = Children THEN "done" ELSE parent
+  /\ UNCHANGED <<worker, store, observed, delivered>>
 
 Next ==
   \/ \E c \in Children : ClaimChild(c)
   \/ SignalReady
   \/ KillWorker
-  \/ RebootRecover
+  \/ \E c \in Children : RecoverChild(c)
+  \/ ReadPanel
+  \/ CommitPanel
 
 Spec == Init /\ [][Next]_vars
+
+OnlyDeliveredTerminals == acknowledged \subseteq delivered
 
 PendingEndsCompleted ==
   parent = "done" =>

@@ -123,6 +123,10 @@ pub fn step_invocation_allowed(row_running: bool, session_stopped: bool) -> bool
     row_running && !session_stopped
 }
 
+pub(super) fn step_commit_allowed(session_stopped: bool, delivered: u32, current: u32) -> bool {
+    step_invocation_allowed(true, session_stopped) && delivered == current
+}
+
 /// Lean `pluginJobRecoverySweep`: one tick per running local job row, that is
 /// `pluginJobRecover` applied twice. The first application kills the row or
 /// re-drives one step; the second is the stall rule over the row that step

@@ -2250,6 +2250,8 @@ structure RecoveryInput where
 structure RecoveryOutput where
   stale : Bool
   row : Recovery.PluginJobRow
+  /-- Test the commit of an input taken at the previous observed count,
+      with the row's current terminals visible in the transaction. -/
   stepCommitAllowed : Bool
   stepInvocationAllowed : Bool
   deriving ToJson
@@ -2260,6 +2262,7 @@ def recoveries : Family RecoveryInput RecoveryOutput where
   model := fun i =>
     { stale := recoveryStale i.before, row := recoveryTick i.before
       stepCommitAllowed := Recovery.pluginJobStepCommitAllowed i.before.sessionStopped
+        i.before.observed i.before.terminalChildren
       stepInvocationAllowed :=
         Recovery.pluginJobStepInvocationAllowed i.before.running i.before.sessionStopped }
 
