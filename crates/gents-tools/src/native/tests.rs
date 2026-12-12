@@ -717,6 +717,44 @@ async fn native_filesystem_deadline_preempts_single_poll_blocker_and_advances_qu
 }
 
 #[nuclei::test]
+async fn read_file_uses_the_session_root_instead_of_a_nested_configured_base() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let home = root.join("home");
+    std::fs::create_dir(&home).unwrap();
+    std::fs::write(home.join("notes.txt"), "wrong directory").unwrap();
+    std::fs::write(root.join("notes.txt"), "session workspace").unwrap();
+    let context = ToolContext::new_with_base(root.clone(), Some(home), false).unwrap();
+    let call = crate::runtime_context::entered_with_workspace_overlay(
+        &gents_loop::tool::ToolCallEnvelope::default(),
+        crate::runtime_context::ToolWorkspaceScope {
+            workspace_root: Some(root.clone()),
+            workspace_authority: Some(WorkspaceAuthority::ReadWrite),
+            ..Default::default()
+        },
+        gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
+            None,
+            nuclei::sync::CancellationToken::new(),
+        ),
+    );
+    let tool = ReadFileTool::new(context, DEFAULT_MAX_FILE_CHARS);
+    let definition = gents_loop::tool::Tool::definition_for(&tool, String::new(), &call).await;
+    assert!(definition.description.contains(root.to_str().unwrap()));
+    let args = |name: &str| serde_json::from_value(serde_json::json!({"path": name})).unwrap();
+    let output = gents_loop::tool::Tool::call(&tool, args("notes.txt"), &call)
+        .await
+        .unwrap();
+    assert!(output.contains("session workspace"), "{output}");
+    let error = gents_loop::tool::Tool::call(&tool, args("missing.txt"), &call)
+        .await
+        .unwrap_err();
+    assert!(
+        error.to_string().contains(root.to_str().unwrap()),
+        "{error}"
+    );
+}
+
+#[nuclei::test]
 async fn read_file_returns_compact_numbered_contents() {
     let root = temp_root("gents-read-file");
     let file = root.join("notes.txt");

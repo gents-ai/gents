@@ -246,9 +246,28 @@ pub async fn sign_agent_request_create(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    test,
+    derive(serde::Deserialize, serde::Serialize),
+    serde(rename_all = "snake_case")
+)]
 pub enum PendingRejectionOutcome {
     Terminalized,
     NotMatched,
+}
+
+impl PendingRejectionOutcome {
+    pub(super) fn confirmed(updated: bool) -> Self {
+        if updated {
+            Self::Terminalized
+        } else {
+            Self::NotMatched
+        }
+    }
+
+    pub(super) fn report(self) -> bool {
+        matches!(self, Self::Terminalized)
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -374,11 +393,7 @@ pub async fn terminalize_pending_request_rejection(
                         }
                     }
                 }
-                Ok::<_, anyhow::Error>(if rows.is_empty() {
-                    PendingRejectionOutcome::NotMatched
-                } else {
-                    PendingRejectionOutcome::Terminalized
-                })
+                Ok::<_, anyhow::Error>(PendingRejectionOutcome::confirmed(!rows.is_empty()))
             })
         },
     )

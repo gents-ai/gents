@@ -366,6 +366,7 @@ export function ToolGroupControls({
             { value: "", label: "Runtime default" },
             { value: "inherit", label: "Inherit" },
             { value: "disabled", label: "Disabled" },
+            { value: "loopback", label: "Localhost only" },
             { value: "enabled", label: "Enabled" },
           ]}
           onChange={(mode) =>
@@ -373,7 +374,7 @@ export function ToolGroupControls({
               bash: {
                 ...groups.host?.bash,
                 network_mode: mode
-                  ? (mode as "inherit" | "disabled" | "enabled")
+                  ? (mode as "inherit" | "disabled" | "loopback" | "enabled")
                   : null,
               },
             })

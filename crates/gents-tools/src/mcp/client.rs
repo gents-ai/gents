@@ -116,6 +116,7 @@ fn redact_net_error(error: &net::Error) -> String {
 }
 
 struct SharedState {
+    catalog: Arc<super::catalog::Catalog>,
     edge: edge::Edge,
     http: net::http::Client,
     uri: String,
@@ -211,7 +212,8 @@ impl StreamableHttpClient {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(ToOwned::to_owned);
-        let server_info: ServerInfo = decode_rpc_response(response, &init_id).await?;
+        let catalog = Arc::new(super::catalog::Catalog::default());
+        let server_info: ServerInfo = decode_rpc_response(response, &init_id, &catalog).await?;
         let protocol_version = server_info.protocol_version.trim();
         if protocol_version.is_empty() {
             return Err(McpClientError::Protocol(
@@ -220,6 +222,7 @@ impl StreamableHttpClient {
         }
 
         let shared = Arc::new(SharedState {
+            catalog,
             edge: edge.clone(),
             http,
             uri: config.uri,
@@ -269,6 +272,10 @@ impl StreamableHttpClient {
             server_info,
             sse_task: Mutex::new(sse_task),
         })
+    }
+
+    pub(super) fn catalog(&self) -> Arc<super::catalog::Catalog> {
+        Arc::clone(&self.shared.catalog)
     }
 
     pub fn server_info(&self) -> &ServerInfo {
@@ -324,7 +331,7 @@ impl StreamableHttpClient {
             .send()
             .await
             .map_err(McpClientError::from_net)?;
-        decode_rpc_response(response, &id).await
+        decode_rpc_response(response, &id, &self.shared.catalog).await
     }
 }
 
@@ -399,6 +406,7 @@ fn validate_rpc_envelope(
 async fn decode_rpc_response<T>(
     response: net::http::Response,
     expected_id: &RequestId,
+    catalog: &super::catalog::Catalog,
 ) -> Result<T, McpClientError>
 where
     T: DeserializeOwned,
@@ -411,7 +419,7 @@ where
         .is_some_and(|ct| ct.to_ascii_lowercase().starts_with("text/event-stream"));
 
     let rpc = if is_sse {
-        read_sse_rpc_response(response, expected_id).await?
+        read_sse_rpc_response(response, expected_id, catalog).await?
     } else {
         let bytes = response.bytes().await.map_err(McpClientError::from_net)?;
         let rpc = serde_json::from_slice::<JsonRpcResponse>(&bytes).map_err(|error| {
@@ -434,6 +442,7 @@ where
 async fn read_sse_rpc_response(
     response: net::http::Response,
     expected_id: &RequestId,
+    catalog: &super::catalog::Catalog,
 ) -> Result<JsonRpcResponse, McpClientError> {
     let mut stream = response.bytes_stream().eventsource();
     while let Some(item) = stream.next().await {
@@ -452,6 +461,7 @@ async fn read_sse_rpc_response(
         if data.is_empty() {
             continue;
         }
+        catalog.observe(data);
         if let Ok(rpc) = serde_json::from_str::<JsonRpcResponse>(data) {
             if validate_rpc_envelope(&rpc, expected_id).is_ok() {
                 return Ok(rpc);
@@ -524,6 +534,7 @@ async fn run_sse_loop(shared: Arc<SharedState>, retry_policy: Option<Arc<dyn Sse
             }
             match item {
                 Ok(event) => {
+                    shared.catalog.observe(&event.data);
                     consecutive_errors = 0;
                     if !event.id.is_empty() {
                         last_event_id = Some(event.id);
@@ -543,6 +554,7 @@ async fn run_sse_loop(shared: Arc<SharedState>, retry_policy: Option<Arc<dyn Sse
             return;
         }
 
+        shared.catalog.invalidate();
         let attempt = if stream_failed {
             consecutive_errors = consecutive_errors.saturating_add(1);
             consecutive_errors

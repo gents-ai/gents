@@ -58,14 +58,26 @@ pub(super) fn spawn_child(
         #[cfg(target_os = "linux")]
         if let Some(sandbox) = prepared_sandbox.clone() {
             // SAFETY: apply_in_child performs only async-signal-safe raw
-            // prctl/landlock/close syscalls over pre-opened descriptors.
+            // syscalls with buffers prepared before fork.
             unsafe {
                 command
                     .as_std_mut()
                     .pre_exec(move || sandbox.apply_in_child());
             }
         }
-        spawn_nuclei(&mut command)
+        let result = spawn_nuclei(&mut command);
+        #[cfg(target_os = "linux")]
+        if linux_sandbox.is_some_and(|config| {
+            config.network == gents_loop::tool_policy::CommandNetworkMode::Loopback
+        }) {
+            return result.map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("loopback sandbox requires Linux user and network namespaces: {error}"),
+                )
+            });
+        }
+        result
     };
     #[cfg(target_os = "macos")]
     if let Some(result) = spawn_supplied_path(program, cwd, environment, &spawn) {

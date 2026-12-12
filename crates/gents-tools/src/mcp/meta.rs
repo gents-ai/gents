@@ -33,10 +33,11 @@ pub async fn build_meta_tools(
         let catalog = async {
             shared::enforce_health_gate(&ctx.health, &selection.mcp_service_id).await?;
             let service = shared::lookup_service(&ctx, &selection.mcp_service_id).await?;
-            ctx.list_tools(&selection.mcp_service_id, &service).await
+            let tools = ctx.list_tools(&selection.mcp_service_id, &service).await?;
+            Ok::<_, anyhow::Error>((service, tools))
         }
         .await;
-        let catalog = match catalog {
+        let (service, catalog) = match catalog {
             Ok(catalog) => catalog,
             Err(error) if !selection.required => {
                 tracing::warn!(service_id = %selection.mcp_service_id, error = %error, "optional flat MCP catalog unavailable");
@@ -54,16 +55,8 @@ pub async fn build_meta_tools(
                 "duplicate flat MCP tool {name}"
             );
             tools.push(Box::new(flat::FlatRemoteTool {
-                definition: gents_loop::tool::ToolDefinition {
-                    name,
-                    description: format!(
-                        "{} (service {}, tool {})",
-                        tool.description.as_deref().unwrap_or_default(),
-                        selection.mcp_service_id,
-                        tool.name
-                    ),
-                    parameters: serde_json::Value::Object(tool.input_schema.clone()),
-                },
+                definition: flat::definition(name, &selection.mcp_service_id, &tool),
+                service: service.clone(),
                 service_id: selection.mcp_service_id.clone(),
                 tool_name: tool.name.to_string(),
                 context: ctx.clone(),

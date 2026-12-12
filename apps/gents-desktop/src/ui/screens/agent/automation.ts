@@ -135,7 +135,13 @@ export function toolsInWords(tools: Tools | null | undefined): string {
         : "read-only commands",
   ];
   if (bash && bash.mode !== "Off")
-    parts.push(bash.network_mode === "enabled" ? "network" : "no network");
+    parts.push(
+      bash.network_mode === "loopback"
+        ? "localhost only"
+        : bash.network_mode === "enabled"
+          ? "network"
+          : "no network",
+    );
   if (tools.remote) parts.push("remote");
   if (tools.agents) parts.push("agents");
   return parts.join(" · ");

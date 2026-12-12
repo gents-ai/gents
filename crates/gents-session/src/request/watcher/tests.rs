@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -456,30 +455,22 @@ async fn unresolved_agent_request_stays_pending_until_identity_is_available() {
     assert_eq!(resolved[0].doc_id, doc);
 }
 
+#[test]
+fn confirmed_rejection_reporting_matches_lean() {
+    use crate::request::admission::PendingRejectionOutcome;
+    gents_lean_vocab::families::request_cross_actor_authorization_watcher_report_confirmed::replay(
+        |i| PendingRejectionOutcome::confirmed(i.updated),
+    );
+    gents_lean_vocab::families::request_cross_actor_authorization_watcher_report_report::replay(
+        |i| PendingRejectionOutcome::report(i.rejection),
+    );
+}
+
 #[nuclei::test]
 async fn revoked_request_is_not_rejected_or_reported_as_terminalized() {
     use crate::request::admission::{
         terminalize_pending_request_rejection, PendingRejectionOutcome,
     };
-    use tracing::instrument::WithSubscriber;
-
-    #[derive(Clone, Default)]
-    struct Capture(Arc<std::sync::Mutex<Vec<u8>>>);
-    impl std::io::Write for Capture {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Capture {
-        type Writer = Self;
-        fn make_writer(&'a self) -> Self {
-            self.clone()
-        }
-    }
 
     let fixture = ScopedWatcherFixture::new().await;
     let admin = gents_store::config_client::ConfigAccess::local_as(
@@ -589,26 +580,10 @@ async fn revoked_request_is_not_rejected_or_reported_as_terminalized() {
     accepted["request_hop"] = serde_json::json!(1);
     accepted["caused_by_parent_request_id"] = serde_json::json!("parent-req-exists");
     let accepted_doc = fixture.create_request(accepted).await;
-    let capture = Capture::default();
-    let subscriber = tracing_subscriber::fmt()
-        .without_time()
-        .with_ansi(false)
-        .with_max_level(tracing::Level::WARN)
-        .with_writer(capture.clone())
-        .finish();
-    fixture
-        .watcher()
-        .pending_requests()
-        .with_subscriber(subscriber)
-        .await
-        .unwrap();
-    let logs = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
-    assert!(
-        logs.contains("terminalized incoherent AgentRequest at watcher ingest"),
-        "{logs}"
-    );
-    assert!(logs.contains("req-visible-incoherent"), "{logs}");
-    assert!(!logs.contains("req-revoked"), "{logs}");
+    let scan = fixture.watcher().scan_pending_requests().await.unwrap();
+    assert!(scan.failures.is_empty(), "{:?}", scan.failures);
+    assert!(scan.requests.is_empty(), "{:?}", scan.requests);
+    assert_eq!(scan.terminalized_incoherent, ["req-visible-incoherent"]);
     assert_eq!(
         fixture.request_row(&accepted_doc).await["lifecycle_state"],
         "failed"

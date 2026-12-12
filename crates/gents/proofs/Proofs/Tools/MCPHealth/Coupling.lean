@@ -38,4 +38,28 @@ theorem c4_degraded_dispatches
   · exact absurd rfl hv
 
 end Coupling
+
+namespace McpCatalog
+
+/-- A flat tool may reuse a listing only on the same connection, before
+invalidation and within its freshness interval. The interval also bounds
+staleness on servers without a notification stream. -/
+def reusable (current fresh : Bool) : Bool := current && fresh
+
+theorem invalidated_never_reused (fresh : Bool) : reusable false fresh = false := rfl
+
+/-- A fresh schema can never substitute for service health on the call
+path. Conversely, a dispatchable service still needs a new listing after a
+notification, even if the last probe succeeded. -/
+theorem independent_health_and_revision (state : HealthState) (fresh : Bool) :
+    reusable false fresh = false ∧
+    (healthProjection state = .unreachable →
+      ∀ schema, ToolExecution.preflight (healthProjection state) schema =
+        .block .serviceUnavailable) := by
+  refine ⟨invalidated_never_reused fresh, ?_⟩
+  intro h schema
+  rw [h]
+  cases schema <;> rfl
+
+end McpCatalog
 end Proofs.MCPHealth

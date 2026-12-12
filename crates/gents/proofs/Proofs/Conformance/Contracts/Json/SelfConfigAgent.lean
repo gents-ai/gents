@@ -272,8 +272,8 @@ def siblingToolsOperations : List SiblingToolsOperation := Id.run do
   for owner in [true, false] do
     for sharedContext in [false, true] do
       for sharedTools in [false, true] do
-        for requested in [none, some .inherit, some .disabled, some .enabled] do
-          for existing in [CommandPolicy.NetworkMode.inherit, .disabled, .enabled] do
+        for requested in [none, some .inherit, some .disabled, some .loopback, some .enabled] do
+          for existing in [CommandPolicy.NetworkMode.inherit, .disabled, .loopback, .enabled] do
             rows := rows ++ [{ ownerMatches := owner
                              , sharedContext := sharedContext, sharedTools := sharedTools
                              , requestedNetwork := requested

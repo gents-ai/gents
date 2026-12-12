@@ -136,4 +136,18 @@ admitRequest_table ==
 admitRequest(caller_matches, node_matches, signature_verified, retained_exists, retained_same, fresh, expired) ==
   admitRequest_table[<<caller_matches, node_matches, signature_verified, retained_exists, retained_same, fresh, expired>>]
 
+\* Lean `ClientRuntimeAccess.useRecorded`.
+useRecorded_table ==
+  (((<<FALSE, FALSE, FALSE>> :> FALSE
+     @@ <<FALSE, FALSE, TRUE>> :> FALSE)
+    @@ (<<FALSE, TRUE, FALSE>> :> FALSE
+        @@ <<FALSE, TRUE, TRUE>> :> FALSE))
+   @@ ((<<TRUE, FALSE, FALSE>> :> FALSE
+        @@ <<TRUE, FALSE, TRUE>> :> TRUE)
+       @@ (<<TRUE, TRUE, FALSE>> :> TRUE
+           @@ <<TRUE, TRUE, TRUE>> :> TRUE)))
+
+useRecorded(recorded, ready, held) ==
+  useRecorded_table[<<recorded, ready, held>>]
+
 ====

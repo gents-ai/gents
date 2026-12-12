@@ -29,6 +29,18 @@ describe("a tools page", () => {
     );
   });
 
+  it("names the localhost limit", () => {
+    expect(
+      toolsSentence(
+        {
+          ...tools,
+          host: { bash: { mode: "Unrestricted", network_mode: "loopback" } },
+        },
+        { files: "ReadWrite", bash: "Unrestricted", root: "/work/app" },
+      ),
+    ).toContain("localhost access only");
+  });
+
   it("opens on the sentence and who uses the tools, the form below", () => {
     renderIn(
       testApp({ deployments: [deployment] }),

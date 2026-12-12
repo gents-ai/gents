@@ -74,7 +74,7 @@ namespace ServiceLifecycle
 
 deriving instance Lean.ToJson for Action, CallerObservation, Decision, StartDisposition
 
-attribute [conformance_function] Action.disrupts Action.contendsWithUpdate
+attribute [conformance_function] Action.disrupts Action.contendsWithUpdate Action.requiresCompatibleHome unloadRefused
   CallerObservation.callerRunsOnTarget admission startDisposition discardStoreDiagnostic
 
 end ServiceLifecycle
@@ -86,6 +86,6 @@ namespace ClientRuntimeAccess
 
 deriving instance Lean.ToJson for RequestAdmission
 
-attribute [conformance_function] admitRequest
+attribute [conformance_function] admitRequest useRecorded
 
 end ClientRuntimeAccess

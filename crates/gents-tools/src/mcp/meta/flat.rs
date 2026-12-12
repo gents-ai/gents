@@ -59,7 +59,25 @@ pub(crate) fn presented_tool_names(remote: &RemoteTools, allowed: &[String]) -> 
     names
 }
 
+pub(super) fn definition(
+    name: String,
+    service: &str,
+    tool: &gents_protocol::mcp::Tool,
+) -> ToolDefinition {
+    ToolDefinition {
+        name,
+        description: format!(
+            "{} (service {}, tool {})",
+            tool.description.as_deref().unwrap_or_default(),
+            service,
+            tool.name
+        ),
+        parameters: serde_json::Value::Object(tool.input_schema.clone()),
+    }
+}
+
 pub(super) struct FlatRemoteTool {
+    pub(super) service: super::shared::ResolvedMcpService,
     pub(super) definition: ToolDefinition,
     pub(super) service_id: String,
     pub(super) tool_name: String,
@@ -74,7 +92,45 @@ impl ToolDyn for FlatRemoteTool {
         self.definition.name.clone()
     }
     fn definition<'a>(&'a self, _prompt: String) -> BoxFuture<'a, ToolDefinition> {
-        Box::pin(async { self.definition.clone() })
+        Box::pin(async move {
+            let catalog = self
+                .context
+                .mcp_pool
+                .flat_catalog(
+                    &self.service_id,
+                    &self.service.endpoint,
+                    self.service.outbound_node_did(&self.context),
+                )
+                .await;
+            let catalog = match catalog {
+                Some(catalog) => catalog,
+                None => {
+                    let refresh = async {
+                        super::shared::enforce_health_gate(&self.context.health, &self.service_id)
+                            .await?;
+                        self.context
+                            .list_tools(&self.service_id, &self.service)
+                            .await
+                    }
+                    .await;
+                    match refresh {
+                        Ok(catalog) => std::sync::Arc::new(catalog),
+                        Err(error) => {
+                            tracing::warn!(service_id = %self.service_id, %error, "flat MCP catalog refresh failed");
+                            return self.definition.clone();
+                        }
+                    }
+                }
+            };
+            match catalog
+                .tools
+                .iter()
+                .find(|tool| tool.name == self.tool_name)
+            {
+                Some(tool) => definition(self.name(), &self.service_id, tool),
+                None => self.definition.clone(),
+            }
+        })
     }
     fn call<'a>(
         &'a self,

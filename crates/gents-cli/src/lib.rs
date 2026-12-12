@@ -547,9 +547,10 @@ async fn service_command(command: ServiceCommand) -> Result<()> {
     use gents_service::lifecycle::ServiceLifecycleReceipt;
     use gents_service::native_service::{NativeServiceConfig, NativeServiceManager};
 
+    let (home, executable, action) = command.into_parts();
+    let home = absolutize(resolve_home_dir(home.as_deref()))?;
+    gents_service::lifecycle::check_launch(&home, action.lifecycle()).await?;
     nuclei::task::spawn_blocking(move || -> Result<()> {
-        let (home, executable, action) = command.into_parts();
-        let home = absolutize(resolve_home_dir(home.as_deref()))?;
         let executable = match executable {
             Some(path) => absolutize(path)?,
             None => std::env::current_exe().context("resolving the gents executable")?,

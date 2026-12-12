@@ -48,4 +48,14 @@ startDisposition_table ==
 startDisposition(starting) ==
   startDisposition_table[<<starting>>]
 
+\* Lean `ServiceLifecycle.unloadRefused`.
+unloadRefused_table ==
+  ((<<FALSE, FALSE>> :> FALSE
+    @@ <<FALSE, TRUE>> :> FALSE)
+   @@ (<<TRUE, FALSE>> :> FALSE
+       @@ <<TRUE, TRUE>> :> TRUE))
+
+unloadRefused(installed_here, may_change) ==
+  unloadRefused_table[<<installed_here, may_change>>]
+
 ====

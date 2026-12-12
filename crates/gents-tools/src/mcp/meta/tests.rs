@@ -250,6 +250,38 @@ async fn endpoint_rebind_during_preflight_does_not_dispatch_to_either_route() {
 }
 
 #[nuclei::test]
+async fn flat_definitions_follow_the_connection_without_rebuilding_the_slot() {
+    let (node, _runtime) = remote_node().await;
+    let count = Arc::new(AtomicUsize::new(0));
+    let lists = count.clone();
+    let pool = crate::mcp::pool::McpPool::new_with_tool_handlers(
+        move |_, _| {
+            let mut result = catalog();
+            if lists.fetch_add(1, Ordering::SeqCst) > 0 {
+                result.tools[0].input_schema.get_mut("properties").unwrap()["session_id"] =
+                    serde_json::json!({"type":"string"});
+            }
+            async move { Ok(result) }
+        },
+        |_| async { Ok(make_call_result(&["ok"])) },
+    );
+    let mut context = remote_context(node, pool);
+    context.remote_tools.services[0].style = RemoteToolStyle::Flat;
+    let tools = super::build_meta_tools(context.clone()).await.unwrap();
+    assert_eq!(tools.len(), 1);
+    let first = tools[0].definition(String::new()).await;
+    assert!(first.parameters["properties"].get("session_id").is_none());
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    context.mcp_pool.remove("shared").await;
+    let changed = tools[0].definition(String::new()).await;
+    assert_eq!(changed.name, first.name);
+    assert_eq!(
+        changed.parameters["properties"]["session_id"]["type"],
+        "string"
+    );
+}
+
+#[nuclei::test]
 async fn scoped_discovery_and_flat_dispatch_have_identical_permissions() {
     let (node, _runtime) = remote_node().await;
     let calls = Arc::new(AtomicUsize::new(0));
@@ -306,6 +338,9 @@ async fn scoped_discovery_and_flat_dispatch_have_identical_permissions() {
         .unwrap_err();
         assert!(admission.to_string().contains("tool_not_allowed"));
         let flat = super::flat::FlatRemoteTool {
+            service: super::shared::lookup_service(&context, "shared")
+                .await
+                .unwrap(),
             definition: gents_loop::tool::ToolDefinition {
                 name: "test".into(),
                 description: String::new(),

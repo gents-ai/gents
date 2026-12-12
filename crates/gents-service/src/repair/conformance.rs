@@ -146,6 +146,41 @@ fn install_repair_service_holders_match_lean() {
     }
 }
 
+#[test]
+fn refused_home_unloads_and_disables_only_its_own_launch_agent() {
+    let platform = NativeServicePlatform::Macos;
+    for (recorded, expected_stop) in [("chosen", true), ("other", false)] {
+        let machine = HeldMachine::new(
+            &serde_json::json!({
+                "recorded": recorded, "at_expected_path": true,
+                "home_present": true, "definition_present": true,
+            }),
+            platform,
+        );
+        let manager = machine.manager(platform);
+        let home = machine.record.as_ref().unwrap().home.as_ref().unwrap();
+        let plist = format!(
+            r#"<plist><dict><key>Label</key><string>{SERVICE_LABEL}</string><key>ProgramArguments</key><array>
+            <string>/opt/gents/gents</string><string>server</string>
+            <string>--home</string><string>{}</string><string>--system-log</string>
+            </array><key>KeepAlive</key><true/></dict></plist>"#,
+            home.display()
+        );
+        std::fs::write(&machine.expected, plist).unwrap();
+        crate::lifecycle::stop_refused_job(&manager).unwrap();
+        let calls = manager.runner().calls.borrow();
+        for verb in ["bootout", "disable"] {
+            assert_eq!(
+                calls
+                    .iter()
+                    .any(|call| call.get(1).is_some_and(|name| name == verb)),
+                expected_stop,
+                "{calls:?}"
+            );
+        }
+    }
+}
+
 fn holder_name(holder: &ServiceHolder) -> &'static str {
     match holder {
         ServiceHolder::Free => "free",

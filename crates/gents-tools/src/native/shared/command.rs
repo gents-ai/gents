@@ -167,6 +167,9 @@ impl CommandExecutionPolicy {
     }
 
     pub fn network_enforcement_disclosure(&self) -> &'static str {
+        if self.effective_network_mode() == CommandNetworkMode::Loopback {
+            return "loopback only: requires a workspace or artifact sandbox with localhost isolation";
+        }
         if self.effective_network_mode() != CommandNetworkMode::Disabled {
             return "network is not disabled by this agent policy";
         }

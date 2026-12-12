@@ -138,6 +138,59 @@ where
     Ok(())
 }
 
+pub async fn check_launch(
+    home: &std::path::Path,
+    action: ServiceLifecycleAction,
+) -> anyhow::Result<()> {
+    if !action.requires_compatible_home() {
+        return Ok(());
+    }
+    let Some(refusal) = crate::repair::home::store_check(home).await else {
+        return Ok(());
+    };
+    let home = home.to_path_buf();
+    let stopped = nuclei::task::spawn_blocking(move || -> anyhow::Result<()> {
+        let config =
+            crate::native_service::NativeServiceConfig::new(home, std::env::current_exe()?)?;
+        let manager = NativeServiceManager::new(config)?;
+        stop_refused_job(&manager)
+    })
+    .await;
+    if let Err(error) = stopped {
+        return Err(anyhow::Error::new(refusal)
+            .context(format!("could not unload the refused runtime: {error:#}")));
+    }
+    Err(refusal.into())
+}
+
+fn unload_refused(installed_here: bool, may_change: bool) -> bool {
+    installed_here && may_change
+}
+
+pub(crate) fn stop_refused_job<R>(manager: &NativeServiceManager<R>) -> anyhow::Result<()>
+where
+    R: CommandRunner,
+{
+    let Some(installed) = manager.installed_home()? else {
+        return Ok(());
+    };
+    if !unload_refused(installed == manager.home(), manager.holder()?.may_change()) {
+        return Ok(());
+    }
+    if manager.job_pid()? == Some(std::process::id()) {
+        manager.set_enabled(false)?;
+        manager.stop(false)?;
+    } else {
+        perform(
+            manager,
+            &ServiceAction::Stop {
+                keep_enabled: false,
+            },
+        )?;
+    }
+    Ok(())
+}
+
 /// Admits `action` and runs it on the service manager. Blocking: it runs
 /// the platform's service commands.
 pub fn perform<R>(
@@ -198,6 +251,12 @@ mod tests {
 
     #[test]
     fn lifecycle_admission_matches_lean() {
+        families::service_lifecycle_unload_refused::replay(|i| {
+            super::unload_refused(i.installed_here, i.may_change)
+        });
+        families::service_lifecycle_action_requires_compatible_home::replay(|i| {
+            ServiceLifecycleAction::requires_compatible_home(i.action)
+        });
         families::service_lifecycle_action_disrupts::replay(|i| {
             ServiceLifecycleAction::disrupts(i.action)
         });

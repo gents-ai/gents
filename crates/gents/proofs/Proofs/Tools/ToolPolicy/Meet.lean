@@ -151,7 +151,8 @@ def unitVM : ValueMeet Unit :=
 def networkRank : CommandPolicy.NetworkMode → Nat
   | .disabled => 0
   | .inherit => 1
-  | .enabled => 2
+  | .loopback => 2
+  | .enabled => 3
 
 structure CmdReq where
   argv : List String

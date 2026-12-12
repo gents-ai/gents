@@ -32,8 +32,14 @@ export function toolsSentence(
     return "Can't touch files or run commands.";
   const root = draft.root.trim();
   const where = root ? `in ${shortPath(root, { max: 40 })}` : "in its workspace";
-  const reaches = tools.host?.bash?.network_mode === "enabled";
-  const commands = `${BASH[draft.bash]}${reaches ? " and reach the network" : ", with no network"}`;
+  const network = tools.host?.bash?.network_mode;
+  const scope =
+    network === "loopback"
+      ? " with localhost access only"
+      : network === "enabled"
+        ? " and reach the network"
+        : ", with no network";
+  const commands = `${BASH[draft.bash]}${scope}`;
   if (draft.files === "Off") return `Can ${commands}, but not touch files.`;
   if (draft.bash === "Off")
     return `Can ${FILES[draft.files]} ${where}, but run no commands.`;

@@ -79,18 +79,18 @@ every `tailscale` subcommand asks the local daemon over its socket. -/
 def readOnlyReachesNetwork (request : CommandRequest) : Bool :=
   ["curl", "tailscale"].contains request.lookupCommand
 
-def NetworkMode.allowsNetwork : NetworkMode → Bool
-  | .disabled => false
-  | .inherit | .enabled => true
+/-- Bounded loopback requires a kernel boundary with only local connections.
+External premise: Seatbelt limits the local bind and remote destination but
+cannot filter inbound peers on wildcard listeners. A Linux network namespace
+has no external interfaces. Failure to establish containment denies launch. -/
+def kernelNetwork (mode : ExecutionMode) (network : NetworkMode) (reachesNetwork : Bool) : NetworkMode :=
+  if mode == .readOnly && !reachesNetwork then .disabled
+  else match effectiveNetworkMode mode network with
+    | .inherit => .enabled
+    | scope => scope
 
-/-- Whether the kernel lets the command open a network connection. A bounded
-command follows its effective network mode; a read-only command reaches the
-network only when it is a network reader and the policy has not disabled the
-network. -/
-def kernelNetwork (mode : ExecutionMode) (network : NetworkMode) (reachesNetwork : Bool) : Bool :=
-  match mode with
-  | .readOnly => reachesNetwork && (effectiveNetworkMode mode network).allowsNetwork
-  | _ => (effectiveNetworkMode mode network).allowsNetwork
+theorem workspace_loopback_is_local (reader : Bool) :
+    kernelNetwork .workspaceWrite .loopback reader = .loopback := rfl
 
 /-- The Seatbelt profile each sandbox applies. A workspace or artifact command
 writes only under its writable root and sees only its own processes. A
@@ -98,7 +98,7 @@ read-only command writes nothing: no file is created, written, renamed, linked,
 unlinked or changed in mode, owner or time anywhere, and the only file it may
 open for writing is `/dev/null`; it may inspect every process, which `lsof` and
 other diagnostics need, but signal only its own. -/
-def seatbeltProfile (sandbox : SandboxKind) (network : Bool) : Option SeatbeltProfile :=
+def seatbeltProfile (sandbox : SandboxKind) (network : NetworkMode) : Option SeatbeltProfile :=
   match sandbox with
   | .macosSeatbelt | .linuxLandlock =>
       some { writes := .writableRoot, network, processInfo := .sameSandbox }

@@ -118,3 +118,5 @@ attribute [conformance_function]
   admission selectStep refusalFix buildGrants installGrants chain publishedAlone
 
 end SourceInstall
+
+attribute [conformance_function] Proofs.MCPHealth.McpCatalog.reusable

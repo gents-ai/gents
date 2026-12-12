@@ -322,6 +322,7 @@ impl Tool for UnrestrictedBashTool {
         };
         let network_description = match policy.effective_network_mode() {
             super::shared::CommandNetworkMode::Disabled => "network access is disabled",
+            super::shared::CommandNetworkMode::Loopback => "localhost connections only",
             super::shared::CommandNetworkMode::Enabled => "network enabled",
             super::shared::CommandNetworkMode::Inherit => "network follows host",
         };

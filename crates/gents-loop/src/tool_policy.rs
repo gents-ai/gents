@@ -176,16 +176,18 @@ pub fn normalize_workspace_lifecycle_state(value: &str) -> Option<&'static str> 
 pub enum CommandNetworkMode {
     Inherit,
     Disabled,
+    Loopback,
     Enabled,
 }
 
 impl CommandNetworkMode {
-    pub const ALL: [Self; 3] = [Self::Inherit, Self::Disabled, Self::Enabled];
+    pub const ALL: [Self; 4] = [Self::Inherit, Self::Disabled, Self::Loopback, Self::Enabled];
 
     pub fn parse(value: &str) -> Result<Self> {
         match value.trim() {
             "" | "inherit" | "Inherit" => Ok(Self::Inherit),
             "disabled" | "Disabled" | "off" | "Off" => Ok(Self::Disabled),
+            "loopback" => Ok(Self::Loopback),
             "enabled" | "Enabled" | "on" | "On" => Ok(Self::Enabled),
             other => Err(ToolPolicyError::UnknownCommandNetworkMode {
                 mode: other.to_owned(),
@@ -197,6 +199,7 @@ impl CommandNetworkMode {
         match self {
             Self::Inherit => "inherit",
             Self::Disabled => "disabled",
+            Self::Loopback => "loopback",
             Self::Enabled => "enabled",
         }
     }
@@ -224,11 +227,12 @@ impl CommandNetworkMode {
         }
     }
 
-    fn rank(self) -> u8 {
+    pub fn rank(self) -> u8 {
         match self {
             Self::Disabled => 0,
             Self::Inherit => 1,
-            Self::Enabled => 2,
+            Self::Loopback => 2,
+            Self::Enabled => 3,
         }
     }
 }
@@ -490,6 +494,11 @@ impl CommandPolicyDenial {
     }
 
     pub fn diagnostic(&self) -> String {
+        if self.reason == DenialReason::DisabledNetworkUnenforceable
+            && self.policy_network == "loopback"
+        {
+            return "loopback requires workspace_write or artifact_write bash".to_owned();
+        }
         self.reason.diagnostic()
     }
 
