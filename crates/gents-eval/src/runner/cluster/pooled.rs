@@ -37,19 +37,25 @@ pub struct PooledProvenance {
 }
 
 /// Specification passed to [`crate::runner::TrialExecutor::begin_pooled_wave`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct PooledWaveSpec {
     pub wave_id: String,
     pub co_tenants: Vec<String>,
     pub workloads: BTreeMap<String, PooledWorkload>,
+    /// Frozen trial specifications belonging to this wave, used by
+    /// [`PooledTenantProvisioner::prepare_wave_home`] to provision every
+    /// tenant on the wave's bootstrap store before the shared server boots.
+    pub trials: Vec<TrialSpec>,
 }
 
 /// One tenant leased on a shared pooled server generation for a single trial.
 pub struct LeasedTenant {
     pub tenant_id: String,
+    pub tenant_doc_id: String,
     pub trial_id: String,
     pub tenant: TenantHandle,
     pub agent_did: String,
+    pub primary_agent_doc_id: Option<String>,
     pub installed_agent_dids: BTreeSet<String>,
     pub installed_trigger_ids: BTreeSet<String>,
     pub installed_session_ids: BTreeSet<String>,
@@ -59,6 +65,21 @@ pub struct LeasedTenant {
     /// Optional `@policy`-protected app collections created by this tenant so
     /// the after-wave oracle can probe sibling tenants against them.
     pub policy_app_collections: BTreeSet<String>,
+    /// Known `_docID`s created by this tenant in `@policy`-protected app
+    /// collections so the oracle can attribute leaked rows directly.
+    pub policy_app_doc_ids: BTreeMap<String, BTreeSet<String>>,
+}
+
+/// Borrowed bootstrap context passed to [`PooledTenantProvisioner::prepare_wave_home`]
+/// while the wave's local `EmbeddedHome` is open prior to booting the shared server.
+pub struct WaveBootstrapContext<'a> {
+    pub server_id: &'a str,
+    pub wave_id: &'a str,
+    pub home: &'a EmbeddedHome,
+    pub node_did: &'a str,
+    pub operator_identity: &'a Arc<dyn NodeIdentity>,
+    pub operator_capability: &'a ClientSigningCapability,
+    pub spec: &'a PooledWaveSpec,
 }
 
 /// Borrowed view of the live shared server backing a pooled wave.
@@ -77,6 +98,12 @@ pub struct SharedWaveServer<'a> {
 /// pooled `gents runtime server` generation.
 #[async_trait]
 pub trait PooledTenantProvisioner: Send + Sync {
+    /// Pre-provisions wave tenants on the local bootstrap store before the
+    /// shared server boots. Defaults to a no-op for live-only provisioners.
+    async fn prepare_wave_home(&self, _ctx: &WaveBootstrapContext<'_>) -> Result<()> {
+        Ok(())
+    }
+
     async fn lease_tenant(
         &self,
         server: &SharedWaveServer<'_>,
@@ -89,6 +116,9 @@ pub trait PooledTenantProvisioner: Send + Sync {
         server: &SharedWaveServer<'_>,
         leased: &LeasedTenant,
     ) -> Result<()>;
+
+    /// Releases any cached per-wave state once the wave shuts down or aborts.
+    async fn cleanup_wave(&self, _wave_id: &str) {}
 }
 
 /// One cross-tenant visibility or mutation leak observed by the after-wave
@@ -161,6 +191,7 @@ impl PooledServerGeneration {
         spec: &PooledWaveSpec,
         operator_identity: Arc<dyn NodeIdentity>,
         operator_capability: ClientSigningCapability,
+        provisioner: &dyn PooledTenantProvisioner,
         edge: &edge::Edge,
     ) -> Result<Self> {
         let server_id = format!(
@@ -176,18 +207,36 @@ impl PooledServerGeneration {
 
         let (home, node_did) = bootstrap_wave_home(
             &home_dir,
+            &workspace_dir,
             operator_identity.clone(),
             operator_capability.clone(),
             edge,
         )
         .await?;
+        let prep_result = provisioner
+            .prepare_wave_home(&WaveBootstrapContext {
+                server_id: &server_id,
+                wave_id: &spec.wave_id,
+                home: &home,
+                node_did: &node_did,
+                operator_identity: &operator_identity,
+                operator_capability: &operator_capability,
+                spec,
+            })
+            .await;
         let shutdown_result = home.node.shutdown().await;
+        drop(home);
         if let Err(error) = shutdown_result {
             tracing::warn!(
                 server_id = %server_id,
                 error = %gents_protocol::error_chain::ErrorChain(&error),
                 "pooled wave bootstrap store close reported an error"
             );
+        }
+        if let Err(error) = prep_result {
+            provisioner.cleanup_wave(&spec.wave_id).await;
+            let _ = std::fs::remove_dir_all(&wave_dir);
+            return Err(error);
         }
         gents_store::local::home::wait_for_store_release(&home_dir, &home_dir.join("data"))
             .await
@@ -208,7 +257,14 @@ impl PooledServerGeneration {
             node_did.clone(),
             ChildBashMode::Off,
         );
-        let control = ChildProcessNodeControl::spawn(config).await?;
+        let control = match ChildProcessNodeControl::spawn(config).await {
+            Ok(control) => control,
+            Err(error) => {
+                provisioner.cleanup_wave(&spec.wave_id).await;
+                let _ = std::fs::remove_dir_all(&wave_dir);
+                return Err(error.into());
+            }
+        };
         let graphql_url = control.graphql_url();
         let endpoint = GraphqlEndpoint::anonymous(graphql_url.clone());
         let cluster = EvalCluster::new(
@@ -244,6 +300,7 @@ impl PooledServerGeneration {
         spec: &PooledWaveSpec,
         operator_identity: Arc<dyn NodeIdentity>,
         operator_capability: ClientSigningCapability,
+        provisioner: &dyn PooledTenantProvisioner,
         edge: &edge::Edge,
     ) -> Result<Self> {
         let server_id = format!(
@@ -257,13 +314,31 @@ impl PooledServerGeneration {
         std::fs::create_dir_all(&workspace_dir)
             .with_context(|| format!("creating {}", workspace_dir.display()))?;
 
-        let (home, _node_did) = bootstrap_wave_home(
+        let (home, node_did) = bootstrap_wave_home(
             &home_dir,
+            &workspace_dir,
             operator_identity.clone(),
             operator_capability.clone(),
             edge,
         )
         .await?;
+        if let Err(error) = provisioner
+            .prepare_wave_home(&WaveBootstrapContext {
+                server_id: &server_id,
+                wave_id: &spec.wave_id,
+                home: &home,
+                node_did: &node_did,
+                operator_identity: &operator_identity,
+                operator_capability: &operator_capability,
+                spec,
+            })
+            .await
+        {
+            let _ = home.node.shutdown().await;
+            provisioner.cleanup_wave(&spec.wave_id).await;
+            let _ = std::fs::remove_dir_all(&wave_dir);
+            return Err(error);
+        }
 
         let (ready_tx, ready_rx) = watch::channel(None);
         let mut options = runtime_options.clone();
@@ -407,6 +482,7 @@ impl PooledServerGeneration {
         };
 
         self.cluster.shutdown().await;
+        provisioner.cleanup_wave(&self.wave_id).await;
         let wave_dir = self.wave_dir.clone();
         nuclei::task::spawn_blocking(move || {
             if wave_dir.exists() {
@@ -452,6 +528,7 @@ impl PooledServerGeneration {
 
 async fn bootstrap_wave_home(
     home_dir: &Path,
+    workspace_dir: &Path,
     operator_identity: Arc<dyn NodeIdentity>,
     operator_capability: ClientSigningCapability,
     edge: &edge::Edge,
@@ -516,5 +593,18 @@ async fn bootstrap_wave_home(
         )
         .await
         .context("granting pooled wave operator node administration")?;
+    let root = workspace_dir
+        .to_str()
+        .with_context(|| format!("{} is not UTF-8", workspace_dir.display()))?;
+    gents_tools::surface::set_workspace_root_with_readers(
+        &access,
+        &node_did,
+        root,
+        None,
+        true,
+        &[],
+    )
+    .await
+    .context("publishing pooled wave host workspace root with zero tenant readers")?;
     Ok((home, node_did))
 }

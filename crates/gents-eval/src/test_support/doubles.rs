@@ -913,3 +913,48 @@ impl TrialExecutor for PooledScriptedExecutor {
         None
     }
 }
+
+/// Static [`crate::runner::cluster::NodeControl`] double wrapping a live
+/// `TestStore` HTTP GraphQL endpoint for after-wave oracle unit tests.
+pub(crate) struct StaticNodeControl {
+    pub(crate) graphql_url: String,
+    pub(crate) node_did: String,
+}
+
+#[async_trait::async_trait]
+impl crate::runner::cluster::NodeControl for StaticNodeControl {
+    fn graphql_url(&self) -> String {
+        self.graphql_url.clone()
+    }
+
+    fn node_did(&self) -> &str {
+        &self.node_did
+    }
+
+    fn is_running(&self) -> bool {
+        true
+    }
+
+    async fn wait_exited(&self) {
+        std::future::pending::<()>().await;
+    }
+
+    async fn wait_event_sources_ready(
+        &self,
+        _: std::time::Duration,
+    ) -> Result<(), crate::runner::cluster::ClusterError> {
+        Ok(())
+    }
+
+    async fn kill(&self) -> Result<(), crate::runner::cluster::ClusterError> {
+        Ok(())
+    }
+
+    async fn restart(&self) -> Result<String, crate::runner::cluster::ClusterError> {
+        Ok(self.graphql_url.clone())
+    }
+
+    async fn shutdown(&self) -> Result<(), crate::runner::cluster::ClusterError> {
+        Ok(())
+    }
+}

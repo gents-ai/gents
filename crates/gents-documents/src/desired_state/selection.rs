@@ -84,6 +84,11 @@ pub async fn apply_selection_changes(
         } else {
             ("configuration", "selected_by")
         };
+        let change_tenant = change
+            .after
+            .get("tenant_id")
+            .and_then(Value::as_str)
+            .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID);
         let before = selected_ids(change.collection, &change.node_did, change.before.as_ref())?;
         let after = selected_ids(change.collection, &change.node_did, Some(&change.after))?;
         let sources = before
@@ -95,7 +100,8 @@ pub async fn apply_selection_changes(
         for source in sources {
             if !bound(source)
                 || (source == Collection::InferenceBackend
-                    && source.graphql_type() != "InferenceBackendMetadata")
+                    && (source.graphql_type() != "InferenceBackendMetadata"
+                        || !change_tenant.is_empty()))
                 || (change.collection != Collection::Agent && !bound(change.collection))
                 || (matches!(source, Collection::AgentContext | Collection::Tools)
                     && !context_hierarchy_enabled(bound))

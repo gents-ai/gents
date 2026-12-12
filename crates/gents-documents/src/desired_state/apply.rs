@@ -55,23 +55,42 @@ pub async fn grant_selected_self_configuration(
     let (agent_doc, agent) = read::read_record(txn, Collection::Agent, node_did, agent_did)
         .await?
         .context("selected Agent is unavailable")?;
+    let agent_tenant = agent
+        .get("tenant_id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID);
     txn.add_actor_relationship("Agent", &agent_doc, "config_writer", &target)
         .await?;
     if let Some(context_id) = agent["context_id"].as_str() {
         let context = self_config_inference::grant(
             txn,
             node_did,
+            agent_tenant,
             &agent_doc,
             Collection::AgentContext,
             context_id,
         )
         .await?;
         if let Some(tools_id) = context["tools_id"].as_str() {
-            self_config_inference::grant(txn, node_did, &agent_doc, Collection::Tools, tools_id)
-                .await?;
+            self_config_inference::grant(
+                txn,
+                node_did,
+                agent_tenant,
+                &agent_doc,
+                Collection::Tools,
+                tools_id,
+            )
+            .await?;
         }
     }
-    self_config_inference::grant_selected_inference(txn, node_did, &agent_doc, &agent).await?;
+    self_config_inference::grant_selected_inference(
+        txn,
+        node_did,
+        agent_tenant,
+        &agent_doc,
+        &agent,
+    )
+    .await?;
     Ok(())
 }
 
@@ -678,14 +697,28 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
                         && matches!(*resource, "configuration" | "shared_inference_backends")
                 })
         };
-        let (_, agent) = read::read_record(txn, Collection::Agent, &node_did, &agent_did)
-            .await?
-            .context("created Agent disappeared during configuration publication")?;
+        let effective_tenant = tenant_id
+            .as_deref()
+            .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID);
+        let (_, agent) = read::read_record_scoped(
+            txn,
+            Collection::Agent,
+            &node_did,
+            effective_tenant,
+            &agent_did,
+        )
+        .await?
+        .context("created Agent disappeared during configuration publication")?;
         if let Some(context_id) = agent["context_id"].as_str() {
-            let (context_doc, context) =
-                read::read_record(txn, Collection::AgentContext, &node_did, context_id)
-                    .await?
-                    .context("selected AgentContext is unavailable")?;
+            let (context_doc, context) = read::read_record_scoped(
+                txn,
+                Collection::AgentContext,
+                &node_did,
+                effective_tenant,
+                context_id,
+            )
+            .await?
+            .context("selected AgentContext is unavailable")?;
             if bound(Collection::AgentContext) && !selection::context_hierarchy_enabled(bound) {
                 txn.add_actor_relationship(
                     Collection::AgentContext.graphql_type(),
@@ -696,9 +729,15 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
                 .await?;
             }
             if let Some(tools_id) = context["tools_id"].as_str() {
-                let (tools_doc, _) = read::read_record(txn, Collection::Tools, &node_did, tools_id)
-                    .await?
-                    .context("selected Tools is unavailable")?;
+                let (tools_doc, _) = read::read_record_scoped(
+                    txn,
+                    Collection::Tools,
+                    &node_did,
+                    effective_tenant,
+                    tools_id,
+                )
+                .await?
+                .context("selected Tools is unavailable")?;
                 if bound(Collection::Tools) && !selection::context_hierarchy_enabled(bound) {
                     txn.add_actor_relationship(
                         Collection::Tools.graphql_type(),

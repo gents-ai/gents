@@ -11,10 +11,11 @@ use gents_eval::checks::CheckRegistry;
 use gents_eval::runner::embedded::{
     boot_dedicated_child_cluster, capture_on_cluster, BootClusterOptions, HostDrivenExecutor,
 };
+use gents_eval::runner::view::read_evidence_record;
 use gents_eval::runner::{
     read_stage_bindings, resume, run, Capture, CaptureResult, CellRequest, CellSource,
-    InferenceBinding, NodeTarget, Placement, RunLocation, RunOptions, RunRequest, StageSpec,
-    TrialExecutor, TrialSpec,
+    InferenceBinding, NodeTarget, Placement, PooledWorkload, RunLocation, RunOptions, RunRequest,
+    StageSpec, TrialExecutor, TrialSpec,
 };
 use gents_inference::test_support::scripted_backend::{
     ScriptedBackend, StreamPlan, StreamResponse,
@@ -769,4 +770,446 @@ async fn dedicated_multinode_pinc_cluster_survives_peer_kill_restart_and_capture
     cluster.shutdown().await;
     assert!(process_is_dead(pid_node_0));
     assert!(process_is_dead(pid_after));
+}
+
+#[nuclei::test]
+async fn pooled_multi_tenant_waves_isolate_concurrent_trials_and_route_dedicated_cases() {
+    let prompt_a = "pooled-wave1-strict-a";
+    let prompt_b = "pooled-wave1-public-b";
+    let prompt_b2 = "pooled-wave2-public-b-conflict";
+    let prompt_d_needle = "dedicated-only-case";
+    let prompt_d = format!(
+        "{prompt_d_needle} {}",
+        gents_eval::runner::harness::URL_TOKEN
+    );
+
+    let backend = ScriptedBackend::start_with_plans(
+        MODEL,
+        vec![
+            StreamPlan::new(prompt_a, vec![StreamResponse::text("reply-a")]),
+            StreamPlan::new(prompt_b, vec![StreamResponse::text("reply-b")]),
+            StreamPlan::new(prompt_b2, vec![StreamResponse::text("reply-b2")]),
+            StreamPlan::new(
+                prompt_d_needle,
+                vec![StreamResponse::text("reply-dedicated")],
+            ),
+        ],
+    )
+    .unwrap();
+
+    let home = SignedHome::start("eval-pooled-mt", Extensions::none()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let pack_dir = dir.path().join("pack");
+    write_minimal_subject_pack(&pack_dir);
+
+    let owner = home.store.node_identity.did().to_owned();
+    let user_identity: Arc<dyn NodeIdentity> = Arc::new(home.user.clone());
+    let user_capability = home.user.client_signing_capability().unwrap();
+    let definition_id = "pooled-mt-def";
+    let note_sdl = "type TenantNoteB { label: String }";
+
+    let make_message_stage = |prompt: &str| {
+        json!({
+            "stage_id": "only",
+            "prompt": prompt,
+            "deadline_secs": 60,
+            "capture": [{
+                "kind": "documents",
+                "name": "messages",
+                "collection": "AgentMessage",
+                "filter": { "session_id": { "_eq": "$session" } },
+                "fields": ["sequence", "outcome"]
+            }],
+            "checks": [{
+                "check": "captured_rows_count",
+                "tier": "acceptance",
+                "params": { "name": "messages", "min": 3, "max": 3 },
+                "weight": 1
+            }]
+        })
+    };
+
+    let cases_json = json!([
+        {
+            "case_id": "pooled-strict-a",
+            "split": "train",
+            "stages": [make_message_stage(prompt_a)]
+        },
+        {
+            "case_id": "pooled-public-b",
+            "split": "train",
+            "fixtures": {
+                "schemas": [note_sdl],
+                "documents": [{
+                    "collection": "TenantNoteB",
+                    "document": { "label": "wave-1-note" }
+                }]
+            },
+            "stages": [make_message_stage(prompt_b)]
+        },
+        {
+            "case_id": "pooled-public-b-wave2",
+            "split": "train",
+            "fixtures": {
+                "schemas": [note_sdl],
+                "documents": [{
+                    "collection": "TenantNoteB",
+                    "document": { "label": "wave-2-note" }
+                }]
+            },
+            "stages": [{
+                "stage_id": "only",
+                "prompt": prompt_b2,
+                "deadline_secs": 60,
+                "capture": [
+                    {
+                        "kind": "documents",
+                        "name": "messages",
+                        "collection": "AgentMessage",
+                        "filter": { "session_id": { "_eq": "$session" } },
+                        "fields": ["sequence", "outcome"]
+                    },
+                    {
+                        "kind": "documents",
+                        "name": "notes",
+                        "collection": "TenantNoteB",
+                        "filter": {},
+                        "fields": ["label"]
+                    }
+                ],
+                "checks": [
+                    {
+                        "check": "captured_rows_count",
+                        "tier": "acceptance",
+                        "params": { "name": "notes", "min": 1, "max": 1 },
+                        "weight": 1
+                    },
+                    {
+                        "check": "captured_fields_match",
+                        "tier": "acceptance",
+                        "params": {
+                            "name": "notes",
+                            "expect": [{ "field": "label", "equals": "wave-2-note" }]
+                        },
+                        "weight": 1
+                    }
+                ]
+            }]
+        },
+        {
+            "case_id": "dedicated-c",
+            "split": "train",
+            "fixtures": {
+                "documents": [{
+                    "collection": "$fixture_server",
+                    "document": {
+                        "routes": [{ "path": "/ping", "body": "ok" }]
+                    }
+                }]
+            },
+            "stages": [make_message_stage(&prompt_d)]
+        }
+    ]);
+
+    apply_docs(
+        &home.user_access,
+        "eval.test.pooled_mt_setup",
+        vec![
+            desired_doc(
+                Collection::InferenceBackend,
+                json!({
+                    "backend_id": "pooled-backend",
+                    "node_did": owner,
+                    "name": "Pooled Backend",
+                    "provider_kind": "OpenAiCompatible",
+                    "openai_wire_api": "chat_completions",
+                    "endpoint": backend.endpoint(),
+                    "auth": { "kind": "unauthenticated" }
+                }),
+            ),
+            desired_doc(
+                Collection::InferenceProfile,
+                json!({
+                    "profile_id": "pooled-profile",
+                    "node_did": owner,
+                    "display_name": "Pooled Profile",
+                    "backend_id": "pooled-backend",
+                    "model_name": MODEL
+                }),
+            ),
+            desired_doc(
+                Collection::EvalDefinition,
+                json!({
+                    "definition_id": definition_id,
+                    "node_did": owner,
+                    "title": "Pooled Multi-Tenant E2E Definition",
+                    "comparability_version": 1,
+                    "subject": {
+                        "kind": "agent",
+                        "inference_slots": ["primary"],
+                        "core_packs": [],
+                        "host_bash": false
+                    },
+                    "cases": cases_json
+                }),
+            ),
+        ],
+    )
+    .await;
+
+    let runs_dir = dir.path().join("runs");
+    std::fs::create_dir_all(&runs_dir).unwrap();
+    let run_id = "run-pooled-mt-e2e";
+    let request = RunRequest {
+        run_id: run_id.to_owned(),
+        owner: owner.clone(),
+        evaluator_did: home.user.did().to_owned(),
+        definition_id: definition_id.to_owned(),
+        split: EvalSplit::Train,
+        case_ids: None,
+        cells: vec![CellRequest {
+            cell_id: "subject".to_owned(),
+            label: "subject".to_owned(),
+            source: CellSource::Directory(pack_dir),
+            agent_slot: "subject".to_owned(),
+            inference_profile_id: "pooled-profile".to_owned(),
+        }],
+        trials_per_case: 1,
+        seed_base: 1000,
+        deadline_secs: None,
+        concurrency: 2,
+        max_infra_retries: 0,
+        breaker_threshold: 1,
+        purpose: "eval".to_owned(),
+        source_commit: "test".to_owned(),
+        source_dirty: false,
+        captures: Vec::new(),
+        runs_dir: runs_dir.clone(),
+        divergences: Some(Vec::new()),
+    };
+
+    let pids_by_trial: Arc<std::sync::Mutex<std::collections::BTreeMap<String, u32>>> =
+        Arc::new(std::sync::Mutex::new(std::collections::BTreeMap::new()));
+    let pids_hook = pids_by_trial.clone();
+
+    let edge = test_edge();
+    let executor = HostDrivenExecutor::child_process(
+        gents_binary(),
+        Placement::dedicated_single(),
+        runs_dir.clone(),
+        edge,
+    )
+    .unwrap()
+    .with_core_pack_archives(&[])
+    .with_evaluator_identity(user_identity, user_capability)
+    .with_on_cluster_ready(Arc::new(move |trial_id, cluster| {
+        if let Some(pid) = cluster.primary().control().pid() {
+            pids_hook.lock().unwrap().insert(trial_id.to_owned(), pid);
+        }
+    }));
+
+    let cancel = CancellationToken::new();
+    let registry = CheckRegistry::builtin();
+    let outcome = match run(
+        &home.user_access,
+        &request,
+        &executor,
+        &registry,
+        cancel,
+        &RunOptions::default(),
+    )
+    .await
+    {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            let trials = load_trials(&home.user_access, &owner, run_id)
+                .await
+                .unwrap_or_default();
+            let verdicts = load_verdicts(&home.user_access, &owner, run_id)
+                .await
+                .unwrap_or_default();
+            panic!(
+                "pooled + dedicated mixed eval run failed: {error:#}\ntrials={trials:#?}\nverdicts={verdicts:#?}"
+            );
+        }
+    };
+
+    assert_eq!(outcome.completed, 4, "{outcome:#?}");
+    assert_eq!(outcome.abandoned, 0, "{outcome:#?}");
+    assert_eq!(outcome.not_evidence, 0, "{outcome:#?}");
+    assert!(!outcome.breaker_tripped, "{outcome:#?}");
+
+    let trials = load_trials(&home.user_access, &owner, run_id)
+        .await
+        .unwrap();
+    assert_eq!(trials.len(), 4);
+    for trial in &trials {
+        let completion = trial.completion.as_ref().expect("completed trial");
+        assert!(
+            completion.stages.iter().all(|stage| {
+                stage.terminal_state == Some(RequestLifecycleState::Completed)
+                    && stage.failure_kind.is_none()
+            }),
+            "trial {} ({}) failed: {completion:#?}\nverdicts={:#?}",
+            trial.identity.trial_id,
+            trial.identity.case_id,
+            load_verdicts(&home.user_access, &owner, run_id)
+                .await
+                .unwrap_or_default()
+        );
+    }
+
+    let verdicts = load_verdicts(&home.user_access, &owner, run_id)
+        .await
+        .unwrap();
+    assert!(
+        !verdicts.is_empty()
+            && verdicts
+                .iter()
+                .all(|v| v.kind == OutcomeKind::Passed && v.score_bp == Some(10_000)),
+        "all verdicts must pass: {verdicts:#?}"
+    );
+
+    let trial_by_case = |case_id: &str| {
+        trials
+            .iter()
+            .find(|t| t.identity.case_id == case_id)
+            .unwrap_or_else(|| panic!("missing trial for {case_id}"))
+    };
+    let t_a = trial_by_case("pooled-strict-a");
+    let t_b = trial_by_case("pooled-public-b");
+    let t_b2 = trial_by_case("pooled-public-b-wave2");
+    let t_d = trial_by_case("dedicated-c");
+
+    let read_sidecar = |trial_id: &str| {
+        let trial_dir = runs_dir.join(run_id).join("trials").join(trial_id);
+        read_evidence_record(&trial_dir)
+            .unwrap_or_else(|| panic!("missing evidence.json for {trial_id}"))
+    };
+    let ev_a = read_sidecar(&t_a.identity.trial_id);
+    let ev_b = read_sidecar(&t_b.identity.trial_id);
+    let ev_b2 = read_sidecar(&t_b2.identity.trial_id);
+    let ev_d = read_sidecar(&t_d.identity.trial_id);
+
+    let prov_a = ev_a
+        .pooled
+        .as_ref()
+        .expect("pooled-strict-a must run in Pooled mode");
+    let prov_b = ev_b
+        .pooled
+        .as_ref()
+        .expect("pooled-public-b must run in Pooled mode");
+    let prov_b2 = ev_b2
+        .pooled
+        .as_ref()
+        .expect("pooled-public-b-wave2 must run in Pooled mode");
+    assert!(
+        ev_d.pooled.is_none(),
+        "dedicated-c must automatically route to Dedicated placement: {:?}",
+        ev_d.pooled
+    );
+
+    assert_eq!(prov_a.pooled_workload, PooledWorkload::StrictAcp);
+    assert_eq!(
+        prov_b.pooled_workload,
+        PooledWorkload::DisjointPublicCollections
+    );
+    assert_eq!(
+        prov_b2.pooled_workload,
+        PooledWorkload::DisjointPublicCollections
+    );
+
+    // Wave 1 runs two trials concurrently on ONE shared gents server generation;
+    // the conflicting TenantNoteB trial runs in Wave 2 on a fresh generation!
+    assert_ne!(
+        prov_b.wave_id, prov_b2.wave_id,
+        "conflicting TenantNoteB cases must separate into distinct waves"
+    );
+    assert_ne!(
+        prov_b.server_id, prov_b2.server_id,
+        "wave boundary must boot a fresh shared server generation"
+    );
+    let shared_with_a = if prov_a.wave_id == prov_b.wave_id {
+        (t_b, prov_b)
+    } else {
+        assert_eq!(
+            prov_a.wave_id, prov_b2.wave_id,
+            "zero-collection pooled-strict-a must share a wave with one of the TenantNoteB trials"
+        );
+        (t_b2, prov_b2)
+    };
+    assert_eq!(prov_a.server_id, shared_with_a.1.server_id);
+    assert!(prov_a.co_tenants.contains(&t_a.identity.trial_id));
+    assert!(prov_a
+        .co_tenants
+        .contains(&shared_with_a.0.identity.trial_id));
+
+    // Verify OS-level process sharing & isolation across Wave 1, Wave 2, Dedicated.
+    let pids = pids_by_trial.lock().unwrap().clone();
+    let pid_a = pids[&t_a.identity.trial_id];
+    let pid_shared = pids[&shared_with_a.0.identity.trial_id];
+    let pid_other_wave = if shared_with_a.0.identity.trial_id == t_b.identity.trial_id {
+        pids[&t_b2.identity.trial_id]
+    } else {
+        pids[&t_b.identity.trial_id]
+    };
+    let pid_dedicated = pids[&t_d.identity.trial_id];
+    assert_eq!(
+        pid_a, pid_shared,
+        "co-tenants in the same pooled wave must share ONE gents runtime server OS process"
+    );
+    assert_ne!(
+        pid_a, pid_other_wave,
+        "distinct pooled waves must run on fresh server OS processes"
+    );
+    assert_ne!(pid_a, pid_dedicated);
+    assert_ne!(pid_other_wave, pid_dedicated);
+
+    // Verify TrialScope isolation between co-tenants (distinct agent DIDs, sessions, requests).
+    let scope_a = ev_a.trial_scope.as_ref().expect("trial_scope for a");
+    let scope_b = ev_b.trial_scope.as_ref().expect("trial_scope for b");
+    assert!(
+        scope_a
+            .agent_dids
+            .iter()
+            .all(|did| !scope_b.agent_dids.contains(did)),
+        "co-tenant agent DIDs must be disjoint: {scope_a:?} vs {scope_b:?}"
+    );
+    assert!(
+        scope_a
+            .session_ids
+            .iter()
+            .all(|sid| !scope_b.session_ids.contains(sid)),
+        "co-tenant session IDs must be disjoint: {scope_a:?} vs {scope_b:?}"
+    );
+    assert!(
+        scope_a
+            .stage_request_ids
+            .iter()
+            .all(|rid| !scope_b.stage_request_ids.contains(rid)),
+        "co-tenant request IDs must be disjoint: {scope_a:?} vs {scope_b:?}"
+    );
+
+    // Zero orphan child processes after wave teardown and dedicated shutdown.
+    for pid in pids.values().copied() {
+        assert!(
+            process_is_dead(pid),
+            "child gents runtime server pid {pid} must be reaped after teardown"
+        );
+    }
+
+    // Wave store directories must be wiped cleanly between/after waves.
+    let waves_root = runs_dir.join("_pooled_waves");
+    if waves_root.exists() {
+        let remaining: Vec<_> = std::fs::read_dir(&waves_root)
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(
+            remaining.is_empty(),
+            "all pooled wave store directories must be wiped on wave finish, found {remaining:?}"
+        );
+    }
+
+    home.store.node.shutdown().await.unwrap();
 }

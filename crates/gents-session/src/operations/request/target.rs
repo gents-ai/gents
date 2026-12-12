@@ -1,5 +1,5 @@
 use gents_documents::mailbox_write_decl::MailboxAction;
-use gents_protocol::document_query::fields::{agent, default_agent_selection, node};
+use gents_protocol::document_query::fields::{agent, default_agent_selection, node, tenant};
 use gents_protocol::document_query::{
     get as field, rows, Collection, Filter, Query, QuerySet, Selection,
 };
@@ -102,6 +102,8 @@ pub(super) async fn resolve_agent(
     let nodes = Query::select(Selection::new().field(node::NODE_DID).field(node::ENABLED))
         .filter(Filter::eq(node::NODE_DID, node_did))
         .limit(2);
+    let tenants = Query::select(Selection::new().field(tenant::TENANT_ID))
+        .filter(Filter::eq(tenant::NODE_DID, node_did));
     let default_agent =
         Query::select(Selection::new().field(default_agent_selection::DEFAULT_AGENT_DID))
             .filter(Filter::eq(default_agent_selection::NODE_DID, node_did))
@@ -110,11 +112,13 @@ pub(super) async fn resolve_agent(
         Selection::new()
             .field(agent::AGENT_DID)
             .field(agent::NODE_DID)
+            .field(agent::TENANT_ID)
             .field(agent::ENABLED),
     )
     .filter(Filter::eq(agent::NODE_DID, node_did));
     let rendered = QuerySet::new()
         .plain(&nodes)
+        .plain(&tenants)
         .plain(&default_agent)
         .plain(&agents)
         .render();
@@ -123,11 +127,27 @@ pub(super) async fn resolve_agent(
         .await
         .map_err(RequestOperationError::passthrough_error)?;
     let node_rows = rows(&response, node::Doc::NAME);
-    if node_rows.len() != 1 || field(&node_rows[0], node::ENABLED) != Some(true) {
+    let visible_tenants: Vec<&str> = rows(&response, tenant::Doc::NAME)
+        .iter()
+        .filter_map(|row| field(row, tenant::TENANT_ID))
+        .filter(|tid| !tid.is_empty())
+        .collect();
+    let tenant_scoped_caller = if node_rows.len() == 1 {
+        if field(&node_rows[0], node::ENABLED) != Some(true) {
+            return Err(RequestOperationError::NodeUnavailable {
+                node_did: node_did.to_owned(),
+            });
+        }
+        false
+    } else if node_rows.is_empty() && !visible_tenants.is_empty() {
+        // Tenant-scoped callers hold zero `nodes#read` per `Tenant.lean` and
+        // authorize through their visible `Tenant` and tenant-scoped `Agent`.
+        true
+    } else {
         return Err(RequestOperationError::NodeUnavailable {
             node_did: node_did.to_owned(),
         });
-    }
+    };
     let agent_did = match wanted {
         Some(agent_did) => agent_did,
         None => rows(&response, default_agent_selection::Doc::NAME)
@@ -149,6 +169,15 @@ pub(super) async fn resolve_agent(
             node_did: node_did.to_owned(),
             agent_did,
         });
+    }
+    if tenant_scoped_caller {
+        let agent_tenant = field(matching[0], agent::TENANT_ID).unwrap_or("");
+        if agent_tenant.is_empty() || !visible_tenants.contains(&agent_tenant) {
+            return Err(RequestOperationError::AgentUnavailable {
+                node_did: node_did.to_owned(),
+                agent_did,
+            });
+        }
     }
     Ok(agent_did)
 }

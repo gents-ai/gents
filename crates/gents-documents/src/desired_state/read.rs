@@ -59,9 +59,14 @@ pub async fn read_record_scoped(
     tenant_id: &str,
     id: &str,
 ) -> Result<Option<(String, Value)>> {
+    let effective_tenant = if super::projection::collection_supports_tenant_id(collection) {
+        tenant_id
+    } else {
+        gents_store::identity::DEFAULT_TENANT_ID
+    };
     let mut records =
         read_records_paged_scoped(txn, collection, owner, &[id], READ_RECORDS_PAGE_SIZE).await?;
-    Ok(records.remove(&(tenant_id.to_owned(), id.to_owned())))
+    Ok(records.remove(&(effective_tenant.to_owned(), id.to_owned())))
 }
 
 pub async fn read_records(
@@ -256,7 +261,7 @@ pub async fn read_desired_state_document_in_txn(
 ) -> Result<Option<Value>> {
     Ok(read_record(txn, collection, node_did, unique_value)
         .await?
-        .map(|(_, value)| value))
+        .map(|(_, value)| super::projection::strip_tenant_metadata(&value)))
 }
 
 #[cfg(test)]

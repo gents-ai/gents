@@ -10,6 +10,7 @@ use nuclei::sync::{watch, CancellationToken, Semaphore};
 
 use super::evidence::anchor;
 use super::install::{install, install_with_runtime_workspace, InstalledTrial};
+use super::pooled_provisioner::MultiTenantProvisioner;
 use super::scope::{TrialScope, TrialScopeHandle};
 use super::stage::{run_stages, StageEnv};
 use super::usage::{subject_usage, trial_charge, trial_rows};
@@ -19,11 +20,11 @@ use super::{
 };
 use crate::runner::cluster::in_process::EventSourcesReadyObserver;
 use crate::runner::cluster::{
-    prepare_home_for_server, prepare_home_for_server_with_mount_paths, ChildBashMode,
-    ChildProcessConfig, ChildProcessNodeControl, ClusterError, ContainerSpec, EvalCluster,
-    InProcessNodeControl, InProcessNodeSpec, LeasedTenant, NodeControl as _, NodeHandle, Placement,
-    PooledServerGeneration, PooledTenantProvisioner, PooledWaveSpec, Scope, StageBindingStore,
-    TenantHandle, WaveIsolationOracle, WaveOracleReport,
+    prepare_home_for_server, prepare_home_for_server_with_mount_paths, AfterWaveIsolationOracle,
+    ChildBashMode, ChildProcessConfig, ChildProcessNodeControl, ClusterError, ContainerSpec,
+    EvalCluster, InProcessNodeControl, InProcessNodeSpec, LeasedTenant, NodeControl as _,
+    NodeHandle, Placement, PooledServerGeneration, PooledTenantProvisioner, PooledWaveSpec, Scope,
+    StageBindingStore, TenantHandle, WaveIsolationOracle, WaveOracleReport,
 };
 use crate::runner::embedded::home::{boot_runtime, EmbeddedHome};
 use crate::runner::executor::{
@@ -121,7 +122,10 @@ impl HostDrivenExecutor {
             provisioned_pooled: Mutex::new(RapidHashMap::new()),
             active_waves: Mutex::new(RapidHashMap::new()),
             trial_waves: Mutex::new(RapidHashMap::new()),
-            pooled_runner: None,
+            pooled_runner: Some((
+                Arc::new(MultiTenantProvisioner::new()),
+                Arc::new(AfterWaveIsolationOracle),
+            )),
             trial_workspace: None,
             claimed_workspace_override: Mutex::new(None),
             evaluator: None,
@@ -157,7 +161,10 @@ impl HostDrivenExecutor {
             provisioned_pooled: Mutex::new(RapidHashMap::new()),
             active_waves: Mutex::new(RapidHashMap::new()),
             trial_waves: Mutex::new(RapidHashMap::new()),
-            pooled_runner: None,
+            pooled_runner: Some((
+                Arc::new(MultiTenantProvisioner::new()),
+                Arc::new(AfterWaveIsolationOracle),
+            )),
             trial_workspace: None,
             claimed_workspace_override: Mutex::new(None),
             evaluator: None,
@@ -298,7 +305,7 @@ impl HostDrivenExecutor {
     ) -> TrialEvidence {
         let ProvisionedPooled {
             wave,
-            leased,
+            mut leased,
             locator,
         } = provisioned;
         let cluster = wave.cluster();
@@ -358,6 +365,34 @@ impl HostDrivenExecutor {
             None
         };
         let provenance = wave.provenance_for(&spec.trial_id);
+        // Merge runtime-discovered sessions, requests, agents, and triggers so
+        // the after-wave cross-tenant isolation oracle probes everything created
+        // during the trial, not only pre-installed fixtures.
+        leased
+            .installed_agent_dids
+            .extend(final_scope.agent_dids.iter().cloned());
+        leased
+            .installed_trigger_ids
+            .extend(final_scope.trigger_ids.iter().cloned());
+        leased
+            .installed_session_ids
+            .extend(final_scope.session_ids.iter().cloned());
+        leased
+            .installed_request_ids
+            .extend(final_scope.stage_request_ids.iter().cloned());
+        if let Some(Ok(ref trial_rows)) = rows {
+            for req in &trial_rows.requests {
+                if let Some(ref rid) = req.request_id {
+                    leased.installed_request_ids.insert(rid.clone());
+                }
+                if let Some(ref sid) = req.session_id {
+                    leased.installed_session_ids.insert(sid.clone());
+                }
+                if let Some(ref did) = req.agent_did {
+                    leased.installed_agent_dids.insert(did.clone());
+                }
+            }
+        }
         wave.register_leased(leased).await;
 
         let (usage, subject_usage) = match rows {
@@ -844,6 +879,10 @@ impl TrialExecutor for HostDrivenExecutor {
         if !self.supports_pooled() {
             return Err(ClusterError::PooledProvisionerUnavailable.into());
         }
+        let (provisioner, _) = self
+            .pooled_runner
+            .as_ref()
+            .ok_or(ClusterError::PooledProvisionerUnavailable)?;
         let (evaluator, capability) = self
             .evaluator
             .as_ref()
@@ -857,6 +896,7 @@ impl TrialExecutor for HostDrivenExecutor {
                     spec,
                     evaluator.clone(),
                     capability.clone(),
+                    provisioner.as_ref(),
                     &self.edge,
                 )
                 .await?
@@ -868,6 +908,7 @@ impl TrialExecutor for HostDrivenExecutor {
                     spec,
                     evaluator.clone(),
                     capability.clone(),
+                    provisioner.as_ref(),
                     &self.edge,
                 )
                 .await?

@@ -131,6 +131,16 @@ pub(crate) async fn resolve_document_runtime_snapshot_from_view(
     let default_agent_did = view
         .default_agent_did()
         .map(ToOwned::to_owned)
+        .or_else(|| {
+            // Pure multi-tenant servers carry per-tenant DefaultAgentSelections
+            // without a node-tier default; choose a deterministic assigned tenant
+            // agent DID so `NodeReadiness` has a canonical assigned default.
+            view.agents
+                .values()
+                .filter(|record| !record.tenant_id.is_empty())
+                .map(|record| record.value.agent_did.clone())
+                .min()
+        })
         .unwrap_or_default();
 
     let node_data = RuntimeNode {

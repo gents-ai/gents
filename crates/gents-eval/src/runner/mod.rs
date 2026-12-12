@@ -23,14 +23,14 @@ pub mod view;
 pub use cluster::{
     allocate_waves, allocate_waves_with_cap, classify_case, extract_conflict_surface,
     extract_conflict_surface_from_spec, prepare_home_for_server, read_stage_bindings,
-    resolve_scope, trial_ceiling_for_nodes, ChildBashMode, ChildProcessConfig,
-    ChildProcessNodeControl, ClusterError, ConflictKey, ConflictSurface, CrossTenantLeak,
-    DedicatedReason, EligibilityContext, EligibilityDecision, EvalCluster, InProcessNodeControl,
-    InProcessNodeSpec, LeasedTenant, NodeControl, NodeHandle, NodeTarget, NodeTopology, Placement,
-    PooledProvenance, PooledServerGeneration, PooledTenantProvisioner, PooledWaveSpec,
-    PooledWorkload, ResolvedScope, Scope, ScopeSelection, SharedWaveServer, StageBindingEntry,
-    StageBindingRecord, StageBindingStore, TenantHandle, Wave, WaveAttempt, WaveIsolationOracle,
-    WaveOracleReport, WavePlan, STAGE_BINDINGS_FILE,
+    resolve_scope, trial_ceiling_for_nodes, AfterWaveIsolationOracle, ChildBashMode,
+    ChildProcessConfig, ChildProcessNodeControl, ClusterError, ConflictKey, ConflictSurface,
+    CrossTenantLeak, DedicatedReason, EligibilityContext, EligibilityDecision, EvalCluster,
+    InProcessNodeControl, InProcessNodeSpec, LeasedTenant, NodeControl, NodeHandle, NodeTarget,
+    NodeTopology, Placement, PooledProvenance, PooledServerGeneration, PooledTenantProvisioner,
+    PooledWaveSpec, PooledWorkload, ResolvedScope, Scope, ScopeSelection, SharedWaveServer,
+    StageBindingEntry, StageBindingRecord, StageBindingStore, TenantHandle, Wave, WaveAttempt,
+    WaveBootstrapContext, WaveIsolationOracle, WaveOracleReport, WavePlan, STAGE_BINDINGS_FILE,
 };
 pub use executor::{
     Capture, CaptureResult, FileRef, FixtureDocument, FixtureFile, InferenceBinding, Isolation,
@@ -298,8 +298,13 @@ pub(crate) async fn execute_frozen(
         let mut tripped: Option<u32> = None;
         let mut unanswered = false;
         let mut failed: Option<anyhow::Error> = None;
-        let partitioned =
-            partition_for_scope(frozen, &planned, options.scope, executor.supports_pooled())?;
+        let partitioned = partition_for_scope(
+            frozen,
+            &planned,
+            options.scope,
+            executor.supports_pooled(),
+            executor.wants_script_key(),
+        )?;
         {
             let trial_context = TrialContext {
                 frozen,
@@ -491,6 +496,7 @@ fn partition_for_scope(
     planned: &[PlannedTrial],
     scope: ScopeSelection,
     supports_pooled: bool,
+    wants_script_key: bool,
 ) -> Result<PartitionedPass> {
     if scope == ScopeSelection::Pooled && !supports_pooled {
         return Err(ClusterError::PooledProvisionerUnavailable.into());
@@ -564,8 +570,39 @@ fn partition_for_scope(
     for wave in wave_plan.waves {
         let mut wave_slots = Vec::with_capacity(wave.attempt_ids.len());
         let mut workloads = std::collections::BTreeMap::new();
+        let mut trials = Vec::with_capacity(wave.attempt_ids.len());
         for attempt_id in &wave.attempt_ids {
             if let Some((slot, workload)) = pooled_by_id.remove(attempt_id) {
+                let case = frozen
+                    .definition
+                    .cases
+                    .iter()
+                    .find(|case| case.case_id == slot.case_id)
+                    .ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "run {} froze no case {:?}",
+                            frozen.record.run_id,
+                            slot.case_id
+                        )
+                    })?;
+                let cell = frozen
+                    .cells
+                    .iter()
+                    .find(|cell| cell.spec.cell_id == slot.cell_id)
+                    .ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "run {} froze no cell {:?}",
+                            frozen.record.run_id,
+                            slot.cell_id
+                        )
+                    })?;
+                trials.push(crate::runner::spec::trial_spec(
+                    frozen,
+                    &slot,
+                    case,
+                    cell,
+                    wants_script_key,
+                )?);
                 workloads.insert(attempt_id.clone(), workload);
                 wave_slots.push(slot);
             }
@@ -575,6 +612,7 @@ fn partition_for_scope(
                 wave_id: format!("{}-{}", frozen.record.run_id, wave.wave_id),
                 co_tenants: wave.attempt_ids,
                 workloads,
+                trials,
             },
             wave_slots,
         ));

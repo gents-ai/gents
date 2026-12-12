@@ -1,6 +1,7 @@
 pub mod child_process;
 pub mod eligibility;
 pub mod in_process;
+pub mod oracle;
 pub mod pooled;
 pub mod wave;
 
@@ -27,10 +28,11 @@ pub use self::eligibility::{
     PooledWorkload, ResolvedScope, ScopeSelection,
 };
 pub use self::in_process::{InProcessNodeControl, InProcessNodeSpec};
+pub use self::oracle::AfterWaveIsolationOracle;
 pub use self::pooled::{
     CrossTenantLeak, LeasedTenant, PooledProvenance, PooledServerGeneration,
-    PooledTenantProvisioner, PooledWaveSpec, SharedWaveServer, WaveIsolationOracle,
-    WaveOracleReport,
+    PooledTenantProvisioner, PooledWaveSpec, SharedWaveServer, WaveBootstrapContext,
+    WaveIsolationOracle, WaveOracleReport,
 };
 pub use self::wave::{
     allocate_waves, allocate_waves_with_cap, extract_conflict_surface,

@@ -4,6 +4,7 @@ pub(super) mod evidence;
 pub mod host_driven;
 pub(crate) mod install;
 pub(super) mod outcome;
+pub mod pooled_provisioner;
 mod root_grants;
 pub(super) mod scope;
 mod settle;
@@ -33,6 +34,7 @@ use self::outcome::{
     outcome_kind, stage_outcome, stated_provider_reason, targets_harness_inference,
     StageInferenceSnapshot,
 };
+pub use self::pooled_provisioner::MultiTenantProvisioner;
 use self::scope::{TrialScope, TrialScopeHandle};
 use self::stage::{run_stages, StageEnv};
 use self::usage::{subject_usage, trial_charge, trial_rows};

@@ -9,7 +9,7 @@ mod transcript;
 pub use executor::outcome::provider_reason_from_failure;
 pub use executor::{
     boot_dedicated_child_cluster, capture_on_cluster, BootClusterOptions, ClusterReadyHook,
-    EmbeddedExecutor, HostDrivenExecutor, NodeBackend,
+    EmbeddedExecutor, HostDrivenExecutor, MultiTenantProvisioner, NodeBackend,
 };
 pub use gents::runtime::embedded::{
     boot_runtime, wait_for_runtime_ready, EmbeddedHome, RunningRuntime,

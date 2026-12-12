@@ -489,7 +489,7 @@ pub(crate) async fn grant_trial_operations(
 /// already refused a declaration the trial's isolation cannot hold.
 const SUBJECT_PLUGIN_CONSENT: bool = true;
 
-fn frozen_slot_bindings(
+pub(super) fn frozen_slot_bindings(
     manifest: &PackManifest,
     binding: &InferenceBinding,
     named: &[String],
@@ -617,12 +617,15 @@ pub(super) fn desired(collection: Collection, value: Value) -> DesiredStateApply
     }
 }
 
-fn own(value: &mut Value, named: &str, node_did: &str) -> Result<()> {
+pub(super) fn own(value: &mut Value, named: &str, node_did: &str) -> Result<()> {
     object(value, named)?.insert("node_did".to_string(), json!(node_did));
     Ok(())
 }
 
-fn object<'a>(value: &'a mut Value, named: &str) -> Result<&'a mut serde_json::Map<String, Value>> {
+pub(super) fn object<'a>(
+    value: &'a mut Value,
+    named: &str,
+) -> Result<&'a mut serde_json::Map<String, Value>> {
     value
         .as_object_mut()
         .with_context(|| format!("the trial's {named} document is not an object"))
@@ -973,7 +976,7 @@ pub(super) fn trusted_seed_schema(spec: &TrialSpec, collection: &str) -> Result<
     )
 }
 
-fn trusted_fixture_schema(
+pub(super) fn trusted_fixture_schema(
     manifest: &PackManifest,
     assets: &BTreeMap<String, Vec<u8>>,
     fixtures: &TrialFixtures,
@@ -1020,7 +1023,7 @@ fn trusted_fixture_schema(
         .with_context(|| format!("fixture collection {collection} has no trusted authored schema"))
 }
 
-fn workspace_path(workspace: &Path, relative: &str) -> Result<PathBuf> {
+pub(super) fn workspace_path(workspace: &Path, relative: &str) -> Result<PathBuf> {
     anyhow::ensure!(
         Path::new(relative)
             .components()
