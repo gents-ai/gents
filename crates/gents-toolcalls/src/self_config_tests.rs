@@ -1256,7 +1256,7 @@ async fn outcome_schema_error_returns_an_executable_schema_recovery() {
         .iter()
         .find(|tool| tool.name() == CONFIG_TOOL_NAME)
         .unwrap();
-    let mut grants = crate::test_support::self_config::config(&["automation"]);
+    let mut grants = config(&["automation"]);
     grants.agent_did = fixture.agent_did().to_owned();
     grants.preview = true;
     grants.enable_schema_tool = true;

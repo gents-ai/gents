@@ -6124,6 +6124,7 @@ dependencies = [
  "gents-observe",
  "gents-p2p",
  "gents-pack",
+ "gents-plugin-exec",
  "gents-protocol",
  "gents-service",
  "gents-session",
