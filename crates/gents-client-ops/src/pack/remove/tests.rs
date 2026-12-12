@@ -560,7 +560,6 @@ fn documents_pack_dir() -> tempfile::TempDir {
     dir
 }
 
-
 async fn demo_tools_rows(home: &Path) -> usize {
     let (access, _) = crate::access::resolve_config_access(Some(home), None)
         .await
@@ -808,6 +807,7 @@ async fn wiring_holds_store_lock_through_pin_commit() {
                 installed_via: gents_pack::pack::InstalledVia::Operator,
                 source: gents_pack::pack::PackSource::Local { file_name: None },
                 lease_wait: std::time::Duration::from_millis(200),
+                held: None,
             },
             move |identity, _| async move {
                 gents_pack::pack::record_plugin_store_change(

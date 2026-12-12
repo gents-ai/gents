@@ -888,8 +888,15 @@ impl<'a> NodePacks<'a> {
                 owner: Some(self.node_did),
                 bindings,
             },
-            super::installer_provenance(InstalledVia::SelfConfig, self.grants_authority),
-            distribution.source.clone(),
+            crate::pack::plugin_lifecycle::PluginInstallOrigin {
+                installed_via: super::installer_provenance(
+                    InstalledVia::SelfConfig,
+                    self.grants_authority,
+                ),
+                source: distribution.source.clone(),
+                lease_wait: crate::plugin::store::LEASE_WAIT,
+                held: self.runtime,
+            },
             move |identity, changes| async move {
                 super::record_staged_plugin_store_change_as_with_node_binding(
                     &notify_access,

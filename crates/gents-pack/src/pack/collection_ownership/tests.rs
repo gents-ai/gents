@@ -1458,6 +1458,7 @@ async fn application_collection_users_requires_readable_archives_even_for_engine
             source: None,
             source_history: Vec::new(),
             created_collections: Vec::new(),
+            pack_identity: Default::default(),
         },
     )
     .unwrap();
@@ -1509,6 +1510,7 @@ async fn application_collection_users_requires_readable_archives_even_for_engine
             source: None,
             source_history: Vec::new(),
             created_collections: Vec::new(),
+            pack_identity: Default::default(),
         },
     )
     .unwrap();
@@ -1540,6 +1542,7 @@ async fn application_collection_users_requires_readable_archives_even_for_engine
             source: None,
             source_history: Vec::new(),
             created_collections: Vec::new(),
+            pack_identity: Default::default(),
         },
     )
     .unwrap();

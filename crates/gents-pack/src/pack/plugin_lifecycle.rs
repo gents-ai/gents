@@ -81,10 +81,11 @@ pub struct PluginSlotBindings<'a> {
     pub bindings: &'a super::PackInferenceBindings,
 }
 
-pub struct PluginInstallOrigin {
+pub struct PluginInstallOrigin<'a> {
     pub installed_via: InstalledVia,
     pub source: super::PackSource,
     pub lease_wait: std::time::Duration,
+    pub held: Option<&'a dyn gents_store::identity::NodeIdentity>,
 }
 
 /// A local publication and its node notification share one owned task.
@@ -109,6 +110,7 @@ where
             installed_via,
             source,
             lease_wait: store::LEASE_WAIT,
+            held: None,
         },
         notify,
     )
@@ -121,13 +123,13 @@ pub async fn install_with_lease_wait<F>(
     archive: &crate::pack::archive::PackArchive,
     consent: bool,
     slots: PluginSlotBindings<'_>,
-    origin: PluginInstallOrigin,
+    origin: PluginInstallOrigin<'_>,
     notify: impl FnOnce(PackIdentity, PluginStageChanges) -> F + Send + 'static,
 ) -> Result<(HomePackInstall, Vec<store::InstalledPlugin>), PackChangeError>
 where
     F: Future<Output = std::result::Result<(), super::PluginStoreChangeError>> + Send + 'static,
 {
-    install_final_with_origin(
+    install_final(
         &store::StoreWriter::Offline(home.to_owned()),
         archive,
         consent,
@@ -146,34 +148,7 @@ pub async fn install_final<F>(
     archive: &crate::pack::archive::PackArchive,
     consent: bool,
     slots: PluginSlotBindings<'_>,
-    installed_via: InstalledVia,
-    source: super::PackSource,
-    notify: impl FnOnce(PackIdentity, PluginStageChanges) -> F + Send + 'static,
-) -> Result<(HomePackInstall, Vec<store::InstalledPlugin>), InstallError>
-where
-    F: Future<Output = std::result::Result<(), super::PluginStoreChangeError>> + Send + 'static,
-{
-    install_final_with_origin(
-        writer,
-        archive,
-        consent,
-        slots,
-        PluginInstallOrigin {
-            installed_via,
-            source,
-            lease_wait: store::LEASE_WAIT,
-        },
-        notify,
-    )
-    .await
-}
-
-async fn install_final_with_origin<F>(
-    writer: &store::StoreWriter,
-    archive: &crate::pack::archive::PackArchive,
-    consent: bool,
-    slots: PluginSlotBindings<'_>,
-    origin: PluginInstallOrigin,
+    origin: PluginInstallOrigin<'_>,
     notify: impl FnOnce(PackIdentity, PluginStageChanges) -> F + Send + 'static,
 ) -> Result<(HomePackInstall, Vec<store::InstalledPlugin>), InstallError>
 where
@@ -211,6 +186,7 @@ where
             installed_via: InstalledVia::Operator,
             source,
             lease_wait: store::LEASE_WAIT,
+            held: None,
         },
         notify,
     )
@@ -223,7 +199,7 @@ async fn install_owned<F>(
     archive: &crate::pack::archive::PackArchive,
     consent: bool,
     slots: PluginSlotBindings<'_>,
-    origin: PluginInstallOrigin,
+    origin: PluginInstallOrigin<'_>,
     notify: impl FnOnce(PackIdentity, PluginStageChanges) -> F + Send + 'static,
 ) -> Result<(HomePackInstall, Vec<store::InstalledPlugin>), InstallError>
 where
@@ -233,6 +209,7 @@ where
         installed_via,
         source,
         lease_wait,
+        held,
     } = origin;
     let PluginSlotBindings { owner, bindings } = slots;
     if !bindings.is_empty() && !owner.is_some_and(|owner| !owner.is_empty()) {
@@ -244,7 +221,7 @@ where
     let home = writer.home();
     let pack_identity = super::install_identity::decide_install_identity(
         Some(home),
-        None,
+        held,
         &coordinate,
         super::install_identity::PackResources::of(archive),
     )
@@ -744,6 +721,62 @@ pub mod tests {
     }
 
     #[nuclei::test]
+    async fn plugins_upgrade_uses_held_runtime_without_home_custody() {
+        let key_home = crate::test_support::initialized_home("node");
+        let runtime = gents_store::identity::KeyIdentity::load_existing(
+            gents_store::local::home::default_key_path(key_home.path(), "node"),
+            None,
+        )
+        .unwrap();
+        let plugin_home = tempfile::tempdir().unwrap();
+        let coordinate = "fixture/native_echo_pack";
+        let binding = gents_store::identity::provision_pack_identity(&runtime, coordinate).unwrap();
+        super::super::write_home_install(
+            plugin_home.path(),
+            &HomePackInstall {
+                coordinate: coordinate.to_owned(),
+                version: "1.0.0".into(),
+                digest: format!("sha256:{}", "a".repeat(64)),
+                has_documents: true,
+                assets: String::new(),
+                dependency_assets: Vec::new(),
+                plugins: Vec::new(),
+                installed_at: "2026-01-01T00:00:00Z".into(),
+                installed_via: Some(InstalledVia::Operator),
+                source: None,
+                source_history: Vec::new(),
+                created_collections: Vec::new(),
+                pack_identity: super::super::InstallationIdentity::of_binding(binding.clone()),
+            },
+        )
+        .unwrap();
+
+        let (_source, _, archive) = fixture("2.0.0", false);
+        let (record, _) = install_final(
+            &store::StoreWriter::Runtime(store::StoreReadPin::capture(plugin_home.path())),
+            &archive,
+            false,
+            PluginSlotBindings {
+                owner: None,
+                bindings: &BTreeMap::new(),
+            },
+            PluginInstallOrigin {
+                installed_via: InstalledVia::SelfConfig,
+                source: super::super::PackSource::Local { file_name: None },
+                lease_wait: store::LEASE_WAIT,
+                held: Some(&runtime),
+            },
+            |_, _| async { Ok(()) },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            record.pack_identity,
+            super::super::InstallationIdentity::of_binding(binding),
+        );
+    }
+
+    #[nuclei::test]
     async fn plugin_bindings_without_owner_are_refused_before_publication() {
         let (_source, _, archive) = fixture("1.0.0", false);
         let home = tempfile::tempdir().unwrap();
@@ -846,8 +879,12 @@ pub mod tests {
                 owner: None,
                 bindings: &BTreeMap::new(),
             },
-            InstalledVia::Operator,
-            super::super::PackSource::Local { file_name: None },
+            PluginInstallOrigin {
+                installed_via: InstalledVia::Operator,
+                source: super::super::PackSource::Local { file_name: None },
+                lease_wait: store::LEASE_WAIT,
+                held: None,
+            },
             |_, _| async {
                 Err(super::super::PluginStoreChangeError::Unconfirmed(
                     anyhow::anyhow!("notification failed"),
@@ -870,8 +907,12 @@ pub mod tests {
                 owner: None,
                 bindings: &BTreeMap::new(),
             },
-            InstalledVia::Operator,
-            super::super::PackSource::Local { file_name: None },
+            PluginInstallOrigin {
+                installed_via: InstalledVia::Operator,
+                source: super::super::PackSource::Local { file_name: None },
+                lease_wait: store::LEASE_WAIT,
+                held: None,
+            },
             |_, _| async {
                 Err(super::super::PluginStoreChangeError::PinConflict(
                     "pin conflict".into(),
