@@ -1,3 +1,4 @@
+import { supportsLoopback } from "./automation";
 import type { NodeView } from "../../../hooks/fleetStore";
 import type { Tools, AgentTargetDocument } from "@source-inc/gents-desktop-client";
 import { deleteBlocker } from "./dependents";
@@ -254,6 +255,15 @@ export function ToolsEditor({
       );
       const advancedHost =
         advanced.host && typeof advanced.host === "object" ? advanced.host : {};
+      if (
+        next.bash !== "Off" &&
+        advancedHost.bash?.network_mode === "loopback" &&
+        !supportsLoopback(next.bash, advancedHost.bash.execution_mode)
+      ) {
+        throw new Error(
+          "Localhost access requires workspace write or artifact write execution with command access.",
+        );
+      }
       const document: Tools = {
         ...tools,
         ...advanced,
@@ -382,6 +392,7 @@ export function ToolsEditor({
         />
       </Group>
       <ToolGroupControls
+        bashMode={d.draft.bash}
         key={controlsGeneration}
         onInvalid={reportInvalidLimit}
 

@@ -1,3 +1,4 @@
+import { supportsLoopback } from "./automation";
 import { Pencil } from "lucide-react";
 import type { Tools } from "@source-inc/gents-desktop-client";
 import type { NodeView } from "../../../hooks/fleetStore";
@@ -33,6 +34,13 @@ export function toolsSentence(
   const root = draft.root.trim();
   const where = root ? `in ${shortPath(root, { max: 40 })}` : "in its workspace";
   const network = tools.host?.bash?.network_mode;
+  if (
+    network === "loopback" &&
+    draft.bash !== "Off" &&
+    !supportsLoopback(draft.bash, tools.host?.bash?.execution_mode)
+  ) {
+    return "Bash is blocked. Localhost access requires workspace write or artifact write execution with command access.";
+  }
   const scope =
     network === "loopback"
       ? " with localhost access only"

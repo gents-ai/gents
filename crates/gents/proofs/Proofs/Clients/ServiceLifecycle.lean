@@ -44,17 +44,20 @@ theorem refused_home_can_be_stopped : Action.stop.requiresCompatibleHome = false
 /-- Only an installed definition for the refused home may be unloaded.
 The manager's independently observed holder must also permit a change.
 A blocked repair still makes no changes to the installation. -/
-def unloadRefused (installedHere mayChange : Bool) : Bool :=
-  installedHere && mayChange
+def unloadRefused (installedHere sameExecutable mayChange : Bool) : Bool :=
+  installedHere && sameExecutable && mayChange
+
+theorem a_different_executable_cannot_unload (here allowed : Bool) :
+    unloadRefused here false allowed = false := by simp [unloadRefused]
 
 theorem another_home_survives_refusal (r : InstallRepair.ManagerRecord)
-    (other : InstallRepair.holder r = .another) (installedHere : Bool) :
-    unloadRefused installedHere (InstallRepair.mayChange r) = false := by
+    (other : InstallRepair.holder r = .another) (installedHere sameExecutable : Bool) :
+    unloadRefused installedHere sameExecutable (InstallRepair.mayChange r) = false := by
   simp [unloadRefused, InstallRepair.mayChange, other]
 
 theorem own_refused_job_is_unloaded (r : InstallRepair.ManagerRecord)
     (own : InstallRepair.holder r = .chosen) :
-    unloadRefused true (InstallRepair.mayChange r) = true := by
+    unloadRefused true true (InstallRepair.mayChange r) = true := by
   simp [unloadRefused, InstallRepair.mayChange, own]
 
 /-- Once the disk observation shows that the refused store is absent, a settled

@@ -17,7 +17,7 @@ theorem bash_meet_network_le (a b : BashPolicy) :
       cases b with
       | mk bm bn bf ba br bs =>
         cases an <;> cases bn <;>
-    simp [BashPolicy.meet, networkRank]
+    simp [BashPolicy.meet, networkMeet, networkRank]
 
 theorem bash_meet_forbidden_superset (a b : BashPolicy) :
     a.forbidden ⊆ (a.meet b).forbidden ∧

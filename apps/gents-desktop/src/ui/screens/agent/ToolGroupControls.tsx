@@ -1,3 +1,4 @@
+import { supportsLoopback } from "./automation";
 import type { NodeView } from "../../../hooks/fleetStore";
 import type { Tools } from "@source-inc/gents-desktop-client";
 import { AreaRow, ChoiceRow, NumberRow, SwitchRow } from "./editors";
@@ -175,6 +176,7 @@ export function parseToolGroups(value: string): Partial<Tools> | null {
 }
 
 export function ToolGroupControls({
+  bashMode,
   value,
   onChange,
   deployment,
@@ -183,6 +185,7 @@ export function ToolGroupControls({
 }: {
   value: string;
   onChange: (value: string) => void;
+  bashMode: NonNullable<NonNullable<Tools["host"]>["bash"]>["mode"];
   deployment: NodeView;
   onCreateTarget: (agentDid: string) => void;
   onInvalid: (id: string, label: string | null) => void;
@@ -197,6 +200,7 @@ export function ToolGroupControls({
         Repair the canonical JSON to use the guided controls.
       </p>
     );
+  const loopback = supportsLoopback(bashMode, groups.host?.bash?.execution_mode);
   const update = <K extends keyof Tools>(
     key: K,
     patch: Partial<NonNullable<Tools[K]>>,
@@ -361,12 +365,24 @@ export function ToolGroupControls({
         <ChoiceRow
           id="tools-bash-network"
           label="Bash network access"
+          description={
+            loopback
+              ? "On Linux, localhost is private to each command. On macOS, it includes host services."
+              : "Localhost access requires command access with Workspace write or Artifact write."
+          }
+          error={
+            !loopback && groups.host?.bash?.network_mode === "loopback"
+              ? "Choose a bounded write mode or change network access."
+              : undefined
+          }
           value={groups.host?.bash?.network_mode ?? ""}
           items={[
             { value: "", label: "Runtime default" },
             { value: "inherit", label: "Inherit" },
             { value: "disabled", label: "Disabled" },
-            { value: "loopback", label: "Localhost only" },
+            ...(loopback || groups.host?.bash?.network_mode === "loopback"
+              ? [{ value: "loopback", label: "Localhost only" }]
+              : []),
             { value: "enabled", label: "Enabled" },
           ]}
           onChange={(mode) =>

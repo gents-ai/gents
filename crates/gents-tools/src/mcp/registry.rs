@@ -92,7 +92,7 @@ pub(crate) fn validate_services(
     Ok(())
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub struct ResolvedMcpService {
     pub endpoint: String,
     pub send_node_did: bool,

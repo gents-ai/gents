@@ -148,6 +148,7 @@ pub async fn check_launch(
     let Some(refusal) = crate::repair::home::store_check(home).await else {
         return Ok(());
     };
+    tracing::error!(%refusal, "service launch refused before opening the store");
     let home = home.to_path_buf();
     let stopped = nuclei::task::spawn_blocking(move || -> anyhow::Result<()> {
         let config =
@@ -163,8 +164,8 @@ pub async fn check_launch(
     Err(refusal.into())
 }
 
-fn unload_refused(installed_here: bool, may_change: bool) -> bool {
-    installed_here && may_change
+fn unload_refused(installed_here: bool, same_executable: bool, may_change: bool) -> bool {
+    installed_here && same_executable && may_change
 }
 
 pub(crate) fn stop_refused_job<R>(manager: &NativeServiceManager<R>) -> anyhow::Result<()>
@@ -174,7 +175,12 @@ where
     let Some(installed) = manager.installed_home()? else {
         return Ok(());
     };
-    if !unload_refused(installed == manager.home(), manager.holder()?.may_change()) {
+    let here = installed == manager.home();
+    if !unload_refused(
+        here,
+        here && !manager.installed_executable_differs()?,
+        manager.holder()?.may_change(),
+    ) {
         return Ok(());
     }
     if manager.job_pid()? == Some(std::process::id()) {
@@ -252,7 +258,7 @@ mod tests {
     #[test]
     fn lifecycle_admission_matches_lean() {
         families::service_lifecycle_unload_refused::replay(|i| {
-            super::unload_refused(i.installed_here, i.may_change)
+            super::unload_refused(i.installed_here, i.same_executable, i.may_change)
         });
         families::service_lifecycle_action_requires_compatible_home::replay(|i| {
             ServiceLifecycleAction::requires_compatible_home(i.action)

@@ -1,4 +1,5 @@
 import Proofs.Conformance.Functions.Session
+import Proofs.Tools.ToolPolicy.Meet
 
 namespace CommandPolicy
 
@@ -7,6 +8,8 @@ deriving instance Lean.ToJson for NetworkMode
 attribute [conformance_function] effectiveNetworkMode
 
 end CommandPolicy
+
+attribute [conformance_function] ToolPolicy.networkMeet
 
 namespace Conformance.CommandIsolation
 open Lean CommandPolicy

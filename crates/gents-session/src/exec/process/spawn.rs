@@ -71,6 +71,9 @@ pub(super) fn spawn_child(
             config.network == gents_loop::tool_policy::CommandNetworkMode::Loopback
         }) {
             return result.map_err(|error| {
+                if error.kind() != io::ErrorKind::PermissionDenied {
+                    return error;
+                }
                 io::Error::new(
                     error.kind(),
                     format!("loopback sandbox requires Linux user and network namespaces: {error}"),

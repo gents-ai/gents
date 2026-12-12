@@ -29,12 +29,30 @@ describe("a tools page", () => {
     );
   });
 
-  it("names the localhost limit", () => {
+  it("reports that an unbounded loopback configuration cannot run commands", () => {
     expect(
       toolsSentence(
         {
           ...tools,
           host: { bash: { mode: "Unrestricted", network_mode: "loopback" } },
+        },
+        { files: "ReadWrite", bash: "Unrestricted", root: "/work/app" },
+      ),
+    ).toContain("Bash is blocked");
+  });
+
+  it("names the localhost limit", () => {
+    expect(
+      toolsSentence(
+        {
+          ...tools,
+          host: {
+            bash: {
+              mode: "Unrestricted",
+              execution_mode: "workspace_write",
+              network_mode: "loopback",
+            },
+          },
         },
         { files: "ReadWrite", bash: "Unrestricted", root: "/work/app" },
       ),

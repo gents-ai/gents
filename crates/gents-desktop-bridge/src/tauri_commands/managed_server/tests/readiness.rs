@@ -228,6 +228,29 @@ fn refused_store_exit(restarts: u64) -> gents_service::native_service::ServiceEx
 }
 
 #[tokio::test]
+async fn an_unloaded_refused_job_keeps_the_store_diagnosis() {
+    use gents_protocol::operations::install_repair::{IncompatibleStore, IncompatibleStoreKind};
+    let error = await_runtime_readiness(
+        Duration::ZERO,
+        Duration::ZERO,
+        || async { Ok(PortReadiness::NotListening) },
+        || async {
+            Ok(NativeProgress::Refused(IncompatibleStore {
+                kind: IncompatibleStoreKind::OtherVersionSchema,
+                data_path: "home/store".into(),
+            }))
+        },
+        || async { None },
+    )
+    .await
+    .expect_err("the home remains refused after bootout");
+    assert_eq!(
+        error.bridge().unwrap().code,
+        BridgeErrorCode::IncompatibleLocalStore
+    );
+}
+
+#[tokio::test]
 async fn a_refused_store_fails_the_start_typed_on_its_first_exit() {
     let error = await_runtime_readiness(
         Duration::from_secs(60),

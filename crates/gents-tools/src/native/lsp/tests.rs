@@ -2832,6 +2832,18 @@ fn effective_disabled_network_is_not_replaced_by_lsp_default() {
 }
 
 #[test]
+fn lsp_network_overlays_obey_both_ceilings() {
+    use gents_lean_vocab::families::tool_policy_network_meet;
+    tool_policy_network_meet::replay(|i: &tool_policy_network_meet::Input<CommandNetworkMode>| {
+        let mut bash = crate::surface::ToolPolicyBash::unrestricted();
+        bash.network_mode = i.right;
+        constraints_from_effective_bash(&bash, Some(i.left))
+            .unwrap()
+            .network_mode
+    });
+}
+
+#[test]
 fn unrestricted_lsp_defaults_to_inherited_network() {
     let mut bash = crate::surface::ToolPolicyBash::off();
     bash.execution_mode = CommandExecutionMode::Unrestricted;

@@ -59,11 +59,7 @@ pub(crate) fn presented_tool_names(remote: &RemoteTools, allowed: &[String]) -> 
     names
 }
 
-pub(super) fn definition(
-    name: String,
-    service: &str,
-    tool: &gents_protocol::mcp::Tool,
-) -> ToolDefinition {
+fn definition(name: String, service: &str, tool: &gents_protocol::mcp::Tool) -> ToolDefinition {
     ToolDefinition {
         name,
         description: format!(
@@ -77,11 +73,34 @@ pub(super) fn definition(
 }
 
 pub(super) struct FlatRemoteTool {
-    pub(super) service: super::shared::ResolvedMcpService,
-    pub(super) definition: ToolDefinition,
+    pub(super) name: String,
     pub(super) service_id: String,
     pub(super) tool_name: String,
     pub(super) context: MetaToolContext,
+}
+
+impl FlatRemoteTool {
+    async fn catalog(
+        &self,
+    ) -> anyhow::Result<std::sync::Arc<gents_protocol::mcp::ListToolsResult>> {
+        let ctx = &self.context;
+        let service = super::shared::lookup_service(ctx, &self.service_id).await?;
+        if let Some(catalog) = ctx
+            .mcp_pool
+            .flat_catalog(
+                &self.service_id,
+                &service.endpoint,
+                service.outbound_node_did(ctx),
+            )
+            .await
+        {
+            return Ok(catalog);
+        }
+        super::shared::enforce_health_gate(&ctx.health, &self.service_id).await?;
+        ctx.list_tools(&self.service_id, &service)
+            .await
+            .map(std::sync::Arc::new)
+    }
 }
 
 impl ToolDyn for FlatRemoteTool {
@@ -89,46 +108,31 @@ impl ToolDyn for FlatRemoteTool {
         false
     }
     fn name(&self) -> String {
-        self.definition.name.clone()
+        self.name.clone()
     }
     fn definition<'a>(&'a self, _prompt: String) -> BoxFuture<'a, ToolDefinition> {
         Box::pin(async move {
-            let catalog = self
-                .context
-                .mcp_pool
-                .flat_catalog(
-                    &self.service_id,
-                    &self.service.endpoint,
-                    self.service.outbound_node_did(&self.context),
-                )
-                .await;
-            let catalog = match catalog {
-                Some(catalog) => catalog,
-                None => {
-                    let refresh = async {
-                        super::shared::enforce_health_gate(&self.context.health, &self.service_id)
-                            .await?;
-                        self.context
-                            .list_tools(&self.service_id, &self.service)
-                            .await
-                    }
-                    .await;
-                    match refresh {
-                        Ok(catalog) => std::sync::Arc::new(catalog),
-                        Err(error) => {
-                            tracing::warn!(service_id = %self.service_id, %error, "flat MCP catalog refresh failed");
-                            return self.definition.clone();
-                        }
+            match self.catalog().await {
+                Ok(catalog) => {
+                    if let Some(tool) = catalog
+                        .tools
+                        .iter()
+                        .find(|tool| tool.name == self.tool_name)
+                    {
+                        return definition(self.name(), &self.service_id, tool);
                     }
                 }
-            };
-            match catalog
-                .tools
-                .iter()
-                .find(|tool| tool.name == self.tool_name)
-            {
-                Some(tool) => definition(self.name(), &self.service_id, tool),
-                None => self.definition.clone(),
+                Err(error) => {
+                    tracing::warn!(service_id = %self.service_id, %error, "flat MCP catalog refresh failed")
+                }
+            }
+            ToolDefinition {
+                name: self.name(),
+                description: format!(
+                    "{} on {} is currently unavailable. Do not call it.",
+                    self.tool_name, self.service_id
+                ),
+                parameters: serde_json::json!({"type":"object", "properties":{}, "additionalProperties":false}),
             }
         })
     }

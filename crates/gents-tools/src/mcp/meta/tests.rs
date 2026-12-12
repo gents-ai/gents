@@ -255,8 +255,11 @@ async fn flat_definitions_follow_the_connection_without_rebuilding_the_slot() {
     let count = Arc::new(AtomicUsize::new(0));
     let lists = count.clone();
     let pool = crate::mcp::pool::McpPool::new_with_tool_handlers(
-        move |_, _| {
+        move |_, endpoint| {
             let mut result = catalog();
+            if endpoint == "http://remote:8081/mcp" {
+                result.tools[0].description = Some("rebound".into());
+            }
             if lists.fetch_add(1, Ordering::SeqCst) > 0 {
                 result.tools[0].input_schema.get_mut("properties").unwrap()["session_id"] =
                     serde_json::json!({"type":"string"});
@@ -279,6 +282,23 @@ async fn flat_definitions_follow_the_connection_without_rebuilding_the_slot() {
         changed.parameters["properties"]["session_id"]["type"],
         "string"
     );
+    let access = gents_store::config_client::ConfigAccess::local_as(
+        context.node.clone(),
+        context.actor.clone(),
+    );
+    let rows = access
+        .execute(r#"{ ToolServiceRegistry(filter: { service_id: { _eq: "shared" } }) { _docID } }"#)
+        .await
+        .unwrap();
+    let id = gents_store::graphql::escape_graphql_string(
+        rows["data"]["ToolServiceRegistry"][0]["_docID"]
+            .as_str()
+            .unwrap(),
+    );
+    access.write("test.mcp.flat_rebind", &format!(r#"mutation {{ update_ToolServiceRegistry(docID: "{id}", input: {{ mcp_port: 8081 }}) {{ _docID }} }}"#)).await.unwrap();
+    let rebound = tools[0].definition(String::new()).await;
+    assert!(rebound.description.contains("rebound"), "{rebound:?}");
+    context.node.shutdown().await.unwrap();
 }
 
 #[nuclei::test]
@@ -338,14 +358,7 @@ async fn scoped_discovery_and_flat_dispatch_have_identical_permissions() {
         .unwrap_err();
         assert!(admission.to_string().contains("tool_not_allowed"));
         let flat = super::flat::FlatRemoteTool {
-            service: super::shared::lookup_service(&context, "shared")
-                .await
-                .unwrap(),
-            definition: gents_loop::tool::ToolDefinition {
-                name: "test".into(),
-                description: String::new(),
-                parameters: serde_json::json!({}),
-            },
+            name: "test".into(),
             service_id: "shared".into(),
             tool_name: "hidden".into(),
             context: context.clone(),

@@ -220,10 +220,10 @@ impl CommandNetworkMode {
     }
 
     pub fn meet(self, other: Self) -> Self {
-        if self.rank() <= other.rank() {
-            self
-        } else {
-            other
+        match (self, other) {
+            (Self::Inherit, Self::Loopback) | (Self::Loopback, Self::Inherit) => Self::Disabled,
+            _ if self.rank() <= other.rank() => self,
+            _ => other,
         }
     }
 

@@ -149,7 +149,11 @@ fn install_repair_service_holders_match_lean() {
 #[test]
 fn refused_home_unloads_and_disables_only_its_own_launch_agent() {
     let platform = NativeServicePlatform::Macos;
-    for (recorded, expected_stop) in [("chosen", true), ("other", false)] {
+    for (recorded, executable, expected_stop) in [
+        ("chosen", "/opt/gents/gents", true),
+        ("chosen", "/opt/newer/gents", false),
+        ("other", "/opt/gents/gents", false),
+    ] {
         let machine = HeldMachine::new(
             &serde_json::json!({
                 "recorded": recorded, "at_expected_path": true,
@@ -161,7 +165,7 @@ fn refused_home_unloads_and_disables_only_its_own_launch_agent() {
         let home = machine.record.as_ref().unwrap().home.as_ref().unwrap();
         let plist = format!(
             r#"<plist><dict><key>Label</key><string>{SERVICE_LABEL}</string><key>ProgramArguments</key><array>
-            <string>/opt/gents/gents</string><string>server</string>
+            <string>{executable}</string><string>server</string>
             <string>--home</string><string>{}</string><string>--system-log</string>
             </array><key>KeepAlive</key><true/></dict></plist>"#,
             home.display()

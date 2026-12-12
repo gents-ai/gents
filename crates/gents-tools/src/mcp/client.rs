@@ -525,6 +525,8 @@ async fn run_sse_loop(shared: Arc<SharedState>, retry_policy: Option<Arc<dyn Sse
             return;
         }
 
+        // A listing during the gap may predate a change the server never replayed.
+        shared.catalog.invalidate();
         let mut server_retry: Option<Duration> = None;
         let mut stream_failed = false;
         let mut stream = response.bytes_stream().eventsource();

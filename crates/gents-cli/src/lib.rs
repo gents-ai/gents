@@ -549,12 +549,17 @@ async fn service_command(command: ServiceCommand) -> Result<()> {
 
     let (home, executable, action) = command.into_parts();
     let home = absolutize(resolve_home_dir(home.as_deref()))?;
-    gents_service::lifecycle::check_launch(&home, action.lifecycle()).await?;
+    let current = std::env::current_exe().context("resolving the gents executable")?;
+    let executable = executable
+        .map(absolutize)
+        .transpose()?
+        .unwrap_or_else(|| current.clone());
+    if executable == current
+        || !matches!(action, gents_service::args::ServiceAction::Install { .. })
+    {
+        gents_service::lifecycle::check_launch(&home, action.lifecycle()).await?;
+    }
     nuclei::task::spawn_blocking(move || -> Result<()> {
-        let executable = match executable {
-            Some(path) => absolutize(path)?,
-            None => std::env::current_exe().context("resolving the gents executable")?,
-        };
         let manager = NativeServiceManager::new(NativeServiceConfig::new(home, executable)?)?;
         let clears_keychain_wait = matches!(
             action,

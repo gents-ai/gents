@@ -122,19 +122,39 @@ export function profileLabel(deployment: NodeView, profileId: string) {
   return name.includes(p.model_name) ? name : `${name} · ${p.model_name}`;
 }
 
+type BashSettings = NonNullable<NonNullable<Tools["host"]>["bash"]>;
+
+export function supportsLoopback(
+  mode: BashSettings["mode"],
+  execution: BashSettings["execution_mode"],
+) {
+  return (
+    mode === "Unrestricted" &&
+    (execution === "workspace_write" || execution === "artifact_write")
+  );
+}
+
 export function toolsInWords(tools: Tools | null | undefined): string {
   if (!tools) return "no tools";
   const files = tools.host?.files?.mode;
   const bash = tools.host?.bash;
   const parts = [
     files === "ReadWrite" ? "files rw" : files === "ReadOnly" ? "files ro" : "no files",
-    !bash || bash.mode === "Off"
+    !bash ||
+    bash.mode === "Off" ||
+    (bash.network_mode === "loopback" &&
+      !supportsLoopback(bash.mode, bash.execution_mode))
       ? "no bash"
       : bash.mode === "Unrestricted"
         ? "any command"
         : "read-only commands",
   ];
-  if (bash && bash.mode !== "Off")
+  if (
+    bash &&
+    bash.mode !== "Off" &&
+    (bash.network_mode !== "loopback" ||
+      supportsLoopback(bash.mode, bash.execution_mode))
+  )
     parts.push(
       bash.network_mode === "loopback"
         ? "localhost only"

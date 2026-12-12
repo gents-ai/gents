@@ -1,20 +1,30 @@
 ---- MODULE McpCatalog ----
 \* lean: Proofs.MCPHealth.McpCatalog.reusable
 \* crates: gents-tools
-\* One connection serializes listings. Its SSE reader can invalidate
-\* a snapshot between sending tools/list and publishing its reply.
+\* A listing can start in the gap between two SSE streams. The server
+\* may change its schema during that gap without delivering a notification.
 EXTENDS Naturals, LeanDecision_Proofs_MCPHealth_McpCatalog
-CONSTANT TagAtSend, CheckRevision
-VARIABLES revision, started, cached, reply
-vars == <<revision, started, cached, reply>>
-Init == /\ revision = 0 /\ started = 2 /\ cached = 2 /\ reply = 2
-Send == /\ started = 2 /\ started' = revision /\ UNCHANGED <<revision, cached, reply>>
-Notify == /\ revision = 0 /\ revision' = 1 /\ UNCHANGED <<started, cached, reply>>
-Publish == /\ started # 2 /\ cached = 2
+CONSTANT TagAtSend, CheckRevision, RefreshOnConnect
+VARIABLES revision, started, cached, reply, version, stream
+vars == <<revision, started, cached, reply, version, stream>>
+Empty == 4
+Init == /\ revision = 0 /\ started = Empty /\ cached = Empty /\ reply = Empty
+        /\ version = 0 /\ stream = "open"
+Send == /\ started = Empty /\ started' = revision /\ reply' = version
+        /\ UNCHANGED <<revision, cached, version, stream>>
+Change == /\ version = 0 /\ version' = 1
+          /\ revision' = IF stream = "gap" THEN revision ELSE revision + 1
+          /\ UNCHANGED <<started, cached, reply, stream>>
+Disconnect == /\ stream = "open" /\ stream' = "gap" /\ revision' = revision + 1
+              /\ UNCHANGED <<started, cached, reply, version>>
+Reconnect == /\ stream = "gap" /\ stream' = "resumed"
+             /\ revision' = IF RefreshOnConnect THEN revision + 1 ELSE revision
+             /\ UNCHANGED <<started, cached, reply, version>>
+Publish == /\ started # Empty /\ cached = Empty
            /\ cached' = IF TagAtSend THEN started ELSE revision
-           /\ reply' = started
-           /\ UNCHANGED <<revision, started>>
-Next == Send \/ Notify \/ Publish \/ (cached # 2 /\ UNCHANGED vars)
-Fresh == cached # 2 /\ reusable(~CheckRevision \/ cached = revision, TRUE) => reply = revision
+           /\ UNCHANGED <<revision, started, reply, version, stream>>
+Next == Send \/ Change \/ Disconnect \/ Reconnect \/ Publish \/ (cached # Empty /\ UNCHANGED vars)
+Fresh == stream # "gap" /\ cached # Empty /\ reusable(~CheckRevision \/ cached = revision, TRUE)
+         => reply = version
 Spec == Init /\ [][Next]_vars
 ====
