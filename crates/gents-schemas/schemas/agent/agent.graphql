@@ -11,6 +11,7 @@ type Agent @policy(id: "$household", resource: "agents") {
     enabled: Boolean @index
     tags: [String!]
     request_workers: Int
+    wait_cap: Int
     created_at: String
     updated_at: DateTime @index(direction: DESC)
 }

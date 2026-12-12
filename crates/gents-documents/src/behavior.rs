@@ -49,6 +49,11 @@ pub struct Agent {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub request_workers: Option<i64>,
+    /// Requests of one level that may wait with their worker given back; unset
+    /// takes the level's workers (Lean `WorkerLevels.resolveWaitCap`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub wait_cap: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub created_at: Option<String>,
@@ -60,6 +65,12 @@ pub const MAX_LEVEL_WORKERS: i64 = 256;
 /// Lean `WorkerLevels.requestWorkersValid`.
 pub fn request_workers_valid(workers: i64) -> bool {
     (1..=MAX_LEVEL_WORKERS).contains(&workers)
+}
+
+/// Lean `WorkerLevels.waitCapValid`: an Agent may cap its workerless waits at
+/// up to its level's workers; zero lets none wait.
+pub fn wait_cap_valid(cap: i64) -> bool {
+    (0..=MAX_LEVEL_WORKERS).contains(&cap)
 }
 
 /// Lean `WorkerLevels.resolveWaitCap`: an Agent's cap on the requests of a level
@@ -83,6 +94,11 @@ impl Agent {
         anyhow::ensure!(
             self.request_workers.is_none_or(request_workers_valid),
             "Agent {} request_workers must be between 1 and {MAX_LEVEL_WORKERS}",
+            self.agent_did
+        );
+        anyhow::ensure!(
+            self.wait_cap.is_none_or(wait_cap_valid),
+            "Agent {} wait_cap must be between 0 and {MAX_LEVEL_WORKERS}",
             self.agent_did
         );
         Ok(())
@@ -132,6 +148,7 @@ pub async fn load_agent_record(
             .field(fields::ENABLED)
             .field(fields::TAGS)
             .field(fields::REQUEST_WORKERS)
+            .field(fields::WAIT_CAP)
             .field(fields::CREATED_AT),
     )
     .filter(Filter::eq(fields::AGENT_DID, agent_did).and(Filter::eq(fields::NODE_DID, node_did)))
@@ -170,6 +187,7 @@ pub(crate) async fn list_agent_records(
             .field(fields::ENABLED)
             .field(fields::TAGS)
             .field(fields::REQUEST_WORKERS)
+            .field(fields::WAIT_CAP)
             .field(fields::CREATED_AT),
     )
     .filter(Filter::eq(fields::NODE_DID, node_did))
@@ -189,6 +207,13 @@ mod request_workers_tests {
     fn request_workers_validity_matches_lean() {
         gents_lean_vocab::families::agent_workers_request_workers_valid::replay(|input| {
             request_workers_valid(i64::try_from(input.requested).unwrap_or(i64::MAX))
+        });
+    }
+
+    #[test]
+    fn wait_cap_validity_matches_lean() {
+        gents_lean_vocab::families::agent_workers_wait_cap_valid::replay(|input| {
+            wait_cap_valid(i64::try_from(input.requested).unwrap_or(i64::MAX))
         });
     }
 }

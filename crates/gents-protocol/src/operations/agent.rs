@@ -93,6 +93,8 @@ pub struct AgentEdit {
     pub tags: Option<Vec<String>>,
     /// Operator only; `Some(None)` clears. An Agent's own edit never carries it.
     pub request_workers: Option<Option<i64>>,
+    /// Operator only; `Some(None)` clears. An Agent's own edit never carries it.
+    pub wait_cap: Option<Option<i64>>,
 }
 
 /// Lean `SelfConfig.agentOutcome` for a preview. A refused preview is a
