@@ -110,6 +110,7 @@ def validationCases : List ValidationInput :=
   , { base "empty_node_did" with nodeDid := "" }
   , { base "blank_agent_did" with agentDid := some "  " }
   , { base "blank_language" with language := " " }
+  , { base "unicode_whitespace_language" with language := "\u00a0\u2003" }
   , { base "empty_transcription_model" with transcriptionModel := "" }
   , { base "blank_speech_model" with speechModel := " " }
   , { base "ftp_transcription_url" with transcriptionUrl := "ftp://h/v1/audio/transcriptions" }
@@ -130,10 +131,12 @@ def validationCases : List ValidationInput :=
   , { base "blank_say_no_answer" with sayNoAnswer := " " }
   , { base "empty_yes_list" with yes := [] }
   , { base "blank_yes_word" with yes := ["yes", " "] }
+  , { base "unicode_whitespace_blank_yes_word" with yes := ["yes", "\u00a0"] }
   , { base "empty_no_list" with no := [] }
   , { base "blank_no_word" with no := ["no", ""] }
   , { base "shared_yes_no_exact" with yes := ["yes"], no := ["yes"] }
   , { base "shared_yes_no_case_and_whitespace" with yes := ["Yes", "yeah"], no := ["no", " yes "] }
+  , { base "shared_yes_no_unicode_whitespace" with yes := ["yes"], no := ["\u00a0yes\u00a0"] }
   , { base "blank_words_do_not_overlap" with yes := ["yes", ""], no := ["no", " "] }
   , { base "invalid_correction_pattern" with correctionPatterns := ["("] }
   , { base "multiple_invalid_correction_patterns" with

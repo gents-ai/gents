@@ -1,3 +1,5 @@
+import Proofs.Shared.TextNormalization
+
 namespace VoiceProfile
 
 def minSampleRate : Nat := 8000
@@ -85,13 +87,13 @@ inductive Violation where
   deriving DecidableEq, Repr
 
 def isBlank (s : String) : Bool :=
-  s.trim.isEmpty
+  (TextNormalization.canonicalObjective s).isEmpty
 
 def containsQuestionSlot (s : String) : Bool :=
   (s.splitOn approvalQuestion).length > 1
 
 def normalizeWord (s : String) : String :=
-  s.trim.toLower
+  (TextNormalization.canonicalObjective s).toLower
 
 /-- Decision: no non-blank word may appear in both `yes` and `no` (compared
 case-insensitively after trimming), because a shared word could both approve
