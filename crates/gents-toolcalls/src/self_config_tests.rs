@@ -2431,7 +2431,7 @@ async fn the_engineer_clones_an_agent_and_an_agent_without_node_administration_i
             let owner = &owner;
             let agent = &agent;
             Box::pin(async move {
-                gents_documents::provision_engineer(txn, owner, agent.as_str()).await
+                gents_documents::provision_admin_engineer(txn, owner, agent.as_str()).await
             })
         })
         .await
@@ -5117,7 +5117,7 @@ async fn provisioning_the_engineer_grants_what_the_model_names() {
             let owner = &owner;
             let engineer = &engineer;
             Box::pin(async move {
-                gents_documents::provision_engineer(txn, owner, engineer.as_str()).await
+                gents_documents::provision_admin_engineer(txn, owner, engineer.as_str()).await
             })
         })
         .await

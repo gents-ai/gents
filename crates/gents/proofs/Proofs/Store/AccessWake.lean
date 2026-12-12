@@ -32,12 +32,15 @@ inductive Delivery where
 embedded Vera node publishes `AcpCacheInvalidated` each time the provider's
 verified module state root changes, after its access cache has dropped the
 answers of the old root, so a read made after the event is decided on the new
-state; a block that changes no access publishes nothing. The node's own store
-publishes no such event. Decision: a watcher on a Vera home listens for it, so
-a row whose access settles after its change event is read when it settles, not
-at the watcher's fallback rescan. -/
+state; a block that changes no access publishes nothing. On the node's own
+store (`nodeStore`), `gents-store` publishes an access-change wake and bumps
+its monotonic `auth_rev` after each Local ACP relationship mutation commits, so
+a document suppressed as unreadable to an actor wakes the watcher immediately
+once a subsequent grant makes it visible without waiting for a fallback rescan
+or another tenant's activity. Decision: watchers listen for access changes on
+both providers. -/
 def listens : Provider → Bool
-  | .nodeStore => false
+  | .nodeStore => true
   | .embeddedVera => true
 
 /-- An access change does not name the rows it makes visible or hides. -/
@@ -45,7 +48,7 @@ def delivery : Event → Delivery
   | .rowsChanged => .changedDocuments
   | .accessChanged => .wholeScope
 
-theorem a_home_on_the_node_store_is_woken_as_before : listens .nodeStore = false := rfl
+theorem a_home_on_the_node_store_is_woken_when_access_changes : listens .nodeStore = true := rfl
 
 theorem a_vera_home_is_woken_when_access_settles : listens .embeddedVera = true := rfl
 

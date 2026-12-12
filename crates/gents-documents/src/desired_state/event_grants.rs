@@ -43,11 +43,13 @@ async fn observe_callback(
     let Some((_, value)) = read_record(txn, Collection::CallbackBinding, owner, id).await? else {
         return Ok(None);
     };
-    let binding: crate::CallbackBinding = serde_json::from_value(value)?;
+    let binding: crate::CallbackBinding =
+        serde_json::from_value(super::projection::strip_tenant_metadata(&value))?;
     let collection = source_collection(txn, owner, &binding.event_source_id).await?;
     let module = match read_record(txn, Collection::Callback, owner, &binding.callback_id).await? {
         Some((_, value)) => {
-            let callback: crate::Callback = serde_json::from_value(value)?;
+            let callback: crate::Callback =
+                serde_json::from_value(super::projection::strip_tenant_metadata(&value))?;
             match callback.handler {
                 crate::CallbackHandler::Module { module_id, .. } => Some(module_id),
                 _ => None,
@@ -72,7 +74,8 @@ async fn observe(
     let Some((doc_id, value)) = read_record(txn, Collection::Trigger, owner, id).await? else {
         return Ok(None);
     };
-    let trigger: crate::Trigger = serde_json::from_value(value)?;
+    let trigger: crate::Trigger =
+        serde_json::from_value(super::projection::strip_tenant_metadata(&value))?;
     let selected = match read_record(txn, Collection::Task, owner, &trigger.task_id).await? {
         // A command Task has no Agent to read an event source as.
         Some((_, task))
@@ -83,7 +86,8 @@ async fn observe(
             None
         }
         Some((_, task)) => {
-            let task: crate::Task = serde_json::from_value(task)?;
+            let task: crate::Task =
+                serde_json::from_value(super::projection::strip_tenant_metadata(&task))?;
             let source = match trigger.source {
                 crate::TriggerSource::Event { event_source_id } => Some(event_source_id),
                 crate::TriggerSource::Schedule { .. } => None,

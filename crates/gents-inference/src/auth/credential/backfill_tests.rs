@@ -210,7 +210,7 @@ async fn credential_refresh_backfill_and_race_scenarios() {
     );
 
     // Refresh racing a disable keeps it disabled.
-    seed_expired_grok(&access, did, None).await;
+    seed_expired_grok(&user_access, did, None).await;
     refresh_racing(&node, did, async {
         set_account_enabled(&user_access, did, &credential_id, false)
             .await
@@ -227,6 +227,7 @@ async fn credential_refresh_backfill_and_race_scenarios() {
         stored.provider_account_key.as_deref(),
         Some("user:principal-1")
     );
+    remove_grok(&user_access, did).await;
 
     // Refresh racing a sign-in keeps the sign-in.
     seed_expired_grok(&access, did, None).await;

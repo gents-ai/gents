@@ -1,5 +1,6 @@
-type PackInstallation @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "coordinate"], unique: true) {
+type PackInstallation @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "tenant_id", "coordinate"], unique: true) {
     node_did: String @index @immutable
+    tenant_id: String @index @immutable
     coordinate: String @index @immutable
     version: String
     digest: String @index

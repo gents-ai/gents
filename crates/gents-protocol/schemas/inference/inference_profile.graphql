@@ -1,6 +1,7 @@
-type InferenceProfile @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "profile_id"], unique: true) {
+type InferenceProfile @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "tenant_id", "profile_id"], unique: true) {
     profile_id: String
     node_did: String @index
+    tenant_id: String @index @immutable
     display_name: String
     description: String
     backend_id: String @index

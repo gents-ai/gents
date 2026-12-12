@@ -45,7 +45,8 @@ pub(crate) fn decode_merged<T>(collection: &str, merged: &Map<String, Value>) ->
 where
     T: serde::de::DeserializeOwned,
 {
-    serde_path_to_error::deserialize(Value::Object(merged.clone())).map_err(|error| {
+    let cleaned = gents_documents::strip_tenant_metadata(&Value::Object(merged.clone()));
+    serde_path_to_error::deserialize(cleaned).map_err(|error| {
         let path = error.path().to_string();
         let inner = error.inner().to_string();
         match super::super::command::contracts::field_shape(collection, &path) {
@@ -196,8 +197,22 @@ pub(super) async fn shared_receipt(
 pub(super) fn replacement_plan(
     target: SelfConfigTarget,
     merged: &Map<String, Value>,
+    tenant_id: Option<&str>,
 ) -> Result<DesiredStateApplyPlan> {
-    let value = Value::Object(merged.clone());
+    let mut doc = merged.clone();
+    if let Some(tid) = tenant_id.filter(|tid| !tid.is_empty()) {
+        if gents_documents::collection_supports_tenant_id(target.collection()) {
+            if let Some(requested) = doc.get("tenant_id").and_then(Value::as_str) {
+                anyhow::ensure!(
+                    requested == tid,
+                    "tenant-scoped actor in {tid:?} cannot author {} for tenant {requested:?}",
+                    target.collection_name()
+                );
+            }
+            doc.insert("tenant_id".to_owned(), Value::String(tid.to_owned()));
+        }
+    }
+    let value = Value::Object(doc);
     DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
         collection: target.collection(),
         add: value.clone(),
@@ -338,4 +353,42 @@ fn canonical_json_bytes(value: &Value) -> Result<Vec<u8>> {
         }
     }
     Ok(serde_json::to_vec(&canonical(value))?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replacement_plan_stamps_caller_tenant_and_refuses_mismatch() {
+        let mut omitted = Map::new();
+        omitted.insert("tools_id".to_owned(), json!("tenant-tools"));
+        omitted.insert(
+            "node_did".to_owned(),
+            json!("did:key:z6MkwAJ1PaEGNkULmvkDK3wP535sgrmFsXk1PUULbRqseyAK"),
+        );
+        omitted.insert("display_name".to_owned(), json!("Tenant Tools"));
+
+        let stamped = replacement_plan(SelfConfigTarget::Tools, &omitted, Some("tenant-a"))
+            .expect("omitted tenant_id must be stamped with caller tenant");
+        assert_eq!(stamped.documents()[0].add["tenant_id"], json!("tenant-a"));
+        assert_eq!(
+            stamped.documents()[0].update["tenant_id"],
+            json!("tenant-a")
+        );
+
+        let mut forged = omitted.clone();
+        forged.insert("tenant_id".to_owned(), json!("tenant-b"));
+        assert!(
+            replacement_plan(SelfConfigTarget::Tools, &forged, Some("tenant-a")).is_err(),
+            "tenant-a caller must be refused when targeting tenant-b"
+        );
+
+        let mut empty_forged = omitted;
+        empty_forged.insert("tenant_id".to_owned(), json!(""));
+        assert!(
+            replacement_plan(SelfConfigTarget::Tools, &empty_forged, Some("tenant-a")).is_err(),
+            "tenant-a caller must be refused when attempting empty node-tier tenant_id"
+        );
+    }
 }

@@ -756,6 +756,7 @@ fn config(categories: &[&str]) -> SelfConfigToolConfig {
         registry_url: None,
         plugin_builder: None,
         ux_preview_assets: None,
+        tenant_bounded: false,
     }
 }
 

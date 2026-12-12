@@ -41,6 +41,24 @@ fn trigger_runtime_input(
     input
 }
 
+fn scoped_trigger_filter(
+    node_did: &str,
+    trigger_id: &str,
+) -> gents_protocol::document_query::Filter<gents_protocol::document_query::fields::trigger::Doc> {
+    use gents_protocol::document_query::{fields::trigger as fields, Filter};
+    let (tenant_id, raw_trigger_id) = crate::automation::split_scoped_automation_key(trigger_id);
+    let base =
+        Filter::eq(fields::NODE_DID, node_did).and(Filter::eq(fields::TRIGGER_ID, raw_trigger_id));
+    if tenant_id.is_empty() {
+        base.and(Filter::any([
+            Filter::eq(fields::TENANT_ID, ""),
+            Filter::is_null(fields::TENANT_ID),
+        ]))
+    } else {
+        base.and(Filter::eq(fields::TENANT_ID, tenant_id))
+    }
+}
+
 /// Disables a Trigger whose fire budget is spent and records why. Document
 /// ACP gives the admitting Agent no write on the Trigger, so the stop is
 /// written here, by the owner of the Trigger's runtime fields.
@@ -50,9 +68,9 @@ pub async fn stop_trigger_for_budget(
     trigger_id: &str,
     reason: &str,
 ) -> Result<()> {
-    use gents_protocol::document_query::{fields::trigger as fields, Filter, Input, Update};
+    use gents_protocol::document_query::{fields::trigger as fields, Input, Update};
     let rendered = Update::matching(
-        Filter::eq(fields::NODE_DID, node_did).and(Filter::eq(fields::TRIGGER_ID, trigger_id)),
+        scoped_trigger_filter(node_did, trigger_id),
         Input::new()
             .set(fields::ENABLED, false)
             .set(fields::LAST_STATUS, super::BUDGET_EXHAUSTED_STATUS)
@@ -77,9 +95,9 @@ pub async fn record_trigger_command_run(
     trigger_id: &str,
     run: &super::CommandRun,
 ) -> Result<()> {
-    use gents_protocol::document_query::{fields::trigger as fields, Filter, Input, Update};
+    use gents_protocol::document_query::{fields::trigger as fields, Input, Update};
     let rendered = Update::matching(
-        Filter::eq(fields::NODE_DID, node_did).and(Filter::eq(fields::TRIGGER_ID, trigger_id)),
+        scoped_trigger_filter(node_did, trigger_id),
         Input::new().set(fields::LAST_RUN, serde_json::to_value(run)?),
     )
     .render();
@@ -111,10 +129,20 @@ pub async fn load_trigger_next_run_at_batch(
                 continue;
             }
             let alias = format!("trigger_{index}");
+            let (tenant_id, raw_trigger_id) =
+                crate::automation::split_scoped_automation_key(trigger_id);
+            let tenant_filter = if tenant_id.is_empty() {
+                r#", _or: [{ tenant_id: { _eq: "" } }, { tenant_id: { _eq: null } }]"#.to_owned()
+            } else {
+                format!(
+                    r#", tenant_id: {{ _eq: "{}" }}"#,
+                    escape_graphql_string(tenant_id)
+                )
+            };
             selections.push(format!(
-                r#"{alias}: Trigger(filter: {{ node_did: {{ _eq: "{}" }}, trigger_id: {{ _eq: "{}" }} }}, limit: 2) {{ next_run_at }}"#,
+                r#"{alias}: Trigger(filter: {{ node_did: {{ _eq: "{}" }}, trigger_id: {{ _eq: "{}" }}{tenant_filter} }}, limit: 2) {{ next_run_at }}"#,
                 escape_graphql_string(node_did),
-                escape_graphql_string(trigger_id),
+                escape_graphql_string(raw_trigger_id),
             ));
             aliases.push((result_index, alias));
         }
@@ -254,14 +282,24 @@ pub async fn update_trigger_runtime_fields(
         return Ok(());
     }
 
+    let (tenant_id, raw_trigger_id) = crate::automation::split_scoped_automation_key(trigger_id);
+    let scoped_filter = move || {
+        let base = Filter::eq(fields::NODE_DID, node_did)
+            .and(Filter::eq(fields::TRIGGER_ID, raw_trigger_id));
+        if tenant_id.is_empty() {
+            base.and(Filter::any([
+                Filter::eq(fields::TENANT_ID, ""),
+                Filter::is_null(fields::TENANT_ID),
+            ]))
+        } else {
+            base.and(Filter::eq(fields::TENANT_ID, tenant_id))
+        }
+    };
+
     // Build the input with only the requested fields so apply-owned
     // fields are never overwritten.
     let Some(fire_count_delta) = updates.fire_count_delta else {
-        let rendered = Update::matching(
-            Filter::eq(fields::NODE_DID, node_did).and(Filter::eq(fields::TRIGGER_ID, trigger_id)),
-            trigger_runtime_input(&updates),
-        )
-        .render();
+        let rendered = Update::matching(scoped_filter(), trigger_runtime_input(&updates)).render();
         gents_store::config_client::ConfigAccess::write_local_rendered(
             node,
             "document.update_trigger_runtime",
@@ -281,12 +319,10 @@ pub async fn update_trigger_runtime_fields(
         "document.update_trigger_runtime",
         |txn| {
             let input = input.clone();
+            let filter = scoped_filter();
             Box::pin(async move {
                 let query = Query::select(Selection::new().field(fields::FIRE_COUNT))
-                    .filter(
-                        Filter::eq(fields::NODE_DID, node_did)
-                            .and(Filter::eq(fields::TRIGGER_ID, trigger_id)),
-                    )
+                    .filter(filter.clone())
                     .limit(2)
                     .render();
                 let response = txn.run(&query).await?;
@@ -312,12 +348,7 @@ pub async fn update_trigger_runtime_fields(
                     fields::FIRE_COUNT,
                     current_fire_count.saturating_add(fire_count_delta),
                 );
-                let mutation = Update::matching(
-                    Filter::eq(fields::NODE_DID, node_did)
-                        .and(Filter::eq(fields::TRIGGER_ID, trigger_id)),
-                    input,
-                )
-                .render();
+                let mutation = Update::matching(filter, input).render();
                 txn.run(&mutation).await?;
                 Ok(())
             })

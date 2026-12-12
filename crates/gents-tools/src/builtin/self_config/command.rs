@@ -712,6 +712,110 @@ impl ConfigCommandTool {
         self.categories.contains("node")
     }
 
+    pub(super) async fn caller_is_node_admin(&self) -> Result<bool> {
+        let Ok(access) = self.core.access() else {
+            return Ok(false);
+        };
+        let Some(actor_did) = access.actor_did() else {
+            return Ok(false);
+        };
+        if let Some(node) = access.local_node() {
+            return Ok(gents_store::identity::actor_holds_node_update(
+                node,
+                &self.node_did,
+                &actor_did,
+            )
+            .await
+            .unwrap_or(false));
+        }
+        let owner = self.node_did.clone();
+        Ok(access
+            .transact_readonly("self_config.node_admin_check", |txn| {
+                let owner = owner.clone();
+                Box::pin(async move { txn.caller_holds_node_update(&owner).await })
+            })
+            .await
+            .unwrap_or(false))
+    }
+
+    pub(super) async fn caller_is_node_tier(&self) -> Result<bool> {
+        let Ok(access) = self.core.access() else {
+            return Ok(false);
+        };
+        let owner = self.node_did.clone();
+        Ok(access
+            .transact_readonly("self_config.node_tier_check", |txn| {
+                let owner = owner.clone();
+                Box::pin(async move { txn.caller_may_create_node_tier_config(&owner, true).await })
+            })
+            .await
+            .unwrap_or(false))
+    }
+
+    /// Access for reading redacted account labels and usage summaries in
+    /// `config ["backend", "accounts"]` and `config ["backend", "limits"]`.
+    /// Because `secret_configuration` (`OAuthCredential`) grants `read` strictly
+    /// to `runtime_writer` (never exposing raw OAuth tokens to any Agent), a
+    /// caller that holds DefraDB ACP `nodes#read` (e.g. `AdminEngineer` or a
+    /// single-user agent with `nodes#runtime_reader`) reads redacted summaries
+    /// through the local runtime while unprivileged agents and all tenant actors
+    /// remain strictly on their own caller access.
+    pub(super) async fn account_summary_access(
+        &self,
+    ) -> Result<gents_store::config_client::ConfigAccess> {
+        let access = self.core.access()?;
+        let Some(actor_did) = access.actor_did() else {
+            return Ok(access);
+        };
+        if access.local_node().is_none() {
+            return Ok(access);
+        }
+        let owner = self.node_did.clone();
+        let holds_node_read = access
+            .transact_readonly("self_config.node_read_check", |txn| {
+                let owner = owner.clone();
+                let actor_did = actor_did.clone();
+                Box::pin(async move {
+                    let query = format!(
+                        r#"{{ Node(filter: {{ node_did: {{ _eq: "{}" }} }}, limit: 1) {{ _docID }} }}"#,
+                        gents_store::graphql::escape_graphql_string(&owner)
+                    );
+                    let resp = txn.execute(&query).await?;
+                    let rows = gents_protocol::graphql::graphql_rows_from_response(&resp, "Node");
+                    let Some(doc_id) = rows
+                        .first()
+                        .and_then(|row| row.get("_docID"))
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned)
+                    else {
+                        return Ok::<bool, gents_store::config_client::ConfigClientError>(false);
+                    };
+                    let Ok(actor) = identity::Did::new(&actor_did) else {
+                        return Ok(false);
+                    };
+                    txn.actor_holds_document_permission(
+                        &actor,
+                        "Node",
+                        std::slice::from_ref(&doc_id),
+                        defra_node::DocumentAccessMode::Named {
+                            permission: "read".to_owned(),
+                            node_permission: gents_store::config_client::NodePermission::DocumentRead,
+                        },
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap_or(false);
+        if holds_node_read {
+            return gents_inference::auth::credential::runtime_credential_access(
+                &self.node,
+                &self.node_did,
+            );
+        }
+        Ok(access)
+    }
+
     /// The attempt the committing write carries, with the embedder a new
     /// problem needs. A preview stages nothing.
     pub(super) async fn experience_attempt(
@@ -834,7 +938,7 @@ impl ConfigCommandTool {
             "plugin" if argv.get(1).is_some_and(|verb| verb == "run") => {
                 self.plugin_run(&argv[2..]).await
             }
-            "plugin" => self.plugin(&argv[1..]),
+            "plugin" => self.plugin(&argv[1..]).await,
             "page" => self.page(&argv[1..]).await,
             "source" => self.source(&argv[1..]).await,
             "skill" => self.skill(&argv[1..]).await,

@@ -1,6 +1,7 @@
-type CompactionConfig @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "compaction_id"], unique: true) {
+type CompactionConfig @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "tenant_id", "compaction_id"], unique: true) {
     compaction_id: String
     node_did: String @index
+    tenant_id: String @index @immutable
     display_name: String
     strategy: String
     threshold: Float

@@ -885,6 +885,19 @@ pub async fn discover_runtime_backend_models(
     let node = access
         .local_node()
         .context("runtime credential resolver unavailable")?;
+    if let Some(actor_did) = access.actor_did() {
+        let active = gents_store::identity::agent_dispatch_tenant_active(
+            node,
+            &backend.node_did,
+            &actor_did,
+        )
+        .await
+        .context("verifying active tenant for backend discovery")?;
+        anyhow::ensure!(
+            active,
+            "TenantSuspended: caller {actor_did} belongs to a suspended or unregistered tenant"
+        );
+    }
     backend.validate()?;
     let discovery_timeout =
         std::time::Duration::from_secs(backend.effective_discovery_timeout_secs() as u64);

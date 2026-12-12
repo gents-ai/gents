@@ -1737,10 +1737,10 @@ owning Node and runtime-writer links; this fixture grants the Agent no Node
 reader, administrator, or credential ownership. This fixture assumes the
 metadata has never contained a credential in its accessible block history. -/
 def backendCredentialFixture : State :=
-  { objects := [⟨"nodes", "node", "user"⟩, ⟨"configuration", "backend", "user"⟩,
+  { objects := [⟨"nodes", "node", "user"⟩, ⟨"shared_inference_backends", "backend", "user"⟩,
       ⟨"secret_configuration", "credential", "user"⟩],
-    relations := [⟨"configuration", "backend", "parent", .object "nodes" "node"⟩,
-      ⟨"configuration", "backend", "reader", .actor "agent"⟩,
+    relations := [⟨"shared_inference_backends", "backend", "parent", .object "nodes" "node"⟩,
+      ⟨"shared_inference_backends", "backend", "reader", .actor "agent"⟩,
       ⟨"secret_configuration", "credential", "parent", .object "nodes" "node"⟩,
       ⟨"secret_configuration", "credential", "runtime_writer", .actor "runtime"⟩],
     enrolled := [] }
@@ -1756,7 +1756,7 @@ def pluginBackendMayUse (state : State) (actor : Option String) : Bool :=
   match actor with
   | none => false
   | some actor => Household.allowed 5 state actor "configuration" "profile" "read" &&
-      Household.allowed 5 state actor "configuration" "backend" "read"
+      Household.allowed 5 state actor "shared_inference_backends" "backend" "read"
 
 /-- Authorized provider transport necessarily discloses the credential to
 the configured provider. Native policy prevents clients and Agents from
@@ -1786,14 +1786,14 @@ theorem plugin_backend_requires_both_actor_reads :
 
 theorem revoked_backend_blocks_next_provider_assembly :
     let revoked := apply pluginBackendFixture
-      (.revoke ⟨"configuration", "backend", "reader", .actor "agent"⟩)
+      (.revoke ⟨"shared_inference_backends", "backend", "reader", .actor "agent"⟩)
     providerConfigurationVisible revoked "agent"
-      [("configuration", "profile"), ("configuration", "backend")] = false := by native_decide
+      [("configuration", "profile"), ("shared_inference_backends", "backend")] = false := by native_decide
 
 /-- A selected Agent can read the Backend but not the runtime credential. -/
 theorem selected_agent_reads_metadata_without_secret :
-    [Household.allowed 5 backendCredentialFixture "agent" "configuration" "backend" "read",
-     Household.allowed 5 backendCredentialFixture "agent" "configuration" "backend" "update",
+    [Household.allowed 5 backendCredentialFixture "agent" "shared_inference_backends" "backend" "read",
+     Household.allowed 5 backendCredentialFixture "agent" "shared_inference_backends" "backend" "update",
      Household.allowed 5 backendCredentialFixture "agent" "secret_configuration" "credential" "read",
      Household.allowed 5 backendCredentialFixture "runtime" "secret_configuration" "credential" "read",
      Household.allowed 5 backendCredentialFixture "user" "secret_configuration" "credential" "update"] =

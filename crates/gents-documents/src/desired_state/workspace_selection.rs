@@ -30,7 +30,8 @@ async fn links(
     else {
         return Ok(BTreeSet::new());
     };
-    let callback: crate::Callback = serde_json::from_value(value.clone())?;
+    let callback: crate::Callback =
+        serde_json::from_value(super::projection::strip_tenant_metadata(&value))?;
     if !callback.enabled {
         return Ok(BTreeSet::new());
     }

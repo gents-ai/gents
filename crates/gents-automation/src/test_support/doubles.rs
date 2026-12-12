@@ -718,6 +718,14 @@ impl CommandHost for SpyCommandHost {
             .push((trigger_id.to_owned(), reason.to_owned()));
         Box::pin(async { Ok(()) })
     }
+
+    fn check_task_launch_allowed<'a>(
+        &'a self,
+        _node_did: &'a str,
+        _task_id: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<bool>> {
+        Box::pin(async { Ok(true) })
+    }
 }
 
 pub(crate) type ReconciliationRecord = (u64, String, Result<(), String>);

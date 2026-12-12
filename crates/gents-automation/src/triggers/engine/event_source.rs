@@ -102,12 +102,27 @@ struct GroupTimer {
     quiesced: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ActorTriggerKey {
+    collection: String,
+    trigger_id: String,
+    actor_did: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct SuppressedDocKey {
+    collection: String,
+    trigger_id: String,
+    actor_did: String,
+    doc_id: String,
+}
+
 #[derive(Default)]
 struct DeliveryBuild {
     intents: Vec<FireIntent>,
     correlation_pending: bool,
     unsettled: bool,
-    settled_trigger_ids: Vec<String>,
+    settled_triggers: Vec<(String, String)>,
     deferred: Vec<(String, String)>,
 }
 
@@ -131,8 +146,8 @@ pub struct EventSource {
     cancel: CancellationToken,
     source_schema_cache: SourceSchemaCache,
     collection_id_to_name: RapidHashMap<String, String>,
-    seen_docs: RapidHashMap<String, RapidHashSet<String>>,
-    partially_seen_triggers: RapidHashMap<SourceDocumentKey, RapidHashSet<String>>,
+    seen_docs: RapidHashMap<ActorTriggerKey, RapidHashSet<String>>,
+    suppressed_docs: RapidHashMap<SuppressedDocKey, u64>,
     startup_deferred_documents: RapidHashSet<SourceDocumentKey>,
     pub(super) deferrals: super::deferred_delivery::DeferralWatch,
     pending_intents: Mutex<VecDeque<FireIntent>>,
@@ -192,6 +207,48 @@ impl SourceSchemaCache {
         guard.insert(collection.to_string(), fields.clone());
         Ok(fields)
     }
+}
+
+/// Checks whether the source document's tenant (when its collection declares
+/// `tenant_id` and the document carries a non-empty `tenant_id`) is active on
+/// `node`. Non-tenant-scoped collections and node-tier documents return `true`;
+/// suspended tenant documents return `false` so `decide_actor_probe` skips
+/// delivery (`SkipTenantSuspended`).
+pub(crate) async fn source_doc_tenant_active(
+    schema_cache: &SourceSchemaCache,
+    node: &Arc<EmbeddedNode>,
+    access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    collection: &str,
+    doc_id: &str,
+) -> bool {
+    let Ok(fields) = schema_cache.fields_for(collection, node).await else {
+        return true;
+    };
+    if !fields.iter().any(|field| field == "tenant_id") {
+        return true;
+    }
+    let query = format!(
+        r#"{{ {collection}(filter: {{ _docID: {{ _eq: "{}" }} }}, limit: 1) {{ tenant_id }} }}"#,
+        gents_store::graphql::escape_graphql_string(doc_id),
+    );
+    let Ok(response) = access.execute(&query).await else {
+        return false;
+    };
+    let rows = gents_protocol::graphql::graphql_rows_from_response(&response, collection);
+    let Some(row) = rows.first() else {
+        return true;
+    };
+    let tenant_id = row
+        .get("tenant_id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    if tenant_id.is_empty() {
+        return true;
+    }
+    gents_store::identity::is_tenant_active(node, node_did, tenant_id)
+        .await
+        .unwrap_or(false)
 }
 
 /// The introspection query for a collection's own fields. `collection` names
@@ -278,7 +335,7 @@ impl EventSource {
             last_refusal_scan: None,
             durable_after_trigger: None,
             seen_docs: RapidHashMap::new(),
-            partially_seen_triggers: RapidHashMap::new(),
+            suppressed_docs: RapidHashMap::new(),
             startup_deferred_documents: RapidHashSet::new(),
             deferrals: Default::default(),
             pending_intents: Mutex::new(VecDeque::new()),
@@ -478,6 +535,15 @@ impl EventSource {
                 .get(trigger_id)
                 .is_some_and(|current| current == fingerprint)
         });
+        let active_all_trigger_ids: RapidHashSet<&str> = snapshot
+            .active_event_triggers()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        self.suppressed_docs
+            .retain(|key, _| active_all_trigger_ids.contains(key.trigger_id.as_str()));
+        self.seen_docs
+            .retain(|key, _| active_all_trigger_ids.contains(key.trigger_id.as_str()));
 
         for trigger in snapshot.active_event_triggers().values() {
             if trigger.event_kind != "created"
@@ -662,12 +728,6 @@ impl EventSource {
         snapshot: &ActiveRuntimeSnapshot,
     ) -> anyhow::Result<()> {
         gents_store::graphql::validate_collection_identifier(collection)?;
-        let trigger_ids = snapshot
-            .active_event_triggers()
-            .values()
-            .filter(|trigger| trigger.source_collection == collection)
-            .map(|trigger| trigger.trigger_id.clone())
-            .collect::<RapidHashSet<_>>();
         let mut correlation_probes: BTreeMap<(String, Option<String>, String), Vec<String>> =
             BTreeMap::new();
         let mut actors = std::collections::BTreeSet::new();
@@ -697,7 +757,18 @@ impl EventSource {
         for (_, _, field) in correlation_probes.keys() {
             gents_store::graphql::validate_graphql_name(field)?;
         }
-        let mut doc_ids = RapidHashSet::new();
+        let mut triggers_by_actor: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for trigger in snapshot
+            .active_event_triggers()
+            .values()
+            .filter(|trigger| trigger.source_collection == collection)
+        {
+            triggers_by_actor
+                .entry(trigger.task.agent_did.clone())
+                .or_default()
+                .push(trigger.trigger_id.clone());
+        }
+        let mut visible_by_actor: BTreeMap<String, RapidHashSet<String>> = BTreeMap::new();
         let mut deferred_by_doc: RapidHashMap<String, RapidHashSet<String>> = RapidHashMap::new();
         for actor in actors {
             let access = self.agent_access(snapshot, &actor)?;
@@ -707,25 +778,19 @@ impl EventSource {
                 rows = super::event_delivery::source_scan::load_source_rows(&access, collection,
                     (collection == "CallbackResult").then_some("parent_linked"), None) => rows?,
             };
+            let actor_seen = visible_by_actor.entry(actor.clone()).or_default();
             for row in rows {
                 let id = row["_docID"]
                     .as_str()
                     .context("event source seed lacks document ID")?;
                 if collection == "CallbackResult" && row["parent_linked"].as_bool() != Some(true) {
-                    let pending = snapshot
-                        .active_event_triggers()
-                        .values()
-                        .filter(|trigger| {
-                            trigger.source_collection == collection
-                                && trigger.task.agent_did == actor
-                        })
-                        .map(|trigger| trigger.trigger_id.clone());
+                    let pending = triggers_by_actor.get(&actor).into_iter().flatten().cloned();
                     deferred_by_doc
                         .entry(id.to_owned())
                         .or_default()
                         .extend(pending);
                 } else {
-                    doc_ids.insert(id.to_owned());
+                    actor_seen.insert(id.to_owned());
                 }
             }
         }
@@ -762,20 +827,34 @@ impl EventSource {
                 }
             }
         }
-        for (doc_id, pending_trigger_ids) in &deferred_by_doc {
+        for doc_id in deferred_by_doc.keys() {
             self.startup_deferred_documents.insert(SourceDocumentKey {
                 source_collection: collection.to_owned(),
                 source_doc_id: doc_id.clone(),
             });
-            doc_ids.remove(doc_id);
-            self.mark_triggers_seen(
-                collection,
-                doc_id,
-                trigger_ids
-                    .difference(pending_trigger_ids)
-                    .cloned()
-                    .collect::<Vec<_>>(),
-            );
+        }
+        for (actor, actor_doc_ids) in visible_by_actor {
+            let Some(actor_triggers) = triggers_by_actor.get(&actor) else {
+                continue;
+            };
+            for trigger_id in actor_triggers {
+                let entry = self
+                    .seen_docs
+                    .entry(ActorTriggerKey {
+                        collection: collection.to_owned(),
+                        trigger_id: trigger_id.clone(),
+                        actor_did: actor.clone(),
+                    })
+                    .or_default();
+                for doc_id in &actor_doc_ids {
+                    let is_deferred_for_trigger = deferred_by_doc
+                        .get(doc_id)
+                        .is_some_and(|pending| pending.contains(trigger_id));
+                    if !is_deferred_for_trigger {
+                        entry.insert(doc_id.clone());
+                    }
+                }
+            }
         }
         let deferred = deferred_by_doc.len();
         if deferred > 0 {
@@ -785,10 +864,6 @@ impl EventSource {
                 "event source left pre-existing docs with incomplete correlation eligible for a follow-up update",
             );
         }
-        self.seen_docs
-            .entry(collection.to_string())
-            .or_default()
-            .extend(doc_ids);
         Ok(())
     }
 
@@ -827,55 +902,100 @@ impl EventSource {
         Err(last_error.expect("seed retry loop always attempts at least once"))
     }
 
+    #[cfg(test)]
     pub(super) fn has_seen(&self, collection: &str, doc_id: &str) -> bool {
         self.seen_docs
-            .get(collection)
+            .iter()
+            .any(|(key, docs)| key.collection == collection && docs.contains(doc_id))
+    }
+
+    fn has_seen_trigger_for_actor(
+        &self,
+        collection: &str,
+        trigger_id: &str,
+        actor_did: &str,
+        doc_id: &str,
+    ) -> bool {
+        self.seen_docs
+            .get(&ActorTriggerKey {
+                collection: collection.to_owned(),
+                trigger_id: trigger_id.to_owned(),
+                actor_did: actor_did.to_owned(),
+            })
             .is_some_and(|docs| docs.contains(doc_id))
     }
 
-    fn mark_seen(&mut self, collection: &str, doc_id: &str) {
-        self.startup_deferred_documents.remove(&SourceDocumentKey {
-            source_collection: collection.to_owned(),
-            source_doc_id: doc_id.to_owned(),
-        });
-        self.seen_docs
-            .entry(collection.to_string())
-            .or_default()
-            .insert(doc_id.to_string());
-        self.partially_seen_triggers.remove(&SourceDocumentKey {
-            source_collection: collection.to_string(),
-            source_doc_id: doc_id.to_string(),
-        });
-    }
-
-    fn has_seen_trigger(&self, collection: &str, doc_id: &str, trigger_id: &str) -> bool {
-        self.has_seen(collection, doc_id)
-            || self
-                .partially_seen_triggers
-                .get(&SourceDocumentKey {
-                    source_collection: collection.to_string(),
-                    source_doc_id: doc_id.to_string(),
-                })
-                .is_some_and(|trigger_ids| trigger_ids.contains(trigger_id))
-    }
-
-    fn mark_triggers_seen(
+    fn mark_trigger_seen_for_actor(
         &mut self,
         collection: &str,
+        trigger_id: &str,
+        actor_did: &str,
         doc_id: &str,
-        trigger_ids: impl IntoIterator<Item = String>,
     ) {
-        let trigger_ids = trigger_ids.into_iter().collect::<Vec<_>>();
-        if trigger_ids.is_empty() {
-            return;
-        }
-        self.partially_seen_triggers
-            .entry(SourceDocumentKey {
-                source_collection: collection.to_string(),
-                source_doc_id: doc_id.to_string(),
+        self.seen_docs
+            .entry(ActorTriggerKey {
+                collection: collection.to_owned(),
+                trigger_id: trigger_id.to_owned(),
+                actor_did: actor_did.to_owned(),
             })
             .or_default()
-            .extend(trigger_ids);
+            .insert(doc_id.to_owned());
+        self.suppressed_docs.remove(&SuppressedDocKey {
+            collection: collection.to_owned(),
+            trigger_id: trigger_id.to_owned(),
+            actor_did: actor_did.to_owned(),
+            doc_id: doc_id.to_owned(),
+        });
+    }
+
+    pub(super) fn is_suppressed_at_rev(
+        &self,
+        collection: &str,
+        trigger_id: &str,
+        actor_did: &str,
+        doc_id: &str,
+        auth_rev: u64,
+    ) -> bool {
+        self.suppressed_docs.get(&SuppressedDocKey {
+            collection: collection.to_owned(),
+            trigger_id: trigger_id.to_owned(),
+            actor_did: actor_did.to_owned(),
+            doc_id: doc_id.to_owned(),
+        }) == Some(&auth_rev)
+    }
+
+    pub(super) fn mark_suppressed_at_rev(
+        &mut self,
+        collection: &str,
+        trigger_id: &str,
+        actor_did: &str,
+        doc_id: &str,
+        auth_rev: u64,
+    ) {
+        self.suppressed_docs.insert(
+            SuppressedDocKey {
+                collection: collection.to_owned(),
+                trigger_id: trigger_id.to_owned(),
+                actor_did: actor_did.to_owned(),
+                doc_id: doc_id.to_owned(),
+            },
+            auth_rev,
+        );
+    }
+
+    pub(super) fn clear_suppressed(
+        &mut self,
+        collection: &str,
+        trigger_id: &str,
+        actor_did: &str,
+        doc_id: &str,
+    ) {
+        self.suppressed_docs.remove(&SuppressedDocKey {
+            collection: collection.to_owned(),
+            trigger_id: trigger_id.to_owned(),
+            actor_did: actor_did.to_owned(),
+            doc_id: doc_id.to_owned(),
+        });
     }
 
     pub(super) fn agent_access(
@@ -901,18 +1021,21 @@ impl EventSource {
         doc_id: &str,
         build: &DeliveryBuild,
     ) {
+        for (trigger_id, actor_did) in &build.settled_triggers {
+            self.deferrals.settled(collection, doc_id, trigger_id);
+            self.mark_trigger_seen_for_actor(collection, trigger_id, actor_did, doc_id);
+        }
         if build.correlation_pending || build.unsettled {
-            for trigger_id in &build.settled_trigger_ids {
-                self.deferrals.settled(collection, doc_id, trigger_id);
-            }
             for (trigger_id, field) in &build.deferred {
                 self.deferrals
                     .deferred(collection, doc_id, trigger_id, field);
             }
-            self.mark_triggers_seen(collection, doc_id, build.settled_trigger_ids.clone());
         } else {
             self.deferrals.settled_document(collection, doc_id);
-            self.mark_seen(collection, doc_id);
+            self.startup_deferred_documents.remove(&SourceDocumentKey {
+                source_collection: collection.to_owned(),
+                source_doc_id: doc_id.to_owned(),
+            });
         }
     }
 
@@ -1772,7 +1895,7 @@ impl EventSource {
     /// Candidates are ordered by `trigger_id` for determinism so tests and
     /// dispatch order are stable across ticks.
     async fn build_intents_for_all_matching(
-        &self,
+        &mut self,
         snapshot: &ActiveRuntimeSnapshot,
         collection_name: &str,
         source_doc_id: &str,
@@ -1797,27 +1920,70 @@ impl EventSource {
     }
 
     async fn build_intents_for_candidates(
-        &self,
+        &mut self,
         snapshot: &ActiveRuntimeSnapshot,
         collection_name: &str,
         source_doc_id: &str,
         candidates: Vec<gents_documents::automation::ResolvedEventTrigger>,
         use_seen: bool,
     ) -> DeliveryBuild {
+        use gents_documents::event_source_cursor::{
+            decide_actor_probe, ActorProbeAction, ProbeMode, ProbeOutcomeKind,
+        };
         let mut build = DeliveryBuild {
             intents: Vec::with_capacity(candidates.len()),
             correlation_pending: false,
             unsettled: false,
-            settled_trigger_ids: Vec::with_capacity(candidates.len()),
+            settled_triggers: Vec::with_capacity(candidates.len()),
             deferred: Vec::new(),
         };
         for trigger in candidates {
+            let actor_did = trigger.task.agent_did.clone();
             if use_seen
-                && self.has_seen_trigger(collection_name, source_doc_id, &trigger.trigger_id)
+                && self.has_seen_trigger_for_actor(
+                    collection_name,
+                    &trigger.trigger_id,
+                    &actor_did,
+                    source_doc_id,
+                )
             {
                 continue;
             }
-            let access = match self.agent_access(snapshot, &trigger.task.agent_did) {
+            let observed_auth_rev = gents_store::subscription_source::current_auth_rev(&self.node);
+            let tenant_active = match Self::delivery(snapshot, &trigger) {
+                Ok(delivery) => gents_store::identity::agent_dispatch_tenant_active(
+                    &self.node,
+                    delivery.owner(),
+                    &actor_did,
+                )
+                .await
+                .unwrap_or(false),
+                Err(_) => true,
+            };
+            let suppressed = self.is_suppressed_at_rev(
+                collection_name,
+                &trigger.trigger_id,
+                &actor_did,
+                source_doc_id,
+                observed_auth_rev,
+            );
+            match decide_actor_probe(
+                ProbeMode::BoundedAtAuthRev,
+                tenant_active,
+                true,
+                false,
+                suppressed,
+                ProbeOutcomeKind::VisibleMatch,
+            ) {
+                ActorProbeAction::SkipTenantSuspended
+                | ActorProbeAction::SkipAlreadySeen
+                | ActorProbeAction::SkipSuppressedAtCurrentAuthRev => {
+                    build.unsettled = true;
+                    continue;
+                }
+                _ => {}
+            }
+            let access = match self.agent_access(snapshot, &actor_did) {
                 Ok(access) => access,
                 Err(error) => {
                     tracing::warn!(
@@ -1853,32 +2019,8 @@ impl EventSource {
                     continue;
                 }
             }
-            match self.probe_filter(&access, source_doc_id, &trigger).await {
-                Ok(probe) => {
-                    match gents_documents::event_source_cursor::probe_action(probe.outcome()) {
-                        gents_documents::event_source_cursor::ProbeAction::Deliver => {}
-                        gents_documents::event_source_cursor::ProbeAction::SettleFilterMiss => {
-                            tracing::trace!(
-                                trigger_id = %trigger.trigger_id,
-                                source_collection = %collection_name,
-                                %source_doc_id,
-                                "event source: filter miss, skipping this trigger",
-                            );
-                            build.settled_trigger_ids.push(trigger.trigger_id.clone());
-                            continue;
-                        }
-                        gents_documents::event_source_cursor::ProbeAction::DeferUnreadable => {
-                            tracing::trace!(
-                                trigger_id = %trigger.trigger_id,
-                                source_collection = %collection_name,
-                                %source_doc_id,
-                                "event source: source document unreadable by selected Agent; deferring",
-                            );
-                            build.unsettled = true;
-                            continue;
-                        }
-                    }
-                }
+            let probe_outcome = match self.probe_filter(&access, source_doc_id, &trigger).await {
+                Ok(probe) => ProbeOutcomeKind::from_source_probe(probe.outcome()),
                 Err(err) => {
                     tracing::warn!(
                         trigger_id = %trigger.trigger_id,
@@ -1887,6 +2029,87 @@ impl EventSource {
                         %err,
                         "event source: filter probe failed; deferring this trigger",
                     );
+                    ProbeOutcomeKind::TransientError
+                }
+            };
+            let source_tenant_active = if matches!(
+                probe_outcome,
+                ProbeOutcomeKind::VisibleMatch | ProbeOutcomeKind::VisibleMiss
+            ) {
+                match Self::delivery(snapshot, &trigger) {
+                    Ok(delivery) => {
+                        source_doc_tenant_active(
+                            &self.source_schema_cache,
+                            &self.node,
+                            &access,
+                            delivery.owner(),
+                            collection_name,
+                            source_doc_id,
+                        )
+                        .await
+                    }
+                    Err(_) => true,
+                }
+            } else {
+                true
+            };
+            match decide_actor_probe(
+                ProbeMode::BoundedAtAuthRev,
+                tenant_active,
+                source_tenant_active,
+                false,
+                false,
+                probe_outcome,
+            ) {
+                ActorProbeAction::Deliver => {
+                    self.clear_suppressed(
+                        collection_name,
+                        &trigger.trigger_id,
+                        &actor_did,
+                        source_doc_id,
+                    );
+                }
+                ActorProbeAction::SettleFilterMiss => {
+                    tracing::trace!(
+                        trigger_id = %trigger.trigger_id,
+                        source_collection = %collection_name,
+                        %source_doc_id,
+                        "event source: filter miss, skipping this trigger",
+                    );
+                    self.clear_suppressed(
+                        collection_name,
+                        &trigger.trigger_id,
+                        &actor_did,
+                        source_doc_id,
+                    );
+                    build
+                        .settled_triggers
+                        .push((trigger.trigger_id.clone(), actor_did));
+                    continue;
+                }
+                ActorProbeAction::SuppressAtCurrentAuthRev => {
+                    tracing::trace!(
+                        trigger_id = %trigger.trigger_id,
+                        source_collection = %collection_name,
+                        %source_doc_id,
+                        observed_auth_rev,
+                        "event source: source document not visible to selected Agent; suppressing until auth_rev changes",
+                    );
+                    self.mark_suppressed_at_rev(
+                        collection_name,
+                        &trigger.trigger_id,
+                        &actor_did,
+                        source_doc_id,
+                        observed_auth_rev,
+                    );
+                    build.unsettled = true;
+                    continue;
+                }
+                ActorProbeAction::RetryTransient
+                | ActorProbeAction::DeferUnreadableSpin
+                | ActorProbeAction::SkipTenantSuspended
+                | ActorProbeAction::SkipAlreadySeen
+                | ActorProbeAction::SkipSuppressedAtCurrentAuthRev => {
                     build.unsettled = true;
                     continue;
                 }
@@ -1944,7 +2167,9 @@ impl EventSource {
                 {
                     build.intents.push(intent);
                 }
-                build.settled_trigger_ids.push(trigger.trigger_id.clone());
+                build
+                    .settled_triggers
+                    .push((trigger.trigger_id.clone(), actor_did));
                 continue;
             }
 
@@ -1961,7 +2186,9 @@ impl EventSource {
                         %error,
                         "event source trigger-context snapshot failed; skipping fire",
                     );
-                    build.settled_trigger_ids.push(trigger.trigger_id.clone());
+                    build
+                        .settled_triggers
+                        .push((trigger.trigger_id.clone(), actor_did));
                     continue;
                 }
             };
@@ -2021,7 +2248,9 @@ impl EventSource {
                     );
                 }),
             });
-            build.settled_trigger_ids.push(trigger.trigger_id.clone());
+            build
+                .settled_triggers
+                .push((trigger.trigger_id.clone(), actor_did));
         }
         build
     }
@@ -2300,15 +2529,6 @@ impl EventSource {
             self.durable_ready = true;
             self.release_parked_document(&collection_name, &doc_id)
                 .await;
-
-            if self.has_seen(&collection_name, &doc_id) {
-                tracing::debug!(
-                    source_collection = %collection_name,
-                    source_doc_id = %doc_id,
-                    "event source treating non-first-seen event as update; skipping",
-                );
-                continue;
-            }
 
             let mut build = self
                 .build_intents_for_all_matching(

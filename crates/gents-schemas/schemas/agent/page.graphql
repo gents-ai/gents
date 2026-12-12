@@ -1,9 +1,10 @@
 # A desktop page held on the node: one ES module and an optional stylesheet the
 # desktop evaluates in a sandboxed frame. `data` holds {"surfaces": [{surface,
 # tools}]}: the only datastore tools the page may run.
-type Page @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "page_id"], unique: true) {
+type Page @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "tenant_id", "page_id"], unique: true) {
     page_id: String @index
     node_did: String @index
+    tenant_id: String @index @immutable
     display_name: String
     description: String
     module: String

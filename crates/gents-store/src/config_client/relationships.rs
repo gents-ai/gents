@@ -317,6 +317,7 @@ impl ConfigAccess {
                 } else if detached_baseline.is_some() {
                     fence.record_detached_grant(&tuple);
                 }
+                crate::subscription_source::bump_local_auth_rev(&node);
                 if let Some((doc, member)) = deliberate {
                     crate::identity::close_owed_removal(&node, &doc, &member).await?;
                 }

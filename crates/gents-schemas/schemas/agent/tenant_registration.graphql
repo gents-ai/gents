@@ -1,0 +1,8 @@
+type TenantRegistration @policy(id: "$household", resource: "tenant_registrations") @index(fields: ["node_did", "tenant_id"], unique: true) {
+    tenant_id: String @index @immutable
+    node_did: String @index @immutable
+    tenant_doc_id: String @index @immutable
+    status: String @index
+    created_at: String @immutable
+    updated_at: DateTime @index(direction: DESC)
+}

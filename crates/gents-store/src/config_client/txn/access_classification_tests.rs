@@ -176,6 +176,9 @@ fn wrapped(wrapper: &str, failure: AccessFailure, erasure: Erasure) -> AccessCla
             erasure,
             crate::schema::catalog::HostAdmissionError::Config(access),
         ),
+        "tenant_error_store" => {
+            classify_erased(erasure, crate::identity::TenantError::Store(access))
+        }
         other => panic!(
             "store owner variant {other} has no constructor here; add it with its \
              `AccessClassification.StoreWrapper` constructor"

@@ -3,9 +3,7 @@ use gents_protocol::canonical::is_retired_reserved_id;
 use gents_protocol::event_delivery::EventConsumer;
 
 use crate::event_source_cursor::{self, CursorRecord, ResolvedConsumerBinding};
-use crate::{
-    read_desired_state_document_in_txn, read_desired_state_record_in_txn, ConfigurationNodeBinding,
-};
+use crate::{read_desired_state_document_in_txn, ConfigurationNodeBinding};
 use crate::{
     Callback, CallbackBinding, ConcurrencyMode, EventSource, MissingReference, Task, Trigger,
     TriggerSource,
@@ -27,30 +25,45 @@ async fn trigger_binding_with_ids(
     owner: &str,
     trigger_id: &str,
 ) -> Result<(String, Trigger, String, EventSource)> {
-    let (trigger_doc, value) =
-        read_desired_state_record_in_txn(txn, Collection::Trigger, owner, trigger_id)
-            .await?
-            .context("cursor trigger disappeared")?;
-    let trigger: Trigger = serde_json::from_value(value)?;
+    let (tenant_id, raw_trigger_id) = crate::automation::split_scoped_automation_key(trigger_id);
+    let (trigger_doc, value) = crate::desired_state::read_record_scoped(
+        txn,
+        Collection::Trigger,
+        owner,
+        tenant_id,
+        raw_trigger_id,
+    )
+    .await?
+    .context("cursor trigger disappeared")?;
+    let trigger: Trigger = serde_json::from_value(
+        crate::desired_state::projection::strip_tenant_metadata(&value),
+    )?;
     let TriggerSource::Event { event_source_id } = &trigger.source else {
         anyhow::bail!("arrival cursor requires an event trigger")
     };
-    let (source_doc, source) =
-        read_desired_state_record_in_txn(txn, Collection::EventSource, owner, event_source_id)
-            .await?
-            .ok_or_else(|| MissingReference {
-                collection: Collection::Trigger,
-                id: trigger_id.to_owned(),
-                field: "source.event_source_id".into(),
-                target: Collection::EventSource,
-                target_id: event_source_id.clone(),
-                node_did: owner.to_owned(),
-            })?;
+    let (source_doc, source) = crate::desired_state::read_record_scoped(
+        txn,
+        Collection::EventSource,
+        owner,
+        tenant_id,
+        event_source_id,
+    )
+    .await?
+    .ok_or_else(|| MissingReference {
+        collection: Collection::Trigger,
+        id: trigger_id.to_owned(),
+        field: "source.event_source_id".into(),
+        target: Collection::EventSource,
+        target_id: event_source_id.clone(),
+        node_did: owner.to_owned(),
+    })?;
     Ok((
         trigger_doc,
         trigger,
         source_doc,
-        serde_json::from_value(source)?,
+        serde_json::from_value(crate::desired_state::projection::strip_tenant_metadata(
+            &source,
+        ))?,
     ))
 }
 
@@ -61,24 +74,49 @@ struct ResolvedConsumer {
     agent_did: String,
 }
 
-async fn trigger_agent(txn: &ConfigApplyTxn<'_>, owner: &str, trigger: &Trigger) -> Result<String> {
-    Ok(trigger_task(txn, owner, trigger).await?.agent_did)
+async fn trigger_agent(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &str,
+    tenant_id: &str,
+    trigger: &Trigger,
+) -> Result<String> {
+    Ok(trigger_task(txn, owner, tenant_id, trigger)
+        .await?
+        .agent_did)
 }
 
-async fn trigger_task(txn: &ConfigApplyTxn<'_>, owner: &str, trigger: &Trigger) -> Result<Task> {
-    Ok(trigger_task_with_id(txn, owner, trigger).await?.1)
+async fn trigger_task(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &str,
+    tenant_id: &str,
+    trigger: &Trigger,
+) -> Result<Task> {
+    Ok(trigger_task_with_id(txn, owner, tenant_id, trigger)
+        .await?
+        .1)
 }
 
 async fn trigger_task_with_id(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
+    tenant_id: &str,
     trigger: &Trigger,
 ) -> Result<(String, Task)> {
-    let (doc, task) =
-        read_desired_state_record_in_txn(txn, Collection::Task, owner, &trigger.task_id)
-            .await?
-            .context("trigger Task is unavailable")?;
-    Ok((doc, serde_json::from_value(task)?))
+    let (doc, task) = crate::desired_state::read_record_scoped(
+        txn,
+        Collection::Task,
+        owner,
+        tenant_id,
+        &trigger.task_id,
+    )
+    .await?
+    .context("trigger Task is unavailable")?;
+    Ok((
+        doc,
+        serde_json::from_value(crate::desired_state::projection::strip_tenant_metadata(
+            &task,
+        ))?,
+    ))
 }
 
 async fn callback_binding(
@@ -116,8 +154,9 @@ async fn event_binding(
 ) -> Result<ResolvedConsumer> {
     match consumer {
         EventConsumer::Trigger { trigger_id } => {
+            let (tenant_id, _) = crate::automation::split_scoped_automation_key(trigger_id);
             let (trigger, source) = trigger_binding(txn, owner, trigger_id).await?;
-            let agent_did = trigger_agent(txn, owner, &trigger).await?;
+            let agent_did = trigger_agent(txn, owner, tenant_id, &trigger).await?;
             Ok(ResolvedConsumer {
                 enabled: trigger.enabled,
                 serial: trigger.concurrency == Some(ConcurrencyMode::Serial),
@@ -153,12 +192,21 @@ async fn consumer_agent(
 ) -> Result<String> {
     match consumer {
         EventConsumer::Trigger { trigger_id } => {
-            let trigger =
-                read_desired_state_document_in_txn(txn, Collection::Trigger, owner, trigger_id)
-                    .await?
-                    .context("cursor Trigger is unavailable")?;
-            let trigger: Trigger = serde_json::from_value(trigger)?;
-            trigger_agent(txn, owner, &trigger).await
+            let (tenant_id, raw_trigger_id) =
+                crate::automation::split_scoped_automation_key(trigger_id);
+            let (_, trigger) = crate::desired_state::read_record_scoped(
+                txn,
+                Collection::Trigger,
+                owner,
+                tenant_id,
+                raw_trigger_id,
+            )
+            .await?
+            .context("cursor Trigger is unavailable")?;
+            let trigger: Trigger = serde_json::from_value(
+                crate::desired_state::projection::strip_tenant_metadata(&trigger),
+            )?;
+            trigger_agent(txn, owner, tenant_id, &trigger).await
         }
         EventConsumer::CallbackBinding { binding_id } => {
             let binding = read_desired_state_document_in_txn(
@@ -244,6 +292,7 @@ pub(crate) async fn seed_referencing_consumers(
     let triggers = Query::select(
         Selection::new()
             .field(trigger_fields::TRIGGER_ID)
+            .field(trigger_fields::TENANT_ID)
             .field(trigger_fields::SOURCE),
     )
     .filter(Filter::eq(trigger_fields::NODE_DID, owner));
@@ -271,8 +320,9 @@ pub(crate) async fn seed_referencing_consumers(
             if is_retired_reserved_id(trigger_id) {
                 continue;
             }
+            let tenant_id = row["tenant_id"].as_str().unwrap_or("");
             let consumer = EventConsumer::Trigger {
-                trigger_id: trigger_id.to_owned(),
+                trigger_id: crate::automation::scoped_automation_key(tenant_id, trigger_id),
             };
             load_or_seed_with_node_binding(txn, owner, &consumer, node_binding).await?;
         }
@@ -309,10 +359,16 @@ pub(crate) async fn seed_planned_consumers(
                 seed_referencing_consumers(txn, owner, id, node_binding).await?;
             }
             Collection::Trigger => {
-                let trigger: Trigger = serde_json::from_value(document.update.clone())?;
+                let tenant_id = crate::desired_state::plan::document_tenant_id(
+                    document.collection,
+                    &document.add,
+                );
+                let trigger: Trigger = serde_json::from_value(
+                    crate::desired_state::projection::strip_tenant_metadata(&document.update),
+                )?;
                 if matches!(trigger.source, TriggerSource::Event { .. }) {
                     let consumer = EventConsumer::Trigger {
-                        trigger_id: id.to_owned(),
+                        trigger_id: crate::automation::scoped_automation_key(tenant_id, id),
                     };
                     load_or_seed_with_node_binding(txn, owner, &consumer, node_binding).await?;
                 }
@@ -336,9 +392,11 @@ pub async fn validate_event_admission(
     fire: &gents_protocol::trigger_delivery::TriggerFire,
     expected_generation: &serde_json::Value,
 ) -> Result<()> {
+    let (tenant_id, _) = crate::automation::split_scoped_automation_key(&fire.identity.trigger_id);
     let (trigger_doc, trigger, source_doc, source) =
         trigger_binding_with_ids(txn, &fire.identity.owner_did, &fire.identity.trigger_id).await?;
-    let (task_doc, task) = trigger_task_with_id(txn, &fire.identity.owner_did, &trigger).await?;
+    let (task_doc, task) =
+        trigger_task_with_id(txn, &fire.identity.owner_did, tenant_id, &trigger).await?;
     anyhow::ensure!(
         txn.actor_did() == Some(task.agent_did.as_str()),
         "event trigger selected Agent changed before admission"

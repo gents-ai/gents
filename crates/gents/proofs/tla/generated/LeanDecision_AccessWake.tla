@@ -4,7 +4,7 @@ EXTENDS TLC
 
 \* Lean `AccessWake.listens`.
 listens_table ==
-  (<<"node_store">> :> FALSE
+  (<<"node_store">> :> TRUE
    @@ <<"embedded_vera">> :> TRUE)
 
 listens(provider) ==

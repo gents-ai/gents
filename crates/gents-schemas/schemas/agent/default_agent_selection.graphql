@@ -1,5 +1,6 @@
-type DefaultAgentSelection @policy(id: "$household", resource: "default_agent_selections") {
-    node_did: String @index(unique: true)
+type DefaultAgentSelection @policy(id: "$household", resource: "default_agent_selections") @index(fields: ["node_did", "tenant_id"], unique: true) {
+    node_did: String @index
+    tenant_id: String @index @immutable
     default_agent_did: String @index
     updated_at: DateTime @index(direction: DESC)
 }

@@ -848,8 +848,7 @@ pub fn periodic(provider: DocumentAcp, _: Periodic) -> PeriodicLoop {
 /// `provider` also waits for access changes (`AccessWake.listens`).
 pub fn access_wakes(provider: DocumentAcp) -> bool {
     match provider {
-        DocumentAcp::Local => false,
-        DocumentAcp::Vera => true,
+        DocumentAcp::Local | DocumentAcp::Vera => true,
     }
 }
 

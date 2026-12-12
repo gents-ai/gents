@@ -56,11 +56,20 @@ impl ConfigCommandTool {
                     "shared applies only to a Context or Tools; see [\"help\",\"tools\"]"
                 );
                 let patch = parse_patch(&rest, target)?;
+                let is_node_tier = self.caller_is_node_tier().await?;
                 let mut request = match target {
-                    SelfConfigTarget::Tools => refuse_unadmitted_tools_save(tools_request(&core, patch), core.held_grants().clone(), allow_drop, core.is_foreign_target(), {
-                        let plugins = self.plugins.clone();
-                        move |plugin: &str| plugins.installed_record(plugin).map(|_| ())
-                    }),
+                    SelfConfigTarget::Tools => refuse_unadmitted_tools_save(
+                        tools_request(&core, patch),
+                        core.held_grants().clone(),
+                        self.holds_catalog_grant(),
+                        is_node_tier,
+                        allow_drop,
+                        core.is_foreign_target(),
+                        {
+                            let plugins = self.plugins.clone();
+                            move |plugin: &str| plugins.installed_record(plugin).map(|_| ())
+                        },
+                    ),
                     SelfConfigTarget::InferenceBackend => backend_request(patch),
                     _ => unreachable!("bound resource"),
                 };

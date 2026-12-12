@@ -207,8 +207,8 @@ async fn credential_cooldown_and_account_error_naming() {
 
     // A disabled or removed row names the account.
     remove_credential(&access, did, &grok_id).await;
-    seed_credential(&access, did, grok, Utc::now() - Duration::minutes(1)).await;
-    set_label(&access, did, Some("label-a")).await;
+    seed_credential(&user_access, did, grok, Utc::now() - Duration::minutes(1)).await;
+    set_label(&user_access, did, Some("label-a")).await;
     let cached = lookup_oauth_credential_by_id(&node, &grok_id)
         .await
         .unwrap()
@@ -227,7 +227,7 @@ async fn credential_cooldown_and_account_error_naming() {
         "{disabled}"
     );
     assert!(disabled.contains("set-account"), "{disabled}");
-    remove_credential(&access, did, &grok_id).await;
+    remove_credential(&user_access, did, &grok_id).await;
     let removed = bearer
         .current_bearer()
         .await

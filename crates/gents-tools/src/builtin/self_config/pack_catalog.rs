@@ -2,11 +2,24 @@ use super::*;
 use gents_session::session::output_render::ordered;
 
 impl PackInstaller {
-    pub(super) async fn list(&self, limit: usize, cursor: Option<&str>) -> anyhow::Result<String> {
+    pub(super) async fn list(
+        &self,
+        is_node_admin: bool,
+        limit: usize,
+        cursor: Option<&str>,
+    ) -> anyhow::Result<String> {
         let access = self.core.access()?;
-        let listing = self.packs(&access).list(limit, cursor).await?;
+        let packs = self.packs(&access);
+        let (source, listing) = if is_node_admin {
+            ("store_and_installations", packs.list(limit, cursor).await?)
+        } else {
+            (
+                "acp_installations",
+                packs.list_acp_scoped(limit, cursor).await?,
+            )
+        };
         Ok(serde_json::to_string_pretty(&json!({
-            "source": "store_and_installations",
+            "source": source,
             "page": {
                 "limit": limit,
                 "total": listing.total,
@@ -15,7 +28,7 @@ impl PackInstaller {
                 "next_cursor": listing.next_cursor,
             },
             "items": listing.items,
-            "registry_lookup": "Use pack search to discover registry packages, then pack get NAMESPACE/NAME to inspect one. List shows installed packs and artifacts this home's store already holds.",
+            "registry_lookup": "Use pack search to discover registry packages, then pack get NAMESPACE/NAME to inspect one. List shows installed packs visible to this caller.",
         }))?)
     }
 

@@ -48,6 +48,7 @@ pub(super) enum MaterializeOutcome {
     FilterMiss,
     Unreadable,
     Inactive,
+    Suspended,
 }
 
 #[derive(Clone)]
@@ -111,6 +112,7 @@ impl CallbackEngine {
             loaded_bindings: Vec::new(),
             source_schema_cache: SourceSchemaCache::default(),
             seen_docs: RapidHashMap::new(),
+            suppressed_docs: RapidHashMap::new(),
             cursor_bindings: RapidHashMap::new(),
             settled_cursors: RapidHashMap::new(),
             #[cfg(test)]
@@ -396,6 +398,8 @@ impl CallbackEngine {
                 .get(binding_id)
                 .is_some_and(|current| current == fingerprint)
         });
+        self.suppressed_docs
+            .retain(|(binding_id, _, _, _), _| active_fingerprints.contains_key(binding_id));
         self.loaded_bindings = loaded_bindings;
         self.seen_docs
             .retain(|collection, _| group_collections.contains(collection));
@@ -711,9 +715,22 @@ impl CallbackEngine {
     }
 
     async fn deliver_binding_arrivals(&mut self, entry: &LoadedCallbackConfig) -> Result<()> {
+        use gents_documents::event_source_cursor::{
+            decide_actor_probe, ActorProbeAction, ProbeMode, ProbeOutcomeKind,
+        };
         let binding = &entry.binding;
         let source = &entry.source;
         let collection = source.source_collection.as_str();
+        if !gents_store::identity::agent_dispatch_tenant_active(
+            &self.node,
+            &binding.node_did,
+            &binding.agent_did,
+        )
+        .await
+        .unwrap_or(false)
+        {
+            return Ok(());
+        }
         let access = self.access_for_agent(&binding.agent_did)?;
         let consumer = EventConsumer::CallbackBinding {
             binding_id: binding.binding_id.clone(),
@@ -805,6 +822,32 @@ impl CallbackEngine {
                     }
                     continue;
                 }
+                let observed_auth_rev =
+                    gents_store::subscription_source::current_auth_rev(&self.node);
+                let suppression_key = (
+                    binding.binding_id.clone(),
+                    binding.agent_did.clone(),
+                    collection.to_owned(),
+                    doc_id.to_owned(),
+                );
+                let suppressed =
+                    self.suppressed_docs.get(&suppression_key) == Some(&observed_auth_rev);
+                if matches!(
+                    decide_actor_probe(
+                        ProbeMode::BoundedAtAuthRev,
+                        true,
+                        true,
+                        false,
+                        suppressed,
+                        ProbeOutcomeKind::VisibleMatch,
+                    ),
+                    ActorProbeAction::SkipSuppressedAtCurrentAuthRev
+                        | ActorProbeAction::SkipAlreadySeen
+                        | ActorProbeAction::SkipTenantSuspended
+                ) {
+                    unadmitted = true;
+                    continue;
+                }
                 let outcome = self
                     .materialize_for_binding_with_config(
                         Some(entry),
@@ -815,14 +858,33 @@ impl CallbackEngine {
                     )
                     .await?;
                 match outcome {
-                    MaterializeOutcome::Unreadable | MaterializeOutcome::Inactive => {
+                    MaterializeOutcome::Unreadable => {
+                        if decide_actor_probe(
+                            ProbeMode::BoundedAtAuthRev,
+                            true,
+                            true,
+                            false,
+                            false,
+                            ProbeOutcomeKind::NotVisibleToActor,
+                        ) == ActorProbeAction::SuppressAtCurrentAuthRev
+                        {
+                            self.suppressed_docs
+                                .insert(suppression_key, observed_auth_rev);
+                        }
+                        unadmitted = true;
+                        continue;
+                    }
+                    MaterializeOutcome::Inactive | MaterializeOutcome::Suspended => {
                         unadmitted = true;
                         continue;
                     }
                     MaterializeOutcome::FilterMiss => {
+                        self.suppressed_docs.remove(&suppression_key);
                         self.record_settled_cursor(entry, pos_u64);
                     }
-                    MaterializeOutcome::Materialized => {}
+                    MaterializeOutcome::Materialized => {
+                        self.suppressed_docs.remove(&suppression_key);
+                    }
                 }
                 if unadmitted {
                     continue;
@@ -865,6 +927,17 @@ impl CallbackEngine {
             if self.has_seen_as(collection, doc_id, &entry.binding.agent_did) {
                 continue;
             }
+            if !gents_store::identity::agent_dispatch_tenant_active(
+                &self.node,
+                &entry.binding.node_did,
+                &entry.binding.agent_did,
+            )
+            .await
+            .unwrap_or(false)
+            {
+                unsettled.insert(entry.binding.agent_did.clone());
+                continue;
+            }
             match self
                 .materialize_for_binding_with_config(
                     Some(&entry),
@@ -875,7 +948,7 @@ impl CallbackEngine {
                 )
                 .await
             {
-                Ok(MaterializeOutcome::Unreadable) => {
+                Ok(MaterializeOutcome::Unreadable | MaterializeOutcome::Suspended) => {
                     unsettled.insert(entry.binding.agent_did.clone());
                 }
                 Ok(
@@ -1004,21 +1077,59 @@ impl CallbackEngine {
             return Ok(MaterializeOutcome::Inactive);
         }
         let probe = probe_filter(&access, collection, doc_id, event.filter.as_deref()).await?;
+        let probe_outcome =
+            gents_documents::event_source_cursor::ProbeOutcomeKind::from_source_probe(
+                probe.outcome(),
+            );
+        let source_tenant_active = if matches!(
+            probe_outcome,
+            gents_documents::event_source_cursor::ProbeOutcomeKind::VisibleMatch
+                | gents_documents::event_source_cursor::ProbeOutcomeKind::VisibleMiss
+        ) {
+            crate::triggers::engine::event_source::source_doc_tenant_active(
+                &self.source_schema_cache,
+                &self.node,
+                &access,
+                &binding.node_did,
+                collection,
+                doc_id,
+            )
+            .await
+        } else {
+            true
+        };
         let source_version = match (
-            gents_documents::event_source_cursor::probe_action(probe.outcome()),
+            gents_documents::event_source_cursor::decide_actor_probe(
+                gents_documents::event_source_cursor::ProbeMode::BoundedAtAuthRev,
+                true,
+                source_tenant_active,
+                false,
+                false,
+                probe_outcome,
+            ),
             probe,
         ) {
             (
-                gents_documents::event_source_cursor::ProbeAction::Deliver,
+                gents_documents::event_source_cursor::ActorProbeAction::Deliver,
                 gents_documents::event_source_cursor::SourceProbeResult::Matched(version),
             ) => version,
-            (gents_documents::event_source_cursor::ProbeAction::SettleFilterMiss, _) => {
+            (gents_documents::event_source_cursor::ActorProbeAction::SettleFilterMiss, _) => {
                 return Ok(MaterializeOutcome::FilterMiss);
             }
-            (gents_documents::event_source_cursor::ProbeAction::DeferUnreadable, _) => {
+            (gents_documents::event_source_cursor::ActorProbeAction::SkipTenantSuspended, _) => {
+                return Ok(MaterializeOutcome::Suspended);
+            }
+            (
+                gents_documents::event_source_cursor::ActorProbeAction::SuppressAtCurrentAuthRev
+                | gents_documents::event_source_cursor::ActorProbeAction::DeferUnreadableSpin
+                | gents_documents::event_source_cursor::ActorProbeAction::RetryTransient
+                | gents_documents::event_source_cursor::ActorProbeAction::SkipAlreadySeen
+                | gents_documents::event_source_cursor::ActorProbeAction::SkipSuppressedAtCurrentAuthRev,
+                _,
+            ) => {
                 return Ok(MaterializeOutcome::Unreadable);
             }
-            _ => unreachable!("probe_action agrees with SourceProbeResult"),
+            _ => unreachable!("decide_actor_probe agrees with SourceProbeResult"),
         };
         let delivery = Delivery::Callback {
             binding,

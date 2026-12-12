@@ -340,8 +340,8 @@ struct KeyedChanges {
 }
 
 struct KeyedDocCache {
-    contexts: RapidHashMap<String, Option<(String, serde_json::Value)>>,
-    tools: RapidHashMap<String, Option<(String, serde_json::Value)>>,
+    contexts: RapidHashMap<(String, String), Option<(String, serde_json::Value)>>,
+    tools: RapidHashMap<(String, String), Option<(String, serde_json::Value)>>,
     surfaces: RapidHashMap<String, Option<serde_json::Value>>,
     evaluated_tools: RapidHashMap<String, Option<EvaluatedTools>>,
 }
@@ -355,6 +355,48 @@ impl KeyedDocCache {
             evaluated_tools: RapidHashMap::default(),
         }
     }
+}
+
+/// Native schema-change NAC permissions forbidden for any tenant-bounded agent
+/// (`SelfConfig.TenantToolsCeiling.tenant_projection_matches_configuration_owner_and_grants_no_schema_change`).
+pub const TENANT_FORBIDDEN_SCHEMA_PERMISSIONS: &[NodePermission] = &[
+    NodePermission::CollectionPatch,
+    NodePermission::CollectionTruncate,
+    NodePermission::MigrationSet,
+    NodePermission::ViewAdd,
+    NodePermission::LensCreate,
+];
+
+/// Whether an `Agent` document is tenant-bounded for native DefraDB permission
+/// projection (`SelfConfig.TenantToolsCeiling.projectNativeToolPermissions`):
+/// any agent bound to a non-empty `tenant_id` without immutable
+/// `provisioned_as_node_admin = true` is clamped to the tenant ceiling.
+pub fn is_tenant_bounded_agent_row(value: &serde_json::Value) -> bool {
+    let has_tenant = field(value, "tenant_id").is_some_and(|t| !t.is_empty());
+    let admin_provisioned = value
+        .get("provisioned_as_node_admin")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    has_tenant && !admin_provisioned
+}
+
+/// Whether one projected tool operation is admissible for a tenant-bounded agent.
+pub fn tenant_bounded_operation_allowed(
+    operation: &super::projection_policy::ProjectedOperationSource,
+) -> bool {
+    if TENANT_FORBIDDEN_SCHEMA_PERMISSIONS.contains(&operation.permission) {
+        return false;
+    }
+    !matches!(
+        operation.purpose,
+        "schema"
+            | "pack-install"
+            | "p2p-pairing"
+            | "self-config-node"
+            | "self-config-backend"
+            | "self-config-profile"
+            | "self-config-mcp_service"
+    )
 }
 
 pub struct ToolPermissionProjection {
@@ -491,6 +533,7 @@ impl ToolPermissionProjection {
         &self,
         agent_doc: &str,
         value: &serde_json::Value,
+        tenant_bounded: bool,
         resolved_tools: Option<(&str, &str, &EvaluatedTools)>,
     ) -> Option<EvaluatedAgent> {
         #[cfg(any(test, feature = "test-fixtures"))]
@@ -518,17 +561,27 @@ impl ToolPermissionProjection {
         // The baseline follows the live Agent alone (Lean
         // `Identity.GrantSets.baselineWanted`); a Context is optional.
         if let Some((context_doc, tools_doc, evaluated)) = resolved_tools {
-            for plugin in &evaluated.plugins {
-                let root = super::plugin_delete_source::root(
-                    node,
-                    &plugin.plugin,
-                    plugin.digest.as_deref(),
-                );
-                let member =
-                    super::plugin_delete_source::member(node, &root, tools_doc, context_doc, agent);
-                plugin_members.insert((root, member));
+            if !tenant_bounded {
+                for plugin in &evaluated.plugins {
+                    let root = super::plugin_delete_source::root(
+                        node,
+                        &plugin.plugin,
+                        plugin.digest.as_deref(),
+                    );
+                    let member = super::plugin_delete_source::member(
+                        node,
+                        &root,
+                        tools_doc,
+                        context_doc,
+                        agent,
+                    );
+                    plugin_members.insert((root, member));
+                }
             }
             for operation in &evaluated.operations {
+                if tenant_bounded && !tenant_bounded_operation_allowed(operation) {
+                    continue;
+                }
                 let source = self.source(tools_doc, context_doc, agent, operation.purpose);
                 tool_sources.insert((operation.permission.as_str().to_owned(), source));
             }
@@ -817,14 +870,84 @@ impl ToolPermissionProjection {
         self.agents_for_context_ids(system, &context_ids).await
     }
 
+    async fn agent_is_tenant_bounded_acp(
+        &self,
+        view: &db::DocumentMutationView,
+        system: &db::DocumentMutationView,
+        store: &acp::zanzibar::store::TransactionZanzibarStore,
+        agent_doc: &str,
+        value: &serde_json::Value,
+    ) -> Result<bool> {
+        if is_tenant_bounded_agent_row(value) {
+            return Ok(true);
+        }
+        let Some(agent_collection) =
+            db::collection::loader::load_collection_from_systemstore(system, "Agent").await?
+        else {
+            return Ok(true);
+        };
+        let Some(policy) = agent_collection.schema().policy.as_ref() else {
+            return Ok(true);
+        };
+        let tenant_parents = store
+            .get_relation_subjects(&policy.id, "agents", agent_doc, "tenant_parent")
+            .await
+            .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?;
+        if !tenant_parents.is_empty() {
+            return Ok(true);
+        }
+        let owners = store
+            .get_relation_subjects(&policy.id, "agents", agent_doc, "owner")
+            .await
+            .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?;
+        if owners.is_empty() {
+            return Ok(true);
+        }
+        if owners
+            .iter()
+            .any(|owner| matches!(owner, Subject::Entity(did) if *did == self.node))
+        {
+            return Ok(false);
+        }
+        let node_docs = documents(view, "Node").await?;
+        let mut hosting_node_doc = None;
+        for doc in node_docs {
+            let (doc_id, row_val) = row(doc)?;
+            if field(&row_val, "node_did") == Some(self.node.as_str()) {
+                hosting_node_doc = Some(doc_id);
+                break;
+            }
+        }
+        let Some(node_doc) = hosting_node_doc else {
+            return Ok(true);
+        };
+        let mut node_admins = store
+            .get_relation_subjects(&policy.id, "nodes", &node_doc, "owner")
+            .await
+            .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?
+            .into_iter()
+            .collect::<RapidHashSet<_>>();
+        for admin in store
+            .get_relation_subjects(&policy.id, "nodes", &node_doc, "administrator")
+            .await
+            .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?
+        {
+            node_admins.insert(admin);
+        }
+        let owner_is_node_admin = owners.iter().any(|owner| node_admins.contains(owner));
+        Ok(!owner_is_node_admin)
+    }
+
     async fn resolve_context_cached(
         &self,
         view: &db::DocumentMutationView,
         system: &db::DocumentMutationView,
         cache: &mut KeyedDocCache,
+        tenant_id: &str,
         context_id: &str,
     ) -> Result<Option<(String, serde_json::Value)>> {
-        if let Some(entry) = cache.contexts.get(context_id) {
+        let key = (tenant_id.to_owned(), context_id.to_owned());
+        if let Some(entry) = cache.contexts.get(&key) {
             return Ok(entry.clone());
         }
         let node = self.node.as_str();
@@ -832,15 +955,14 @@ impl ToolPermissionProjection {
         for doc_id in self.index.context_docs_for_id(system, context_id).await? {
             if let Some((id, value)) = load_document(view, system, "AgentContext", &doc_id).await? {
                 if field(&value, "node_did") == Some(node)
+                    && tenant_key(&value) == tenant_id
                     && field(&value, "context_id") == Some(context_id)
                 {
                     resolved = Some((id, value));
                 }
             }
         }
-        cache
-            .contexts
-            .insert(context_id.to_owned(), resolved.clone());
+        cache.contexts.insert(key, resolved.clone());
         Ok(resolved)
     }
 
@@ -849,9 +971,11 @@ impl ToolPermissionProjection {
         view: &db::DocumentMutationView,
         system: &db::DocumentMutationView,
         cache: &mut KeyedDocCache,
+        tenant_id: &str,
         tools_id: &str,
     ) -> Result<Option<(String, serde_json::Value)>> {
-        if let Some(entry) = cache.tools.get(tools_id) {
+        let key = (tenant_id.to_owned(), tools_id.to_owned());
+        if let Some(entry) = cache.tools.get(&key) {
             return Ok(entry.clone());
         }
         let node = self.node.as_str();
@@ -859,13 +983,14 @@ impl ToolPermissionProjection {
         for doc_id in self.index.tools_docs_for_id(system, tools_id).await? {
             if let Some((id, value)) = load_document(view, system, "Tools", &doc_id).await? {
                 if field(&value, "node_did") == Some(node)
+                    && tenant_key(&value) == tenant_id
                     && field(&value, "tools_id") == Some(tools_id)
                 {
                     resolved = Some((id, value));
                 }
             }
         }
-        cache.tools.insert(tools_id.to_owned(), resolved.clone());
+        cache.tools.insert(key, resolved.clone());
         Ok(resolved)
     }
 
@@ -874,6 +999,7 @@ impl ToolPermissionProjection {
         view: &db::DocumentMutationView,
         system: &db::DocumentMutationView,
         cache: &mut KeyedDocCache,
+        tenant_id: &str,
         tool_value: &serde_json::Value,
     ) -> Result<Vec<serde_json::Value>> {
         let node = self.node.as_str();
@@ -901,7 +1027,9 @@ impl ToolPermissionProjection {
                 loaded
             };
             if let Some(value) = value {
-                surfaces.push(value);
+                if tenant_key(&value) == tenant_id {
+                    surfaces.push(value);
+                }
             }
         }
         Ok(surfaces)
@@ -911,6 +1039,7 @@ impl ToolPermissionProjection {
         &self,
         view: &db::DocumentMutationView,
         system: &db::DocumentMutationView,
+        store: &acp::zanzibar::store::TransactionZanzibarStore,
         cache: &mut KeyedDocCache,
         agent_doc: &str,
     ) -> Result<Option<EvaluatedAgent>> {
@@ -919,19 +1048,29 @@ impl ToolPermissionProjection {
         };
         let node = self.node.as_str();
         if !is_live_agent_on_node(&value, node) {
-            return Ok(self.build_evaluated_agent(agent_doc, &value, None));
+            return Ok(self.build_evaluated_agent(agent_doc, &value, true, None));
         }
+        let tenant_bounded = self
+            .agent_is_tenant_bounded_acp(view, system, store, agent_doc, &value)
+            .await?;
+        let agent_tenant = tenant_key(&value);
         let resolved_ids = match field(&value, "context_id") {
             Some(context_id) => {
                 match self
-                    .resolve_context_cached(view, system, cache, context_id)
+                    .resolve_context_cached(view, system, cache, &agent_tenant, context_id)
                     .await?
                 {
                     Some((context_doc, context_value)) => {
                         match self.policy.selected_tools(node, &context_value) {
                             Some(tools_id) => {
                                 match self
-                                    .resolve_tools_cached(view, system, cache, &tools_id)
+                                    .resolve_tools_cached(
+                                        view,
+                                        system,
+                                        cache,
+                                        &agent_tenant,
+                                        &tools_id,
+                                    )
                                     .await?
                                 {
                                     Some((tools_doc, tools_value)) => {
@@ -941,6 +1080,7 @@ impl ToolPermissionProjection {
                                                     view,
                                                     system,
                                                     cache,
+                                                    &agent_tenant,
                                                     &tools_value,
                                                 )
                                                 .await?;
@@ -970,7 +1110,7 @@ impl ToolPermissionProjection {
                 .and_then(Option::as_ref)
                 .map(|evaluated| (context_doc.as_str(), tools_doc.as_str(), evaluated))
         });
-        Ok(self.build_evaluated_agent(agent_doc, &value, resolved))
+        Ok(self.build_evaluated_agent(agent_doc, &value, tenant_bounded, resolved))
     }
 
     async fn reconcile_affected_agents(
@@ -1001,7 +1141,7 @@ impl ToolPermissionProjection {
         for agent_doc in affected_agents {
             let prior = self.index.read_agent(system, agent_doc).await?;
             let next_eval = self
-                .evaluate_agent_keyed(ctx.view, system, &mut docs, agent_doc)
+                .evaluate_agent_keyed(ctx.view, system, &store, &mut docs, agent_doc)
                 .await?;
             let next_indexed = match next_eval {
                 Some(evaluated) => {
@@ -1043,7 +1183,8 @@ impl ToolPermissionProjection {
         // Sort by doc_id ascending so full reconciliation matches keyed
         // `BTreeSet<String>` ordering across all three dependency collections.
         surface_rows.sort_by(|(left, _), (right, _)| left.cmp(right));
-        let mut surfaces = Vec::new();
+        let mut surfaces_by_tenant: RapidHashMap<String, Vec<serde_json::Value>> =
+            RapidHashMap::default();
         let mut indexed_surfaces = Vec::new();
         for (id, value) in surface_rows {
             if field(&value, "node_did") == Some(node) {
@@ -1055,7 +1196,10 @@ impl ToolPermissionProjection {
                         },
                     ));
                 }
-                surfaces.push(value);
+                surfaces_by_tenant
+                    .entry(tenant_key(&value))
+                    .or_default()
+                    .push(value);
             }
         }
         let mut context_rows = contexts.into_iter().map(row).collect::<Result<Vec<_>>>()?;
@@ -1072,7 +1216,7 @@ impl ToolPermissionProjection {
                             tools_id: self.policy.selected_tools(node, &value),
                         },
                     ));
-                    context_by_id.insert(key.to_owned(), (id, value));
+                    context_by_id.insert((tenant_key(&value), key.to_owned()), (id, value));
                 }
             }
         }
@@ -1092,10 +1236,13 @@ impl ToolPermissionProjection {
                             surface_ids: self.policy.selected_surfaces(node, &value),
                         },
                     ));
-                    tools_by_id.insert(key.to_owned(), (id, value));
+                    tools_by_id.insert((tenant_key(&value), key.to_owned()), (id, value));
                 }
             }
         }
+        let store = Arc::new(acp::zanzibar::store::TransactionZanzibarStore::new(
+            view.sibling(Namespace::Acpstore),
+        ));
         let mut desired: BTreeMap<&'static str, BTreeMap<String, String>> = BTreeMap::new();
         let mut plugin_desired: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
         let mut evaluated_agents = Vec::new();
@@ -1103,13 +1250,22 @@ impl ToolPermissionProjection {
         // omit inference_profile_id, which the typed reference owner rejects.
         for doc in agents {
             let (agent_doc, value) = row(doc)?;
+            let agent_tenant = tenant_key(&value);
+            let tenant_bounded = self
+                .agent_is_tenant_bounded_acp(view, &system, &store, &agent_doc, &value)
+                .await?;
+            let empty_surfaces = Vec::new();
             let resolved_ids = field(&value, "context_id")
-                .and_then(|cid| context_by_id.get(cid))
+                .and_then(|cid| context_by_id.get(&(agent_tenant.clone(), cid.to_owned())))
                 .and_then(|(context_doc, context)| {
                     let tools_id = self.policy.selected_tools(node, context)?;
-                    let (tools_doc, tool_value) = tools_by_id.get(&tools_id)?;
+                    let (tools_doc, tool_value) =
+                        tools_by_id.get(&(agent_tenant.clone(), tools_id))?;
                     if !evaluated_tools.contains_key(tools_doc) {
-                        let eval = self.evaluate_tools_value(tool_value, &surfaces);
+                        let tenant_surfaces = surfaces_by_tenant
+                            .get(&agent_tenant)
+                            .unwrap_or(&empty_surfaces);
+                        let eval = self.evaluate_tools_value(tool_value, tenant_surfaces);
                         evaluated_tools.insert(tools_doc.clone(), eval);
                     }
                     Some((context_doc.as_str(), tools_doc.as_str()))
@@ -1120,7 +1276,9 @@ impl ToolPermissionProjection {
                     .and_then(Option::as_ref)
                     .map(|eval| (context_doc, tools_doc, eval))
             });
-            let Some(evaluated) = self.build_evaluated_agent(&agent_doc, &value, resolved) else {
+            let Some(evaluated) =
+                self.build_evaluated_agent(&agent_doc, &value, tenant_bounded, resolved)
+            else {
                 continue;
             };
             for (permission, source) in &evaluated.tool_sources {
@@ -1139,9 +1297,6 @@ impl ToolPermissionProjection {
             }
             evaluated_agents.push((agent_doc, evaluated));
         }
-        let store = Arc::new(acp::zanzibar::store::TransactionZanzibarStore::new(
-            view.sibling(Namespace::Acpstore),
-        ));
         let mut cache = SubjectCache::new(
             &store,
             #[cfg(any(test, feature = "test-fixtures"))]
@@ -1607,6 +1762,10 @@ fn field<'a>(value: &'a serde_json::Value, name: &str) -> Option<&'a str> {
         .get(name)
         .and_then(serde_json::Value::as_str)
         .filter(|s| !s.is_empty())
+}
+
+fn tenant_key(value: &serde_json::Value) -> String {
+    field(value, "tenant_id").unwrap_or("").to_owned()
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]

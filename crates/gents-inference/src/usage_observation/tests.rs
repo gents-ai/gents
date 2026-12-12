@@ -1061,7 +1061,9 @@ async fn default_limits_tool_reads_live_then_uses_cache_without_exposing_credent
     let did = db.node_identity.did();
     let cache = Arc::new(UsageCache::default());
     let row = credential(did, None, Some("provider-key-SECRET"));
-    seed(&node, &row).await;
+    crate::auth::credential::upsert_oauth_credential_on(&user_access, &row)
+        .await
+        .expect("seed credential as enrolled user");
     record_usage(
         &cache,
         &node,

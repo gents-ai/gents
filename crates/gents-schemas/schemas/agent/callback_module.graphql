@@ -2,9 +2,10 @@
 # base64 of the decoded .afb package. `module_id` is content-addressed over
 # (decoded bytes, canonical_args, abi_version). Resource limits deny execution;
 # they do not mint capabilities.
-type CallbackModule @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "module_id"], unique: true) {
+type CallbackModule @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "tenant_id", "module_id"], unique: true) {
     module_id: String
     node_did: String @index
+    tenant_id: String @index @immutable
     abi_version: Int
     artifact_bytes: String
     canonical_args: String

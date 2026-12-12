@@ -561,6 +561,8 @@ impl ConfigApplyTxn<'_> {
                 )
                 .await?
                 .map_err(native_relationship_error)?;
+                self.changed_relationships
+                    .store(true, std::sync::atomic::Ordering::Release);
                 Ok(())
             }
             TxnBackend::Http {
@@ -887,6 +889,8 @@ impl ConfigApplyTxn<'_> {
                 )
                 .await?
                 .map_err(native_relationship_error)?;
+                self.changed_relationships
+                    .store(true, std::sync::atomic::Ordering::Release);
                 if delete {
                     self.record_staged_revocation(
                         crate::config_client::relationship_fence::StagedRevocation {
@@ -947,6 +951,227 @@ impl ConfigApplyTxn<'_> {
             return Err(ConfigClientError::PermissionObservationMissing);
         }
         Ok(observed.into_iter().all(document_permission_granted))
+    }
+
+    /// Whether this transaction's actor holds ACP `nodes#update` on `node_did`.
+    /// On embedded nodes this checks the pure named ACP `nodes#update` capability;
+    /// over HTTP it checks the `nodes#administrator` relation via DefraDB's
+    /// `GET /api/v0/acp/document/relationship` (the sole non-owner relation
+    /// granting `nodes#update` in `agent_ownership_policy_v2.yaml`) and falls
+    /// back to cryptographic `Node` ownership via `POST /api/v0/acp/document/is-owner`.
+    pub async fn caller_holds_node_update(&self, node_did: &str) -> Result<bool> {
+        let Some(actor_did) = self.actor_did() else {
+            return Ok(false);
+        };
+        let Ok(actor) = identity::Did::new(actor_did) else {
+            return Ok(false);
+        };
+        let query = format!(
+            r#"{{ Node(filter: {{ node_did: {{ _eq: "{}" }} }}, limit: 1) {{ _docID }} }}"#,
+            crate::graphql::escape_graphql_string(node_did)
+        );
+        let response = match self.execute(&query).await {
+            Ok(resp) => resp,
+            Err(error) if crate::config_client::TransactionFailure::permission_denied(&error) => {
+                return Ok(false);
+            }
+            Err(error) => return Err(error),
+        };
+        let Some(node_doc_id) =
+            gents_protocol::graphql::graphql_rows_from_response(&response, "Node")
+                .first()
+                .and_then(|row| row.get("_docID"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        else {
+            return Ok(false);
+        };
+        if matches!(self.backend, TxnBackend::Embedded { .. }) {
+            self.actor_holds_document_permission(
+                &actor,
+                "Node",
+                std::slice::from_ref(&node_doc_id),
+                defra_node::DocumentAccessMode::Named {
+                    permission: "update".to_owned(),
+                    node_permission: acp::nac::NodePermission::DocumentUpdate,
+                },
+            )
+            .await
+        } else {
+            let TxnBackend::Http {
+                endpoint,
+                id,
+                client,
+            } = &self.backend
+            else {
+                return Ok(false);
+            };
+            if !id.is_empty() {
+                let owners = self
+                    .document_owners("Node", std::slice::from_ref(&node_doc_id))
+                    .await?;
+                if owners.into_iter().any(|obs| {
+                    obs.visible
+                        && obs
+                            .owner
+                            .as_ref()
+                            .is_some_and(|did| did.as_str() == actor_did)
+                }) {
+                    return Ok(true);
+                }
+            }
+            let url = format!(
+                "{}/acp/document/relationship",
+                graphql_api_base(endpoint.url())?
+            );
+            let relations: &[&str] = if id.is_empty() {
+                &["owner", "administrator"]
+            } else {
+                &["administrator"]
+            };
+            for &relation in relations {
+                let rel_response = endpoint
+                    .send_resolving(|endpoint| {
+                        endpoint.authorize(client.get(&url).query(&[
+                            ("collection", "Node"),
+                            ("docID", node_doc_id.as_str()),
+                            ("relation", relation),
+                            ("targetActor", actor_did),
+                        ]))
+                    })
+                    .await??;
+                if rel_response.status().is_success() {
+                    if rel_response.json::<bool>().await.unwrap_or(false) {
+                        return Ok(true);
+                    }
+                    continue;
+                }
+                if matches!(
+                    rel_response.status(),
+                    net::http::StatusCode::BAD_REQUEST
+                        | net::http::StatusCode::FORBIDDEN
+                        | net::http::StatusCode::UNAUTHORIZED
+                ) {
+                    continue;
+                }
+                rel_response.error_for_status()?;
+            }
+            Ok(false)
+        }
+    }
+
+    /// Returns the non-empty `tenant_id` of the calling managed Agent when this
+    /// transaction is running as a tenant-bounded Agent, or `None` for node-tier
+    /// actors (`AdminUser`, `AdminEngineer`, node-tier Agents).
+    pub async fn caller_agent_tenant_id(&self, node_did: &str) -> Result<Option<String>> {
+        let Some(actor_did) = self.actor_did() else {
+            return Ok(None);
+        };
+        if let Some(node) = self.local_node() {
+            return Ok(
+                crate::identity::resolve_agent_tier(node, node_did, actor_did)
+                    .await
+                    .ok()
+                    .and_then(|tier| tier.tenant_id)
+                    .filter(|tid| !tid.is_empty()),
+            );
+        }
+        let query = format!(
+            r#"{{ Agent(filter: {{ node_did: {{ _eq: "{}" }}, agent_did: {{ _eq: "{}" }} }}, limit: 1) {{ tenant_id }} }}"#,
+            crate::graphql::escape_graphql_string(node_did),
+            crate::graphql::escape_graphql_string(actor_did),
+        );
+        let response = match self.execute(&query).await {
+            Ok(resp) => resp,
+            Err(error) if crate::config_client::TransactionFailure::permission_denied(&error) => {
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        Ok(
+            gents_protocol::graphql::graphql_rows_from_response(&response, "Agent")
+                .first()
+                .and_then(|row| row.get("tenant_id"))
+                .and_then(serde_json::Value::as_str)
+                .filter(|tid| !tid.is_empty())
+                .map(str::to_owned),
+        )
+    }
+
+    /// Whether this transaction's actor may create a node-tier (`tenant_id == ""`)
+    /// document in a tenant-scoped collection. Requires ACP `nodes#update` on
+    /// NAC-enabled homes, except that a verified node-tier Agent (whose `Agent`
+    /// doc has `tenant_id == ""` and is owned by a `nodes#update` actor) may
+    /// create non-`Agent` self-config documents when `allow_node_tier_agent` is
+    /// `true`.
+    pub async fn caller_may_create_node_tier_config(
+        &self,
+        node_did: &str,
+        allow_node_tier_agent: bool,
+    ) -> Result<bool> {
+        let Some(actor_did) = self.actor_did() else {
+            return Ok(true);
+        };
+        if actor_did == node_did {
+            return Ok(true);
+        }
+        if let Some(node) = self.local_node() {
+            if node.nac_manager().owner().await.is_none() {
+                return Ok(true);
+            }
+        }
+        if self.caller_holds_node_update(node_did).await? {
+            return Ok(true);
+        }
+        if allow_node_tier_agent {
+            if let Some(node) = self.local_node() {
+                return Ok(
+                    crate::identity::resolve_agent_tier(node, node_did, actor_did)
+                        .await
+                        .is_ok_and(|tier| !tier.is_tenant_bounded()),
+                );
+            }
+            let query = format!(
+                r#"{{ Agent(filter: {{ node_did: {{ _eq: "{}" }}, agent_did: {{ _eq: "{}" }} }}, limit: 1) {{ _docID tenant_id }} }}"#,
+                crate::graphql::escape_graphql_string(node_did),
+                crate::graphql::escape_graphql_string(actor_did),
+            );
+            let response = match self.execute(&query).await {
+                Ok(resp) => resp,
+                Err(error)
+                    if crate::config_client::TransactionFailure::permission_denied(&error) =>
+                {
+                    return Ok(false);
+                }
+                Err(error) => return Err(error),
+            };
+            let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "Agent");
+            if let Some(row) = rows.first() {
+                let tid = row
+                    .get("tenant_id")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
+                if tid.is_empty() {
+                    if let Some(agent_doc_id) =
+                        row.get("_docID").and_then(serde_json::Value::as_str)
+                    {
+                        let owners = self
+                            .document_owners(
+                                "Agent",
+                                std::slice::from_ref(&agent_doc_id.to_owned()),
+                            )
+                            .await?;
+                        let self_owned = owners.iter().any(|obs| {
+                            obs.owner
+                                .as_ref()
+                                .is_some_and(|did| did.as_str() == actor_did)
+                        });
+                        return Ok(!self_owned);
+                    }
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// Privileged access observation in this transaction's snapshot.

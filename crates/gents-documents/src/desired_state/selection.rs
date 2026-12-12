@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::Result;
 use serde_json::Value;
 
-use super::read::read_record;
+use super::read::read_record_scoped;
 use crate::references_of;
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigApplyTxn;
@@ -109,8 +109,17 @@ pub async fn apply_selection_changes(
                 (after.difference(before), true),
             ] {
                 for id in ids {
+                    let change_tenant =
+                        super::plan::document_tenant_id(change.collection, &change.after);
+                    let source_tenant = if super::projection::collection_supports_tenant_id(source)
+                    {
+                        change_tenant
+                    } else {
+                        gents_store::identity::DEFAULT_TENANT_ID
+                    };
                     let Some((source_doc, _)) =
-                        read_record(txn, source, &change.node_did, id).await?
+                        read_record_scoped(txn, source, &change.node_did, source_tenant, id)
+                            .await?
                     else {
                         let selection = format!("{} {id:?}", source.graphql_type());
                         if add || !repair {

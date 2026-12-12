@@ -45,8 +45,8 @@ pub async fn validate_desired_state_plan(
     prefetch_declared_fields(txn, plan, &mut introspected).await?;
     for owner in owners {
         let retained = crate::ConfigReferences::load_in_txn(txn, owner).await?;
-        let mut candidate: BTreeMap<_, _> = retained
-            .documents()
+        let mut candidate: BTreeMap<(Collection, String, String), serde_json::Value> = retained
+            .scoped_documents()
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect();
         for document in plan.documents() {
@@ -54,7 +54,8 @@ pub async fn validate_desired_state_plan(
             if document_owner != owner {
                 continue;
             }
-            let key = (document.collection, id.to_owned());
+            let tenant_id = super::plan::document_tenant_id(document.collection, &document.add);
+            let key = (document.collection, tenant_id.to_owned(), id.to_owned());
             let replacement = if let Some(current) = candidate.get(&key) {
                 if document.collection == Collection::DefaultAgentSelection {
                     validate_default_selection_replacement(current, &document.update)?;
@@ -77,15 +78,14 @@ pub async fn validate_desired_state_plan(
         }
         for (collection, document_owner, id) in plan.removals() {
             if document_owner == owner {
-                candidate.remove(&(*collection, id.clone()));
+                candidate.remove(&(
+                    *collection,
+                    gents_store::identity::DEFAULT_TENANT_ID.to_owned(),
+                    id.clone(),
+                ));
             }
         }
-        let references = crate::ConfigReferences::from_documents(
-            owner,
-            candidate
-                .into_iter()
-                .map(|((collection, _), value)| (collection, value)),
-        )?;
+        let references = crate::ConfigReferences::from_scoped_documents(owner, candidate)?;
         references.validate_affected(&changed_configuration_keys(plan, owner)?)?;
         validate_outcome_source_fields(txn, plan, owner, &references, &mut introspected).await?;
         validate_advertised_profiles(txn, plan, owner, &references, policy).await?;
@@ -120,7 +120,11 @@ pub(super) async fn validate_trigger_document_fields(
     let triggers = references
         .documents()
         .filter(|((collection, _), _)| *collection == Collection::Trigger)
-        .map(|(_, value)| serde_json::from_value::<crate::Trigger>(value.clone()))
+        .map(|(_, value)| {
+            serde_json::from_value::<crate::Trigger>(super::projection::strip_tenant_metadata(
+                value,
+            ))
+        })
         .collect::<std::result::Result<Vec<_>, _>>()?;
     for trigger in triggers {
         let crate::TriggerSource::Event { event_source_id } = &trigger.source else {
@@ -138,8 +142,10 @@ pub(super) async fn validate_trigger_document_fields(
         ) else {
             continue;
         };
-        let task: crate::Task = serde_json::from_value(task)?;
-        let source: crate::EventSource = serde_json::from_value(source)?;
+        let task: crate::Task =
+            serde_json::from_value(super::projection::strip_tenant_metadata(&task))?;
+        let source: crate::EventSource =
+            serde_json::from_value(super::projection::strip_tenant_metadata(&source))?;
         let Some(fields) = declared_fields(txn, &source.source_collection, introspected).await?
         else {
             continue;

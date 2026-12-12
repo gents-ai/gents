@@ -1,6 +1,7 @@
-type InferenceRetryPolicy @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "retry_policy_id"], unique: true) {
+type InferenceRetryPolicy @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "tenant_id", "retry_policy_id"], unique: true) {
     retry_policy_id: String
     node_did: String @index
+    tenant_id: String @index @immutable
     display_name: String
     max_transport_retries: Int
     backoff_ms: [Int]
