@@ -48,6 +48,14 @@ fn parse_plan(bytes: &[u8]) -> Result<Vec<EvalRunArgs>> {
                 "batch run {} must use the batch's --allow-host-bash",
                 index + 1
             );
+            anyhow::ensure!(
+                !entry
+                    .args
+                    .iter()
+                    .any(|arg| arg.split('=').next() == Some("--scope")),
+                "batch run {} must use the batch's --scope",
+                index + 1
+            );
             let mut args = RunParser::try_parse_from(
                 std::iter::once("eval batch run".to_owned()).chain(entry.args),
             )
@@ -228,6 +236,8 @@ mod tests {
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--json"]}]}),
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--allow-host-bash"]}]}),
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--allow-host-bash=true"]}]}),
+            json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--scope","pooled"]}]}),
+            json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--scope=dedicated"]}]}),
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--unknown"]}]}),
         ] {
             assert!(

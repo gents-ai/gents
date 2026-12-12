@@ -219,7 +219,10 @@ pub(crate) async fn dispatch(command: EvalCommand, runtime: edge::Edge) -> Resul
         executor: &executor,
         registry: &registry,
         cancel,
-        options: RunOptions::default(),
+        options: RunOptions {
+            scope: command.placement_scope().into_scope_selection(),
+            ..RunOptions::default()
+        },
         proposer: None,
     };
     let stdout = std::io::stdout();

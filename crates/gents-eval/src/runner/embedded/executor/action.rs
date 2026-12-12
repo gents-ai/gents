@@ -120,6 +120,10 @@ impl DueSchedule {
     /// The fire is looked for after the cursor is read: a fire writes its
     /// request before it advances the cursor, so a cursor seen advanced with
     /// no request seen was not advanced by this stage's fire.
+    ///
+    /// Runs strictly over the trial User's authenticated `ConfigAccess::Graphql`
+    /// (`update_Trigger`), which obeys `Tenant.lean` `tenant_configuration#update`
+    /// so a tenant User can only make its own Triggers due.
     pub(super) async fn observe(&self, wait: &FireWait<'_>) -> Result<SeedRead> {
         let node_did = wait.node.did();
         let filter = Filter::eq(fields::trigger::NODE_DID, node_did).and(Filter::eq(

@@ -448,6 +448,10 @@ pub struct TrialEvidence {
     /// transcript export parity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trial_scope: Option<TrialScopeRecord>,
+    /// Outside the digest: server generation, wave membership, and honest
+    /// isolation classification for pooled trials.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pooled: Option<crate::runner::cluster::PooledProvenance>,
 }
 
 impl TrialEvidence {
@@ -499,6 +503,7 @@ impl TrialEvidence {
             evidence_digest,
             subject_usage: None,
             trial_scope: None,
+            pooled: None,
         }
     }
 
@@ -549,6 +554,31 @@ pub trait TrialExecutor: Send + Sync {
     /// trial concurrency against `EMBEDDED_TRIAL_CEILING`.
     fn nodes_per_trial(&self) -> usize {
         1
+    }
+
+    /// Whether this executor supports pooled wave execution on a shared server.
+    fn supports_pooled(&self) -> bool {
+        false
+    }
+
+    /// Boots one shared server generation for a conflict-free pooled wave,
+    /// returning its unique `server_id`.
+    async fn begin_pooled_wave(
+        &self,
+        _spec: &crate::runner::cluster::PooledWaveSpec,
+    ) -> anyhow::Result<String> {
+        Err(crate::runner::cluster::ClusterError::PooledProvisionerUnavailable.into())
+    }
+
+    /// Drains all tenants leased in `wave_id`, runs the after-wave cross-tenant
+    /// isolation oracle when `run_oracle` is true, shuts down the shared server,
+    /// and wipes its store cleanly before the next wave begins.
+    async fn finish_pooled_wave(
+        &self,
+        _wave_id: &str,
+        _run_oracle: bool,
+    ) -> anyhow::Result<crate::runner::cluster::WaveOracleReport> {
+        Err(crate::runner::cluster::ClusterError::PooledProvisionerUnavailable.into())
     }
 
     /// Creates the trial's identity (and, for embedded, its home) so the

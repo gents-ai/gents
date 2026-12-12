@@ -275,7 +275,23 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
         self.assertEqual(cfg["order"], "lexical")
         self.assertTrue(cfg["export_jsonl"])
         self.assertEqual(cfg["agent_memory"], "off")
+        self.assertEqual(cfg["scope"], "auto")
         self.assertEqual(cfg["gents_bin"], str(self.fake_gents))
+
+    def test_scope_validation_and_unrestricted_refusal(self):
+        write(self.run_dir / "run.json", {**self.config, "scope": "pooled"})
+        self.assertEqual(orchestrate.Run(self.run_dir).scope, "pooled")
+
+        write(self.run_dir / "run.json", {**self.config, "scope": "invalid"})
+        with self.assertRaises(ValueError):
+            orchestrate.Run(self.run_dir)
+
+        write(
+            self.run_dir / "run.json",
+            {**self.config, "command_execution": "unrestricted", "scope": "pooled"},
+        )
+        with self.assertRaises(ValueError):
+            orchestrate.Run(self.run_dir)
 
 
 if __name__ == "__main__":

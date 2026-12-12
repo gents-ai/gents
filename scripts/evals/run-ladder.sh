@@ -2,7 +2,8 @@
 # Run native onboarding evals with a live browser or terminal view.
 #
 #   scripts/evals/run-ladder.sh [SUITE|all|list] [TRIALS] [CONCURRENCY]
-#       [--backend TARGET | --target TARGET] [--trials N] [--concurrency N] [--suites-dir DIR]
+#       [--backend TARGET | --target TARGET] [--trials N] [--concurrency N]
+#       [--scope auto|pooled|dedicated] [--suites-dir DIR]
 #
 # Defaults: 3 trials per case; 4 trials at once (floor(4 / PER_TRIAL) when
 # GENTS_EVAL_PER_TRIAL is set); train + validation.
@@ -44,6 +45,7 @@ set -euo pipefail
 usage() { awk 'NR > 1 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$0"; exit "${1:-2}"; }
 POSITIONAL=()
 TARGET=${GENTS_EVAL_TARGET:-workstation-1}
+SCOPE=${GENTS_EVAL_SCOPE:-auto}
 NAMED_TRIALS=
 NAMED_CONCURRENCY=
 while [ $# -gt 0 ]; do
@@ -51,6 +53,7 @@ while [ $# -gt 0 ]; do
     --backend|--target) [ $# -ge 2 ] || usage; TARGET=$2; shift 2 ;;
     --trials) [ $# -ge 2 ] || usage; NAMED_TRIALS=$2; shift 2 ;;
     --concurrency) [ $# -ge 2 ] || usage; NAMED_CONCURRENCY=$2; shift 2 ;;
+    --scope) [ $# -ge 2 ] || usage; SCOPE=$2; shift 2 ;;
     --suites-dir) [ $# -ge 2 ] || usage; export GENTS_EVAL_SUITES_DIR=$2; shift 2 ;;
     -h|--help) usage 0 ;;
     --*) usage ;;
@@ -88,6 +91,7 @@ for level in "${SELECTED[@]}"; do
   [[ "$level" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "suite id $level is not a plain name" >&2; exit 2; }
 done
 [[ "$TRIALS" =~ ^[1-9][0-9]*$ && "$CONCURRENCY" =~ ^[1-9][0-9]*$ ]] || usage
+[[ "$SCOPE" =~ ^(auto|pooled|dedicated)$ ]] || { echo "--scope must be auto, pooled or dedicated, not $SCOPE" >&2; exit 2; }
 [[ -z "$PER_TRIAL" || "$PER_TRIAL" =~ ^[1-9][0-9]*$ ]] || usage
 [ -f "$TARGET_FILE" ] || { echo "no target $TARGET_FILE" >&2; exit 2; }
 if [ -n "$PER_TRIAL" ]; then
@@ -273,7 +277,7 @@ BATCH_LOG="$EVAL_HOME/batch-$STAMP.log"
 FIRST_RUN_ID=$(python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["runs"][0]["args"]; print(a[a.index("--run-id")+1])' "$PLAN")
 echo "saved batch plan: $PLAN" >&2
 echo "requested active trial cap: $TRIAL_CONCURRENCY with $PER_TRIAL_TEXT; the eval runner holds embedded trials to its per-process ceiling; provider/background calls are not globally capped" >&2
-(cd "$EVAL_HOME/work" && exec "$GENTS" utils eval batch --plan "$PLAN" --concurrency "$TRIAL_CONCURRENCY" --home "$EVAL_HOME") >"$BATCH_LOG" 2>&1 &
+(cd "$EVAL_HOME/work" && exec "$GENTS" utils eval batch --plan "$PLAN" --concurrency "$TRIAL_CONCURRENCY" --scope "$SCOPE" --home "$EVAL_HOME") >"$BATCH_LOG" 2>&1 &
 BATCH_PID=$!
 WATCH_COMMAND="$GENTS utils eval watch $FIRST_RUN_ID --home $EVAL_HOME"
 if [ "$WATCH" = web ]; then WATCH_COMMAND="http://127.0.0.1:$WEB_PORT"; fi
@@ -293,6 +297,6 @@ wait "$BATCH_PID" || status=$?
 trap - INT
 if [ "$status" != 0 ]; then tail -n 20 "$BATCH_LOG" >&2; fi
 python3 "$SUITES" banner "$DIVERGENCES" "${RECEIPTS[@]}" >&2
-echo "resume saved batch: $GENTS utils eval batch --plan $PLAN --concurrency $TRIAL_CONCURRENCY --home $EVAL_HOME" >&2
+echo "resume saved batch: $GENTS utils eval batch --plan $PLAN --concurrency $TRIAL_CONCURRENCY --scope $SCOPE --home $EVAL_HOME" >&2
 echo "saved plan: $PLAN; inspect each run with $GENTS utils eval show <run-id> --home $EVAL_HOME" >&2
 exit "$status"

@@ -791,3 +791,125 @@ impl Recorder for GatingRecorder<'_> {
         self.inner.load_trials(owner, run_id).await
     }
 }
+
+/// Test double for pooled wave lifecycle, provenance recording, mixed Auto
+/// routing, and after-wave oracle leak failures.
+pub(crate) struct PooledScriptedExecutor {
+    pub(crate) waves_started: Mutex<Vec<crate::runner::PooledWaveSpec>>,
+    pub(crate) waves_finished: Mutex<Vec<(String, bool)>>,
+    pub(crate) dedicated_trials: Mutex<Vec<String>>,
+    pub(crate) active_wave_by_trial:
+        Mutex<rapidhash::RapidHashMap<String, (String, crate::runner::PooledWaveSpec)>>,
+    pub(crate) inject_leak_on_wave: Option<String>,
+}
+
+impl PooledScriptedExecutor {
+    pub(crate) fn new() -> Self {
+        Self {
+            waves_started: Mutex::new(Vec::new()),
+            waves_finished: Mutex::new(Vec::new()),
+            dedicated_trials: Mutex::new(Vec::new()),
+            active_wave_by_trial: Mutex::new(rapidhash::HashMapExt::new()),
+            inject_leak_on_wave: None,
+        }
+    }
+
+    pub(crate) fn with_injected_leak(mut self, wave_suffix: impl Into<String>) -> Self {
+        self.inject_leak_on_wave = Some(wave_suffix.into());
+        self
+    }
+}
+
+#[async_trait::async_trait]
+impl TrialExecutor for PooledScriptedExecutor {
+    fn isolation(&self) -> Isolation {
+        Isolation::Process
+    }
+
+    fn supports_pooled(&self) -> bool {
+        true
+    }
+
+    async fn begin_pooled_wave(&self, spec: &crate::runner::PooledWaveSpec) -> Result<String> {
+        let server_id = format!("srv-{}", spec.wave_id);
+        self.waves_started.lock().unwrap().push(spec.clone());
+        let mut active = self.active_wave_by_trial.lock().unwrap();
+        for trial_id in &spec.co_tenants {
+            active.insert(trial_id.clone(), (server_id.clone(), spec.clone()));
+        }
+        Ok(server_id)
+    }
+
+    async fn finish_pooled_wave(
+        &self,
+        wave_id: &str,
+        run_oracle: bool,
+    ) -> Result<crate::runner::WaveOracleReport> {
+        self.waves_finished
+            .lock()
+            .unwrap()
+            .push((wave_id.to_owned(), run_oracle));
+        self.active_wave_by_trial
+            .lock()
+            .unwrap()
+            .retain(|_, (_, spec)| spec.wave_id != wave_id);
+        if run_oracle
+            && self
+                .inject_leak_on_wave
+                .as_deref()
+                .is_some_and(|suffix| wave_id.ends_with(suffix))
+        {
+            return Err(crate::runner::ClusterError::CrossTenantLeak {
+                server_id: format!("srv-{wave_id}"),
+                wave_id: wave_id.to_owned(),
+                co_tenants: vec!["tenant-a".into(), "tenant-b".into()],
+                leak_count: 1,
+                detail: "injected cross-tenant leak".into(),
+            }
+            .into());
+        }
+        Ok(crate::runner::WaveOracleReport {
+            server_id: format!("srv-{wave_id}"),
+            wave_id: wave_id.to_owned(),
+            probes_run: 2,
+            leaks: Vec::new(),
+        })
+    }
+
+    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
+        default_trial_locator()
+    }
+
+    async fn execute(&self, spec: &TrialSpec, _cancel: CancellationToken) -> TrialEvidence {
+        let mut evidence = passed_evidence();
+        let pooled = self
+            .active_wave_by_trial
+            .lock()
+            .unwrap()
+            .get(&spec.trial_id)
+            .cloned();
+        if let Some((server_id, wave)) = pooled {
+            let workload = wave
+                .workloads
+                .get(&spec.trial_id)
+                .copied()
+                .unwrap_or(crate::runner::PooledWorkload::StrictAcp);
+            evidence.pooled = Some(crate::runner::PooledProvenance {
+                server_id,
+                wave_id: wave.wave_id,
+                co_tenants: wave.co_tenants,
+                pooled_workload: workload,
+            });
+        } else {
+            self.dedicated_trials
+                .lock()
+                .unwrap()
+                .push(spec.trial_id.clone());
+        }
+        evidence
+    }
+
+    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
+        None
+    }
+}

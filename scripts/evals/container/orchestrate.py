@@ -56,6 +56,7 @@ IMAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 SPLITS = {"train", "validation", "held_out"}
 COMMAND_EXECUTION = {"off", "unrestricted"}
+SCOPE = {"auto", "pooled", "dedicated"}
 ORDER = {"lpt", "lexical"}
 HOST_ENV_ALLOWLIST = (
     "PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "USER", "RUST_LOG",
@@ -305,6 +306,11 @@ class Run:
             raise ValueError(f"command_execution must be one of {sorted(COMMAND_EXECUTION)}")
         if self.config["command_execution"] == "unrestricted" and not self.config.get("image_id"):
             raise ValueError("command_execution=unrestricted requires a pinned container image_id")
+        self.scope = self.config.get("scope", "auto")
+        if self.scope not in SCOPE:
+            raise ValueError(f"scope must be one of {sorted(SCOPE)}")
+        if self.config["command_execution"] == "unrestricted" and self.scope == "pooled":
+            raise ValueError("command_execution=unrestricted cannot run with scope=pooled")
         self.agent_memory = self.config.get("agent_memory", "default")
         if self.agent_memory not in registry.AGENT_MEMORY:
             raise ValueError(f"agent_memory must be one of {registry.AGENT_MEMORY}")
@@ -515,6 +521,7 @@ class Run:
             "GENTS_EVAL_SEED_BASE": str(spec["seed_base"]),
             "GENTS_EVAL_PER_TRIAL": str(self.config["per_trial"]),
             "GENTS_EVAL_COMMAND_EXECUTION": self.config["command_execution"],
+            "GENTS_EVAL_SCOPE": "dedicated" if host_bash else self.scope,
             "GENTS_EVAL_AGENT_MEMORY": self.agent_memory,
             "GENTS_EVAL_EXECUTOR": "child-process",
             "GENTS_EVAL_WATCH": "0",

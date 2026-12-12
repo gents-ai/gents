@@ -4,7 +4,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use gents::defra_node::Node as EmbeddedNode;
 use gents::DocumentRuntimeOptions;
 use gents_automation::triggers::snapshot_observer::RuntimeSnapshotObserver;
 use nuclei::sync::watch;
@@ -34,7 +33,6 @@ pub struct InProcessNodeSpec {
 
 struct SharedState {
     graphql_url: String,
-    local_node: Option<Arc<EmbeddedNode>>,
     exited_rx: watch::Receiver<bool>,
     ready_rx: watch::Receiver<Reconciled>,
 }
@@ -66,7 +64,6 @@ impl InProcessNodeControl {
     ) -> Self {
         let node_did = home.did().to_owned();
         let graphql_url = home.graphql_endpoint().to_owned();
-        let local_node = Some(home.node.clone());
         let running = Arc::new(AtomicBool::new(!runtime.handle.is_finished()));
         let (exited_tx, exited_rx) = watch::channel(runtime.handle.is_finished());
         let running_flag = running.clone();
@@ -86,7 +83,6 @@ impl InProcessNodeControl {
             running,
             shared: Mutex::new(SharedState {
                 graphql_url,
-                local_node,
                 exited_rx,
                 ready_rx,
             }),
@@ -102,7 +98,6 @@ impl InProcessNodeControl {
     pub fn from_exited(home: EmbeddedHome, ready_rx: watch::Receiver<Reconciled>) -> Self {
         let node_did = home.did().to_owned();
         let graphql_url = home.graphql_endpoint().to_owned();
-        let local_node = Some(home.node.clone());
         let (shutdown_tx, _) = watch::channel(true);
         let (_, exited_rx) = watch::channel(true);
         let supervisor = nuclei::spawn(async {});
@@ -112,7 +107,6 @@ impl InProcessNodeControl {
             running: Arc::new(AtomicBool::new(false)),
             shared: Mutex::new(SharedState {
                 graphql_url,
-                local_node,
                 exited_rx,
                 ready_rx,
             }),
@@ -186,7 +180,6 @@ impl NodeControl for InProcessNodeControl {
             self.running.store(false, Ordering::Release);
             {
                 let mut shared = self.shared();
-                shared.local_node = None;
                 let (_, exited_rx) = watch::channel(true);
                 shared.exited_rx = exited_rx;
             }
@@ -226,7 +219,6 @@ impl NodeControl for InProcessNodeControl {
                 detail: format!("{error:#}"),
             })?;
         let graphql_url = home.graphql_endpoint().to_owned();
-        let local_node = Some(home.node.clone());
         let (exited_tx, exited_rx) = watch::channel(false);
         self.running.store(true, Ordering::Release);
         let running_flag = self.running.clone();
@@ -243,7 +235,6 @@ impl NodeControl for InProcessNodeControl {
         {
             let mut shared = self.shared();
             shared.graphql_url.clone_from(&graphql_url);
-            shared.local_node = local_node;
             shared.exited_rx = exited_rx;
             shared.ready_rx = ready_rx;
         }
@@ -263,7 +254,6 @@ impl NodeControl for InProcessNodeControl {
             self.running.store(false, Ordering::Release);
             {
                 let mut shared = self.shared();
-                shared.local_node = None;
                 let (_, exited_rx) = watch::channel(true);
                 shared.exited_rx = exited_rx;
             }
@@ -276,9 +266,5 @@ impl NodeControl for InProcessNodeControl {
             }
         }
         Ok(())
-    }
-
-    fn local_node(&self) -> Option<Arc<EmbeddedNode>> {
-        self.shared().local_node.clone()
     }
 }

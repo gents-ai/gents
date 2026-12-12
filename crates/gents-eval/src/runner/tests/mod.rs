@@ -19,6 +19,7 @@ use gents_store::test_support::{STALL_CEILING, UNREACHED_DEADLINE};
 mod budget;
 mod cancel;
 mod liveness;
+mod pooled;
 mod progress;
 mod recording;
 mod retry;
