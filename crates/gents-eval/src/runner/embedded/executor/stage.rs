@@ -13,7 +13,9 @@ use super::outcome::{
     stated_provider_reason_of_calls, FireFailure, StageInferenceSnapshot,
 };
 use super::scope::TrialScopeHandle;
-use super::settle::{extend_with_later_requests, remaining_of, settle_trial};
+use super::settle::{
+    extend_with_later_requests, remaining_of, settle_trial, settle_trial_with_quiet, SETTLE_QUIET,
+};
 use super::submit::{
     await_session_goal_observation_ready, seed_and_await_fire, submit_stage, Seeded,
     StageSubmission,
@@ -154,6 +156,15 @@ pub(super) async fn run_stage(
     env: &StageEnv<'_>,
     stage: &StageSpec,
 ) -> StageEvidence {
+    run_stage_with_quiet(spec, env, stage, SETTLE_QUIET).await
+}
+
+pub(super) async fn run_stage_with_quiet(
+    spec: &TrialSpec,
+    env: &StageEnv<'_>,
+    stage: &StageSpec,
+    quiet_for: Duration,
+) -> StageEvidence {
     let node_index = match env.cluster.resolve_index(stage.node) {
         Ok(index) => index,
         Err(error) => {
@@ -200,7 +211,7 @@ pub(super) async fn run_stage(
             prods: 0,
         };
     };
-    let observed = submit_and_observe(spec, env, stage, node_index, node, access).await;
+    let observed = submit_and_observe(spec, env, stage, node_index, node, access, quiet_for).await;
     let stated = stated_provider_reason_of_calls(&observed.stage_inference.inference_calls);
     let ended_by_backend =
         observed.parked_for_backend || stated.is_some_and(|stated| stated.ended_by_backend);
@@ -421,6 +432,7 @@ async fn submit_and_observe(
     node_index: usize,
     node: &NodeHandle,
     access: &gents_store::config_client::ConfigAccess,
+    quiet_for: Duration,
 ) -> ObservedStage {
     let StageEnv {
         cancel, locator, ..
@@ -497,7 +509,7 @@ async fn submit_and_observe(
                         cancelled_in_settle = true;
                     }
                     () = node.wait_exited() => {}
-                    quiet = settle_trial(access, env.scope, budget) => match quiet {
+                    quiet = settle_trial_with_quiet(access, env.scope, quiet_for, budget) => match quiet {
                         Ok(true) => {}
                         Ok(false) => tracing::warn!(
                             trial_id = %spec.trial_id,
@@ -594,7 +606,7 @@ async fn submit_and_observe(
                 cancelled_in_settle = true;
             }
             () = node.wait_exited() => {}
-            quiet = settle_trial(access, env.scope, budget) => match quiet {
+            quiet = settle_trial_with_quiet(access, env.scope, quiet_for, budget) => match quiet {
                 Ok(true) => {}
                 Ok(false) => tracing::warn!(
                     trial_id = %spec.trial_id,
@@ -611,11 +623,11 @@ async fn submit_and_observe(
         }
     }
 
-    let (prods, prod_failed, cancelled_in_continue) =
+    let (prods, prod_failure, cancelled_in_continue) =
         if settling && !cancelled_in_settle && !cancel.is_cancelled() {
             continue_until_done(spec, env, node, access, stage, deadline, started).await
         } else {
-            (0, false, false)
+            (0, None, false)
         };
     cancelled_in_settle |= cancelled_in_continue;
 
@@ -635,7 +647,7 @@ async fn submit_and_observe(
     // The stage's own request decides how the stage ended; later requests in
     // the session are what the subject did next, not a second verdict on it.
     let stage_inference = StageInferenceSnapshot::from_evidence(&evidence);
-    let failure_kind = if prod_failed {
+    let failure_kind = if prod_failure.is_some() {
         Some(OutcomeKind::Infrastructure)
     } else {
         stage_failure_kind(observed.as_ref(), collected, stopped, &evidence)
@@ -665,7 +677,11 @@ async fn submit_and_observe(
                     .as_ref()
                     .and_then(|observed| observed.terminal_state),
                 failure_kind: Some(OutcomeKind::Infrastructure),
-                failure_detail: None,
+                failure_detail: prod_failure.or_else(|| {
+                    Some(format!(
+                        "eval stage evidence of later session requests could not be collected: {error:#}"
+                    ))
+                }),
                 cancelled_by_token,
                 cancelled_in_settle,
                 parked_for_backend: false,
@@ -676,8 +692,9 @@ async fn submit_and_observe(
         }
     }
 
-    let (failed_fires, failure_detail) =
+    let (failed_fires, fire_failure_detail) =
         fires_since(spec, access, env.scope, stage, &stage_started, failure_kind).await;
+    let failure_detail = prod_failure.or(fire_failure_detail);
     ObservedStage {
         request_id: Some(request_id),
         seed_doc_id,
@@ -831,7 +848,7 @@ async fn continue_until_done(
     stage: &StageSpec,
     deadline: Option<Duration>,
     started: Instant,
-) -> (u32, bool, bool) {
+) -> (u32, Option<String>, bool) {
     let StageEnv {
         agent_did,
         cancel,
@@ -839,7 +856,7 @@ async fn continue_until_done(
         ..
     } = *env;
     let Some(continuation) = &stage.continuation else {
-        return (0, false, false);
+        return (0, None, false);
     };
     let until = stage.captures.iter().find_map(|capture| match capture {
         Capture::Documents {
@@ -852,7 +869,7 @@ async fn continue_until_done(
         _ => None,
     });
     let Some((collection, filter, fields)) = until else {
-        return (0, false, false);
+        return (0, None, false);
     };
     let prod = StageSpec {
         prompt: continuation.prompt.clone(),
@@ -865,12 +882,16 @@ async fn continue_until_done(
             Ok(rows) if !rows.is_empty() => break,
             Ok(_) => {}
             Err(error) => {
+                let detail = format!(
+                    "eval continuation could not read its until capture {:?}: {error:#}",
+                    continuation.until
+                );
                 tracing::warn!(
                     error = %format!("{error:#}"),
                     trial_id = %spec.trial_id,
                     "eval continuation could not read its until capture"
                 );
-                return (prods, true, false);
+                return (prods, Some(detail), false);
             }
         }
         if cancel.is_cancelled() {
@@ -897,12 +918,14 @@ async fn continue_until_done(
             ) => observed,
         };
         if let Err(error) = observed {
+            let detail =
+                format!("eval continuation could not observe session goal state: {error:#}");
             tracing::warn!(
                 error = %format!("{error:#}"),
                 trial_id = %spec.trial_id,
                 "eval continuation could not observe session goal state"
             );
-            return (prods, true, false);
+            return (prods, Some(detail), false);
         }
         let remaining = remaining_of(deadline, started);
         if remaining.is_some_and(|remaining| remaining.is_zero()) {
@@ -920,12 +943,13 @@ async fn continue_until_done(
         )
         .await
         {
+            let detail = format!("eval continuation prod could not be submitted: {error:#}");
             tracing::warn!(
                 error = %format!("{error:#}"),
                 trial_id = %spec.trial_id,
                 "eval continuation prod could not be submitted"
             );
-            return (prods, true, false);
+            return (prods, Some(detail), false);
         }
         prods += 1;
         tracing::info!(target: "gents::eval", trial_id = %spec.trial_id, prods, "continuation prod sent");
@@ -948,7 +972,7 @@ async fn continue_until_done(
             _ = settle_trial(access, env.scope, remaining) => {}
         }
     }
-    (prods, false, cancelled)
+    (prods, None, cancelled)
 }
 
 async fn interrupt_and_settle(
