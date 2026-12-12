@@ -10,7 +10,7 @@ mod wire;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, ensure, Context, Result};
 use base64::Engine;
@@ -29,6 +29,12 @@ use portable::Device;
 
 /// Outgoing messages waiting for stdout: a few seconds of microphone frames.
 const OUTGOING_MESSAGES: usize = 256;
+/// A stopped device is left this long to settle into its new mode.
+const RESTART_DELAY: Duration = Duration::from_millis(250);
+/// Restarts in a row before a device that keeps stopping has failed.
+const MAX_RESTARTS: u32 = 5;
+/// A device that runs this long after a restart has settled.
+const STEADY_RUN: Duration = Duration::from_secs(5);
 
 fn main() -> Result<()> {
     let arguments = std::env::args().skip(1).collect::<Vec<_>>();
@@ -95,9 +101,10 @@ fn serve() -> Result<()> {
     let mut initialized = false;
     let mut conversation: Option<Conversation> = None;
     while !stopped.load(Ordering::Acquire) {
+        let mut pending_capture: Option<mic::Framer> = None;
         if let Some(active) = conversation.as_mut() {
             active.report_spoken(&emit)?;
-            if let Some(message) = active.failure() {
+            if let Some(message) = active.tend(Instant::now()) {
                 let token = active.token.clone();
                 conversation = None;
                 emit(MediaMessage::Event(MediaEvent::Failed { token, message }))?;
@@ -108,7 +115,6 @@ fn serve() -> Result<()> {
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
-        let mut pending_capture: Option<mic::Framer> = None;
         let result = (|| -> Result<Value> {
             if let Operation::Hello { version } = call.operation {
                 ensure!(
@@ -149,9 +155,10 @@ fn serve() -> Result<()> {
                         playback_rate,
                         echo_cancellation,
                         &stopped,
+                        outgoing.clone(),
                     )?;
                     let opened = MediaOpened {
-                        echo_cancellation: active.device.echo_cancellation(),
+                        echo_cancellation: active.echo_cancellation(),
                         frame_millis: FRAME_MILLIS,
                     };
                     conversation = Some(active);
@@ -180,6 +187,22 @@ fn serve() -> Result<()> {
                         .collect()
                     };
                     active.speaker.speak(utterance, &samples, end)?;
+                    Ok(Value::Null)
+                }
+                Operation::Pause {} => {
+                    conversation
+                        .as_mut()
+                        .context("Open a conversation first.")?
+                        .speaker
+                        .pause();
+                    Ok(Value::Null)
+                }
+                Operation::Resume {} => {
+                    conversation
+                        .as_mut()
+                        .context("Open a conversation first.")?
+                        .speaker
+                        .resume();
                     Ok(Value::Null)
                 }
                 Operation::Hush {} => {
@@ -213,8 +236,9 @@ fn serve() -> Result<()> {
                 error: Some(error.to_string()),
             },
         }))?;
+        // A conversation's first frame follows the reply that opened it.
         if let (Some(framer), Some(active)) = (pending_capture.take(), conversation.as_mut()) {
-            active.start_capture(framer, outgoing.clone());
+            active.start_capture(framer);
         }
     }
     drop(conversation);
@@ -228,11 +252,20 @@ fn serve() -> Result<()> {
 
 /// One open microphone and speaker. Dropping it stops the device before the
 /// queues and the capture thread, so no callback outlives the queues it feeds.
+/// A device that stops on its own, as one does when it changes mode, starts
+/// again on the current default devices with the same speech queue.
 struct Conversation {
-    device: Device,
-    speaker: speaker::Speaker,
+    device: Option<Device>,
     capture: Option<Capture>,
+    speaker: speaker::Speaker,
+    render: Arc<Mutex<speaker::Render>>,
+    restarts: Restarts,
+    restart_error: Option<String>,
     token: String,
+    capture_rate: u32,
+    playback_rate: u32,
+    echo_cancellation: bool,
+    outgoing: mpsc::SyncSender<MediaMessage>,
 }
 
 impl Conversation {
@@ -242,25 +275,47 @@ impl Conversation {
         playback_rate: u32,
         echo_cancellation: bool,
         stopped: &AtomicBool,
+        outgoing: mpsc::SyncSender<MediaMessage>,
     ) -> Result<(Self, mic::Framer)> {
         permission::authorize(stopped)?;
-        let mut device = Device::open(echo_cancellation)?;
-        let (feed, framer) = mic::queue(device.input_rate(), capture_rate)?;
         let (speaker, render) = speaker::queue(playback_rate);
-        device.start(feed, render, playback_rate)?;
-        Ok((
-            Self {
-                device,
-                speaker,
-                capture: None,
-                token,
-            },
-            framer,
-        ))
+        let mut conversation = Self {
+            device: None,
+            capture: None,
+            speaker,
+            render: Arc::new(Mutex::new(render)),
+            restarts: Restarts::default(),
+            restart_error: None,
+            token,
+            capture_rate,
+            playback_rate,
+            echo_cancellation,
+            outgoing,
+        };
+        let framer = conversation.start()?;
+        Ok((conversation, framer))
     }
 
-    fn start_capture(&mut self, framer: mic::Framer, outgoing: mpsc::SyncSender<MediaMessage>) {
-        self.capture = Some(Capture::spawn(self.token.clone(), framer, outgoing));
+    /// Starts the device; its microphone frames wait in the returned framer
+    /// until `start_capture` sends them on.
+    fn start(&mut self) -> Result<mic::Framer> {
+        let mut device = Device::open(self.echo_cancellation)?;
+        let (feed, framer) = mic::queue(device.input_rate(), self.capture_rate)?;
+        device.start(feed, self.render.clone(), self.playback_rate)?;
+        self.device = Some(device);
+        Ok(framer)
+    }
+
+    fn start_capture(&mut self, framer: mic::Framer) {
+        self.capture = Some(Capture::spawn(
+            self.token.clone(),
+            framer,
+            self.outgoing.clone(),
+        ));
+    }
+
+    fn echo_cancellation(&self) -> bool {
+        self.device.as_ref().is_some_and(Device::echo_cancellation)
     }
 
     fn report_spoken(&mut self, emit: &impl Fn(MediaMessage) -> Result<()>) -> Result<()> {
@@ -273,17 +328,75 @@ impl Conversation {
         Ok(())
     }
 
-    fn failure(&self) -> Option<String> {
-        if let Some(message) = self
-            .capture
-            .as_ref()
-            .and_then(|capture| capture.failure.lock().ok())
-            .and_then(|value| value.clone())
-        {
+    /// Starts a stopped device again; returns why the conversation cannot go on.
+    fn tend(&mut self, now: Instant) -> Option<String> {
+        if let Some(message) = self.capture.as_ref().and_then(Capture::failure) {
             return Some(message);
         }
-        (!self.device.running())
-            .then(|| "The microphone or speaker stopped or changed. Start voice again.".to_owned())
+        if self.device.as_ref().is_some_and(Device::running) {
+            self.restarts.running(now);
+            return None;
+        }
+        match self.restarts.stopped(now) {
+            Restart::Wait => None,
+            Restart::Now => {
+                self.device = None;
+                self.capture = None;
+                self.restart_error = match self.start() {
+                    Ok(framer) => {
+                        self.start_capture(framer);
+                        None
+                    }
+                    Err(error) => Some(error.to_string()),
+                };
+                None
+            }
+            Restart::GiveUp => Some(self.restart_error.take().unwrap_or_else(|| {
+                "The microphone or speaker stopped or changed. Start voice again.".to_owned()
+            })),
+        }
+    }
+}
+
+enum Restart {
+    Wait,
+    Now,
+    GiveUp,
+}
+
+/// When to start a device that stopped on its own. Bluetooth headsets stop the
+/// device each time they switch mode, sometimes several times in a second, so
+/// only a device that keeps stopping without a steady run between has failed.
+#[derive(Default)]
+struct Restarts {
+    attempts: u32,
+    stopped: Option<Instant>,
+    started: Option<Instant>,
+}
+
+impl Restarts {
+    fn running(&mut self, now: Instant) {
+        self.stopped = None;
+        if self
+            .started
+            .is_some_and(|started| now.duration_since(started) >= STEADY_RUN)
+        {
+            self.attempts = 0;
+        }
+    }
+
+    fn stopped(&mut self, now: Instant) -> Restart {
+        if self.attempts >= MAX_RESTARTS {
+            return Restart::GiveUp;
+        }
+        let stopped = *self.stopped.get_or_insert(now);
+        if now.duration_since(stopped) < RESTART_DELAY {
+            return Restart::Wait;
+        }
+        self.attempts += 1;
+        self.stopped = None;
+        self.started = Some(now);
+        Restart::Now
     }
 }
 
@@ -295,6 +408,10 @@ struct Capture {
 }
 
 impl Capture {
+    fn failure(&self) -> Option<String> {
+        self.failure.lock().ok().and_then(|value| value.clone())
+    }
+
     fn spawn(
         token: String,
         mut framer: mic::Framer,
@@ -388,6 +505,45 @@ mod tests {
             .unwrap(),
             [i16::MIN, i16::MAX]
         );
+    }
+
+    #[test]
+    fn a_device_that_stops_starts_again_once_it_settles() {
+        let start = Instant::now();
+        let mut restarts = Restarts::default();
+        assert!(matches!(restarts.stopped(start), Restart::Wait));
+        assert!(matches!(
+            restarts.stopped(start + RESTART_DELAY / 2),
+            Restart::Wait
+        ));
+        assert!(matches!(
+            restarts.stopped(start + RESTART_DELAY),
+            Restart::Now
+        ));
+    }
+
+    #[test]
+    fn a_device_that_keeps_stopping_fails_unless_it_runs_steadily_between() {
+        let mut now = Instant::now();
+        let mut restarts = Restarts::default();
+        let stop = |restarts: &mut Restarts, now: &mut Instant| {
+            assert!(matches!(restarts.stopped(*now), Restart::Wait));
+            *now += RESTART_DELAY;
+            restarts.stopped(*now)
+        };
+        for _ in 0..MAX_RESTARTS {
+            assert!(matches!(stop(&mut restarts, &mut now), Restart::Now));
+            now += STEADY_RUN / 2;
+            restarts.running(now);
+        }
+        assert!(matches!(restarts.stopped(now), Restart::GiveUp));
+
+        let mut restarts = Restarts::default();
+        for _ in 0..MAX_RESTARTS * 2 {
+            assert!(matches!(stop(&mut restarts, &mut now), Restart::Now));
+            now += STEADY_RUN;
+            restarts.running(now);
+        }
     }
 
     #[test]

@@ -15,7 +15,6 @@ import Proofs.Clients.ClientShell.InferenceObservation
 import Proofs.Clients.ClientShell.RequestCacheIdentity
 import Proofs.Clients.ClientShell.ObservationScope
 import Proofs.Clients.ClientShell.Installation
-import Proofs.Clients.ClientShell.Voice
 import Proofs.Clients.ClientShell.Settings
 import Proofs.Clients.ClientShell.InterruptControl
 import Proofs.Clients.ClientShell.PackWatch

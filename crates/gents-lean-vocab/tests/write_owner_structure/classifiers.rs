@@ -131,6 +131,7 @@ const ADAPTER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-tools/src/builtin/schema_help/mod.rs", &["sdl_help_call"]),
     ("crates/gents-tools/src/builtin/self_config/command/patch.rs", &["serde_found_string"]),
     ("crates/gents-tools/src/mcp/health.rs", &["classify_last_error"]),
+    ("crates/gents-voice/src/media.rs", &["speaks_queue_full"]),
 ];
 
 const EXTERNAL_PREMISE: &str = "External premise:";

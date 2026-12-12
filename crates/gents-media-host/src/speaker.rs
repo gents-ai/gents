@@ -1,21 +1,26 @@
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use anyhow::{ensure, Result};
 
-use gents_protocol::client_media::{MediaHushed, MAX_QUEUED_SECONDS};
+use gents_protocol::client_media::{MediaHushed, MAX_QUEUED_SECONDS, QUEUE_FULL};
 
 /// Utterances queued and not yet spoken.
 const MAX_UTTERANCES: usize = 256;
+/// Speech fades in and out over this long when paused or resumed, and a
+/// hushed wave glides to silence over as long: a wave cut mid-cycle clicks.
+const FADE_MILLIS: u32 = 10;
 
 /// Sample indices count every sample ever queued. The device thread advances
 /// `position` past each sample it renders or discards; a hush moves
-/// `discard_until` to the end of the queue.
+/// `discard_until` to the end of the queue. While `paused`, the device fades
+/// out and then takes no samples.
 #[derive(Default)]
 struct Cursor {
     position: AtomicU64,
     discard_until: AtomicU64,
+    paused: AtomicBool,
 }
 
 struct Queued {
@@ -41,6 +46,13 @@ pub struct Speaker {
 pub struct Render {
     consumer: rtrb::Consumer<f32>,
     cursor: Arc<Cursor>,
+    /// The fade applied to queued samples, in steps from silent at 0 to full
+    /// at `fade`, one step per sample.
+    level: u32,
+    fade: u32,
+    /// The last sample rendered, and whether silence glides down from it.
+    last: f32,
+    gliding: bool,
 }
 
 /// The ring holds twice the queue limit, so speech queued right after a hush
@@ -60,14 +72,22 @@ pub fn queue(rate: u32) -> (Speaker, Render) {
             hushed_open: None,
             rate,
         },
-        Render { consumer, cursor },
+        Render {
+            consumer,
+            cursor,
+            level: (rate * FADE_MILLIS / 1000).max(1),
+            fade: (rate * FADE_MILLIS / 1000).max(1),
+            last: 0.0,
+            gliding: false,
+        },
     )
 }
 
 impl Render {
     /// Runs on the device's real-time thread: it neither locks nor allocates.
     /// Silence fills whatever the queue cannot, and whatever a hush dropped
-    /// while this pass was copying it.
+    /// while this pass was copying it. A pause fades the queue out and then
+    /// leaves it; once resumed, it fades back in where it stopped.
     pub fn fill(&mut self, output: &mut [f32]) {
         let mut position = self.cursor.position.load(Ordering::Relaxed);
         let discard = self.cursor.discard_until.load(Ordering::Acquire);
@@ -78,16 +98,21 @@ impl Render {
             if let Ok(chunk) = self.consumer.read_chunk(skip) {
                 chunk.commit_all();
                 position += skip as u64;
+                self.gliding = true;
             }
         }
-        let available = output.len().min(self.consumer.slots());
+        let paused = self.cursor.paused.load(Ordering::Acquire);
+        let mut available = output.len().min(self.consumer.slots());
+        if paused {
+            self.gliding = true;
+            available = available.min(self.level as usize);
+        }
         if let Ok(chunk) = self.consumer.read_chunk(available) {
             let (first, second) = chunk.as_slices();
             output[..first.len()].copy_from_slice(first);
             output[first.len()..available].copy_from_slice(second);
             chunk.commit_all();
         }
-        output[available..].fill(0.0);
         let hushed = self.cursor.discard_until.load(Ordering::Acquire);
         if hushed > position {
             let silenced =
@@ -97,6 +122,29 @@ impl Render {
         self.cursor
             .position
             .store(position + available as u64, Ordering::Release);
+        let fade = self.fade as f32;
+        for sample in &mut output[..available] {
+            self.level = if paused {
+                self.level.saturating_sub(1)
+            } else {
+                (self.level + 1).min(self.fade)
+            };
+            *sample *= self.level as f32 / fade;
+        }
+        if let Some(sample) = output[..available].last() {
+            self.last = *sample;
+        }
+        for sample in &mut output[available..] {
+            if self.gliding {
+                self.last -= self.last.clamp(-1.0 / fade, 1.0 / fade);
+            } else {
+                self.last = 0.0;
+            }
+            *sample = self.last;
+        }
+        if self.last == 0.0 {
+            self.gliding = false;
+        }
     }
 }
 
@@ -142,7 +190,7 @@ impl Speaker {
                 .max(self.discarded);
         ensure!(
             pending + samples.len() as u64 <= self.limit && self.producer.slots() >= samples.len(),
-            "Too much speech is queued. Hush or wait for it to play."
+            "{QUEUE_FULL}"
         );
         if let Ok(mut chunk) = self.producer.write_chunk(samples.len()) {
             let (first, second) = chunk.as_mut_slices();
@@ -168,16 +216,29 @@ impl Speaker {
         Ok(())
     }
 
-    /// Drops every queued sample. Samples the device already took are past
-    /// recall, so `played_millis` can differ from what was heard by one device
-    /// buffer. Returns any utterances already completed before the hush alongside
-    /// the interrupted utterance, using a single cursor read.
+    /// Fades playback out and keeps everything queued, the rest of the
+    /// playing utterance included, until `resume` or `hush`.
+    pub fn pause(&mut self) {
+        self.cursor.paused.store(true, Ordering::Release);
+    }
+
+    /// Fades playback back in where `pause` left it.
+    pub fn resume(&mut self) {
+        self.cursor.paused.store(false, Ordering::Release);
+    }
+
+    /// Drops every queued sample, paused or not; what is queued next plays.
+    /// Samples the device already took are past recall, so `played_millis`
+    /// can differ from what was heard by one device buffer. Returns any
+    /// utterances already completed before the hush alongside the interrupted
+    /// utterance, using a single cursor read.
     pub fn hush(&mut self) -> (Vec<String>, MediaHushed) {
         let position = self.cursor.position.load(Ordering::Acquire);
         self.discarded = self.written;
         self.cursor
             .discard_until
             .store(self.written, Ordering::Release);
+        self.cursor.paused.store(false, Ordering::Release);
         let mut spoken = Vec::new();
         let mut playing: Option<Queued> = None;
         self.hushed_open = None;
@@ -235,6 +296,63 @@ mod tests {
         output
     }
 
+    fn assert_close(actual: &[f32], expected: &[f32]) {
+        assert_eq!(actual.len(), expected.len(), "{actual:?}");
+        assert!(
+            actual
+                .iter()
+                .zip(expected)
+                .all(|(actual, expected)| (actual - expected).abs() < 1e-5),
+            "{actual:?} != {expected:?}"
+        );
+    }
+
+    #[test]
+    fn a_pause_fades_out_keeps_the_rest_and_resume_fades_it_back_in() {
+        let (mut speaker, mut device) = queue(1000);
+        speaker.speak("a".into(), &[0.5; 40], true).unwrap();
+        render(&mut device, 5);
+        speaker.pause();
+        let faded = render(&mut device, 14);
+        assert_close(
+            &faded,
+            &[
+                0.45, 0.4, 0.35, 0.3, 0.25, 0.2, 0.15, 0.1, 0.05, 0.0, 0.0, 0.0, 0.0, 0.0,
+            ],
+        );
+        assert_eq!(render(&mut device, 4), [0.0; 4]);
+        assert!(speaker.spoken().is_empty());
+        speaker.resume();
+        let back = render(&mut device, 12);
+        assert_close(&back[..3], &[0.05, 0.1, 0.15]);
+        assert_close(&back[9..], &[0.5, 0.5, 0.5]);
+        assert_eq!(
+            render(&mut device, 20)
+                .iter()
+                .filter(|sample| **sample > 0.0)
+                .count(),
+            13
+        );
+        assert_eq!(speaker.spoken(), ["a"]);
+    }
+
+    #[test]
+    fn hush_drops_what_a_pause_kept_and_unpauses() {
+        let (mut speaker, mut device) = queue(1000);
+        speaker.speak("a".into(), &[0.5; 40], true).unwrap();
+        render(&mut device, 5);
+        speaker.pause();
+        render(&mut device, 20);
+        let (spoken, hushed) = speaker.hush();
+        assert!(spoken.is_empty());
+        assert_eq!(hushed.utterance.as_deref(), Some("a"));
+        assert_eq!(hushed.played_millis, 15);
+        assert_eq!(render(&mut device, 4), [0.0; 4]);
+        speaker.speak("b".into(), &[0.3], true).unwrap();
+        assert_close(&render(&mut device, 2), &[0.03, 0.0]);
+        assert_eq!(speaker.spoken(), ["b"]);
+    }
+
     #[test]
     fn utterances_play_in_order_and_are_spoken_once_their_end_is_taken() {
         let (mut speaker, mut device) = queue(1000);
@@ -286,7 +404,7 @@ mod tests {
         assert_eq!(spoken, ["a"]);
         assert_eq!(hushed.utterance.as_deref(), Some("b"));
         assert_eq!(hushed.played_millis, 3);
-        assert_eq!(render(&mut device, 4), [0.0; 4]);
+        assert_close(&render(&mut device, 4), &[0.1, 0.0, 0.0, 0.0]);
         assert!(speaker.spoken().is_empty());
         speaker.speak("c".into(), &[0.3], true).unwrap();
         assert_eq!(render(&mut device, 2), [0.3, 0.0]);

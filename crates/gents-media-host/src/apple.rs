@@ -1,5 +1,5 @@
 use std::ptr::NonNull;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{anyhow, ensure, Context, Result};
 use block2::RcBlock;
@@ -81,7 +81,12 @@ impl Device {
 
     /// The first input channel is the microphone; with voice processing it
     /// carries the echo-cancelled signal.
-    pub fn start(&mut self, feed: Feed, render: Render, playback_rate: u32) -> Result<()> {
+    pub fn start(
+        &mut self,
+        feed: Feed,
+        render: Arc<Mutex<Render>>,
+        playback_rate: u32,
+    ) -> Result<()> {
         let feed = Mutex::new(feed);
         let receive = RcBlock::new(
             move |_: NonNull<AudioTimeStamp>, frames: u32, list: NonNull<AudioBufferList>| -> i32 {
@@ -105,7 +110,6 @@ impl Device {
                 0
             },
         );
-        let render = Mutex::new(render);
         let pull = RcBlock::new(
             move |_: NonNull<Bool>,
                   _: NonNull<AudioTimeStamp>,
