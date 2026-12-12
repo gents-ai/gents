@@ -266,7 +266,8 @@ impl ConfigAccess {
     /// with its heads, block history and index entries, keeping the definition.
     ///
     /// External premise (pinned DefraDB `truncate_collection_as`): the caller
-    /// needs the `truncate-collection` node permission and no document policy
+    /// needs either the `truncate-collection` node permission or `owner` on the
+    /// collection (recorded when the caller created it), and no document policy
     /// is consulted; the removal is local to this node, issues no CRDT delete
     /// and replicates nothing, so peers keep their copies; and it commits in
     /// chunks, not one transaction.
@@ -300,13 +301,13 @@ impl ConfigAccess {
     /// definition blocks from this node.
     ///
     /// External premise (pinned DefraDB `delete_collections_as`): the caller
-    /// needs the `patch-collection` node permission; DefraDB resolves every
-    /// name and refuses, before deleting anything, while one has documents or
-    /// a collection outside the set has a field relating to it. Versions are
-    /// then deleted in separate commits. The embedded node exposes the name
-    /// form only on its database, which does not substitute the node for an
-    /// absent caller as `Node::*_as` does, so node-authority access names the
-    /// node here.
+    /// needs either the `patch-collection` node permission or `owner` on each
+    /// collection; DefraDB resolves every name and refuses, before deleting
+    /// anything, while one has documents or a collection outside the set has a
+    /// field relating to it. Versions are then deleted in separate commits. The
+    /// embedded node exposes the name form only on its database, which does not
+    /// substitute the node for an absent caller as `Node::*_as` does, so
+    /// node-authority access names the node here.
     pub async fn remove_collections(&self, collections: &[String]) -> Result<()> {
         for collection in collections {
             crate::graphql::validate_collection_identifier(collection)?;
