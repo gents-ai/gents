@@ -404,11 +404,15 @@ mod tests {
         (sink, seen)
     }
 
-    fn failing_sink() -> RenderedRequestCaptureSink {
+    fn timed_out_sink() -> RenderedRequestCaptureSink {
         Arc::new(|_| {
             Box::pin(async {
                 Err(RenderedRequestError::Sink(
-                    "injected capture failure".into(),
+                    "no RenderedRequest matches the capture key to reconcile with the failed create: \
+                     graphql returned errors: [QueryResponseError { message: \"query execution timed out \
+                     after 30 seconds; raise or turn off the node's query timeout: api.query_timeout in \
+                     its config, with_query_timeout on its NodeBuilder, or query_timeout_secs in its C options\" }]"
+                        .into(),
                 ))
             })
         })
@@ -723,29 +727,70 @@ mod tests {
     }
 
     #[nuclei::test]
-    async fn a_failed_capture_issues_no_http_call() {
-        let inner = CountingInner::default();
-        let client = RenderedRequestCapturingHttpClient::new(inner.clone());
-        let call = ProviderCall {
-            capture: Some(test_scope(context(), failing_sink())),
-            ..Default::default()
+    async fn capture_timeouts_follow_the_lean_transport_retry_budget() {
+        use crate::completion_retry::{
+            CompletionRetryPolicy, CompletionRetryState, PreStreamDirective, RetryKind,
         };
-        arm(
-            call.capture.as_ref(),
-            CaptureScopeKind::Inference,
-            0,
-            0,
-            trace(),
-        )
-        .expect("armed");
-        let error =
-            Transport::send_streaming(&client, &call, responses_request(json!({"input": []})))
-                .await
-                .err()
-                .expect("send must fail when capture fails");
+        use crate::openai_responses_wire::ResponsesStream;
+        use crate::provider::error::{classify_completion_error, StreamingError};
+        use crate::provider::exchange::event_stream;
+        use futures::StreamExt;
 
-        assert!(error.to_string().contains("was not issued"), "{error}");
-        assert_eq!(inner.sends.load(Ordering::SeqCst), 0);
+        use gents_lean_vocab::families::completion_retry_contracts_capture_timeout;
+
+        for case in completion_retry_contracts_capture_timeout::cases() {
+            let inner = CountingInner::default();
+            let client = RenderedRequestCapturingHttpClient::new(inner.clone());
+            let call = ProviderCall {
+                capture: Some(test_scope(context(), timed_out_sink())),
+                ..Default::default()
+            };
+            let mut retry = CompletionRetryState::new(CompletionRetryPolicy::interactive_default());
+            let mut observed = Vec::new();
+            for attempt in 0..case.input {
+                arm(
+                    call.capture.as_ref(),
+                    CaptureScopeKind::Inference,
+                    0,
+                    u32::try_from(attempt).expect("attempt"),
+                    trace(),
+                )
+                .expect("armed");
+                let error = event_stream(
+                    client.clone(),
+                    call.clone(),
+                    responses_request(json!({"input": []})),
+                    ResponsesStream::default(),
+                )
+                .next()
+                .await
+                .expect("first stream item")
+                .expect_err("send must fail when capture fails");
+                assert!(error.to_string().contains("was not issued"), "{error}");
+
+                let failure = classify_completion_error(&StreamingError::Completion(error));
+                let retry_transport =
+                    match retry.on_pre_stream_failure(&failure, chrono::Utc::now(), None) {
+                        PreStreamDirective::RetryAfter {
+                            kind: RetryKind::Transport,
+                            ..
+                        } => true,
+                        PreStreamDirective::Fail { .. } => false,
+                        other => panic!("unexpected capture timeout directive {other:?}"),
+                    };
+                observed.push(
+                    completion_retry_contracts_capture_timeout::CaptureTimeoutOutcome {
+                        issued: inner.send_count() != 0,
+                        retry_transport,
+                        retry_count: u64::from(retry.retry_count()),
+                    },
+                );
+                if !retry_transport {
+                    break;
+                }
+            }
+            case.check(observed);
+        }
     }
 
     #[nuclei::test]
