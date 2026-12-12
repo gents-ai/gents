@@ -323,7 +323,7 @@ async fn complete_child_managed_inner(
     let request = row.try_into().unwrap();
     // A caused request is client-admitted by its calling Agent, so its claim
     // carries the verified native claim admission.
-    let (_owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+    let authority = gents_store::test_support::no_enrollment_authority();
     let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
         node.clone(),
         runtime,
