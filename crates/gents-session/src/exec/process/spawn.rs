@@ -71,12 +71,12 @@ pub(super) fn spawn_child(
             config.network == gents_loop::tool_policy::CommandNetworkMode::Loopback
         }) {
             return result.map_err(|error| {
-                if error.kind() != io::ErrorKind::PermissionDenied {
+                if error.raw_os_error() != Some(crate::workspace::sandbox::linux::LOOPBACK_DENIED) {
                     return error;
                 }
                 io::Error::new(
-                    error.kind(),
-                    format!("loopback sandbox requires Linux user and network namespaces: {error}"),
+                    io::ErrorKind::PermissionDenied,
+                    "loopback sandbox denied. Linux must permit user and network namespaces and loopback setup",
                 )
             });
         }

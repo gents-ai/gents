@@ -10,6 +10,10 @@ use gents_loop::tool_policy::CommandNetworkMode;
 
 mod loopback;
 
+/// pre_exec can return only an errno to the parent. Mark a namespace
+/// denial at its source so an exec or chdir permission error stays distinct.
+pub(crate) const LOOPBACK_DENIED: i32 = libc::ECANCELED;
+
 /// Linux Landlock syscall numbers (`include/uapi/asm-generic/unistd.h`), shared
 /// across x86_64 and aarch64 since Linux 5.13.
 const SYS_LANDLOCK_CREATE_RULESET: libc::c_long = 444;
@@ -547,7 +551,14 @@ impl PreparedLinuxSandbox {
     /// Async-signal-safe: allocates nothing and invokes only raw syscalls.
     pub(crate) fn apply_in_child(&self) -> io::Result<()> {
         if let Some(namespace) = &self.loopback {
-            namespace.enter()?;
+            namespace
+                .enter()
+                .map_err(|error| match error.raw_os_error() {
+                    Some(libc::EPERM | libc::EACCES) => {
+                        io::Error::from_raw_os_error(LOOPBACK_DENIED)
+                    }
+                    _ => error,
+                })?;
         }
         // SAFETY: PR_SET_NO_NEW_PRIVS is required by both Landlock and
         // unprivileged Seccomp-BPF and is async-signal-safe.
@@ -704,7 +715,7 @@ else:
         }
         match command.output() {
             Ok(output) => assert!(output.status.success(), "{output:?}"),
-            Err(error) if error.raw_os_error() == Some(libc::EPERM) => {
+            Err(error) if error.raw_os_error() == Some(LOOPBACK_DENIED) => {
                 assert!(!work.path().join("inside").exists());
             }
             Err(error) => panic!("{error}"),
