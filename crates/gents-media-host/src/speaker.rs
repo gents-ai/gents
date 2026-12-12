@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use anyhow::{ensure, Result};
 
-use gents_protocol::client_media::{MediaHushed, MAX_QUEUED_SECONDS, QUEUE_FULL};
+use gents_protocol::client_media::{
+    MediaHushed, MAX_QUEUED_SECONDS, QUEUE_FULL, UTTERANCE_QUEUE_FULL,
+};
 
 /// Utterances queued and not yet spoken.
 const MAX_UTTERANCES: usize = 256;
@@ -180,7 +182,7 @@ impl Speaker {
         );
         ensure!(
             continues || self.queued.len() < MAX_UTTERANCES,
-            "Too many utterances are queued. Hush or wait for them to play."
+            "{UTTERANCE_QUEUE_FULL}"
         );
         let pending = self.written
             - self

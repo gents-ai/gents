@@ -25,6 +25,12 @@ private def fillers : List String := ["okay", "ok", "please", "and", "um", "go",
 
 private def reply (text : String) : Reply := { text, yes, no, fillers }
 
+private def jaYes : List String := ["はい", "いいよ", "お願い"]
+private def jaNo : List String := ["いいえ", "だめ", "やめて"]
+private def jaFillers : List String := ["うん", "お願いします"]
+private def jaReply (text : String) : Reply :=
+  { text, yes := jaYes, no := jaNo, fillers := jaFillers }
+
 @[conformance_family]
 def answers : Conformance.Family Reply Answer where
   inputs :=
@@ -42,7 +48,16 @@ def answers : Conformance.Family Reply Answer where
     , reply "What's seven times"
     , reply ""
     , reply "  ...  "
-    , reply "YES" ]
+    , reply "YES"
+    , reply "¡Yes!"
+    , jaReply "はい。"
+    , jaReply "はい！"
+    , jaReply "はい、お願いします。"
+    , jaReply "いいえ。"
+    , jaReply "いいえ！"
+    , jaReply "はい…いいえ？"
+    , jaReply "「はい」"
+    , jaReply "はい\u3000お願いします．" ]
   model := fun r => understand r.text r.yes r.no r.fillers
 
 @[conformance_family]

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use base64::Engine as _;
 use gents_protocol::client_media::{
     MediaCall, MediaEvent, MediaHushed, MediaMessage, MediaOpened, MediaOperation, MAX_FRAME_BYTES,
-    QUEUE_FULL, VERSION,
+    QUEUE_FULL, UTTERANCE_QUEUE_FULL, VERSION,
 };
 use nuclei::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use nuclei::sync::{mpsc, oneshot};
@@ -60,7 +60,13 @@ impl HeardQueue {
     }
 }
 
-type Pending = Arc<Mutex<RapidHashMap<u32, oneshot::Sender<Result<Value, VoiceError>>>>>;
+#[derive(Default)]
+struct PendingCalls {
+    calls: RapidHashMap<u32, oneshot::Sender<Result<Value, VoiceError>>>,
+    closed: bool,
+}
+
+type Pending = Arc<Mutex<PendingCalls>>;
 
 /// A client of `gents-media-host` over its framed JSON protocol.
 pub struct Media {
@@ -125,19 +131,42 @@ impl Media {
     {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (reply, answer) = oneshot::channel();
-        self.pending
-            .lock()
-            .expect("pending calls")
-            .insert(id, reply);
-        let bytes = serde_json::to_vec(&MediaCall { id, operation })
-            .map_err(|error| VoiceError::Media(error.to_string()))?;
         {
+            let mut pending = self.pending.lock().expect("pending calls");
+            if pending.closed {
+                return Err(VoiceError::Media("The media host stopped.".into()));
+            }
+            pending.calls.insert(id, reply);
+        }
+        let bytes = match serde_json::to_vec(&MediaCall { id, operation }) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.pending
+                    .lock()
+                    .expect("pending calls")
+                    .calls
+                    .remove(&id);
+                return Err(VoiceError::Media(error.to_string()));
+            }
+        };
+        let write_result = {
             let mut writer = self.writer.lock().await;
-            writer
-                .write_all(&(bytes.len() as u32).to_be_bytes())
-                .await?;
-            writer.write_all(&bytes).await?;
-            writer.flush().await?;
+            async {
+                writer
+                    .write_all(&(bytes.len() as u32).to_be_bytes())
+                    .await?;
+                writer.write_all(&bytes).await?;
+                writer.flush().await
+            }
+            .await
+        };
+        if let Err(error) = write_result {
+            self.pending
+                .lock()
+                .expect("pending calls")
+                .calls
+                .remove(&id);
+            return Err(error.into());
         }
         let value = answer
             .await
@@ -231,7 +260,11 @@ async fn read(
                 .map_err(|error| VoiceError::Media(error.to_string()))?;
             match message {
                 MediaMessage::Reply(reply) => {
-                    let waiting = pending.lock().expect("pending calls").remove(&reply.id);
+                    let waiting = pending
+                        .lock()
+                        .expect("pending calls")
+                        .calls
+                        .remove(&reply.id);
                     if let Some(waiting) = waiting {
                         let _ = waiting.send(match reply.error {
                             Some(error) if speaks_queue_full(&error) => {
@@ -275,19 +308,25 @@ async fn read(
         }
     }
     .await;
-    pending.lock().expect("pending calls").clear();
+    {
+        let mut pending = pending.lock().expect("pending calls");
+        pending.closed = true;
+        pending.calls.clear();
+    }
     if let Err(error) = outcome {
         let _ = heard.send(Err(error));
     }
 }
 
-/// Whether the media host refused a call because its speech queue was full,
-/// which a `speak` succeeds once enough of the queue has played.
+/// Whether the media host refused a call because its speech queue was full
+/// (by audio duration or utterance count), which a `speak` succeeds once
+/// enough of the queue has played.
 ///
 /// External premise: the media host names a full queue only in the reply's
-/// error text, the `QUEUE_FULL` wording `gents_protocol::client_media` fixes.
+/// error text, the `QUEUE_FULL` and `UTTERANCE_QUEUE_FULL` wordings
+/// `gents_protocol::client_media` fixes.
 fn speaks_queue_full(error: &str) -> bool {
-    error.contains(QUEUE_FULL)
+    error.contains(QUEUE_FULL) || error.contains(UTTERANCE_QUEUE_FULL)
 }
 
 #[cfg(test)]
@@ -360,6 +399,71 @@ mod tests {
         assert_eq!(
             frames, HEARD_FRAMES,
             "frames past the cap are dropped, the report is not"
+        );
+    }
+
+    #[nuclei::test]
+    async fn hush_fails_immediately_after_media_host_emits_failed() {
+        let (engine_side, host_side) = nuclei::io::duplex(1 << 16);
+        let (engine_read, engine_write) = nuclei::io::split(engine_side);
+        let (_host_read, mut host_write) = nuclei::io::split(host_side);
+        let (media, mut heard) = Media::connect(engine_read, engine_write);
+        // Keep the host side open (as a live host process does after emitting Failed)
+        // so writes still succeed even though the reader task has exited.
+        nuclei::spawn(async move {
+            send(
+                &mut host_write,
+                json!({ "event": "failed", "token": "voice", "message": "audio device lost" }),
+            )
+            .await;
+            std::future::pending::<()>().await;
+        })
+        .detach();
+        let err = nuclei::time::timeout(Duration::from_secs(5), heard.recv())
+            .await
+            .expect("failed event never arrived")
+            .expect("heard queue closed without error")
+            .err()
+            .expect("expected Failed error");
+        assert!(matches!(err, VoiceError::Media(ref m) if m.contains("audio device lost")));
+
+        let hushed = nuclei::time::timeout(Duration::from_secs(5), media.hush())
+            .await
+            .expect("hush hung after media reader exited on Failed");
+        assert!(matches!(hushed, Err(VoiceError::Media(_))));
+        let closed = nuclei::time::timeout(Duration::from_secs(5), media.close())
+            .await
+            .expect("close hung after media reader exited on Failed");
+        assert!(matches!(closed, Err(VoiceError::Media(_))));
+    }
+
+    #[nuclei::test]
+    async fn utterance_count_limit_maps_to_queue_full() {
+        let (engine_side, host_side) = nuclei::io::duplex(1 << 16);
+        let (engine_read, engine_write) = nuclei::io::split(engine_side);
+        let (mut host_read, mut host_write) = nuclei::io::split(host_side);
+        let (media, _heard) = Media::connect(engine_read, engine_write);
+        nuclei::spawn(async move {
+            let mut header = [0; 4];
+            host_read.read_exact(&mut header).await.unwrap();
+            let mut body = vec![0; u32::from_be_bytes(header) as usize];
+            host_read.read_exact(&mut body).await.unwrap();
+            let call: Value = serde_json::from_slice(&body).unwrap();
+            send(
+                &mut host_write,
+                json!({ "id": call["id"], "result": null, "error": UTTERANCE_QUEUE_FULL }),
+            )
+            .await;
+            std::future::pending::<()>().await;
+        })
+        .detach();
+        let err = nuclei::time::timeout(Duration::from_secs(5), media.speak("u257", &[1, 2], true))
+            .await
+            .expect("speak timed out")
+            .expect_err("utterance limit must fail");
+        assert!(
+            matches!(err, VoiceError::QueueFull(ref msg) if msg == UTTERANCE_QUEUE_FULL),
+            "expected QueueFull, got {err:?}"
         );
     }
 }

@@ -14,6 +14,10 @@ pub const MAX_QUEUED_SECONDS: u32 = 60;
 /// The error a `speak` call fails with while the queue is full; it succeeds
 /// once enough of the queue has played, so a client waits and sends it again.
 pub const QUEUE_FULL: &str = "Too much speech is queued. Hush or wait for it to play.";
+/// The error a `speak` call fails with while the queue already holds its
+/// maximum number of utterances; it succeeds once queued utterances play.
+pub const UTTERANCE_QUEUE_FULL: &str =
+    "Too many utterances are queued. Hush or wait for them to play.";
 pub const MIN_SAMPLE_RATE: u32 = 8_000;
 pub const MAX_SAMPLE_RATE: u32 = 48_000;
 

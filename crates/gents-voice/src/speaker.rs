@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gents_documents::VoiceSpeech;
-use nuclei::sync::{mpsc, Mutex};
+use nuclei::sync::{mpsc, watch, Mutex};
 use nuclei::time::Instant;
 
 use crate::log::VoiceLog;
@@ -56,6 +56,7 @@ pub struct Speaker {
     /// conversation, deaf to the microphone, behind a long reply.
     queue: mpsc::UnboundedSender<Say>,
     handoff: Arc<Mutex<u64>>,
+    hushed: watch::Sender<u64>,
 }
 
 impl Speaker {
@@ -68,6 +69,7 @@ impl Speaker {
         let (queue, mut sentences) = mpsc::unbounded_channel::<Say>();
         let (said, reports) = mpsc::unbounded_channel();
         let handoff = Arc::new(Mutex::new(0u64));
+        let (hushed, mut hushed_rx) = watch::channel(0u64);
         let generation = handoff.clone();
         nuclei::spawn(async move {
             while let Some(say) = sentences.recv().await {
@@ -84,7 +86,17 @@ impl Speaker {
                 };
                 let mut samples = 0u64;
                 let mut outcome = Handoff::Taken;
-                while let Some(piece) = synthesized.recv().await {
+                loop {
+                    let piece = nuclei::select! {
+                        piece = synthesized.recv() => match piece {
+                            Some(piece) => piece,
+                            None => break,
+                        },
+                        _ = hushed_rx.wait_for(|&current| current != say.generation) => {
+                            outcome = Handoff::Hushed;
+                            break;
+                        }
+                    };
                     if samples == 0 {
                         log.line(format_args!(
                             "speech {}: first audio synthesized after {}ms",
@@ -92,7 +104,8 @@ impl Speaker {
                             asked.elapsed().as_millis()
                         ));
                     }
-                    outcome = hand_off(&media, &generation, &say, &piece, &log).await;
+                    outcome =
+                        hand_off(&media, &generation, &mut hushed_rx, &say, &piece, &log).await;
                     if !matches!(outcome, Handoff::Taken) {
                         break;
                     }
@@ -156,7 +169,14 @@ impl Speaker {
             }
         })
         .detach();
-        (Self { queue, handoff }, reports)
+        (
+            Self {
+                queue,
+                handoff,
+                hushed,
+            },
+            reports,
+        )
     }
 
     pub async fn say(&self, utterance: String, text: String) -> Result<(), VoiceError> {
@@ -177,6 +197,7 @@ impl Speaker {
     ) -> Result<gents_protocol::client_media::MediaHushed, VoiceError> {
         let mut generation = self.handoff.lock().await;
         *generation += 1;
+        let _ = self.hushed.send(*generation);
         media.hush().await
     }
 }
@@ -186,6 +207,7 @@ impl Speaker {
 async fn hand_off(
     media: &Media,
     generation: &Mutex<u64>,
+    hushed: &mut watch::Receiver<u64>,
     say: &Say,
     piece: &[i16],
     log: &VoiceLog,
@@ -216,7 +238,12 @@ async fn hand_off(
                     ));
                     waited = Some(Instant::now());
                 }
-                nuclei::time::sleep(QUEUE_RETRY).await;
+                nuclei::select! {
+                    _ = nuclei::time::sleep(QUEUE_RETRY) => {}
+                    _ = hushed.wait_for(|&current| current != say.generation) => {
+                        return Handoff::Hushed;
+                    }
+                }
             }
             Err(error) => {
                 log.line(format_args!(
@@ -340,6 +367,7 @@ mod tests {
                 let call: Value = serde_json::from_slice(&body).unwrap();
                 let operation = &call["operation"];
                 let mut error = Value::Null;
+                let mut result = Value::Null;
                 if operation["command"] == "speak" {
                     let utterance = operation["utterance"].as_str().unwrap().to_owned();
                     let pcm = operation["pcm"].as_str().unwrap();
@@ -357,8 +385,10 @@ mod tests {
                         };
                         let _ = ticked.send(tick);
                     }
+                } else if operation["command"] == "hush" {
+                    result = json!({ "utterance": null, "playedMillis": 0 });
                 }
-                let reply = json!({ "id": call["id"], "result": null, "error": error })
+                let reply = json!({ "id": call["id"], "result": result, "error": error })
                     .to_string()
                     .into_bytes();
                 if host_write
@@ -515,5 +545,119 @@ mod tests {
                     .any(|(said, _, end)| said == "u2" && *end)
             })
             .await;
+    }
+
+    #[nuclei::test]
+    async fn hush_cancels_stalled_synthesis_so_the_next_sentence_plays_at_once() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let requests = Arc::new(AtomicUsize::new(0));
+        let (stalled_tx, stalled_rx) = nuclei::sync::oneshot::channel();
+        let stalled_tx = Arc::new(std::sync::Mutex::new(Some(stalled_tx)));
+        nuclei::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
+                let requests = requests.clone();
+                let stalled_tx = stalled_tx.clone();
+                nuclei::spawn(async move {
+                    let mut buffer = Vec::new();
+                    loop {
+                        let head_end = loop {
+                            if let Some(end) =
+                                buffer.windows(4).position(|window| window == b"\r\n\r\n")
+                            {
+                                break end + 4;
+                            }
+                            let mut chunk = [0; 4096];
+                            match socket.read(&mut chunk).await {
+                                Ok(0) | Err(_) => return,
+                                Ok(read) => buffer.extend_from_slice(&chunk[..read]),
+                            }
+                        };
+                        let head = String::from_utf8_lossy(&buffer[..head_end]).to_lowercase();
+                        let length = head
+                            .lines()
+                            .find_map(|line| line.strip_prefix("content-length:"))
+                            .map_or(0, |value| value.trim().parse::<usize>().unwrap());
+                        while buffer.len() < head_end + length {
+                            let mut chunk = [0; 4096];
+                            match socket.read(&mut chunk).await {
+                                Ok(0) | Err(_) => return,
+                                Ok(read) => buffer.extend_from_slice(&chunk[..read]),
+                            }
+                        }
+                        buffer.drain(..head_end + length);
+                        if requests.fetch_add(1, Ordering::SeqCst) == 0 {
+                            // Send response headers + first chunk and stall before the rest.
+                            let reply = "HTTP/1.1 200 OK\r\ncontent-length: 96000\r\n\r\n";
+                            if socket.write_all(reply.as_bytes()).await.is_err()
+                                || socket.write_all(&vec![1u8; 9600]).await.is_err()
+                                || socket.flush().await.is_err()
+                            {
+                                return;
+                            }
+                            if let Some(tx) = stalled_tx.lock().unwrap().take() {
+                                let _ = tx.send(());
+                            }
+                            std::future::pending::<()>().await;
+                        }
+                        let reply = "HTTP/1.1 200 OK\r\ncontent-length: 9600\r\n\r\n";
+                        if socket.write_all(reply.as_bytes()).await.is_err()
+                            || socket.write_all(&vec![2u8; 9600]).await.is_err()
+                        {
+                            return;
+                        }
+                    }
+                })
+                .detach();
+            }
+        })
+        .detach();
+
+        let (media, calls) = media_host(0, None);
+        let (speaker, _said) = Speaker::start(
+            media.clone(),
+            crate::test_support::services(),
+            speech(format!("http://{address}/v1/audio/speech")),
+            VoiceLog::off(),
+        );
+        speaker
+            .say("u1".into(), "Stalled sentence.".into())
+            .await
+            .unwrap();
+        // Wait until u1's first chunk reached the media host and the stream stalled.
+        stalled_rx.await.unwrap();
+        calls
+            .waits_for(|| {
+                calls
+                    .calls
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|(said, _, _)| said == "u1")
+            })
+            .await;
+
+        speaker.hush(&media).await.unwrap();
+        speaker
+            .say("u2".into(), "Fresh sentence.".into())
+            .await
+            .unwrap();
+
+        nuclei::time::timeout(
+            Duration::from_secs(5),
+            calls.waits_for(|| {
+                calls
+                    .calls
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|(said, _, end)| said == "u2" && *end)
+            }),
+        )
+        .await
+        .expect("stalled synthesis blocked the next reply after hush");
     }
 }

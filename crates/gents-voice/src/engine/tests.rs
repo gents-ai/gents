@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -76,6 +76,8 @@ enum SpeechMode {
     /// Declares 30000 bytes of PCM, sends 9600 bytes, and then closes the
     /// socket so synthesis fails mid-stream after partial audio.
     FailAfterPartial { reply_calls: Arc<AtomicUsize> },
+    /// Fails every non-warmup synthesis request with HTTP 500 before sending audio.
+    FailAll { reply_calls: Arc<AtomicUsize> },
 }
 
 /// A speech service whose transcriptions read what `read` makes of their
@@ -214,6 +216,14 @@ async fn speech_service_with(read: Reading, mode: Arc<SpeechMode>) -> (String, A
                                 return;
                             }
                         }
+                        SpeechMode::FailAll { reply_calls } => {
+                            reply_calls.fetch_add(1, Ordering::SeqCst);
+                            let reply =
+                                "HTTP/1.1 500 Internal Server Error\r\ncontent-length: 0\r\n\r\n";
+                            if socket.write_all(reply.as_bytes()).await.is_err() {
+                                return;
+                            }
+                        }
                     }
                 }
             })
@@ -302,6 +312,7 @@ struct HushReply {
 
 struct Host {
     writer: Arc<nuclei::sync::Mutex<nuclei::io::WriteHalf<nuclei::io::DuplexStream>>>,
+    frames_sent: AtomicU64,
     hushes: Arc<AtomicUsize>,
     /// How many pauses it has taken.
     pauses: watch::Receiver<usize>,
@@ -322,6 +333,7 @@ impl Host {
                 .flat_map(|sample| sample.to_le_bytes())
                 .collect();
             let pcm = base64::engine::general_purpose::STANDARD.encode(bytes);
+            self.frames_sent.fetch_add(1, Ordering::SeqCst);
             assert!(
                 send(
                     &self.writer,
@@ -330,6 +342,21 @@ impl Host {
                 .await
             );
         }
+    }
+
+    /// Waits until `Conversation::hear` has processed every frame sent by this host so far.
+    async fn drain_frames(&self, frames: &mut watch::Receiver<u64>) {
+        let expected = self.frames_sent.load(Ordering::SeqCst);
+        let waited = nuclei::time::timeout(
+            Duration::from_secs(30),
+            frames.wait_for(|&count| count >= expected),
+        )
+        .await;
+        assert!(
+            matches!(waited, Ok(Ok(_))),
+            "engine never processed all {expected} frames; got {}",
+            *frames.borrow()
+        );
     }
 
     /// Feeds `millis` of silence in 20 ms frames.
@@ -455,6 +482,7 @@ fn media_host() -> (Media, HeardQueue, Host) {
         heard,
         Host {
             writer,
+            frames_sent: AtomicU64::new(0),
             hushes,
             pauses,
             resumes,
@@ -889,24 +917,32 @@ fn what_the_user_says_shows_as_they_speak_and_clears_once_sent() {
         .unwrap();
         let mut seen = record(voice.heard());
         let mut phase = voice.phase();
+        let mut frames = voice.frames_heard();
 
-        // Open the turn with the first second of speech, then step past LIVE_EVERY.
+        // Open the turn with the first second of speech, wait until all frames
+        // have been ingested so LIVE_EVERY cannot fire mid-batch, then step time.
         host.hear(&after_silence(&vowel(16_000))).await;
+        host.drain_frames(&mut frames).await;
         reaches(&mut phase, Phase::Hearing).await;
         advance_virtual(Duration::from_millis(1_050)).await;
         host.hear(&vowel(320)).await;
+        host.drain_frames(&mut frames).await;
         sees_heard(&mut seen, "What is").await;
 
         // Second second of speech, then step past LIVE_EVERY again.
         host.hear(&vowel(16_000)).await;
+        host.drain_frames(&mut frames).await;
         advance_virtual(Duration::from_millis(1_050)).await;
         host.hear(&vowel(320)).await;
+        host.drain_frames(&mut frames).await;
         sees_heard(&mut seen, "What is two").await;
 
         // Third second of speech, live update, then pause -> sent and cleared.
         host.hear(&vowel(16_000)).await;
+        host.drain_frames(&mut frames).await;
         advance_virtual(Duration::from_millis(1_050)).await;
         host.hear(&vowel(320)).await;
+        host.drain_frames(&mut frames).await;
         sees_heard(&mut seen, "What is two plus two?").await;
 
         host.silence(1_600).await;
@@ -1478,5 +1514,126 @@ fn hush_includes_sentence_completed_just_before_hush_reply() {
             "unplayed second sentence must not appear in the cut-off note: {:?}",
             sent[1]
         );
+    });
+}
+
+#[test]
+fn failed_approval_synthesis_does_not_retry_without_bound() {
+    run_engine_test(|edge| async move {
+        let reply_calls = Arc::new(AtomicUsize::new(0));
+        let mode = Arc::new(SpeechMode::FailAll {
+            reply_calls: reply_calls.clone(),
+        });
+        let (base, _) = speech_service_with(
+            Arc::new(|length| {
+                if length > 40_000 {
+                    "Run the tests."
+                } else {
+                    ""
+                }
+            }),
+            mode,
+        )
+        .await;
+        let agent = Recorder::asking("approval-fail", "Can I run the tests?");
+        let (media, heard, host) = media_host();
+        let mut voice = converse(
+            agent.clone(),
+            profile(&base),
+            Vec::new(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut notices = voice.notices().unwrap();
+        let mut phase = voice.phase();
+        let mut frames = voice.frames_heard();
+
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
+        reaches(&mut phase, Phase::Thinking).await;
+
+        // Approval synthesis fails once and reports one notice; check_done must
+        // not re-queue another approval utterance infinitely.
+        let notice = nuclei::time::timeout(Duration::from_secs(30), notices.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!notice.is_empty());
+
+        // A noise interjection followed by release must also not re-queue the
+        // failed approval prompt.
+        host.hear(&vowel(3_200)).await;
+        reaches(&mut phase, Phase::Interjecting).await;
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Thinking).await;
+        host.drain_frames(&mut frames).await;
+
+        assert_eq!(
+            reply_calls.load(Ordering::SeqCst),
+            1,
+            "approval synthesis must not retry without bound after failure"
+        );
+        assert!(
+            notices.try_recv().is_err(),
+            "failed approval synthesis must not emit repeated failure notices"
+        );
+
+        // Settling the pending approval externally and finishing the turn
+        // returns cleanly to Listening.
+        agent.settle("approval-fail").await;
+        agent.finish_turn().await;
+        reaches(&mut phase, Phase::Listening).await;
+        assert_eq!(reply_calls.load(Ordering::SeqCst), 1);
+    });
+}
+
+#[test]
+fn continuous_speech_past_max_turn_submits_without_a_pause() {
+    run_engine_test(|edge| async move {
+        let (base, _) = speech_service("A very long monologue.").await;
+        let agent = Recorder::working();
+        let (media, heard, host) = media_host();
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            Vec::new(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        let mut frames = voice.frames_heard();
+
+        let one_second = vowel(16_000);
+        host.hear(&after_silence(&one_second)).await;
+        host.drain_frames(&mut frames).await;
+        reaches(&mut phase, Phase::Hearing).await;
+
+        // Keep speaking continuously past MAX_TURN_SAMPLES (60 s) with zero silence.
+        for _ in 0..60 {
+            if *phase.borrow() != Phase::Hearing {
+                break;
+            }
+            host.hear(&one_second).await;
+            host.drain_frames(&mut frames).await;
+        }
+
+        let left_hearing = nuclei::time::timeout(
+            Duration::from_secs(30),
+            phase.wait_for(|current| *current != Phase::Hearing),
+        )
+        .await;
+        assert!(
+            matches!(left_hearing, Ok(Ok(_))),
+            "continuous speech past MAX_TURN_SAMPLES never ended the turn; phase stayed {:?}",
+            *phase.borrow()
+        );
+        assert_eq!(*agent.sent.lock().unwrap(), ["A very long monologue."]);
     });
 }

@@ -90,6 +90,20 @@ impl Recorder {
             ..Self::default()
         }
     }
+
+    pub(crate) async fn settle(&self, id: &str) {
+        let sender = self.open.lock().unwrap().last().cloned();
+        if let Some(sender) = sender {
+            let _ = sender.send(TurnEvent::Settled { id: id.into() }).await;
+        }
+    }
+
+    pub(crate) async fn finish_turn(&self) {
+        let sender = self.open.lock().unwrap().last().cloned();
+        if let Some(sender) = sender {
+            let _ = sender.send(TurnEvent::Done).await;
+        }
+    }
 }
 
 impl Agent for Recorder {

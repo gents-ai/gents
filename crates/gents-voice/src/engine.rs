@@ -12,7 +12,7 @@ use rapidhash::RapidHashMap;
 use regex::{Regex, RegexBuilder};
 
 use crate::decide::{self, Action, Answer, Ending, Event, Pause, Phase, Playback, Run};
-use crate::listen::{speech_span, Listener, RATE};
+use crate::listen::{speech_span, Listener, Observation, RATE};
 use crate::log::VoiceLog;
 use crate::media::{Heard, HeardQueue, Media};
 use crate::sentences::Sentences;
@@ -164,6 +164,8 @@ pub enum TurnEvent {
 pub struct Voice {
     phase: watch::Receiver<Phase>,
     heard: watch::Receiver<String>,
+    #[cfg(test)]
+    frames_heard: watch::Receiver<u64>,
     notices: Option<mpsc::UnboundedReceiver<String>>,
     stop: Option<oneshot::Sender<()>>,
     /// Detached on drop, so the conversation hushes and closes the media
@@ -180,6 +182,11 @@ impl Voice {
     /// so far; empty while no turn is open and once it is sent.
     pub fn heard(&self) -> watch::Receiver<String> {
         self.heard.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn frames_heard(&self) -> watch::Receiver<u64> {
+        self.frames_heard.clone()
     }
 
     /// Stops listening and speaking; a running agent turn carries on.
@@ -283,6 +290,8 @@ where
     );
     let (phase_sender, phase) = watch::channel(Phase::Listening);
     let (heard_sender, heard_words) = watch::channel(String::new());
+    #[cfg(test)]
+    let (frames_heard_sender, frames_heard) = watch::channel(0u64);
     let (stop, stopped) = oneshot::channel();
     let conversation = Conversation {
         agent: Arc::new(agent),
@@ -295,6 +304,8 @@ where
         speaker,
         phase: phase_sender,
         heard: heard_sender,
+        #[cfg(test)]
+        frames_heard: frames_heard_sender,
         turns: 0,
         live: Live {
             at: Instant::now(),
@@ -330,6 +341,8 @@ where
     Ok(Voice {
         phase,
         heard: heard_words,
+        #[cfg(test)]
+        frames_heard,
         notices: Some(noticed),
         stop: Some(stop),
         task: Some(task),
@@ -433,6 +446,8 @@ struct Conversation<A> {
     speaker: Speaker,
     phase: watch::Sender<Phase>,
     heard: watch::Sender<String>,
+    #[cfg(test)]
+    frames_heard: watch::Sender<u64>,
     /// Counts the turns opened, so a transcript of an earlier one is dropped.
     turns: u64,
     live: Live,
@@ -473,7 +488,11 @@ where
             nuclei::select! {
                 _ = &mut stopped => break Ok(()),
                 message = self.media_heard.recv() => match message {
-                    Some(Ok(Heard::Frame(samples))) => self.hear(&samples).await?,
+                    Some(Ok(Heard::Frame(samples))) => {
+                        self.hear(&samples).await?;
+                        #[cfg(test)]
+                        self.frames_heard.send_modify(|count| *count += 1);
+                    }
                     Some(Ok(Heard::Spoken(utterance))) => self.spoken(&utterance).await?,
                     Some(Err(error)) => break Err(error),
                     None => break Err(VoiceError::Media("The media host stopped.".into())),
@@ -524,6 +543,22 @@ where
         }
     }
 
+    fn turn_full(&self) -> bool {
+        self.listener
+            .turn()
+            .is_some_and(|turn| turn.len() >= MAX_TURN_SAMPLES)
+    }
+
+    fn pause(&self, observation: Observation) -> Pause {
+        if self.turn_full() || observation.pause_millis >= self.profile.turn.pause_millis {
+            Pause::Full
+        } else if observation.pause_millis >= self.profile.turn.quick_pause_millis {
+            Pause::Quick
+        } else {
+            Pause::Short
+        }
+    }
+
     async fn hear(&mut self, samples: &[i16]) -> Result<(), VoiceError> {
         let observation = self.listener.push(samples);
         let phase = self.phase();
@@ -531,7 +566,10 @@ where
             phase,
             Phase::Hearing | Phase::Answering | Phase::Interjecting
         );
-        if !listening && observation.pause_millis < self.profile.turn.quick_pause_millis {
+        if !listening
+            && !self.turn_full()
+            && observation.pause_millis < self.profile.turn.quick_pause_millis
+        {
             self.transcribe_live();
         }
         if observation.run_millis > 0 {
@@ -556,22 +594,14 @@ where
                     self.apply(Event::Speech).await?;
                 }
             }
-            return Ok(());
+            if listening || !self.turn_full() {
+                return Ok(());
+            }
         }
         if listening {
             return Ok(());
         }
-        let turn_full = self
-            .listener
-            .turn()
-            .is_some_and(|turn| turn.len() >= MAX_TURN_SAMPLES);
-        let pause = if turn_full || observation.pause_millis >= self.profile.turn.pause_millis {
-            Pause::Full
-        } else if observation.pause_millis >= self.profile.turn.quick_pause_millis {
-            Pause::Quick
-        } else {
-            Pause::Short
-        };
+        let pause = self.pause(observation);
         if pause == Pause::Short {
             return Ok(());
         }
@@ -682,6 +712,16 @@ where
             Ok(_) => {}
             Err(error) => tracing::debug!("live transcription: {error}"),
         }
+        let hearing = matches!(
+            self.phase(),
+            Phase::Hearing | Phase::Answering | Phase::Interjecting
+        );
+        if hearing
+            && !self.turn_full()
+            && self.listener.observation().pause_millis < self.profile.turn.quick_pause_millis
+        {
+            self.transcribe_live();
+        }
     }
 
     /// Shows what the user said in the open turn, corrected as it is sent.
@@ -730,13 +770,7 @@ where
             }
         };
         let observation = self.listener.observation();
-        let pause = if observation.pause_millis >= self.profile.turn.pause_millis {
-            Pause::Full
-        } else if observation.pause_millis >= self.profile.turn.quick_pause_millis {
-            Pause::Quick
-        } else {
-            Pause::Short
-        };
+        let pause = self.pause(observation);
         let ending = decide::ending_of(&text);
         let ends = decide::turn_ends(pause, ending);
         self.log.line(format_args!(
@@ -925,7 +959,7 @@ where
                 }
                 return None;
             }
-            return Some(Event::Approval);
+            return (!self.asked).then_some(Event::Approval);
         }
         (self.turn_done && !self.any_playing()).then(|| {
             self.turn_done = false;
@@ -1100,6 +1134,7 @@ where
 
     async fn maybe_ask_approval(&mut self) -> Result<(), VoiceError> {
         if self.approval.is_some()
+            && !self.asked
             && self.approval_utterance.is_none()
             && !self.reply_playing()
             && matches!(self.phase(), Phase::Thinking | Phase::Speaking)

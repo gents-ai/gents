@@ -58,12 +58,21 @@ inductive Ending where
   | closed
   deriving DecidableEq, Repr
 
+/-- Non-ASCII whitespace and Unicode/CJK punctuation that split words without
+becoming part of them (such as `はい。` or `いいえ！`). -/
+def nonAsciiSeparator (c : Char) : Bool :=
+  TextNormalization.objectiveWhitespace c ||
+    ['。', '、', '！', '？', '．', '，', '；', '：', '・',
+     '「', '」', '『', '』', '（', '）',
+     '…', '—', '–', '“', '”', '‘',
+     '¡', '¿', '«', '»'].contains c
+
 /-- The words of a transcript: ASCII letters lowered, `’` read as `'`, and
-anything but letters, digits, `'` and non-ASCII characters splitting words. -/
+anything but letters, digits, `'` and non-ASCII word characters splitting words. -/
 def words (text : String) : List String :=
   let kept := text.toList.map fun c =>
     let c := if c == '’' then '\'' else c.toLower
-    if c.isAlphanum || c == '\'' || c.val > 127 then c else ' '
+    if c.isAlphanum || c == '\'' || (c.val > 127 && !nonAsciiSeparator c) then c else ' '
   (String.mk kept).splitOn " " |>.filter (!·.isEmpty)
 
 /-- A transcript ending in one of these trails off, however it is punctuated:
@@ -327,5 +336,9 @@ theorem silence_is_never_consent (yes no fillers : List (List String)) :
 phrases written as text. -/
 def understand (text : String) (yes no fillers : List String) : Answer :=
   answer (words text) (yes.map words) (no.map words) (fillers.map words)
+
+theorem japanese_period_is_a_separator : nonAsciiSeparator '。' = true := rfl
+
+theorem japanese_hiragana_is_not_a_separator : nonAsciiSeparator 'は' = false := rfl
 
 end Voice

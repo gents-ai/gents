@@ -174,8 +174,41 @@ pub enum Answer {
     Other,
 }
 
+/// Non-ASCII whitespace and Unicode/CJK punctuation that split words without
+/// becoming part of them. Lean: `Voice.nonAsciiSeparator`.
+fn non_ascii_separator(c: char) -> bool {
+    c.is_whitespace()
+        || matches!(
+            c,
+            '。' | '、'
+                | '！'
+                | '？'
+                | '．'
+                | '，'
+                | '；'
+                | '：'
+                | '・'
+                | '「'
+                | '」'
+                | '『'
+                | '』'
+                | '（'
+                | '）'
+                | '…'
+                | '—'
+                | '–'
+                | '“'
+                | '”'
+                | '‘'
+                | '¡'
+                | '¿'
+                | '«'
+                | '»'
+        )
+}
+
 /// ASCII letters lowered, `’` read as `'`, and anything but letters, digits,
-/// `'` and non-ASCII characters splitting words.
+/// `'` and non-ASCII word characters splitting words.
 pub fn words(text: &str) -> Vec<String> {
     let kept: String = text
         .chars()
@@ -185,7 +218,8 @@ pub fn words(text: &str) -> Vec<String> {
             } else {
                 c.to_ascii_lowercase()
             };
-            if c.is_ascii_alphanumeric() || c == '\'' || !c.is_ascii() {
+            if c.is_ascii_alphanumeric() || c == '\'' || (!c.is_ascii() && !non_ascii_separator(c))
+            {
                 c
             } else {
                 ' '
