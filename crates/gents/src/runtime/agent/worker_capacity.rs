@@ -36,8 +36,7 @@ struct Inner {
     active: RapidHashMap<WorkerTicket, Arc<()>>,
     waiting: RapidHashSet<WorkerTicket>,
     resuming: VecDeque<(WorkerTicket, Arc<()>)>,
-    /// Workers held by a request that has no ticket yet: the permit taken
-    /// after dequeue and before the claim supplies an execution generation.
+    /// A worker permit taken after dequeue, before the claim supplies a ticket.
     unbound: usize,
     /// Requests this level has in hand, working or waiting: one per busy daemon.
     busy: usize,
@@ -405,10 +404,7 @@ impl WorkerLease {
         true
     }
 
-    /// Runs `work` without a worker: the request gives its worker back while
-    /// it sits through a tool call on another process and takes one back before
-    /// its next work. Re-entering nests under one release, so nested waits keep
-    /// holding nothing.
+    /// Gives the worker back while `tool_name`'s call waits on another process.
     async fn released_while<F>(self: &Arc<Self>, tool_name: &str, work: F) -> F::Output
     where
         F: Future,
