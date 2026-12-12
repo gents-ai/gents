@@ -3,12 +3,14 @@ import Proofs.Shared.CompletionRetry.Directive
 import Proofs.Conformance.Family
 import Proofs.Conformance.ContractTypes
 import Proofs.Runtime.CompletionLoop
+import Proofs.Runtime.CompletionConfig
 
 namespace CompletionRetry.Contracts
 
 open Lean Conformance CompletionRetry CompletionRetry.Directive
 
 deriving instance ToJson for FailureClass, FailureOrigin, Kind, Entry, Policy, Step, Outcome
+deriving instance ToJson for CaptureTimeoutOutcome
 
 structure Trace where
   name : String
@@ -28,6 +30,17 @@ private def scheduled : Policy :=
 private def interactive : Policy :=
   { backoff := [2], maxResample := 0, maxEmptyResample := 1, allowRepair := true,
     accountHops := 0 }
+
+/-- Exercise one unconfirmed capture, then repeated failures through exhaustion
+of the default interactive transport ladder. No deadline depends on jitter. -/
+@[conformance_family]
+def captureTimeout : Family Nat (List CaptureTimeoutOutcome) :=
+  let config := Runtime.CompletionConfig.resolve
+    { origin := "interactive", transport := none, interactive := none, resample := none
+      repair := none, delays := none, hops := 0, deadline := none }
+  let backoff := ((config.map (·.delays)).getD []).map (· / 1000)
+  { inputs := [1, backoff.length + 1]
+    model := captureTimeouts { interactive with backoff } }
 
 private def pre (failure : FailureClass) (error : String) : Step :=
   { entry := .preStream, failure, error, effects := false }
