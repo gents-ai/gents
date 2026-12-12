@@ -2032,7 +2032,10 @@ impl EventSource {
                     ProbeOutcomeKind::TransientError
                 }
             };
-            let source_tenant_active = if probe_outcome == ProbeOutcomeKind::VisibleMatch {
+            let source_tenant_active = if matches!(
+                probe_outcome,
+                ProbeOutcomeKind::VisibleMatch | ProbeOutcomeKind::VisibleMiss
+            ) {
                 match Self::delivery(snapshot, &trigger) {
                     Ok(delivery) => {
                         source_doc_tenant_active(

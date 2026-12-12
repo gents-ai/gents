@@ -887,7 +887,7 @@ impl ToolPermissionProjection {
             return Ok(true);
         };
         let Some(policy) = agent_collection.schema().policy.as_ref() else {
-            return Ok(false);
+            return Ok(true);
         };
         let tenant_parents = store
             .get_relation_subjects(&policy.id, "agents", agent_doc, "tenant_parent")
@@ -906,7 +906,7 @@ impl ToolPermissionProjection {
             }
         }
         let Some(node_doc) = hosting_node_doc else {
-            return Ok(false);
+            return Ok(true);
         };
         let owners = store
             .get_relation_subjects(&policy.id, "agents", agent_doc, "owner")

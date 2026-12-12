@@ -52,6 +52,18 @@ pub async fn read_record(
         .remove(id))
 }
 
+pub async fn read_record_scoped(
+    txn: &ConfigApplyTxn<'_>,
+    collection: Collection,
+    owner: &str,
+    tenant_id: &str,
+    id: &str,
+) -> Result<Option<(String, Value)>> {
+    let mut records =
+        read_records_paged_scoped(txn, collection, owner, &[id], READ_RECORDS_PAGE_SIZE).await?;
+    Ok(records.remove(&(tenant_id.to_owned(), id.to_owned())))
+}
+
 pub async fn read_records(
     txn: &ConfigApplyTxn<'_>,
     collection: Collection,

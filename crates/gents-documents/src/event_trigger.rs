@@ -41,6 +41,24 @@ fn trigger_runtime_input(
     input
 }
 
+fn scoped_trigger_filter(
+    node_did: &str,
+    trigger_id: &str,
+) -> gents_protocol::document_query::Filter<gents_protocol::document_query::fields::trigger::Doc> {
+    use gents_protocol::document_query::{fields::trigger as fields, Filter};
+    let (tenant_id, raw_trigger_id) = crate::automation::split_scoped_automation_key(trigger_id);
+    let base =
+        Filter::eq(fields::NODE_DID, node_did).and(Filter::eq(fields::TRIGGER_ID, raw_trigger_id));
+    if tenant_id.is_empty() {
+        base.and(Filter::any([
+            Filter::eq(fields::TENANT_ID, ""),
+            Filter::is_null(fields::TENANT_ID),
+        ]))
+    } else {
+        base.and(Filter::eq(fields::TENANT_ID, tenant_id))
+    }
+}
+
 /// Disables a Trigger whose fire budget is spent and records why. Document
 /// ACP gives the admitting Agent no write on the Trigger, so the stop is
 /// written here, by the owner of the Trigger's runtime fields.
@@ -50,9 +68,9 @@ pub async fn stop_trigger_for_budget(
     trigger_id: &str,
     reason: &str,
 ) -> Result<()> {
-    use gents_protocol::document_query::{fields::trigger as fields, Filter, Input, Update};
+    use gents_protocol::document_query::{fields::trigger as fields, Input, Update};
     let rendered = Update::matching(
-        Filter::eq(fields::NODE_DID, node_did).and(Filter::eq(fields::TRIGGER_ID, trigger_id)),
+        scoped_trigger_filter(node_did, trigger_id),
         Input::new()
             .set(fields::ENABLED, false)
             .set(fields::LAST_STATUS, super::BUDGET_EXHAUSTED_STATUS)
@@ -77,9 +95,9 @@ pub async fn record_trigger_command_run(
     trigger_id: &str,
     run: &super::CommandRun,
 ) -> Result<()> {
-    use gents_protocol::document_query::{fields::trigger as fields, Filter, Input, Update};
+    use gents_protocol::document_query::{fields::trigger as fields, Input, Update};
     let rendered = Update::matching(
-        Filter::eq(fields::NODE_DID, node_did).and(Filter::eq(fields::TRIGGER_ID, trigger_id)),
+        scoped_trigger_filter(node_did, trigger_id),
         Input::new().set(fields::LAST_RUN, serde_json::to_value(run)?),
     )
     .render();

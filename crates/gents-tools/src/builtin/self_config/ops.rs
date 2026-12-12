@@ -723,7 +723,8 @@ impl SelfConfigCore {
                 .doc_id
                 .context("published config is missing")?,
             _ => {
-                let plan = replacement_plan(request.target, &merged)?;
+                let caller_tenant = txn.caller_agent_tenant_id(&self.node_did).await?;
+                let plan = replacement_plan(request.target, &merged, caller_tenant.as_deref())?;
                 gents_documents::apply_desired_state_plan_with_node_binding(
                     txn,
                     &plan,
@@ -928,9 +929,10 @@ impl SelfConfigCore {
                 .await?;
         }
         (request.admit)(&stored_doc, &merged)?;
+        let caller_tenant = txn.caller_agent_tenant_id(&self.node_did).await?;
         validate_desired_state_plan(
             txn,
-            &replacement_plan(request.target, &merged)?,
+            &replacement_plan(request.target, &merged, caller_tenant.as_deref())?,
             &gents_inference::resolved::ProviderProfilePolicy,
         )
         .await?;

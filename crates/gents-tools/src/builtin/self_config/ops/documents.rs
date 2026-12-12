@@ -197,8 +197,17 @@ pub(super) async fn shared_receipt(
 pub(super) fn replacement_plan(
     target: SelfConfigTarget,
     merged: &Map<String, Value>,
+    tenant_id: Option<&str>,
 ) -> Result<DesiredStateApplyPlan> {
-    let value = Value::Object(merged.clone());
+    let mut doc = merged.clone();
+    if let Some(tid) = tenant_id.filter(|tid| !tid.is_empty()) {
+        if gents_documents::collection_supports_tenant_id(target.collection())
+            && !doc.contains_key("tenant_id")
+        {
+            doc.insert("tenant_id".to_owned(), Value::String(tid.to_owned()));
+        }
+    }
+    let value = Value::Object(doc);
     DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
         collection: target.collection(),
         add: value.clone(),

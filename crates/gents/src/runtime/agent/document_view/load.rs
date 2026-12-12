@@ -411,6 +411,23 @@ async fn filter_unauthorized_node_tier_records(
         Ok(())
     }
 
+    // DefraDB caps each `document_owners` observation batch at 64 doc IDs.
+    const OWNER_OBSERVATION_BATCH_SIZE: usize = 64;
+    async fn observe_owners_batched(
+        txn: &ConfigApplyTxn<'_>,
+        collection: &str,
+        doc_ids: &[String],
+    ) -> Result<RapidHashMap<String, Option<identity::Did>>> {
+        let mut by_doc = RapidHashMap::with_capacity(doc_ids.len());
+        for chunk in doc_ids.chunks(OWNER_OBSERVATION_BATCH_SIZE) {
+            let obs = txn.document_owners(collection, chunk).await?;
+            for entry in obs {
+                by_doc.insert(entry.doc_id, entry.owner);
+            }
+        }
+        Ok(by_doc)
+    }
+
     // 1. Filter `Agent` (`tenant_id == ""` requires node admin or hosting node).
     let node_agent_doc_ids: Vec<String> = view
         .agents
@@ -419,19 +436,17 @@ async fn filter_unauthorized_node_tier_records(
         .map(|r| r.doc_id.clone())
         .collect();
     if !node_agent_doc_ids.is_empty() {
-        let obs = txn.document_owners("Agent", &node_agent_doc_ids).await?;
+        let owner_by_doc =
+            observe_owners_batched(txn, Collection::Agent.graphql_type(), &node_agent_doc_ids)
+                .await?;
         resolve_owners_admin_standing(
             txn,
             node_did,
             &node_doc_id,
-            obs.iter().filter_map(|o| o.owner.as_ref()),
+            owner_by_doc.values().filter_map(|o| o.as_ref()),
             &mut admin_cache,
         )
         .await?;
-        let owner_by_doc: RapidHashMap<&str, Option<&identity::Did>> = obs
-            .iter()
-            .map(|o| (o.doc_id.as_str(), o.owner.as_ref()))
-            .collect();
         view.agents.retain(|agent_did, record| {
             if !record.tenant_id.is_empty() {
                 return true;
@@ -439,7 +454,9 @@ async fn filter_unauthorized_node_tier_records(
             let allowed = owner_is_node_admin(
                 node_did,
                 &admin_cache,
-                owner_by_doc.get(record.doc_id.as_str()).copied().flatten(),
+                owner_by_doc
+                    .get(record.doc_id.as_str())
+                    .and_then(Option::as_ref),
             );
             if !allowed {
                 tracing::warn!(
@@ -499,13 +516,14 @@ async fn filter_unauthorized_node_tier_records(
     impl NodeTierFilter<'_, '_> {
         async fn retain_authorized<T, F>(
             &mut self,
-            collection: &'static str,
+            collection: Collection,
             map: &mut TenantScopedMap<T>,
             require_node_admin: F,
         ) -> Result<()>
         where
             F: Fn(&T) -> bool,
         {
+            let collection_name = collection.graphql_type();
             let doc_ids: Vec<String> = map
                 .values()
                 .filter(|r| r.tenant_id.is_empty())
@@ -514,24 +532,22 @@ async fn filter_unauthorized_node_tier_records(
             if doc_ids.is_empty() {
                 return Ok(());
             }
-            let obs = self.txn.document_owners(collection, &doc_ids).await?;
+            let owner_by_doc = observe_owners_batched(self.txn, collection_name, &doc_ids).await?;
             resolve_owners_admin_standing(
                 self.txn,
                 self.node_did,
                 self.node_doc_id,
-                obs.iter().filter_map(|o| o.owner.as_ref()),
+                owner_by_doc.values().filter_map(|o| o.as_ref()),
                 self.admin_cache,
             )
             .await?;
-            let owner_by_doc: RapidHashMap<&str, Option<&identity::Did>> = obs
-                .iter()
-                .map(|o| (o.doc_id.as_str(), o.owner.as_ref()))
-                .collect();
             map.retain(|id, record| {
                 if !record.tenant_id.is_empty() {
                     return true;
                 }
-                let owner = owner_by_doc.get(record.doc_id.as_str()).copied().flatten();
+                let owner = owner_by_doc
+                    .get(record.doc_id.as_str())
+                    .and_then(Option::as_ref);
                 let allowed = match owner {
                     None => false,
                     Some(did) if did.as_str() == self.node_did => true,
@@ -545,7 +561,7 @@ async fn filter_unauthorized_node_tier_records(
                 };
                 if !allowed {
                     tracing::warn!(
-                        collection = %collection,
+                        collection = %collection_name,
                         logical_id = %id,
                         doc_id = %record.doc_id,
                         "dropping node-tier config document owned by unauthorized actor"
@@ -565,58 +581,68 @@ async fn filter_unauthorized_node_tier_records(
         admin_cache: &mut admin_cache,
     };
     filter
-        .retain_authorized("AgentContext", &mut view.contexts, |_| false)
+        .retain_authorized(Collection::AgentContext, &mut view.contexts, |_| false)
         .await?;
     filter
-        .retain_authorized("Compaction", &mut view.compactions, |_| false)
+        .retain_authorized(Collection::Compaction, &mut view.compactions, |_| false)
         .await?;
     filter
-        .retain_authorized("Tools", &mut view.tools, |_| false)
+        .retain_authorized(Collection::Tools, &mut view.tools, |_| false)
         .await?;
     filter
-        .retain_authorized("AgentTarget", &mut view.agent_targets, |_| false)
+        .retain_authorized(Collection::AgentTarget, &mut view.agent_targets, |_| false)
         .await?;
     filter
-        .retain_authorized("Skill", &mut view.skills, |_| false)
+        .retain_authorized(Collection::Skill, &mut view.skills, |_| false)
         .await?;
     filter
         .retain_authorized(
-            "DatastoreToolSurface",
+            Collection::DatastoreToolSurface,
             &mut view.datastore_tool_surfaces,
             |_| false,
         )
         .await?;
     filter
-        .retain_authorized("InferenceProfile", &mut view.inference_profiles, |_| false)
-        .await?;
-    filter
-        .retain_authorized("InferenceSampling", &mut view.inference_sampling, |_| false)
-        .await?;
-    filter
-        .retain_authorized("InferenceExecution", &mut view.inference_execution, |_| {
-            false
-        })
+        .retain_authorized(
+            Collection::InferenceProfile,
+            &mut view.inference_profiles,
+            |_| false,
+        )
         .await?;
     filter
         .retain_authorized(
-            "InferenceRetryPolicy",
+            Collection::InferenceSampling,
+            &mut view.inference_sampling,
+            |_| false,
+        )
+        .await?;
+    filter
+        .retain_authorized(
+            Collection::InferenceExecution,
+            &mut view.inference_execution,
+            |_| false,
+        )
+        .await?;
+    filter
+        .retain_authorized(
+            Collection::InferenceRetryPolicy,
             &mut view.inference_retry_policies,
             |_| false,
         )
         .await?;
     filter
-        .retain_authorized("Task", &mut view.tasks, |task| {
+        .retain_authorized(Collection::Task, &mut view.tasks, |task| {
             task.command.is_some() || !task.hooks.is_empty()
         })
         .await?;
     filter
-        .retain_authorized("Schedule", &mut view.schedules, |_| false)
+        .retain_authorized(Collection::Schedule, &mut view.schedules, |_| false)
         .await?;
     filter
-        .retain_authorized("Trigger", &mut view.triggers, |_| false)
+        .retain_authorized(Collection::Trigger, &mut view.triggers, |_| false)
         .await?;
     filter
-        .retain_authorized("EventSource", &mut view.event_sources, |_| false)
+        .retain_authorized(Collection::EventSource, &mut view.event_sources, |_| false)
         .await?;
     Ok(())
 }

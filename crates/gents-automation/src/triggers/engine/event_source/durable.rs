@@ -575,7 +575,10 @@ impl EventSource {
                 }
                 let probe = self.probe_filter(&access, doc_id, trigger).await?;
                 let probe_outcome = ProbeOutcomeKind::from_source_probe(probe.outcome());
-                let source_tenant_active = if probe_outcome == ProbeOutcomeKind::VisibleMatch {
+                let source_tenant_active = if matches!(
+                    probe_outcome,
+                    ProbeOutcomeKind::VisibleMatch | ProbeOutcomeKind::VisibleMiss
+                ) {
                     super::source_doc_tenant_active(
                         &self.source_schema_cache,
                         &self.node,

@@ -1014,7 +1014,75 @@ async fn multi_tenant_auth_rev_quiescence_immutability_and_composite_identity() 
     );
 
     // Tenant `Tools` row containing `tenant_id` decodes cleanly via `strip_tenant_metadata`
-    // (Codex H3 regression for `decode_merged`).
+    // (Codex H3 regression for `decode_merged`), AND a `TenantEngineer` resolves its own
+    // `caller_agent_tenant_id` and creates a new tenant-scoped `Tools` doc cleanly!
+    owner_a_access
+        .add_resource_relationship(
+            "Agent",
+            &tenant_agent_doc,
+            "tenant_parent",
+            "tenants",
+            &tenant_a.tenant_doc_id,
+        )
+        .await
+        .expect("link tenant_agent tenant_parent");
+    owner_a_access
+        .add_actor_relationship(
+            "Agent",
+            &tenant_agent_doc,
+            "executor",
+            &identity::Did::new(tenant_agent.did()).unwrap(),
+        )
+        .await
+        .expect("grant executor to tenant_agent");
+    let tenant_agent_access = home.store.client_access(&tenant_agent);
+    owner_a_access
+        .add_actor_relationship(
+            "Tenant",
+            &tenant_a.tenant_doc_id,
+            "administrator",
+            &identity::Did::new(tenant_agent.did()).unwrap(),
+        )
+        .await
+        .expect("grant tenant-a administrator to tenant_agent");
+    grant_tenant_engineer_nac(&runtime_access, tenant_agent.did()).await;
+    let resolved_caller_tenant = tenant_agent_access
+        .transact_readonly("test.hardening.caller_agent_tenant_id", |txn| {
+            let node_did = node_did.clone();
+            Box::pin(async move { txn.caller_agent_tenant_id(&node_did).await })
+        })
+        .await
+        .expect("resolve caller_agent_tenant_id");
+    assert_eq!(resolved_caller_tenant.as_deref(), Some("tenant-a"));
+    let tenant_created_tools = serde_json::json!({
+        "tools_id": "tenant-eng-created",
+        "node_did": node_did,
+        "tenant_id": resolved_caller_tenant.unwrap(),
+        "display_name": "Created By TenantEngineer",
+    });
+    let tenant_eng_plan = gents_documents::DesiredStateApplyPlan::new(vec![
+        gents_documents::DesiredStateApplyDocument {
+            collection: gents_store::collection::Collection::Tools,
+            add: tenant_created_tools.clone(),
+            update: tenant_created_tools,
+        },
+    ])
+    .expect("tenant-eng tools plan");
+    tenant_agent_access
+        .transact_write("test.hardening.tenant_eng_create_tools", |txn| {
+            let plan = &tenant_eng_plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("TenantEngineer must be able to create a new tenant-scoped Tools doc");
+
     let raw_tenant_tools = owner_a_access
         .execute(&format!(
             r#"{{ Tools(filter: {{ _docID: {{ _eq: "{}" }} }}, limit: 1) {{ tools_id node_did tenant_id display_name }} }}"#,

@@ -1081,9 +1081,11 @@ impl CallbackEngine {
             gents_documents::event_source_cursor::ProbeOutcomeKind::from_source_probe(
                 probe.outcome(),
             );
-        let source_tenant_active = if probe_outcome
-            == gents_documents::event_source_cursor::ProbeOutcomeKind::VisibleMatch
-        {
+        let source_tenant_active = if matches!(
+            probe_outcome,
+            gents_documents::event_source_cursor::ProbeOutcomeKind::VisibleMatch
+                | gents_documents::event_source_cursor::ProbeOutcomeKind::VisibleMiss
+        ) {
             crate::triggers::engine::event_source::source_doc_tenant_active(
                 &self.source_schema_cache,
                 &self.node,

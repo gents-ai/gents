@@ -64,11 +64,6 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "Idempotent(each selected EventSource, Callback and CallbackModule receives the idempotent ACP reader relationship for the trigger or binding agent)",
     ),
     (
-        "crates/gents-documents/src/desired_state/selection.rs::apply_selection_changes",
-        1,
-        "Idempotent(each configuration selection change adds or removes an ACP selected_by or workspace_selected_by relationship by document id)",
-    ),
-    (
         "crates/gents-documents/src/desired_state/self_config_inference.rs::grant",
         1,
         "Idempotent(adds ACP writer and selection_manager entity-set relationships to the selected configuration document by document id)",

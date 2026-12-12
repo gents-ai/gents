@@ -173,6 +173,38 @@ impl ConfigReferences {
         Self::from_documents(node_did, documents)
     }
 
+    pub(crate) fn from_scoped_documents(
+        node_did: &str,
+        documents: impl IntoIterator<Item = ((Collection, String, String), Value)>,
+    ) -> Result<Self> {
+        let mut snapshot = Self {
+            node_did: node_did.to_owned(),
+            documents: BTreeMap::new(),
+            scoped_documents: BTreeMap::new(),
+        };
+        for ((collection, tenant_id, id), value) in documents {
+            let value = crate::desired_state::projection::strip_tenant_metadata(&value);
+            ensure!(
+                snapshot
+                    .scoped_documents
+                    .insert((collection, tenant_id.clone(), id.clone()), value.clone())
+                    .is_none(),
+                "multiple live {} documents share owner {node_did:?}, tenant {tenant_id:?}, and ID {id:?}",
+                collection.graphql_type()
+            );
+            if tenant_id.is_empty() || !snapshot.documents.contains_key(&(collection, id.clone())) {
+                snapshot.documents.insert((collection, id), value);
+            }
+        }
+        Ok(snapshot)
+    }
+
+    pub(crate) fn scoped_documents(
+        &self,
+    ) -> impl Iterator<Item = (&(Collection, String, String), &Value)> {
+        self.scoped_documents.iter()
+    }
+
     pub fn profile_with_backend(
         &self,
         profile_id: &str,

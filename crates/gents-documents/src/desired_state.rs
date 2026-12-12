@@ -37,6 +37,7 @@ use gents_store::graphql::escape_graphql_string;
 #[cfg(test)]
 use plan::document_identity;
 use plan::{DesiredStateApplyCounts, DesiredStateApplyPlan};
+pub(crate) use read::read_record_scoped;
 use semantics::{DesiredStateSemantics, PendingEventGrants};
 
 /// The configuration-document meaning of a desired-state apply: the

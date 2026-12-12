@@ -955,9 +955,9 @@ impl ConfigApplyTxn<'_> {
 
     /// Whether this transaction's actor holds ACP `nodes#update` on `node_did`.
     /// On embedded nodes this checks the pure named ACP `nodes#update` capability;
-    /// over HTTP it verifies the authenticated caller can read the hosting `Node`
-    /// (which `Household.lean` grants exclusively to node-tier actors, never to
-    /// any tenant user or `TenantEngineer`) and is not acting anonymously.
+    /// over HTTP it verifies cryptographic `Node` ownership via DefraDB's
+    /// `/api/v0/acp/document/is-owner` endpoint (never inferring update authority
+    /// from read-only `runtime_reader` visibility).
     pub async fn caller_holds_node_update(&self, node_did: &str) -> Result<bool> {
         let Some(actor_did) = self.actor_did() else {
             return Ok(false);
@@ -997,8 +997,55 @@ impl ConfigApplyTxn<'_> {
             )
             .await
         } else {
-            Ok(actor_did != node_did)
+            let owners = self
+                .document_owners("Node", std::slice::from_ref(&node_doc_id))
+                .await?;
+            Ok(owners.into_iter().any(|obs| {
+                obs.visible
+                    && obs
+                        .owner
+                        .as_ref()
+                        .is_some_and(|did| did.as_str() == actor_did)
+            }))
         }
+    }
+
+    /// Returns the non-empty `tenant_id` of the calling managed Agent when this
+    /// transaction is running as a tenant-bounded Agent, or `None` for node-tier
+    /// actors (`AdminUser`, `AdminEngineer`, node-tier Agents).
+    pub async fn caller_agent_tenant_id(&self, node_did: &str) -> Result<Option<String>> {
+        let Some(actor_did) = self.actor_did() else {
+            return Ok(None);
+        };
+        if let Some(node) = self.local_node() {
+            return Ok(
+                crate::identity::resolve_agent_tier(node, node_did, actor_did)
+                    .await
+                    .ok()
+                    .and_then(|tier| tier.tenant_id)
+                    .filter(|tid| !tid.is_empty()),
+            );
+        }
+        let query = format!(
+            r#"{{ Agent(filter: {{ node_did: {{ _eq: "{}" }}, agent_did: {{ _eq: "{}" }} }}, limit: 1) {{ tenant_id }} }}"#,
+            crate::graphql::escape_graphql_string(node_did),
+            crate::graphql::escape_graphql_string(actor_did),
+        );
+        let response = match self.execute(&query).await {
+            Ok(resp) => resp,
+            Err(error) if crate::config_client::TransactionFailure::permission_denied(&error) => {
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        Ok(
+            gents_protocol::graphql::graphql_rows_from_response(&response, "Agent")
+                .first()
+                .and_then(|row| row.get("tenant_id"))
+                .and_then(serde_json::Value::as_str)
+                .filter(|tid| !tid.is_empty())
+                .map(str::to_owned),
+        )
     }
 
     /// Whether this transaction's actor may create a node-tier (`tenant_id == ""`)

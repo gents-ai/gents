@@ -345,13 +345,12 @@ async fn fence_relationship_http(
             .get("x-defradb-tx")
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
+        if let Some(ref tx_id) = tx_id {
+            RelationshipRevocationFence::for_node(&node).stage_http_tx_auth_change(tx_id);
+        }
         let response = next.run(request).await;
-        if response.status().is_success() {
-            if let Some(tx_id) = tx_id {
-                RelationshipRevocationFence::for_node(&node).stage_http_tx_auth_change(&tx_id);
-            } else {
-                crate::subscription_source::bump_local_auth_rev(&node);
-            }
+        if response.status().is_success() && tx_id.is_none() {
+            crate::subscription_source::bump_local_auth_rev(&node);
         }
         return response;
     }
@@ -444,6 +443,7 @@ async fn handle_http_revocation(
     };
     let fence = RelationshipRevocationFence::for_node(node);
     if let Some(tx_id) = tx_id {
+        fence.stage_http_tx_auth_change(&tx_id);
         let response = next.run(request).await;
         if response.status().is_success() {
             fence.stage_http_tx_revocation(
@@ -476,13 +476,12 @@ async fn handle_http_detached_grant(
             .get("x-defradb-tx")
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
+        if let Some(ref tx_id) = tx_id {
+            RelationshipRevocationFence::for_node(node).stage_http_tx_auth_change(tx_id);
+        }
         let response = next.run(request).await;
-        if response.status().is_success() {
-            if let Some(tx_id) = tx_id {
-                RelationshipRevocationFence::for_node(node).stage_http_tx_auth_change(&tx_id);
-            } else {
-                crate::subscription_source::bump_local_auth_rev(node);
-            }
+        if response.status().is_success() && tx_id.is_none() {
+            crate::subscription_source::bump_local_auth_rev(node);
         }
         return response;
     };
