@@ -136,35 +136,47 @@ fn text_of(snapshot: &SourceSnapshot, path: &str) -> Result<String, String> {
 }
 
 /// The entry module and stylesheet, or why they are no bundle: a compile
-/// failure. TypeScript, JSX, and multi-file graphs compile in process via `oxc`;
-/// a single plain `.js`/`.mjs` entry stays as written.
+/// failure. TypeScript, JSX, and `.js`/`.mjs` entries with relative imports
+/// compile in process via `oxc`; a standalone `.js`/`.mjs` entry must parse
+/// and default-export its plugin object, then stays as written.
 fn bundle_of(spec: &PageSpec, snapshot: &SourceSnapshot) -> Result<Sealed, String> {
     let css = spec
         .css
         .as_deref()
         .map(|path| text_of(snapshot, path))
         .transpose()?;
-    let mut scripts = BTreeMap::new();
-    for file in &snapshot.tree.files {
-        let path = file.document.path.as_str();
-        if role_of(path) != Role::Source || Some(path) == spec.css.as_deref() {
-            continue;
+    let entry_source = text_of(snapshot, &spec.entry)?;
+    let needs_bundle = if crate::plugin::ux::is_compiled_entry(std::path::Path::new(&spec.entry)) {
+        true
+    } else {
+        let entry = crate::plugin::ux::compile::inspect_js_entry(&spec.entry, &entry_source)
+            .map_err(|error| error.to_string())?;
+        if !entry.has_relative_imports && !entry.has_default_export {
+            return Err(
+                crate::plugin::ux::compile::PageCompileError::MissingDefaultExport {
+                    entry: spec.entry.clone(),
+                }
+                .to_string(),
+            );
         }
-        if path == spec.entry || crate::plugin::ux::compile::is_page_source(path) {
-            scripts.insert(path.to_owned(), text_of(snapshot, path)?);
+        entry.has_relative_imports
+    };
+    let module = if needs_bundle {
+        let mut scripts = BTreeMap::new();
+        for file in &snapshot.tree.files {
+            let path = file.document.path.as_str();
+            if role_of(path) != Role::Source || Some(path) == spec.css.as_deref() {
+                continue;
+            }
+            if path == spec.entry || crate::plugin::ux::compile::is_page_source(path) {
+                scripts.insert(path.to_owned(), text_of(snapshot, path)?);
+            }
         }
-    }
-    if !scripts.contains_key(&spec.entry) {
-        text_of(snapshot, &spec.entry)?;
-    }
-    let module = if crate::plugin::ux::is_compiled_entry(std::path::Path::new(&spec.entry))
-        || scripts.len() > 1
-    {
         crate::plugin::ux::compile::bundle_page_esm(&scripts, &spec.entry)
             .map_err(|error| error.to_string())?
             .module
     } else {
-        text_of(snapshot, &spec.entry)?
+        entry_source
     };
     Ok(Sealed { module, css })
 }
@@ -236,7 +248,11 @@ pub async fn build_page_workspace(
         diagnostics: None,
     };
     let required = cases_required(SourceKind::Page);
-    let bundle = match bundle_of(&spec, snapshot) {
+    let bundled = {
+        let (spec, snapshot) = (spec.clone(), snapshot.clone());
+        off_runtime(move || Ok(bundle_of(&spec, &snapshot))).await?
+    };
+    let bundle = match bundled {
         Ok(bundle) => bundle,
         Err(diagnostics) => {
             build.diagnostics = Some(diagnostics);
@@ -250,15 +266,17 @@ pub async fn build_page_workspace(
         source,
     })?;
     let archive_digest = bytes_digest(&bytes);
-    let sealed = {
+    let (sealed, check) = {
         let (lease, digest) = (Arc::clone(&lease), archive_digest.clone());
         off_runtime(move || {
             seal(&lease, &sealed_name(&digest, EXTENSION), &bytes)?;
-            open_sealed_page(&lease, &digest)?.ok_or(SourceBuildError::SealChanged)
+            let sealed = open_sealed_page(&lease, &digest)?.ok_or(SourceBuildError::SealChanged)?;
+            let check = bundle_check(&sealed);
+            Ok((sealed, check))
         })
         .await?
     };
-    build.checks = vec![bundle_check(&sealed)];
+    build.checks = vec![check];
     if checks_ok(&build.checks) {
         build.cases = selected
             .into_iter()
@@ -424,5 +442,221 @@ mod tests {
             Some(".badge { color: var(--text); }\n")
         );
         lease.release().unwrap();
+    }
+
+    #[nuclei::test]
+    async fn a_standalone_js_page_with_unused_sibling_stays_as_written() {
+        use gents_documents::source_workspace::{
+            SourceFileDocument, SourceTree, SourceWorkspaceDocument, StoredFile,
+        };
+
+        let home = tempfile::tempdir().unwrap();
+        let scratch = ScratchRoot::open(home.path()).unwrap();
+        let now = "2026-12-11T00:00:00.000Z".to_owned();
+        // Single quotes and a comment mentioning `./helper` must stay untouched
+        // (not rewritten through `bundle_page_esm`) despite the unused sibling.
+        let standalone = "// not an import: import './helper';\n\
+            import { PLUGIN_PAGE_AREA } from '@gents/ux-sdk';\n\
+            export default { id: 'plain', name: 'Plain', register(ctx) { ctx.register(PLUGIN_PAGE_AREA, {}); } };\n";
+        let make_snapshot = |files: &[(&str, &str)]| SourceSnapshot {
+            workspace_doc_id: "bae-page-standalone".to_owned(),
+            tree: SourceTree {
+                header: SourceWorkspaceDocument {
+                    workspace_id: "plain".to_owned(),
+                    node_did: "did:key:z6MkNode".to_owned(),
+                    kind: SourceKind::Page,
+                    display_name: None,
+                    description: None,
+                    spec: json!({"entry":"src/page.js"}),
+                    tags: Vec::new(),
+                    membership_rev: 0,
+                    file_count: files.len() as u64,
+                    created_at: now.clone(),
+                    updated_at: now.clone(),
+                },
+                files: files
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (path, text))| StoredFile {
+                        doc_id: format!("bae-file-{index}"),
+                        document: SourceFileDocument {
+                            workspace_doc_id: "bae-page-standalone".to_owned(),
+                            path: (*path).to_owned(),
+                            created_at: now.clone(),
+                            text: Some((*text).to_owned()),
+                            blob: None,
+                        },
+                    })
+                    .collect(),
+            },
+            source_digest: "sha256:page-standalone".to_owned(),
+        };
+
+        let standalone_snapshot = make_snapshot(&[
+            ("src/page.js", standalone),
+            ("src/unused.ts", "this is not valid typescript (((("),
+        ]);
+        let build = build_page_workspace(PageBuildRequest {
+            scratch: &scratch,
+            snapshot: &standalone_snapshot,
+            holder: "test",
+            single_case: None,
+        })
+        .await
+        .unwrap();
+        assert_eq!(build.verdict, Verdict::Verified, "{build:?}");
+        let lease = scratch
+            .acquire(
+                gents_store::local::scratch::ScratchClass::Source,
+                "bae-page-standalone",
+                "test",
+            )
+            .unwrap();
+        let sealed = open_sealed_page(&lease, build.archive_digest.as_deref().unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(sealed.module, standalone);
+        lease.release().unwrap();
+
+        let relative_snapshot = make_snapshot(&[
+            (
+                "src/page.js",
+                "import { label } from './helper';\n\
+                 export default { id: 'plain', name: label(), register() {} };\n",
+            ),
+            ("src/helper.js", "export const label = () => 'Plain';\n"),
+        ]);
+        let bundled = build_page_workspace(PageBuildRequest {
+            scratch: &scratch,
+            snapshot: &relative_snapshot,
+            holder: "test2",
+            single_case: None,
+        })
+        .await
+        .unwrap();
+        assert_eq!(bundled.verdict, Verdict::Verified, "{bundled:?}");
+        let lease = scratch
+            .acquire(
+                gents_store::local::scratch::ScratchClass::Source,
+                "bae-page-standalone",
+                "test2",
+            )
+            .unwrap();
+        let sealed = open_sealed_page(&lease, bundled.archive_digest.as_deref().unwrap())
+            .unwrap()
+            .unwrap();
+        assert!(sealed.module.contains("const label"), "{}", sealed.module);
+        assert!(!sealed.module.contains("./helper"), "{}", sealed.module);
+        lease.release().unwrap();
+
+        let no_default = make_snapshot(&[
+            (
+                "src/page.js",
+                "import { PLUGIN_PAGE_AREA } from '@gents/ux-sdk';\nconst area = PLUGIN_PAGE_AREA;\n",
+            ),
+            ("src/unused.ts", "export const x: number = 1;\n"),
+        ]);
+        let missing_default = build_page_workspace(PageBuildRequest {
+            scratch: &scratch,
+            snapshot: &no_default,
+            holder: "test3",
+            single_case: None,
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            missing_default.verdict,
+            Verdict::CompileFailed,
+            "{missing_default:?}"
+        );
+        assert!(
+            missing_default
+                .diagnostics
+                .as_deref()
+                .is_some_and(|diag| diag.contains("has no default export")),
+            "{missing_default:?}"
+        );
+
+        let reexported_default = make_snapshot(&[(
+            "src/page.js",
+            "const plugin = { id: 'plain', name: 'Plain', register() {} };\nexport { plugin as default };\n",
+        )]);
+        let reexported = build_page_workspace(PageBuildRequest {
+            scratch: &scratch,
+            snapshot: &reexported_default,
+            holder: "test4",
+            single_case: None,
+        })
+        .await
+        .unwrap();
+        assert_eq!(reexported.verdict, Verdict::Verified, "{reexported:?}");
+
+        let jsx_in_js = make_snapshot(&[(
+            "src/page.js",
+            "export default { id: 'plain', name: 'Plain', register() { return <span />; } };\n",
+        )]);
+        let jsx_rejected = build_page_workspace(PageBuildRequest {
+            scratch: &scratch,
+            snapshot: &jsx_in_js,
+            holder: "test5",
+            single_case: None,
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            jsx_rejected.verdict,
+            Verdict::CompileFailed,
+            "{jsx_rejected:?}"
+        );
+
+        let missing_binding = make_snapshot(&[("src/page.js", "export { missing as default };\n")]);
+        let missing_rejected = build_page_workspace(PageBuildRequest {
+            scratch: &scratch,
+            snapshot: &missing_binding,
+            holder: "test6",
+            single_case: None,
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            missing_rejected.verdict,
+            Verdict::CompileFailed,
+            "{missing_rejected:?}"
+        );
+        assert!(
+            missing_rejected
+                .diagnostics
+                .as_deref()
+                .is_some_and(|diag| diag.contains("Export 'missing' is not defined")),
+            "{missing_rejected:?}"
+        );
+
+        let dynamic_relative = make_snapshot(&[
+            (
+                "src/page.js",
+                "export default { id: 'plain', name: 'Plain', register() { return import('./helper'); } };\n",
+            ),
+            ("src/helper.js", "export const x = 1;\n"),
+        ]);
+        let dynamic_rejected = build_page_workspace(PageBuildRequest {
+            scratch: &scratch,
+            snapshot: &dynamic_relative,
+            holder: "test7",
+            single_case: None,
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            dynamic_rejected.verdict,
+            Verdict::CompileFailed,
+            "{dynamic_rejected:?}"
+        );
+        assert!(
+            dynamic_rejected
+                .diagnostics
+                .as_deref()
+                .is_some_and(|diag| diag.contains("dynamic import()")),
+            "{dynamic_rejected:?}"
+        );
     }
 }

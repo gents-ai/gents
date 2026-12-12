@@ -2,6 +2,7 @@
 //! [`scoped`](super::scoped) scopes it.
 
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use defra_core::{RequestContext, TxnId};
 use defra_node::{Node, TransactionHandle, TxnNode};
@@ -596,6 +597,30 @@ context_calls! {
     }
 }
 
+/// RAII guard covering a staged mutation in [`SchemaTxn`] until all
+/// post-mutation checks complete. Dropping or leaking this guard without
+/// [`Self::disarm`] keeps the transaction poisoned so commit is refused.
+pub(crate) struct TxnMutationGuard<'a, 'n> {
+    txn: Option<&'a SchemaTxn<'n>>,
+}
+
+impl TxnMutationGuard<'_, '_> {
+    pub(crate) fn disarm(mut self) {
+        if let Some(txn) = self.txn.take() {
+            txn.unverified.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+}
+
+impl Drop for TxnMutationGuard<'_, '_> {
+    fn drop(&mut self) {
+        if let Some(txn) = self.txn.take() {
+            txn.poison();
+            txn.unverified.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+}
+
 /// A transaction the context's caller began and owns, for schema calls and
 /// the document reads that fence them. Only `schema_gate::SchemaChange`
 /// reaches it, so a migration is never patched in without its gate.
@@ -610,6 +635,8 @@ pub(crate) struct SchemaTxn<'n> {
     node: &'n Node,
     context: RequestContext,
     txn: TxnNode<'n>,
+    poisoned: AtomicBool,
+    unverified: AtomicUsize,
 }
 
 impl<'n> SchemaTxn<'n> {
@@ -622,7 +649,22 @@ impl<'n> SchemaTxn<'n> {
             node,
             context: context.clone(),
             txn: scoped(node, context)?.new_txn(false).await?,
+            poisoned: AtomicBool::new(false),
+            unverified: AtomicUsize::new(0),
         })
+    }
+
+    pub(crate) fn poison(&self) {
+        self.poisoned.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn arm_mutation(&self) -> TxnMutationGuard<'_, 'n> {
+        self.unverified.fetch_add(1, Ordering::AcqRel);
+        TxnMutationGuard { txn: Some(self) }
+    }
+
+    pub(crate) fn is_poisoned(&self) -> bool {
+        self.poisoned.load(Ordering::Acquire) || self.unverified.load(Ordering::Acquire) > 0
     }
 
     /// DefraDB's node access decision for `permission`, read in this
@@ -662,6 +704,10 @@ impl<'n> SchemaTxn<'n> {
             .runner()
             .execute_in_txn(request, &handle(self.txn.id()))
             .await
+    }
+
+    pub(crate) async fn patch_collection(&self, patch: &str) -> defra_node::Result<()> {
+        self.txn.patch_collection(patch, None).await
     }
 
     pub(crate) async fn patch_collection_with_migration(
@@ -704,6 +750,16 @@ impl<'n> SchemaTxn<'n> {
     }
 
     pub(crate) async fn commit(self) -> defra_node::Result<()> {
+        if self.is_poisoned() {
+            if let Err(discarded) = self.txn.discard().await {
+                tracing::warn!(%discarded, "a poisoned schema transaction was not discarded");
+            }
+            return Err(defra_node::Error::Transaction(
+                query::TransactionError::Operation(
+                    "schema transaction was poisoned by a refused or unfinished change".into(),
+                ),
+            ));
+        }
         self.txn.commit().await
     }
 

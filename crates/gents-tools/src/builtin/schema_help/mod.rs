@@ -228,6 +228,15 @@ fn view_change_failure(error: gents_store::config_client::SchemaViewError) -> Sc
         gents_store::config_client::SchemaViewError::ConfigClient(error) => {
             SchemaCommandError::Other(error.into())
         }
+        gents_store::config_client::SchemaViewError::Permission(error) => match *error {
+            gents_store::config_client::schema_gate::SchemaChangeError::Refused {
+                missing, ..
+            } => SchemaCommandError::Other(anyhow::anyhow!(
+                "collection was not patched: patching a collection needs the get-collection and patch-collection node permissions, and this agent lacks {}; the node's administrator grants them",
+                json!(missing)
+            )),
+            other => SchemaCommandError::Other(other.into()),
+        },
         error => SchemaCommandError::ViewChange(error),
     }
 }

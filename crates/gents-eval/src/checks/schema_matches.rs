@@ -162,15 +162,15 @@ struct MigrationExpectation {
 
 impl MigrationExpectation {
     fn holds(&self, live: &Value) -> bool {
-        let previous = live.get("PreviousVersion").filter(|v| !v.is_null());
+        let Some(previous) = live.get("PreviousVersion").filter(|v| !v.is_null()) else {
+            return false;
+        };
         let has_transform = previous
-            .and_then(|prev| prev.get("Transform"))
+            .get("Transform")
             .and_then(Value::as_str)
             .is_some_and(|cid| !cid.is_empty());
-        match self.has_transform {
-            Some(expected) => has_transform == expected,
-            None => previous.is_some(),
-        }
+        self.has_transform
+            .is_none_or(|expected| has_transform == expected)
     }
 }
 
@@ -274,7 +274,7 @@ impl Check for SchemaMatches {
         "schema_matches"
     }
     fn version(&self) -> &'static str {
-        "1"
+        "2"
     }
 
     fn evaluate(&self, params: &Value, stage: &StageEvidence) -> CheckVerdict {
@@ -640,6 +640,10 @@ mod tests {
         migrated["PreviousVersion"] =
             json!({"SourceCollectionID": "v0", "Transform": "bafy-mig-cid"});
 
+        let mut unpatched = access.collection_version("Entry").await.unwrap().unwrap();
+        unpatched["Name"] = json!("UnpatchedEntry");
+        unpatched["PreviousVersion"] = Value::Null;
+
         let mut guarded_view = virtual_view.clone();
         guarded_view["Name"] = json!("GuardedView");
         guarded_view["Policy"] =
@@ -651,7 +655,13 @@ mod tests {
         stage.captures.insert(
             "schema".into(),
             CaptureResult::Schema {
-                collections: vec![plain_patched, migrated, virtual_view, guarded_view],
+                collections: vec![
+                    plain_patched,
+                    migrated,
+                    unpatched,
+                    virtual_view,
+                    guarded_view,
+                ],
             },
         );
 
@@ -720,6 +730,18 @@ mod tests {
             (
                 "missing migration collection",
                 json!({"migration": {"Absent": {"has_transform": true}}}),
+            ),
+            (
+                "unpatched collection checked for no transform",
+                json!({"migration": {"UnpatchedEntry": {"has_transform": false}}}),
+            ),
+            (
+                "unpatched collection checked for PreviousVersion",
+                json!({"migration": {"UnpatchedEntry": {}}}),
+            ),
+            (
+                "unpatched collection checked for transform",
+                json!({"migration": {"UnpatchedEntry": {"has_transform": true}}}),
             ),
         ] {
             let mut params = serde_json::Map::from_iter([

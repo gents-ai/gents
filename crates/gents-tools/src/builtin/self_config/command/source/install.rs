@@ -719,7 +719,7 @@ impl ConfigCommandTool {
                     (
                         "guidance",
                         json!((!gate).then_some(
-                            "Creating this view needs node permissions this agent does not hold (add-view, and add-lens for a lens-backed view); the node's administrator grants them."
+                            "Creating this view needs node permissions this agent does not hold (get-collection, add-view, and add-lens for a lens-backed view); the node's administrator grants them."
                         )),
                     ),
                 ],

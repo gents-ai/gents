@@ -8,7 +8,7 @@ Primary workflow (`config source` + `collection update options.migration`, all i
 1. Author a `config source` workspace with `kind: "lens"` and `spec.use: "migration"` (a preset such as copy/rename/remove/set_default or a `.wat`/`.wasm` module) plus `tests/*.json` cases (config `["help","source","lens"]`).
 2. Run `config source build LENS` (and optionally `config source run LENS`) to test and seal the lens in DefraDB's lens runtime.
 3. Preview `db schema collection preview update NAME` with `options.patch` and `options.migration: {"Lenses":[{"Source":LENS}]}`.
-4. Apply the returned `next_call` with `options.digest` (requires `patch-collection` and `set-migration`), then run `collection materialize NAME` if advancing cached rows and verify via an authorized query tool.
+4. Apply the returned `next_call` with `options.digest` (requires `get-collection`, `patch-collection` and `set-migration`), then run `collection materialize NAME` if advancing cached rows and verify via an authorized query tool.
 External fallback (`schema migration set` for an externally compiled Rust `lens_sdk` WASM module): inspect `version list NAME`, preview `collection update` with `/NAME/IsActive=false`, apply `schema migration set` with inline base64 WASM, then `version activate` and `collection materialize`.
 Next: db help schema migration authoring; db help schema migration verify."#
         }

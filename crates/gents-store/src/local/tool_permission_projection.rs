@@ -21,6 +21,7 @@ const PERMISSIONS: &[NodePermission] = &[
     NodePermission::CollectionTruncate,
     NodePermission::MigrationSet,
     NodePermission::ViewAdd,
+    NodePermission::LensCreate,
     NodePermission::DocumentRead,
     NodePermission::DocumentUpdate,
     NodePermission::DocumentDelete,

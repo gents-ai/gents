@@ -149,6 +149,78 @@ pub fn is_page_source(path: &str) -> bool {
     paths::source_kind(path).is_some()
 }
 
+/// Pre-bundle check for `.js`/`.mjs` page entries: distinguishes standalone
+/// modules from entries with relative imports that require bundling.
+pub struct JsEntrySummary {
+    pub has_relative_imports: bool,
+    pub has_default_export: bool,
+}
+
+#[derive(Default)]
+struct DynamicImports(bool);
+
+impl<'a> oxc::ast_visit::Visit<'a> for DynamicImports {
+    fn visit_import_expression(&mut self, it: &oxc::ast::ast::ImportExpression<'a>) {
+        self.0 = true;
+        oxc::ast_visit::walk::walk_import_expression(self, it);
+    }
+}
+
+/// Parses `source` as an ES module without JSX, checks semantic bindings, and
+/// reports whether it imports relative specifiers (or uses dynamic `import()`)
+/// and whether it declares or re-exports a resolved `default` binding.
+pub fn inspect_js_entry(path: &str, source: &str) -> Result<JsEntrySummary, PageCompileError> {
+    let allocator = oxc::allocator::Allocator::default();
+    let parsed = oxc::parser::Parser::new(&allocator, source, oxc::span::SourceType::mjs()).parse();
+    if parsed.panicked || !parsed.errors.is_empty() {
+        return Err(PageCompileError::Syntax {
+            path: path.to_owned(),
+            message: transpile::describe(source, &parsed.errors),
+        });
+    }
+    let analyzed = oxc::semantic::SemanticBuilder::new()
+        .with_check_syntax_error(true)
+        .build(&parsed.program);
+    if !analyzed.errors.is_empty() {
+        return Err(PageCompileError::Syntax {
+            path: path.to_owned(),
+            message: transpile::describe(source, &analyzed.errors),
+        });
+    }
+    let scoping = analyzed.semantic.scoping();
+    let mut dynamic = DynamicImports::default();
+    oxc::ast_visit::Visit::visit_program(&mut dynamic, &parsed.program);
+    let has_relative_imports = dynamic.0
+        || transpile::written_specifiers(&parsed.program)
+            .iter()
+            .any(|specifier| paths::is_relative(specifier));
+    let has_default_export = parsed.program.body.iter().any(|statement| match statement {
+        oxc::ast::ast::Statement::ExportDefaultDeclaration(_) => true,
+        oxc::ast::ast::Statement::ExportNamedDeclaration(export)
+            if export.export_kind == oxc::ast::ast::ImportOrExportKind::Value =>
+        {
+            export.specifiers.iter().any(|specifier| {
+                specifier.exported.name().as_str() == "default"
+                    && (export.source.is_some()
+                        || matches!(
+                            &specifier.local,
+                            oxc::ast::ast::ModuleExportName::IdentifierReference(local)
+                                if local
+                                    .reference_id
+                                    .get()
+                                    .and_then(|id| scoping.get_reference(id).symbol_id())
+                                    .is_some()
+                        ))
+            })
+        }
+        _ => false,
+    });
+    Ok(JsEntrySummary {
+        has_relative_imports,
+        has_default_export,
+    })
+}
+
 /// A page compiled into the module a `Page` document holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompiledPage {

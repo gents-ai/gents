@@ -3,12 +3,20 @@
 //! the gate reads them in its own transaction. A patch that carries a
 //! migration publishes only through the gate, for a User and for an Agent.
 
-use gents_lean_vocab::families::identity_schema_migration_gate_admitted;
+use std::sync::OnceLock;
+
+use gents_lean_vocab::families::{
+    identity_schema_migration_gate_admitted, identity_schema_migration_gate_txn_commits,
+};
 use gents_store::config_client::schema_gate::{SchemaCall, SchemaChangeError, SchemaPermission};
-use gents_store::config_client::ConfigAccess;
+use gents_store::config_client::{ConfigAccess, ConfigClientError};
 use gents_store::identity::NodeIdentity as _;
 use gents_store::node_extension::Extensions;
-use serde_json::json;
+use gents_store::test_support::paused_transaction::{
+    PausedSendTransaction, SCHEMA_AFTER_PATCH_STAGE,
+};
+use gents_store::test_support::IDENTITY_LENS_WASM;
+use serde_json::{json, Value};
 
 use crate::test_support::SignedHome;
 
@@ -19,7 +27,7 @@ async fn admitted_matches_the_lean_model() {
     let agent = identity::Did::new(&binding.agent_did).unwrap();
     let node = home.node_access();
     let access = home.agent_access(&binding);
-    let mut held = [true; 4];
+    let mut held = [true; 5];
     for permission in SchemaPermission::ALL {
         node.grant_node_permission(&agent, permission.node_permission())
             .await
@@ -28,6 +36,7 @@ async fn admitted_matches_the_lean_model() {
     for case in identity_schema_migration_gate_admitted::cases::<SchemaCall>() {
         let input = &case.input;
         let wanted = [
+            input.get_collection,
             input.patch_collection,
             input.set_migration,
             input.add_lens,
@@ -53,13 +62,6 @@ async fn admitted_matches_the_lean_model() {
     }
 }
 
-/// A lens that yields each document it reads unchanged.
-const IDENTITY_LENS: &str = r#"(module
-  (import "lens" "next" (func $next (result i32)))
-  (memory (export "memory") 1)
-  (func (export "alloc") (param $size i32) (result i32) (i32.const 16))
-  (func (export "transform") (result i32) (call $next)))"#;
-
 async fn versions_of(node: &ConfigAccess, collection: &str) -> usize {
     node.collection_versions()
         .await
@@ -77,9 +79,7 @@ async fn patch_with_migration(
     access: &ConfigAccess,
     patch: serde_json::Value,
 ) -> Result<(), SchemaChangeError> {
-    let modules = vec![lens::LensModule::from_bytes(
-        wat::parse_str(IDENTITY_LENS).unwrap(),
-    )];
+    let modules = vec![lens::LensModule::from_bytes(IDENTITY_LENS_WASM.to_vec())];
     access
         .transact_schema(move |schema| {
             Box::pin(async move {
@@ -103,19 +103,33 @@ async fn a_migration_publishes_only_through_the_gate(
     node.add_collection(&format!("type {collection} {{ body: String }}"))
         .await
         .unwrap();
-    node.grant_node_permission(
-        actor,
-        gents_store::config_client::NodePermission::CollectionGet,
-    )
-    .await
-    .unwrap();
     node.grant_node_permission(actor, SchemaPermission::PatchCollection.node_permission())
         .await
         .unwrap();
     node.revoke_node_permission(actor, SchemaPermission::SetMigration.node_permission())
         .await
         .unwrap();
+    node.revoke_node_permission(actor, SchemaPermission::GetCollection.node_permission())
+        .await
+        .unwrap();
     let first = versions_of(node, collection).await;
+    let missing_plain_get = access
+        .patch_collection_schema(collection, &adding(collection, "plain"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        SchemaChangeError::refused_in(&missing_plain_get),
+        Some(&[SchemaPermission::GetCollection][..]),
+        "{missing_plain_get}"
+    );
+    assert_eq!(versions_of(node, collection).await, first);
+
+    node.grant_node_permission(
+        actor,
+        gents_store::config_client::NodePermission::CollectionGet,
+    )
+    .await
+    .unwrap();
     access
         .patch_collection_schema(collection, &adding(collection, "plain"))
         .await
@@ -124,7 +138,7 @@ async fn a_migration_publishes_only_through_the_gate(
     assert_eq!(
         patched,
         first + 1,
-        "a plain patch needs only patch-collection"
+        "a plain patch needs get-collection and patch-collection"
     );
 
     let refused = patch_with_migration(access, adding(collection, "migrated"))
@@ -142,6 +156,26 @@ async fn a_migration_publishes_only_through_the_gate(
     );
 
     node.grant_node_permission(actor, SchemaPermission::SetMigration.node_permission())
+        .await
+        .unwrap();
+    node.revoke_node_permission(actor, SchemaPermission::GetCollection.node_permission())
+        .await
+        .unwrap();
+    let missing_get = patch_with_migration(access, adding(collection, "migrated"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        SchemaChangeError::refused_in(&missing_get),
+        Some(&[SchemaPermission::GetCollection][..]),
+        "{missing_get}"
+    );
+    assert_eq!(
+        versions_of(node, collection).await,
+        patched,
+        "a refused change without get-collection publishes nothing"
+    );
+
+    node.grant_node_permission(actor, SchemaPermission::GetCollection.node_permission())
         .await
         .unwrap();
     patch_with_migration(access, adding(collection, "migrated"))
@@ -162,4 +196,107 @@ async fn a_migration_publishes_only_through_the_gate_for_a_user_and_an_agent() {
     let agent = identity::Did::new(&binding.agent_did).unwrap();
     let as_agent = home.agent_access(&binding);
     a_migration_publishes_only_through_the_gate(&node, &agent, &as_agent, "AgentGateNote").await;
+}
+
+#[nuclei::test]
+async fn txn_commits_matches_the_lean_model() {
+    static PATCH: OnceLock<Value> = OnceLock::new();
+    static MODULES: OnceLock<Vec<lens::LensModule>> = OnceLock::new();
+    let patch = PATCH.get_or_init(|| adding("TxnGateNote", "migrated"));
+    let modules =
+        MODULES.get_or_init(|| vec![lens::LensModule::from_bytes(IDENTITY_LENS_WASM.to_vec())]);
+
+    let home = SignedHome::start("schema-migration-txn-commits", Extensions::none()).await;
+    let node = home.node_access();
+    let binding = home.provision_agent().await;
+    let agent = identity::Did::new(&binding.agent_did).unwrap();
+    let access = home.agent_access(&binding);
+    node.add_collection("type TxnGateNote { body: String }")
+        .await
+        .unwrap();
+    for permission in SchemaPermission::ALL {
+        node.grant_node_permission(&agent, permission.node_permission())
+            .await
+            .unwrap();
+    }
+
+    // Swallowing a gate refusal inside `transact_schema` still poisons the txn.
+    node.revoke_node_permission(&agent, SchemaPermission::SetMigration.node_permission())
+        .await
+        .unwrap();
+    let swallowed_gate = access
+        .transact_schema(move |schema| {
+            Box::pin(async move {
+                let refused = schema
+                    .patch_collection_with_migration(patch, modules)
+                    .await
+                    .unwrap_err();
+                assert!(matches!(refused, SchemaChangeError::Refused { .. }));
+                Ok::<(), SchemaChangeError>(())
+            })
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(swallowed_gate, SchemaChangeError::Poisoned),
+        "{swallowed_gate:?}"
+    );
+    assert_eq!(versions_of(&node, "TxnGateNote").await, 1);
+    node.grant_node_permission(&agent, SchemaPermission::SetMigration.node_permission())
+        .await
+        .unwrap();
+
+    for case in identity_schema_migration_gate_txn_commits::cases() {
+        let input = &case.input;
+        let before = versions_of(&node, "TxnGateNote").await;
+        let outcome = access
+            .transact_schema({
+                let (unverified, poisoned, callback_ok) =
+                    (input.unverified, input.poisoned, input.callback_ok);
+                move |schema| {
+                    Box::pin(async move {
+                        if poisoned {
+                            let mut paused = PausedSendTransaction::named_attempts(
+                                &[SCHEMA_AFTER_PATCH_STAGE],
+                                schema.patch_collection_with_migration(patch, modules),
+                            );
+                            assert!(paused.advance().await);
+                            drop(paused);
+                        }
+                        if unverified {
+                            let mut paused = PausedSendTransaction::named_attempts(
+                                &[SCHEMA_AFTER_PATCH_STAGE],
+                                schema.patch_collection_with_migration(patch, modules),
+                            );
+                            assert!(paused.advance().await);
+                            std::mem::forget(paused);
+                        }
+                        if !poisoned && !unverified && callback_ok {
+                            schema
+                                .patch_collection_with_migration(patch, modules)
+                                .await?;
+                        }
+                        if callback_ok {
+                            Ok(())
+                        } else {
+                            Err(SchemaChangeError::from(
+                                ConfigClientError::VariablesNotObject,
+                            ))
+                        }
+                    })
+                }
+            })
+            .await;
+        let after = versions_of(&node, "TxnGateNote").await;
+        let committed = after > before;
+        assert_eq!(
+            outcome.is_ok(),
+            committed,
+            "case ({}, {}, {}): outcome={outcome:?}",
+            input.unverified,
+            input.poisoned,
+            input.callback_ok
+        );
+        case.check(committed);
+    }
 }

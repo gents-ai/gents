@@ -960,7 +960,7 @@ async fn a_view_creation_contending_with_a_patch_is_decided_after_the_patch_is_p
     let (patched, created) = decided_then_contended(
         &store,
         async move { patching.patch_collection_schema("Readings", &repoint).await },
-        3,
+        1,
         copy_readings(owner.clone()),
     )
     .await;
@@ -1057,22 +1057,15 @@ async fn a_dropped_schema_change_decision_discards_its_staging_transaction() {
     server.abort();
 }
 
-const IDENTITY_LENS_WASM: &[u8] = &[
-    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x0a, 0x02, 0x60, 0x00, 0x01, 0x7f, 0x60,
-    0x01, 0x7f, 0x01, 0x7f, 0x02, 0x0d, 0x01, 0x04, b'l', b'e', b'n', b's', 0x04, b'n', b'e', b'x',
-    b't', 0x00, 0x00, 0x03, 0x03, 0x02, 0x01, 0x00, 0x05, 0x03, 0x01, 0x00, 0x01, 0x07, 0x1e, 0x03,
-    0x06, b'm', b'e', b'm', b'o', b'r', b'y', 0x02, 0x00, 0x05, b'a', b'l', b'l', b'o', b'c', 0x00,
-    0x01, 0x09, b't', b'r', b'a', b'n', b's', b'f', b'o', b'r', b'm', 0x00, 0x02, 0x0a, 0x0c, 0x02,
-    0x05, 0x00, 0x41, 0x80, 0x08, 0x0b, 0x04, 0x00, 0x10, 0x00, 0x0b,
-];
-
 #[nuclei::test]
 async fn schema_change_enforces_view_acp_for_lens_backed_views_and_migrations() {
     use crate::config_client::schema_gate::SchemaChangeError;
 
     let Ledgers { store, owner, .. } = ledgers("schema-change-view-acp").await;
     let stranger = unrelated_document_reader(&store.node).await;
-    let modules = vec![lens::LensModule::from_bytes(IDENTITY_LENS_WASM.to_vec())];
+    let modules = vec![lens::LensModule::from_bytes(
+        crate::test_support::IDENTITY_LENS_WASM.to_vec(),
+    )];
 
     let refused = owner
         .transact_schema({
@@ -1133,12 +1126,15 @@ async fn schema_change_enforces_view_acp_for_lens_backed_views_and_migrations() 
     copy_readings(owner.clone()).await.unwrap();
     let before_query = versions_of(&owner, "Readings").await[0]["Query"].clone();
     let refused = owner
-        .transact_schema(move |schema| {
-            Box::pin(async move {
-                schema
-                    .patch_collection_with_migration(&repoint, &modules)
-                    .await
-            })
+        .transact_schema({
+            let (repoint, modules) = (repoint.clone(), modules.clone());
+            move |schema| {
+                Box::pin(async move {
+                    schema
+                        .patch_collection_with_migration(&repoint, &modules)
+                        .await
+                })
+            }
         })
         .await
         .unwrap_err();
@@ -1152,6 +1148,32 @@ async fn schema_change_enforces_view_acp_for_lens_backed_views_and_migrations() 
         ),
         "{refused:?}"
     );
+    assert_eq!(
+        versions_of(&owner, "Readings").await[0]["Query"],
+        before_query
+    );
+
+    // A callback that catches `SchemaChangeError::View` and returns `Ok(())`
+    // must still have its poisoned transaction discarded.
+    let before_count = versions_of(&owner, "Readings").await.len();
+    let swallowed = owner
+        .transact_schema(move |schema| {
+            Box::pin(async move {
+                let err = schema
+                    .patch_collection_with_migration(&repoint, &modules)
+                    .await
+                    .unwrap_err();
+                assert!(matches!(err, SchemaChangeError::View(_)), "{err:?}");
+                Ok::<(), SchemaChangeError>(())
+            })
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(swallowed, SchemaChangeError::Poisoned),
+        "{swallowed:?}"
+    );
+    assert_eq!(versions_of(&owner, "Readings").await.len(), before_count);
     assert_eq!(
         versions_of(&owner, "Readings").await[0]["Query"],
         before_query

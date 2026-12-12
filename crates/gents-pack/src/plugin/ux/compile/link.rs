@@ -18,7 +18,7 @@ use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 
 use super::analyze::{DefaultExport, Exported, Imported, Range, Shorthand, Site};
 use super::graph::{Module, Source};
-use super::{PageCompileError, MAX_EXPORT_ENTRIES};
+use super::{PageCompileError, MAX_EXPORT_ENTRIES, MAX_PAGE_SOURCE_BYTES};
 
 /// The globals the linker's own code reads; no binding of the output takes
 /// one of their names.
@@ -61,10 +61,97 @@ enum Resolution {
     Ambiguous,
 }
 
+enum Replacement {
+    Empty,
+    DefaultConst(usize),
+    Semicolon,
+    Rename { slot: usize, shorthand: Shorthand },
+}
+
 /// A replacement of `range` in a module's code.
 struct Edit {
     range: Range,
-    text: String,
+    replacement: Replacement,
+}
+
+/// Output buffer bounded to `limit` emitted bytes; appending past `limit`
+/// fails fast with [`PageCompileError::TooLarge`].
+struct Output {
+    buf: String,
+    limit: usize,
+}
+
+impl Output {
+    fn new(limit: usize) -> Self {
+        Self {
+            buf: String::new(),
+            limit,
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.buf.len()
+    }
+
+    fn push_str(&mut self, s: &str) -> Result<(), PageCompileError> {
+        let next = self.buf.len().saturating_add(s.len());
+        if next > self.limit {
+            return Err(PageCompileError::TooLarge {
+                bytes: next,
+                limit: self.limit,
+            });
+        }
+        self.buf.push_str(s);
+        Ok(())
+    }
+
+    fn push(&mut self, ch: char) -> Result<(), PageCompileError> {
+        let next = self.buf.len().saturating_add(ch.len_utf8());
+        if next > self.limit {
+            return Err(PageCompileError::TooLarge {
+                bytes: next,
+                limit: self.limit,
+            });
+        }
+        self.buf.push(ch);
+        Ok(())
+    }
+
+    fn push_json_string(&mut self, s: &str) -> Result<(), PageCompileError> {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        self.push('"')?;
+        for ch in s.chars() {
+            match ch {
+                '"' => self.push_str("\\\"")?,
+                '\\' => self.push_str("\\\\")?,
+                '\x08' => self.push_str("\\b")?,
+                '\x0c' => self.push_str("\\f")?,
+                '\n' => self.push_str("\\n")?,
+                '\r' => self.push_str("\\r")?,
+                '\t' => self.push_str("\\t")?,
+                ch if (ch as u32) < 0x20 => {
+                    let byte = ch as u8;
+                    let esc = [
+                        b'\\',
+                        b'u',
+                        b'0',
+                        b'0',
+                        HEX[(byte >> 4) as usize],
+                        HEX[(byte & 0xf) as usize],
+                    ];
+                    let esc = std::str::from_utf8(&esc).expect("hex escape is ASCII");
+                    self.push_str(esc)?;
+                }
+                ch => self.push(ch)?,
+            }
+        }
+        self.push('"')
+    }
+
+    fn trim_end_from(&mut self, start: usize) {
+        let trimmed = self.buf[start..].trim_end().len();
+        self.buf.truncate(start + trimmed);
+    }
 }
 
 struct Linker<'m> {
@@ -87,11 +174,11 @@ struct Linker<'m> {
     export_entries: usize,
 }
 
-fn property_name(name: &str) -> String {
+fn write_property_name(out: &mut Output, name: &str) -> Result<(), PageCompileError> {
     if is_identifier_name(name) {
-        name.to_owned()
+        out.push_str(name)
     } else {
-        serde_json::Value::from(name).to_string()
+        out.push_json_string(name)
     }
 }
 
@@ -419,25 +506,30 @@ impl<'m> Linker<'m> {
         match (&self.modules[index].info.default, self.defaults[index]) {
             (Some(DefaultExport::Declaration { prefix }), _) => edits.push(Edit {
                 range: *prefix,
-                text: String::new(),
+                replacement: Replacement::Empty,
             }),
             (Some(DefaultExport::Value { prefix, close }), Some(slot)) => {
                 edits.push(Edit {
                     range: *prefix,
-                    text: format!("const {} = ", self.slots[slot].name),
+                    replacement: Replacement::DefaultConst(slot),
                 });
                 edits.extend(close.map(|at| Edit {
                     range: (at, at),
-                    text: ";".to_owned(),
+                    replacement: Replacement::Semicolon,
                 }));
             }
             _ => {}
         }
     }
 
-    /// The code of module `index` with its module syntax removed and every
-    /// name of a slot written as the slot's output name.
-    fn rewritten(&self, index: usize, is_entry: bool) -> String {
+    /// Writes module `index` into `out` with its module syntax removed and
+    /// every name of a slot written as the slot's output name.
+    fn write_rewritten(
+        &self,
+        index: usize,
+        is_entry: bool,
+        out: &mut Output,
+    ) -> Result<(), PageCompileError> {
         let module = &self.modules[index];
         let code = module.code.as_str();
         let bytes = code.as_bytes();
@@ -448,49 +540,65 @@ impl<'m> Linker<'m> {
                 (from == 0 || bytes[from - 1] == b'\n') && bytes.get(to) == Some(&b'\n');
             edits.push(Edit {
                 range: (*start, *end + u32::from(whole_line)),
-                text: String::new(),
+                replacement: Replacement::Empty,
             });
         }
         if !is_entry {
             self.default_edits(index, &mut edits);
         }
-        for slot in &self.slots {
+        for (slot_index, slot) in self.slots.iter().enumerate() {
             for (_, site) in slot.sites.iter().filter(|(module, _)| *module == index) {
                 let written = &code[site.range.0 as usize..site.range.1 as usize];
                 if written != slot.name {
                     edits.push(Edit {
                         range: site.range,
-                        text: match site.shorthand {
-                            Shorthand::No => slot.name.clone(),
-                            Shorthand::Literal if written == "__proto__" => {
-                                format!("[\"__proto__\"]: {}", slot.name)
-                            }
-                            Shorthand::Literal | Shorthand::Pattern => {
-                                format!("{written}: {}", slot.name)
-                            }
+                        replacement: Replacement::Rename {
+                            slot: slot_index,
+                            shorthand: site.shorthand,
                         },
                     });
                 }
             }
         }
         edits.sort_by_key(|edit| edit.range);
-        let mut out = String::with_capacity(code.len());
         let mut cursor = 0;
         for edit in edits {
             let (start, end) = (edit.range.0 as usize, edit.range.1 as usize);
             if start < cursor {
                 continue;
             }
-            out.push_str(&code[cursor..start]);
-            out.push_str(&edit.text);
+            out.push_str(&code[cursor..start])?;
+            match edit.replacement {
+                Replacement::Empty => {}
+                Replacement::DefaultConst(slot) => {
+                    out.push_str("const ")?;
+                    out.push_str(&self.slots[slot].name)?;
+                    out.push_str(" = ")?;
+                }
+                Replacement::Semicolon => out.push(';')?,
+                Replacement::Rename { slot, shorthand } => {
+                    let written = &code[start..end];
+                    let name = &self.slots[slot].name;
+                    match shorthand {
+                        Shorthand::No => out.push_str(name)?,
+                        Shorthand::Literal if written == "__proto__" => {
+                            out.push_str("[\"__proto__\"]: ")?;
+                            out.push_str(name)?;
+                        }
+                        Shorthand::Literal | Shorthand::Pattern => {
+                            out.push_str(written)?;
+                            out.push_str(": ")?;
+                            out.push_str(name)?;
+                        }
+                    }
+                }
+            }
             cursor = end;
         }
-        out.push_str(&code[cursor..]);
-        out
+        out.push_str(&code[cursor..])
     }
 
-    fn import_statements(&self) -> String {
-        let mut out = String::new();
+    fn write_import_statements(&self, out: &mut Output) -> Result<(), PageCompileError> {
         for specifier in &self.specifiers {
             let quoted = serde_json::Value::from(*specifier).to_string();
             let of = |wanted: fn(&Imported) -> bool| {
@@ -501,77 +609,117 @@ impl<'m> Linker<'m> {
                     })
                     .map(|external| (&external.imported, self.slots[external.slot].name.as_str()))
             };
-            let mut clauses: Vec<String> = of(|imported| *imported == Imported::Default)
-                .map(|(_, local)| local.to_owned())
-                .collect();
-            let named: Vec<String> = of(|imported| matches!(imported, Imported::Named(_)))
-                .map(|(imported, local)| match imported {
-                    Imported::Named(name) if name == local => local.to_owned(),
-                    Imported::Named(name) => format!("{} as {local}", property_name(name)),
-                    Imported::Default | Imported::Namespace => local.to_owned(),
-                })
-                .collect();
-            if !named.is_empty() {
-                clauses.push(format!("{{ {} }}", named.join(", ")));
+            let mut has_clause = false;
+            let mut has_default = false;
+            for (_, local) in of(|imported| *imported == Imported::Default) {
+                if has_default {
+                    out.push_str(", ")?;
+                } else {
+                    out.push_str("import ")?;
+                    has_default = true;
+                    has_clause = true;
+                }
+                out.push_str(local)?;
             }
-            let namespaces: Vec<&str> = of(|imported| *imported == Imported::Namespace)
-                .map(|(_, local)| local)
-                .collect();
-            if clauses.is_empty() && namespaces.is_empty() {
-                out.push_str(&format!("import {quoted};\n"));
+            let mut has_named = false;
+            for (imported, local) in of(|imported| matches!(imported, Imported::Named(_))) {
+                if !has_named {
+                    if has_clause {
+                        out.push_str(", { ")?;
+                    } else {
+                        out.push_str("import { ")?;
+                        has_clause = true;
+                    }
+                    has_named = true;
+                } else {
+                    out.push_str(", ")?;
+                }
+                match imported {
+                    Imported::Named(name) if name == local => out.push_str(local)?,
+                    Imported::Named(name) => {
+                        write_property_name(out, name)?;
+                        out.push_str(" as ")?;
+                        out.push_str(local)?;
+                    }
+                    Imported::Default | Imported::Namespace => out.push_str(local)?,
+                }
             }
-            if !clauses.is_empty() {
-                out.push_str(&format!("import {} from {quoted};\n", clauses.join(", ")));
+            if has_named {
+                out.push_str(" }")?;
             }
-            for namespace in namespaces {
-                out.push_str(&format!("import * as {namespace} from {quoted};\n"));
+            if has_clause {
+                out.push_str(" from ")?;
+                out.push_str(&quoted)?;
+                out.push_str(";\n")?;
+            }
+            let mut any_namespace = false;
+            for (_, namespace) in of(|imported| *imported == Imported::Namespace) {
+                any_namespace = true;
+                out.push_str("import * as ")?;
+                out.push_str(namespace)?;
+                out.push_str(" from ")?;
+                out.push_str(&quoted)?;
+                out.push_str(";\n")?;
+            }
+            if !has_clause && !any_namespace {
+                out.push_str("import ")?;
+                out.push_str(&quoted)?;
+                out.push_str(";\n")?;
             }
         }
-        out
+        Ok(())
     }
 
-    fn namespace_object(&self, slot: usize, names: &BTreeMap<String, usize>) -> String {
-        let getters: Vec<String> = names
-            .iter()
-            .map(|(name, exported)| {
-                format!(
-                    "get {}() {{ return {}; }}",
-                    property_name(name),
-                    self.slots[*exported].name
-                )
-            })
-            .collect();
-        format!(
-            "const {} = Object.freeze({{ __proto__: null, {} }});\n",
-            self.slots[slot].name,
-            getters.join(", ")
-        )
+    fn write_namespace_object(
+        &self,
+        slot: usize,
+        names: &BTreeMap<String, usize>,
+        out: &mut Output,
+    ) -> Result<(), PageCompileError> {
+        out.push_str("const ")?;
+        out.push_str(&self.slots[slot].name)?;
+        out.push_str(" = Object.freeze({ __proto__: null, ")?;
+        for (index, (name, exported)) in names.iter().enumerate() {
+            if index > 0 {
+                out.push_str(", ")?;
+            }
+            out.push_str("get ")?;
+            write_property_name(out, name)?;
+            out.push_str("() { return ")?;
+            out.push_str(&self.slots[*exported].name)?;
+            out.push_str("; }")?;
+        }
+        out.push_str(" });\n")
     }
 
     /// What the bundle exports: the entry's exports, less a default its own
     /// `export default` statement still declares.
-    fn export_statement(&self, names: &BTreeMap<String, usize>) -> String {
-        let specifiers: Vec<String> = names
-            .iter()
-            .map(|(name, slot)| {
-                let local = self.slots[*slot].name.as_str();
-                if local == name {
-                    local.to_owned()
-                } else {
-                    format!("{local} as {}", property_name(name))
-                }
-            })
-            .collect();
-        if specifiers.is_empty() {
-            String::new()
-        } else {
-            format!("export {{ {} }};\n", specifiers.join(", "))
+    fn write_export_statement(
+        &self,
+        names: &BTreeMap<String, usize>,
+        out: &mut Output,
+    ) -> Result<(), PageCompileError> {
+        if names.is_empty() {
+            return Ok(());
         }
+        out.push_str("export { ")?;
+        for (index, (name, slot)) in names.iter().enumerate() {
+            if index > 0 {
+                out.push_str(", ")?;
+            }
+            let local = self.slots[*slot].name.as_str();
+            out.push_str(local)?;
+            if local != name {
+                out.push_str(" as ")?;
+                write_property_name(out, name)?;
+            }
+        }
+        out.push_str(" };\n")
     }
 }
 
 /// The flat ES module of `modules`, which are in evaluation order with the
-/// entry last.
+/// entry last, bounded to [`MAX_PAGE_SOURCE_BYTES`] as it emits.
 pub(super) fn link(modules: &[Module]) -> Result<String, PageCompileError> {
     let entry = modules.len() - 1;
     let mut linker = Linker::new(modules);
@@ -595,14 +743,45 @@ pub(super) fn link(modules: &[Module]) -> Result<String, PageCompileError> {
     }
     linker.name_slots();
 
-    let mut out = linker.import_statements();
+    let mut out = Output::new(MAX_PAGE_SOURCE_BYTES);
+    linker.write_import_statements(&mut out)?;
     for index in 0..modules.len() {
-        out.push_str(linker.rewritten(index, index == entry).trim_end());
-        out.push('\n');
+        let module_start = out.len();
+        linker.write_rewritten(index, index == entry, &mut out)?;
+        out.trim_end_from(module_start);
+        out.push('\n')?;
         if let (Some(slot), Some(names)) = (linker.namespaces[index], &namespaces[index]) {
-            out.push_str(&linker.namespace_object(slot, names));
+            linker.write_namespace_object(slot, names, &mut out)?;
         }
     }
-    out.push_str(&linker.export_statement(&exported));
-    Ok(out)
+    linker.write_export_statement(&exported, &mut out)?;
+    Ok(out.buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn streaming_json_string_matches_serde_and_enforces_cap() {
+        for sample in [
+            "",
+            "a b",
+            "\"quoted\"\\path\n\r\t\x08\x0c",
+            "\x00\x1f-\u{00e9}\u{1f600}",
+        ] {
+            let mut out = Output::new(256);
+            out.push_json_string(sample).unwrap();
+            assert_eq!(out.buf, serde_json::Value::from(sample).to_string());
+        }
+
+        let big = "\n".repeat(60);
+        let mut bounded = Output::new(64);
+        let err = bounded.push_json_string(&big).unwrap_err();
+        assert!(
+            matches!(err, PageCompileError::TooLarge { bytes, limit: 64 } if bytes <= 66),
+            "{err}"
+        );
+        assert!(bounded.len() <= 64);
+    }
 }

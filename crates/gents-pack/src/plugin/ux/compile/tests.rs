@@ -1179,3 +1179,38 @@ fn star_export_fanout_hits_the_export_entry_cap() {
         "{error}"
     );
 }
+
+#[test]
+fn oversized_link_expansion_fails_fast_at_the_output_cap() {
+    // 95k shorthand refs `{a}` (~760 KiB after transpile/codegen, under 1 MiB)
+    // expand to `{ a: a$1 }` (~1.2 MiB) during linking when `a` collides with `./dep`.
+    let count = 95_000;
+    let mut items = String::with_capacity(count * 4);
+    for i in 0..count {
+        if i > 0 {
+            items.push(',');
+        }
+        items.push_str("{a}");
+    }
+    let dep = "export const a = 1;\n";
+    let entry = format!(
+        "import {{ a as depA }} from './dep';\nconst a = depA;\nconst list = [{items}];\n{PLUGIN}"
+    );
+    assert!(
+        entry.len() < MAX_PAGE_SOURCE_BYTES,
+        "input {} must be under 1 MiB to test link-time expansion",
+        entry.len()
+    );
+    let mut files = BTreeMap::new();
+    files.insert("dep.ts".to_owned(), dep.to_owned());
+    files.insert("page.ts".to_owned(), entry);
+    let error = bundle_page_esm(&files, "page.ts").unwrap_err();
+    assert!(
+        matches!(
+            error,
+            PageCompileError::TooLarge { bytes, limit }
+                if limit == MAX_PAGE_SOURCE_BYTES && bytes > limit && bytes <= limit + 32
+        ),
+        "expected fast-fail near 1 MiB cap, got {error}"
+    );
+}

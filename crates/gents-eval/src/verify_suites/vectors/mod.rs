@@ -278,13 +278,17 @@ fn capture_problems(stage: &EvalStage, given: &StageVector, declared: &Declared)
         })
         .map(|name| format!("{name} is no capture of the stage"))
         .collect();
-    problems.extend(
-        given
-            .policies
-            .keys()
-            .filter(|name| !given.schema.contains_key(*name))
-            .map(|name| format!("policies names {name}, which is not given under schema")),
-    );
+    for (section, keys) in [
+        ("policies", given.policies.keys().collect::<Vec<_>>()),
+        ("views", given.views.keys().collect::<Vec<_>>()),
+        ("migrations", given.migrations.keys().collect::<Vec<_>>()),
+    ] {
+        problems.extend(
+            keys.into_iter()
+                .filter(|name| !given.schema.contains_key(*name))
+                .map(|name| format!("{section} names {name}, which is not given under schema")),
+        );
+    }
     for capture in &stage.capture {
         let sections = given.sections(capture.name());
         let expected = section(capture);
