@@ -201,9 +201,14 @@ pub(super) fn replacement_plan(
 ) -> Result<DesiredStateApplyPlan> {
     let mut doc = merged.clone();
     if let Some(tid) = tenant_id.filter(|tid| !tid.is_empty()) {
-        if gents_documents::collection_supports_tenant_id(target.collection())
-            && !doc.contains_key("tenant_id")
-        {
+        if gents_documents::collection_supports_tenant_id(target.collection()) {
+            if let Some(requested) = doc.get("tenant_id").and_then(Value::as_str) {
+                anyhow::ensure!(
+                    requested == tid,
+                    "tenant-scoped actor in {tid:?} cannot author {} for tenant {requested:?}",
+                    target.collection_name()
+                );
+            }
             doc.insert("tenant_id".to_owned(), Value::String(tid.to_owned()));
         }
     }
@@ -348,4 +353,42 @@ fn canonical_json_bytes(value: &Value) -> Result<Vec<u8>> {
         }
     }
     Ok(serde_json::to_vec(&canonical(value))?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replacement_plan_stamps_caller_tenant_and_refuses_mismatch() {
+        let mut omitted = Map::new();
+        omitted.insert("tools_id".to_owned(), json!("tenant-tools"));
+        omitted.insert(
+            "node_did".to_owned(),
+            json!("did:key:z6MkwAJ1PaEGNkULmvkDK3wP535sgrmFsXk1PUULbRqseyAK"),
+        );
+        omitted.insert("display_name".to_owned(), json!("Tenant Tools"));
+
+        let stamped = replacement_plan(SelfConfigTarget::Tools, &omitted, Some("tenant-a"))
+            .expect("omitted tenant_id must be stamped with caller tenant");
+        assert_eq!(stamped.documents()[0].add["tenant_id"], json!("tenant-a"));
+        assert_eq!(
+            stamped.documents()[0].update["tenant_id"],
+            json!("tenant-a")
+        );
+
+        let mut forged = omitted.clone();
+        forged.insert("tenant_id".to_owned(), json!("tenant-b"));
+        assert!(
+            replacement_plan(SelfConfigTarget::Tools, &forged, Some("tenant-a")).is_err(),
+            "tenant-a caller must be refused when targeting tenant-b"
+        );
+
+        let mut empty_forged = omitted;
+        empty_forged.insert("tenant_id".to_owned(), json!(""));
+        assert!(
+            replacement_plan(SelfConfigTarget::Tools, &empty_forged, Some("tenant-a")).is_err(),
+            "tenant-a caller must be refused when attempting empty node-tier tenant_id"
+        );
+    }
 }

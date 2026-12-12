@@ -619,8 +619,8 @@ impl ConfigReferences {
             Collection::Trigger => {
                 let doc: Trigger = decode(value)?;
                 let task: Task = decode(
-                    self.documents
-                        .get(&(Collection::Task, doc.task_id.clone()))
+                    self.scoped_documents
+                        .get(&(Collection::Task, doc_tenant.to_owned(), doc.task_id.clone()))
                         .context("trigger task missing")?,
                 )?;
                 doc.validate_options(task.command.is_some())?;
@@ -662,8 +662,12 @@ impl ConfigReferences {
                     }
                     TriggerSource::Event { event_source_id } => {
                         let source: EventSource = decode(
-                            self.documents
-                                .get(&(Collection::EventSource, event_source_id.clone()))
+                            self.scoped_documents
+                                .get(&(
+                                    Collection::EventSource,
+                                    doc_tenant.to_owned(),
+                                    event_source_id.clone(),
+                                ))
                                 .context("trigger event source missing")?,
                         )?;
                         ensure!(
