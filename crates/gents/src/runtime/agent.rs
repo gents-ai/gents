@@ -169,10 +169,6 @@ pub struct DocumentRuntimeOptions {
     /// (`gents server --registry`); `None` is the public registry.
     pub registry_url: Option<String>,
     pub backend_health: Option<BackendHealthMap>,
-    /// The most requests of one worker level that may wait with their worker
-    /// given back (Lean `WorkerLevels.resolveWaitCap`); unset takes the level's
-    /// workers.
-    pub wait_cap: Option<usize>,
     pub process_state_observer: Option<Arc<dyn ProcessLifecycleObserver>>,
     pub runtime_snapshot_observer: Option<Arc<dyn RuntimeSnapshotObserver>>,
     #[doc(hidden)]
@@ -235,7 +231,6 @@ pub struct Gents {
     backend_prober_options: BackendProberOptions,
     p2p_intervals: gents_p2p::p2p_reconcile::intervals::P2pIntervals,
     p2p_network_id: String,
-    wait_cap: Option<usize>,
     system_log: bool,
     registry_url: Option<String>,
     backend_health: BackendHealthMap,
@@ -365,7 +360,6 @@ impl Gents {
             health_checker_options: options.health_checker_options,
             backend_prober_options: options.backend_prober_options,
             p2p_intervals: options.p2p_intervals,
-            wait_cap: options.wait_cap,
             p2p_network_id: options
                 .p2p_network_id
                 .unwrap_or_else(|| gents_p2p::p2p_reconcile::DEFAULT_NETWORK_ID.to_owned()),
@@ -720,6 +714,10 @@ pub(crate) fn agent_config_from_documents(
             .request_workers
             .filter(|&workers| gents_documents::request_workers_valid(workers))
             .and_then(|workers| usize::try_from(workers).ok()),
+        wait_cap: agent_config
+            .wait_cap
+            .filter(|&cap| gents_documents::wait_cap_valid(cap))
+            .and_then(|cap| usize::try_from(cap).ok()),
         system_prompt: context
             .and_then(|context| context.system_prompt.clone())
             .unwrap_or_default(),

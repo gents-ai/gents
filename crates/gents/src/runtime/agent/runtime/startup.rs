@@ -389,7 +389,6 @@ async fn run_agent_owned(
         resolved_snapshot,
         admission_registry.clone(),
         agent.retry_policy.clone(),
-        agent.wait_cap,
         move |agent, tool_surface, request_rx, capacity, generation, shutdown| {
             let runtime = runtime_for_runner.clone();
             async move {
