@@ -1,8 +1,6 @@
 pub mod acp_policies;
 pub mod blocking_steps;
 pub mod bounded_process;
-#[cfg(feature = "vera")]
-pub mod device_peers;
 #[cfg(test)]
 pub(crate) mod doubles;
 pub mod embedded_conductor;
@@ -11,8 +9,6 @@ pub(crate) mod embedded_vera;
 #[cfg(unix)]
 mod executable_script;
 pub mod relationships;
-#[cfg(feature = "vera")]
-pub mod shared_home;
 pub mod snapshot_reader;
 pub mod template_pool;
 mod test_store;

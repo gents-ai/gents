@@ -591,7 +591,8 @@ async fn serve_foreground(
         &backend_store_key,
         &store_lock,
     )
-    .await?;
+    .await?
+    .with_shared_home(gents_shared_home::lifecycle());
     args.fill_unset_network(&gents_service::network_settings::NetworkSettings::read(
         &home_dir,
     )?);
@@ -651,7 +652,7 @@ async fn serve_foreground(
         let own_node = identity.did().to_owned();
         let reach = stated_reach(&args);
         nuclei::task::spawn_blocking(move || {
-            gents_store::local::document_acp::state_reach(&reach_data_dir, &own_node, reach)
+            gents_shared_home::state_reach(&reach_data_dir, &own_node, reach)
         })
         .await?;
     }
@@ -713,7 +714,7 @@ async fn serve_foreground(
 
     let device_hub = match args.always_on {
         Some(bind) => Some(
-            gents_p2p::device_hub::run_device_hub(
+            gents_shared_home::device_hub::run_device_hub(
                 &executor,
                 &home_dir.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME),
                 bind,
@@ -936,9 +937,8 @@ async fn serve_foreground(
             }
         }
         #[cfg(feature = "vera")]
-        let backup_desk = gents_store::node_extension::attached::<
-            gents_store::local::document_acp::HomeDesk,
-        >(&node);
+        let backup_desk =
+            gents_store::node_extension::attached::<gents_shared_home::HomeDesk>(&node);
         #[cfg(feature = "vera")]
         let mut started_as_backup = match &backup_desk {
             Some(desk) => {
@@ -1514,7 +1514,7 @@ impl ServeRuntime {
     ) -> Self {
         #[cfg(feature = "vera")]
         {
-            self.device_watch = gents::runtime::shared_home::watch_device_switches(
+            self.device_watch = gents_shared_home::watch_device_switches(
                 &self.executor,
                 &node,
                 self.shutdown_tx.subscribe(),
@@ -1608,7 +1608,7 @@ async fn shutdown_claimed_node(
         #[cfg(feature = "vera")]
         if graceful {
             const SHUTDOWN_HANDOVER_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
-            if let Err(error) = gents::runtime::shared_home::hand_over_on_leave_bounded(
+            if let Err(error) = gents_shared_home::hand_over_on_leave_bounded(
                 &node,
                 SHUTDOWN_HANDOVER_BUDGET,
             )
@@ -1754,7 +1754,7 @@ fn default_p2p_secret_key_path(home_dir: &Path) -> PathBuf {
 #[cfg(feature = "vera")]
 struct BackupStandby<'a> {
     node: &'a Arc<gents::defra_node::Node>,
-    desk: &'a Arc<gents_store::local::document_acp::HomeDesk>,
+    desk: &'a Arc<gents_shared_home::HomeDesk>,
     home_dir: &'a Path,
     graphql_url: &'a str,
     node_name: &'a str,
@@ -1816,7 +1816,7 @@ async fn enrollment_network_once_active(
 /// stopped to follow it, so a startup write that failed meanwhile is not a
 /// failure of the home, and the device goes on as a backup.
 #[cfg(feature = "vera")]
-async fn demoted_during_startup(desk: Option<&gents_store::local::document_acp::HomeDesk>) -> bool {
+async fn demoted_during_startup(desk: Option<&gents_shared_home::HomeDesk>) -> bool {
     let Some(desk) = desk else {
         return false;
     };
@@ -2004,8 +2004,8 @@ async fn serve_backup_until_active(standby: &mut BackupStandby<'_>) -> Result<bo
 /// How the account's other devices reach this device's shared home: its
 /// node listens on the interface the peer transport binds, when that is not
 /// loopback, and is dialed at the address `--reach-me-at` states instead.
-fn stated_reach(args: &ServeArgs) -> gents_store::local::document_acp::StatedReach {
-    gents_store::local::document_acp::StatedReach {
+fn stated_reach(args: &ServeArgs) -> gents_shared_home::StatedReach {
+    gents_shared_home::StatedReach {
         interface: args.p2p_bind_addr.filter(|interface| {
             args.p2p_transport != P2pTransportArg::None && !interface.is_loopback()
         }),
@@ -2019,9 +2019,9 @@ fn stated_reach(args: &ServeArgs) -> gents_store::local::document_acp::StatedRea
 async fn shared_home_hubs(
     data_dir: &Path,
     own_node: &str,
-    hub: Option<&gents_p2p::device_hub::DeviceHub>,
+    hub: Option<&gents_shared_home::device_hub::DeviceHub>,
 ) -> Result<Vec<String>> {
-    use gents_store::local::document_acp::{list_own_hub, listed_hubs, recorded_devices};
+    use gents_shared_home::{list_own_hub, listed_hubs, recorded_devices};
     let data_dir = data_dir.to_path_buf();
     let own_node = own_node.to_owned();
     let ticket = hub.map(|hub| hub.ticket().to_owned());
@@ -2089,7 +2089,7 @@ fn resolve_server_p2p_config(
         bind,
         public_addrs: args.p2p_public_addrs.clone(),
         allowlist: defra_node::defra_pinc::PincAllowlistConfig::AcceptAll,
-        hubs: gents_p2p::device_hub::node_hubs(&args.p2p_hubs, listed_hubs),
+        hubs: gents_shared_home::device_hub::node_hubs(&args.p2p_hubs, listed_hubs),
         secret_key_path: Some(secret_key_path),
         peer_key: defra_node::PeerKeySource::File,
         load_persisted_collections: true,
@@ -2330,7 +2330,7 @@ mod server_key_tests {
 
     #[test]
     fn a_device_states_where_its_other_devices_reach_it() {
-        use gents_store::local::document_acp::StatedReach;
+        use gents_shared_home::StatedReach;
 
         assert_eq!(stated_reach(&parse_server(&[])), StatedReach::default());
         assert_eq!(

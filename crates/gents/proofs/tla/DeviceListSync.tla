@@ -1,6 +1,6 @@
 ---- MODULE DeviceListSync ----
 \* lean: DeviceList.afterSet, DeviceList.afterAdminister
-\* crates: gents-store
+\* crates: gents-shared-home
 EXTENDS LeanDecision_DeviceList, Naturals
 
 \* One device being paired with a shared home on its active device. The

@@ -8,9 +8,6 @@ use gents_protocol::operations::p2p::AccountRecoveryReceipt;
 use super::ConfigClientError;
 use crate::local::document_acp::DocumentAcpError;
 
-#[cfg(feature = "vera")]
-mod recover;
-
 /// What the client expects the recovery to name, each in hexadecimal: the
 /// home's genesis and the transport key of the device that takes the home.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

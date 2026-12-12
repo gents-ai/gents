@@ -45,7 +45,7 @@ heap-profiling = ["dep:tikv-jemallocator"]
 # Release builds enable it (`make release-cli` and the release workflows);
 # workspace builds and tests leave it off because it adds the Vera node and
 # its consensus library to the build.
-vera = ["gents-host/vera", "gents-client-ops/vera"]
+vera = ["gents-host/vera", "gents-client-ops/vera", "gents-shared-home/vera"]
 
 [dependencies]
 gents-eval.workspace = true
@@ -70,6 +70,7 @@ gents-store = { workspace = true }
 gents-documents = { workspace = true }
 gents-inference = { workspace = true }
 gents-p2p = { workspace = true }
+gents-shared-home = { workspace = true }
 gents-pack = { workspace = true }
 gents-core-packs.workspace = true
 gents-session = { workspace = true }
@@ -146,6 +147,7 @@ gents-service = { workspace = true, features = ["test-home-guard"] }
 gents-host = { workspace = true, features = ["test-fixtures"] }
 gents-client-ops = { workspace = true, features = ["test-fixtures"] }
 gents-session = { workspace = true, features = ["test-fixtures"] }
+gents-shared-home = { workspace = true, features = ["test-fixtures"] }
 gents-pack = { workspace = true, features = ["test-fixtures"] }
 ctor = "0.2"
 acp.workspace = true

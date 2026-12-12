@@ -7,7 +7,7 @@ repository.workspace = true
 description = "The runtime host: serving, runtime preparation and the runtime's HTTP surface"
 
 [features]
-vera = ["gents/vera"]
+vera = ["gents/vera", "gents-shared-home/vera"]
 test-fixtures = ["gents-session/test-fixtures", "gents-service/test-home-guard"]
 
 [dependencies]
@@ -17,6 +17,7 @@ gents-store = { workspace = true, features = ["p2p"] }
 gents-documents = { workspace = true }
 gents-inference = { workspace = true }
 gents-p2p = { workspace = true }
+gents-shared-home = { workspace = true }
 gents-pack = { workspace = true }
 gents-session = { workspace = true }
 gents-tools = { workspace = true }

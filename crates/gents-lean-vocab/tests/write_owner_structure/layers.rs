@@ -13,7 +13,7 @@ const CRATE_LAYERS: &[&[&str]] = &[
     &["gents-protocol"],
     &["gents-lean-vocab"],
     &["gents-loop", "gents-store"],
-    &["gents-documents", "gents-p2p"],
+    &["gents-documents", "gents-p2p", "gents-shared-home"],
     &["gents-inference"],
     &["gents-pack", "gents-session"],
     &["gents-tools", "gents-observe"],

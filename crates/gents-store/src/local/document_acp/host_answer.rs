@@ -9,7 +9,7 @@ use vera_embedded::{HostError, TermRefusal};
 /// `vera_embedded::Error::Host` for an answer of the hosted node; any other
 /// variant is a failure of the in-process channel or of a policy identifier,
 /// after which the node is not known to run.
-pub(crate) trait HostAnswer {
+pub trait HostAnswer {
     /// The host's error, when the node answered.
     fn host(&self) -> Option<&HostError>;
 

@@ -10,6 +10,7 @@ members = [
     "crates/gents-documents",
     "crates/gents-inference",
     "crates/gents-p2p",
+    "crates/gents-shared-home",
     "crates/gents-pack",
     "crates/gents-session",
     "crates/gents-tools",
@@ -51,6 +52,7 @@ default-members = [
     "crates/gents-documents",
     "crates/gents-inference",
     "crates/gents-p2p",
+    "crates/gents-shared-home",
     "crates/gents-pack",
     "crates/gents-session",
     "crates/gents-tools",
@@ -128,6 +130,7 @@ gents-store = { path = "crates/gents-store" }
 gents-documents = { path = "crates/gents-documents" }
 gents-inference = { path = "crates/gents-inference" }
 gents-p2p = { path = "crates/gents-p2p" }
+gents-shared-home = { path = "crates/gents-shared-home" }
 gents-pack = { path = "crates/gents-pack" }
 gents-core-packs = { path = "crates/gents-core-packs" }
 gents-session = { path = "crates/gents-session" }

@@ -1247,6 +1247,7 @@ async fn observe_pack_agent_reasons(
     )
     .await
     .unwrap()
+    .with_shared_home(gents_shared_home::lifecycle())
     .preflight_with_account(&store_key, &identity, config.document_acp, None)
     .await
     .unwrap();

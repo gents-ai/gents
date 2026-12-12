@@ -21,11 +21,11 @@ use gents_p2p::p2p_reconcile::enrollment_rows::EnrollmentDecisionRow;
 use gents_p2p::p2p_reconcile::GraphqlEnrollmentStore;
 use gents_p2p::test_support::enrollment::{signed_enrollment_offer, wait_for_peer_identity};
 use gents_protocol::enrollment::EnrollmentDecisionKind;
-use gents_store::local::document_acp::{
+use gents_shared_home::test_support::shared_home::{self, account_access, account_key, DeviceHome};
+use gents_shared_home::{
     open_pairing, pair_and_seal_device, pair_device, recorded_devices, seal_pairing,
     DocumentAcpError, Pairing, PairingKey,
 };
-use gents_store::test_support::shared_home::{self, account_access, account_key, DeviceHome};
 
 use crate::support::test_p2p_db;
 use gents_store::test_support::{found_on_node, TestStore};
