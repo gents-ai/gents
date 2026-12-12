@@ -10,7 +10,9 @@ import {
   ComboboxItem,
   ComboboxLabel,
   ComboboxList,
+  ComboboxTrigger,
 } from "@gents/ui/components/combobox";
+import { InputGroupButton } from "@gents/ui/components/input-group";
 
 /* Core collections a triggered task doesn't write to itself, so watching
    them can't set off its own trigger. Requests, messages and tool calls are
@@ -107,7 +109,20 @@ export function CollectionPicker({
         return !t || !known.has(v) || `${label(v)} ${v}`.toLowerCase().includes(t);
       }}
     >
-      <ComboboxInput id={id} placeholder="Choose, or type a collection's name" />
+      <ComboboxInput
+        id={id}
+        showTrigger={false}
+        placeholder="Choose, or type a collection's name"
+      >
+        <InputGroupButton
+          size="icon-xs"
+          variant="ghost"
+          aria-label="Show collections"
+          render={<ComboboxTrigger />}
+          data-slot="input-group-button"
+          className="mr-[-0.3rem] data-pressed:bg-transparent"
+        />
+      </ComboboxInput>
       <ComboboxContent aria-label="Collections to watch">
         <ComboboxEmpty>Type a collection's name to watch it.</ComboboxEmpty>
         <ComboboxList>
