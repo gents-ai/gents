@@ -35,17 +35,21 @@ pub async fn run_trigger_engine(
     snapshot_rx: watch::Receiver<Arc<ActiveRuntimeSnapshot>>,
     sources: Vec<Box<dyn TriggerSource>>,
     tool_root: Option<std::path::PathBuf>,
+    allow_command_tasks: bool,
     cancel: CancellationToken,
 ) {
     let materializer: Arc<dyn MaterializerHandle> = Arc::new(
         production_materializer::ProductionMaterializer::new(node.clone(), snapshot_rx.clone()),
     );
-    TriggerEngine::new(snapshot_rx, materializer)
-        .with_command_host(Arc::new(command::ProductionCommandHost::new(
-            node, tool_root,
-        )))
-        .run(sources, cancel)
-        .await;
+    let mut engine = TriggerEngine::new(snapshot_rx, materializer);
+    if allow_command_tasks {
+        engine = engine.with_command_host(Arc::new(command::ProductionCommandHost::new(
+            node,
+            tool_root,
+            allow_command_tasks,
+        )));
+    }
+    engine.run(sources, cancel).await;
 }
 
 fn trigger_prompt_header(intent: &FireIntent) -> String {

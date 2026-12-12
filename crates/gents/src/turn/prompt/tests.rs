@@ -166,7 +166,7 @@ async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_a
         ResolvedToolSelection {
             enable_p2p_tool: true,
             enable_self_config: true,
-            hidden_tool_names: vec!["db".into(), "provider_limits".into()],
+            hidden_tool_names: vec!["db".into(), "config".into()],
             ..ResolvedToolSelection::default()
         },
         &ToolCeiling::meta_only(),
@@ -185,13 +185,13 @@ async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_a
         .preamble()
         .to_owned();
     let active_hidden = active_surface.effective_hidden_tool_names();
-    assert_eq!(active_hidden, vec!["provider_limits", "db"]);
+    assert_eq!(active_hidden, vec!["db", "config"]);
     assert!(
         active_preamble.contains(SCRIPT_TOOL_DISCOVERY_POINTER),
         "preamble should carry static script discovery guidance: {active_preamble}"
     );
     assert!(
-        !active_preamble.contains("p2p") && !active_preamble.contains("provider_limits"),
+        !active_preamble.contains("p2p") && !active_preamble.contains("`config`"),
         "preamble must stay cache-invariant and omit dynamic hidden tool names: {active_preamble}"
     );
     let direct_line = active_preamble
@@ -203,7 +203,7 @@ async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_a
         .expect("direct and static script discovery sentences");
     assert!(direct_part.contains("script"), "{direct_part}");
     assert!(!direct_part.contains("db"), "{direct_part}");
-    assert!(!direct_part.contains("provider_limits"), "{direct_part}");
+    assert!(!direct_part.contains("config"), "{direct_part}");
 
     let built_active = active_surface.build_tools(&runtime).await.unwrap();
     let script_tool = built_active
@@ -268,7 +268,7 @@ async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_a
         ResolvedToolSelection {
             enable_p2p_tool: true,
             enable_self_config: true,
-            hidden_tool_names: vec!["db".into(), "provider_limits".into()],
+            hidden_tool_names: vec!["db".into(), "config".into()],
             ..ResolvedToolSelection::default()
         },
         &ToolCeiling::meta_only(),
@@ -292,7 +292,7 @@ async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_a
     );
     assert!(no_script_preamble.contains("db"), "{no_script_preamble}");
     assert!(
-        no_script_preamble.contains("provider_limits"),
+        no_script_preamble.contains("config"),
         "{no_script_preamble}"
     );
 

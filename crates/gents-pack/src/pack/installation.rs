@@ -273,31 +273,12 @@ impl DriftPolicy {
     }
 }
 
-fn format_hidden_plugin_selections(counts: &BTreeMap<String, usize>) -> String {
-    counts
-        .iter()
-        .map(|(plugin, count)| {
-            let noun = if *count == 1 {
-                "Tools document"
-            } else {
-                "Tools documents"
-            };
-            format!(
-                "cannot remove plugin {plugin}: {count} {noun} you cannot read on this node still select it; ask a node administrator to unwire {plugin} before removing it"
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("; ")
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum PackRemovalError {
     #[error("pack-owned {collection} {id:?} is unavailable to the removing actor")]
     OwnedDocumentUnavailable { collection: String, id: String },
-    #[error("plugin retirement reads the node's Tools for selections, and this home's node configuration could not be observed; initialize or repair the home, then remove the plugin")]
+    #[error("plugin retirement reads the node's Tools for selections, and this home's node configuration could not be observed; initialize or repair the home, or run as a node operator who can read the Node, then remove the plugin")]
     NodeUnobserved,
-    #[error("{}", format_hidden_plugin_selections(.counts))]
-    HiddenPluginSelections { counts: BTreeMap<String, usize> },
 }
 
 pub(super) fn removed_agent_and_tools_ids<'a>(

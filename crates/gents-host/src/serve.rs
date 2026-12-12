@@ -688,6 +688,9 @@ async fn serve_foreground(
     };
     let mut tool_ceiling =
         host_tool_ceiling(effective_tool_ceiling, effective_tool_root.as_deref())?;
+    if args.enable_lsp {
+        tool_ceiling = tool_ceiling.with_lsp(true);
+    }
     if let Some(bash_mode) = args.bash_mode {
         tool_ceiling = clamp_tool_ceiling_bash(tool_ceiling, bash_mode);
     }
@@ -2490,15 +2493,17 @@ fn clamp_tool_ceiling_bash(
     ceiling: gents_tools::surface::ToolCeiling,
     bash_mode: crate::args::BashModeArg,
 ) -> gents_tools::surface::ToolCeiling {
+    let lsp = ceiling.lsp();
     match (ceiling.bash(), bash_mode) {
         (gents_documents::BashMode::Off, _)
         | (gents_documents::BashMode::ReadOnly, crate::args::BashModeArg::WorkspaceWrite)
         | (_, crate::args::BashModeArg::Unrestricted) => ceiling,
         (_, crate::args::BashModeArg::Off) => {
-            let policy = gents_tools::surface::ToolPolicySurface::ceiling_with_host_modes(
+            let mut policy = gents_tools::surface::ToolPolicySurface::ceiling_with_host_modes(
                 ceiling.file_tools(),
                 gents_documents::BashMode::Off,
             );
+            policy.lsp = lsp;
             ceiling.with_policy(policy)
         }
         (gents_documents::BashMode::Unrestricted, crate::args::BashModeArg::WorkspaceWrite) => {
@@ -2506,6 +2511,7 @@ fn clamp_tool_ceiling_bash(
                 ceiling.file_tools(),
                 gents_documents::BashMode::Unrestricted,
             );
+            policy.lsp = lsp;
             policy.bash.execution_mode = gents_tools::native::CommandExecutionMode::WorkspaceWrite;
             ceiling.with_policy(policy)
         }

@@ -28,6 +28,41 @@ fn job_block_on_a_plugin_without_job_true_is_refused() {
 }
 
 #[test]
+fn for_run_preserves_and_enforces_selected_plugin_digest() {
+    let (home, record) = gents_pack::plugin::test_fixtures::installed_echo();
+    let executor = std::sync::Arc::new(crate::executor::PluginExecutor::new(Some(
+        home.path().to_owned(),
+    )));
+
+    let matching = gents_documents::PluginToolRef {
+        plugin: "team/plugin".into(),
+        digest: Some(record.digest.clone()),
+        tool_calls: false,
+        input_fields: Vec::new(),
+        job: None,
+    };
+    crate::tool::PluginTool::for_run(executor.clone(), "team/plugin", &[matching])
+        .expect("matching pinned digest resolves cleanly");
+
+    let mismatched = gents_documents::PluginToolRef {
+        plugin: "team/plugin".into(),
+        digest: Some(
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000".into(),
+        ),
+        tool_calls: false,
+        input_fields: Vec::new(),
+        job: None,
+    };
+    let error = crate::tool::PluginTool::for_run(executor, "team/plugin", &[mismatched])
+        .err()
+        .expect("for_run must refuse an installed plugin whose digest differs from the pinned selection");
+    let rendered = format!("{error:#}");
+    assert!(
+        rendered.contains("digest") || rendered.contains("00000000"),
+        "expected digest mismatch refusal, got: {rendered}"
+    );
+}
+#[test]
 fn plugin_job_keys_reexports_the_encoders_and_the_decoder() {
     use gents_protocol::job::keys::{
         decode_job_retry_key, job_message_key, job_session_id, job_spawn_key,

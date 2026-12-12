@@ -406,6 +406,7 @@ impl AgentToolSurfaceConfig {
                 enable_pack_install,
                 enable_pack_authority,
                 enable_schema_tool: static_policy.schema_management,
+                host_bash_write: static_policy.bash.permits_write(),
                 process_ceiling: super::SelfConfigProcessCeiling {
                     file_mode: ceiling.file_tools(),
                     bash_mode: ceiling.bash(),
@@ -430,6 +431,10 @@ impl AgentToolSurfaceConfig {
 
     pub fn host_tools(&self) -> &ToolSet {
         &self.host_tools
+    }
+
+    pub fn permits_host_bash_write(&self) -> bool {
+        self.static_policy.bash.permits_write()
     }
 
     /// The workspace instruction text this Agent places in provider context.

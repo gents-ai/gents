@@ -9,7 +9,7 @@ statement (`InferenceCall.ProviderLimit.Recorded`); no copy, summary or cache
 of it is stored, so no new resource exists and nothing is readable that a call
 is not. A call is created by the Agent whose request it serves, so that Agent
 owns it, and its `parent` is that request's session. Every view reads the
-evidence as its viewer: an Agent's views (`provider_limits`, the account
+evidence as its viewer: an Agent's views (`config backend limits`, the account
 inventory) read as that Agent, and the operator's views read as the User. So
 an Agent sees only its own calls, plus those in a session a User explicitly
 shared with it, and the User, who administers every Agent of its Node, sees

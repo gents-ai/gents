@@ -749,7 +749,7 @@ impl Tools {
             .any(|plugin| plugin.tool_name() == name)
     }
 
-    const NON_PLUGIN_DEFAULT_HIDDEN_TOOLS: [&str; 9] = [
+    const NON_PLUGIN_DEFAULT_HIDDEN_TOOLS: [&str; 8] = [
         "config",
         "grep",
         "glob",
@@ -758,23 +758,26 @@ impl Tools {
         "goal",
         "memory",
         gents_protocol::tool_names::EXTERNAL_IMPORT_TOOL_NAME,
-        "provider_limits",
     ];
 
     fn selects_non_plugin_default_hidden_tool(&self, name: &str) -> bool {
         match name {
-            "config" | "provider_limits" => self.self_config.as_ref().is_some_and(|self_config| {
+            "config" => self.self_config.as_ref().is_some_and(|self_config| {
                 self_config.enable_self_config.unwrap_or(false)
                     && self_config
                         .self_config_categories
                         .as_ref()
                         .is_none_or(|categories| !categories.is_empty())
             }),
-            "grep" | "glob" => self
-                .host
-                .as_ref()
-                .and_then(|host| host.files.as_ref())
-                .is_some_and(|files| files.mode != FileToolMode::Off),
+            "grep" | "glob" => self.host.as_ref().is_some_and(|host| {
+                host.files
+                    .as_ref()
+                    .is_some_and(|files| files.mode != FileToolMode::Off)
+                    && host
+                        .bash
+                        .as_ref()
+                        .is_none_or(|bash| bash.mode == BashMode::Off)
+            }),
             gents_protocol::tool_names::DB_TOOL_NAME => {
                 let built_ins = self.built_ins.as_ref();
                 let enable_schema = built_ins

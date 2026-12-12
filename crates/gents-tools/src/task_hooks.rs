@@ -396,6 +396,7 @@ impl TaskHookCancellation {
 pub struct ManagedTaskHookExec {
     cwd: PathBuf,
     cancellation: TaskHookCancellation,
+    host_bash_write: bool,
     record: Option<TaskHookRecordHandle>,
     execution: Option<(
         std::sync::Arc<EmbeddedNode>,
@@ -405,10 +406,11 @@ pub struct ManagedTaskHookExec {
 }
 
 impl ManagedTaskHookExec {
-    pub fn new(cwd: PathBuf, cancellation: TaskHookCancellation) -> Self {
+    pub fn new(cwd: PathBuf, cancellation: TaskHookCancellation, host_bash_write: bool) -> Self {
         Self {
             cwd,
             cancellation,
+            host_bash_write,
             record: None,
             execution: None,
         }
@@ -496,14 +498,31 @@ impl TaskHookExec for ManagedTaskHookExec {
         } else {
             None
         };
-        let refusal = refusal.or_else(|| {
-            cancellation.is_cancelled().then(|| {
-                refused(
-                    HookCommandResult::Interrupted,
-                    "cancelled before launch".to_owned(),
-                )
+        let refusal = refusal
+            .or_else(|| {
+                cancellation.is_cancelled().then(|| {
+                    refused(
+                        HookCommandResult::Interrupted,
+                        "cancelled before launch".to_owned(),
+                    )
+                })
             })
-        });
+            .or_else(|| {
+                (!self.host_bash_write).then(|| {
+                    refused(
+                        HookCommandResult::LaunchFailed,
+                        "task hooks require host.bash write access".to_owned(),
+                    )
+                })
+            })
+            .or_else(|| {
+                (!self.cwd.is_absolute()).then(|| {
+                    refused(
+                        HookCommandResult::LaunchFailed,
+                        "task hooks require an admitted absolute host root".to_owned(),
+                    )
+                })
+            });
         if let Some(attempt) = refusal {
             if let Some(record) = &self.record {
                 record

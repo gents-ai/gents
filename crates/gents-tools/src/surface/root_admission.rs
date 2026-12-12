@@ -244,9 +244,9 @@ impl std::fmt::Display for ReaderMissingText<'_> {
             ),
             (None, Some(home)) => write!(
                 formatter,
-                "{} has host tools under a workspace root, which it is not a reader of; find it with `{}` and grant the reader it names, then start the agent again",
-                agent_did,
+                "agent has host tools under a workspace root it is not a reader of; find it with `{}` and grant the reader it names for {}, then start the agent again",
                 readiness::workspace_root_list_call(home),
+                agent_did,
             ),
             (None, None) => formatter.write_str(readiness::WORKSPACE_ROOT_READER_MISSING_MESSAGE),
         }
@@ -281,11 +281,36 @@ impl RootExecutionGuard {
             agent,
         )?;
         let node_did = node.node_identity_did().unwrap_or_default();
-        let policy = access
+        let selected_for_disabled_check = self.selected_root.clone();
+        let (policy, disabled_covering) = access
             .transact_readonly("workspace_root.execution", |txn| {
+                let selected_for_disabled_check = selected_for_disabled_check.clone();
                 Box::pin(async move {
-                    load_workspace_root_policy_in_txn(txn, self.ceiling_root.as_deref(), node_did)
+                    let complete = txn.collection_has_no_document_policy("WorkspaceRoot");
+                    let response = txn
+                        .execute(&workspace_root_query(complete, node_did))
                         .await
+                        .context("querying WorkspaceRoot policy in configuration transaction")?;
+                    let documents = decode_workspace_root_rows(&response)?;
+                    let disabled_covering = selected_for_disabled_check
+                        .as_deref()
+                        .and_then(|candidate| resolve_configured_tool_root(candidate).ok())
+                        .is_some_and(|resolved_candidate| {
+                            documents
+                                .iter()
+                                .filter(|doc| !doc.enabled.unwrap_or(false))
+                                .filter_map(|doc| doc.root_path.as_deref())
+                                .filter_map(|raw| {
+                                    resolve_configured_tool_root(Path::new(raw.trim())).ok()
+                                })
+                                .any(|disabled_root| resolved_candidate.starts_with(&disabled_root))
+                        });
+                    let policy = project_workspace_root_policy_with_completeness(
+                        documents,
+                        self.ceiling_root.as_deref(),
+                        complete,
+                    );
+                    Ok::<_, anyhow::Error>((policy, disabled_covering))
                 })
             })
             .await?;
@@ -309,92 +334,54 @@ impl RootExecutionGuard {
             RootAdmission::Denied {
                 reason: denial,
                 resolved_candidate,
-            } => Err(self
-                .refusal_for_denial(node, resolved_candidate, denial, policy.configured)
-                .await),
+            } => Err(self.refusal_for_denial(
+                resolved_candidate,
+                denial,
+                policy.configured,
+                disabled_covering,
+            )),
         }
     }
 
-    /// The typed refusal for a denied root. A configured publishing policy
-    /// denies for one of two reasons: nothing this Agent may use is published
-    /// (the Agent holds no reader at all), or the path falls outside every
-    /// published root (possibly one it reads, while its tools point at another
-    /// it does not). Both are a missing `reader` on a root the node publishes
-    /// and enables — so both name that grant, on the covering root; a denial
-    /// that covers no published root keeps the plain [`ToolRootRefusal::Denied`].
-    async fn refusal_for_denial(
+    /// The typed refusal for a denied root, derived solely from the Agent's
+    /// own policy view without querying `WorkspaceRoot` as the Node DID or
+    /// interpolating unreadable published host paths into the refusal.
+    fn refusal_for_denial(
         &self,
-        node: &std::sync::Arc<defra_node::Node>,
         denied: PathBuf,
         denial: RootDenialReason,
         policy_configured: bool,
+        disabled_covering: bool,
     ) -> anyhow::Error {
-        let covering = self.published_roots_covering(node, &denied).await;
-        // The facts the refusal carries, so Lean `toolSurfaceReason` decides the
-        // cause rather than this match: a root the node publishes and enables
-        // over the tools, plus a denial, is the missing reader.
-        match covering.into_iter().next() {
-            // `PublishedEnabled` holds by construction: `published_roots_covering`
-            // keeps only enabled roots, so a covering root the Agent cannot read
-            // is one the node publishes and enables over its tools.
-            Some(root) => ToolRootRefusal::ReaderMissing {
+        if disabled_covering {
+            ToolRootRefusal::Denied {
                 agent_did: self.agent_did.clone(),
-                root: Some(root),
+                root: denied,
+                denial,
+                publishing: RootPublishing::PublishedDisabled,
+                denial_kind: RootDenialKind::of(denial),
+            }
+            .into()
+        } else if policy_configured {
+            ToolRootRefusal::ReaderMissing {
+                agent_did: self.agent_did.clone(),
+                root: None,
                 tool_root: denied,
                 home: self.node_home.clone(),
                 publishing: RootPublishing::PublishedEnabled,
                 denial: RootDenialKind::of(denial),
             }
-            .into(),
-            // No enabled root covers the tools, so the denial is about the path.
-            // The facts say which of the two ways: a policy with nothing enabled
-            // over them, or no policy at all. The model keeps the generic surface
-            // for both, whatever the denial.
-            None => ToolRootRefusal::Denied {
+            .into()
+        } else {
+            ToolRootRefusal::Denied {
                 agent_did: self.agent_did.clone(),
                 root: denied,
                 denial,
-                publishing: if policy_configured {
-                    RootPublishing::PublishedDisabled
-                } else {
-                    RootPublishing::NoPolicy
-                },
+                publishing: RootPublishing::NoPolicy,
                 denial_kind: RootDenialKind::of(denial),
             }
-            .into(),
+            .into()
         }
-    }
-
-    /// The published, enabled roots this node keeps that contain `path` in their
-    /// resolution, read as the node's owner rather than the Agent: an Agent
-    /// without a reader sees no roots at all, which is the very cause a refusal
-    /// has to name. The answer is each root's stored path, which is what
-    /// `grant-reader --path` matches.
-    async fn published_roots_covering(
-        &self,
-        node: &std::sync::Arc<defra_node::Node>,
-        path: &Path,
-    ) -> Vec<PathBuf> {
-        let Some(node_did) = node.node_identity_did().map(str::to_owned) else {
-            return Vec::new();
-        };
-        let Ok(actor) = identity::Did::new(&node_did) else {
-            return Vec::new();
-        };
-        let owner = gents_store::config_client::ConfigAccess::local_as(node.clone(), actor);
-        // The owner's view serves the refusal's wording alone: if it fails, the
-        // cause stays a plain denial rather than an error about a call the Agent
-        // cannot make.
-        owner
-            .transact_readonly("workspace_root.owner_covering", |txn| {
-                let path = path.to_path_buf();
-                let node_did = node_did.clone();
-                Box::pin(
-                    async move { published_roots_covering_in_txn(txn, &node_did, &path).await },
-                )
-            })
-            .await
-            .unwrap_or_default()
     }
 }
 
@@ -582,45 +569,6 @@ pub(crate) async fn published_root_covering_in_txn(
             .next()
             .map(|(_, path)| path),
     )
-}
-
-/// The stored paths of every enabled WorkspaceRoot, visible to the
-/// transaction's actor, whose resolution contains `path` — or that `path`
-/// contains. An Agent that reads root A while its tools point at published root
-/// B is denied for B, so the covering set is what names the missing grant. The
-/// transaction's actor is the node's owner: an Agent with no reader sees no
-/// roots at all, which is the cause itself.
-pub(crate) async fn published_roots_covering_in_txn(
-    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
-    node_did: &str,
-    path: &Path,
-) -> Result<Vec<PathBuf>> {
-    let complete = txn.collection_has_no_document_policy("WorkspaceRoot");
-    let response = txn
-        .execute(&workspace_root_query(complete, node_did))
-        .await
-        .context("querying WorkspaceRoot paths in configuration transaction")?;
-    let mut covering = Vec::new();
-    for document in decode_workspace_root_rows(&response)? {
-        let Some(stored) = document
-            .root_path
-            .filter(|_| document.enabled.unwrap_or(false))
-        else {
-            continue;
-        };
-        let Ok(published) = resolve_configured_tool_root(Path::new(stored.trim())) else {
-            continue;
-        };
-        // Admission requires the tool root to sit inside an allowed root, so a
-        // published root that merely sits under a broader tool root does not
-        // cover it: the grant it named would not admit the tools.
-        if path.starts_with(&published) {
-            covering.push(PathBuf::from(stored.trim()));
-        }
-    }
-    covering.sort();
-    covering.dedup();
-    Ok(covering)
 }
 
 /// The WorkspaceRoot a User grants an Agent reader on so it can run the host
@@ -892,9 +840,9 @@ pub async fn ensure_configured_root_published(
 }
 
 /// The folder a command Task runs in, checked at each launch: the operator's
-/// tool root while a WorkspaceRoot published for this Node still covers it,
-/// or the runtime cwd while no WorkspaceRoot policy is configured, as a task
-/// hook of an Agent without a root runs.
+/// tool root while a WorkspaceRoot published for this Node still covers it.
+/// Refuses to launch when no operator tool root is configured (never falls back
+/// to the daemon process's working directory).
 pub async fn node_command_root(
     node: &defra_node::Node,
     ceiling_root: Option<&Path>,
@@ -905,13 +853,9 @@ pub async fn node_command_root(
             configured_root_coverage(&policy, root)?;
             resolve_configured_tool_root(root)
         }
-        None => {
-            anyhow::ensure!(
-                !policy.configured,
-                "WorkspaceRoot policy is configured but this node has no operator tool root, so a command Task has nowhere admitted to run; start the node with a tool root"
-            );
-            std::env::current_dir().context("resolving the runtime cwd for a command Task")
-        }
+        None => anyhow::bail!(
+            "command Tasks require an admitted host workspace root; start the node with a tool root rather than falling back to the runtime working directory"
+        ),
     }
 }
 

@@ -525,7 +525,7 @@ async fn a_rebuild_moves_the_pins_of_the_tools_that_select_the_plugin() {
         "GENTS_PLUGIN_BUILDER",
         builder.to_str().unwrap(),
     );
-    let (_fixture, tools) = fileless_tool_guarded("live-plugin-pins", &home_path, true).await;
+    let (fixture, tools) = fileless_tool_guarded("live-plugin-pins", &home_path, true).await;
     let build = json!({"argv":["plugin","build"],"target_id":"probe","set":{"language":"rust","source":"fn main() {}","tests":[{"name":"smoke","input":{}}]}});
 
     write_artifact(br#"{"build":1}"#);
@@ -664,6 +664,17 @@ async fn a_rebuild_moves_the_pins_of_the_tools_that_select_the_plugin() {
         "{selected}"
     );
     ok(&tools, deselect.clone()).await;
+
+    // Without Node observation (nodes#read), retiring plugin bytes fails closed
+    // rather than substituting the Node DID to scan unreadable Tools.
+    let unobserved = failure(call(&tools, remove.clone()).await.unwrap_err());
+    assert!(
+        unobserved["error"]
+            .as_str()
+            .is_some_and(|message| message.contains("node configuration could not be observed")),
+        "pack remove without Node read must fail closed: {unobserved}"
+    );
+    fixture.grant_node_administration().await;
 
     let retired = ok(&tools, remove).await;
     assert_eq!(

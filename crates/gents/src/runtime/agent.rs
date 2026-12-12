@@ -354,7 +354,8 @@ impl Gents {
             advertised_graphql_url: options.advertised_graphql_url,
             retry_policy: options.retry_policy,
             hook_failure_policy: options.hook_failure_policy,
-            background_execution_registry: BackgroundExecutionRegistry::default(),
+            background_execution_registry: BackgroundExecutionRegistry::default()
+                .with_task_hook_bash_write(options.tool_ceiling.permits_bash_write()),
             inference_observations: Default::default(),
             health_checker_options: options.health_checker_options,
             backend_prober_options: options.backend_prober_options,

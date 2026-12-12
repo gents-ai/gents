@@ -345,17 +345,6 @@ fn classify_retirement_error(err: &anyhow::Error) -> PluginRetirementDecision {
     {
         return PluginRetirementDecision::RefuseUnobserved;
     }
-    if gents_protocol::error_chain::find_map_source(err.as_ref(), |cause| {
-        matches!(
-            cause.downcast_ref::<PackRemovalError>(),
-            Some(PackRemovalError::HiddenPluginSelections { .. })
-        )
-        .then_some(())
-    })
-    .is_some()
-    {
-        return PluginRetirementDecision::RefuseHidden;
-    }
     PluginRetirementDecision::RefuseVisible
 }
 
@@ -372,7 +361,6 @@ async fn plugin_retirement_decision_conforms_to_lean() {
         let pure = decide_plugin_retirement(
             observation,
             &case.input.visible_references,
-            &case.input.hidden_references,
             &case.input.removed,
         );
         let removed: BTreeSet<String> = case.input.removed.iter().cloned().collect();
@@ -381,7 +369,7 @@ async fn plugin_retirement_decision_conforms_to_lean() {
                 let home = tempfile::tempdir().unwrap();
                 let observed = observe_home_node(home.path());
                 assert_eq!(observed, PluginRetirementObservation::NoNode);
-                decide_plugin_retirement(observed, &[], &[], &case.input.removed)
+                decide_plugin_retirement(observed, &[], &case.input.removed)
             }
             PluginRetirementObservation::Unobserved => {
                 let home = tempfile::tempdir().unwrap();
@@ -389,32 +377,17 @@ async fn plugin_retirement_decision_conforms_to_lean() {
                     .unwrap();
                 let observed = observe_home_node(home.path());
                 assert_eq!(observed, PluginRetirementObservation::Unobserved);
-                decide_plugin_retirement(observed, &[], &[], &case.input.removed)
+                decide_plugin_retirement(observed, &[], &case.input.removed)
             }
             PluginRetirementObservation::Observed => {
-                let fixture = AcpRetirementFixture::setup(
-                    &case.input.visible_references,
-                    &case.input.hidden_references,
-                )
-                .await;
+                let fixture =
+                    AcpRetirementFixture::setup(&case.input.visible_references, &[]).await;
                 let outcome =
-                    ensure_plugins_unreferenced(&fixture.actor_access, &fixture.owner, &removed)
+                    ensure_plugins_unreferenced(&fixture.user_access, &fixture.owner, &removed)
                         .await;
                 let decision = match &outcome {
                     Ok(()) => PluginRetirementDecision::Allow,
-                    Err(error) => {
-                        let text = format!("{error:#}");
-                        if classify_retirement_error(error)
-                            == PluginRetirementDecision::RefuseHidden
-                        {
-                            assert!(
-                                !text.contains("hidden-tools")
-                                    && !text.contains(&fixture.hidden_agent),
-                                "hidden refusal must not disclose unreadable Tools or agent: {text}"
-                            );
-                        }
-                        classify_retirement_error(error)
-                    }
+                    Err(error) => classify_retirement_error(error),
                 };
                 fixture.shutdown().await;
                 decision
@@ -438,7 +411,6 @@ async fn plugin_update_retirement_conforms_to_lean() {
         let pure = decide_plugin_update_retirement(
             observation,
             &case.input.visible_references,
-            &case.input.hidden_references,
             &case.input.previous_plugins,
             &case.input.next_plugins,
         );
@@ -456,7 +428,6 @@ async fn plugin_update_retirement_conforms_to_lean() {
                 decide_plugin_update_retirement(
                     observed,
                     &[],
-                    &[],
                     &case.input.previous_plugins,
                     &case.input.next_plugins,
                 )
@@ -470,17 +441,13 @@ async fn plugin_update_retirement_conforms_to_lean() {
                 decide_plugin_update_retirement(
                     observed,
                     &[],
-                    &[],
                     &case.input.previous_plugins,
                     &case.input.next_plugins,
                 )
             }
             PluginRetirementObservation::Observed => {
-                let fixture = AcpRetirementFixture::setup(
-                    &case.input.visible_references,
-                    &case.input.hidden_references,
-                )
-                .await;
+                let fixture =
+                    AcpRetirementFixture::setup(&case.input.visible_references, &[]).await;
                 let home = tempfile::tempdir().unwrap();
                 let writer = crate::plugin::store::StoreWriter::Offline(home.path().to_owned());
                 let prev_specs: Vec<(&str, &[u8])> = case
@@ -525,7 +492,7 @@ async fn plugin_update_retirement_conforms_to_lean() {
                         .await
                         .unwrap();
                     match ensure_plugins_unreferenced(
-                        &fixture.actor_access,
+                        &fixture.user_access,
                         &fixture.owner,
                         &dropped,
                     )
@@ -576,7 +543,7 @@ async fn plugin_update_retirement_conforms_to_lean() {
                     .await
                     .unwrap();
                     let packs = NodePacks {
-                        access: &fixture.actor_access,
+                        access: &fixture.user_access,
                         node_did: &fixture.owner,
                         registry_url: crate::pack::registry::DEFAULT_REGISTRY_URL,
                         store: Some(&writer),
@@ -589,7 +556,7 @@ async fn plugin_update_retirement_conforms_to_lean() {
                             "update",
                             &gents_protocol::operations::pack::PackChangeInput::of("acme/suite"),
                             &distribution,
-                            Some(&fixture.node_binding),
+                            None,
                         )
                         .await
                         .unwrap();
@@ -602,7 +569,7 @@ async fn plugin_update_retirement_conforms_to_lean() {
                     {
                         PluginRetirementDecision::RefuseVisible
                     } else {
-                        PluginRetirementDecision::RefuseHidden
+                        PluginRetirementDecision::RefuseUnobserved
                     }
                 };
                 fixture.shutdown().await;
@@ -730,8 +697,9 @@ async fn plugins_pack_update_retires_dropped_plugins_or_refuses_when_selected() 
         "1.0.0"
     );
 
-    // 2. Move selection to hidden-tools; actor_access cannot read hidden-tools,
-    //    yet plan_plugins blocks without disclosing hidden-tools.
+    // 2. Move selection to hidden-tools; actor_access cannot read the Node
+    //    document, so plan_plugins fails closed with NodeUnobserved without
+    //    substituting Node DID or exposing hidden selection counts.
     fixture.set_tools_plugins("visible-tools", &[]).await;
     fixture
         .set_tools_plugins("hidden-tools", &["acme/beta"])
@@ -755,12 +723,14 @@ async fn plugins_pack_update_retires_dropped_plugins_or_refuses_when_selected() 
     assert_eq!(hidden_plan.blockers.len(), 1, "{:?}", hidden_plan.blockers);
     let hidden_reason = hidden_plan.blockers[0]["reason"].as_str().unwrap();
     assert!(
-        hidden_reason.contains("acme/beta") && hidden_reason.contains("1 Tools document"),
-        "{hidden_reason}"
+        hidden_reason.contains("could not be observed"),
+        "non-operator must fail closed with NodeUnobserved: {hidden_reason}"
     );
     assert!(
-        !hidden_reason.contains("hidden-tools") && !hidden_reason.contains(&fixture.hidden_agent),
-        "{hidden_reason}"
+        !hidden_reason.contains("1 Tools document")
+            && !hidden_reason.contains("hidden-tools")
+            && !hidden_reason.contains(&fixture.hidden_agent),
+        "refusal must not expose hidden count oracle, Tools IDs, or agent DIDs: {hidden_reason}"
     );
 
     // 3. Unwire hidden-tools: v2 installs, retires acme/beta (record + bytes),
@@ -982,19 +952,22 @@ async fn unreadable_agent_with_readable_tools_refuses_without_disclosing_hidden_
     let error = ensure_plugins_unreferenced(&fixture.actor_access, &fixture.owner, &removed)
         .await
         .unwrap_err();
-    let counts =
-        gents_protocol::error_chain::find_map_source(error.as_ref(), |cause| match cause
-            .downcast_ref::<PackRemovalError>(
-        ) {
-            Some(PackRemovalError::HiddenPluginSelections { counts }) => Some(counts.clone()),
-            _ => None,
-        })
-        .expect("must refuse with HiddenPluginSelections");
-    assert_eq!(counts, BTreeMap::from([("acme/shared_plug".to_owned(), 1)]));
+    let is_unobserved = gents_protocol::error_chain::find_map_source(error.as_ref(), |cause| {
+        matches!(
+            cause.downcast_ref::<PackRemovalError>(),
+            Some(PackRemovalError::NodeUnobserved)
+        )
+        .then_some(())
+    })
+    .is_some();
+    assert!(
+        is_unobserved,
+        "non-operator caller must fail closed with NodeUnobserved without Node-DID substitution: {error:#}"
+    );
     let text = format!("{error:#}");
     assert!(
         !text.contains(&fixture.hidden_agent) && !text.contains("hidden-tools"),
-        "hidden refusal must not disclose unreadable agent or Tools IDs: {text}"
+        "refusal must not disclose unreadable agent or Tools IDs: {text}"
     );
 
     // Point hidden_agent at a missing context ID and verify the runtime

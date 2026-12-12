@@ -999,9 +999,9 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
             .len(),
         1
     );
-    // A Tools the retirer cannot read still refuses retirement through the
-    // node's runtime_reader inventory without disclosing the unreadable Tools
-    // ID or agent DID (Lean `Configuration.decidePluginRetirement`).
+    // A non-operator caller that cannot read the Node document fails closed
+    // with NodeUnobserved without substituting Node DID or exposing hidden
+    // selection counts (Lean `Configuration.decidePluginRetirement`).
     let hidden_refusal = gents_pack::pack::ensure_plugins_unreferenced(
         &creator_access,
         runtime.did(),
@@ -1014,13 +1014,12 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
         gents_protocol::error_chain::find_map_source(hidden_refusal.as_ref(), |cause| {
             matches!(
                 cause.downcast_ref::<gents_pack::pack::PackRemovalError>(),
-                Some(gents_pack::pack::PackRemovalError::HiddenPluginSelections { counts })
-                    if counts.get("acme/hidden-plugin") == Some(&1)
+                Some(gents_pack::pack::PackRemovalError::NodeUnobserved)
             )
             .then_some(())
         })
         .is_some(),
-        "expected HiddenPluginSelections(1), got: {hidden_text}"
+        "expected NodeUnobserved for non-operator caller, got: {hidden_text}"
     );
     assert!(
         !hidden_text.contains(&sibling_tools) && !hidden_text.contains(&sibling.agent_did),

@@ -275,7 +275,7 @@ impl PluginTool {
             executor,
             &PluginToolRef {
                 plugin: coordinate.to_owned(),
-                digest: None,
+                digest: selection.and_then(|plugin| plugin.digest.clone()),
                 tool_calls: selection.is_some_and(|plugin| plugin.tool_calls),
                 input_fields: Vec::new(),
                 job: None,

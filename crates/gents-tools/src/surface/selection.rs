@@ -130,6 +130,19 @@ impl Default for ResolvedToolSelection {
 }
 
 impl ResolvedToolSelection {
+    /// Whether this tool selection permits unrestricted `host.bash` write
+    /// access (excluding `Off`, `ReadOnly`, and sandboxed `WorkspaceWrite`),
+    /// which is required for unsandboxed `Task.command` and `Task.hooks`.
+    pub fn permits_host_bash_write(&self) -> bool {
+        matches!(self.bash, BashMode::Unrestricted)
+            && self.command_policy.as_ref().is_none_or(|policy| {
+                matches!(
+                    policy.mode,
+                    crate::native::CommandExecutionMode::Unrestricted
+                )
+            })
+    }
+
     pub(crate) fn requires_filesystem_root(&self) -> bool {
         self.file_tools != FileToolMode::Off
             || self.bash != BashMode::Off

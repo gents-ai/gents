@@ -445,26 +445,55 @@ impl MemoryStore<'_> {
     }
 
     async fn require_memory_read(&self, source: &str) -> anyhow::Result<String> {
-        let node_access = super::ConfigAccess::local_as(
-            std::sync::Arc::clone(self.node),
-            identity::Did::new(self.node_did)?,
-        );
+        let opaque_refusal = || {
+            refuse(format!(
+                "cannot carry memory from {source}: agent {source} is not readable or has not shared memory with this agent; ask it to run memory share to_agent={}, then retry memory carry from_agent={source}",
+                self.agent_did
+            ))
+        };
         let source_did = source.to_owned();
         let node_did = self.node_did.to_owned();
-        let source_doc = node_access
+        // Resolve the source Agent document strictly under caller access (never
+        // Node DID). If the caller holds `memory_reader` without `Agent#read`,
+        // fall back to extracting `_agentID` from caller-readable experience rows
+        // (which ACP already gates on `parent->memory_read`).
+        let source_doc = self
+            .access
             .transact_readonly("tool.memory.carry.source", move |txn| {
                 let node_did = node_did.clone();
                 let source_did = source_did.clone();
                 Box::pin(async move {
-                    super::agent_doc_id_in_txn(txn, &node_did, &source_did).await
+                    if let Ok(doc) = super::agent_doc_id_in_txn(txn, &node_did, &source_did).await {
+                        return Ok::<Option<String>, anyhow::Error>(Some(doc));
+                    }
+                    let escaped = gents_store::graphql::escape_graphql_string(&source_did);
+                    for collection in [
+                        "AgentMemoryProblem",
+                        "AgentMemoryAttempt",
+                        "AgentMemoryOutcome",
+                        "AgentMemoryAlias",
+                        "AgentMemory",
+                    ] {
+                        let query = format!(
+                            "{{{collection}(filter: {{agent_did: {{_eq: \"{escaped}\"}}}}, limit: 1) {{ _agentID }}}}"
+                        );
+                        if let Ok(response) = txn.execute(&query).await {
+                            if let Some(doc_id) = response
+                                .pointer(&format!("/data/{collection}/0/_agentID"))
+                                .and_then(Value::as_str)
+                                .filter(|id| !id.trim().is_empty())
+                            {
+                                return Ok(Some(doc_id.to_owned()));
+                            }
+                        }
+                    }
+                    Ok(None)
                 })
             })
             .await
-            .map_err(|error| {
-                anyhow::anyhow!(
-                    "no Agent {source} is published on this node ({error}); call config agent list to find the agent DID"
-                )
-            })?;
+            .ok()
+            .flatten()
+            .ok_or_else(opaque_refusal)?;
         let observed = gents_store::identity::observe_document_permissions(
             self.node,
             self.node_did,
@@ -477,10 +506,7 @@ impl MemoryStore<'_> {
             .map(|observed| observed.held.first().copied().unwrap_or(false))
             .unwrap_or(false);
         if !held {
-            return Err(refuse(format!(
-                "agent {source} has not shared memory with this agent; ask it to run memory share to_agent={}, then retry memory carry from_agent={source}",
-                self.agent_did
-            )));
+            return Err(opaque_refusal());
         }
         Ok(source_doc)
     }
