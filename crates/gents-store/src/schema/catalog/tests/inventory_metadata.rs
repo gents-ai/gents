@@ -106,5 +106,16 @@ async fn retired_plugin_source_collection_refuses_incompatible_home() {
         Err(crate::schema::catalog::SchemaError::RetiredCollection { ref collection })
             if collection == "PluginSource"
     ));
+    let ensure_err = ensure_runtime(&node)
+        .await
+        .expect_err("ensure_runtime must refuse legacy household PluginSource");
+    assert!(
+        matches!(
+            ensure_err,
+            crate::schema::catalog::SchemaError::RetiredCollection { ref collection }
+                if collection == "PluginSource"
+        ),
+        "{ensure_err:?}"
+    );
     node.shutdown().await.expect("shut down test node");
 }

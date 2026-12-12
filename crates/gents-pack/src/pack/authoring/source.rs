@@ -17,6 +17,31 @@ use super::scaffold::{scaffold, ScaffoldInput};
 use super::template::Template;
 use crate::pack::{PackPlugin, PLUGIN_ARTIFACT_PREFIX};
 
+#[derive(Debug, thiserror::Error)]
+pub enum PluginLayoutError {
+    #[error("gents cannot build {language:?} plugins")]
+    Language { language: String },
+    #[error("the workspace has no entry file {path:?}")]
+    EntryMissing { path: String },
+    #[error("file {path:?} holds neither text nor a blob of bytes")]
+    FileContent { path: String },
+    #[error(
+        "case file {path:?} must be directly under tests/ (nested test paths are not supported)"
+    )]
+    NestedCase { path: String },
+    #[error("files {path:?} and {other:?} both map to {destination:?}")]
+    Destination {
+        path: String,
+        other: String,
+        destination: String,
+    },
+}
+
+pub fn case_name(path: &str) -> String {
+    let leaf = path.strip_prefix("tests/").unwrap_or(path);
+    leaf.strip_suffix(".json").unwrap_or(leaf).to_owned()
+}
+
 /// One plugin workspace laid out for a build.
 #[derive(Debug, Clone)]
 pub struct PluginLayout {
@@ -172,81 +197,88 @@ fn write_scaffolded_plugin(
 }
 
 impl PluginLayout {
-    /// Extracts and validates one plugin layout from a workspace tree and spec,
-    /// rejecting colliding source paths, nested test paths, and colliding case names.
-    pub fn from_tree(tree: &SourceTree, spec: &PluginSpec) -> Result<Self> {
+    /// Extracts one plugin layout from a workspace tree and spec, rejecting
+    /// colliding source paths (case-insensitively), nested test paths, and
+    /// colliding case names (case-insensitively).
+    pub fn from_tree_checked(
+        tree: &SourceTree,
+        spec: &PluginSpec,
+    ) -> std::result::Result<Self, PluginLayoutError> {
         let id = &tree.header.workspace_id;
-        let language = spec.language.trim().to_ascii_lowercase();
+        let language = spec.language.trim_ascii().to_ascii_lowercase();
         let main = super::build::plugin_entry(&language)
             .and_then(|entry| entry.strip_prefix("source/"))
-            .with_context(|| format!("gents cannot build {:?} plugins", spec.language))?;
+            .ok_or_else(|| PluginLayoutError::Language {
+                language: spec.language.clone(),
+            })?;
         let entry_path = spec.entry.clone().unwrap_or_else(|| format!("src/{main}"));
         let mut entry_source = None;
         let mut modules = Vec::new();
         let mut cases = Vec::new();
-        let mut destinations: BTreeMap<&str, &str> = BTreeMap::new();
+        let mut destinations: BTreeMap<String, &str> = BTreeMap::new();
         let mut case_destinations: BTreeMap<String, &str> = BTreeMap::new();
         for file in &tree.files {
             let path = file.document.path.as_str();
+            let content = || PluginLayoutError::FileContent {
+                path: path.to_owned(),
+            };
             let destination = match role_of(path) {
                 Role::Case => {
                     let leaf = path.strip_prefix("tests/").unwrap_or(path);
-                    anyhow::ensure!(
-                        !leaf.contains('/'),
-                        "case file {path:?} must be directly under tests/ (nested test paths are not supported)"
-                    );
-                    let name = leaf.strip_suffix(".json").unwrap_or(leaf).to_owned();
-                    if let Some(other) = case_destinations.insert(name.clone(), path) {
-                        anyhow::bail!(
-                            "case files {path:?} and {other:?} both map to tests/{name}.json"
-                        );
+                    if leaf.contains('/') {
+                        return Err(PluginLayoutError::NestedCase {
+                            path: path.to_owned(),
+                        });
                     }
-                    let text = file
-                        .document
-                        .text
-                        .clone()
-                        .with_context(|| format!("case file {path:?} holds no text"))?;
+                    let name = case_name(path);
+                    if let Some(other) = case_destinations.insert(name.to_ascii_lowercase(), path) {
+                        return Err(PluginLayoutError::Destination {
+                            path: path.to_owned(),
+                            other: other.to_owned(),
+                            destination: format!("tests/{name}.json"),
+                        });
+                    }
+                    let text = file.document.text.clone().ok_or_else(content)?;
                     cases.push((name, text));
                     continue;
                 }
                 Role::Source | Role::Asset if path == entry_path => {
-                    entry_source = Some(
-                        file.document
-                            .text
-                            .clone()
-                            .with_context(|| format!("entry file {path:?} holds no text"))?,
-                    );
+                    entry_source = Some(file.document.text.clone().ok_or_else(content)?);
                     main
                 }
                 Role::Source | Role::Asset => {
                     let destination = path.strip_prefix("src/").unwrap_or(path);
-                    let bytes = file
-                        .document
-                        .bytes()
-                        .with_context(|| format!("file {path:?} holds neither text nor a blob"))?;
+                    let bytes = file.document.bytes().ok_or_else(content)?;
                     modules.push((PathBuf::from(destination), bytes));
                     destination
                 }
             };
-            if let Some(other) = destinations.insert(destination, path) {
-                anyhow::bail!(
-                    "files {path:?} and {other:?} both map to plugins/{id}/source/{destination}"
-                );
+            if let Some(other) = destinations.insert(destination.to_ascii_lowercase(), path) {
+                return Err(PluginLayoutError::Destination {
+                    path: path.to_owned(),
+                    other: other.to_owned(),
+                    destination: format!("source/{destination}"),
+                });
             }
         }
         cases.sort_by(|left, right| left.0.cmp(&right.0));
-        let layout = Self {
+        Ok(Self {
             plugin_id: id.clone(),
             description: spec.description.clone(),
             language,
-            entry_source: entry_source.with_context(|| {
-                format!("plugin workspace {id:?} has no entry file {entry_path:?}")
-            })?,
+            entry_source: entry_source
+                .ok_or(PluginLayoutError::EntryMissing { path: entry_path })?,
             input_schema: spec.input_schema.clone(),
             data: spec.data.clone(),
             modules,
             cases,
-        };
+        })
+    }
+
+    /// Extracts and validates one plugin layout from a workspace tree and spec,
+    /// rejecting colliding source paths, nested test paths, and colliding case names.
+    pub fn from_tree(tree: &SourceTree, spec: &PluginSpec) -> Result<Self> {
+        let layout = Self::from_tree_checked(tree, spec)?;
         layout.validate()?;
         Ok(layout)
     }
@@ -466,13 +498,23 @@ mod tests {
         );
 
         let colliding = PluginLayout::from_tree(
-            &make_tree(&["src/main.js", "tests/foo", "tests/foo.json"]),
+            &make_tree(&["src/main.js", "tests/Foo", "tests/foo.json"]),
             &spec,
         )
         .unwrap_err();
         assert!(
             format!("{colliding:#}").contains("tests/foo.json"),
             "{colliding:#}"
+        );
+
+        let case_colliding_source = PluginLayout::from_tree(
+            &make_tree(&["src/main.js", "src/Lib.js", "src/lib.js"]),
+            &spec,
+        )
+        .unwrap_err();
+        assert!(
+            format!("{case_colliding_source:#}").contains("source/lib.js"),
+            "{case_colliding_source:#}"
         );
     }
 }

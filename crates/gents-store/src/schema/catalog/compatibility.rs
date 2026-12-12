@@ -29,7 +29,7 @@ pub fn check_lineages(all_versions: &[CollectionVersion], ids: &HomePolicyIds) -
     check_lineage_versions(all_versions, super::runtime_catalog(ids))
 }
 
-fn validate_retired_collections(node: &EmbeddedNode, ids: &HomePolicyIds) -> Result<()> {
+pub(super) fn validate_retired_collections(node: &EmbeddedNode, ids: &HomePolicyIds) -> Result<()> {
     let household = ids.id(BuiltInPolicy::Household);
     for &name in RETIRED_HOUSEHOLD_COLLECTIONS {
         if node.get_collection(name)?.is_some_and(|collection| {

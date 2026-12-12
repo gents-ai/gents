@@ -93,6 +93,7 @@ def pluginTargetCases : Conformance.Family PluginLanguageInput Target where
   inputs := [
     "js", "javascript", "ts", "typescript",
     "JS", "JavaScript", "Ts", " TypeScript ", "\tjs\n", "  JAVASCRIPT  ",
+    "\u00a0js", "\u00a0ts",
     "rust", "go", "python", "c", "cpp", "ruby",
     "", "   ", "jsx", "tsx", "mjs", "node", "wasm"
   ].map fun language => { language }

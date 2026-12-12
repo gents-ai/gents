@@ -474,10 +474,27 @@ pub fn delete_digest_admitted(expected_digest: &str, current_digest: &str) -> bo
     !expected_digest.is_empty() && expected_digest == current_digest
 }
 
+fn canonical_json_value(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
+            entries.sort_by_key(|(left, _)| *left);
+            let mut sorted = serde_json::Map::with_capacity(entries.len());
+            for (key, item) in entries {
+                sorted.insert(key.clone(), canonical_json_value(item));
+            }
+            Value::Object(sorted)
+        }
+        Value::Array(items) => Value::Array(items.iter().map(canonical_json_value).collect()),
+        _ => value.clone(),
+    }
+}
+
 /// The content-bound digest of a workspace's header and every file as stored,
 /// for delete confirmation. Always hashes every raw file's path and content
-/// fields (never an `Option` digest), so any edit to any file or header field
-/// invalidates a prior preview even if a file or spec is malformed.
+/// fields (never an `Option` digest) and canonicalizes `spec` object keys
+/// recursively, so any edit to any file or header field invalidates a prior
+/// preview while key ordering in `spec` stays stable.
 pub fn workspace_delete_digest(workspace_doc_id: &str, tree: &SourceTree) -> String {
     let mut files: Vec<&StoredFile> = tree.files.iter().collect();
     files.sort_by(|left, right| {
@@ -505,11 +522,12 @@ pub fn workspace_delete_digest(workspace_doc_id: &str, tree: &SourceTree) -> Str
         "doc_id": workspace_doc_id,
         "workspace_id": tree.header.workspace_id,
         "kind": tree.header.kind.as_str(),
-        "spec": tree.header.spec,
+        "spec": canonical_json_value(&tree.header.spec),
         "display_name": tree.header.display_name,
         "description": tree.header.description,
         "tags": tree.header.tags,
         "membership_rev": tree.header.membership_rev,
+        "file_count": tree.header.file_count,
         "updated_at": tree.header.updated_at,
         "files": file_rows,
     });

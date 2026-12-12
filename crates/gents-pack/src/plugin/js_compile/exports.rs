@@ -11,6 +11,8 @@ use oxc::span::{GetSpan, SourceType, Span};
 
 use super::JsCompileError;
 
+pub(super) const MAX_MODULE_SPECIFIERS: usize = 1024;
+
 struct NamedImport<'s> {
     local: &'s str,
     imported: &'s str,
@@ -165,6 +167,26 @@ pub(super) fn without_imports_in_exports(
     let parsed = Parser::new(&allocator, source, source_type).parse();
     if !parsed.errors.is_empty() {
         return Ok(source.to_owned());
+    }
+    let mut module_specifiers = 0usize;
+    for statement in &parsed.program.body {
+        match statement {
+            Statement::ImportDeclaration(import) => {
+                module_specifiers = module_specifiers
+                    .saturating_add(import.specifiers.as_ref().map_or(0, |s| s.len()));
+            }
+            Statement::ExportNamedDeclaration(export) => {
+                module_specifiers = module_specifiers.saturating_add(export.specifiers.len());
+            }
+            _ => {}
+        }
+        if module_specifiers > MAX_MODULE_SPECIFIERS {
+            return Err(JsCompileError::TooManyModuleSpecifiers {
+                path: path.to_string_lossy().into_owned(),
+                count: module_specifiers,
+                limit: MAX_MODULE_SPECIFIERS,
+            });
+        }
     }
     let mut binding = String::from("__gents_default");
     while source.contains(&binding) {

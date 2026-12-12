@@ -144,6 +144,21 @@ pub async fn export_pack(
                         ));
                         continue;
                     }
+                    if !is_embedded
+                        && gents_documents::source_workspace::observed_owner(
+                            txn,
+                            owner_reader,
+                            gents_protocol::schemas::SOURCE_WORKSPACE_NAME,
+                            &ws.doc_id,
+                        )
+                        .await?
+                        .is_none()
+                    {
+                        refusals.push(format!(
+                            "SourceWorkspace/{id} is not owned by the exporting actor and its file writer trust cannot be verified over HTTP; export on the local node"
+                        ));
+                        continue;
+                    }
                     let mut untrusted = None;
                     for file in &tree.files {
                         let trusted = if is_embedded {
@@ -170,28 +185,78 @@ pub async fn export_pack(
                         }
                     }
                     if let Some(path) = untrusted {
-                        refusals.push(format!(
-                            "SourceWorkspace/{id} file {path:?} was written by an actor who can no longer update this workspace; delete and rewrite it before exporting"
-                        ));
+                        if is_embedded {
+                            refusals.push(format!(
+                                "SourceWorkspace/{id} file {path:?} was written by an actor who can no longer update this workspace; delete and rewrite it before exporting"
+                            ));
+                        } else {
+                            refusals.push(format!(
+                                "SourceWorkspace/{id} file {path:?} is not owned by the exporting actor and its writer trust cannot be verified over HTTP; export on the local node or rewrite it as the workspace owner"
+                            ));
+                        }
                         continue;
                     }
-                    if is_embedded && closure.wired_plugins.contains(id) {
-                        let receipts = gents_documents::source_workspace::attested_receipts(
-                            txn,
-                            node_identity_did,
-                            &ws.doc_id,
-                            Some("install"),
-                        )
-                        .await?;
-                        if let Some(installed) = receipts.own.last() {
-                            if tree.digest().as_deref()
-                                != Some(installed.document.source_digest.as_str())
+                    if closure.wired_plugins.contains(id) {
+                        let latest_install = if is_embedded {
+                            gents_documents::source_workspace::attested_receipts(
+                                txn,
+                                node_identity_did,
+                                &ws.doc_id,
+                                Some("install"),
+                            )
+                            .await?
+                            .own
+                            .pop()
+                        } else {
+                            let node_doc =
+                                gents_documents::configuration_node_doc(txn, node_did, None)
+                                    .await?;
+                            let ids = gents_documents::source_workspace::receipt_ids(
+                                txn,
+                                &ws.doc_id,
+                                Some("install"),
+                            )
+                            .await?;
+                            let mut candidate_ids = Vec::with_capacity(ids.len());
+                            for doc_id in ids {
+                                // A non-node HTTP actor cannot self-attest a Node receipt.
+                                if owner_reader != node_identity_did
+                                    && gents_documents::source_workspace::observed_owner(
+                                        txn,
+                                        owner_reader,
+                                        gents_protocol::schemas::SOURCE_RECEIPT_NAME,
+                                        &doc_id,
+                                    )
+                                    .await?
+                                    .is_some()
+                                {
+                                    continue;
+                                }
+                                candidate_ids.push(doc_id);
+                            }
+                            gents_documents::source_workspace::read_receipts(txn, &candidate_ids)
+                                .await?
+                                .into_iter()
+                                .rfind(|receipt| receipt.document.node_doc_id == node_doc)
+                        };
+                        match latest_install {
+                            None => {
+                                refusals.push(format!(
+                                    "SourceWorkspace/{id} has no installed build receipt for node/{id}; build and install it (or pass --source {id} explicitly) before exporting"
+                                ));
+                                continue;
+                            }
+                            Some(installed)
+                                if installed.document.outcome != "installed"
+                                    || tree.digest().as_deref()
+                                        != Some(installed.document.source_digest.as_str()) =>
                             {
                                 refusals.push(format!(
                                     "SourceWorkspace/{id} changed after the installed build of node/{id}; rebuild and install it (or pass --source {id} explicitly) before exporting"
                                 ));
                                 continue;
                             }
+                            Some(_) => {}
                         }
                     }
                     closure

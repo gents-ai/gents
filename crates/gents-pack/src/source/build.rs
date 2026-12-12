@@ -28,7 +28,7 @@ use super::decision::{
 };
 use super::snapshot::SourceSnapshot;
 use crate::pack::archive::{PackArchive, MAX_PACK_BYTES};
-use crate::pack::authoring::source::{self as plugin_source, PluginLayout};
+use crate::pack::authoring::source::{self as plugin_source, PluginLayout, PluginLayoutError};
 use crate::pack::{PackManifest, PackPlugin};
 use crate::plugin::js_compile::{self, JsLanguage};
 
@@ -329,8 +329,7 @@ pub(super) struct Layout {
 }
 
 pub(super) fn case_name(path: &str) -> String {
-    let leaf = path.strip_prefix("tests/").unwrap_or(path);
-    leaf.strip_suffix(".json").unwrap_or(leaf).to_owned()
+    plugin_source::case_name(path)
 }
 
 pub(super) fn layout(snapshot: &SourceSnapshot) -> Result<Layout, SourceBuildError> {
@@ -349,83 +348,34 @@ pub(super) fn layout(snapshot: &SourceSnapshot) -> Result<Layout, SourceBuildErr
             })
         }
     };
-    let language = spec.language.trim().to_ascii_lowercase();
-    let main = crate::pack::authoring::plugin_entry(&language)
-        .and_then(|entry| entry.strip_prefix("source/"))
-        .ok_or_else(|| SourceBuildError::Language {
-            language: spec.language.clone(),
+    let plugin =
+        PluginLayout::from_tree_checked(&snapshot.tree, &spec).map_err(|error| match error {
+            PluginLayoutError::Language { language } => SourceBuildError::Language { language },
+            PluginLayoutError::EntryMissing { path } => SourceBuildError::EntryMissing { path },
+            PluginLayoutError::FileContent { path } => SourceBuildError::FileContent { path },
+            PluginLayoutError::NestedCase { path } => SourceBuildError::Destination {
+                destination: path.clone(),
+                other: path.clone(),
+                path,
+            },
+            PluginLayoutError::Destination {
+                path,
+                other,
+                destination,
+            } => SourceBuildError::Destination {
+                path,
+                other,
+                destination,
+            },
         })?;
-    let entry = spec.entry.clone().unwrap_or_else(|| format!("src/{main}"));
-    let mut source = None;
-    let mut modules = Vec::new();
-    let mut cases = Vec::new();
-    let mut destinations: BTreeMap<&str, &str> = BTreeMap::new();
-    let mut case_destinations: BTreeMap<String, &str> = BTreeMap::new();
-    for file in &snapshot.tree.files {
-        let path = file.document.path.as_str();
-        let content = || SourceBuildError::FileContent {
-            path: path.to_owned(),
-        };
-        let destination = match role_of(path) {
-            Role::Case => {
-                let leaf = path.strip_prefix("tests/").unwrap_or(path);
-                if leaf.contains('/') {
-                    return Err(SourceBuildError::Destination {
-                        path: path.to_owned(),
-                        other: path.to_owned(),
-                        destination: format!("tests/{leaf}"),
-                    });
-                }
-                let name = case_name(path);
-                if let Some(other) = case_destinations.insert(name.clone(), path) {
-                    return Err(SourceBuildError::Destination {
-                        path: path.to_owned(),
-                        other: other.to_owned(),
-                        destination: format!("tests/{name}.json"),
-                    });
-                }
-                cases.push(SourceCase {
-                    name,
-                    text: file.document.text.clone().ok_or_else(content)?,
-                });
-                continue;
-            }
-            Role::Source | Role::Asset if path == entry => {
-                source = Some(file.document.text.clone().ok_or_else(content)?);
-                main
-            }
-            Role::Source | Role::Asset => {
-                let destination = path.strip_prefix("src/").unwrap_or(path);
-                modules.push((
-                    PathBuf::from(destination),
-                    file.document.bytes().ok_or_else(content)?,
-                ));
-                destination
-            }
-        };
-        if let Some(other) = destinations.insert(destination, path) {
-            return Err(SourceBuildError::Destination {
-                path: path.to_owned(),
-                other: other.to_owned(),
-                destination: format!("source/{destination}"),
-            });
-        }
-    }
-    cases.sort_by(|left, right| left.name.cmp(&right.name));
-    let case_pairs = cases
+    let cases = plugin
+        .cases
         .iter()
-        .map(|case| (case.name.clone(), case.text.clone()))
+        .map(|(name, text)| SourceCase {
+            name: name.clone(),
+            text: text.clone(),
+        })
         .collect();
-    let plugin = PluginLayout {
-        plugin_id: header.workspace_id.clone(),
-        description: spec.description.clone(),
-        language,
-        entry_source: source.ok_or(SourceBuildError::EntryMissing { path: entry })?,
-        input_schema: spec.input_schema.clone(),
-        data: spec.data.clone(),
-        modules,
-        cases: case_pairs,
-    };
     Ok(Layout { plugin, cases })
 }
 

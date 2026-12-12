@@ -138,7 +138,7 @@ source build ID with options.install installs a verified build at once; source i
         }
         "view" => {
             let schema_note = if grants.schema_tool {
-                "Install creates the lens and the view in one transaction and needs the get-collection and add-view (and add-lens) node permissions. Query the installed view with db [\"query\",\"find\",COLLECTION]."
+                "Install creates the lens and the view in one transaction and needs the get-collection and add-view (and add-lens) node permissions. Query the installed view with db {\"argv\":[\"query\",\"find\"],\"options\":{\"collection\":COLLECTION}}."
             } else {
                 "Installing a view needs built_ins.enable_schema_tool (not granted here) plus the get-collection and add-view (and add-lens) node permissions."
             };
