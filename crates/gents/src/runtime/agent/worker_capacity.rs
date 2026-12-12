@@ -146,12 +146,6 @@ impl WorkerCapacity {
         })
     }
 
-    /// Lean `WorkerCapacity.givesTheWorkerBack`: whether this level lets the
-    /// request of `tool_name` wait without its worker.
-    fn gives_the_worker_back(&self, tool_name: &str) -> bool {
-        gives_the_worker_back_for(tool_name, self.inner().waiting.len(), self.wait_cap)
-    }
-
     fn inner(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|error| error.into_inner())
     }
@@ -250,9 +244,13 @@ impl WorkerCapacity {
     /// Lean `WorkerCapacity.wait`: the request does no work of its own, so it
     /// gives its worker back for the wait and keeps its ticket. One that was
     /// queued for a worker gives that claim up too: it waits again, so it holds
-    /// nothing until the wait ends.
-    fn wait_ticket(&self, ticket: &WorkerTicket) {
+    /// nothing until the wait ends. The cap is read under the lock that applies
+    /// it, so two requests of one level cannot both pass it.
+    fn wait_ticket(&self, ticket: &WorkerTicket, tool_name: &str) {
         let mut inner = self.inner();
+        if !gives_the_worker_back_for(tool_name, inner.waiting.len(), self.wait_cap) {
+            return;
+        }
         let queued = inner.resuming.iter().any(|(queued, _)| queued == ticket);
         let held = inner.active.remove(ticket).is_some();
         if held || queued {
@@ -442,8 +440,8 @@ impl WaitGuard {
         if !WorkerLease::releases_while_waiting(tool_name) {
             return None;
         }
-        if lease.begin_wait() && lease.capacity.gives_the_worker_back(tool_name) {
-            lease.capacity.wait_ticket(&lease.ticket);
+        if lease.begin_wait() {
+            lease.capacity.wait_ticket(&lease.ticket, tool_name);
         }
         Some(Self {
             lease: lease.clone(),
@@ -587,7 +585,7 @@ mod tests {
         for raw in pre.waiting.iter().chain(pre.resuming.iter()) {
             let key = ticket(raw);
             let lease = holding(capacity, &key).await;
-            capacity.wait_ticket(&key);
+            capacity.wait_ticket(&key, gents_protocol::tool_names::BASH_TOOL_NAME);
             assert!(capacity.is_waiting(&key), "staged wait");
             leases.insert(key, lease);
         }
@@ -1051,13 +1049,58 @@ mod tests {
             "a busy daemon on a level with no free worker already serves every request it can"
         );
 
-        capacity.wait_ticket(&ticket);
+        let mut wait = Box::pin(lease.released_while(
+            gents_protocol::tool_names::BASH_TOOL_NAME,
+            Box::pin(std::future::pending::<()>()),
+        ));
+        assert!(
+            poll_once(wait.as_mut()).is_pending(),
+            "the request sits through the wait"
+        );
         assert!(
             capacity.needs_daemon(1).now_or_never().is_some(),
             "the daemon that only waits cannot take a queued request, so its level grows one"
         );
+        drop(wait);
         drop(lease);
         drop(slot);
+    }
+
+    /// The cap is applied where it is read: a request of a level that already
+    /// waits with its cap of workers given back keeps its worker.
+    #[nuclei::test]
+    async fn a_wait_past_the_cap_keeps_the_worker() {
+        let capacity = WorkerCapacity::new(2, 1);
+        let first = WorkerTicket::new("first", "generation");
+        let second = WorkerTicket::new("second", "generation");
+        let first_lease = holding(&capacity, &first).await;
+        let second_lease = holding(&capacity, &second).await;
+
+        let mut first_wait = Box::pin(first_lease.released_while(
+            gents_protocol::tool_names::BASH_TOOL_NAME,
+            Box::pin(std::future::pending::<()>()),
+        ));
+        assert!(poll_once(first_wait.as_mut()).is_pending());
+        assert!(
+            capacity.is_waiting(&first),
+            "the level is under its cap, so the wait gives the worker back"
+        );
+
+        let mut second_wait = Box::pin(second_lease.released_while(
+            gents_protocol::tool_names::BASH_TOOL_NAME,
+            Box::pin(std::future::pending::<()>()),
+        ));
+        assert!(poll_once(second_wait.as_mut()).is_pending());
+        assert!(
+            !capacity.is_waiting(&second),
+            "the level is at its cap, so the next wait keeps its worker"
+        );
+        assert!(
+            capacity.holds_a_worker(&second),
+            "a request past the cap waits holding its worker"
+        );
+        drop(second_wait);
+        drop(first_wait);
     }
 
     /// A level waits no more widely than it works: past the cap a request keeps
@@ -1101,9 +1144,7 @@ mod tests {
             let Some(lease) = admit(capacity, &ticket).await else {
                 break;
             };
-            if capacity.gives_the_worker_back(gents_protocol::tool_names::BASH_TOOL_NAME) {
-                capacity.wait_ticket(&ticket);
-            }
+            capacity.wait_ticket(&ticket, gents_protocol::tool_names::BASH_TOOL_NAME);
             leases.push(lease);
             slots.push(slot);
         }
