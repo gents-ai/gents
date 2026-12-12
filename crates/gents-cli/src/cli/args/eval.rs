@@ -21,6 +21,28 @@ pub(crate) enum EvalExecutorArg {
     InProcess,
 }
 
+/// Placement scope policy for `gents utils eval run|batch|resume`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub(crate) enum EvalScopeModeArg {
+    /// Default: pool eligible pure-DB suites on a shared server; route ineligible suites to dedicated servers.
+    #[default]
+    Auto,
+    /// Require pooled shared-server execution; refuse any ineligible trial.
+    Pooled,
+    /// Run every trial on its own dedicated server.
+    Dedicated,
+}
+
+impl EvalScopeModeArg {
+    pub(crate) const fn into_scope_selection(self) -> gents_eval::runner::ScopeSelection {
+        match self {
+            Self::Auto => gents_eval::runner::ScopeSelection::Auto,
+            Self::Pooled => gents_eval::runner::ScopeSelection::Pooled,
+            Self::Dedicated => gents_eval::runner::ScopeSelection::Dedicated,
+        }
+    }
+}
+
 /// The process-wide switch for host bash; a batch plan's entries use the
 /// batch's.
 #[derive(clap::Args, Clone, Debug, Default)]
@@ -54,6 +76,17 @@ pub(crate) struct EvalHostBashArgs {
         default_value_t = EvalExecutorArg::ChildProcess
     )]
     pub(crate) executor: EvalExecutorArg,
+
+    /// Placement scope: `auto` (pool eligible pure-DB suites, route ineligible
+    /// suites to dedicated), `pooled` (require pooling, refuse ineligible), or
+    /// `dedicated` (one server per trial).
+    #[arg(
+        long = "scope",
+        value_enum,
+        env = "GENTS_EVAL_SCOPE",
+        default_value_t = EvalScopeModeArg::Auto
+    )]
+    pub(crate) placement_scope: EvalScopeModeArg,
 }
 
 /// An empty value leaves a switch off, as an unset one does.
@@ -179,6 +212,15 @@ impl EvalCommand {
             Self::Batch(args) => args.host_bash.executor,
             Self::Resume(args) => args.host_bash.executor,
             _ => EvalExecutorArg::ChildProcess,
+        }
+    }
+
+    pub(crate) fn placement_scope(&self) -> EvalScopeModeArg {
+        match self {
+            Self::Run(args) => args.host_bash.placement_scope,
+            Self::Batch(args) => args.host_bash.placement_scope,
+            Self::Resume(args) => args.host_bash.placement_scope,
+            _ => EvalScopeModeArg::Auto,
         }
     }
 

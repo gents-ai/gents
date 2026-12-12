@@ -1,0 +1,732 @@
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
+
+use gents_documents::{EvalCapture, EvalCase, EvalDefinition, EvalFixtureDocument, EvalFixtures};
+use gents_store::schema::catalog::is_runtime_collection;
+use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::runner::executor::{Capture, FixtureDocument, TrialSpec};
+
+/// One shared namespace key that cannot be used simultaneously by two trials
+/// on the same server generation.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ConflictKey {
+    /// Non-runtime DefraDB collection or view name. Views share the DefraDB
+    /// collection namespace with base collections, so both map here.
+    AppCollection { name: String },
+    /// Node-global identifier (e.g., `InferenceBackend` or `ToolServiceRegistry`).
+    NodeGlobal { namespace: String, name: String },
+}
+
+/// Static conflict and policy-protection surface extracted from a frozen case
+/// or trial spec without rewriting any collection or prompt names.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConflictSurface {
+    pub app_collections: BTreeSet<String>,
+    /// View name to optional source collection dependency. Both names are also
+    /// inserted into [`Self::app_collections`].
+    pub views: BTreeMap<String, Option<String>>,
+    pub node_globals: BTreeSet<(String, String)>,
+    /// App collections provably bound to a DefraDB `@policy` directive (in SDL
+    /// or `schema_matches` policy expectations).
+    pub policy_protected_collections: BTreeSet<String>,
+    /// App collections explicitly seen without `@policy` or with `forbid_policy`.
+    pub unprotected_collections: BTreeSet<String>,
+}
+
+impl ConflictSurface {
+    pub fn record_app_collection(&mut self, name: &str) {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() && !trimmed.starts_with('$') && !is_runtime_collection(trimmed) {
+            self.app_collections.insert(trimmed.to_owned());
+        }
+    }
+
+    pub fn record_view(&mut self, view_name: &str, source_collection: Option<&str>) {
+        let view = view_name.trim();
+        if view.is_empty() || view.starts_with('$') || is_runtime_collection(view) {
+            return;
+        }
+        self.app_collections.insert(view.to_owned());
+        let source = source_collection
+            .map(str::trim)
+            .filter(|name| {
+                !name.is_empty() && !name.starts_with('$') && !is_runtime_collection(name)
+            })
+            .map(str::to_owned);
+        if let Some(source_name) = &source {
+            self.app_collections.insert(source_name.clone());
+        }
+        self.views
+            .entry(view.to_owned())
+            .and_modify(|existing| {
+                if existing.is_none() {
+                    *existing = source.clone();
+                }
+            })
+            .or_insert(source);
+    }
+
+    pub fn record_node_global(&mut self, kind: &str, name: &str) {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            self.node_globals
+                .insert((kind.to_owned(), trimmed.to_owned()));
+        }
+    }
+
+    pub fn keys(&self) -> BTreeSet<ConflictKey> {
+        let mut keys = BTreeSet::new();
+        for name in &self.app_collections {
+            keys.insert(ConflictKey::AppCollection { name: name.clone() });
+        }
+        for (namespace, name) in &self.node_globals {
+            keys.insert(ConflictKey::NodeGlobal {
+                namespace: namespace.clone(),
+                name: name.clone(),
+            });
+        }
+        keys
+    }
+
+    pub fn conflicts_with(&self, other: &Self) -> bool {
+        !self.app_collections.is_disjoint(&other.app_collections)
+            || !self.node_globals.is_disjoint(&other.node_globals)
+    }
+}
+
+/// One attempt scheduled by the deterministic conflict-graph wave allocator.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WaveAttempt {
+    pub attempt_id: String,
+    pub case_id: String,
+    pub conflicts: ConflictSurface,
+}
+
+/// One conflict-free wave of attempts eligible to share a single server generation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wave {
+    pub wave_index: usize,
+    pub wave_id: String,
+    pub attempt_ids: Vec<String>,
+    pub reserved_keys: BTreeSet<ConflictKey>,
+}
+
+/// Complete conflict-free wave partition of a set of pooled attempts.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WavePlan {
+    pub waves: Vec<Wave>,
+    pub wave_count: usize,
+}
+
+/// Partition `attempts` into deterministic conflict-free waves using
+/// largest-degree-first greedy graph coloring (ties broken by canonical
+/// `attempt_id`).
+pub fn allocate_waves(attempts: &[WaveAttempt]) -> WavePlan {
+    allocate_waves_with_cap(attempts, None)
+}
+
+/// Variant of [`allocate_waves`] that also caps each wave at `max_wave_size`
+/// attempts when `Some(cap)` is given (a cap of `0` is clamped to `1`).
+pub fn allocate_waves_with_cap(attempts: &[WaveAttempt], max_wave_size: Option<usize>) -> WavePlan {
+    if attempts.is_empty() {
+        return WavePlan::default();
+    }
+    let cap = max_wave_size.map(|limit| limit.max(1));
+    let attempt_keys: Vec<BTreeSet<ConflictKey>> = attempts
+        .iter()
+        .map(|attempt| attempt.conflicts.keys())
+        .collect();
+
+    let mut inverted: RapidHashMap<&ConflictKey, Vec<usize>> = RapidHashMap::new();
+    for (index, keys) in attempt_keys.iter().enumerate() {
+        for key in keys {
+            inverted.entry(key).or_default().push(index);
+        }
+    }
+
+    let mut degrees = vec![0usize; attempts.len()];
+    for (index, keys) in attempt_keys.iter().enumerate() {
+        let mut neighbors: RapidHashSet<usize> = RapidHashSet::new();
+        for key in keys {
+            if let Some(sharers) = inverted.get(key) {
+                for &other in sharers {
+                    if other != index {
+                        neighbors.insert(other);
+                    }
+                }
+            }
+        }
+        degrees[index] = neighbors.len();
+    }
+
+    let mut order: Vec<usize> = (0..attempts.len()).collect();
+    order.sort_by(|&left, &right| {
+        (Reverse(degrees[left]), attempts[left].attempt_id.as_str())
+            .cmp(&(Reverse(degrees[right]), attempts[right].attempt_id.as_str()))
+    });
+
+    let mut waves: Vec<Wave> = Vec::new();
+    for index in order {
+        let keys = &attempt_keys[index];
+        let attempt_id = &attempts[index].attempt_id;
+        let chosen = waves.iter_mut().find(|wave| {
+            cap.is_none_or(|limit| wave.attempt_ids.len() < limit)
+                && wave.reserved_keys.is_disjoint(keys)
+        });
+        if let Some(wave) = chosen {
+            wave.attempt_ids.push(attempt_id.clone());
+            wave.reserved_keys.extend(keys.iter().cloned());
+        } else {
+            let wave_index = waves.len();
+            waves.push(Wave {
+                wave_index,
+                wave_id: format!("wave-{wave_index:03}"),
+                attempt_ids: vec![attempt_id.clone()],
+                reserved_keys: keys.clone(),
+            });
+        }
+    }
+
+    for wave in &mut waves {
+        wave.attempt_ids.sort();
+    }
+    let wave_count = waves.len();
+    WavePlan { waves, wave_count }
+}
+
+/// Extracts static app collections, views (with source dependencies),
+/// node-global identifiers, and `@policy` protection status from a frozen
+/// definition + case + optional pack SDLs.
+pub fn extract_conflict_surface(
+    definition: &EvalDefinition,
+    case: &EvalCase,
+    pack_schemas: &[String],
+) -> ConflictSurface {
+    let mut surface = ConflictSurface::default();
+    let known = runtime_collection_ids();
+
+    for sdl in pack_schemas {
+        inspect_sdl(sdl, &known, &mut surface);
+    }
+    for fixtures in [definition.fixtures.as_ref(), case.fixtures.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        inspect_eval_fixtures(fixtures, &known, &mut surface);
+    }
+    for stage in &case.stages {
+        if let Some(seed) = &stage.seed {
+            inspect_fixture_document(&seed.collection, &seed.document, &mut surface);
+        }
+        for capture in &stage.capture {
+            match capture {
+                EvalCapture::Schema { collections, .. } => {
+                    for collection in collections {
+                        surface.record_app_collection(collection);
+                    }
+                }
+                EvalCapture::Documents { collection, .. } => {
+                    surface.record_app_collection(collection);
+                }
+                EvalCapture::Runs {
+                    source_collection: Some(collection),
+                    ..
+                } => {
+                    surface.record_app_collection(collection);
+                }
+                EvalCapture::File { .. } | EvalCapture::Runs { .. } => {}
+            }
+        }
+        for check in &stage.checks {
+            if check.check == "schema_matches" {
+                inspect_schema_matches_params(&check.params, &known, &mut surface);
+            }
+        }
+    }
+    for collection in case.goal.keys() {
+        surface.record_app_collection(collection);
+    }
+    surface
+}
+
+/// Extracts static conflict surface directly from a materialized [`TrialSpec`].
+pub fn extract_conflict_surface_from_spec(
+    spec: &TrialSpec,
+    pack_schemas: &[String],
+) -> ConflictSurface {
+    let mut surface = ConflictSurface::default();
+    let known = runtime_collection_ids();
+
+    for sdl in pack_schemas
+        .iter()
+        .chain(&spec.fixtures.schemas)
+        .chain(&spec.fixtures.seed_schemas)
+    {
+        inspect_sdl(sdl, &known, &mut surface);
+    }
+    for doc in &spec.fixtures.documents {
+        inspect_spec_document(doc, &mut surface);
+    }
+    for stage in &spec.stages {
+        if let Some(seed) = &stage.seed {
+            inspect_spec_document(seed, &mut surface);
+        }
+        for capture in &stage.captures {
+            match capture {
+                Capture::Schema { collections, .. } => {
+                    for collection in collections {
+                        surface.record_app_collection(collection);
+                    }
+                }
+                Capture::Documents { collection, .. } => {
+                    surface.record_app_collection(collection);
+                }
+                Capture::Runs {
+                    source_collection: Some(collection),
+                    ..
+                } => {
+                    surface.record_app_collection(collection);
+                }
+                Capture::File { .. } | Capture::Runs { .. } => {}
+            }
+        }
+    }
+    surface
+}
+
+fn inspect_eval_fixtures(
+    fixtures: &EvalFixtures,
+    known: &RapidHashMap<String, String>,
+    surface: &mut ConflictSurface,
+) {
+    for sdl in fixtures.schemas.iter().chain(&fixtures.seed_schemas) {
+        inspect_sdl(sdl, known, surface);
+    }
+    for doc in &fixtures.documents {
+        inspect_eval_document(doc, surface);
+    }
+}
+
+fn inspect_eval_document(doc: &EvalFixtureDocument, surface: &mut ConflictSurface) {
+    inspect_fixture_document(&doc.collection, &doc.document, surface);
+}
+
+fn inspect_spec_document(doc: &FixtureDocument, surface: &mut ConflictSurface) {
+    inspect_fixture_document(&doc.collection, &doc.document, surface);
+}
+
+fn inspect_fixture_document(collection: &str, document: &Value, surface: &mut ConflictSurface) {
+    surface.record_app_collection(collection);
+    match collection {
+        "EventSource" => {
+            if let Some(source) = document.get("source_collection").and_then(Value::as_str) {
+                surface.record_app_collection(source);
+            }
+        }
+        "DatastoreToolSurface" => {
+            if let Some(single) = document.get("collection").and_then(Value::as_str) {
+                surface.record_app_collection(single);
+            }
+            if let Some(list) = document.get("collections").and_then(Value::as_array) {
+                for entry in list.iter().filter_map(Value::as_str) {
+                    surface.record_app_collection(entry);
+                }
+            }
+        }
+        "InferenceBackend" | "InferenceBackendMetadata" => {
+            if let Some(id) = document.get("backend_id").and_then(Value::as_str) {
+                surface.record_node_global("inference_backend", id);
+            }
+        }
+        "ToolServiceRegistry" => {
+            if let Some(id) = document
+                .get("service_id")
+                .or_else(|| document.get("name"))
+                .and_then(Value::as_str)
+            {
+                surface.record_node_global("tool_service_registry", id);
+            }
+        }
+        "PackInstallation" => {
+            if let Some(coord) = document
+                .get("coordinate")
+                .or_else(|| document.get("pack_name"))
+                .and_then(Value::as_str)
+            {
+                surface.record_node_global("pack_installation", coord);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn inspect_schema_matches_params(
+    params: &Value,
+    known: &RapidHashMap<String, String>,
+    surface: &mut ConflictSurface,
+) {
+    let mut explicitly_policied = BTreeSet::new();
+    if let Some(policies) = params.get("policy").and_then(Value::as_object) {
+        for name in policies.keys() {
+            surface.record_app_collection(name);
+            if !is_runtime_collection(name) {
+                explicitly_policied.insert(name.clone());
+                surface.policy_protected_collections.insert(name.clone());
+            }
+        }
+    }
+    if let Some(sdl) = params.get("sdl").and_then(Value::as_str) {
+        let mut parsed_surface = ConflictSurface::default();
+        inspect_sdl(sdl, known, &mut parsed_surface);
+        for name in parsed_surface.app_collections {
+            surface.record_app_collection(&name);
+        }
+        for (view, source) in parsed_surface.views {
+            surface.record_view(&view, source.as_deref());
+        }
+        for name in parsed_surface.policy_protected_collections {
+            surface.policy_protected_collections.insert(name);
+        }
+        for name in parsed_surface.unprotected_collections {
+            if !explicitly_policied.contains(&name) {
+                surface.unprotected_collections.insert(name);
+            }
+        }
+    }
+    if let Some(views) = params.get("view").and_then(Value::as_object) {
+        for (view_name, spec) in views {
+            let source = spec.get("source_collection").and_then(Value::as_str);
+            surface.record_view(view_name, source);
+            if spec.get("forbid_policy").and_then(Value::as_bool) == Some(true)
+                && !is_runtime_collection(view_name)
+            {
+                surface.unprotected_collections.insert(view_name.clone());
+            }
+        }
+    }
+    if let Some(migrations) = params.get("migration").and_then(Value::as_object) {
+        for name in migrations.keys() {
+            surface.record_app_collection(name);
+        }
+    }
+}
+
+fn runtime_collection_ids() -> RapidHashMap<String, String> {
+    query::parse_sdl(&gents_protocol::schemas::ALL.join("\n"))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|schema| (schema.name.clone(), schema.collection_id))
+        .collect()
+}
+
+fn inspect_sdl(sdl: &str, known: &RapidHashMap<String, String>, surface: &mut ConflictSurface) {
+    if let Ok(collections) = query::parse_sdl_with_known_collections(sdl, known.clone()) {
+        for col in collections {
+            if is_runtime_collection(&col.name) {
+                continue;
+            }
+            let has_policy = col.policy.is_some() || col.policy_cid.is_some();
+            if has_policy {
+                surface
+                    .policy_protected_collections
+                    .insert(col.name.clone());
+            } else {
+                surface.unprotected_collections.insert(col.name.clone());
+            }
+            if let Some(source) = col.query.as_ref().or(col.downsample_source.as_ref()) {
+                let source_name = serde_json::to_value(source).ok().and_then(|value| {
+                    value
+                        .get("Query")
+                        .and_then(|q| q.get("Name"))
+                        .and_then(Value::as_str)
+                        .or_else(|| {
+                            value
+                                .get("QuerySource")
+                                .and_then(|s| s.get("Name").or(Some(s)))
+                                .and_then(Value::as_str)
+                        })
+                        .map(str::to_owned)
+                });
+                surface.record_view(&col.name, source_name.as_deref());
+            } else {
+                surface.record_app_collection(&col.name);
+            }
+            for field in &col.fields {
+                if field.kind.is_relation() {
+                    let target = field.kind.graphql_type_name();
+                    let target = target.trim_matches(|ch| matches!(ch, '[' | ']' | '!'));
+                    if !target.is_empty() && target != col.name {
+                        surface.record_app_collection(target);
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    // Fallback for view/directive SDL syntax not handled by `parse_sdl`: scan
+    // top-level `type <Name>` declarations so no collection name is missed.
+    for line in sdl.lines() {
+        let trimmed = line.trim();
+        let Some(rest) = trimmed.strip_prefix("type ") else {
+            continue;
+        };
+        let name: String = rest
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+            .collect();
+        if name.is_empty() || is_runtime_collection(&name) {
+            continue;
+        }
+        surface.record_app_collection(&name);
+        if trimmed.contains("@policy") {
+            surface.policy_protected_collections.insert(name);
+        } else {
+            surface.unprotected_collections.insert(name);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn definition_with_cases(cases: Vec<Value>) -> EvalDefinition {
+        serde_json::from_value(json!({
+            "definition_id": "wave-test-def",
+            "node_did": "did:key:owner",
+            "comparability_version": 1,
+            "subject": { "kind": "agent", "inference_slots": ["primary"] },
+            "cases": cases
+        }))
+        .unwrap()
+    }
+
+    fn simple_case(
+        case_id: &str,
+        schema_sdl: Option<&str>,
+        captures: Value,
+        checks: Value,
+    ) -> Value {
+        let mut case = json!({
+            "case_id": case_id,
+            "split": "train",
+            "stages": [{
+                "stage_id": "s1",
+                "prompt": format!("Work on {case_id}"),
+                "capture": captures,
+                "checks": checks
+            }]
+        });
+        if let Some(sdl) = schema_sdl {
+            case["fixtures"] = json!({ "schemas": [sdl] });
+        }
+        case
+    }
+
+    #[test]
+    fn allocator_is_deterministic_across_input_permutations() {
+        let make = |id: &str, cols: &[&str]| {
+            let mut conflicts = ConflictSurface::default();
+            for col in cols {
+                conflicts.record_app_collection(col);
+            }
+            WaveAttempt {
+                attempt_id: id.to_owned(),
+                case_id: id.to_owned(),
+                conflicts,
+            }
+        };
+
+        let forward = vec![
+            make("a", &["Order", "Invoice"]),
+            make("b", &["Order", "Customer"]),
+            make("c", &["Invoice", "Shipment"]),
+            make("d", &["Customer", "Shipment"]),
+            make("e", &["Ticket"]),
+            make("f", &[]),
+        ];
+        let mut reversed = forward.clone();
+        reversed.reverse();
+        let rotated = vec![
+            forward[3].clone(),
+            forward[5].clone(),
+            forward[0].clone(),
+            forward[4].clone(),
+            forward[2].clone(),
+            forward[1].clone(),
+        ];
+
+        let plan_fwd = allocate_waves(&forward);
+        let plan_rev = allocate_waves(&reversed);
+        let plan_rot = allocate_waves(&rotated);
+
+        assert_eq!(plan_fwd, plan_rev);
+        assert_eq!(plan_fwd, plan_rot);
+        assert_eq!(plan_fwd.wave_count, 2);
+
+        // Verify full coverage and pairwise disjointness inside every wave.
+        let mut seen = BTreeSet::new();
+        for wave in &plan_fwd.waves {
+            let mut used_keys = BTreeSet::new();
+            for id in &wave.attempt_ids {
+                assert!(seen.insert(id.clone()), "duplicate attempt {id}");
+                let attempt = forward.iter().find(|a| &a.attempt_id == id).unwrap();
+                for key in attempt.conflicts.keys() {
+                    assert!(
+                        used_keys.insert(key.clone()),
+                        "conflicting key {key:?} in wave {}",
+                        wave.wave_id
+                    );
+                }
+            }
+        }
+        assert_eq!(seen.len(), forward.len());
+    }
+
+    #[test]
+    fn repetitions_of_same_case_separate_into_distinct_waves() {
+        let mut surface = ConflictSurface::default();
+        surface.record_app_collection("Order");
+
+        let attempts = vec![
+            WaveAttempt {
+                attempt_id: "case-1#t0".to_owned(),
+                case_id: "case-1".to_owned(),
+                conflicts: surface.clone(),
+            },
+            WaveAttempt {
+                attempt_id: "case-1#t1".to_owned(),
+                case_id: "case-1".to_owned(),
+                conflicts: surface.clone(),
+            },
+            WaveAttempt {
+                attempt_id: "case-1#t2".to_owned(),
+                case_id: "case-1".to_owned(),
+                conflicts: surface,
+            },
+        ];
+
+        let plan = allocate_waves(&attempts);
+        assert_eq!(plan.wave_count, 3);
+        assert_eq!(plan.waves.len(), 3);
+        for wave in &plan.waves {
+            assert_eq!(wave.attempt_ids.len(), 1);
+        }
+    }
+
+    #[test]
+    fn view_dependency_creates_conflict_with_source_collection() {
+        let def = definition_with_cases(vec![
+            simple_case(
+                "orders-case",
+                Some("type Order { total: Int }"),
+                json!([]),
+                json!([{
+                    "check": "final_message_matches",
+                    "tier": "acceptance",
+                    "params": { "contains": ["ok"] }
+                }]),
+            ),
+            simple_case(
+                "summary-view-case",
+                None,
+                json!([{ "kind": "schema", "name": "schema", "collections": ["OrderSummary"] }]),
+                json!([{
+                    "check": "schema_matches",
+                    "tier": "acceptance",
+                    "params": {
+                        "name": "schema",
+                        "sdl": "type OrderSummary { total: Int }",
+                        "view": {
+                            "OrderSummary": {
+                                "materialized": false,
+                                "source_collection": "Order"
+                            }
+                        }
+                    }
+                }]),
+            ),
+        ]);
+
+        let s0 = extract_conflict_surface(&def, &def.cases[0], &[]);
+        let s1 = extract_conflict_surface(&def, &def.cases[1], &[]);
+
+        assert!(s0.app_collections.contains("Order"));
+        assert!(s1.app_collections.contains("OrderSummary"));
+        assert!(
+            s1.app_collections.contains("Order"),
+            "view dependency on Order must enter conflict surface: {s1:?}"
+        );
+        assert_eq!(
+            s1.views.get("OrderSummary"),
+            Some(&Some("Order".to_owned()))
+        );
+        assert!(s0.conflicts_with(&s1));
+
+        let plan = allocate_waves(&[
+            WaveAttempt {
+                attempt_id: "orders-case#0".to_owned(),
+                case_id: "orders-case".to_owned(),
+                conflicts: s0,
+            },
+            WaveAttempt {
+                attempt_id: "summary-view-case#0".to_owned(),
+                case_id: "summary-view-case".to_owned(),
+                conflicts: s1,
+            },
+        ]);
+        assert_eq!(plan.wave_count, 2);
+    }
+
+    #[test]
+    fn zero_collection_cases_share_one_wave_and_respect_wave_cap() {
+        let attempts: Vec<WaveAttempt> = (0..5)
+            .map(|i| WaveAttempt {
+                attempt_id: format!("pure-{i}"),
+                case_id: format!("pure-{i}"),
+                conflicts: ConflictSurface::default(),
+            })
+            .collect();
+
+        let uncapped = allocate_waves(&attempts);
+        assert_eq!(uncapped.wave_count, 1);
+        assert_eq!(uncapped.waves[0].attempt_ids.len(), 5);
+
+        let capped = allocate_waves_with_cap(&attempts, Some(2));
+        assert_eq!(capped.wave_count, 3);
+        assert_eq!(capped.waves[0].attempt_ids.len(), 2);
+        assert_eq!(capped.waves[1].attempt_ids.len(), 2);
+        assert_eq!(capped.waves[2].attempt_ids.len(), 1);
+    }
+
+    #[test]
+    fn runtime_collections_are_excluded_from_app_collection_conflicts() {
+        let def = definition_with_cases(vec![simple_case(
+            "config-only",
+            None,
+            json!([{
+                "kind": "documents",
+                "name": "agents",
+                "collection": "Agent",
+                "filter": {},
+                "fields": ["agent_did"]
+            }]),
+            json!([{
+                "check": "captured_rows_count",
+                "tier": "acceptance",
+                "params": { "name": "agents", "min": 1 }
+            }]),
+        )]);
+        let surface = extract_conflict_surface(&def, &def.cases[0], &[]);
+        assert!(
+            surface.app_collections.is_empty(),
+            "runtime collection Agent must not cause app-collection conflicts: {surface:?}"
+        );
+    }
+}

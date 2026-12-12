@@ -636,6 +636,7 @@ async fn recollect_preserves_missing_terminal_evidence_as_infrastructure() {
             live: None,
             goal: vec![],
             trial_scope: None,
+            pooled: None,
         },
     )
     .unwrap();
@@ -709,6 +710,7 @@ async fn recollect_refuses_a_home_hint_outside_the_runs_directory() {
             live: None,
             goal: vec![],
             trial_scope: None,
+            pooled: None,
         },
     )
     .unwrap();

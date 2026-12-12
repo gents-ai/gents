@@ -357,7 +357,33 @@ mod tests {
                 Some("GENTS_EVAL_ALLOW_HOST_BASH"),
                 "{command}"
             );
+            assert_eq!(
+                env(command, "placement_scope").as_deref(),
+                Some("GENTS_EVAL_SCOPE"),
+                "{command}"
+            );
         }
+        assert_eq!(
+            eval_command(&["batch", "--plan", "p", "--concurrency", "4"]).placement_scope(),
+            crate::cli::EvalScopeModeArg::Auto
+        );
+        assert_eq!(
+            eval_command(&[
+                "batch",
+                "--plan",
+                "p",
+                "--concurrency",
+                "4",
+                "--scope",
+                "pooled"
+            ])
+            .placement_scope(),
+            crate::cli::EvalScopeModeArg::Pooled
+        );
+        assert_eq!(
+            eval_command(&["run", "d", "--cell", "a=/p", "--scope", "dedicated"]).placement_scope(),
+            crate::cli::EvalScopeModeArg::Dedicated
+        );
         assert_eq!(env("run", "cases").as_deref(), Some("GENTS_EVAL_CASES"));
         assert_eq!(
             env("run", "seed_base").as_deref(),

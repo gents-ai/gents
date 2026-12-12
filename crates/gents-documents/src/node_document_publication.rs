@@ -44,11 +44,17 @@ pub async fn publish_node_child_in_txn(
     );
     txn.add_resource_relationship(collection, doc_id, "parent", "nodes", &parent)
         .await?;
-    if matches!(
-        gents_protocol::schemas::identity_policy_resource(collection),
-        Some("configuration" | "shared_inference_backends")
-    ) {
-        publish_node_managers_in_txn(txn, collection, doc_id, "selection_manager", &parent).await?;
+    match gents_protocol::schemas::identity_policy_resource(collection) {
+        Some("configuration") => {
+            publish_node_managers_in_txn(txn, collection, doc_id, "selection_manager", &parent)
+                .await?;
+        }
+        Some("shared_inference_backends") => {
+            publish_node_managers_in_txn(txn, collection, doc_id, "selection_manager", &parent)
+                .await?;
+            publish_node_managers_in_txn(txn, collection, doc_id, "uses_manager", &parent).await?;
+        }
+        _ => {}
     }
     Ok(())
 }

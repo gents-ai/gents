@@ -1,5 +1,9 @@
 pub mod child_process;
+pub mod eligibility;
 pub mod in_process;
+pub mod oracle;
+pub mod pooled;
+pub mod wave;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -7,7 +11,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use gents::defra_node::Node as EmbeddedNode;
 use gents_store::config_client::{ClientSigningCapability, ConfigAccess, GraphqlEndpoint};
 use gents_store::identity::NodeIdentity;
 use serde::{Deserialize, Serialize};
@@ -20,7 +23,21 @@ pub use self::child_process::{
     prepare_home_for_server, prepare_home_for_server_with_mount_paths, ChildBashMode,
     ChildProcessConfig, ChildProcessNodeControl, ContainerSpec,
 };
+pub use self::eligibility::{
+    classify_case, resolve_scope, DedicatedReason, EligibilityContext, EligibilityDecision,
+    PooledWorkload, ResolvedScope, ScopeSelection,
+};
 pub use self::in_process::{InProcessNodeControl, InProcessNodeSpec};
+pub use self::oracle::AfterWaveIsolationOracle;
+pub use self::pooled::{
+    CrossTenantLeak, LeasedTenant, PooledProvenance, PooledServerGeneration,
+    PooledTenantProvisioner, PooledWaveSpec, SharedWaveServer, WaveBootstrapContext,
+    WaveIsolationOracle, WaveOracleReport,
+};
+pub use self::wave::{
+    allocate_waves, allocate_waves_with_cap, extract_conflict_surface,
+    extract_conflict_surface_from_spec, ConflictKey, ConflictSurface, Wave, WaveAttempt, WavePlan,
+};
 
 pub const STAGE_BINDINGS_FILE: &str = "stage_bindings.json";
 
@@ -61,13 +78,20 @@ impl Placement {
         }
     }
 
-    pub fn validate(self) -> Result<(), ClusterError> {
-        if self.scope == Scope::Pooled {
-            return Err(ClusterError::PooledNotYetSupported);
+    pub const fn pooled_single() -> Self {
+        Self {
+            nodes: NodeTopology::Single,
+            scope: Scope::Pooled,
         }
+    }
+
+    pub fn validate(self) -> Result<(), ClusterError> {
         if let NodeTopology::Cluster(count) = self.nodes {
             if count < 2 {
                 return Err(ClusterError::InvalidClusterSize(count));
+            }
+            if self.scope == Scope::Pooled {
+                return Err(ClusterError::MultiNodePooledNotYetSupported);
             }
         }
         Ok(())
@@ -93,8 +117,25 @@ pub enum NodeTarget {
 
 #[derive(Debug, Error)]
 pub enum ClusterError {
-    #[error("pooled placement is not yet enabled (requires tenant ACP)")]
-    PooledNotYetSupported,
+    #[error("multi-node pooled placement is not yet enabled")]
+    MultiNodePooledNotYetSupported,
+    #[error("pooled placement requires a multi-tenant provisioner on the executor")]
+    PooledProvisionerUnavailable,
+    #[error("case {case_id:?} is ineligible for pooled placement: {}", reasons.join("; "))]
+    IneligibleForPooled {
+        case_id: String,
+        reasons: Vec<String>,
+    },
+    #[error(
+        "after-wave cross-tenant isolation oracle detected {leak_count} leak(s) on server {server_id} wave {wave_id} (co_tenants={co_tenants:?}): {detail}"
+    )]
+    CrossTenantLeak {
+        server_id: String,
+        wave_id: String,
+        co_tenants: Vec<String>,
+        leak_count: usize,
+        detail: String,
+    },
     #[error("cluster topology requires at least 2 nodes, got {0}")]
     InvalidClusterSize(usize),
     #[error("in-process cluster of {requested} nodes exceeds EMBEDDED_TRIAL_CEILING ({ceiling})")]
@@ -184,12 +225,6 @@ pub trait NodeControl: Send + Sync {
 
     /// Gracefully shuts down the node and reaps its resources.
     async fn shutdown(&self) -> Result<(), ClusterError>;
-
-    /// Present only for in-process nodes; used strictly for legacy `$fire_schedule`
-    /// cursor mutation until the authenticated tenant schedule operation lands.
-    fn local_node(&self) -> Option<Arc<EmbeddedNode>> {
-        None
-    }
 }
 
 /// One node in an [`EvalCluster`], pairing its endpoint with its [`NodeControl`].
@@ -385,6 +420,7 @@ impl EvalCluster {
 
 /// Authenticated tenant credentials and per-node client-signed [`ConfigAccess::Graphql`] handles.
 pub struct TenantHandle {
+    tenant_id: Option<String>,
     user_identity: Arc<dyn NodeIdentity>,
     signing_capability: ClientSigningCapability,
     access: Vec<ConfigAccess>,
@@ -410,11 +446,21 @@ impl TenantHandle {
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
+            tenant_id: None,
             user_identity,
             signing_capability,
             access,
             workspace_root,
         })
+    }
+
+    pub fn with_tenant_id(mut self, tenant_id: impl Into<String>) -> Self {
+        self.tenant_id = Some(tenant_id.into());
+        self
+    }
+
+    pub fn tenant_id(&self) -> Option<&str> {
+        self.tenant_id.as_deref()
     }
 
     pub fn user_did(&self) -> &str {
@@ -686,13 +732,15 @@ mod tests {
             Placement::dedicated_cluster(1).validate(),
             Err(ClusterError::InvalidClusterSize(1))
         ));
+        assert!(Placement::pooled_single().validate().is_ok());
+        assert_eq!(Placement::pooled_single().node_count(), 1);
         assert!(matches!(
             Placement {
-                nodes: NodeTopology::Single,
+                nodes: NodeTopology::Cluster(2),
                 scope: Scope::Pooled,
             }
             .validate(),
-            Err(ClusterError::PooledNotYetSupported)
+            Err(ClusterError::MultiNodePooledNotYetSupported)
         ));
     }
 

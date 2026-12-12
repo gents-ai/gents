@@ -10,6 +10,7 @@ use nuclei::sync::{watch, CancellationToken, Semaphore};
 
 use super::evidence::anchor;
 use super::install::{install, install_with_runtime_workspace, InstalledTrial};
+use super::pooled_provisioner::MultiTenantProvisioner;
 use super::scope::{TrialScope, TrialScopeHandle};
 use super::stage::{run_stages, StageEnv};
 use super::usage::{subject_usage, trial_charge, trial_rows};
@@ -19,10 +20,11 @@ use super::{
 };
 use crate::runner::cluster::in_process::EventSourcesReadyObserver;
 use crate::runner::cluster::{
-    prepare_home_for_server, prepare_home_for_server_with_mount_paths, ChildBashMode,
-    ChildProcessConfig, ChildProcessNodeControl, ClusterError, ContainerSpec, EvalCluster,
-    InProcessNodeControl, InProcessNodeSpec, NodeControl as _, NodeHandle, Placement, Scope,
-    StageBindingStore, TenantHandle,
+    prepare_home_for_server, prepare_home_for_server_with_mount_paths, AfterWaveIsolationOracle,
+    ChildBashMode, ChildProcessConfig, ChildProcessNodeControl, ClusterError, ContainerSpec,
+    EvalCluster, InProcessNodeControl, InProcessNodeSpec, LeasedTenant, NodeControl as _,
+    NodeHandle, Placement, PooledServerGeneration, PooledTenantProvisioner, PooledWaveSpec, Scope,
+    StageBindingStore, TenantHandle, WaveIsolationOracle, WaveOracleReport,
 };
 use crate::runner::embedded::home::{boot_runtime, EmbeddedHome};
 use crate::runner::executor::{
@@ -69,9 +71,16 @@ struct ProvisionedCluster {
     workspace: PathBuf,
 }
 
+struct ProvisionedPooled {
+    wave: Arc<PooledServerGeneration>,
+    leased: LeasedTenant,
+    locator: TrialLocator,
+}
+
 /// Unified host-driven [`TrialExecutor`] supporting [`NodeBackend::ChildProcess`]
 /// (default) and [`NodeBackend::InProcess`] (fast conformance, `K <= 4`), over
-/// authenticated client-signed `ConfigAccess::Graphql` for `Dedicated` `K=1` and `K>=2`.
+/// authenticated client-signed `ConfigAccess::Graphql` for both `Dedicated`
+/// (`K=1` and `K>=2`) and `Pooled` (`K=1` wave-scoped shared servers).
 pub struct HostDrivenExecutor {
     placement: Placement,
     backend: NodeBackend,
@@ -79,6 +88,13 @@ pub struct HostDrivenExecutor {
     edge: edge::Edge,
     install_gate: Arc<Semaphore>,
     provisioned: Mutex<RapidHashMap<String, ProvisionedCluster>>,
+    provisioned_pooled: Mutex<RapidHashMap<String, ProvisionedPooled>>,
+    active_waves: Mutex<RapidHashMap<String, Arc<PooledServerGeneration>>>,
+    trial_waves: Mutex<RapidHashMap<String, String>>,
+    pooled_runner: Option<(
+        Arc<dyn PooledTenantProvisioner>,
+        Arc<dyn WaveIsolationOracle>,
+    )>,
     trial_workspace: Option<PathBuf>,
     claimed_workspace_override: Mutex<Option<String>>,
     evaluator: Option<(Arc<dyn NodeIdentity>, ClientSigningCapability)>,
@@ -103,6 +119,13 @@ impl HostDrivenExecutor {
             edge,
             install_gate: Arc::new(Semaphore::new(INSTALL_CONCURRENCY)),
             provisioned: Mutex::new(RapidHashMap::new()),
+            provisioned_pooled: Mutex::new(RapidHashMap::new()),
+            active_waves: Mutex::new(RapidHashMap::new()),
+            trial_waves: Mutex::new(RapidHashMap::new()),
+            pooled_runner: Some((
+                Arc::new(MultiTenantProvisioner::new()),
+                Arc::new(AfterWaveIsolationOracle),
+            )),
             trial_workspace: None,
             claimed_workspace_override: Mutex::new(None),
             evaluator: None,
@@ -135,6 +158,13 @@ impl HostDrivenExecutor {
             edge,
             install_gate: Arc::new(Semaphore::new(INSTALL_CONCURRENCY)),
             provisioned: Mutex::new(RapidHashMap::new()),
+            provisioned_pooled: Mutex::new(RapidHashMap::new()),
+            active_waves: Mutex::new(RapidHashMap::new()),
+            trial_waves: Mutex::new(RapidHashMap::new()),
+            pooled_runner: Some((
+                Arc::new(MultiTenantProvisioner::new()),
+                Arc::new(AfterWaveIsolationOracle),
+            )),
             trial_workspace: None,
             claimed_workspace_override: Mutex::new(None),
             evaluator: None,
@@ -143,6 +173,15 @@ impl HostDrivenExecutor {
             container_spec: None,
             on_cluster_ready: None,
         })
+    }
+
+    pub fn with_pooled_runner(
+        mut self,
+        provisioner: Arc<dyn PooledTenantProvisioner>,
+        oracle: Arc<dyn WaveIsolationOracle>,
+    ) -> Self {
+        self.pooled_runner = Some((provisioner, oracle));
+        self
     }
 
     pub fn placement(&self) -> Placement {
@@ -193,6 +232,231 @@ impl HostDrivenExecutor {
         self.provisioned
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn provisioned_pooled(
+        &self,
+    ) -> std::sync::MutexGuard<'_, RapidHashMap<String, ProvisionedPooled>> {
+        self.provisioned_pooled
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn active_wave_for_trial(&self, trial_id: &str) -> Option<Arc<PooledServerGeneration>> {
+        let wave_id = self
+            .trial_waves
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(trial_id)
+            .cloned()?;
+        self.active_waves
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&wave_id)
+            .cloned()
+    }
+
+    async fn provision_pooled(
+        &self,
+        spec: &TrialSpec,
+        wave: Arc<PooledServerGeneration>,
+    ) -> Result<TrialLocator> {
+        let (provisioner, _) = self
+            .pooled_runner
+            .as_ref()
+            .ok_or(ClusterError::PooledProvisionerUnavailable)?;
+        let workload = wave.workload_for(&spec.trial_id);
+        let leased = provisioner
+            .lease_tenant(&wave.shared_server(), spec, workload)
+            .await?;
+        let locator = TrialLocator {
+            trial_node_did: wave.cluster().primary().did().to_owned(),
+            peer_node_dids: Vec::new(),
+            session_id: uuid::Uuid::new_v4().to_string(),
+            home_hint: spec
+                .trial_dir
+                .strip_prefix(&self.runs_dir)
+                .ok()
+                .and_then(Path::to_str)
+                .map(ToOwned::to_owned),
+        };
+        let replaced = self.provisioned_pooled().insert(
+            spec.trial_id.clone(),
+            ProvisionedPooled {
+                wave,
+                leased,
+                locator: locator.clone(),
+            },
+        );
+        if replaced.is_some() {
+            tracing::warn!(
+                trial_id = %spec.trial_id,
+                "pooled eval trial was provisioned twice; replacing older tenant lease"
+            );
+        }
+        Ok(locator)
+    }
+
+    async fn run_pooled(
+        &self,
+        spec: &TrialSpec,
+        cancel: CancellationToken,
+        provisioned: ProvisionedPooled,
+    ) -> TrialEvidence {
+        let ProvisionedPooled {
+            wave,
+            mut leased,
+            locator,
+        } = provisioned;
+        let cluster = wave.cluster();
+        if let Some(hook) = &self.on_cluster_ready {
+            hook(&spec.trial_id, cluster);
+        }
+        let installed = InstalledTrial {
+            agent_did: leased.agent_did.clone(),
+            agent_dids: leased.installed_agent_dids.clone(),
+            trigger_ids: leased.installed_trigger_ids.clone(),
+            session_ids: leased.installed_session_ids.clone(),
+            request_ids: leased.installed_request_ids.clone(),
+        };
+        let scope = TrialScopeHandle::new(TrialScope::from_installed(
+            &locator.trial_node_did,
+            &locator.session_id,
+            &installed,
+        ));
+        let bindings = StageBindingStore::new(
+            &spec.trial_dir,
+            &spec.trial_id,
+            &locator.trial_node_did,
+            Vec::new(),
+            &locator.session_id,
+        );
+        // Bind `$evaluator` consistently to the trial's TenantUser DID across
+        // fixtures, stage seeds, `signed_by: "$evaluator"`, and captures.
+        let mut effective_spec = spec.clone();
+        if let Some(tenant_user_did) = leased.tenant.primary_access().actor_did() {
+            effective_spec.evaluator_did = tenant_user_did;
+        }
+        let env = StageEnv {
+            agent_did: &leased.agent_did,
+            peer_agent_dids: &[],
+            cancel: &cancel,
+            cluster,
+            tenant: &leased.tenant,
+            locator: &locator,
+            scope: &scope,
+            fixture: None,
+            bindings: Some(&bindings),
+        };
+        let stages = observed_live(
+            &effective_spec,
+            leased.tenant.primary_access(),
+            &locator,
+            &scope,
+            run_stages(&effective_spec, &env),
+        )
+        .await;
+
+        let stage_requests: Vec<&str> = stages
+            .iter()
+            .filter_map(|stage| stage.request_id.as_deref())
+            .collect();
+        let stage_request_ids: Vec<String> =
+            stage_requests.iter().map(|id| (*id).to_owned()).collect();
+        for request_id in &stage_requests {
+            scope.record_stage_request(request_id);
+        }
+        let final_scope = scope.snapshot();
+        let final_scope_record = final_scope.to_record();
+        let rows = if cluster.primary().is_running() {
+            Some(trial_rows(leased.tenant.primary_access(), &final_scope).await)
+        } else {
+            None
+        };
+        let provenance = wave.provenance_for(&spec.trial_id);
+
+        // Persist per-trial request lineage and provider transcript sidecars
+        // before wave teardown wipes the shared server store, so `eval trial --requests`,
+        // `eval export`, and recollection remain available after pooled waves finish.
+        if cluster.primary().is_running() {
+            persist_pooled_trial_sidecars(
+                &spec.trial_dir,
+                leased.tenant.primary_access(),
+                &locator.trial_node_did,
+                &locator.session_id,
+                &stage_request_ids,
+                &final_scope_record,
+            )
+            .await;
+        }
+
+        // Merge runtime-discovered sessions, requests, agents, and triggers so
+        // the after-wave cross-tenant isolation oracle probes everything created
+        // during the trial, not only pre-installed fixtures.
+        leased
+            .installed_agent_dids
+            .extend(final_scope.agent_dids.iter().cloned());
+        leased
+            .installed_trigger_ids
+            .extend(final_scope.trigger_ids.iter().cloned());
+        leased
+            .installed_session_ids
+            .extend(final_scope.session_ids.iter().cloned());
+        leased
+            .installed_request_ids
+            .extend(final_scope.stage_request_ids.iter().cloned());
+        if let Some(Ok(ref trial_rows)) = rows {
+            for req in &trial_rows.requests {
+                if let Some(ref rid) = req.request_id {
+                    leased.installed_request_ids.insert(rid.clone());
+                }
+                if let Some(ref sid) = req.session_id {
+                    leased.installed_session_ids.insert(sid.clone());
+                }
+                if let Some(ref did) = req.agent_did {
+                    leased.installed_agent_dids.insert(did.clone());
+                }
+            }
+        }
+        wave.register_leased(leased).await;
+
+        let (usage, subject_usage) = match rows {
+            Some(Ok(rows)) => (
+                trial_charge(&rows).usage,
+                subject_usage(&rows, &locator.session_id, &stage_requests),
+            ),
+            Some(Err(error)) => {
+                tracing::warn!(
+                    trial_id = %spec.trial_id,
+                    error = %format!("{error:#}"),
+                    "pooled trial usage could not be read after stage execution; preserving stage evidence"
+                );
+                (crate::TrialUsage::default(), None)
+            }
+            None => (crate::TrialUsage::default(), None),
+        };
+        let anchor = anchor(&stages);
+        let mut evidence = TrialEvidence::new(locator, stages, usage, anchor);
+        evidence.subject_usage = subject_usage;
+        evidence.trial_scope = Some(final_scope_record);
+        evidence.pooled = Some(provenance);
+        let evidence_path = spec
+            .trial_dir
+            .join(crate::runner::embedded::inspect::POOLED_EVIDENCE_FILE);
+        let evidence_clone = evidence.clone();
+        nuclei::task::spawn_blocking(move || {
+            if let Err(error) =
+                crate::runner::files::write_json_atomically(&evidence_path, &evidence_clone)
+            {
+                tracing::warn!(
+                    path = %evidence_path.display(),
+                    error = %format!("{error:#}"),
+                    "failed to persist pooled trial evidence sidecar"
+                );
+            }
+        })
+        .await;
+        evidence
     }
 
     fn workspace_dir_for_trial(&self, trial_id: &str, trial_dir: &Path) -> PathBuf {
@@ -646,6 +910,119 @@ impl TrialExecutor for HostDrivenExecutor {
         self.placement.node_count()
     }
 
+    fn supports_pooled(&self) -> bool {
+        self.pooled_runner.is_some()
+            && self.container_spec.is_none()
+            && self.placement.node_count() == 1
+    }
+
+    async fn begin_pooled_wave(&self, spec: &PooledWaveSpec) -> Result<String> {
+        if !self.supports_pooled() {
+            return Err(ClusterError::PooledProvisionerUnavailable.into());
+        }
+        let (provisioner, _) = self
+            .pooled_runner
+            .as_ref()
+            .ok_or(ClusterError::PooledProvisionerUnavailable)?;
+        let (evaluator, capability) = self
+            .evaluator
+            .as_ref()
+            .context("pooled wave requires a held operator signing identity")?;
+        let waves_root = self.runs_dir.join("_pooled_waves");
+        let _install_permit = self
+            .install_gate
+            .acquire()
+            .await
+            .context("pooled wave bootstrap semaphore closed")?;
+        let generation = match &self.backend {
+            NodeBackend::ChildProcess { binary } => {
+                PooledServerGeneration::boot_child_process(
+                    binary,
+                    &waves_root,
+                    spec,
+                    evaluator.clone(),
+                    capability.clone(),
+                    provisioner.as_ref(),
+                    &self.edge,
+                )
+                .await?
+            }
+            NodeBackend::InProcess { runtime_options } => {
+                PooledServerGeneration::boot_in_process(
+                    runtime_options,
+                    &waves_root,
+                    spec,
+                    evaluator.clone(),
+                    capability.clone(),
+                    provisioner.as_ref(),
+                    &self.edge,
+                )
+                .await?
+            }
+        };
+        let server_id = generation.server_id().to_owned();
+        let generation = Arc::new(generation);
+        {
+            self.active_waves
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(spec.wave_id.clone(), generation);
+            let mut trial_waves = self
+                .trial_waves
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for trial_id in &spec.co_tenants {
+                trial_waves.insert(trial_id.clone(), spec.wave_id.clone());
+            }
+        }
+        Ok(server_id)
+    }
+
+    async fn finish_pooled_wave(
+        &self,
+        wave_id: &str,
+        run_oracle: bool,
+    ) -> Result<WaveOracleReport> {
+        let (provisioner, oracle) = self
+            .pooled_runner
+            .as_ref()
+            .ok_or(ClusterError::PooledProvisionerUnavailable)?;
+        let generation = {
+            self.trial_waves
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .retain(|_, assigned| assigned != wave_id);
+            self.active_waves
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(wave_id)
+        };
+        let Some(generation) = generation else {
+            return Ok(WaveOracleReport {
+                server_id: String::new(),
+                wave_id: wave_id.to_owned(),
+                probes_run: 0,
+                leaks: Vec::new(),
+            });
+        };
+        generation
+            .finish(provisioner.as_ref(), oracle.as_ref(), run_oracle)
+            .await
+    }
+
+    fn abort_pooled_wave(&self, wave_id: &str) {
+        self.trial_waves
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|_, assigned| assigned != wave_id);
+        let removed = self
+            .active_waves
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(wave_id);
+        drop(removed);
+    }
+
     async fn provider_answers(&self, spec: &TrialSpec) -> bool {
         match serde_json::from_value(spec.inference.backend.clone()) {
             Ok(backend) => {
@@ -663,6 +1040,19 @@ impl TrialExecutor for HostDrivenExecutor {
     }
 
     async fn provision(&self, spec: &TrialSpec) -> TrialLocator {
+        if let Some(wave) = self.active_wave_for_trial(&spec.trial_id) {
+            return match self.provision_pooled(spec, wave).await {
+                Ok(locator) => locator,
+                Err(error) => {
+                    tracing::warn!(
+                        error = %format!("{error:#}"),
+                        trial_id = %spec.trial_id,
+                        "pooled eval trial could not be leased"
+                    );
+                    unprovisioned()
+                }
+            };
+        }
         match self.provision_cluster(spec).await {
             Ok(locator) => locator,
             Err(error) => {
@@ -677,6 +1067,12 @@ impl TrialExecutor for HostDrivenExecutor {
     }
 
     async fn discard(&self, trial_id: &str) {
+        let discarded_pooled = self.provisioned_pooled().remove(trial_id);
+        if let Some(discarded) = discarded_pooled {
+            tracing::warn!(trial_id = %trial_id, "pooled eval trial discarded unrun");
+            discarded.wave.register_leased(discarded.leased).await;
+            return;
+        }
         let discarded = self.provisioned().remove(trial_id);
         if let Some(discarded) = discarded {
             tracing::warn!(trial_id = %trial_id, "eval trial cluster discarded unrun");
@@ -685,6 +1081,10 @@ impl TrialExecutor for HostDrivenExecutor {
     }
 
     async fn execute(&self, spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
+        let taken_pooled = self.provisioned_pooled().remove(&spec.trial_id);
+        if let Some(provisioned) = taken_pooled {
+            return self.run_pooled(spec, cancel, provisioned).await;
+        }
         let taken = self.provisioned().remove(&spec.trial_id);
         let Some(provisioned) = taken else {
             tracing::warn!(
@@ -804,4 +1204,71 @@ pub async fn boot_dedicated_child_cluster(
         home_hint: None,
     };
     Ok((cluster, tenant, locator))
+}
+
+async fn persist_pooled_trial_sidecars(
+    trial_dir: &Path,
+    access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    session_id: &str,
+    stage_request_ids: &[String],
+    scope_record: &crate::runner::executor::TrialScopeRecord,
+) {
+    match crate::runner::embedded::inspect::read_requests(access, node_did).await {
+        Ok(requests) => {
+            let path = trial_dir.join(crate::runner::embedded::inspect::POOLED_REQUESTS_FILE);
+            nuclei::task::spawn_blocking(move || {
+                if let Err(error) = crate::runner::files::write_json_atomically(&path, &requests) {
+                    tracing::warn!(
+                        path = %path.display(),
+                        error = %format!("{error:#}"),
+                        "failed to persist pooled trial requests sidecar"
+                    );
+                }
+            })
+            .await;
+        }
+        Err(error) => {
+            tracing::warn!(
+                error = %format!("{error:#}"),
+                "failed to capture pooled trial requests before wave teardown"
+            );
+        }
+    }
+
+    let options = crate::runner::embedded::TranscriptOptions {
+        calls: crate::runner::embedded::TranscriptCalls::All,
+        redaction: gents_observe::observe::adapter_projection::ProjectionRedactionMode::Full,
+    };
+    match crate::runner::embedded::transcript::export_trial_transcript_with_access(
+        access,
+        node_did,
+        session_id,
+        stage_request_ids,
+        Some(scope_record),
+        options,
+    )
+    .await
+    {
+        Ok(transcript) => {
+            let path = trial_dir.join(crate::runner::embedded::inspect::POOLED_TRANSCRIPT_FILE);
+            nuclei::task::spawn_blocking(move || {
+                if let Err(error) = crate::runner::files::write_json_atomically(&path, &transcript)
+                {
+                    tracing::warn!(
+                        path = %path.display(),
+                        error = %format!("{error:#}"),
+                        "failed to persist pooled trial transcript sidecar"
+                    );
+                }
+            })
+            .await;
+        }
+        Err(error) => {
+            tracing::warn!(
+                error = %format!("{error:#}"),
+                "failed to capture pooled trial transcript before wave teardown"
+            );
+        }
+    }
 }

@@ -48,6 +48,14 @@ fn parse_plan(bytes: &[u8]) -> Result<Vec<EvalRunArgs>> {
                 "batch run {} must use the batch's --allow-host-bash",
                 index + 1
             );
+            anyhow::ensure!(
+                !entry
+                    .args
+                    .iter()
+                    .any(|arg| arg.split('=').next() == Some("--scope")),
+                "batch run {} must use the batch's --scope",
+                index + 1
+            );
             let mut args = RunParser::try_parse_from(
                 std::iter::once("eval batch run".to_owned()).chain(entry.args),
             )
@@ -104,6 +112,7 @@ pub(super) async fn run(
         );
     }
     let budget = TrialBudget::new(ceiling)?;
+    let wave_budget = TrialBudget::new(ceiling)?;
     let parsed = parse_plan(
         &std::fs::read(&args.plan)
             .with_context(|| format!("reading batch plan {}", args.plan.display()))?,
@@ -120,6 +129,7 @@ pub(super) async fn run(
     }
     let mut options = deps.options.clone();
     options.trial_budget = Some(budget);
+    options.wave_budget = Some(wave_budget);
     let shared = Deps {
         executor: deps.executor,
         registry: deps.registry,
@@ -228,6 +238,8 @@ mod tests {
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--json"]}]}),
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--allow-host-bash"]}]}),
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--allow-host-bash=true"]}]}),
+            json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--scope","pooled"]}]}),
+            json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--scope=dedicated"]}]}),
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--unknown"]}]}),
         ] {
             assert!(

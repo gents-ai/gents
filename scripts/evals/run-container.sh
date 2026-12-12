@@ -5,7 +5,7 @@
 #   scripts/evals/run-container.sh start --name RUN --image TAG --target FILE... --suites-dir DIR
 #       [--suite SUITE|all]... [--case CASE]... [--splits "train validation"] [--trials N]
 #       [--per-replica N] [--max-running N] [--seed-base N] [--command-execution off|unrestricted]
-#       [--agent-memory default|off]
+#       [--scope auto|pooled|dedicated] [--agent-memory default|off]
 #       [--subject DIR] [--definition DIR] [--trial-timeout SECS] [--disk SIZE]
 #       [--cpus N] [--memory SIZE] [--pids N] [--per-trial N]
 #       [--order lpt|lexical] [--export-jsonl] [--gents-bin PATH]
@@ -77,7 +77,7 @@ trap 'rm -rf "$SCRATCH"' EXIT
 COMMAND=$1; shift
 NAME='' IMAGE='' TAG='' COMMIT='' SUBJECT='' DEFINITION='' GENTS_BIN_OPT='' SUITES_DIR=${GENTS_EVAL_SUITES_DIR:-}
 TARGETS=() SUITES=() CASES=()
-SPLITS="train validation" TRIALS=1 PER_REPLICA=2 MAX_RUNNING=0 SEED_BASE=1000 COMMAND_EXECUTION=off AGENT_MEMORY=default
+SPLITS="train validation" TRIALS=1 PER_REPLICA=2 MAX_RUNNING=0 SEED_BASE=1000 COMMAND_EXECUTION=off SCOPE=auto AGENT_MEMORY=default
 CPUS=4 MEMORY=8g PIDS=4096 DISK=2g TRIAL_SECS=3600 PER_TRIAL=1 ORDER=lpt EXPORT_JSONL=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -93,6 +93,7 @@ while [ $# -gt 0 ]; do
     --max-running) MAX_RUNNING=$2; shift 2 ;;
     --seed-base) SEED_BASE=$2; shift 2 ;;
     --command-execution) COMMAND_EXECUTION=$2; shift 2 ;;
+    --scope) SCOPE=$2; shift 2 ;;
     --agent-memory) AGENT_MEMORY=$2; shift 2 ;;
     --subject) SUBJECT=$2; shift 2 ;;
     --definition) DEFINITION=$2; shift 2 ;;
@@ -167,7 +168,7 @@ start() {
   [ ${#SUITES[@]} -gt 0 ] || SUITES=(all)
   [[ "$TRIALS" =~ ^[1-9][0-9]*$ && "$PER_REPLICA" =~ ^[1-9][0-9]*$ && "$MAX_RUNNING" =~ ^[0-9]+$ &&
      "$SEED_BASE" =~ ^[0-9]+$ && "$TRIAL_SECS" =~ ^[1-9][0-9]*$ && "$DISK" =~ ^[1-9][0-9]*[kmgt]?$ &&
-     "$COMMAND_EXECUTION" =~ ^(off|unrestricted)$ && "$PER_TRIAL" =~ ^[1-9][0-9]*$ &&
+     "$COMMAND_EXECUTION" =~ ^(off|unrestricted)$ && "$SCOPE" =~ ^(auto|pooled|dedicated)$ && "$PER_TRIAL" =~ ^[1-9][0-9]*$ &&
      "$AGENT_MEMORY" =~ ^(default|off)$ &&
      "$ORDER" =~ ^(lpt|lexical)$ ]] || usage
   if [[ "$AGENT_MEMORY" = off && -n "$SUBJECT" ]]; then
@@ -220,10 +221,10 @@ start() {
   [ -z "$SUBJECT" ] || cp -R "$SUBJECT" "$stage/overrides/subject"
   [ -z "$DEFINITION" ] || cp -R "$DEFINITION" "$stage/overrides/definition"
   python3 - "$stage" "$NAME" "$IMAGE" "$image_id" "$commit" "$suites_dir" "$suites_commit" "$launcher_commit" \
-    "$SPLITS" "$TRIALS" "$PER_REPLICA" "$MAX_RUNNING" "$SEED_BASE" "$COMMAND_EXECUTION" "$AGENT_MEMORY" "$CPUS" "$MEMORY" "$PIDS" "$DISK" \
+    "$SPLITS" "$TRIALS" "$PER_REPLICA" "$MAX_RUNNING" "$SEED_BASE" "$COMMAND_EXECUTION" "$SCOPE" "$AGENT_MEMORY" "$CPUS" "$MEMORY" "$PIDS" "$DISK" \
     "$TRIAL_SECS" "$PER_TRIAL" "$ORDER" "$EXPORT_JSONL" "$GENTS_BIN_OPT" "${#SUITES[@]}" "${#CASES[@]}" "${SUITES[@]}" ${CASES[@]+"${CASES[@]}"} "${names[@]}" <<'PY'
 import hashlib, json, pathlib, sys
-(stage, name, image, image_id, commit, suites_dir, suites_commit, launcher, splits, trials, per_replica, max_running, seed_base, command_execution, agent_memory, cpus, memory,
+(stage, name, image, image_id, commit, suites_dir, suites_commit, launcher, splits, trials, per_replica, max_running, seed_base, command_execution, scope, agent_memory, cpus, memory,
  pids, disk, trial_secs, per_trial, order, export_jsonl, gents_bin, suite_count, case_count, *rest) = sys.argv[1:]
 stage = pathlib.Path(stage)
 suite_end = int(suite_count)
@@ -240,7 +241,7 @@ config = {"name": name, "image": image, "image_id": image_id, "image_commit": co
           "per_trial": int(per_trial), "order": order,
           "export_jsonl": export_jsonl == "1",
           "max_running": int(max_running) or None,
-          "seed_base": int(seed_base), "command_execution": command_execution, "agent_memory": agent_memory, "replicas": replicas,
+          "seed_base": int(seed_base), "command_execution": command_execution, "scope": scope, "agent_memory": agent_memory, "replicas": replicas,
           "limits": {"cpus": cpus, "memory": memory, "pids": int(pids), "disk": disk,
                      "trial_secs": int(trial_secs)}}
 if gents_bin:

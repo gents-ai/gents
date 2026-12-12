@@ -327,7 +327,7 @@ fn harness_retry_policy_matches(
 }
 
 fn strip_store_meta(value: &Value) -> Value {
-    let mut cleaned = value.clone();
+    let mut cleaned = gents_documents::strip_tenant_metadata(value);
     if let Some(object) = cleaned.as_object_mut() {
         for field in ["_docID", "_deleted", "updated_at"] {
             object.remove(field);
