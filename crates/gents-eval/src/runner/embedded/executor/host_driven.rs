@@ -331,6 +331,12 @@ impl HostDrivenExecutor {
             Vec::new(),
             &locator.session_id,
         );
+        // Bind `$evaluator` consistently to the trial's TenantUser DID across
+        // fixtures, stage seeds, `signed_by: "$evaluator"`, and captures.
+        let mut effective_spec = spec.clone();
+        if let Some(tenant_user_did) = leased.tenant.primary_access().actor_did() {
+            effective_spec.evaluator_did = tenant_user_did;
+        }
         let env = StageEnv {
             agent_did: &leased.agent_did,
             peer_agent_dids: &[],
@@ -343,11 +349,11 @@ impl HostDrivenExecutor {
             bindings: Some(&bindings),
         };
         let stages = observed_live(
-            spec,
+            &effective_spec,
             leased.tenant.primary_access(),
             &locator,
             &scope,
-            run_stages(spec, &env),
+            run_stages(&effective_spec, &env),
         )
         .await;
 
@@ -355,16 +361,35 @@ impl HostDrivenExecutor {
             .iter()
             .filter_map(|stage| stage.request_id.as_deref())
             .collect();
+        let stage_request_ids: Vec<String> =
+            stage_requests.iter().map(|id| (*id).to_owned()).collect();
         for request_id in &stage_requests {
             scope.record_stage_request(request_id);
         }
         let final_scope = scope.snapshot();
+        let final_scope_record = final_scope.to_record();
         let rows = if cluster.primary().is_running() {
             Some(trial_rows(leased.tenant.primary_access(), &final_scope).await)
         } else {
             None
         };
         let provenance = wave.provenance_for(&spec.trial_id);
+
+        // Persist per-trial request lineage and provider transcript sidecars
+        // before wave teardown wipes the shared server store, so `eval trial --requests`,
+        // `eval export`, and recollection remain available after pooled waves finish.
+        if cluster.primary().is_running() {
+            persist_pooled_trial_sidecars(
+                &spec.trial_dir,
+                leased.tenant.primary_access(),
+                &locator.trial_node_did,
+                &locator.session_id,
+                &stage_request_ids,
+                &final_scope_record,
+            )
+            .await;
+        }
+
         // Merge runtime-discovered sessions, requests, agents, and triggers so
         // the after-wave cross-tenant isolation oracle probes everything created
         // during the trial, not only pre-installed fixtures.
@@ -413,8 +438,24 @@ impl HostDrivenExecutor {
         let anchor = anchor(&stages);
         let mut evidence = TrialEvidence::new(locator, stages, usage, anchor);
         evidence.subject_usage = subject_usage;
-        evidence.trial_scope = Some(final_scope.to_record());
+        evidence.trial_scope = Some(final_scope_record);
         evidence.pooled = Some(provenance);
+        let evidence_path = spec
+            .trial_dir
+            .join(crate::runner::embedded::inspect::POOLED_EVIDENCE_FILE);
+        let evidence_clone = evidence.clone();
+        nuclei::task::spawn_blocking(move || {
+            if let Err(error) =
+                crate::runner::files::write_json_atomically(&evidence_path, &evidence_clone)
+            {
+                tracing::warn!(
+                    path = %evidence_path.display(),
+                    error = %format!("{error:#}"),
+                    "failed to persist pooled trial evidence sidecar"
+                );
+            }
+        })
+        .await;
         evidence
     }
 
@@ -888,6 +929,11 @@ impl TrialExecutor for HostDrivenExecutor {
             .as_ref()
             .context("pooled wave requires a held operator signing identity")?;
         let waves_root = self.runs_dir.join("_pooled_waves");
+        let _install_permit = self
+            .install_gate
+            .acquire()
+            .await
+            .context("pooled wave bootstrap semaphore closed")?;
         let generation = match &self.backend {
             NodeBackend::ChildProcess { binary } => {
                 PooledServerGeneration::boot_child_process(
@@ -962,6 +1008,19 @@ impl TrialExecutor for HostDrivenExecutor {
         generation
             .finish(provisioner.as_ref(), oracle.as_ref(), run_oracle)
             .await
+    }
+
+    fn abort_pooled_wave(&self, wave_id: &str) {
+        self.trial_waves
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|_, assigned| assigned != wave_id);
+        let removed = self
+            .active_waves
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(wave_id);
+        drop(removed);
     }
 
     async fn provider_answers(&self, spec: &TrialSpec) -> bool {
@@ -1145,4 +1204,71 @@ pub async fn boot_dedicated_child_cluster(
         home_hint: None,
     };
     Ok((cluster, tenant, locator))
+}
+
+async fn persist_pooled_trial_sidecars(
+    trial_dir: &Path,
+    access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    session_id: &str,
+    stage_request_ids: &[String],
+    scope_record: &crate::runner::executor::TrialScopeRecord,
+) {
+    match crate::runner::embedded::inspect::read_requests(access, node_did).await {
+        Ok(requests) => {
+            let path = trial_dir.join(crate::runner::embedded::inspect::POOLED_REQUESTS_FILE);
+            nuclei::task::spawn_blocking(move || {
+                if let Err(error) = crate::runner::files::write_json_atomically(&path, &requests) {
+                    tracing::warn!(
+                        path = %path.display(),
+                        error = %format!("{error:#}"),
+                        "failed to persist pooled trial requests sidecar"
+                    );
+                }
+            })
+            .await;
+        }
+        Err(error) => {
+            tracing::warn!(
+                error = %format!("{error:#}"),
+                "failed to capture pooled trial requests before wave teardown"
+            );
+        }
+    }
+
+    let options = crate::runner::embedded::TranscriptOptions {
+        calls: crate::runner::embedded::TranscriptCalls::All,
+        redaction: gents_observe::observe::adapter_projection::ProjectionRedactionMode::Full,
+    };
+    match crate::runner::embedded::transcript::export_trial_transcript_with_access(
+        access,
+        node_did,
+        session_id,
+        stage_request_ids,
+        Some(scope_record),
+        options,
+    )
+    .await
+    {
+        Ok(transcript) => {
+            let path = trial_dir.join(crate::runner::embedded::inspect::POOLED_TRANSCRIPT_FILE);
+            nuclei::task::spawn_blocking(move || {
+                if let Err(error) = crate::runner::files::write_json_atomically(&path, &transcript)
+                {
+                    tracing::warn!(
+                        path = %path.display(),
+                        error = %format!("{error:#}"),
+                        "failed to persist pooled trial transcript sidecar"
+                    );
+                }
+            })
+            .await;
+        }
+        Err(error) => {
+            tracing::warn!(
+                error = %format!("{error:#}"),
+                "failed to capture pooled trial transcript before wave teardown"
+            );
+        }
+    }
 }

@@ -171,9 +171,17 @@ impl PartialEq for TrialBudget {
 }
 impl Eq for TrialBudget {}
 
+/// Hard cap on the number of tenants pre-provisioned in a single pooled server
+/// generation so large conflict-free runs stay bounded in startup time and RSS.
+pub const MAX_POOLED_WAVE_TENANTS: usize = 128;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunOptions {
     pub trial_budget: Option<TrialBudget>,
+    /// Optional shared budget governing concurrently active pooled server
+    /// generations across a multi-run batch (kept separate from `trial_budget`
+    /// so acquiring a wave permit before trial permits can never deadlock).
+    pub wave_budget: Option<TrialBudget>,
     pub scope: ScopeSelection,
     pub poll_backoff_base: Duration,
     pub poll_backoff_cap: Duration,
@@ -187,6 +195,7 @@ impl Default for RunOptions {
     fn default() -> Self {
         Self {
             trial_budget: None,
+            wave_budget: None,
             scope: ScopeSelection::Auto,
             poll_backoff_base: Duration::from_secs(5),
             poll_backoff_cap: Duration::from_secs(60),
@@ -298,12 +307,17 @@ pub(crate) async fn execute_frozen(
         let mut tripped: Option<u32> = None;
         let mut unanswered = false;
         let mut failed: Option<anyhow::Error> = None;
+        let wave_cap = concurrency
+            .max(1)
+            .saturating_mul(4)
+            .clamp(1, MAX_POOLED_WAVE_TENANTS);
         let partitioned = partition_for_scope(
             frozen,
             &planned,
             options.scope,
             executor.supports_pooled(),
             executor.wants_script_key(),
+            wave_cap,
         )?;
         {
             let trial_context = TrialContext {
@@ -330,7 +344,27 @@ pub(crate) async fn execute_frozen(
                 if pass_state.halted(&frozen.run_dir, &cancel) {
                     break;
                 }
-                let server_id = executor.begin_pooled_wave(wave_spec).await?;
+                let _wave_permit = match &options.wave_budget {
+                    Some(budget) => Some(
+                        with_heartbeat(
+                            &progress,
+                            heartbeat_gap,
+                            marker_poll(options),
+                            budget.0.acquire(),
+                        )
+                        .await
+                        .map_err(|_| anyhow::anyhow!("pooled wave budget semaphore closed"))?,
+                    ),
+                    None => None,
+                };
+                let server_id = with_heartbeat(
+                    &progress,
+                    heartbeat_gap,
+                    marker_poll(options),
+                    executor.begin_pooled_wave(wave_spec),
+                )
+                .await?;
+                let mut wave_guard = ActiveWaveGuard::new(executor, wave_spec.wave_id.clone());
                 tracing::info!(
                     run_id,
                     wave_id = %wave_spec.wave_id,
@@ -351,10 +385,15 @@ pub(crate) async fn execute_frozen(
                     && pass_state.tripped.is_none()
                     && !*pass_state.unanswered
                     && !cancel.is_cancelled();
-                match executor
-                    .finish_pooled_wave(&wave_spec.wave_id, run_oracle)
-                    .await
-                {
+                let finish_result = with_heartbeat(
+                    &progress,
+                    heartbeat_gap,
+                    marker_poll(options),
+                    executor.finish_pooled_wave(&wave_spec.wave_id, run_oracle),
+                )
+                .await;
+                wave_guard.disarm();
+                match finish_result {
                     Ok(report) => {
                         tracing::info!(
                             run_id,
@@ -365,6 +404,28 @@ pub(crate) async fn execute_frozen(
                         );
                     }
                     Err(error) => {
+                        let invalidation_reason = format!(
+                            "pooled wave {} failed finalization/isolation: {error:#}",
+                            wave_spec.wave_id
+                        );
+                        if let Err(inv_err) = recorder
+                            .invalidate_run(
+                                owner,
+                                run_id,
+                                &frozen.record.evaluator_did,
+                                &invalidation_reason,
+                            )
+                            .await
+                        {
+                            tracing::error!(
+                                run_id,
+                                wave_id = %wave_spec.wave_id,
+                                error = %format!("{inv_err:#}"),
+                                "failed to invalidate run after pooled wave finalization failure"
+                            );
+                        } else {
+                            views.refresh(frozen, recorder).await;
+                        }
                         pass_state.failed.get_or_insert(error);
                         break;
                     }
@@ -491,12 +552,64 @@ struct PartitionedPass {
     dedicated_slots: Vec<PlannedTrial>,
 }
 
+struct ActiveWaveGuard<'a> {
+    executor: &'a dyn TrialExecutor,
+    wave_id: String,
+    disarmed: bool,
+}
+
+impl<'a> ActiveWaveGuard<'a> {
+    fn new(executor: &'a dyn TrialExecutor, wave_id: String) -> Self {
+        Self {
+            executor,
+            wave_id,
+            disarmed: false,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.disarmed = true;
+    }
+}
+
+impl Drop for ActiveWaveGuard<'_> {
+    fn drop(&mut self) {
+        if !self.disarmed {
+            self.executor.abort_pooled_wave(&self.wave_id);
+        }
+    }
+}
+
+async fn with_heartbeat<F, T>(
+    progress: &ProgressWriter,
+    heartbeat_gap: Duration,
+    poll_gap: Duration,
+    future: F,
+) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    let mut future = std::pin::pin!(future);
+    let mut ticker = nuclei::time::interval(poll_gap);
+    ticker.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
+    loop {
+        nuclei::select! {
+            biased;
+            output = &mut future => return output,
+            _ = ticker.tick() => {
+                progress.heartbeat(heartbeat_gap);
+            }
+        }
+    }
+}
+
 fn partition_for_scope(
     frozen: &FrozenRun,
     planned: &[PlannedTrial],
     scope: ScopeSelection,
     supports_pooled: bool,
     wants_script_key: bool,
+    max_wave_size: usize,
 ) -> Result<PartitionedPass> {
     if scope == ScopeSelection::Pooled && !supports_pooled {
         return Err(ClusterError::PooledProvisionerUnavailable.into());
@@ -565,7 +678,7 @@ fn partition_for_scope(
         }
     }
 
-    let wave_plan = allocate_waves(&pooled_attempts);
+    let wave_plan = allocate_waves_with_cap(&pooled_attempts, Some(max_wave_size.max(1)));
     let mut pooled_waves = Vec::with_capacity(wave_plan.waves.len());
     for wave in wave_plan.waves {
         let mut wave_slots = Vec::with_capacity(wave.attempt_ids.len());

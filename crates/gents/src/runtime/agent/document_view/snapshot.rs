@@ -133,11 +133,11 @@ pub(crate) async fn resolve_document_runtime_snapshot_from_view(
         .map(ToOwned::to_owned)
         .or_else(|| {
             // Pure multi-tenant servers carry per-tenant DefaultAgentSelections
-            // without a node-tier default; choose a deterministic assigned tenant
-            // agent DID so `NodeReadiness` has a canonical assigned default.
+            // without a node-tier default; choose a deterministic enabled tenant
+            // agent DID so `NodeReadiness` has a canonical assigned representative.
             view.agents
                 .values()
-                .filter(|record| !record.tenant_id.is_empty())
+                .filter(|record| !record.tenant_id.is_empty() && record.value.enabled)
                 .map(|record| record.value.agent_did.clone())
                 .min()
         })

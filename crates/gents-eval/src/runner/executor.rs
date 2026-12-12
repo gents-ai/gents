@@ -581,6 +581,10 @@ pub trait TrialExecutor: Send + Sync {
         Err(crate::runner::cluster::ClusterError::PooledProvisionerUnavailable.into())
     }
 
+    /// Synchronously detach and tear down an active pooled wave generation on
+    /// future drop or panic so no child server or bookkeeping is stranded.
+    fn abort_pooled_wave(&self, _wave_id: &str) {}
+
     /// Creates the trial's identity (and, for embedded, its home) so the
     /// `EvalTrial` row can be written before execution. Never returns `Err`: a
     /// failed provisioning returns a locator whose `trial_node_did` is

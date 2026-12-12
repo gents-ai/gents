@@ -119,7 +119,7 @@ pub struct Wave {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WavePlan {
     pub waves: Vec<Wave>,
-    pub chromatic_number: usize,
+    pub wave_count: usize,
 }
 
 /// Partition `attempts` into deterministic conflict-free waves using
@@ -194,11 +194,8 @@ pub fn allocate_waves_with_cap(attempts: &[WaveAttempt], max_wave_size: Option<u
     for wave in &mut waves {
         wave.attempt_ids.sort();
     }
-    let chromatic_number = waves.len();
-    WavePlan {
-        waves,
-        chromatic_number,
-    }
+    let wave_count = waves.len();
+    WavePlan { waves, wave_count }
 }
 
 /// Extracts static app collections, views (with source dependencies),
@@ -571,7 +568,7 @@ mod tests {
 
         assert_eq!(plan_fwd, plan_rev);
         assert_eq!(plan_fwd, plan_rot);
-        assert_eq!(plan_fwd.chromatic_number, 2);
+        assert_eq!(plan_fwd.wave_count, 2);
 
         // Verify full coverage and pairwise disjointness inside every wave.
         let mut seen = BTreeSet::new();
@@ -616,7 +613,7 @@ mod tests {
         ];
 
         let plan = allocate_waves(&attempts);
-        assert_eq!(plan.chromatic_number, 3);
+        assert_eq!(plan.wave_count, 3);
         assert_eq!(plan.waves.len(), 3);
         for wave in &plan.waves {
             assert_eq!(wave.attempt_ids.len(), 1);
@@ -684,7 +681,7 @@ mod tests {
                 conflicts: s1,
             },
         ]);
-        assert_eq!(plan.chromatic_number, 2);
+        assert_eq!(plan.wave_count, 2);
     }
 
     #[test]
@@ -698,11 +695,11 @@ mod tests {
             .collect();
 
         let uncapped = allocate_waves(&attempts);
-        assert_eq!(uncapped.chromatic_number, 1);
+        assert_eq!(uncapped.wave_count, 1);
         assert_eq!(uncapped.waves[0].attempt_ids.len(), 5);
 
         let capped = allocate_waves_with_cap(&attempts, Some(2));
-        assert_eq!(capped.chromatic_number, 3);
+        assert_eq!(capped.wave_count, 3);
         assert_eq!(capped.waves[0].attempt_ids.len(), 2);
         assert_eq!(capped.waves[1].attempt_ids.len(), 2);
         assert_eq!(capped.waves[2].attempt_ids.len(), 1);

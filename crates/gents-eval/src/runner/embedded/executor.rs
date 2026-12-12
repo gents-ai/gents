@@ -687,6 +687,16 @@ pub(super) async fn recollect_retained(
         }
     };
     let dir = trial_dir.join("home");
+    if !dir.exists() {
+        let pooled_path = trial_dir.join(super::inspect::POOLED_EVIDENCE_FILE);
+        if pooled_path.exists() {
+            return nuclei::task::spawn_blocking(move || {
+                let bytes = std::fs::read(&pooled_path).ok()?;
+                serde_json::from_slice::<TrialEvidence>(&bytes).ok()
+            })
+            .await;
+        }
+    }
     let workspace = trial_dir.join("workspace");
     let mut home = match opened(edge, move || async move {
         EmbeddedHome::open_retained(&dir).await

@@ -523,10 +523,9 @@ async fn ensure_shared_backend(
             return Ok((requested_id, existing_doc_id.clone()));
         }
         Some(_) => {
-            let unique_id = format!("{requested_id}-{tenant_id}");
-            object(&mut backend, "InferenceBackend")?
-                .insert("backend_id".to_owned(), json!(unique_id));
-            unique_id
+            anyhow::bail!(
+                "pooled wave tenant {tenant_id} has conflicting InferenceBackend config for shared backend_id {requested_id:?}"
+            );
         }
         None => requested_id,
     };

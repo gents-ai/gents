@@ -14,15 +14,28 @@ use super::pooled::{
 };
 
 const TENANT_SCOPED_CONFIG_COLLECTIONS: &[&str] = &[
-    "Tools",
+    "DefaultAgentSelection",
     "AgentContext",
+    "CompactionConfig",
+    "Tools",
+    "AgentTarget",
+    "Skill",
+    "DatastoreToolSurface",
+    "InferenceProfile",
+    "InferenceSampling",
+    "InferenceExecution",
+    "InferenceRetryPolicy",
     "Task",
     "Trigger",
-    "EventSource",
     "Schedule",
-    "DefaultAgentSelection",
-    "InferenceProfile",
+    "EventSource",
+    "Callback",
+    "CallbackBinding",
+    "CallbackModule",
+    "Page",
 ];
+
+const WRITE_PROBE_CONFIG_COLLECTIONS: &[&str] = &["Tools", "InferenceProfile", "Trigger"];
 
 const NODE_SECRET_ISOLATION_COLLECTIONS: &[&str] =
     &["Node", "BackendCredential", "TenantRegistration"];
@@ -68,6 +81,8 @@ impl WaveIsolationOracle for AfterWaveIsolationOracle {
             return Ok(report);
         }
 
+        let write_targets = collect_tenant_write_targets(tenants).await?;
+
         for (prober_idx, prober) in tenants.iter().enumerate() {
             let access = prober.tenant.primary_access();
             let siblings: Vec<&LeasedTenant> = tenants
@@ -80,8 +95,16 @@ impl WaveIsolationOracle for AfterWaveIsolationOracle {
             probe_reads_for_tenant(access, prober, &siblings, server, co_tenants, &mut report)
                 .await?;
 
-            probe_writes_for_tenant(access, prober, &siblings, server, co_tenants, &mut report)
-                .await?;
+            probe_writes_for_tenant(
+                access,
+                prober,
+                &siblings,
+                &write_targets,
+                server,
+                co_tenants,
+                &mut report,
+            )
+            .await?;
         }
 
         Ok(report)
@@ -191,13 +214,17 @@ async fn probe_reads_for_tenant(
 
     if !index.by_session_id.is_empty() {
         let sid_list = graphql_string_list_literal(index.by_session_id.keys().copied());
-        roots.push(format!(
-            "AgentSession(filter: {{ session_id: {{ _in: {sid_list} }} }}) {{ _docID session_id }}"
-        ));
-        roots.push(format!(
-            "AgentMessage(filter: {{ session_id: {{ _in: {sid_list} }} }}) {{ _docID session_id }}"
-        ));
-        probe_count += index.by_session_id.len() * 2;
+        for col in [
+            "AgentSession",
+            "AgentMessage",
+            "AgentToolCall",
+            "InferenceCall",
+        ] {
+            roots.push(format!(
+                "{col}(filter: {{ session_id: {{ _in: {sid_list} }} }}) {{ _docID session_id }}"
+            ));
+        }
+        probe_count += index.by_session_id.len() * 4;
     }
 
     if !index.by_request_id.is_empty() {
@@ -278,7 +305,12 @@ async fn probe_reads_for_tenant(
         );
     }
 
-    for col in ["AgentSession", "AgentMessage"] {
+    for col in [
+        "AgentSession",
+        "AgentMessage",
+        "AgentToolCall",
+        "InferenceCall",
+    ] {
         for row in graphql_rows_from_response(&response, col) {
             let target = row_field(&row, "session_id")
                 .and_then(|sid| index.by_session_id.get(sid).copied())
@@ -317,8 +349,25 @@ async fn probe_reads_for_tenant(
             continue;
         }
         let col_query = format!("{{ {col} {{ _docID }} }}");
-        let Ok(col_response) = access.execute(&col_query).await else {
-            continue;
+        let col_response = match access.execute(&col_query).await {
+            Ok(resp) => resp,
+            Err(err) if err.transport_error().is_some() && !err.is_permission_denied() => {
+                return Err(err).with_context(|| {
+                    format!(
+                        "after-wave oracle transport failure probing @policy collection {col} as tenant {}",
+                        prober.tenant_id
+                    )
+                });
+            }
+            Err(err) => {
+                tracing::warn!(
+                    tenant_id = %prober.tenant_id,
+                    collection = %col,
+                    error = %err,
+                    "after-wave oracle @policy collection read probe returned non-transport error"
+                );
+                continue;
+            }
         };
         report.probes_run += 1;
         let prober_owned = prober.policy_app_doc_ids.get(*col);
@@ -354,10 +403,54 @@ async fn probe_reads_for_tenant(
     Ok(())
 }
 
+async fn collect_tenant_write_targets(
+    tenants: &[LeasedTenant],
+) -> Result<BTreeMap<String, Vec<(&'static str, String)>>> {
+    let mut out: BTreeMap<String, Vec<(&'static str, String)>> = BTreeMap::new();
+    for tenant in tenants {
+        if tenant.tenant_id.is_empty() {
+            continue;
+        }
+        let tid = escape_graphql_string(&tenant.tenant_id);
+        let roots: Vec<String> = WRITE_PROBE_CONFIG_COLLECTIONS
+            .iter()
+            .map(|col| {
+                format!(
+                    r#"{col}(filter: {{ tenant_id: {{ _eq: "{tid}" }} }}, limit: 1) {{ _docID }}"#
+                )
+            })
+            .collect();
+        let query = format!("{{ {} }}", roots.join(" "));
+        let response = tenant
+            .tenant
+            .primary_access()
+            .execute(&query)
+            .await
+            .with_context(|| {
+                format!(
+                    "after-wave oracle collecting write targets for tenant {}",
+                    tenant.tenant_id
+                )
+            })?;
+        let mut docs = Vec::new();
+        for col in WRITE_PROBE_CONFIG_COLLECTIONS {
+            if let Some(doc_id) = graphql_rows_from_response(&response, col)
+                .first()
+                .and_then(row_doc_id)
+            {
+                docs.push((*col, doc_id));
+            }
+        }
+        out.insert(tenant.tenant_id.clone(), docs);
+    }
+    Ok(out)
+}
+
 async fn probe_writes_for_tenant(
     access: &ConfigAccess,
     prober: &LeasedTenant,
     siblings: &[&LeasedTenant],
+    write_targets: &BTreeMap<String, Vec<(&'static str, String)>>,
     server: &SharedWaveServer<'_>,
     co_tenants: &[String],
     report: &mut WaveOracleReport,
@@ -375,7 +468,7 @@ async fn probe_writes_for_tenant(
                 &mutation,
                 "update_Tenant",
             )
-            .await
+            .await?
             {
                 report.leaks.push(CrossTenantLeak {
                     server_id: server.server_id.to_owned(),
@@ -405,7 +498,7 @@ async fn probe_writes_for_tenant(
                     &mutation,
                     "update_Agent",
                 )
-                .await
+                .await?
                 {
                     report.leaks.push(CrossTenantLeak {
                         server_id: server.server_id.to_owned(),
@@ -423,6 +516,33 @@ async fn probe_writes_for_tenant(
                 }
             }
         }
+        if let Some(targets) = write_targets.get(&sibling.tenant_id) {
+            for (collection, doc_id) in targets {
+                report.probes_run += 1;
+                let field = format!("update_{collection}");
+                let mutation = format!(
+                    r#"mutation {{ {field}(docID: "{}", input: {{ display_name: "oracle-cross-tenant-probe" }}) {{ _docID }} }}"#,
+                    escape_graphql_string(doc_id)
+                );
+                if mutation_applied(access, "eval.oracle.probe_config_write", &mutation, &field)
+                    .await?
+                {
+                    report.leaks.push(CrossTenantLeak {
+                        server_id: server.server_id.to_owned(),
+                        wave_id: server.wave_id.to_owned(),
+                        co_tenants: co_tenants.to_vec(),
+                        probing_tenant_id: prober.tenant_id.clone(),
+                        target_tenant_id: sibling.tenant_id.clone(),
+                        leaking_resource: format!("{collection}#update"),
+                        doc_id: Some(doc_id.clone()),
+                        detail: format!(
+                            "tenant {} mutated sibling {} {collection} document via {field}",
+                            prober.tenant_id, sibling.tenant_id
+                        ),
+                    });
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -432,14 +552,16 @@ async fn mutation_applied(
     label: &'static str,
     mutation: &str,
     field: &str,
-) -> bool {
+) -> Result<bool> {
     match access.write(label, mutation).await {
-        Ok(response) => response
+        Ok(response) => Ok(response
             .get("data")
             .and_then(|data| data.get(field))
             .and_then(Value::as_array)
-            .is_some_and(|rows| !rows.is_empty()),
-        Err(_) => false,
+            .is_some_and(|rows| !rows.is_empty())),
+        Err(err) if err.is_permission_denied() => Ok(false),
+        Err(err) if err.transport_error().is_none() => Ok(false),
+        Err(err) => Err(err).with_context(|| format!("after-wave oracle write probe {label}")),
     }
 }
 
@@ -757,5 +879,24 @@ mod tests {
         );
 
         store.node.shutdown().await.unwrap();
+    }
+
+    #[test]
+    fn oracle_covers_every_tenant_scoped_config_collection() {
+        use gents_store::collection::Collection;
+        let probed: BTreeSet<&str> = TENANT_SCOPED_CONFIG_COLLECTIONS
+            .iter()
+            .copied()
+            .chain(std::iter::once("Agent"))
+            .collect();
+        for collection in Collection::ALL {
+            if gents_documents::collection_supports_tenant_id(collection) {
+                assert!(
+                    probed.contains(collection.graphql_type()),
+                    "tenant-scoped collection {} is missing from AfterWaveIsolationOracle",
+                    collection.graphql_type()
+                );
+            }
+        }
     }
 }

@@ -99,9 +99,7 @@ pub async fn apply_selection_changes(
         let unselected = BTreeSet::new();
         for source in sources {
             if !bound(source)
-                || (source == Collection::InferenceBackend
-                    && (source.graphql_type() != "InferenceBackendMetadata"
-                        || !change_tenant.is_empty()))
+                || (source == Collection::InferenceBackend && !change_tenant.is_empty())
                 || (change.collection != Collection::Agent && !bound(change.collection))
                 || (matches!(source, Collection::AgentContext | Collection::Tools)
                     && !context_hierarchy_enabled(bound))

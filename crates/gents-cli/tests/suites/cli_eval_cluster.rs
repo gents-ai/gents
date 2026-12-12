@@ -1211,5 +1211,64 @@ async fn pooled_multi_tenant_waves_isolate_concurrent_trials_and_route_dedicated
         );
     }
 
+    // Even AFTER the shared wave store directories are wiped, retained request
+    // inspection, transcript export, and recollection must succeed for pooled trials.
+    let inspect_edge = test_edge();
+    for pooled_trial in [t_a, t_b, t_b2] {
+        let locator = gents_eval::runner::TrialLocator {
+            trial_node_did: pooled_trial.identity.trial_node_did.clone(),
+            peer_node_dids: Vec::new(),
+            session_id: pooled_trial.identity.session_id.clone(),
+            home_hint: pooled_trial.identity.home_hint.clone(),
+        };
+        let stage_request_ids: Vec<String> = pooled_trial
+            .completion
+            .as_ref()
+            .unwrap()
+            .stages
+            .iter()
+            .filter_map(|s| s.request_id.clone())
+            .collect();
+        let retained_requests = gents_eval::runner::embedded::inspect_retained_requests(
+            &inspect_edge,
+            &runs_dir,
+            &locator,
+            &home.user,
+        )
+        .await
+        .expect("pooled trial retained requests must remain inspectable after wave teardown");
+        assert!(
+            !retained_requests.is_empty(),
+            "pooled trial {} must retain at least one request",
+            pooled_trial.identity.case_id
+        );
+        let transcript = gents_eval::runner::embedded::export_retained_transcript(
+            &inspect_edge,
+            &runs_dir,
+            &locator,
+            &home.user,
+            stage_request_ids,
+            gents_eval::runner::embedded::TranscriptOptions {
+                calls: gents_eval::runner::embedded::TranscriptCalls::Final,
+                redaction:
+                    gents_observe::observe::adapter_projection::ProjectionRedactionMode::Full,
+            },
+        )
+        .await
+        .expect("pooled trial transcript must remain exportable after wave teardown");
+        assert_eq!(
+            transcript.stages.len(),
+            1,
+            "pooled trial {} must export its stage transcript",
+            pooled_trial.identity.case_id
+        );
+        let recollected = executor.recollect(&locator, &[]).await;
+        assert!(
+            recollected.is_some(),
+            "pooled trial {} must remain recollectable after wave teardown",
+            pooled_trial.identity.case_id
+        );
+    }
+
     home.store.node.shutdown().await.unwrap();
 }

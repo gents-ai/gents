@@ -2,7 +2,6 @@ use std::fmt;
 use std::path::Path;
 
 use gents_documents::{EvalCapture, EvalCase, EvalDefinition, EvalFixtureDocument, EvalFixtures};
-use gents_pack::pack::core_packs::StarterBundle;
 use gents_pack::pack::PackManifest;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -11,7 +10,7 @@ use super::wave::{extract_conflict_surface, ConflictSurface};
 use super::ClusterError;
 use crate::runner::harness::{REQUESTS_COLLECTION, SERVER_COLLECTION, URL_TOKEN};
 
-const PACK_INSTALL_COLLECTIONS: [&str; 2] = ["PackInstallation", "PluginSource"];
+const PACK_INSTALL_COLLECTIONS: [&str; 2] = ["PackInstallation", "SourceWorkspace"];
 const NODE_INFRA_COLLECTIONS: [&str; 10] = [
     "InferenceBackend",
     "InferenceBackendMetadata",
@@ -104,6 +103,7 @@ pub enum DedicatedReason {
     FixtureServerRequired,
     NodeInfrastructureFixture { collection: String },
     InheritedNodeOrForensicsFixture { detail: String },
+    WorkspaceFileFixture { detail: String },
 }
 
 impl fmt::Display for DedicatedReason {
@@ -121,6 +121,9 @@ impl fmt::Display for DedicatedReason {
             }
             Self::InheritedNodeOrForensicsFixture { detail } => {
                 write!(f, "inherited-node/forensics/offline fixture ({detail})")
+            }
+            Self::WorkspaceFileFixture { detail } => {
+                write!(f, "workspace file fixture/capture ({detail})")
             }
         }
     }
@@ -213,16 +216,21 @@ pub fn classify_case(
     if ctx.subject_pack_has_plugins {
         reasons.push(DedicatedReason::SubjectPackHasPlugins);
     }
-    let starter = StarterBundle::embedded();
+    for coordinate in &definition.subject.core_packs {
+        push_unique(
+            &mut reasons,
+            DedicatedReason::PackOrWasmInstallFixture {
+                detail: format!("core pack {coordinate}"),
+            },
+        );
+    }
     for coordinate in &definition.subject.enabled_core_packs {
-        let opt_in_dynamic = starter
-            .by_coordinate(coordinate)
-            .is_some_and(|pack| pack.profile == gents_core_packs::StarterProfile::OptInDynamic);
-        if opt_in_dynamic {
-            reasons.push(DedicatedReason::PackOrWasmInstallFixture {
-                detail: format!("enabled opt-in core pack {coordinate}"),
-            });
-        }
+        push_unique(
+            &mut reasons,
+            DedicatedReason::PackOrWasmInstallFixture {
+                detail: format!("enabled core pack {coordinate}"),
+            },
+        );
     }
 
     let mut fixture_server_seen = false;
@@ -330,6 +338,13 @@ fn inspect_fixtures(
             push_unique(
                 reasons,
                 DedicatedReason::PackOrWasmInstallFixture {
+                    detail: format!("fixture file {}", file.path),
+                },
+            );
+        } else {
+            push_unique(
+                reasons,
+                DedicatedReason::WorkspaceFileFixture {
                     detail: format!("fixture file {}", file.path),
                 },
             );
@@ -461,7 +476,35 @@ fn inspect_capture(
                 }
             }
         }
-        EvalCapture::File { .. } | EvalCapture::Runs { .. } => {}
+        EvalCapture::File { glob, .. } => {
+            push_unique(
+                reasons,
+                DedicatedReason::WorkspaceFileFixture {
+                    detail: format!("file capture {glob}"),
+                },
+            );
+        }
+        EvalCapture::Runs {
+            source_collection, ..
+        } => {
+            if let Some(collection) = source_collection.as_deref() {
+                if PACK_INSTALL_COLLECTIONS.contains(&collection) {
+                    push_unique(
+                        reasons,
+                        DedicatedReason::PackOrWasmInstallFixture {
+                            detail: format!("runs source collection {collection}"),
+                        },
+                    );
+                } else if NODE_INFRA_COLLECTIONS.contains(&collection) {
+                    push_unique(
+                        reasons,
+                        DedicatedReason::NodeInfrastructureFixture {
+                            collection: collection.to_owned(),
+                        },
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -652,6 +695,58 @@ mod tests {
                     explicit_opt_out: true,
                     ..Default::default()
                 },
+            ),
+            (
+                "installed_core_pack",
+                json!({ "core_packs": ["gents/script"] }),
+                plain_case("core-pack-installed-case"),
+                EligibilityContext::default(),
+            ),
+            (
+                "enabled_core_pack",
+                json!({ "core_packs": ["gents/script"], "enabled_core_packs": ["gents/script"] }),
+                plain_case("core-pack-enabled-case"),
+                EligibilityContext::default(),
+            ),
+            (
+                "workspace_fixture_file",
+                json!({}),
+                {
+                    let mut c = plain_case("workspace-file-case");
+                    c["fixtures"] = json!({
+                        "files": [{ "path": "notes.txt", "contents": "hello" }]
+                    });
+                    c
+                },
+                EligibilityContext::default(),
+            ),
+            (
+                "file_capture",
+                json!({}),
+                {
+                    let mut c = plain_case("file-capture-case");
+                    c["stages"][0]["capture"] = json!([{
+                        "kind": "file",
+                        "name": "out",
+                        "glob": "result.txt"
+                    }]);
+                    c
+                },
+                EligibilityContext::default(),
+            ),
+            (
+                "runs_infra_source",
+                json!({}),
+                {
+                    let mut c = plain_case("runs-infra-case");
+                    c["stages"][0]["capture"] = json!([{
+                        "kind": "runs",
+                        "name": "r",
+                        "source_collection": "ToolServiceRegistry"
+                    }]);
+                    c
+                },
+                EligibilityContext::default(),
             ),
         ];
 

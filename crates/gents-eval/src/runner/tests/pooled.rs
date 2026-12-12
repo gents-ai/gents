@@ -204,4 +204,33 @@ async fn after_wave_cross_tenant_leak_fails_the_run_immediately() {
             .contains("after-wave cross-tenant isolation oracle detected 1 leak"),
         "expected CrossTenantLeak error, got: {err:#}"
     );
+
+    // Reloading the run must show it is invalidated, and attempting to resume
+    // must be refused so evidence from a leaking wave can never be accepted.
+    let record = crate::load_run(&launching.access, launching.owner(), "run-pooled-leak")
+        .await
+        .unwrap()
+        .expect("run record must exist");
+    assert!(
+        record.invalidated.is_some(),
+        "failed pooled wave must invalidate the run so its evidence is never accepted"
+    );
+    let resume_err = crate::runner::resume(
+        &launching.access,
+        crate::runner::RunLocation {
+            owner: launching.owner(),
+            run_id: "run-pooled-leak",
+            runs_dir: &req.runs_dir,
+        },
+        &executor,
+        &CheckRegistry::builtin(),
+        CancellationToken::new(),
+        &opts,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        format!("{resume_err:#}").contains("invalidated"),
+        "resuming a run invalidated by a pooled wave leak must be refused: {resume_err:#}"
+    );
 }

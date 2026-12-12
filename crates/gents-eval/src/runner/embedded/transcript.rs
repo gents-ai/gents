@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use futures::future::{FutureExt, LocalBoxFuture};
+use futures::future::{BoxFuture, FutureExt};
 use gents_documents::InferenceBackend;
 use gents_loop::provider_call::admission::CallKind;
 use gents_loop::provider_input::ProviderInputCounter;
@@ -31,7 +31,7 @@ use gents_protocol::rendered_request::{
 use gents_protocol::transcript::present_message;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::executor::evidence::{session_requests_with_access, SessionRequest};
@@ -57,7 +57,7 @@ pub struct TranscriptOptions {
     pub redaction: ProjectionRedactionMode,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct TrialTranscript {
     /// Every inference call the trial home recorded, title and compaction
     /// calls included, summed as the run report sums them.
@@ -66,7 +66,7 @@ pub struct TrialTranscript {
 }
 
 /// A total is absent once any call it sums left that count unreported.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenUsage {
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
@@ -75,7 +75,7 @@ pub struct TokenUsage {
     pub cache_creation_input_tokens: Option<u64>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct StageTranscript {
     pub request_id: String,
     pub session_id: Option<String>,
@@ -100,14 +100,14 @@ pub struct StageTranscript {
     pub final_output: Option<AssistantOutput>,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct ToolCallCounts {
     pub total: usize,
     pub by_tool: BTreeMap<String, usize>,
     pub by_state: BTreeMap<String, usize>,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct ContextReductions {
     /// Whether the last inference body was assembled over a compaction or a
     /// provider-context reduction instead of the verbatim session history.
@@ -120,7 +120,7 @@ pub struct ContextReductions {
     pub provider_context_reductions: Vec<Reduction>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Reduction {
     pub key: String,
     pub messages_compacted: i64,
@@ -129,7 +129,7 @@ pub struct Reduction {
     pub created_at: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct ChildRequest {
     pub request_id: String,
     pub session_id: Option<String>,
@@ -140,7 +140,7 @@ pub struct ChildRequest {
     pub transcript_error: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct ProviderCall {
     pub capture_scope: Option<String>,
     pub turn_index: Option<i64>,
@@ -162,7 +162,7 @@ pub struct ProviderCall {
     pub output: Option<AssistantOutput>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AssistantOutput {
     pub sequence: i64,
     pub capture_scope: Option<String>,
@@ -188,6 +188,26 @@ pub async fn export_retained_transcript(
     stage_request_ids: Vec<String>,
     options: TranscriptOptions,
 ) -> Result<TrialTranscript> {
+    if let Some(hint) = locator.home_hint.as_deref() {
+        let trial_dir = super::inspect::retained_trial_dir(runs_dir, hint)?;
+        let pooled_path = trial_dir.join(super::inspect::POOLED_TRANSCRIPT_FILE);
+        if pooled_path.exists() {
+            let bytes = nuclei::task::spawn_blocking(move || std::fs::read(&pooled_path))
+                .await
+                .context("reading persisted pooled trial transcript")?;
+            let mut transcript: TrialTranscript = serde_json::from_slice(&bytes)
+                .context("decoding persisted pooled trial transcript")?;
+            if !stage_request_ids.is_empty() {
+                transcript
+                    .stages
+                    .retain(|stage| stage_request_ids.contains(&stage.request_id));
+            }
+            for stage in &mut transcript.stages {
+                apply_transcript_options(stage, options);
+            }
+            return Ok(transcript);
+        }
+    }
     let session_id = locator.session_id.clone();
     let persisted_scope = locator
         .home_hint
@@ -201,78 +221,131 @@ pub async fn export_retained_transcript(
         locator,
         evaluator,
         move |access, node_did| async move {
-            let backends = trial_backends(&access, &node_did).await?;
-            let mut stages = Vec::with_capacity(stage_request_ids.len());
-            let mut exported_ids = rapidhash::RapidHashSet::default();
-            for request_id in &stage_request_ids {
-                let transcript =
-                    request_transcript(&access, request_id, &backends, options).await?;
-                collect_exported_request_ids(&transcript, &mut exported_ids);
-                stages.push(transcript);
-            }
-            let session_requests =
-                session_requests_with_access(&access, &node_did, &session_id).await?;
-            let follow_ups =
-                stage_follow_up_requests(&stage_request_ids, &session_requests, &exported_ids);
-            for (stage, stage_follow_ups) in stages.iter_mut().zip(follow_ups) {
-                for (request_id, lifecycle_state) in stage_follow_ups {
-                    if !exported_ids.insert(request_id.clone()) {
-                        continue;
-                    }
-                    let fallback_state = (!lifecycle_state.is_empty()).then_some(lifecycle_state);
-                    match request_transcript(&access, &request_id, &backends, options).await {
-                        Ok(exported) => {
-                            collect_exported_request_ids(&exported, &mut exported_ids);
-                            stage.child_requests.push(ChildRequest {
-                                request_id,
-                                session_id: exported
-                                    .session_id
-                                    .clone()
-                                    .or_else(|| Some(session_id.clone())),
-                                lifecycle_state: exported
-                                    .lifecycle_state
-                                    .clone()
-                                    .or(fallback_state),
-                                caused_by_tool_call_id: None,
-                                transcript: Some(Box::new(exported)),
-                                transcript_error: None,
-                            });
-                        }
-                        Err(error) => {
-                            stage.child_requests.push(ChildRequest {
-                                request_id,
-                                session_id: Some(session_id.clone()),
-                                lifecycle_state: fallback_state,
-                                caused_by_tool_call_id: None,
-                                transcript: None,
-                                transcript_error: Some(format!("{error:#}")),
-                            });
-                        }
-                    }
-                }
-            }
-            let mut scope = super::executor::scope::TrialScope::from_record(
+            export_trial_transcript_with_access(
+                &access,
                 &node_did,
                 &session_id,
+                &stage_request_ids,
                 persisted_scope.as_ref(),
-            );
-            scope
-                .stage_request_ids
-                .extend(stage_request_ids.iter().cloned());
-            scope.stage_request_ids.extend(exported_ids.iter().cloned());
-            for stage in &stages {
-                if let Some(agent_did) = stage.agent_did.as_deref().filter(|did| !did.is_empty()) {
-                    scope.agent_dids.insert(agent_did.to_owned());
-                }
-            }
-            Ok(TrialTranscript {
-                usage: trial_token_usage(&access, &scope).await?,
-                stages,
-            })
+                options,
+            )
+            .await
         },
     )
     .await
     .context("exporting retained trial transcripts")
+}
+
+pub(super) async fn export_trial_transcript_with_access(
+    access: &ConfigAccess,
+    node_did: &str,
+    session_id: &str,
+    stage_request_ids: &[String],
+    persisted_scope: Option<&crate::runner::executor::TrialScopeRecord>,
+    options: TranscriptOptions,
+) -> Result<TrialTranscript> {
+    let backends = trial_backends(access, node_did).await?;
+    let mut stages = Vec::with_capacity(stage_request_ids.len());
+    let mut exported_ids = rapidhash::RapidHashSet::default();
+    for request_id in stage_request_ids {
+        let transcript = request_transcript(access, request_id, &backends, options).await?;
+        collect_exported_request_ids(&transcript, &mut exported_ids);
+        stages.push(transcript);
+    }
+    let session_requests = session_requests_with_access(access, node_did, session_id).await?;
+    let follow_ups = stage_follow_up_requests(stage_request_ids, &session_requests, &exported_ids);
+    for (stage, stage_follow_ups) in stages.iter_mut().zip(follow_ups) {
+        for (request_id, lifecycle_state) in stage_follow_ups {
+            if !exported_ids.insert(request_id.clone()) {
+                continue;
+            }
+            let fallback_state = (!lifecycle_state.is_empty()).then_some(lifecycle_state);
+            match request_transcript(access, &request_id, &backends, options).await {
+                Ok(exported) => {
+                    collect_exported_request_ids(&exported, &mut exported_ids);
+                    stage.child_requests.push(ChildRequest {
+                        request_id,
+                        session_id: exported
+                            .session_id
+                            .clone()
+                            .or_else(|| Some(session_id.to_owned())),
+                        lifecycle_state: exported.lifecycle_state.clone().or(fallback_state),
+                        caused_by_tool_call_id: None,
+                        transcript: Some(Box::new(exported)),
+                        transcript_error: None,
+                    });
+                }
+                Err(error) => {
+                    stage.child_requests.push(ChildRequest {
+                        request_id,
+                        session_id: Some(session_id.to_owned()),
+                        lifecycle_state: fallback_state,
+                        caused_by_tool_call_id: None,
+                        transcript: None,
+                        transcript_error: Some(format!("{error:#}")),
+                    });
+                }
+            }
+        }
+    }
+    let mut scope =
+        super::executor::scope::TrialScope::from_record(node_did, session_id, persisted_scope);
+    scope
+        .stage_request_ids
+        .extend(stage_request_ids.iter().cloned());
+    scope.stage_request_ids.extend(exported_ids.iter().cloned());
+    for stage in &stages {
+        if let Some(agent_did) = stage.agent_did.as_deref().filter(|did| !did.is_empty()) {
+            scope.agent_dids.insert(agent_did.to_owned());
+        }
+    }
+    Ok(TrialTranscript {
+        usage: trial_token_usage(access, &scope).await?,
+        stages,
+    })
+}
+
+fn apply_transcript_options(stage: &mut StageTranscript, options: TranscriptOptions) {
+    if options.calls == TranscriptCalls::Final && stage.calls.len() > 1 {
+        let last = stage.calls.pop();
+        stage.calls.clear();
+        if let Some(call) = last {
+            stage.calls.push(call);
+        }
+    }
+    if options.redaction != ProjectionRedactionMode::Full {
+        for call in &mut stage.calls {
+            call.request = redact_body(call.request.take(), options.redaction);
+            if let Some(output) = &mut call.output {
+                redact_output(output, options.redaction);
+            }
+        }
+        for output in &mut stage.outputs {
+            redact_output(output, options.redaction);
+        }
+        if let Some(output) = &mut stage.final_output {
+            redact_output(output, options.redaction);
+        }
+    }
+    for child in &mut stage.child_requests {
+        if let Some(transcript) = child.transcript.as_deref_mut() {
+            apply_transcript_options(transcript, options);
+        }
+    }
+}
+
+fn redact_output(output: &mut AssistantOutput, redaction: ProjectionRedactionMode) {
+    for item in &mut output.wire {
+        *item = redact_conversation(item.take(), redaction);
+    }
+    if let Some(reasoning) = output.reasoning.take() {
+        output.reasoning = Some(
+            match redact_conversation(Value::String(reasoning), redaction) {
+                Value::String(text) => text,
+                other => other.to_string(),
+            },
+        );
+    }
 }
 
 fn collect_exported_request_ids(
@@ -325,7 +398,7 @@ fn request_transcript<'a>(
     request_id: &'a str,
     backends: &'a [InferenceBackend],
     options: TranscriptOptions,
-) -> LocalBoxFuture<'a, Result<StageTranscript>> {
+) -> BoxFuture<'a, Result<StageTranscript>> {
     async move {
         let rows = load_settled_run_timeline_rows(access, request_id, RUN_TIMELINE_SETTLE_BOUND)
             .await
@@ -342,7 +415,7 @@ fn request_transcript<'a>(
         }
         Ok(transcript)
     }
-    .boxed_local()
+    .boxed()
 }
 
 async fn stage_transcript(

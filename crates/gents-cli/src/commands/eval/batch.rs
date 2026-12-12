@@ -112,6 +112,7 @@ pub(super) async fn run(
         );
     }
     let budget = TrialBudget::new(ceiling)?;
+    let wave_budget = TrialBudget::new(ceiling)?;
     let parsed = parse_plan(
         &std::fs::read(&args.plan)
             .with_context(|| format!("reading batch plan {}", args.plan.display()))?,
@@ -128,6 +129,7 @@ pub(super) async fn run(
     }
     let mut options = deps.options.clone();
     options.trial_budget = Some(budget);
+    options.wave_budget = Some(wave_budget);
     let shared = Deps {
         executor: deps.executor,
         registry: deps.registry,

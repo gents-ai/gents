@@ -13,7 +13,11 @@ use gents_store::graphql::escape_graphql_string;
 const MAX_REQUESTS: usize = 1_000;
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
-#[derive(Debug, serde::Serialize)]
+pub(super) const POOLED_REQUESTS_FILE: &str = "pooled_requests.json";
+pub(super) const POOLED_TRANSCRIPT_FILE: &str = "pooled_transcript.json";
+pub(super) const POOLED_EVIDENCE_FILE: &str = "pooled_evidence.json";
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct RetainedRequest {
     pub request_doc_id: String,
     #[serde(flatten)]
@@ -27,6 +31,17 @@ pub async fn inspect_retained_requests(
     locator: &TrialLocator,
     evaluator: &dyn gents_store::identity::NodeIdentity,
 ) -> Result<Vec<RetainedRequest>> {
+    if let Some(hint) = locator.home_hint.as_deref() {
+        let trial_dir = retained_trial_dir(runs_dir, hint)?;
+        let pooled_path = trial_dir.join(POOLED_REQUESTS_FILE);
+        if pooled_path.exists() {
+            let bytes = nuclei::task::spawn_blocking(move || std::fs::read(&pooled_path))
+                .await
+                .context("reading persisted pooled trial requests")?;
+            return serde_json::from_slice(&bytes)
+                .context("decoding persisted pooled trial requests");
+        }
+    }
     read_retained_home(
         edge,
         runs_dir,
@@ -125,7 +140,10 @@ pub(super) fn retained_trial_dir(runs_dir: &Path, hint: &str) -> Result<PathBuf>
     Ok(trial_dir)
 }
 
-async fn read_requests(access: &ConfigAccess, node_did: &str) -> Result<Vec<RetainedRequest>> {
+pub(super) async fn read_requests(
+    access: &ConfigAccess,
+    node_did: &str,
+) -> Result<Vec<RetainedRequest>> {
     let query = format!(
         r#"{{ AgentRequest(
             filter: {{ node_did: {{ _eq: "{}" }} }},

@@ -171,8 +171,30 @@ pub(super) async fn resolve_agent(
         });
     }
     if tenant_scoped_caller {
-        let agent_tenant = field(matching[0], agent::TENANT_ID).unwrap_or("");
-        if agent_tenant.is_empty() || !visible_tenants.contains(&agent_tenant) {
+        let tenant_agent_query = Query::select(
+            Selection::new()
+                .field(agent::AGENT_DID)
+                .field(agent::TENANT_ID)
+                .field(agent::ENABLED),
+        )
+        .filter(Filter::eq(agent::NODE_DID, node_did))
+        .filter(Filter::eq(agent::AGENT_DID, agent_did.as_str()))
+        .filter(Filter::any_of(
+            agent::TENANT_ID,
+            visible_tenants.iter().copied(),
+        ))
+        .limit(2)
+        .render();
+        let scoped_response = access
+            .read(&tenant_agent_query)
+            .await
+            .map_err(RequestOperationError::passthrough_error)?;
+        let scoped_rows = rows(&scoped_response, agent::Doc::NAME);
+        let scoped_valid = scoped_rows.len() == 1
+            && field(&scoped_rows[0], agent::ENABLED) == Some(true)
+            && field(&scoped_rows[0], agent::TENANT_ID)
+                .is_some_and(|tid| !tid.is_empty() && visible_tenants.contains(&tid));
+        if !scoped_valid {
             return Err(RequestOperationError::AgentUnavailable {
                 node_did: node_did.to_owned(),
                 agent_did,
