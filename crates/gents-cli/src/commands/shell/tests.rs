@@ -2164,7 +2164,7 @@ async fn a_first_send_starts_a_session_then_a_turn() {
     node.text(&request, 0, MessageRole::User, "hello").await;
     let said = item(&session, you("hello", "m0", &request.request_id));
     let read = shell.until(is_item).await;
-    assert_eq!(read.last(), Some(&said));
+    assert_eq!(read, [said]);
 }
 
 #[nuclei::test]

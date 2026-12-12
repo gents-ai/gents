@@ -2391,8 +2391,10 @@ impl Source {
             return;
         };
         chat.queue = Some(snapshot);
-        if chat.queued.as_ref() != Some(&entries) {
-            chat.queued = Some(entries.clone());
+        let told = chat.queued.as_deref().unwrap_or(&[]);
+        let changed = told != entries.as_slice();
+        chat.queued = Some(entries.clone());
+        if changed {
             let session = session.to_string();
             self.tell(Update::Queue { session, entries });
         }
