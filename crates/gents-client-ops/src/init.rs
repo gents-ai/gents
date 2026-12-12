@@ -414,7 +414,8 @@ pub async fn init_home_with_core_packs(
             &key,
             &store_lock,
         )
-        .await?;
+        .await?
+        .with_shared_home(gents_shared_home::lifecycle());
         let existing =
             read_init_config(&home_dir)?.context("existing home has no initialized identity")?;
         let identity =
@@ -520,12 +521,14 @@ pub async fn init_home_with_core_packs(
         )?)
         .with_node_identity_did(initialized_identity.node_identity_did.clone())
         .with_node_acp_enabled();
-    node_builder = gents_store::local::document_acp::configure(
+    let shared_home = gents_shared_home::lifecycle();
+    node_builder = gents_store::local::document_acp::configure_with_hooks(
         node_builder,
         &data_dir,
         &store_key,
         document_acp,
         &initialized_identity.identity,
+        Some(shared_home.as_ref()),
     )
     .await
     .map_err(gents_store::local::backend_protection::BackendProtectionError::from)?;
@@ -542,10 +545,11 @@ pub async fn init_home_with_core_packs(
                 fence_route.wrap_relationship_fence(router)
             })),
     );
-    let node_arc = gents_store::local::backend_protection::build_configured(
+    let node_arc = gents_store::local::backend_protection::build_configured_with_hooks(
         node_builder,
         &data_dir,
         document_acp,
+        Some(shared_home.as_ref()),
     )
     .await
     .context("building embedded DefraDB node for init")?;
@@ -1225,6 +1229,7 @@ async fn bootstrap_identity_only_owner(
         data_dir, store_key, store_lock,
     )
     .await?
+    .with_shared_home(gents_shared_home::lifecycle())
     .preflight(store_key, &runtime, document_acp)
     .await?;
     let (node, _admission) = gents::runtime::node_start::start_node(
@@ -1846,7 +1851,6 @@ fn tools_for_package(
             })
         }
     };
-    let privileged = !matches!(tool_package, ToolPackageArg::Minimal);
     Tools {
         tools_id: tools_id.to_string(),
         node_did: node_did.to_string(),
@@ -1864,8 +1868,8 @@ fn tools_for_package(
         remote: None,
         agents: None,
         built_ins: Some(BuiltInTools {
-            enable_goal_tools: privileged.then_some(true),
-            enable_goal_creation: Some(writes),
+            enable_goal_tools: None,
+            enable_goal_creation: None,
             enable_session_history_tool: None,
             enable_memory_tool: None,
             memory_recall: None,

@@ -5776,6 +5776,7 @@ dependencies = [
  "gents-plugin-exec",
  "gents-protocol",
  "gents-session",
+ "gents-shared-home",
  "gents-store",
  "gents-toolcalls",
  "gents-tools",
@@ -5785,8 +5786,6 @@ dependencies = [
  "libc",
  "net",
  "nuclei",
- "objc2-core-foundation",
- "objc2-io-kit",
  "oxc_allocator",
  "oxc_ast",
  "oxc_ast_visit",
@@ -5820,7 +5819,6 @@ dependencies = [
  "uuid",
  "wat",
  "windows-sys 0.61.2",
- "zbus",
 ]
 
 [[package]]
@@ -6002,6 +6000,7 @@ dependencies = [
  "gents-protocol",
  "gents-service",
  "gents-session",
+ "gents-shared-home",
  "gents-shell",
  "gents-store",
  "gents-toolcalls",
@@ -6128,6 +6127,7 @@ dependencies = [
  "gents-protocol",
  "gents-service",
  "gents-session",
+ "gents-shared-home",
  "gents-store",
  "gents-toolcalls",
  "gents-tools",
@@ -6210,6 +6210,7 @@ dependencies = [
  "gents-protocol",
  "gents-service",
  "gents-session",
+ "gents-shared-home",
  "gents-store",
  "gents-toolcalls",
  "gents-tools",
@@ -6498,6 +6499,7 @@ dependencies = [
  "gents-protocol",
  "gents-service",
  "gents-session",
+ "gents-shared-home",
  "gents-store",
  "gents-toolcalls",
  "gents-tools",
@@ -6770,7 +6772,6 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
- "vera-embedded",
 ]
 
 [[package]]
@@ -7026,6 +7027,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "gents-shared-home"
+version = "1.0.0-rc5"
+dependencies = [
+ "acp",
+ "anyhow",
+ "async-trait",
+ "axum",
+ "base64 0.23.1",
+ "commonware-codec",
+ "crypto",
+ "defra-node",
+ "edge",
+ "futures",
+ "gents-lean-contract",
+ "gents-lean-vocab",
+ "gents-protocol",
+ "gents-shared-home",
+ "gents-store",
+ "gents-workspace-hack",
+ "hex",
+ "hkdf 0.12.4",
+ "identity",
+ "net",
+ "nuclei",
+ "objc2-core-foundation",
+ "objc2-io-kit",
+ "p2p",
+ "pinc-crypto",
+ "rand 0.10.3",
+ "rapidhash",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "uuid",
+ "vera-crypto",
+ "vera-embedded",
+ "vera-node",
+ "zbus",
+ "zeroize",
+]
+
+[[package]]
 name = "gents-shell"
 version = "1.0.0-rc5"
 dependencies = [
@@ -7087,7 +7133,6 @@ dependencies = [
  "nuclei",
  "objc2-foundation",
  "p2p",
- "pinc-crypto",
  "query",
  "rand 0.10.3",
  "rapidhash",

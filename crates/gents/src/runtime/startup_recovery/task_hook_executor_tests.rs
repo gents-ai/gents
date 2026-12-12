@@ -237,7 +237,7 @@ async fn generated_task_hook_run_cases_drive_real_host_commands() {
         ));
         let lifecycle = fixture.claimed(Duration::from_secs(120)).await;
         let exec = crate::test_support::runtime::RevokingTaskHookExec {
-            managed: ManagedTaskHookExec::new(dir.path().to_path_buf(), cancellation)
+            managed: ManagedTaskHookExec::new(dir.path().to_path_buf(), cancellation, true)
                 .with_execution_lease(
                     fixture.node.clone(),
                     lifecycle.request().doc_id.clone(),

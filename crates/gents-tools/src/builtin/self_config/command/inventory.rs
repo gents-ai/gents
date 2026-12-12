@@ -41,13 +41,14 @@ pub(super) fn target_resource_name(target: SelfConfigTarget) -> &'static str {
 
 impl ConfigCommandTool {
     /// Usage endpoint reads select no account and expose no credential identity.
+    /// Reads only accounts, backends, profiles and usage visible to the calling
+    /// actor under DefraDB ACP; never substitutes the Node DID.
     pub(super) async fn account_inventory(&self) -> Result<String> {
         use gents_inference::auth::credential::backend_account;
         use gents_inference::backends::provider::BackendProviderOauthExt;
-        use gents_inference::usage_observation::{read_node_usage, UsageTrigger};
+        use gents_inference::usage_observation::{read_usage_as, UsageReadParams, UsageTrigger};
         let node_did = self.node_did.as_str();
-        let access =
-            gents_inference::auth::credential::runtime_credential_access(&self.node, node_did)?;
+        let access = self.core.access()?;
         let accounts = gents_inference::auth::credential::list_accounts(&access, node_did).await?;
         let (backends, profiles) =
             gents_store::config_client::ConfigAccess::transact_local_readonly(
@@ -85,23 +86,22 @@ impl ConfigCommandTool {
                 .collect::<Vec<_>>()
         };
         let now = chrono::Utc::now();
-        let reads = read_node_usage(
+        let reads = read_usage_as(
             &self.usage_cache,
             self.node.clone(),
+            &access,
             node_did,
-            UsageTrigger::Open,
-            None,
-            self.usage_cache.endpoints(),
-            now,
+            UsageReadParams {
+                trigger: UsageTrigger::Open,
+                provider: None,
+                endpoints: self.usage_cache.endpoints(),
+                now,
+            },
         )
         .await?;
-        let refusals = gents_inference::usage_refusal::standing_refusals(
-            &self.core.access()?,
-            node_did,
-            &profiles,
-            now,
-        )
-        .await?;
+        let refusals =
+            gents_inference::usage_refusal::standing_refusals(&access, node_did, &profiles, now)
+                .await?;
         let refused_on = |backend_ids: &[&str]| {
             refusals
                 .iter()
@@ -146,7 +146,7 @@ impl ConfigCommandTool {
         for backend in &backends {
             let state = match backend_account(backend, &accounts) {
                 Some(Some(_)) => continue,
-                Some(None) => "account not on this node",
+                Some(None) => "account unavailable to this caller",
                 None if backend.enabled => "enabled",
                 None => "disabled",
             };
@@ -171,6 +171,60 @@ impl ConfigCommandTool {
             "resource": "accounts",
             "items": items,
             "note": "Read-only. Accounts are managed by the operator with `gents accounts`; a profile may keep its account, use an account-free backend or move to another provider's default account, never to another account of one provider. Usage endpoints are read when due; header-only limits use the latest runtime observation. refusals are the provider usage limits still stopping a profile on that account, from the calls you can read.",
+        }
+        .pretty()
+    }
+
+    /// Provider usage refusals and limits visible to the calling actor under
+    /// DefraDB ACP (`config ["backend", "limits"]`), gated on the `backend`
+    /// self-config category and never switching to the Node DID.
+    pub(super) async fn backend_limits(&self) -> Result<String> {
+        use gents_inference::usage_observation::{read_usage_as, UsageReadParams, UsageTrigger};
+        let node_did = self.node_did.as_str();
+        let access = self.core.access()?;
+        let now = chrono::Utc::now();
+        let profiles: Vec<_> = gents_store::views::read_view(
+            &access,
+            &gents_inference::views::profiles::ProfileList::new(node_did),
+        )
+        .await?
+        .into_iter()
+        .map(|row| row.profile)
+        .collect();
+        let refusals =
+            gents_inference::usage_refusal::standing_refusals(&access, node_did, &profiles, now)
+                .await?;
+        let reads = read_usage_as(
+            &self.usage_cache,
+            self.node.clone(),
+            &access,
+            node_did,
+            UsageReadParams {
+                trigger: UsageTrigger::Open,
+                provider: None,
+                endpoints: self.usage_cache.endpoints(),
+                now,
+            },
+        )
+        .await?;
+        let accounts: Vec<_> = reads
+            .into_iter()
+            .map(|read| {
+                json!({
+                    "label": read.label,
+                    "provider": read.provider,
+                    "limits": read.usage,
+                    "read": read.outcome,
+                })
+            })
+            .collect();
+        ordered! {
+            "resource": "limits",
+            "refusals": refusals
+                .iter()
+                .map(gents_inference::usage_refusal::UsageRefusal::for_agent)
+                .collect::<Vec<_>>(),
+            "accounts": accounts,
         }
         .pretty()
     }

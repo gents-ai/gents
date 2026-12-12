@@ -470,6 +470,14 @@ fn should_read(trigger: UsageTrigger, now: DateTime<Utc>, previous: Option<DateT
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct UsageReadParams<'a> {
+    pub trigger: UsageTrigger,
+    pub provider: Option<&'a str>,
+    pub endpoints: &'a UsageEndpoints,
+    pub now: DateTime<Utc>,
+}
+
 pub async fn read_account_usage(
     cache: &UsageCache,
     node: Arc<EmbeddedNode>,
@@ -479,8 +487,38 @@ pub async fn read_account_usage(
     endpoints: &UsageEndpoints,
     now: DateTime<Utc>,
 ) -> Result<UsageRead> {
-    use crate::backends::provider::BackendProviderKind as Kind;
     let access = crate::auth::credential::runtime_credential_access(&node, node_did)?;
+    read_account_usage_as(
+        cache,
+        node,
+        &access,
+        node_did,
+        backend,
+        UsageReadParams {
+            trigger,
+            provider: None,
+            endpoints,
+            now,
+        },
+    )
+    .await
+}
+
+async fn read_account_usage_as(
+    cache: &UsageCache,
+    node: Arc<EmbeddedNode>,
+    access: &ConfigAccess,
+    node_did: &str,
+    backend: &InferenceBackend,
+    params: UsageReadParams<'_>,
+) -> Result<UsageRead> {
+    let UsageReadParams {
+        trigger,
+        endpoints,
+        now,
+        ..
+    } = params;
+    use crate::backends::provider::BackendProviderKind as Kind;
     let kind = backend.provider_kind;
     if !backend.enabled {
         return Ok(UsageRead::Disabled);
@@ -495,25 +533,38 @@ pub async fn read_account_usage(
     ) {
         return Ok(UsageRead::NotReported);
     }
-    let api_key = match kind {
-        Kind::OpenRouter => match crate::auth::credential::resolve_runtime_backend_auth(
-            &node,
-            node_did,
-            backend.provider_kind,
-            &backend.endpoint,
-            &backend.auth,
-        )
-        .await
-        .and_then(|auth| auth.resolve_api_key())
-        {
-            Ok(Some(key)) => Some(key),
-            _ => return Ok(unavailable("no key")),
-        },
-        _ => None,
-    };
     let mut account = UsageAccount::for_backend(node_did, backend);
-    let Some(target) = target(&access, &account).await? else {
+    let Some(target) = target(access, &account).await? else {
         return Ok(unavailable("no enabled account"));
+    };
+    let api_key = match kind {
+        Kind::OpenRouter => {
+            let resolved_auth = match &backend.auth {
+                BackendAuth::Credential { id, version } => {
+                    let Ok(secret) =
+                        gents_documents::backend_credential::backend_credential_in_txn(access, id)
+                            .await
+                    else {
+                        return Ok(unavailable("no key"));
+                    };
+                    if !secret.matches_binding(node_did, kind.as_str(), &backend.endpoint, version)
+                    {
+                        return Ok(unavailable("no key"));
+                    }
+                    let resolved = secret.secret.into_backend_auth();
+                    if !resolved.suits_provider(kind) {
+                        return Ok(unavailable("no key"));
+                    }
+                    resolved
+                }
+                other => other.clone(),
+            };
+            match resolved_auth.resolve_api_key() {
+                Ok(Some(key)) => Some(key),
+                _ => return Ok(unavailable("no key")),
+            }
+        }
+        _ => None,
     };
     if let UsageAccount::Credential { doc_id, .. } = &mut account {
         *doc_id = target.credential_doc_id.clone();
@@ -665,9 +716,39 @@ pub async fn read_node_usage(
     now: DateTime<Utc>,
 ) -> Result<Vec<AccountUsageRead>> {
     let access = crate::auth::credential::runtime_credential_access(&node, node_did)?;
-    let accounts = crate::auth::credential::list_accounts(&access, node_did).await?;
+    read_usage_as(
+        cache,
+        node,
+        &access,
+        node_did,
+        UsageReadParams {
+            trigger,
+            provider,
+            endpoints,
+            now,
+        },
+    )
+    .await
+}
+
+/// Reads usage strictly for the accounts and backends visible to `access` under DefraDB ACP,
+/// without substituting the Node DID.
+pub async fn read_usage_as(
+    cache: &UsageCache,
+    node: Arc<EmbeddedNode>,
+    access: &ConfigAccess,
+    node_did: &str,
+    params: UsageReadParams<'_>,
+) -> Result<Vec<AccountUsageRead>> {
+    let UsageReadParams {
+        trigger,
+        provider,
+        endpoints,
+        now,
+    } = params;
+    let accounts = crate::auth::credential::list_accounts(access, node_did).await?;
     let backends = access
-        .transact_readonly("usage_observation.read_node", |txn| {
+        .transact_readonly("usage_observation.read_as", |txn| {
             Box::pin(
                 async move { gents_documents::list_inference_backends_in_txn(txn, node_did).await },
             )
@@ -733,14 +814,18 @@ pub async fn read_node_usage(
             if !account_enabled {
                 return entry;
             }
-            let outcome = read_account_usage(
+            let outcome = read_account_usage_as(
                 cache,
                 node.clone(),
+                &access,
                 node_did,
                 &backend,
-                trigger,
-                endpoints,
-                now,
+                UsageReadParams {
+                    trigger,
+                    provider: None,
+                    endpoints,
+                    now,
+                },
             )
             .await
             .unwrap_or_else(|_| unavailable("account unavailable"));
@@ -800,91 +885,6 @@ pub async fn usage_for_backend(
         stored.report.plan.get_or_insert(plan);
     }
     Ok(stored)
-}
-
-pub struct ProviderLimitsTool {
-    pub node: Arc<EmbeddedNode>,
-    pub node_did: String,
-    pub cache: Arc<UsageCache>,
-    /// The calling Agent's own signed access: it reads the usage refusals
-    /// as that Agent (Lean `Identity.ProviderUsageEvidence`).
-    pub evidence: ConfigAccess,
-}
-
-#[derive(Serialize)]
-struct ProviderLimitsOutput<'a> {
-    refusals: Vec<crate::usage_refusal::AgentUsageRefusal<'a>>,
-    accounts: Vec<Value>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProviderLimitsArgs {}
-
-#[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-pub struct ProviderLimitsError(#[from] anyhow::Error);
-
-impl gents_loop::tool::Tool for ProviderLimitsTool {
-    const NAME: &'static str = "provider_limits";
-    type Error = ProviderLimitsError;
-    type Args = ProviderLimitsArgs;
-    type Output = String;
-
-    async fn definition(&self, _prompt: String) -> gents_loop::tool::ToolDefinition {
-        gents_loop::tool::ToolDefinition {
-            name: Self::NAME.into(),
-            description: "Read the provider usage refusals still stopping your profiles, each with its reset when the provider reported one and the call that moves the profile, then this node's provider limits, resets and freshness. Contacts usage endpoints when the last read is older than five minutes; selects no account.".into(),
-            parameters: serde_json::json!({"type":"object", "properties":{}, "additionalProperties":false}),
-        }
-    }
-
-    async fn call(
-        &self,
-        _args: Self::Args,
-        _context: &gents_loop::tool::ToolCallEnvelope,
-    ) -> Result<String, Self::Error> {
-        let now = Utc::now();
-        let profiles: Vec<_> = gents_store::views::read_view(
-            &self.evidence,
-            &crate::views::profiles::ProfileList::new(&self.node_did),
-        )
-        .await
-        .map_err(anyhow::Error::from)?
-        .into_iter()
-        .map(|row| row.profile)
-        .collect();
-        let refusals =
-            crate::usage_refusal::standing_refusals(&self.evidence, &self.node_did, &profiles, now)
-                .await
-                .map_err(anyhow::Error::from)?;
-        let reads = read_node_usage(
-            &self.cache,
-            self.node.clone(),
-            &self.node_did,
-            UsageTrigger::Open,
-            None,
-            self.cache.endpoints(),
-            now,
-        )
-        .await?;
-        let accounts: Vec<_> = reads
-            .into_iter()
-            .map(|read| {
-                serde_json::json!({
-                    "label": read.label, "provider": read.provider, "limits": read.usage, "read": read.outcome,
-                })
-            })
-            .collect();
-        serde_json::to_string(&ProviderLimitsOutput {
-            refusals: refusals
-                .iter()
-                .map(crate::usage_refusal::UsageRefusal::for_agent)
-                .collect(),
-            accounts,
-        })
-        .map_err(|error| ProviderLimitsError(error.into()))
-    }
 }
 
 #[cfg(test)]

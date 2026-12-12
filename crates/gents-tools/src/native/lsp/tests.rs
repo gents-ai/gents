@@ -157,7 +157,29 @@ fn tool_surface_includes_lsp_when_policy_allows() {
         bash: gents_documents::BashMode::Unrestricted,
         ..Default::default()
     };
-    let ceiling = ToolCeiling::readwrite(root.path());
+    let default_ceiling = ToolCeiling::readwrite(root.path());
+    assert!(
+        !default_ceiling.lsp(),
+        "lsp must be off by default in ToolCeiling"
+    );
+    let default_config = AgentToolSurfaceConfig::from_selection(
+        "beh",
+        selection.clone(),
+        &default_ceiling,
+        Vec::new(),
+    )
+    .unwrap();
+    let default_surface =
+        default_config.resolve_with_agent_tools_for_mcp_presence(false, Default::default());
+    assert!(
+        !default_surface
+            .tool_names()
+            .iter()
+            .any(|name| name == "lsp"),
+        "lsp must not be exposed unless the host ceiling explicitly opts in"
+    );
+
+    let ceiling = ToolCeiling::readwrite(root.path()).with_lsp(true);
     let config =
         AgentToolSurfaceConfig::from_selection("beh", selection, &ceiling, Vec::new()).unwrap();
     let surface = config.resolve_with_agent_tools_for_mcp_presence(false, Default::default());
@@ -839,7 +861,7 @@ fn read_only_file_surface_uses_file_tool_root_not_cwd() {
         bash: gents_documents::BashMode::Unrestricted,
         ..Default::default()
     };
-    let ceiling = ToolCeiling::readwrite(root.path());
+    let ceiling = ToolCeiling::readwrite(root.path()).with_lsp(true);
     let config =
         AgentToolSurfaceConfig::from_selection("beh", selection, &ceiling, Vec::new()).unwrap();
     let surface = config.resolve_with_agent_tools_for_mcp_presence(false, Default::default());
@@ -3137,7 +3159,7 @@ fn package_surface(root: &std::path::Path, bash: serde_json::Value) -> crate::su
     AgentToolSurfaceConfig::from_tools_document(
         "lsp-package",
         &tools,
-        &ToolCeiling::readwrite(root),
+        &ToolCeiling::readwrite(root).with_lsp(true),
         Vec::new(),
     )
     .unwrap()

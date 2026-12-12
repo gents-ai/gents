@@ -239,6 +239,16 @@ pub async fn build_configured(
     data: &Path,
     document_acp: DocumentAcp,
 ) -> Result<Arc<defra_node::Node>> {
+    build_configured_with_hooks(builder, data, document_acp, None).await
+}
+
+/// [`build_configured`] with optional shared-home lifecycle hooks.
+pub async fn build_configured_with_hooks(
+    builder: defra_node::NodeBuilder,
+    data: &Path,
+    document_acp: DocumentAcp,
+    shared_home: Option<&dyn document_acp::SharedHomeLifecycle>,
+) -> Result<Arc<defra_node::Node>> {
     let record = document_acp::recorded_deployment(data)?;
     let ids =
         document_acp::policy_ids_for_connection(record.as_ref().map(|record| &record.connection));
@@ -303,13 +313,12 @@ pub async fn build_configured(
         let _ = close_temporary_node(node, data).await;
         return Err(error);
     }
-    #[cfg(feature = "vera")]
-    if let Err(error) = document_acp::keep_bound(data, &node).await {
-        let _ = close_temporary_node(node, data).await;
-        return Err(error.into());
+    if let Some(hooks) = shared_home {
+        if let Err(error) = hooks.on_node_started(data, &node).await {
+            let _ = close_temporary_node(node, data).await;
+            return Err(error.into());
+        }
     }
-    #[cfg(feature = "vera")]
-    document_acp::keep_moved_active(&node);
     Ok(node)
 }
 
@@ -435,6 +444,14 @@ async fn check_lock(data: &Path, lock: &StoreLock) -> Result<PathBuf> {
         return Err(BackendProtectionError::LockMismatch);
     }
     Ok(path)
+}
+
+/// Inputs for initializing a fresh store as a paired backup of a shared home.
+#[cfg(feature = "vera")]
+pub struct PairedDeployment {
+    pub account: identity::Did,
+    pub deployment: document_acp::Deployment,
+    pub device: vera_embedded::DeviceKey,
 }
 
 /// A fresh origin is observed while the caller holds the store's actual lock.
@@ -674,31 +691,45 @@ impl<'a> FreshBackendStore<'a> {
         self.finish(key, deployment, ids, document_acp).await
     }
 
-    /// The home of a device paired with a shared home, created from what
-    /// the active device's `pairing` gave it: the same store, schema and
-    /// records as any new home, with this device following the active one.
-    /// The pairing's registration of `node` is checked against its account
-    /// before anything is kept, and the home's node starts once as a backup,
-    /// catching up with the active device, before the home is recorded.
+    /// The home's data directory.
+    pub fn data_path(&self) -> &Path {
+        &self.data
+    }
+
+    /// Initialize a fresh home as a paired device of a shared home, delegating
+    /// pairing-specific key persistence and listener recording to `keep`.
     #[cfg(feature = "vera")]
-    pub async fn initialize_paired(
+    pub async fn initialize_paired_with<F>(
         self,
         key: &StoreKey,
         node: &Arc<dyn NodeIdentity>,
-        pairing: document_acp::Pairing,
-    ) -> Result<()> {
+        paired: PairedDeployment,
+        hooks: &dyn document_acp::SharedHomeLifecycle,
+        keep: F,
+    ) -> Result<()>
+    where
+        F: FnOnce(
+            document_acp::Deployment,
+            &defra_node::Node,
+        ) -> futures::future::BoxFuture<
+            '_,
+            std::result::Result<document_acp::Deployment, DocumentAcpError>,
+        >,
+    {
+        let PairedDeployment {
+            account,
+            deployment,
+            device,
+        } = paired;
         let did = node_did(node)?;
-        let account = pairing.account().clone();
         if account.as_str() == did {
             return Err(BackendProtectionError::NodeOwnedNodeAcp);
         }
-        let paired = document_acp::paired_home(&self.data, pairing, &did)?;
-        let scope = paired
-            .deployment()
+        let scope = deployment
             .transport
             .clone()
             .ok_or(BackendProtectionError::InvalidProvenance)?;
-        let ids = document_acp::policy_ids_for_connection(Some(&paired.deployment().connection));
+        let ids = document_acp::policy_ids_for_connection(Some(&deployment.connection));
         let builder = super::store_key::persistent_builder(
             &self.data,
             key,
@@ -713,13 +744,14 @@ impl<'a> FreshBackendStore<'a> {
             &self.data,
             key,
             node,
-            paired.deployment(),
-            paired.device(),
+            &deployment,
+            device,
+            hooks,
         )
         .await?;
         let started = Arc::new(start(builder).await?);
         let result: Result<_> = async {
-            let deployment = paired.keep(&self.data, key, &started).await?;
+            let deployment = keep(deployment, &started).await?;
             let mut extensions =
                 crate::node_extension::Extensions::of(Arc::new(document_acp::BoundPolicyIds(ids)));
             extensions.attach(Arc::new(scope))?;
@@ -823,6 +855,7 @@ pub struct ProtectedBackendStore<'a> {
     _lock: &'a StoreLock,
     durability: storage::backends::DurabilityMode,
     owing: Owing,
+    shared_home: Option<Arc<dyn document_acp::SharedHomeLifecycle>>,
 }
 
 impl<'a> ProtectedBackendStore<'a> {
@@ -849,12 +882,24 @@ impl<'a> ProtectedBackendStore<'a> {
             _lock: lock,
             durability: storage::backends::DurabilityMode::Immediate,
             owing: Owing::default(),
+            shared_home: None,
         })
     }
 
     #[must_use]
     pub fn with_durability(mut self, durability: storage::backends::DurabilityMode) -> Self {
         self.durability = durability;
+        self
+    }
+
+    /// Attach shared-home lifecycle hooks for opening a shared embedded-Vera
+    /// home.
+    #[must_use]
+    pub fn with_shared_home(
+        mut self,
+        lifecycle: Arc<dyn document_acp::SharedHomeLifecycle>,
+    ) -> Self {
+        self.shared_home = Some(lifecycle);
         self
     }
 
@@ -942,9 +987,12 @@ impl<'a> ProtectedBackendStore<'a> {
                 error => error,
             })?;
             closed?;
-            #[cfg(feature = "vera")]
             if document_acp == DocumentAcp::Vera {
-                document_acp::settle_learned_holder(&self.data, key, identity).await?;
+                if let Some(hooks) = self.shared_home.as_deref() {
+                    hooks
+                        .settle_learned_holder(&self.data, key, identity)
+                        .await?;
+                }
             }
             if !stamped {
                 super::store_compat::record_compatible(&self.data, ids)?;
@@ -987,13 +1035,6 @@ impl ProtectedBackendStore<'_> {
     /// names. A shared home whose node refuses that part for the term it
     /// holds has its record settled and starts once more in the part it
     /// then names (`DeviceRole.settle`).
-    #[cfg_attr(
-        not(feature = "vera"),
-        expect(
-            clippy::never_loop,
-            reason = "only a Vera home starts again in a settled part"
-        )
-    )]
     async fn start_preflight(
         &self,
         key: &StoreKey,
@@ -1001,7 +1042,7 @@ impl ProtectedBackendStore<'_> {
         did: &str,
         document_acp: DocumentAcp,
     ) -> Result<Arc<defra_node::Node>> {
-        #[cfg(feature = "vera")]
+        let hooks = self.shared_home.as_deref();
         let mut settled = false;
         loop {
             let builder = super::store_key::persistent_builder(
@@ -1017,24 +1058,36 @@ impl ProtectedBackendStore<'_> {
                 Ok(edge) => builder.with_edge(edge),
                 Err(_) => builder,
             };
-            #[cfg(feature = "vera")]
-            document_acp::await_port(&self.data, did).await?;
-            let builder =
-                document_acp::configure_preflight(builder, &self.data, key, document_acp, node)
-                    .await?;
-            match build_configured(builder, &self.data, document_acp).await {
-                #[cfg(feature = "vera")]
-                Err(BackendProtectionError::Node(error))
-                    if !settled
-                        && document_acp::settle_refused(&self.data, key, node, &error).await? =>
-                {
-                    settled = true;
+            if let Some(hooks) = hooks {
+                hooks.await_port(&self.data, did).await?;
+            }
+            let builder = document_acp::configure_preflight(
+                builder,
+                &self.data,
+                key,
+                document_acp,
+                node,
+                hooks,
+            )
+            .await?;
+            match build_configured_with_hooks(builder, &self.data, document_acp, hooks).await {
+                Err(BackendProtectionError::Node(error)) if !settled => {
+                    let retry = match hooks {
+                        Some(hooks) => hooks.settle_refused(&self.data, key, node, &error).await?,
+                        None => false,
+                    };
+                    if retry {
+                        settled = true;
+                    } else {
+                        return Err(BackendProtectionError::Node(error));
+                    }
                 }
                 Ok(started) => {
-                    #[cfg(feature = "vera")]
-                    if let Err(error) = document_acp::settle_started(&self.data) {
-                        let _ = close_temporary_node(started, &self.data).await;
-                        return Err(error.into());
+                    if let Some(hooks) = hooks {
+                        if let Err(error) = hooks.settle_started(&self.data) {
+                            let _ = close_temporary_node(started, &self.data).await;
+                            return Err(error.into());
+                        }
                     }
                     return Ok(started);
                 }
@@ -1055,23 +1108,12 @@ pub struct PreflightProtectedBackendStore<'a> {
 }
 
 impl PreflightProtectedBackendStore<'_> {
-    #[cfg(feature = "vera")]
-    pub fn device_desk(&self, key: &StoreKey) -> Result<Option<document_acp::HomeDesk>> {
-        if self.document_acp != DocumentAcp::Vera {
-            return Ok(None);
-        }
-        Ok(document_acp::HomeDesk::open(&self.store.data, key)?)
+    pub fn data_path(&self) -> &Path {
+        &self.store.data
     }
 
-    #[cfg(feature = "vera")]
-    pub async fn device_desk_async(
-        &self,
-        key: &StoreKey,
-    ) -> Result<Option<document_acp::HomeDesk>> {
-        if self.document_acp != DocumentAcp::Vera {
-            return Ok(None);
-        }
-        Ok(document_acp::HomeDesk::open_async(self.store.data.clone(), key.duplicate()).await?)
+    pub fn document_acp(&self) -> DocumentAcp {
+        self.document_acp
     }
 
     /// Size the served node's store memory; the preflight check itself
@@ -1130,13 +1172,6 @@ impl PreflightProtectedBackendStore<'_> {
         Ok(started)
     }
 
-    #[cfg_attr(
-        not(feature = "vera"),
-        expect(
-            clippy::never_loop,
-            reason = "only a Vera home starts again in a settled part"
-        )
-    )]
     async fn start_node_with_plugins<F>(
         self,
         key: &StoreKey,
@@ -1148,7 +1183,7 @@ impl PreflightProtectedBackendStore<'_> {
     where
         F: FnMut(defra_node::NodeBuilder) -> defra_node::NodeBuilder + Send,
     {
-        #[cfg(feature = "vera")]
+        let hooks = self.store.shared_home.as_deref();
         let mut settled = false;
         loop {
             let projection = super::document_projector_with_installed_plugins(
@@ -1169,14 +1204,16 @@ impl PreflightProtectedBackendStore<'_> {
                 Some(edge) => builder.with_edge(edge),
                 None => builder,
             };
-            #[cfg(feature = "vera")]
-            document_acp::await_port(&self.store.data, runtime.did()).await?;
-            let builder = document_acp::configure(
+            if let Some(hooks) = hooks {
+                hooks.await_port(&self.store.data, runtime.did()).await?;
+            }
+            let builder = document_acp::configure_with_hooks(
                 builder,
                 &self.store.data,
                 key,
                 self.document_acp,
                 &runtime,
+                hooks,
             )
             .await?;
             let builder = configure(builder);
@@ -1184,25 +1221,30 @@ impl PreflightProtectedBackendStore<'_> {
                 Some(gate) => builder.with_replica_registration(gate.registration()),
                 None => builder,
             };
-            match build_configured(builder, &self.store.data, self.document_acp).await {
-                #[cfg(feature = "vera")]
-                Err(BackendProtectionError::Node(error))
-                    if !settled
-                        && document_acp::settle_refused(
-                            &self.store.data,
-                            key,
-                            &runtime,
-                            &error,
-                        )
-                        .await? =>
-                {
-                    settled = true;
+            match build_configured_with_hooks(builder, &self.store.data, self.document_acp, hooks)
+                .await
+            {
+                Err(BackendProtectionError::Node(error)) if !settled => {
+                    let retry = match hooks {
+                        Some(hooks) => {
+                            hooks
+                                .settle_refused(&self.store.data, key, &runtime, &error)
+                                .await?
+                        }
+                        None => false,
+                    };
+                    if retry {
+                        settled = true;
+                    } else {
+                        return Err(BackendProtectionError::Node(error));
+                    }
                 }
                 Ok(node) => {
-                    #[cfg(feature = "vera")]
-                    if let Err(error) = document_acp::settle_started(&self.store.data) {
-                        let _ = close_temporary_node(node, &self.store.data).await;
-                        return Err(error.into());
+                    if let Some(hooks) = hooks {
+                        if let Err(error) = hooks.settle_started(&self.store.data) {
+                            let _ = close_temporary_node(node, &self.store.data).await;
+                            return Err(error.into());
+                        }
                     }
                     if let Err(error) = validate_binding(&node).await {
                         let _ = close_temporary_node(node, &self.store.data).await;

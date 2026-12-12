@@ -7,7 +7,7 @@ use axum::{
     Json,
 };
 use defra_http::ExtractIdentity;
-use gents_store::local::document_acp::{AccountRecoveryApproval, DocumentAcpError, HomeDesk};
+use gents_shared_home::{AccountRecoveryApproval, DocumentAcpError, HomeDesk};
 
 use super::{access::failure, private_reader::private, router::RuntimeHttpState};
 

@@ -27,7 +27,7 @@ async fn an_interrupt_cancels_ordinary_phases_before_launch_but_not_cleanup() {
     let touch = |name: &str| format!("touch {}", marker(name).display());
     let cancellation = TaskHookCancellation::default();
     cancellation.interrupt();
-    let exec = ManagedTaskHookExec::new(directory.path().to_path_buf(), cancellation.clone());
+    let exec = ManagedTaskHookExec::new(directory.path().to_path_buf(), cancellation.clone(), true);
 
     let before = exec
         .attempt(&hook("prepare", &["sh", "-c", &touch("prepare")], Some(30)))
@@ -88,7 +88,7 @@ async fn an_interrupt_stops_a_running_hook() {
         .open_sender(&started)
         .unwrap();
     let cancellation = TaskHookCancellation::default();
-    let exec = ManagedTaskHookExec::new(directory.path().to_path_buf(), cancellation.clone());
+    let exec = ManagedTaskHookExec::new(directory.path().to_path_buf(), cancellation.clone(), true);
     let started_arg = started.to_string_lossy().into_owned();
     let finished_arg = finished.to_string_lossy().into_owned();
     let held = hook(

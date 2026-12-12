@@ -79,7 +79,7 @@ pub(super) fn initial_administration(shared: bool) -> Administration {
 /// The deployment a home's device deals: administered as
 /// [`initial_administration`] decides, with `dealer`, the transport key of
 /// the device that deals it, in a shared home's genesis device list.
-pub(super) fn deployment(
+pub fn deployment(
     node_did: &str,
     account: Option<&identity::Did>,
     dealer: Option<&DeviceKey>,
@@ -360,7 +360,7 @@ pub(super) struct Place<'a> {
 /// The address `node`'s consensus listener bound, with the port the system
 /// chose for port 0. A shared home keeps it, so the address its other
 /// devices list stays valid across restarts.
-pub(super) fn bound_listen(node: &defra_node::Node) -> Result<SocketAddr, super::DocumentAcpError> {
+pub fn bound_listen(node: &defra_node::Node) -> Result<SocketAddr, super::DocumentAcpError> {
     node.embedded_vera_consensus_addr()
         .ok_or(super::DocumentAcpError::Unavailable)
 }
@@ -376,31 +376,8 @@ pub(super) fn listener_taken(error: &defra_node::Error) -> bool {
     )
 }
 
-/// How the home's node answered a new device list.
-///
-/// External premise: `HostError::DevicesElapsed` is a set the node did not
-/// answer within its deadline, after which it may hold either list and
-/// asking again sets it; `HostError::Devices` leaves the list the node held;
-/// every other error of the call is of a node that no longer runs.
-pub(super) fn set_outcome(error: &defra_node::Error) -> super::device_sync::SetOutcome {
-    use super::device_sync::SetOutcome;
-    use vera_embedded::{DeviceRefusal, HostError};
-    match error {
-        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::DevicesElapsed(
-            _,
-        ))) => SetOutcome::Elapsed,
-        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::Devices(
-            DeviceRefusal::Stopped,
-        ))) => SetOutcome::Stopped,
-        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::Devices(_))) => {
-            SetOutcome::Refused
-        }
-        _ => SetOutcome::Stopped,
-    }
-}
-
 /// What a person reads when the home's node did not take a new device list.
-pub(super) fn devices_refused(error: defra_node::Error) -> super::DocumentAcpError {
+pub fn devices_refused(error: defra_node::Error) -> super::DocumentAcpError {
     use super::DocumentAcpError;
     use vera_embedded::{DeviceRefusal, HostError};
     match error {
@@ -420,7 +397,7 @@ pub(super) fn devices_refused(error: defra_node::Error) -> super::DocumentAcpErr
 }
 
 /// The transport key of `device` as a home's device list names it.
-pub(super) fn transport_key(device: &DeviceKey) -> String {
+pub fn transport_key(device: &DeviceKey) -> String {
     use commonware_codec::Encode as _;
     hex::encode(device.public_key().encode())
 }
@@ -451,10 +428,7 @@ fn switching(
 /// The devices of `devices` other than the one whose Node is `own`, as the
 /// running node of that device admits them. A list that names `own` other
 /// than once, or names a key that does not decode, is damaged.
-pub(super) fn others(
-    devices: &[HomeDevice],
-    own: &str,
-) -> Result<Vec<Device>, super::DocumentAcpError> {
+pub fn others(devices: &[HomeDevice], own: &str) -> Result<Vec<Device>, super::DocumentAcpError> {
     if devices.iter().filter(|listed| listed.node == own).count() != 1 {
         return Err(super::DocumentAcpError::DevicesDamaged);
     }
@@ -473,7 +447,7 @@ fn listed_device(listed: &HomeDevice) -> Result<Device, super::DocumentAcpError>
 }
 
 /// The transport key a home's device list names as `key`.
-pub(super) fn device_key(key: &str) -> Result<vera_embedded::PublicKey, super::DocumentAcpError> {
+pub fn device_key(key: &str) -> Result<vera_embedded::PublicKey, super::DocumentAcpError> {
     use commonware_codec::DecodeExt as _;
     hex::decode(key)
         .ok()
@@ -484,7 +458,7 @@ pub(super) fn device_key(key: &str) -> Result<vera_embedded::PublicKey, super::D
 }
 
 /// A new device key for a new home's device.
-pub(super) fn new_device() -> Result<DeviceKey, super::DocumentAcpError> {
+pub fn new_device() -> Result<DeviceKey, super::DocumentAcpError> {
     DeviceKey::generate()
         .map_err(|source| super::DocumentAcpError::KeysNotCreated(Box::new(source)))
 }
@@ -646,7 +620,7 @@ pub(super) async fn keep_keys(
 
 /// Keep what a paired backup holds of its home: its `device` key and the
 /// home's `deployment`, so it can take the home over later.
-pub(super) async fn keep_paired(
+pub async fn keep_paired(
     device: DeviceKey,
     deployment: vera_embedded::SoloDeployment,
     key: &StoreKey,
@@ -670,7 +644,7 @@ pub(super) async fn keep_paired(
 /// What the home at `data` keeps with its store key `key`: its device key
 /// and the deployment's signing material, which a backup keeps for a
 /// takeover.
-pub(super) fn held(
+pub fn held(
     data: &Path,
     key: &StoreKey,
 ) -> Result<(DeviceKey, Option<vera_embedded::SoloDeployment>), super::DocumentAcpError> {
@@ -678,16 +652,5 @@ pub(super) fn held(
         .and_then(|deployment| deployment.keys)
         .ok_or(super::DocumentAcpError::KeysMissing)?;
     let held = held_keys::load(held, key, &super::vera_dir(data))?;
-    Ok((held.device, held.deployment))
-}
-
-/// What the home keeps in `held`, as [`keep_keys`] or [`keep_paired`] kept it.
-#[cfg(test)]
-pub(super) fn load_held(
-    held: super::HeldKeys,
-    key: &StoreKey,
-    root: &Path,
-) -> Result<(DeviceKey, Option<vera_embedded::SoloDeployment>), super::DocumentAcpError> {
-    let held = held_keys::load(held, key, root)?;
     Ok((held.device, held.deployment))
 }

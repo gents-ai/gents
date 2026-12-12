@@ -669,6 +669,10 @@ impl SpyCommandHost {
 }
 
 impl CommandHost for SpyCommandHost {
+    fn allows_bash_write(&self) -> bool {
+        true
+    }
+
     fn command_root(&self) -> BoxFuture<'_, anyhow::Result<PathBuf>> {
         let root = self.root.path().to_path_buf();
         Box::pin(async move { Ok(root) })

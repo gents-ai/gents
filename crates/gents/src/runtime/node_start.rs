@@ -95,13 +95,13 @@ async fn start_with_plugins(
     plugins: Vec<gents_store::local::ProjectedPlugin>,
 ) -> Result<(Arc<defra_node::Node>, BackendAdmission)> {
     #[cfg(feature = "vera")]
-    let desk = preflight.device_desk_async(key).await?.map(Arc::new);
+    let desk = gents_shared_home::HomeDesk::open_preflight_async(&preflight, key)
+        .await?
+        .map(Arc::new);
     #[cfg(feature = "vera")]
     let handler = if p2p.is_some() {
         desk.as_ref().map(|desk| {
-            Arc::new(gents_p2p::device_channel::DeviceChannelHandler::new(
-                desk.clone(),
-            ))
+            Arc::new(gents_shared_home::device_channel::DeviceChannelHandler::new(desk.clone()))
         })
     } else {
         None
@@ -132,8 +132,8 @@ async fn start_with_plugins(
                 }
                 #[cfg(feature = "vera")]
                 if let Some(handler) = handler.clone() {
-                    builder =
-                        builder.with_stream_protocol(gents_p2p::device_channel::PROTOCOL, handler);
+                    builder = builder
+                        .with_stream_protocol(gents_shared_home::device_channel::PROTOCOL, handler);
                 }
                 builder
             },

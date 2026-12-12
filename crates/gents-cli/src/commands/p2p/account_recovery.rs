@@ -1,6 +1,6 @@
 use anyhow::{ensure, Result};
 use gents_service::home_state::{cli_identity_paths, resolve_graphql_endpoint, resolve_home_dir};
-use gents_store::config_client::account_recovery::RecoveryExpectation;
+use gents_shared_home::RecoveryExpectation;
 
 use crate::cli::args::RecoverDeviceArgs;
 
@@ -28,14 +28,14 @@ pub(super) async fn recover_device(args: RecoverDeviceArgs) -> Result<()> {
     let home_dir = resolve_home_dir(args.home.as_deref());
     let client_paths = cli_identity_paths(&home_dir)?;
     let endpoint = resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;
-    let receipt = endpoint
-        .recover_home_with_account(
-            &client_paths,
-            &RecoveryExpectation {
-                genesis: args.expected_genesis,
-                holder: args.expected_holder,
-            },
-        )
-        .await?;
+    let receipt = gents_shared_home::recover_home_with_account(
+        &endpoint,
+        &client_paths,
+        &RecoveryExpectation {
+            genesis: args.expected_genesis,
+            holder: args.expected_holder,
+        },
+    )
+    .await?;
     crate::print_json(&receipt)
 }

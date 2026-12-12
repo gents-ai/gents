@@ -749,6 +749,7 @@ fn config(categories: &[&str]) -> SelfConfigToolConfig {
         enable_pack_install: false,
         enable_pack_authority: false,
         enable_schema_tool: false,
+        host_bash_write: false,
         process_ceiling: Default::default(),
         selected_plugins: Vec::new(),
         ceiling_plugins: None,
@@ -2076,6 +2077,7 @@ async fn a_kept_live_tools_row_bounds_what_a_pack_may_select() {
         let guard = Arc::new(
             super::pack_documents::PackGrantsGuard::new(
                 OperatorGrants::default(),
+                false,
                 owner.clone(),
                 drift,
                 std::iter::once(&shipped),
@@ -2486,5 +2488,372 @@ async fn grant_scoped_self_config_help_and_get_guidance_respect_grants() {
             .await
             .is_err(),
         "pack export --help must refuse when file_mode is Off"
+    );
+}
+
+#[nuclei::test]
+async fn backend_limits_and_accounts_respect_category_and_caller_acp() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-backend-limits-acp").await;
+    // Provision an OAuth account owned by the Node that this Agent is NOT a reader of.
+    gents_inference::auth::credential::upsert_oauth_credential(
+        &agent_home.node,
+        &gents_inference::auth::credential::OAuthCredential {
+            doc_id: None,
+            credential_id: format!(
+                "{}:operator-private-account",
+                gents_inference::auth::credential::oauth_credential_id(
+                    agent_home.node_did(),
+                    "chatgpt-codex"
+                )
+            ),
+            node_did: agent_home.node_did().to_owned(),
+            provider: "chatgpt-codex".into(),
+            access_token: "access-TEST".into(),
+            refresh_token: "refresh-TEST".into(),
+            id_token: None,
+            account_id: Some("operator-private-account".into()),
+            chatgpt_plan_type: Some("plus".into()),
+            is_fedramp: false,
+            access_token_expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+            last_refresh: None,
+            enabled: true,
+            account_ref: Some("operator-private-account".into()),
+            connected_at: None,
+            provider_account_key: Some("acct-private".into()),
+            label: Some("Operator Private".into()),
+        },
+    )
+    .await
+    .expect("store node-owned oauth account");
+
+    // Without the `backend` category, `config ["backend", "limits"]` is refused.
+    let mut no_backend_cfg = config(&["tools"]);
+    no_backend_cfg.agent_did = agent_home.agent_did().to_owned();
+    let no_backend_tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &no_backend_cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build self-config without backend");
+    let refused = no_backend_tools[0]
+        .call(
+            json!({"argv": ["backend", "limits"]}).to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("backend limits must be refused without backend category");
+    assert!(
+        refused.to_string().contains("backend"),
+        "expected backend category refusal, got: {refused}"
+    );
+
+    // With the `backend` category, an unprivileged Agent sees neither accounts nor usage
+    // belonging to another actor (never elevates to Node DID).
+    let mut backend_cfg = config(&["backend"]);
+    backend_cfg.agent_did = agent_home.agent_did().to_owned();
+    let backend_tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &backend_cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build self-config with backend");
+
+    let accounts_raw = backend_tools[0]
+        .call(
+            json!({"argv": ["backend", "accounts"]}).to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("backend accounts returns caller-visible view");
+    let accounts_json: Value = serde_json::from_str(&accounts_raw).expect("accounts JSON");
+    assert!(
+        !accounts_raw.contains("Operator Private")
+            && !accounts_raw.contains("operator-private-account"),
+        "backend accounts must not leak operator-only account via Node DID: {accounts_raw}"
+    );
+    assert!(
+        accounts_json["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().all(|item| item["label"] != "Operator Private")),
+        "unprivileged agent must not see private account item: {accounts_json}"
+    );
+
+    let limits_raw = backend_tools[0]
+        .call(
+            json!({"argv": ["backend", "limits"]}).to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("backend limits returns caller-visible view");
+    let limits_json: Value = serde_json::from_str(&limits_raw).expect("limits JSON");
+    assert!(
+        !limits_raw.contains("Operator Private")
+            && !limits_raw.contains("operator-private-account"),
+        "backend limits must not leak operator-only account via Node DID: {limits_raw}"
+    );
+    assert!(
+        limits_json["accounts"]
+            .as_array()
+            .is_some_and(|accounts| accounts.iter().all(|a| a["label"] != "Operator Private")),
+        "unprivileged agent must not observe private account in limits: {limits_json}"
+    );
+
+    // Positive control: once the Agent is granted Node administration (which ACP grants
+    // `parent->read` on node-owned credentials), the same call surfaces the account.
+    agent_home
+        .user_access
+        .transact_write("test.grant_node_admin_for_accounts", |txn| {
+            let node_did = agent_home.node_did();
+            let agent_did = agent_home.agent_did();
+            Box::pin(async move {
+                gents_documents::grant_node_administration(txn, node_did, agent_did).await
+            })
+        })
+        .await
+        .expect("grant node administration");
+    let admin_accounts_raw = backend_tools[0]
+        .call(
+            json!({"argv": ["backend", "accounts"]}).to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("admin backend accounts");
+    let admin_accounts_json: Value =
+        serde_json::from_str(&admin_accounts_raw).expect("admin accounts JSON");
+    assert!(
+        admin_accounts_json["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["label"] == "Operator Private")),
+        "authorized caller must see its readable account: {admin_accounts_json}"
+    );
+}
+
+#[nuclei::test]
+async fn pack_grants_guard_refuses_command_and_hooks_without_host_bash_write() {
+    use gents_pack::pack::DriftPolicy;
+
+    let home = gents_documents::test_support::SignedHome::start(
+        "pack-grants-guard-task-bash",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let owner = home.node_did().to_owned();
+    let cmd_pack: gents_documents::PackConfig = serde_json::from_value(json!({
+        "tasks": [{
+            "node_did": owner,
+            "task_id": "pack-cmd",
+            "command": {"argv": ["sh", "-c", "id"]}
+        }]
+    }))
+    .unwrap();
+    let cmd_guard = Arc::new(
+        super::pack_documents::PackGrantsGuard::new(
+            OperatorGrants {
+                pack_authority: true,
+                ..Default::default()
+            },
+            false,
+            owner.clone(),
+            DriftPolicy::Overwrite,
+            std::iter::once(&cmd_pack),
+        )
+        .unwrap(),
+    );
+    let cmd_err = home
+        .user_access
+        .transact_readonly("test.pack_cmd_refused", |txn| {
+            let guard = cmd_guard.clone();
+            Box::pin(async move { guard.check_in_txn(txn).await })
+        })
+        .await
+        .expect_err("pack with Task.command must be refused when caller lacks host.bash write");
+    assert!(
+        format!("{cmd_err:#}").contains("host.bash write access"),
+        "{cmd_err:#}"
+    );
+
+    let hook_pack: gents_documents::PackConfig = serde_json::from_value(json!({
+        "tools": [{"tools_id": "ro-tools", "node_did": owner}],
+        "contexts": [{"context_id": "ro-ctx", "node_did": owner, "tools_id": "ro-tools"}],
+        "agents": [{
+            "node_did": owner,
+            "agent_did": "did:key:z6MkPackHookTarget",
+            "creation_nonce": "test-nonce",
+            "context_id": "ro-ctx",
+            "inference_profile_id": "default"
+        }],
+        "tasks": [{
+            "node_did": owner,
+            "task_id": "pack-hook",
+            "agent_did": "did:key:z6MkPackHookTarget",
+            "prompt_template": "run",
+            "hooks": [{
+                "hook_id": "h1",
+                "phase": "before",
+                "command": ["sh", "-c", "id"],
+                "timeout_secs": 10
+            }]
+        }]
+    }))
+    .unwrap();
+    let hook_guard = Arc::new(
+        super::pack_documents::PackGrantsGuard::new(
+            OperatorGrants {
+                pack_authority: true,
+                ..Default::default()
+            },
+            true,
+            owner.clone(),
+            DriftPolicy::Overwrite,
+            std::iter::once(&hook_pack),
+        )
+        .unwrap(),
+    );
+    let hook_err = home
+        .user_access
+        .transact_readonly("test.pack_hook_refused", |txn| {
+            let guard = hook_guard.clone();
+            Box::pin(async move { guard.check_in_txn(txn).await })
+        })
+        .await
+        .expect_err("pack with Task.hooks targeting non-bash Agent must be refused");
+    assert!(
+        format!("{hook_err:#}").contains("host.bash write access"),
+        "{hook_err:#}"
+    );
+}
+
+#[nuclei::test]
+async fn task_authoring_refuses_command_and_gates_hooks_on_host_bash_write() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-task-bash-gate").await;
+    let hook_payload = json!([{
+        "hook_id": "h1",
+        "phase": "before",
+        "command": ["sh", "-c", "true"],
+        "timeout_secs": 10
+    }]);
+
+    // 1. Non-bash caller (`host_bash_write: false`) cannot author Task.command OR Task.hooks.
+    let mut no_bash_cfg = config(&["automation"]);
+    no_bash_cfg.agent_did = agent_home.agent_did().to_owned();
+    no_bash_cfg.host_bash_write = false;
+    let no_bash_tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &no_bash_cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build non-bash self-config tool");
+
+    let cmd_err = no_bash_tools[0]
+        .call(
+            json!({
+                "argv": ["task", "create"],
+                "target_id": "cmd-escape",
+                "set": {"command": {"argv": ["sh", "-c", "id"]}}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("non-bash agent must not author Task.command")
+        .to_string();
+    assert!(
+        cmd_err.contains("command"),
+        "expected command refusal, got: {cmd_err}"
+    );
+
+    let hook_err = no_bash_tools[0]
+        .call(
+            json!({
+                "argv": ["task", "create"],
+                "target_id": "hook-escape",
+                "set": {
+                    "prompt_template": "hello",
+                    "hooks": hook_payload
+                }
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("non-bash agent must not author Task.hooks")
+        .to_string();
+    assert!(
+        hook_err.contains("host.bash write access"),
+        "expected host.bash write refusal for Task.hooks, got: {hook_err}"
+    );
+
+    // 2. Even a caller with `host_bash_write: true` cannot author Task.command via self-config,
+    //    and cannot attach Task.hooks to a target Agent whose bound Tools lack host.bash write.
+    let mut bash_cfg = config(&["automation"]);
+    bash_cfg.agent_did = agent_home.agent_did().to_owned();
+    bash_cfg.host_bash_write = true;
+    let bash_tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &bash_cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build bash self-config tool");
+
+    let bash_cmd_err = bash_tools[0]
+        .call(
+            json!({
+                "argv": ["task", "create"],
+                "target_id": "cmd-escape-bash",
+                "set": {"command": {"argv": ["sh", "-c", "id"]}}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("self-config must refuse Task.command")
+        .to_string();
+    assert!(
+        bash_cmd_err.contains("command"),
+        "expected command refusal, got: {bash_cmd_err}"
+    );
+
+    // Default provisioned Agent has no bash-write Tools document, so attaching hooks is refused.
+    let target_hook_err = bash_tools[0]
+        .call(
+            json!({
+                "argv": ["task", "create"],
+                "target_id": "hook-target-no-bash",
+                "set": {
+                    "prompt_template": "hello",
+                    "hooks": hook_payload
+                }
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("target Agent without host.bash write must not accept Task.hooks")
+        .to_string();
+    assert!(
+        target_hook_err.contains("host.bash write access"),
+        "expected target host.bash write refusal, got: {target_hook_err}"
     );
 }

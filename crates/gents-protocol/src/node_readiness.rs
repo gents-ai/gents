@@ -253,7 +253,9 @@ pub fn is_behavior_unavailable_rejection(failure_reason: &str) -> bool {
 pub fn unavailable_rejection_reason(
     failure_reason: &str,
 ) -> Option<AgentReadinessUnavailableReason> {
-    if failure_reason.starts_with(WORKSPACE_ROOT_READER_MISSING_PREFIX) {
+    if failure_reason.starts_with(WORKSPACE_ROOT_READER_MISSING_PREFIX)
+        || failure_reason.starts_with("agent has host tools under a workspace root")
+    {
         return Some(AgentReadinessUnavailableReason::WorkspaceRootReaderMissing);
     }
     AgentReadinessUnavailableReason::ALL

@@ -1288,15 +1288,15 @@ async fn an_agent_with_host_tools_under_an_unread_root_is_rejected_with_the_gran
         .expect("a rejection states its reason")
         .to_owned();
     assert!(
-        failure_reason.contains("which it is not a reader of"),
+        failure_reason.contains("it is not a reader of"),
         "the rejection names the cause: {failure_reason}"
     );
     assert!(
-        failure_reason.contains(&format!("--path {root_text}")),
-        "the rejection names the root the grant matches: {failure_reason}"
+        !failure_reason.contains(&root_text),
+        "the rejection must not leak unreadable published host paths: {failure_reason}"
     );
     assert!(
-        failure_reason.contains(&format!("--agent-did {agent_did}")),
+        failure_reason.contains(&agent_did),
         "the rejection names the Agent: {failure_reason}"
     );
     assert!(

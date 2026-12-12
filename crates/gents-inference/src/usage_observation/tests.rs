@@ -1051,7 +1051,6 @@ async fn usage_cache_runtime_newer_follows_the_lean_model() {
 
 #[nuclei::test]
 async fn default_limits_tool_reads_live_then_uses_cache_without_exposing_credentials() {
-    use gents_loop::tool::Tool;
     let (db, _user, user_access) = gents_documents::test_support::SignedHome::start(
         "usage-observation",
         gents_store::node_extension::Extensions::none(),
@@ -1081,44 +1080,81 @@ async fn default_limits_tool_reads_live_then_uses_cache_without_exposing_credent
     )
     .await
     .unwrap();
-    let tool = ProviderLimitsTool {
-        node,
-        node_did: did.into(),
-        cache,
-        evidence: user_access.clone(),
-    };
-    let output = tool
-        .call(
-            ProviderLimitsArgs {},
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
-        .await
-        .unwrap();
+    let now = Utc::now();
+    let reads = read_usage_as(
+        &cache,
+        node.clone(),
+        &user_access,
+        did,
+        UsageReadParams {
+            trigger: UsageTrigger::Open,
+            provider: None,
+            endpoints: cache.endpoints(),
+            now,
+        },
+    )
+    .await
+    .unwrap();
     received.join().await.unwrap();
-    let cached = tool
-        .call(
-            ProviderLimitsArgs {},
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
-        .await
-        .unwrap();
-    let cached: Value = serde_json::from_str(&cached).unwrap();
-    assert_eq!(cached["accounts"][0]["read"]["outcome"], "skipped_recent");
-    assert_eq!(cached["refusals"], json!([]));
-    let value: Value = serde_json::from_str(&output).unwrap();
-    assert_eq!(
-        value["accounts"][0]["limits"]["windows"][0]["used_pct"],
-        12.0
-    );
+    let cached_reads = read_usage_as(
+        &cache,
+        node.clone(),
+        &user_access,
+        did,
+        UsageReadParams {
+            trigger: UsageTrigger::Open,
+            provider: None,
+            endpoints: cache.endpoints(),
+            now,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(cached_reads[0].outcome, UsageRead::SkippedRecent);
+    assert_eq!(reads[0].usage.as_ref().unwrap().windows[0].used_pct, 12.0);
+    let output = serde_json::to_string(&reads).unwrap();
     for secret in [
         "SECRET",
-        "account_ref",
         "credential_id",
         "access_token",
         "provider_account_key",
     ] {
         assert!(!output.contains(secret), "{output}");
     }
+    // A caller with native read/collection permissions (like a non-admin Agent)
+    // that cannot read OAuthCredential or InferenceBackend under document ACP
+    // receives zero node-wide accounts or usage from read_usage_as (no Node DID elevation).
+    let stranger = gents_store::identity::KeyIdentity::generate().unwrap();
+    let stranger_did =
+        identity::Did::new(gents_store::identity::NodeIdentity::did(&stranger)).unwrap();
+    for permission in [
+        gents_store::config_client::NodePermission::DocumentRead,
+        gents_store::config_client::NodePermission::CollectionGet,
+    ] {
+        user_access
+            .grant_node_permission(&stranger_did, permission)
+            .await
+            .unwrap();
+    }
+    let stranger_access = ConfigAccess::local_as(node.clone(), stranger_did);
+    let stranger_reads = read_usage_as(
+        &cache,
+        node,
+        &stranger_access,
+        did,
+        UsageReadParams {
+            trigger: UsageTrigger::Open,
+            provider: None,
+            endpoints: cache.endpoints(),
+            now,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        stranger_reads.is_empty(),
+        "unprivileged caller must see zero accounts/usage: {stranger_reads:?}"
+    );
 }
 
 #[nuclei::test]

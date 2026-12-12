@@ -1,0 +1,74 @@
+[package]
+name = "gents-shared-home"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Shared-home multi-device coordination, pairing, switchover, handover, and device channel for Gents"
+
+[features]
+default = ["defra-node/http", "defra-node/p2p", "gents-store/p2p"]
+typescript = ["gents-protocol/typescript", "gents-store/typescript"]
+live-e2e = ["gents-store/live-e2e"]
+test-home-guard = ["gents-store/test-home-guard"]
+test-fixtures = ["test-home-guard", "gents-store/test-fixtures"]
+# Shared-home switching, pairing, device channel, and pre-sleep handover
+# over an embedded Vera node.
+vera = [
+    "gents-store/vera",
+    "dep:commonware-codec",
+    "dep:pinc-crypto",
+    "dep:vera-embedded",
+    "dep:vera-node",
+    "dep:objc2-core-foundation",
+    "dep:objc2-io-kit",
+    "dep:zbus",
+]
+
+[dependencies]
+acp.workspace = true
+anyhow.workspace = true
+async-trait = "0.1"
+axum.workspace = true
+base64.workspace = true
+commonware-codec = { workspace = true, optional = true }
+crypto.workspace = true
+defra-node.workspace = true
+edge.workspace = true
+futures = "0.3"
+gents-protocol.workspace = true
+gents-store.workspace = true
+hex = "0.4"
+hkdf.workspace = true
+identity.workspace = true
+net.workspace = true
+nuclei.workspace = true
+pinc-crypto = { workspace = true, optional = true }
+rand.workspace = true
+rapidhash = { workspace = true }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile = "3"
+thiserror.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+vera-crypto.workspace = true
+vera-embedded = { workspace = true, optional = true, features = ["node"] }
+vera-node = { workspace = true, optional = true }
+zeroize.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFRunLoop"], optional = true }
+objc2-io-kit = { version = "0.3.2", default-features = false, features = ["std", "libc", "pwr_mgt"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5.9", optional = true }
+
+[dev-dependencies]
+p2p.workspace = true
+gents-lean-contract.workspace = true
+gents-lean-vocab.workspace = true
+gents-shared-home = { path = ".", features = ["test-fixtures"] }
+gents-store = { workspace = true, features = ["test-fixtures"] }
+gents-workspace-hack = { workspace = true }

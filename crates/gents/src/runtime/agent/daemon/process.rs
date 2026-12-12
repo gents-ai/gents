@@ -218,18 +218,21 @@ where
                 ownership_lost.clone(),
             )
         });
-        let hook_exec =
-            gents_tools::task_hooks::ManagedTaskHookExec::new(hook_cwd, hook_cancellation)
-                .with_record(hook_record.clone())
-                .with_execution_lease(
-                    self.node.clone(),
-                    request.doc_id.clone(),
-                    gents_session::request::lifecycle::RequestExecutionLease::new(
-                        lifecycle.execution_generation()?.to_owned(),
-                        lifecycle.actor_did()?,
-                        &self.node,
-                    ),
-                );
+        let hook_exec = gents_tools::task_hooks::ManagedTaskHookExec::new(
+            hook_cwd,
+            hook_cancellation,
+            self.tool_config.permits_host_bash_write(),
+        )
+        .with_record(hook_record.clone())
+        .with_execution_lease(
+            self.node.clone(),
+            request.doc_id.clone(),
+            gents_session::request::lifecycle::RequestExecutionLease::new(
+                lifecycle.execution_generation()?.to_owned(),
+                lifecycle.actor_did()?,
+                &self.node,
+            ),
+        );
 
         let mut owned_work = None;
         let run = gents_tools::task_hooks::run_task_hooks_with_before(

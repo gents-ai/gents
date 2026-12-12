@@ -439,6 +439,48 @@ pub(super) fn automation_request(
                     merged.get("agent_did").and_then(Value::as_str),
                     core.agent_did()
                 );
+                if merged.get("command").is_some_and(|value| !value.is_null()) {
+                    anyhow::bail!("Task.command cannot be authored or modified via self-config");
+                }
+                let has_hooks = merged
+                    .get("hooks")
+                    .and_then(Value::as_array)
+                    .is_some_and(|hooks| !hooks.is_empty());
+                if has_hooks {
+                    anyhow::ensure!(
+                        core.host_bash_write(),
+                        "Task.hooks require host.bash write access (BashMode::Unrestricted with unrestricted execution mode)"
+                    );
+                    let tools_id = anchor.ref_id("tools_id").ok_or_else(|| {
+                        anyhow!(
+                            "Task.hooks require the task's target Agent ({}) to hold host.bash write access",
+                            core.agent_did()
+                        )
+                    })?;
+                    let (_, tools_doc) = ops::read_owned_doc(
+                        txn,
+                        SelfConfigTarget::Tools,
+                        core.node_did(),
+                        &tools_id,
+                    )
+                    .await?
+                    .ok_or_else(|| {
+                        anyhow!(
+                            "Task.hooks require the task's target Agent ({}) to hold host.bash write access",
+                            core.agent_did()
+                        )
+                    })?;
+                    let tools: gents_documents::Tools =
+                        serde_json::from_value(Value::Object(tools_doc))?;
+                    let target_allows_bash_write =
+                        crate::surface::ResolvedToolSelection::from_document(&tools)
+                            .is_ok_and(|selection| selection.permits_host_bash_write());
+                    anyhow::ensure!(
+                        target_allows_bash_write,
+                        "Task.hooks require the task's target Agent ({}) to hold host.bash write access",
+                        core.agent_did()
+                    );
+                }
             }
             // Packs may publish an event source before installing its schema;
             // a collection missing here is a typo that would never fire.
@@ -462,6 +504,21 @@ pub(super) fn automation_request(
                         "Trigger.task_id {task:?} must reference a Task owned by selected agent {:?}. Inspect it with {{\"argv\":[\"task\",\"get\"],\"target_id\":{task:?}}}. Create a missing Task first with options.agent set to that owner. An existing Trigger cannot switch task owners; create a separate Trigger for a different owner and preserve the current workflow until its replacement is valid",
                         core.agent_did()
                     );
+                    if !core.host_bash_write() {
+                        if let Some((_, task_doc)) =
+                            ops::read_owned_doc(txn, SelfConfigTarget::Task, core.node_did(), task)
+                                .await?
+                        {
+                            if task_doc
+                                .get("command")
+                                .is_some_and(|value| !value.is_null())
+                            {
+                                anyhow::bail!(
+                                    "Trigger.task_id {task:?} references a command Task, which requires host.bash write access"
+                                );
+                            }
+                        }
+                    }
                 }
             }
             Ok(())

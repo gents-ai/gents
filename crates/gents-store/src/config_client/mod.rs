@@ -35,9 +35,9 @@ mod device_group;
 pub mod placement_fence;
 #[cfg(feature = "vera")]
 pub(crate) use device_group::registration_evidence;
-#[cfg(all(test, feature = "vera"))]
-pub(crate) use device_group::signed_registration;
-pub(crate) use device_group::verified_publisher_node;
+#[cfg(all(any(test, feature = "test-fixtures"), feature = "vera"))]
+pub use device_group::signed_registration;
+pub use device_group::verified_publisher_node;
 pub(crate) mod transport_replica;
 pub use device_group::DeviceGroupReadError;
 pub mod account_recovery;
@@ -113,7 +113,7 @@ pub mod session_children;
 mod stored_create;
 mod subscription;
 pub mod transport_publication;
-pub(crate) mod transport_sentinel;
+pub mod transport_sentinel;
 mod txn;
 pub mod user_write;
 #[cfg(test)]
@@ -483,6 +483,15 @@ impl GraphqlEndpoint {
         &self.url
     }
 
+    /// The genesis identifier from this endpoint's held delegation audience,
+    /// if one was reported.
+    pub fn held_genesis_id(&self) -> Option<String> {
+        self.delegation_audience
+            .record()
+            .audience
+            .and_then(|audience| audience.genesis_id)
+    }
+
     /// Mint this endpoint's bearers with `lifetime`; a subscription is then
     /// renewed every half of it. A test reaches a renewal or an expiry in
     /// seconds this way instead of the default minute.
@@ -787,14 +796,6 @@ pub trait ConfigRead: Send + Sync {
     ) -> Result<Value> {
         Err(ConfigClientError::ReadVariablesUnsupported)
     }
-
-    /// The hosting node's read-only `runtime_reader` access for `owner` when
-    /// this reader runs on the node that serves `owner` and is acting as a
-    /// different principal. Used only for node-scoped inventory counts that
-    /// never disclose unreadable documents to the caller.
-    fn runtime_reader_access(&self, _owner: &str) -> Option<ConfigAccess> {
-        None
-    }
 }
 
 #[async_trait::async_trait]
@@ -813,16 +814,6 @@ impl ConfigRead for ConfigAccess {
         variables: &Value,
     ) -> Result<Value> {
         self.execute_with_variables(document, variables).await
-    }
-
-    fn runtime_reader_access(&self, owner: &str) -> Option<ConfigAccess> {
-        let node = self.local_node()?;
-        if node.node_identity_did() != Some(owner) || self.actor_did().as_deref() == Some(owner) {
-            return None;
-        }
-        identity::Did::new(owner)
-            .ok()
-            .map(|did| ConfigAccess::local_as(node.clone(), did))
     }
 }
 
@@ -844,16 +835,6 @@ impl ConfigRead for ConfigApplyTxn<'_> {
     ) -> Result<Value> {
         graphql::ensure_query_document(document)?;
         self.execute_with_variables(document, variables).await
-    }
-
-    fn runtime_reader_access(&self, owner: &str) -> Option<ConfigAccess> {
-        let node = self.local_node()?;
-        if node.node_identity_did() != Some(owner) || self.actor_did() == Some(owner) {
-            return None;
-        }
-        identity::Did::new(owner)
-            .ok()
-            .map(|did| ConfigAccess::local_as(node.clone(), did))
     }
 }
 

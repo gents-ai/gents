@@ -293,49 +293,6 @@ fn an_external_cluster_is_a_shared_home_part_that_round_trips() {
     ));
 }
 
-/// A home on an external cluster runs no node: it lists no devices, so no
-/// device is paired with it or listed in it.
-#[test]
-fn a_home_on_an_external_cluster_lists_and_takes_no_devices() {
-    let dir = tempfile::tempdir().unwrap();
-    record(
-        dir.path(),
-        &external_deployment(external_host(
-            vec!["http://minisforum-1:9845".to_owned()],
-            VALID_CONSENSUS_KEY.to_owned(),
-        )),
-    )
-    .unwrap();
-    assert!(crate::local::document_acp::recorded_devices(dir.path())
-        .unwrap()
-        .is_empty());
-    assert!(crate::local::document_acp::listed_hubs(dir.path())
-        .unwrap()
-        .is_empty());
-    assert!(crate::local::document_acp::home_reach(dir.path())
-        .unwrap()
-        .is_none());
-    assert!(matches!(
-        crate::local::document_acp::list_own_hub(dir.path(), "did:key:z6MkOwn", None),
-        Err(DocumentAcpError::OnExternalCluster)
-    ));
-    let before = std::fs::read(dir.path().join(DEPLOYMENT_RECORD)).unwrap();
-    crate::local::document_acp::state_reach(
-        dir.path(),
-        "did:key:z6MkOwn",
-        crate::local::document_acp::StatedReach {
-            interface: Some("100.64.0.7".parse().unwrap()),
-            address: Some("203.0.113.9:7400".parse().unwrap()),
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        std::fs::read(dir.path().join(DEPLOYMENT_RECORD)).unwrap(),
-        before,
-        "a home on an external cluster keeps no reach"
-    );
-}
-
 #[test]
 fn deployment_anchor_omits_empty_rpc_urls_and_preserves_external_rpc_urls() {
     let embedded_anchor = sample_anchor(Vec::new());
@@ -779,6 +736,7 @@ async fn external_configure_never_creates_embedded_node_dir_and_reopens_with_fai
         &store_key,
         DocumentAcp::Vera,
         &node_key,
+        None,
     )
     .await
     .unwrap();

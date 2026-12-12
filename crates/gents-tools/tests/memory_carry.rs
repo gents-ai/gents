@@ -1076,3 +1076,101 @@ async fn acp_isolates_memory_between_agents_until_granted() {
     assert_source_memory_reads(&other_access, source_did, 0, 0).await;
     assert_source_memory_reads(&source_access, source_did, 2, 1).await;
 }
+
+#[nuclei::test]
+async fn carry_refuses_nonexistent_and_unshared_sources_identically() {
+    let db = AgentHome::start("memory-carry-no-oracle").await;
+    let private_source = db
+        .create_agent(
+            "Private source",
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await;
+    let _ = seed_source(&db, &private_source).await;
+    let caller = db
+        .create_agent(
+            "Unprivileged caller",
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await;
+    let caller_tool = agent_tool(&db, &caller).await;
+    let missing_did = "did:key:z6MkNonexistentSourceAgentDidForCarryOracleCheck";
+
+    let unshared_err = call_error(
+        caller_tool.as_ref(),
+        json!({"action": "carry", "from_agent": private_source.agent_did}),
+        None,
+    )
+    .await;
+    let missing_err = call_error(
+        caller_tool.as_ref(),
+        json!({"action": "carry", "from_agent": missing_did}),
+        None,
+    )
+    .await;
+
+    assert_eq!(
+        unshared_err.replace(&private_source.agent_did, "<DID>"),
+        missing_err.replace(missing_did, "<DID>"),
+        "unshared existing agent and nonexistent agent must produce identical opaque errors: unshared={unshared_err:?}, missing={missing_err:?}"
+    );
+}
+
+#[nuclei::test]
+async fn carry_supports_fact_only_shared_source_without_experience_rows() {
+    let db = AgentHome::start("memory-carry-fact-only").await;
+    let source = db
+        .create_agent(
+            "Fact-only source",
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await;
+    let source_tool = agent_tool(&db, &source).await;
+    let request = ClaimedRequest::client_signed(&db.home, &source)
+        .ids(
+            "request-memory-carry-fact-only",
+            "session-memory-carry-fact-only",
+        )
+        .drive(Stage::Executing)
+        .await;
+    let runtime = runtime_for(&db, &source.agent_did, &request);
+    call(
+        source_tool.as_ref(),
+        json!({
+            "action": "remember",
+            "text": "primary cluster runs in us-west-2",
+            "kind": "fact"
+        }),
+        Some(runtime),
+    )
+    .await;
+    let reader = db
+        .create_agent(
+            "Fact reader",
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await;
+    call(
+        source_tool.as_ref(),
+        json!({"action": "share", "to_agent": reader.agent_did}),
+        None,
+    )
+    .await;
+    grant_fact_read(&db, &source.agent_did, &reader.agent_did).await;
+
+    let reader_tool = agent_tool(&db, &reader).await;
+    let carried = call(
+        reader_tool.as_ref(),
+        json!({
+            "action": "carry",
+            "from_agent": source.agent_did,
+            "include_facts": true
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(
+        carried["stored"]["facts"], 1,
+        "fact-only shared source must resolve without requiring experience rows: {carried}"
+    );
+}

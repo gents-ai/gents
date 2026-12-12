@@ -635,7 +635,6 @@ async fn install_report(
                         if gents_pack::pack::decide_plugin_update_retirement(
                             observation,
                             &[],
-                            &[],
                             &previous_plugins,
                             &next_plugins,
                         ) != gents_pack::pack::PluginRetirementDecision::Allow

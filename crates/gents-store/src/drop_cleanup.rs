@@ -109,7 +109,7 @@ impl DropCleanup {
     }
 
     #[cfg(feature = "vera")]
-    pub(crate) fn spawn_unsendable<F, Fut>(&self, operation: F)
+    pub fn spawn_unsendable<F, Fut>(&self, operation: F)
     where
         F: FnOnce() -> Fut + Send + 'static,
         Fut: Future<Output = ()> + 'static,

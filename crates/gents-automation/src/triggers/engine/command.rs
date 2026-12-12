@@ -147,6 +147,9 @@ pub struct ManualCommandRunTarget {
 /// What a command fire needs from the Node: the folder it runs in and the
 /// Trigger or `CommandTaskRun` documents it records on.
 pub trait CommandHost: Send + Sync {
+    /// Whether the host's process tool ceiling permits unrestricted `host.bash` write access.
+    fn allows_bash_write(&self) -> bool;
+
     /// The folder the command runs in, checked against WorkspaceRoot policy
     /// at each launch.
     fn command_root(&self) -> BoxFuture<'_, anyhow::Result<PathBuf>>;
@@ -178,16 +181,34 @@ pub trait CommandHost: Send + Sync {
 pub(crate) struct ProductionCommandHost {
     node: Arc<defra_node::Node>,
     ceiling_root: Option<PathBuf>,
+    allows_bash_write: bool,
 }
 
 impl ProductionCommandHost {
-    pub(crate) fn new(node: Arc<defra_node::Node>, ceiling_root: Option<PathBuf>) -> Self {
-        Self { node, ceiling_root }
+    pub(crate) fn new(
+        node: Arc<defra_node::Node>,
+        ceiling_root: Option<PathBuf>,
+        allows_bash_write: bool,
+    ) -> Self {
+        Self {
+            node,
+            ceiling_root,
+            allows_bash_write,
+        }
     }
 }
 
 impl CommandHost for ProductionCommandHost {
+    fn allows_bash_write(&self) -> bool {
+        self.allows_bash_write
+    }
+
     fn command_root(&self) -> BoxFuture<'_, anyhow::Result<PathBuf>> {
+        if !self.allows_bash_write {
+            return Box::pin(async {
+                anyhow::bail!("command Tasks require host.bash write access")
+            });
+        }
         Box::pin(gents_tools::surface::node_command_root(
             &self.node,
             self.ceiling_root.as_deref(),
@@ -345,11 +366,15 @@ impl TriggerEngine {
                 },
             );
         }
-        let Some(host) = self.command_host.clone() else {
+        let Some(host) = self
+            .command_host
+            .clone()
+            .filter(|host| host.allows_bash_write())
+        else {
             return reject(
                 intent,
-                FireResult::Errored {
-                    error: "this trigger engine runs no command Tasks".into(),
+                FireResult::Rejected {
+                    error: "command Tasks require host.bash write access".into(),
                 },
             );
         };
@@ -526,9 +551,10 @@ async fn run_command(
     };
     match record.host.command_root().await {
         Ok(cwd) => {
-            let attempt = ManagedTaskHookExec::new(cwd, cancellation)
-                .attempt(&hook)
-                .await;
+            let attempt =
+                ManagedTaskHookExec::new(cwd, cancellation, record.host.allows_bash_write())
+                    .attempt(&hook)
+                    .await;
             run.state = finished_state(&attempt.result);
             run.exit_code = match attempt.result {
                 HookCommandResult::Exited { code } => code,

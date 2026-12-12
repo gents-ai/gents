@@ -523,13 +523,9 @@ async fn init_and_enable_leave_the_core_packs_as_the_model_says() {
     let expected_hidden = [
         "browser_exec",
         "config",
-        "grep",
-        "glob",
         "db",
         "sessions",
-        "goal",
         "memory",
-        "provider_limits",
         "mailbox",
     ];
     assert_eq!(
@@ -538,6 +534,27 @@ async fn init_and_enable_leave_the_core_packs_as_the_model_says() {
         "script wired after web hides browser_exec, mailbox, and default-hidden built-ins"
     );
     let (explained, context, tools) = explained_engineer(home.path()).await;
+    assert_eq!(
+        tools
+            .built_ins
+            .as_ref()
+            .and_then(|built_ins| built_ins.enable_goal_tools),
+        None,
+        "default Engineer leaves enable_goal_tools unset (opt-in)"
+    );
+    assert!(
+        !explained.tool_names.iter().any(|name| name == "goal"),
+        "goal tool is off by default: {:?}",
+        explained.tool_names
+    );
+    assert!(
+        !explained
+            .tool_names
+            .iter()
+            .any(|name| matches!(name.as_str(), "glob" | "grep" | "provider_limits" | "lsp")),
+        "trimmed tools (glob, grep, provider_limits, lsp) are absent by default when bash is enabled: {:?}",
+        explained.tool_names
+    );
     assert_eq!(
         tools
             .built_ins
@@ -1247,6 +1264,7 @@ async fn observe_pack_agent_reasons(
     )
     .await
     .unwrap()
+    .with_shared_home(gents_shared_home::lifecycle())
     .preflight_with_account(&store_key, &identity, config.document_acp, None)
     .await
     .unwrap();

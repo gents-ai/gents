@@ -172,12 +172,6 @@ impl ToolSet {
                 NativeTool::ReadFile {
                     max_chars: DEFAULT_MAX_FILE_CHARS,
                 },
-                NativeTool::Glob {
-                    max_matches: DEFAULT_MAX_MATCHES,
-                },
-                NativeTool::Grep {
-                    max_matches: DEFAULT_MAX_MATCHES,
-                },
                 NativeTool::BashReadOnly {
                     timeout: Duration::from_secs(DEFAULT_COMMAND_TIMEOUT_SECS),
                     timeout_max: Duration::from_secs(DEFAULT_COMMAND_TIMEOUT_SECS),
@@ -200,12 +194,6 @@ impl ToolSet {
                 },
                 NativeTool::ReadFile {
                     max_chars: DEFAULT_MAX_FILE_CHARS,
-                },
-                NativeTool::Glob {
-                    max_matches: DEFAULT_MAX_MATCHES,
-                },
-                NativeTool::Grep {
-                    max_matches: DEFAULT_MAX_MATCHES,
                 },
                 NativeTool::WriteFile { root: root.clone() },
                 NativeTool::EditFile { root: root.clone() },
@@ -269,6 +257,19 @@ impl ToolSet {
         self.tools
             .iter()
             .any(|tool| tool.tool_name() == name && tool.backgroundable())
+    }
+
+    pub fn bash_write_root(&self) -> Option<&std::path::Path> {
+        self.tools
+            .iter()
+            .any(|tool| match tool {
+                NativeTool::BashUnrestricted { policy, .. } => {
+                    !matches!(policy.mode, CommandExecutionMode::ReadOnly)
+                }
+                _ => false,
+            })
+            .then_some(self.read_root.as_deref())
+            .flatten()
     }
 
     pub fn build_native_tools(&self) -> Result<Vec<Box<dyn ToolDyn>>> {
@@ -498,7 +499,15 @@ impl ToolSetBuilder {
         self
     }
 
-    pub fn read_file_tools_with_limits(mut self, limits: FileToolLimits) -> Self {
+    pub fn read_file_tools_with_limits(self, limits: FileToolLimits) -> Self {
+        self.read_file_tools_with_limits_and_search(limits, true)
+    }
+
+    pub fn read_file_tools_with_limits_and_search(
+        mut self,
+        limits: FileToolLimits,
+        include_search: bool,
+    ) -> Self {
         self.tools.extend([
             NativeTool::ListFiles {
                 max_entries: limits.max_list_entries,
@@ -506,13 +515,17 @@ impl ToolSetBuilder {
             NativeTool::ReadFile {
                 max_chars: limits.max_read_chars,
             },
-            NativeTool::Glob {
-                max_matches: limits.max_matches,
-            },
-            NativeTool::Grep {
-                max_matches: limits.max_matches,
-            },
         ]);
+        if include_search {
+            self.tools.extend([
+                NativeTool::Glob {
+                    max_matches: limits.max_matches,
+                },
+                NativeTool::Grep {
+                    max_matches: limits.max_matches,
+                },
+            ]);
+        }
         self
     }
 

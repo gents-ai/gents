@@ -780,7 +780,7 @@ impl ConfigCommandTool {
                 ];
                 let extra = match command {
                     "agent" => ["clone", "disable", "default", "context"].contains(&verb.as_str()),
-                    "backend" => ["discover", "accounts"].contains(&verb.as_str()),
+                    "backend" => ["discover", "accounts", "limits"].contains(&verb.as_str()),
                     "skill" => verb == "import",
                     "task" => verb == "run",
                     "trigger" => verb == "explain",

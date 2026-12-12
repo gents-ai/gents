@@ -118,7 +118,7 @@ pub async fn submit_publisher(
 }
 
 #[cfg(feature = "vera")]
-pub(crate) async fn revoke_device_grants(
+pub async fn revoke_device_grants(
     node: &defra_node::Node,
     scope: &crate::schema::catalog::SharedTransportHome,
     node_document: &str,

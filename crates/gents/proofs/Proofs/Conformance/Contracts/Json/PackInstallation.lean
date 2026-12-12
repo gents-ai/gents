@@ -563,12 +563,10 @@ def retirementDecisionLabel : Configuration.PluginRetirementDecision → String
   | .allow => "allow"
   | .refuseUnobserved => "refuse_unobserved"
   | .refuseVisible => "refuse_visible"
-  | .refuseHidden => "refuse_hidden"
 
 structure PluginRetirementInput where
   observation : String
   visibleReferences : List String
-  hiddenReferences : List String
   removed : List String
   deriving Lean.ToJson
 
@@ -580,30 +578,26 @@ private def parseRetirementObservation : String → Configuration.PluginRetireme
 @[conformance_family]
 def pluginRetirement : Conformance.Family PluginRetirementInput String where
   inputs := [
-    ⟨"no_node", [], [], []⟩,
-    ⟨"no_node", [], [], ["acme/search"]⟩,
-    ⟨"no_node", ["acme/search"], ["acme/search"], ["acme/search"]⟩,
-    ⟨"unobserved", [], [], []⟩,
-    ⟨"unobserved", [], [], ["acme/search"]⟩,
-    ⟨"observed", [], [], []⟩,
-    ⟨"observed", [], [], ["acme/search"]⟩,
-    ⟨"observed", ["acme/other"], ["acme/other"], ["acme/search"]⟩,
-    ⟨"observed", ["acme/search"], [], ["acme/search"]⟩,
-    ⟨"observed", [], ["acme/search"], ["acme/search"]⟩,
-    ⟨"observed", ["acme/search"], ["acme/search"], ["acme/search"]⟩,
-    ⟨"observed", ["acme/other"], ["acme/search"], ["acme/search", "acme/parse"]⟩]
+    ⟨"no_node", [], []⟩,
+    ⟨"no_node", [], ["acme/search"]⟩,
+    ⟨"no_node", ["acme/search"], ["acme/search"]⟩,
+    ⟨"unobserved", [], []⟩,
+    ⟨"unobserved", [], ["acme/search"]⟩,
+    ⟨"observed", [], []⟩,
+    ⟨"observed", [], ["acme/search"]⟩,
+    ⟨"observed", ["acme/other"], ["acme/search"]⟩,
+    ⟨"observed", ["acme/search"], ["acme/search"]⟩,
+    ⟨"observed", ["acme/other"], ["acme/search", "acme/parse"]⟩]
   model := fun i =>
     retirementDecisionLabel <|
       Configuration.decidePluginRetirement
         (parseRetirementObservation i.observation)
         i.visibleReferences
-        i.hiddenReferences
         i.removed
 
 structure PluginUpdateRetirementInput where
   observation : String
   visibleReferences : List String
-  hiddenReferences : List String
   previousPlugins : List String
   nextPlugins : List String
   deriving Lean.ToJson
@@ -611,21 +605,18 @@ structure PluginUpdateRetirementInput where
 @[conformance_family]
 def pluginUpdateRetirement : Conformance.Family PluginUpdateRetirementInput String where
   inputs := [
-    ⟨"observed", ["acme/a"], ["acme/b"], ["acme/a", "acme/b"], ["acme/a", "acme/b"]⟩,
-    ⟨"observed", ["acme/a"], [], ["acme/a", "acme/b"], ["acme/a"]⟩,
-    ⟨"observed", ["acme/b"], [], ["acme/a", "acme/b"], ["acme/a"]⟩,
-    ⟨"observed", ["acme/a"], ["acme/b"], ["acme/a", "acme/b"], ["acme/a"]⟩,
-    ⟨"observed", [], [], ["acme/a", "acme/b"], []⟩,
-    ⟨"observed", [], ["acme/a"], ["acme/a", "acme/b"], []⟩,
-    ⟨"no_node", [], [], ["acme/a", "acme/b"], ["acme/a"]⟩,
-    ⟨"unobserved", [], [], ["acme/a", "acme/b"], ["acme/a"]⟩,
-    ⟨"unobserved", [], [], ["acme/a"], ["acme/a", "acme/b"]⟩]
+    ⟨"observed", ["acme/a"], ["acme/a", "acme/b"], ["acme/a", "acme/b"]⟩,
+    ⟨"observed", ["acme/a"], ["acme/a", "acme/b"], ["acme/a"]⟩,
+    ⟨"observed", ["acme/b"], ["acme/a", "acme/b"], ["acme/a"]⟩,
+    ⟨"observed", [], ["acme/a", "acme/b"], []⟩,
+    ⟨"no_node", [], ["acme/a", "acme/b"], ["acme/a"]⟩,
+    ⟨"unobserved", [], ["acme/a", "acme/b"], ["acme/a"]⟩,
+    ⟨"unobserved", [], ["acme/a"], ["acme/a", "acme/b"]⟩]
   model := fun i =>
     retirementDecisionLabel <|
       Configuration.decidePluginUpdateRetirement
         (parseRetirementObservation i.observation)
         i.visibleReferences
-        i.hiddenReferences
         i.previousPlugins
         i.nextPlugins
 

@@ -106,7 +106,7 @@ GROUPS = [
         "gents-core-packs", "gents-workspace-hack",
     ], timeout=60),
     Group("store", "portable", [
-        "gents-store", "gents-documents", "gents-inference", "gents-p2p", "gents-pack",
+        "gents-store", "gents-documents", "gents-inference", "gents-p2p", "gents-shared-home", "gents-pack",
     ], timeout=90),
     Group("session", "portable", [
         "gents-session", "gents-tools", "gents-plugin-exec", "gents-toolcalls", "gents-automation", "gents-observe",
@@ -168,7 +168,6 @@ VERA_TESTS = {
         ("--lib",),
         (
             "local::document_acp::",
-            "config_client::account_recovery::",
             "config_client::client_authentication::conformance::",
             "config_client::document_policy::",
             "identity::client_access::native::",
@@ -176,7 +175,22 @@ VERA_TESTS = {
             "schema::catalog::vera_seed::",
         ),
     ),
-    "gents-p2p": (("--lib",), "device_channel::"),
+    "gents-shared-home": (
+        ("--lib",),
+        (
+            "account_recovery::",
+            "autoswitch::",
+            "device_channel::",
+            "device_desk::",
+            "device_state::",
+            "device_sync::",
+            "devices::",
+            "pairing::",
+            "reach::",
+            "role::",
+            "terms::",
+        ),
+    ),
     "gents-tools": (("--lib",), "surface::source_policy::embedded_vera_tests::"),
     "gents-toolcalls": (("--lib",), "call::lifecycle::recovery::vera_tests::"),
     "gents": (("--test", "e2e_triggers"), "sealed_pairing_p2p_e2e::"),
@@ -832,6 +846,7 @@ PORTABLE_PARTITION_WEIGHTS = {
     "gents-host": 90,
     "gents-client-ops": 90,
     "gents-p2p": 85,
+    "gents-shared-home": 80,
     "gents-claude": 60,
     "gents-lean-contract": 25,
     "gents-client-host": 25,

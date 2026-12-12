@@ -183,6 +183,7 @@ pub struct SelfConfigCore {
     no_lockout: bool,
     process_ceiling: SelfConfigProcessCeiling,
     held_grants: OperatorGrants,
+    host_bash_write: bool,
     node_binding: Option<gents_documents::ConfigurationNodeBinding>,
     /// The node home this runtime runs under, so a reader-grant step names the
     /// `--home` it must run against. Several nodes run on one machine.
@@ -327,6 +328,7 @@ impl SelfConfigCore {
             no_lockout: false,
             process_ceiling: SelfConfigProcessCeiling::default(),
             held_grants: OperatorGrants::default(),
+            host_bash_write: false,
             node_binding: None,
             node_home: None,
             registry_url: gents_pack::pack::registry::DEFAULT_REGISTRY_URL.to_owned(),
@@ -336,10 +338,20 @@ impl SelfConfigCore {
     pub fn inherit_invoker_capabilities(mut self, source: &Self) -> Self {
         self.agent_signer = source.agent_signer.clone();
         self.runtime_identity = source.runtime_identity.clone();
+        self.host_bash_write = source.host_bash_write;
         self.node_binding = source.node_binding.clone();
         self.node_home = source.node_home.clone();
         self.registry_url = source.registry_url.clone();
         self
+    }
+
+    pub fn with_host_bash_write(mut self, enabled: bool) -> Self {
+        self.host_bash_write = enabled;
+        self
+    }
+
+    pub fn host_bash_write(&self) -> bool {
+        self.host_bash_write
     }
 
     /// The registry the host serves with; `None` is the public registry.
