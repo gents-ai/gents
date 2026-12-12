@@ -896,6 +896,19 @@ impl ToolPermissionProjection {
         if !tenant_parents.is_empty() {
             return Ok(true);
         }
+        let owners = store
+            .get_relation_subjects(&policy.id, "agents", agent_doc, "owner")
+            .await
+            .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?;
+        if owners.is_empty() {
+            return Ok(true);
+        }
+        if owners
+            .iter()
+            .any(|owner| matches!(owner, Subject::Entity(did) if *did == self.node))
+        {
+            return Ok(false);
+        }
         let node_docs = documents(view, "Node").await?;
         let mut hosting_node_doc = None;
         for doc in node_docs {
@@ -908,13 +921,6 @@ impl ToolPermissionProjection {
         let Some(node_doc) = hosting_node_doc else {
             return Ok(true);
         };
-        let owners = store
-            .get_relation_subjects(&policy.id, "agents", agent_doc, "owner")
-            .await
-            .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?;
-        if owners.is_empty() {
-            return Ok(true);
-        }
         let mut node_admins = store
             .get_relation_subjects(&policy.id, "nodes", &node_doc, "owner")
             .await

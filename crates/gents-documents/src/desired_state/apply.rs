@@ -393,11 +393,8 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
                         && tenant_id.is_empty()
                         && txn.actor_did().is_some()
                     {
-                        let allow_node_tier_agent = binding.is_some()
-                            && !matches!(
-                                document.collection,
-                                Collection::Agent | Collection::DefaultAgentSelection
-                            );
+                        let allow_node_tier_agent =
+                            !matches!(document.collection, Collection::DefaultAgentSelection);
                         let allowed = txn
                             .caller_may_create_node_tier_config(owner, allow_node_tier_agent)
                             .await?;
@@ -529,8 +526,10 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
                             .map(str::to_owned);
                         created_selections.push((owner.to_owned(), doc_id, tenant_id))
                     }
-                    _ if gents_protocol::schemas::identity_policy_resource(name)
-                        == Some("configuration") =>
+                    _ if matches!(
+                        gents_protocol::schemas::identity_policy_resource(name),
+                        Some("configuration" | "shared_inference_backends")
+                    ) =>
                     {
                         let tenant_id = document
                             .update
@@ -675,7 +674,8 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
             gents_protocol::schemas::IDENTITY_POLICY_BINDINGS
                 .iter()
                 .any(|(name, resource)| {
-                    *name == collection.graphql_type() && *resource == "configuration"
+                    *name == collection.graphql_type()
+                        && matches!(*resource, "configuration" | "shared_inference_backends")
                 })
         };
         let (_, agent) = read::read_record(txn, Collection::Agent, &node_did, &agent_did)
@@ -718,7 +718,8 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
             gents_protocol::schemas::IDENTITY_POLICY_BINDINGS
                 .iter()
                 .any(|(name, resource)| {
-                    *name == collection.graphql_type() && *resource == "configuration"
+                    *name == collection.graphql_type()
+                        && matches!(*resource, "configuration" | "shared_inference_backends")
                 })
         },
         plan.repairs_dangling_selections(),

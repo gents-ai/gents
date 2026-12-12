@@ -352,7 +352,7 @@ async fn save_in_txn(
     let is_node_admin = if is_tenant_doc {
         false
     } else {
-        txn.caller_holds_node_update(owner)
+        txn.caller_may_create_node_tier_config(owner, true)
             .await
             .map_err(|err| OperationFailure::Other(err.into()))?
     };

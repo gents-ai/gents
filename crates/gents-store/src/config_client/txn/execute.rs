@@ -955,9 +955,10 @@ impl ConfigApplyTxn<'_> {
 
     /// Whether this transaction's actor holds ACP `nodes#update` on `node_did`.
     /// On embedded nodes this checks the pure named ACP `nodes#update` capability;
-    /// over HTTP it verifies cryptographic `Node` ownership via DefraDB's
-    /// `/api/v0/acp/document/is-owner` endpoint (never inferring update authority
-    /// from read-only `runtime_reader` visibility).
+    /// over HTTP it checks the `nodes#administrator` relation via DefraDB's
+    /// `GET /api/v0/acp/document/relationship` (the sole non-owner relation
+    /// granting `nodes#update` in `agent_ownership_policy_v2.yaml`) and falls
+    /// back to cryptographic `Node` ownership via `POST /api/v0/acp/document/is-owner`.
     pub async fn caller_holds_node_update(&self, node_did: &str) -> Result<bool> {
         let Some(actor_did) = self.actor_did() else {
             return Ok(false);
@@ -985,7 +986,7 @@ impl ConfigApplyTxn<'_> {
         else {
             return Ok(false);
         };
-        if self.local_node().is_some() {
+        if matches!(self.backend, TxnBackend::Embedded { .. }) {
             self.actor_holds_document_permission(
                 &actor,
                 "Node",
@@ -997,6 +998,39 @@ impl ConfigApplyTxn<'_> {
             )
             .await
         } else {
+            let TxnBackend::Http {
+                endpoint,
+                id,
+                client,
+            } = &self.backend
+            else {
+                return Ok(false);
+            };
+            let url = format!(
+                "{}/acp/document/relationship",
+                graphql_api_base(endpoint.url())?
+            );
+            let rel_response = endpoint
+                .authorize_in_transaction(
+                    client.get(&url).query(&[
+                        ("collection", "Node"),
+                        ("docID", node_doc_id.as_str()),
+                        ("relation", "administrator"),
+                        ("targetActor", actor_did),
+                    ]),
+                    id,
+                )?
+                .send()
+                .await?;
+            if rel_response.status().is_success() {
+                if rel_response.json::<bool>().await.unwrap_or(false) {
+                    return Ok(true);
+                }
+            } else if rel_response.status() != net::http::StatusCode::FORBIDDEN
+                && rel_response.status() != net::http::StatusCode::UNAUTHORIZED
+            {
+                rel_response.error_for_status()?;
+            }
             let owners = self
                 .document_owners("Node", std::slice::from_ref(&node_doc_id))
                 .await?;
@@ -1062,6 +1096,9 @@ impl ConfigApplyTxn<'_> {
         let Some(actor_did) = self.actor_did() else {
             return Ok(true);
         };
+        if actor_did == node_did {
+            return Ok(true);
+        }
         if let Some(node) = self.local_node() {
             if node.nac_manager().owner().await.is_none() {
                 return Ok(true);
@@ -1077,6 +1114,45 @@ impl ConfigApplyTxn<'_> {
                         .await
                         .is_ok_and(|tier| !tier.is_tenant_bounded()),
                 );
+            }
+            let query = format!(
+                r#"{{ Agent(filter: {{ node_did: {{ _eq: "{}" }}, agent_did: {{ _eq: "{}" }} }}, limit: 1) {{ _docID tenant_id }} }}"#,
+                crate::graphql::escape_graphql_string(node_did),
+                crate::graphql::escape_graphql_string(actor_did),
+            );
+            let response = match self.execute(&query).await {
+                Ok(resp) => resp,
+                Err(error)
+                    if crate::config_client::TransactionFailure::permission_denied(&error) =>
+                {
+                    return Ok(false);
+                }
+                Err(error) => return Err(error),
+            };
+            let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "Agent");
+            if let Some(row) = rows.first() {
+                let tid = row
+                    .get("tenant_id")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
+                if tid.is_empty() {
+                    if let Some(agent_doc_id) =
+                        row.get("_docID").and_then(serde_json::Value::as_str)
+                    {
+                        let owners = self
+                            .document_owners(
+                                "Agent",
+                                std::slice::from_ref(&agent_doc_id.to_owned()),
+                            )
+                            .await?;
+                        let self_owned = owners.iter().any(|obs| {
+                            obs.owner
+                                .as_ref()
+                                .is_some_and(|did| did.as_str() == actor_did)
+                        });
+                        return Ok(!self_owned);
+                    }
+                }
             }
         }
         Ok(false)

@@ -375,7 +375,7 @@ resources:
       - name: reader
         types: [actor]
       - name: selected_by
-        types: [agents->executor, configuration->selected_by]
+        types: [agents->executor, configuration->selected_by, shared_inference_backends->selected_by, shared_inference_backends->uses]
       - name: selection_manager
         types: [actor, nodes->owner, nodes->administrator, tenants->tenant_owner, tenants->administrator, agents->config_writer]
         manages: [selected_by]

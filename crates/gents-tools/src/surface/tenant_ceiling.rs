@@ -491,7 +491,8 @@ mod conformance {
                 .cloned()
                 .collect::<Vec<_>>();
             let effective_provider_limits = if case.request_provider_limits {
-                tool_names.iter().any(|name| name == "provider_limits")
+                surface.self_config_config().enabled
+                    && surface.self_config_config().categories.contains("backend")
             } else {
                 false
             };

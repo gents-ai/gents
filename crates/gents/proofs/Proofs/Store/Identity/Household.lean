@@ -323,7 +323,8 @@ def policy : List ResourceDefinition :=
   , transportResource "enrollment_records"
   , { name := "configuration"
       relations := [⟨"parent", ["nodes"], []⟩, ⟨"tenant_parent", ["tenants"], []⟩, ⟨"reader", ["actor"], []⟩,
-        ⟨"selected_by", ["agents->executor", "configuration->selected_by"], []⟩,
+        ⟨"selected_by", ["agents->executor", "configuration->selected_by",
+          "shared_inference_backends->selected_by", "shared_inference_backends->uses"], []⟩,
         ⟨"selection_manager", ["actor", "nodes->owner", "nodes->administrator", "tenants->tenant_owner", "tenants->administrator", "agents->config_writer"], ["selected_by"]⟩,
         ⟨"writer", ["actor", "agents->config_writer"], []⟩]
       permissions := [permission "read" ["reader", "writer", "selected_by"] [("parent", "read"), ("tenant_parent", "read")],

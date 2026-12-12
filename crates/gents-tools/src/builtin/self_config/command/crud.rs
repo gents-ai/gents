@@ -233,13 +233,13 @@ impl ConfigCommandTool {
                 bound = true;
             }
         }
-        let is_node_admin = self.caller_is_node_admin().await?;
+        let is_node_tier = self.caller_is_node_tier().await?;
         let mut request = match target {
             SelfConfigTarget::Tools => refuse_unadmitted_tools_save(
                 tools_request(&core, patch),
                 core.held_grants().clone(),
                 self.holds_catalog_grant(),
-                is_node_admin,
+                is_node_tier,
                 allow_drop,
                 !bound || core.is_foreign_target(),
                 {

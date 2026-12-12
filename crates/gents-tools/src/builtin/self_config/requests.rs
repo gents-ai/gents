@@ -265,8 +265,12 @@ where
         .map(|(field, _)| field.clone())
         .collect::<Vec<_>>();
     request.admit = Box::new(move |stored, merged| {
+        let is_tenant_doc = merged
+            .get("tenant_id")
+            .and_then(Value::as_str)
+            .is_some_and(|tid| !tid.is_empty());
         let admitted = tools_operation::admit_tenant_tools_save(
-            is_node_admin,
+            is_node_admin && !is_tenant_doc,
             &tools_operation::ToolsActor {
                 actor: OperationActor::Agent,
                 agent_held: held.clone(),

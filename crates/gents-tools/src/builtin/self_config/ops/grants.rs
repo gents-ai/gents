@@ -153,8 +153,11 @@ pub(crate) async fn guard_reselection_keeps_grants_in_txn(
             .get("tenant_id")
             .and_then(Value::as_str)
             .is_some_and(|tid| !tid.is_empty());
-        let caller_is_node_admin = txn.caller_holds_node_update(owner).await.unwrap_or(false);
-        if is_tenant_scoped || !caller_is_node_admin {
+        let caller_is_node_tier = txn
+            .caller_may_create_node_tier_config(owner, true)
+            .await
+            .unwrap_or(false);
+        if is_tenant_scoped || !caller_is_node_tier {
             let normalized =
                 gents_documents::strip_tenant_metadata(&Value::Object(after_map.clone()));
             let tools: gents_documents::Tools =

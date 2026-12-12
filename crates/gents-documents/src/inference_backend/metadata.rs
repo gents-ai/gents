@@ -45,7 +45,7 @@ pub(crate) async fn remove_backend_metadata_in_txn(
         "InferenceBackendObservation",
         observation_doc,
         "selected_by",
-        "configuration",
+        "shared_inference_backends",
         metadata_doc,
         "selected_by",
     )
@@ -308,7 +308,7 @@ pub(crate) async fn write_backend_metadata_in_txn(
             "InferenceBackendObservation",
             &observation_doc,
             "selected_by",
-            "configuration",
+            "shared_inference_backends",
             &doc,
             "selected_by",
         )

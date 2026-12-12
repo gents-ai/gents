@@ -738,6 +738,20 @@ impl ConfigCommandTool {
             .unwrap_or(false))
     }
 
+    pub(super) async fn caller_is_node_tier(&self) -> Result<bool> {
+        let Ok(access) = self.core.access() else {
+            return Ok(false);
+        };
+        let owner = self.node_did.clone();
+        Ok(access
+            .transact_readonly("self_config.node_tier_check", |txn| {
+                let owner = owner.clone();
+                Box::pin(async move { txn.caller_may_create_node_tier_config(&owner, true).await })
+            })
+            .await
+            .unwrap_or(false))
+    }
+
     /// The attempt the committing write carries, with the embedder a new
     /// problem needs. A preview stages nothing.
     pub(super) async fn experience_attempt(
