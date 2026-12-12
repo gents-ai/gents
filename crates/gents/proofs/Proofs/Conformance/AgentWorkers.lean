@@ -86,6 +86,16 @@ def requestWorkersValid : Family RequestWorkersInput Bool where
   inputs := [⟨0⟩, ⟨1⟩, ⟨16⟩, ⟨256⟩, ⟨257⟩, ⟨4294967296⟩]
   model := fun i => WorkerLevels.requestWorkersValid i.requested
 
+structure WaitCapInput where
+  requested : Nat
+  deriving ToJson
+
+/-- Whether an Agent may cap its workerless waits at `requested`. -/
+@[conformance_family]
+def waitCapValid : Family WaitCapInput Bool where
+  inputs := [⟨0⟩, ⟨1⟩, ⟨16⟩, ⟨256⟩, ⟨257⟩, ⟨4294967296⟩]
+  model := fun i => WorkerLevels.waitCapValid i.requested
+
 theorem every_case_fills_the_backend :
     heldTurns.inputs.all (fun i => i.backendLimit ≤ admitted i.children) = true := by
   native_decide
