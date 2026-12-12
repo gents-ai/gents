@@ -55,6 +55,9 @@ def casesOption : Option (List Case) := do
     , ⟨"process_list_keeps_the_worker", held, .wait (10, 7) "process" ["list"]⟩
     , ⟨"process_cancel_keeps_the_worker", held, .wait (10, 7) "process" ["cancel"]⟩
     , ⟨"process_help_keeps_the_worker", held, .wait (10, 7) "process" ["help"]⟩
+    , ⟨"process_without_a_verb_keeps_the_worker", held, .wait (10, 7) "process" []⟩
+    , ⟨"process_help_beats_a_wait_verb", held,
+        .wait (10, 7) "process" ["wait", "--help"]⟩
     , ⟨"in_process_call_in_flight_keeps_the_worker", held, .wait (10, 7) "bash" [] 1⟩
     , ⟨"wait_beside_an_in_process_call_keeps_the_worker", held,
         .beginWait (10, 7) "bash" 0 [] 1⟩
@@ -168,7 +171,7 @@ theorem serialized_fixture_tickets_cover_all_states :
       represented c.pre && c.evaluate.all represented) = true := by native_decide
 
 theorem cases_have_expected_success_and_refusal :
-    ((casesOption.getD []).filter (fun c => c.evaluate.isSome)).length = 23 ∧
+    ((casesOption.getD []).filter (fun c => c.evaluate.isSome)).length = 25 ∧
       ((casesOption.getD []).filter (fun c => c.evaluate.isNone)).length = 4 := by
   native_decide
 
@@ -213,7 +216,9 @@ def givesTheWorkerBack : Family GivesTheWorkerBackInput Bool where
     ⟨"process", 0, 1, ["wait"], 0⟩, ⟨"process", 0, 1, ["read"], 0⟩,
     ⟨"process", 0, 1, ["list"], 0⟩, ⟨"process", 0, 1, ["help"], 0⟩,
     ⟨"process", 0, 1, ["cancel"], 0⟩, ⟨"bash", 0, 1, [], 1⟩, ⟨"bash", 0, 1, [], 2⟩,
-    ⟨"process", 0, 1, ["wait"], 1⟩]
+    ⟨"process", 0, 1, ["wait"], 1⟩, ⟨"process", 0, 1, [], 0⟩,
+    ⟨"process", 0, 1, ["help", "wait"], 0⟩, ⟨"process", 0, 1, ["wait", "--help"], 0⟩,
+    ⟨"bash", 0, 1, ["--help"], 0⟩, ⟨"process", 0, 1, ["wait", "spawned:1"], 0⟩]
   model := fun i =>
     CanonicalOutput.Execution.WorkerCapacity.givesTheWorkerBackFor i.toolName i.waiting
       i.waitCap i.argv i.inProcessCalls

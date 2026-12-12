@@ -1,4 +1,5 @@
 import Proofs.Runtime.CanonicalOutput.Execution.SessionComposition
+import Proofs.Shared.ToolPolicy.CommandVerbs
 import Mathlib.Data.Finset.Card
 
 /-!
@@ -100,7 +101,8 @@ inside the request's process, as a WASM plugin, the embedder, a file edit and a
 database write do, so the request keeps its worker for them and only its own end
 gives it back. -/
 def releasesWhileWaiting (toolName : String) (argv : List String := []) : Bool :=
-  toolName == "bash" || (toolName == "process" && argv.head? == some "wait")
+  toolName == "bash" ||
+    (toolName == "process" && ToolPolicy.CommandVerbs.classifyProcessArgv argv == .wait)
 
 /-- Decision: the calls of a lease that run inside the request's own process keep
 its worker. A request lends that worker only while it has none in flight. -/
@@ -294,10 +296,10 @@ theorem in_process_calls_hold_the_worker (s : State) (ticket : Ticket) (toolName
     rw [decide_eq_false (by simp [h])]
   simp [hkeep]
 
-/-- A `process` call that is not `wait` runs in the request's process, so the
-request keeps its worker for it. -/
+/-- A `process` call whose verb is not `wait` runs in the request's process, so
+the request keeps its worker for it. -/
 theorem process_read_verbs_keep_the_worker (s : State) (ticket : Ticket) (argv : List String)
-    (h : argv.head? ≠ some "wait") :
+    (h : ToolPolicy.CommandVerbs.classifyProcessArgv argv ≠ .wait) :
     wait s ticket "process" argv = s := by
   unfold wait givesTheWorkerBack givesTheWorkerBackFor releasesWhileWaiting
   simp [h]
