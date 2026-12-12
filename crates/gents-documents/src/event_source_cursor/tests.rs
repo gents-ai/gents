@@ -32,6 +32,124 @@ fn read_access_probe_decisions_match_lean() {
     });
 }
 
+#[test]
+fn multi_tenant_actor_probe_decision_matches_lean() {
+    use gents_lean_vocab::families::conformance_multi_tenant_probe_decide_actor_probe as fam;
+    fam::replay(|i: &fam::Input<ProbeMode, ProbeOutcomeKind>| {
+        decide_actor_probe(
+            i.mode,
+            i.actor_tenant_active,
+            i.source_tenant_active,
+            i.already_seen,
+            i.suppressed_at_current_rev,
+            i.outcome,
+        )
+    });
+}
+
+#[test]
+fn multi_tenant_probe_cursor_prefix_matches_lean() {
+    use gents_lean_vocab::families::multi_tenant_probe_cursor_prefix as fam;
+    fam::replay(|i: &fam::CursorPrefixInput| {
+        let outcome1 = match i.doc1_outcome.as_str() {
+            "visible_match" => ProbeOutcomeKind::VisibleMatch,
+            "visible_miss" => ProbeOutcomeKind::VisibleMiss,
+            "transient" => ProbeOutcomeKind::TransientError,
+            _ => ProbeOutcomeKind::NotVisibleToActor,
+        };
+        let obs1 = step_doc_observation(
+            ProbeMode::BoundedAtAuthRev,
+            i.actor_tenant_active,
+            true,
+            DocObservation::default(),
+            0,
+            outcome1,
+            outcome1 == ProbeOutcomeKind::VisibleMatch,
+        );
+        let mut obs_repeat = obs1;
+        for _ in 0..3 {
+            obs_repeat = step_doc_observation(
+                ProbeMode::BoundedAtAuthRev,
+                i.actor_tenant_active,
+                true,
+                obs_repeat,
+                0,
+                outcome1,
+                false,
+            );
+        }
+        let obs2 = if i.doc2_delivered {
+            step_doc_observation(
+                ProbeMode::BoundedAtAuthRev,
+                i.actor_tenant_active,
+                true,
+                DocObservation::default(),
+                0,
+                ProbeOutcomeKind::VisibleMatch,
+                true,
+            )
+        } else {
+            DocObservation::default()
+        };
+        let journal = if i.partial_slice {
+            vec![ArrivalSlot {
+                pos: 2,
+                doc_id: "d2".to_owned(),
+            }]
+        } else {
+            vec![
+                ArrivalSlot {
+                    pos: 1,
+                    doc_id: "d1".to_owned(),
+                },
+                ArrivalSlot {
+                    pos: 2,
+                    doc_id: "d2".to_owned(),
+                },
+            ]
+        };
+        let cursor_before = advance_cursor_prefix(
+            |d| match d {
+                "d1" => obs_repeat.seen,
+                "d2" => obs2.seen,
+                _ => false,
+            },
+            0,
+            &journal,
+        );
+        let obs_after = if i.doc1_rev_bump {
+            step_doc_observation(
+                ProbeMode::BoundedAtAuthRev,
+                i.actor_tenant_active,
+                true,
+                obs_repeat.clone(),
+                1,
+                ProbeOutcomeKind::VisibleMatch,
+                true,
+            )
+        } else {
+            obs_repeat.clone()
+        };
+        let cursor_after = advance_cursor_prefix(
+            |d| match d {
+                "d1" => obs_after.seen,
+                "d2" => obs2.seen,
+                _ => false,
+            },
+            cursor_before,
+            &journal,
+        );
+        fam::CursorPrefixOutcome {
+            suppressed_at_rev0: obs_repeat.is_suppressed_at(0),
+            defer_count: obs_repeat.defer_count,
+            probe_count_after_repeat: obs_repeat.probe_count,
+            delivered_after_bump: obs_after.admitted,
+            cursor_before_bump: cursor_before,
+            cursor_after_bump: cursor_after,
+        }
+    });
+}
+
 #[nuclei::test]
 async fn held_agent_cursor_seed_uses_runtime_observed_node_binding() -> Result<()> {
     let fixture = fixture(false)

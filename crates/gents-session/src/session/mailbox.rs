@@ -24,6 +24,7 @@ mod domain;
 mod native_policy_conformance;
 mod notification;
 mod recipient;
+pub use recipient::resolve_tenant_mailbox_recipient;
 mod reply;
 mod tool;
 mod waiting;

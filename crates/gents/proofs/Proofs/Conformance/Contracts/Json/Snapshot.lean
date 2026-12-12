@@ -56,6 +56,11 @@ import Proofs.Conformance.SourceWorkspace.Lens
 import Proofs.Conformance.SourceWorkspace.Page
 import Proofs.Conformance.SourceWorkspace.View
 import Proofs.Conformance.PruneCursor
+import Proofs.Conformance.MultiTenant.TenantAccess
+import Proofs.Conformance.MultiTenant.TenantEnrollment
+import Proofs.Conformance.MultiTenant.TenantMailbox
+import Proofs.Conformance.MultiTenant.TenantToolsCeiling
+import Proofs.Conformance.MultiTenant.TenantProbe
 
 namespace Conformance.Contracts
 

@@ -1,6 +1,7 @@
-type Callback @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "callback_id"], unique: true) {
+type Callback @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "tenant_id", "callback_id"], unique: true) {
     callback_id: String
     node_did: String @index
+    tenant_id: String @index
     display_name: String
     description: String
     handler: JSON

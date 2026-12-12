@@ -51,7 +51,47 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
         "crates/gents-documents/src/desired_state/apply.rs::apply_desired_state_plan_with_semantics",
         1,
-        "UniqueIndex(configuration documents(node_did, id)): every document the plan creates is created under its collection's unique key and every existing one is updated by document id",
+        "UniqueIndex(configuration documents(node_did, tenant_id, id)): every document the plan creates is created under its collection's unique key and every existing one is updated by document id",
+    ),
+    (
+        "crates/gents-documents/src/desired_state/apply.rs::grant_selected_self_configuration",
+        1,
+        "PointRead(Agent(node_did, agent_did)): reads the unique Agent document and adds idempotent ACP config_writer and selected configuration relationships",
+    ),
+    (
+        "crates/gents-documents/src/desired_state/event_grants.rs::grant_changes",
+        1,
+        "Idempotent(each selected EventSource, Callback and CallbackModule receives the idempotent ACP reader relationship for the trigger or binding agent)",
+    ),
+    (
+        "crates/gents-documents/src/desired_state/selection.rs::apply_selection_changes",
+        1,
+        "Idempotent(each configuration selection change adds or removes an ACP selected_by or workspace_selected_by relationship by document id)",
+    ),
+    (
+        "crates/gents-documents/src/desired_state/self_config_inference.rs::grant",
+        1,
+        "Idempotent(adds ACP writer and selection_manager entity-set relationships to the selected configuration document by document id)",
+    ),
+    (
+        "crates/gents-documents/src/desired_state/self_config_inference.rs::grant_selected_inference",
+        1,
+        "Idempotent(walks the selected inference configuration graph and adds ACP selection_manager relationships by document id)",
+    ),
+    (
+        "crates/gents-documents/src/desired_state/task_selection.rs::apply_task_selections",
+        1,
+        "PointRead(Agent(node_did, agent_did)): reads the unique target Agent document and adds or removes the idempotent selected_by relationship on the Task by document id",
+    ),
+    (
+        "crates/gents-documents/src/event_trigger.rs::update_trigger_runtime_fields::transact_local_write",
+        1,
+        "CommonWrite(Trigger): reads the Trigger document under (node_did, trigger_id) and writes its runtime observation fields by document id",
+    ),
+    (
+        "crates/gents-documents/src/node_document_publication.rs::publish_node_child_in_txn",
+        1,
+        "PointRead(Node(node_did)): reads the unique Node document and adds the idempotent parent and selection_manager relationships by document id",
     ),
     (
         "crates/gents-documents/src/source_workspace/store.rs::delete_in",

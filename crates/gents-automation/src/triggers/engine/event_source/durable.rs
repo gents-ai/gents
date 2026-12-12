@@ -437,7 +437,20 @@ impl EventSource {
         snapshot: &ActiveRuntimeSnapshot,
         trigger: &gents_documents::automation::ResolvedEventTrigger,
     ) -> anyhow::Result<Option<FireIntent>> {
+        use gents_documents::event_source_cursor::{
+            decide_actor_probe, ActorProbeAction, ProbeMode, ProbeOutcomeKind,
+        };
         let owner = Self::delivery(snapshot, trigger)?.owner().to_owned();
+        if !gents_store::identity::agent_dispatch_tenant_active(
+            &self.node,
+            &owner,
+            &trigger.task.agent_did,
+        )
+        .await
+        .unwrap_or(false)
+        {
+            return Ok(None);
+        }
         let access = self.agent_access(snapshot, &trigger.task.agent_did)?;
         let record = ensure_trigger_arrival_cursor(
             &access,
@@ -535,9 +548,42 @@ impl EventSource {
                     blocked_checkpoint = true;
                     continue;
                 }
+                let observed_auth_rev =
+                    gents_store::subscription_source::current_auth_rev(&self.node);
+                if self.is_suppressed_at_rev(
+                    &trigger.source_collection,
+                    &trigger.trigger_id,
+                    &trigger.task.agent_did,
+                    doc_id,
+                    observed_auth_rev,
+                ) {
+                    let _ = decide_actor_probe(
+                        ProbeMode::BoundedAtAuthRev,
+                        true,
+                        true,
+                        false,
+                        true,
+                        ProbeOutcomeKind::NotVisibleToActor,
+                    );
+                    blocked_checkpoint = true;
+                    continue;
+                }
                 let probe = self.probe_filter(&access, doc_id, trigger).await?;
-                match gents_documents::event_source_cursor::probe_action(probe.outcome()) {
-                    gents_documents::event_source_cursor::ProbeAction::SettleFilterMiss => {
+                match decide_actor_probe(
+                    ProbeMode::BoundedAtAuthRev,
+                    true,
+                    true,
+                    false,
+                    false,
+                    ProbeOutcomeKind::from_source_probe(probe.outcome()),
+                ) {
+                    ActorProbeAction::SettleFilterMiss => {
+                        self.clear_suppressed(
+                            &trigger.source_collection,
+                            &trigger.trigger_id,
+                            &trigger.task.agent_did,
+                            doc_id,
+                        );
                         self.record_settled_trigger_cursor(trigger, pos_u64);
                         if !blocked_checkpoint {
                             if self
@@ -556,11 +602,33 @@ impl EventSource {
                         }
                         continue;
                     }
-                    gents_documents::event_source_cursor::ProbeAction::DeferUnreadable => {
+                    ActorProbeAction::SuppressAtCurrentAuthRev => {
+                        self.mark_suppressed_at_rev(
+                            &trigger.source_collection,
+                            &trigger.trigger_id,
+                            &trigger.task.agent_did,
+                            doc_id,
+                            observed_auth_rev,
+                        );
                         blocked_checkpoint = true;
                         continue;
                     }
-                    gents_documents::event_source_cursor::ProbeAction::Deliver => {}
+                    ActorProbeAction::Deliver => {
+                        self.clear_suppressed(
+                            &trigger.source_collection,
+                            &trigger.trigger_id,
+                            &trigger.task.agent_did,
+                            doc_id,
+                        );
+                    }
+                    ActorProbeAction::DeferUnreadableSpin
+                    | ActorProbeAction::RetryTransient
+                    | ActorProbeAction::SkipTenantSuspended
+                    | ActorProbeAction::SkipAlreadySeen
+                    | ActorProbeAction::SkipSuppressedAtCurrentAuthRev => {
+                        blocked_checkpoint = true;
+                        continue;
+                    }
                 }
                 let mut build = self
                     .build_intents_for_candidates(

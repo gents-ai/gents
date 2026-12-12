@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 use super::{configured_node_operation_sources, configured_plugin_refs, ToolCeiling};
-use gents_documents::{DatastoreToolSurfaceDocument, Tools};
+use gents_documents::{strip_tenant_metadata, DatastoreToolSurfaceDocument, Tools};
 use gents_store::local::{ProjectedOperationSource, ProjectedPluginRef, ToolSourcePolicy};
 
 impl ToolSourcePolicy for ToolCeiling {
@@ -10,11 +10,14 @@ impl ToolSourcePolicy for ToolCeiling {
         tools: &Value,
         surfaces: &[Value],
     ) -> anyhow::Result<Vec<ProjectedOperationSource>> {
-        let tools = serde_json::from_value::<Tools>(tools.clone())?;
+        let tools = serde_json::from_value::<Tools>(strip_tenant_metadata(tools))?;
         let surfaces = surfaces
             .iter()
             .filter_map(|surface| {
-                serde_json::from_value::<DatastoreToolSurfaceDocument>(surface.clone()).ok()
+                serde_json::from_value::<DatastoreToolSurfaceDocument>(strip_tenant_metadata(
+                    surface,
+                ))
+                .ok()
             })
             .collect::<Vec<_>>();
         Ok(configured_node_operation_sources(&tools, &surfaces, self)?
@@ -27,7 +30,7 @@ impl ToolSourcePolicy for ToolCeiling {
     }
 
     fn plugin_refs(&self, tools: &Value) -> anyhow::Result<Vec<ProjectedPluginRef>> {
-        let tools = serde_json::from_value::<Tools>(tools.clone())?;
+        let tools = serde_json::from_value::<Tools>(strip_tenant_metadata(tools))?;
         Ok(configured_plugin_refs(&tools, self)?
             .into_iter()
             .map(|plugin| ProjectedPluginRef {

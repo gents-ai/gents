@@ -308,6 +308,7 @@ inductive StoreWrapper where
   | accountRecoveryErrorConfiguration
   | ownGrantErrorUnanswered
   | hostAdmissionErrorConfig
+  | tenantErrorStore
   deriving DecidableEq, Repr
 
 def StoreWrapper.holding : StoreWrapper → Holding

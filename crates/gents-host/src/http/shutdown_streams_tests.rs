@@ -277,6 +277,63 @@ async fn a_subscriber_that_lost_node_read_receives_nothing_more() {
 }
 
 #[nuclei::test]
+async fn api_v0_events_stream_ends_immediately_when_subscriber_loses_node_read() {
+    let (_shutdown, observed) = watch::channel(false);
+    let streams = ShutdownStreams::new(observed);
+    let checks = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = checks.clone();
+    streams.admit_members_with(std::sync::Arc::new(move |did: String| {
+        let check = counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let read = if check < 2 && did == "did:key:zTenantB" {
+            PermissionRead::Held
+        } else {
+            PermissionRead::Lost
+        };
+        Box::pin(async move { read })
+    }));
+    let driven = DrivenStream::new();
+    let stream = driven.stream.clone();
+    let route = axum::routing::get(move || {
+        let mut asked = stream.lock().unwrap().take().expect("one stream");
+        async move {
+            let events = futures_util::stream::poll_fn(move |context| {
+                asked
+                    .poll_recv(context)
+                    .map(|asked| asked.map(|()| Ok::<_, std::io::Error>(Bytes::from_static(EVENT))))
+            });
+            Response::builder()
+                .header(header::CONTENT_TYPE, "text/event-stream")
+                .body(Body::from_stream(events))
+                .unwrap()
+        }
+    });
+    let (endpoint, _server) =
+        serve(streams.wrap(Router::new().route("/api/v0/events", route))).await;
+    let open = gents_protocol::graphql::http_client_builder()
+        .unwrap()
+        .no_proxy()
+        .build()
+        .unwrap()
+        .get(format!("{endpoint}/api/v0/events"))
+        .header(header::ACCEPT, "text/event-stream")
+        .header(header::AUTHORIZATION, bearer(60, "did:key:zTenantB"))
+        .send()
+        .await
+        .unwrap();
+    driven.send(4);
+    let delivered = drain(open).await;
+    assert_eq!(
+        delivered,
+        format!(
+            "{}event: gents-end\ndata: {{\"reason\":\"revoked\"}}\n\n",
+            "event: next\ndata: {}\n\n".repeat(2)
+        ),
+        "GET /api/v0/events must end immediately on NAC revocation or tenant suspension"
+    );
+    assert_eq!(checks.load(std::sync::atomic::Ordering::SeqCst), 3);
+}
+
+#[nuclei::test]
 async fn only_graphql_subscriptions_are_bounded_by_their_bearer() {
     let (_shutdown, observed) = watch::channel(false);
     let streams = ShutdownStreams::new(observed);

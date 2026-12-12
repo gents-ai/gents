@@ -147,7 +147,32 @@ pub(crate) async fn guard_reselection_keeps_grants_in_txn(
                 "{field} {:?} selects Tools carrying an operator grant this agent does not hold; select Tools without it or ask the operator to grant it",
                 after.as_deref().unwrap_or_default()
             )
-        })
+        })?;
+    if let Some(after_map) = after_tools.as_ref() {
+        let is_tenant_scoped = after_map
+            .get("tenant_id")
+            .and_then(Value::as_str)
+            .is_some_and(|tid| !tid.is_empty());
+        if is_tenant_scoped {
+            let mut normalized = Value::Object(after_map.clone());
+            if let Some(obj) = normalized.as_object_mut() {
+                obj.remove("tenant_id");
+                obj.remove("updated_at");
+            }
+            if let Ok(tools) = serde_json::from_value::<gents_documents::Tools>(normalized) {
+                if let Err(violations) =
+                    crate::surface::validate_tools_against_tenant_ceiling(&tools)
+                {
+                    anyhow::bail!(
+                        "{field} {:?} selects Tools exceeding the tenant tool ceiling: {}",
+                        after.as_deref().unwrap_or_default(),
+                        violations.join("; ")
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn selected_tools_in_txn(

@@ -94,6 +94,45 @@ pub(crate) fn filing_recipient(
     }
 }
 
+/// Set-invariant unique-element extractor (`Identity.TenantMailbox.uniqueDid`):
+/// returns `Some(d)` iff `dids` is non-empty and every element equals `d`;
+/// returns `None` for empty or ambiguous (>=2 distinct) sets with zero
+/// lexicographic key-grinding bias.
+fn unique_did(dids: &[String]) -> Option<String> {
+    let first = dids.first()?;
+    if dids.iter().all(|candidate| candidate == first) {
+        Some(first.clone())
+    } else {
+        None
+    }
+}
+
+/// Multi-tenant mailbox recipient resolution
+/// (`Identity.TenantMailbox.resolveMailboxRecipientFromAcp` & `filingRecipient`):
+/// - Refuses when `!tenant_active`.
+/// - For human-signed sessions, delivers to `human_signer`.
+/// - For `.automatedTrigger`, delivers to the unique designated
+///   `tenants#mailbox_recipient`, or else the unique sole `tenants#tenant_owner`;
+///   fails closed (`None`) if ambiguous or empty.
+pub fn resolve_tenant_mailbox_recipient(
+    tenant_active: bool,
+    designated_recipients: &[String],
+    tenant_owners: &[String],
+    human_signer: Option<&str>,
+) -> Option<String> {
+    if !tenant_active {
+        return None;
+    }
+    if let Some(signer) = human_signer {
+        return Some(signer.to_owned());
+    }
+    if !designated_recipients.is_empty() {
+        unique_did(designated_recipients)
+    } else {
+        unique_did(tenant_owners)
+    }
+}
+
 /// The recipient of an item the claimed `request` files.
 pub(crate) async fn observed_recipient(
     node: &Arc<EmbeddedNode>,
@@ -109,7 +148,28 @@ pub(crate) async fn observed_recipient(
     }
     let lineage = lineage(access, &request.request_doc_id).await?;
     let owner = match lineage_root(&lineage) {
-        LineageRoot::AutomatedTrigger => node_owner(node, &request.node_did).await?,
+        LineageRoot::AutomatedTrigger => {
+            let (tenant_id, _) = gents_store::identity::resolve_agent_tenant_binding(
+                node,
+                &request.node_did,
+                &request.agent_did,
+            )
+            .await
+            .unwrap_or((None, false));
+            if let Some(tenant_id) = tenant_id {
+                let (active, designated, owners) =
+                    gents_store::identity::observe_tenant_mailbox_candidates(
+                        node,
+                        &request.node_did,
+                        &tenant_id,
+                        access,
+                    )
+                    .await?;
+                resolve_tenant_mailbox_recipient(active, &designated, &owners, None)
+            } else {
+                node_owner(node, &request.node_did).await?
+            }
+        }
         LineageRoot::Signed(_) | LineageRoot::Other => None,
     };
     Ok(filing_recipient(None, &lineage, owner.as_deref()))
@@ -197,7 +257,7 @@ async fn node_owner(node: &Arc<EmbeddedNode>, node_did: &str) -> Result<Option<S
 
 #[cfg(test)]
 mod conformance {
-    use super::{filing_recipient, Admission, Hop};
+    use super::{filing_recipient, resolve_tenant_mailbox_recipient, Admission, Hop};
 
     #[test]
     fn filing_recipient_matches_lean() {
@@ -214,6 +274,19 @@ mod conformance {
                 input.claimed_signer.as_deref(),
                 &lineage,
                 input.node_owner.as_deref(),
+            )
+        });
+    }
+
+    #[test]
+    fn tenant_mailbox_recipient_resolution_matches_lean() {
+        use gents_lean_vocab::families::multi_tenant_mailbox_recipient_resolution as fam;
+        fam::replay(|input: &fam::RecipientInput| {
+            resolve_tenant_mailbox_recipient(
+                input.tenant_active,
+                &input.designated_recipients,
+                &input.tenant_owners,
+                input.human_signer.as_deref(),
             )
         });
     }

@@ -834,7 +834,7 @@ impl ConfigCommandTool {
             "plugin" if argv.get(1).is_some_and(|verb| verb == "run") => {
                 self.plugin_run(&argv[2..]).await
             }
-            "plugin" => self.plugin(&argv[1..]),
+            "plugin" => self.plugin(&argv[1..]).await,
             "page" => self.page(&argv[1..]).await,
             "source" => self.source(&argv[1..]).await,
             "skill" => self.skill(&argv[1..]).await,

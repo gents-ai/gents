@@ -1610,12 +1610,23 @@ async fn initialize_runtime_home(
         documents,
     )
     .await?;
+    if let Some(owner_did) = access.actor_did() {
+        if let Ok(runtime_did) = identity::Did::new(node_did) {
+            let nac_access = gents_store::config_client::ConfigAccess::local_as(
+                std::sync::Arc::clone(node),
+                runtime_did,
+            );
+            gents_store::identity::ensure_default_tenant(access, &nac_access, node_did, &owner_did)
+                .await?;
+        }
+    }
     if existing_default_agent.is_none() {
         access
             .transact_write("init.provision_engineer", |txn| {
                 let default_agent_did = &default_agent_did;
                 Box::pin(async move {
-                    gents_documents::provision_engineer(txn, node_did, default_agent_did).await
+                    gents_documents::provision_admin_engineer(txn, node_did, default_agent_did)
+                        .await
                 })
             })
             .await?;

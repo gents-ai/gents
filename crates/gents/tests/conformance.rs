@@ -115,6 +115,8 @@ fn rust_eval_outcome_vocabulary_and_projection_match_lean() {
 mod docs;
 #[path = "conformance/identity.rs"]
 mod identity;
+#[path = "conformance/multi_tenant.rs"]
+mod multi_tenant;
 #[path = "conformance/prompt_assembly.rs"]
 mod prompt_assembly;
 #[path = "conformance/root_admission.rs"]

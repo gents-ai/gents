@@ -15,6 +15,7 @@ mod runtime_context;
 mod selection;
 mod source_policy;
 pub mod starter_recipes;
+pub mod tenant_ceiling;
 mod timeouts;
 
 pub use agent_with_tools::AgentWithTools;
@@ -38,6 +39,11 @@ pub use policy::{
 };
 pub use publication::{
     publication_guard_until, PLUGIN_PUBLICATION_WAIT_EVENT_TARGET, PUBLICATION_WAIT,
+};
+pub use tenant_ceiling::{
+    clamp_selection_to_tenant_ceiling, clamp_tools_to_tenant_ceiling, effective_tools_for_agent,
+    validate_tools_against_tenant_ceiling, ALLOWED_TENANT_SELF_CONFIG_CATEGORIES,
+    NODE_ONLY_SELF_CONFIG_CATEGORIES,
 };
 
 /// Capability-layer policy for tool results that stay verbatim even behind the
@@ -214,6 +220,8 @@ pub struct SelfConfigToolConfig {
     /// The built page `ux preview` renders in (`gents server
     /// --ux-preview-assets`); `None` looks beside this build.
     pub ux_preview_assets: Option<PathBuf>,
+    /// True when the agent is bounded by `TenantToolsCeiling` (non-Node-admin).
+    pub tenant_bounded: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]

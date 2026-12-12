@@ -916,6 +916,52 @@ impl<'a> NodePacks<'a> {
         Ok(plugin_lifecycle::InstalledHomePack { record, plugins })
     }
 
+    /// Caller-ACP-scoped pack listing for non-Node-admin callers: enumerates
+    /// strictly the caller-readable `PackInstallation` rows from DefraDB ACP
+    /// with ZERO unfiltered disk `PackStore::names()` or `list_home_installs()`
+    /// reads (`Identity.Tenant.blob_cache` / non-admin catalog isolation).
+    pub async fn list_acp_scoped(&self, limit: usize, cursor: Option<&str>) -> Result<PackListing> {
+        anyhow::ensure!(
+            (1..=50).contains(&limit),
+            "--limit must be between 1 and 50"
+        );
+        let readable = super::readable_pack_installations(self.access, self.node_did).await?;
+        let total = readable.len();
+        let mut selected = readable
+            .into_iter()
+            .filter(|entry| cursor.is_none_or(|cursor| entry.coordinate.as_str() > cursor))
+            .take(limit + 1)
+            .collect::<Vec<_>>();
+        let truncated = selected.len() > limit;
+        selected.truncate(limit);
+        let next_cursor = truncated
+            .then(|| selected.last().map(|entry| entry.coordinate.clone()))
+            .flatten();
+        let items = selected
+            .into_iter()
+            .map(|entry| {
+                json!({
+                    "name": entry.coordinate,
+                    "version": entry.version,
+                    "versions": [entry.version],
+                    "available_version": entry.version,
+                    "other_stored_versions": [],
+                    "has_documents": !entry.plugin_store,
+                    "artifact_digest": entry.digest,
+                    "installed_digest": entry.digest,
+                    "installable": false,
+                    "installed": entry.record,
+                })
+            })
+            .collect();
+        Ok(PackListing {
+            total,
+            truncated,
+            next_cursor,
+            items,
+        })
+    }
+
     /// One page of the packs installed on this node or held by its store.
     pub async fn list(&self, limit: usize, cursor: Option<&str>) -> Result<PackListing> {
         anyhow::ensure!(

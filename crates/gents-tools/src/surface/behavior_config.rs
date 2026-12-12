@@ -157,16 +157,53 @@ impl AgentToolSurfaceConfig {
         ceiling: &ToolCeiling,
         custom_tools: Vec<CustomToolFactory>,
     ) -> Result<Self> {
-        let merged = gents_documents::merge_datastore_tool_surfaces(tools, surfaces)?;
-        let mut resolved = ResolvedToolSelection::from_document(tools)?;
+        Self::from_tools_documents_for_tier(
+            agent_name,
+            tools,
+            surfaces,
+            targets,
+            ceiling,
+            custom_tools,
+            false,
+        )
+    }
+
+    /// Build `AgentToolSurfaceConfig` with optional `TenantToolsCeiling`
+    /// enforcement (`SelfConfig.TenantToolsCeiling.effectiveToolSurface`).
+    pub fn from_tools_documents_for_tier(
+        agent_name: &str,
+        tools: &gents_documents::Tools,
+        surfaces: &[gents_documents::DatastoreToolSurfaceDocument],
+        targets: &[gents_documents::AgentTargetDocument],
+        ceiling: &ToolCeiling,
+        custom_tools: Vec<CustomToolFactory>,
+        enforce_tenant_ceiling: bool,
+    ) -> Result<Self> {
+        let effective_tools_owned;
+        let effective_tools = if enforce_tenant_ceiling {
+            effective_tools_owned = super::clamp_tools_to_tenant_ceiling(tools);
+            &effective_tools_owned
+        } else {
+            tools
+        };
+        let merged = gents_documents::merge_datastore_tool_surfaces(effective_tools, surfaces)?;
+        let mut resolved = ResolvedToolSelection::from_document(effective_tools)?;
         resolved.write_tools = merged.write_tools;
         resolved.query_tools = merged.query_tools;
         resolved.surface_of_tool = merged.surface_of_tool;
+        if enforce_tenant_ceiling {
+            resolved = super::clamp_selection_to_tenant_ceiling(resolved);
+        }
+        let effective_agent_tools = if enforce_tenant_ceiling {
+            AgentToolConfig::default()
+        } else {
+            AgentToolConfig::from_document_with_targets(effective_tools, targets)?
+        };
         Self::from_selection_with_agent_tools(
             agent_name,
             resolved,
             ceiling,
-            AgentToolConfig::from_document_with_targets(tools, targets)?,
+            effective_agent_tools,
             custom_tools,
         )
     }
@@ -241,6 +278,7 @@ impl AgentToolSurfaceConfig {
             enable_lsp: _,
             lsp_config,
             plugin_tools,
+            tenant_bounded,
         } = selection;
         let file_tools = downgrade_file_tools(agent_name, requested_file_tools, static_policy.file);
         let bash = downgrade_bash(agent_name, requested_bash, static_policy.bash.tool);
@@ -407,6 +445,7 @@ impl AgentToolSurfaceConfig {
                 enable_pack_authority,
                 enable_schema_tool: static_policy.schema_management,
                 host_bash_write: static_policy.bash.permits_write(),
+                tenant_bounded,
                 process_ceiling: super::SelfConfigProcessCeiling {
                     file_mode: ceiling.file_tools(),
                     bash_mode: ceiling.bash(),

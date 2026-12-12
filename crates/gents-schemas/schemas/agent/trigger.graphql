@@ -1,6 +1,7 @@
-type Trigger @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "trigger_id"], unique: true) {
+type Trigger @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "tenant_id", "trigger_id"], unique: true) {
     trigger_id: String
     node_did: String @index
+    tenant_id: String @index
     display_name: String
     description: String
     task_id: String @index

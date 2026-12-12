@@ -299,6 +299,7 @@ async fn fence_relationship_http(
                 fence
                     .reconcile_committed_revocations(&node, begin_seq, staged)
                     .await;
+                crate::subscription_source::bump_local_auth_rev(&node);
             }
             return response;
         }
@@ -306,6 +307,15 @@ async fn fence_relationship_http(
             fence.discard_http_tx(tx_id);
         }
         return next.run(request).await;
+    }
+    if path == "/api/v0/acp/document/relationships"
+        && (method == Method::POST || method == Method::DELETE)
+    {
+        let response = next.run(request).await;
+        if response.status().is_success() {
+            crate::subscription_source::bump_local_auth_rev(&node);
+        }
+        return response;
     }
     if path != RELATIONSHIP_PATH {
         return next.run(request).await;
@@ -412,6 +422,7 @@ async fn handle_http_revocation(
     let response = next.run(request).await;
     if response.status().is_success() {
         fence.record_revocation(tuple);
+        crate::subscription_source::bump_local_auth_rev(node);
     }
     response
 }
@@ -422,7 +433,12 @@ async fn handle_http_detached_grant(
     next: Next,
 ) -> Response {
     let Some(baseline_epoch) = parse_detached_epoch(request.headers()) else {
-        return next.run(request).await;
+        let in_tx = request.headers().contains_key("x-defradb-tx");
+        let response = next.run(request).await;
+        if !in_tx && response.status().is_success() {
+            crate::subscription_source::bump_local_auth_rev(node);
+        }
+        return response;
     };
     if !request.headers().contains_key(header::AUTHORIZATION) {
         return next.run(request).await;
@@ -450,6 +466,7 @@ async fn handle_http_detached_grant(
             let response = next.run(request).await;
             if response.status().is_success() {
                 fence.record_detached_grant(&tuple);
+                crate::subscription_source::bump_local_auth_rev(node);
             }
             response
         }

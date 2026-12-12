@@ -157,6 +157,38 @@ impl P2pTool {
         Ok(identity)
     }
 
+    async fn ensure_node_administrator(&self, actor: &dyn NodeIdentity) -> Result<()> {
+        let standing_access = if let Some(approver) = self.approver.as_ref() {
+            Some(approver.clone())
+        } else if let Some(agent) = self.agent.as_ref() {
+            if agent.did() != actor.did() {
+                Some(gents_store::config_client::ConfigAccess::local_as(
+                    self.node.clone(),
+                    identity::Did::new(agent.did())?,
+                ))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(decider) = standing_access.as_ref() {
+            let standing = gents_store::identity::EnrollmentStanding {
+                decider,
+                node: actor,
+            };
+            gents_store::identity::verify_node_administrator_standing(&standing)
+                .await
+                .map_err(|_| {
+                    guided(
+                        "p2p requires Node administrator standing; tenant-scoped agents cannot inspect or mutate node P2P state",
+                        json!({"argv":["help","scope"]}),
+                    )
+                })?;
+        }
+        Ok(())
+    }
+
     fn require_mutation(&self) -> Result<()> {
         ensure!(
             self.mutate,
@@ -517,6 +549,7 @@ impl P2pTool {
             return Ok(reply(outcome, None, Value::Null));
         }
         let actor = self.actor()?;
+        self.ensure_node_administrator(actor.as_ref()).await?;
         let admin = EmbeddedRemoteP2pAdmin::new(self.node.clone());
         let options = &options;
         let allowed: &[&str] = match words.as_slice() {

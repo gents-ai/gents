@@ -309,7 +309,9 @@ pub(crate) async fn seed_planned_consumers(
                 seed_referencing_consumers(txn, owner, id, node_binding).await?;
             }
             Collection::Trigger => {
-                let trigger: Trigger = serde_json::from_value(document.update.clone())?;
+                let trigger: Trigger = serde_json::from_value(
+                    crate::desired_state::projection::strip_tenant_metadata(&document.update),
+                )?;
                 if matches!(trigger.source, TriggerSource::Event { .. }) {
                     let consumer = EventConsumer::Trigger {
                         trigger_id: id.to_owned(),

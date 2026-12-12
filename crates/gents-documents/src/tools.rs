@@ -674,6 +674,52 @@ pub struct SelfConfigTools {
     pub enable_pack_authority: Option<bool>,
 }
 
+/// Canonical pure-DB `TenantEngineer` tool surface
+/// (`SelfConfig.TenantToolsCeiling.tenantEngineerTools`):
+/// zero host files/bash/cli/lsp, zero subagent self-spawning, zero P2P, zero
+/// external import, zero engineer-mailbox, zero workflow/pack_install/authority,
+/// `memory` ON, `schema` OFF (until tenant catalog enforced), and
+/// `self_config_categories` strictly `["agent", "tools", "automation", "policy"]`.
+pub fn tenant_engineer_tools(node_did: &str, tools_id: &str) -> Tools {
+    Tools {
+        tools_id: tools_id.to_owned(),
+        node_did: node_did.to_owned(),
+        display_name: Some("Tenant Engineer".to_owned()),
+        host: None,
+        remote: None,
+        agents: None,
+        built_ins: Some(BuiltInTools {
+            enable_goal_tools: Some(false),
+            enable_goal_creation: Some(false),
+            enable_session_history_tool: Some(true),
+            enable_memory_tool: Some(true),
+            memory_recall: None,
+            enable_external_import_tool: Some(false),
+            enable_schema_tool: Some(false),
+            enable_p2p_tool: Some(false),
+            enable_p2p_mutations: Some(false),
+            enable_context_budget: Some(false),
+        }),
+        datastore: None,
+        integrations: None,
+        self_config: Some(SelfConfigTools {
+            enable_self_config: Some(true),
+            self_config_categories: Some(vec![
+                "agent".to_owned(),
+                "tools".to_owned(),
+                "automation".to_owned(),
+                "policy".to_owned(),
+            ]),
+            self_config_no_lockout: Some(true),
+            self_config_preview: Some(true),
+            enable_pack_install: Some(false),
+            enable_pack_authority: Some(false),
+        }),
+        tags: vec!["tenant-engineer".to_owned()],
+        hidden_tool_names: Vec::new(),
+    }
+}
+
 impl Tools {
     /// Whether any selected tool works on the host filesystem and so needs
     /// `host.root`: file tools, bash, a host CLI tool, or LSP.

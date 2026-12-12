@@ -269,6 +269,34 @@ pub fn admit_tools_save(
     })
 }
 
+/// Multi-tenant `ToolsSave` admission (`SelfConfig.TenantToolsCeiling.decideTenantToolsSave`):
+/// runs [`admit_tools_save`] and, whenever `!is_node_admin`, enforces the
+/// positive pure-DB `TenantToolsCeiling` allowlist against `candidate.merged`.
+pub fn admit_tenant_tools_save(
+    is_node_admin: bool,
+    actor: &ToolsActor<'_>,
+    candidate: ToolsCandidate<'_>,
+) -> anyhow::Result<Result<(), ToolsOperationError>> {
+    let merged = candidate.merged.clone();
+    let base = admit_tools_save(actor, candidate)?;
+    if base.is_err() || is_node_admin {
+        return Ok(base);
+    }
+    let mut normalized = serde_json::Value::Object(merged);
+    if let Some(obj) = normalized.as_object_mut() {
+        obj.remove("tenant_id");
+        obj.remove("updated_at");
+    }
+    let tools: gents_documents::Tools = serde_json::from_value(normalized)
+        .map_err(|err| anyhow::anyhow!("decoding merged Tools for tenant ceiling check: {err}"))?;
+    if let Err(violations) = crate::surface::validate_tools_against_tenant_ceiling(&tools) {
+        return Ok(Err(ToolsOperationError::GrantNotHeld {
+            grants: violations,
+        }));
+    }
+    Ok(Ok(()))
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ToolsReceipt {
     #[serde(flatten)]

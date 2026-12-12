@@ -79,6 +79,7 @@ pub struct ResolvedToolSelection {
     pub enable_lsp: bool,
     pub lsp_config: Option<String>,
     pub plugin_tools: Vec<gents_documents::PluginToolRef>,
+    pub tenant_bounded: bool,
 }
 
 impl Default for ResolvedToolSelection {
@@ -125,6 +126,7 @@ impl Default for ResolvedToolSelection {
             enable_lsp: false,
             lsp_config: None,
             plugin_tools: Vec::new(),
+            tenant_bounded: false,
         }
     }
 }
@@ -326,6 +328,7 @@ impl ResolvedToolSelection {
             plugin_tools: integrations
                 .and_then(|group| group.plugins.clone())
                 .unwrap_or_default(),
+            tenant_bounded: false,
         })
     }
 }

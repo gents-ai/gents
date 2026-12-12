@@ -237,6 +237,7 @@ impl ConfigCommandTool {
             SelfConfigTarget::Tools => refuse_unadmitted_tools_save(
                 tools_request(&core, patch),
                 core.held_grants().clone(),
+                self.holds_catalog_grant(),
                 allow_drop,
                 !bound || core.is_foreign_target(),
                 {

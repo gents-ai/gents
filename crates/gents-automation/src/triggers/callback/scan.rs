@@ -111,6 +111,7 @@ impl CallbackEngine {
             loaded_bindings: Vec::new(),
             source_schema_cache: SourceSchemaCache::default(),
             seen_docs: RapidHashMap::new(),
+            suppressed_docs: RapidHashMap::new(),
             cursor_bindings: RapidHashMap::new(),
             settled_cursors: RapidHashMap::new(),
             #[cfg(test)]
@@ -396,6 +397,8 @@ impl CallbackEngine {
                 .get(binding_id)
                 .is_some_and(|current| current == fingerprint)
         });
+        self.suppressed_docs
+            .retain(|(binding_id, _), _| active_fingerprints.contains_key(binding_id));
         self.loaded_bindings = loaded_bindings;
         self.seen_docs
             .retain(|collection, _| group_collections.contains(collection));
@@ -711,9 +714,22 @@ impl CallbackEngine {
     }
 
     async fn deliver_binding_arrivals(&mut self, entry: &LoadedCallbackConfig) -> Result<()> {
+        use gents_documents::event_source_cursor::{
+            decide_actor_probe, ActorProbeAction, ProbeMode, ProbeOutcomeKind,
+        };
         let binding = &entry.binding;
         let source = &entry.source;
         let collection = source.source_collection.as_str();
+        if !gents_store::identity::agent_dispatch_tenant_active(
+            &self.node,
+            &binding.node_did,
+            &binding.agent_did,
+        )
+        .await
+        .unwrap_or(false)
+        {
+            return Ok(());
+        }
         let access = self.access_for_agent(&binding.agent_did)?;
         let consumer = EventConsumer::CallbackBinding {
             binding_id: binding.binding_id.clone(),
@@ -805,6 +821,21 @@ impl CallbackEngine {
                     }
                     continue;
                 }
+                let observed_auth_rev =
+                    gents_store::subscription_source::current_auth_rev(&self.node);
+                let suppression_key = (binding.binding_id.clone(), doc_id.to_owned());
+                if self.suppressed_docs.get(&suppression_key) == Some(&observed_auth_rev) {
+                    let _ = decide_actor_probe(
+                        ProbeMode::BoundedAtAuthRev,
+                        true,
+                        true,
+                        false,
+                        true,
+                        ProbeOutcomeKind::NotVisibleToActor,
+                    );
+                    unadmitted = true;
+                    continue;
+                }
                 let outcome = self
                     .materialize_for_binding_with_config(
                         Some(entry),
@@ -815,14 +846,33 @@ impl CallbackEngine {
                     )
                     .await?;
                 match outcome {
-                    MaterializeOutcome::Unreadable | MaterializeOutcome::Inactive => {
+                    MaterializeOutcome::Unreadable => {
+                        if decide_actor_probe(
+                            ProbeMode::BoundedAtAuthRev,
+                            true,
+                            true,
+                            false,
+                            false,
+                            ProbeOutcomeKind::NotVisibleToActor,
+                        ) == ActorProbeAction::SuppressAtCurrentAuthRev
+                        {
+                            self.suppressed_docs
+                                .insert(suppression_key, observed_auth_rev);
+                        }
+                        unadmitted = true;
+                        continue;
+                    }
+                    MaterializeOutcome::Inactive => {
                         unadmitted = true;
                         continue;
                     }
                     MaterializeOutcome::FilterMiss => {
+                        self.suppressed_docs.remove(&suppression_key);
                         self.record_settled_cursor(entry, pos_u64);
                     }
-                    MaterializeOutcome::Materialized => {}
+                    MaterializeOutcome::Materialized => {
+                        self.suppressed_docs.remove(&suppression_key);
+                    }
                 }
                 if unadmitted {
                     continue;

@@ -256,6 +256,7 @@ pub async fn build_configured_with_hooks(
     let node = Arc::new(start(builder).await?);
     let configure = || -> Result<()> {
         document_acp::check_started(&node, data, document_acp)?;
+        crate::subscription_source::attach_local_auth_rev(&node);
         let mut extensions =
             crate::node_extension::Extensions::of(Arc::new(document_acp::BoundPolicyIds(ids)));
         if let Some(record) = record {
@@ -594,6 +595,7 @@ impl<'a> FreshBackendStore<'a> {
                 &node,
                 &crate::node_extension::Extensions::of(Arc::new(document_acp::BoundPolicyIds(ids))),
             )?;
+            crate::subscription_source::attach_local_auth_rev(&node);
             let mut deployment =
                 document_acp::created(&node, document_acp, connection, &self.data, key, new_device)
                     .await?;
@@ -756,6 +758,7 @@ impl<'a> FreshBackendStore<'a> {
                 crate::node_extension::Extensions::of(Arc::new(document_acp::BoundPolicyIds(ids)));
             extensions.attach(Arc::new(scope))?;
             crate::node_extension::attach_all(&started, &extensions)?;
+            crate::subscription_source::attach_local_auth_rev(&started);
             grant_node_runtime(&started, &account, &did).await?;
             crate::schema::catalog::ensure_admission_schema(&started)
                 .await

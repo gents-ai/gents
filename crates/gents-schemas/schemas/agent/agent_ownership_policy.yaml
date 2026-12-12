@@ -4,11 +4,13 @@ resources:
     relations:
       - name: administrator
         types: [actor]
-        manages: [administrator, runtime_reader, agent_manager]
+        manages: [administrator, runtime_reader, agent_manager, tenant_creator]
       - name: runtime_reader
         types: [actor]
       - name: agent_manager
         types: [nodes->administrator]
+      - name: tenant_creator
+        types: [actor]
       - name: attestor
         types: [actor]
     permissions:
@@ -20,19 +22,231 @@ resources:
         expr: administrator
       - name: manage_agents
         expr: administrator + agent_manager
+      - name: create_tenant
+        expr: administrator + tenant_creator
       - name: attest
         expr: attestor
-  - name: default_agent_selections
+  - name: tenant_registrations
     relations:
       - name: parent
         types: [nodes]
+    permissions:
+      - name: read
+        expr: parent->read
+      - name: update
+        expr: parent->update
+      - name: delete
+        expr: parent->delete
+  - name: tenants
+    relations:
+      - name: parent
+        types: [nodes]
+      - name: tenant_owner
+        types: [actor]
+        manages: [tenant_owner, administrator, member, agent_manager, mailbox_recipient]
+      - name: administrator
+        types: [actor]
+        manages: [agent_manager]
+      - name: member
+        types: [actor]
+      - name: agent_manager
+        types: [tenants->tenant_owner, tenants->administrator]
+      - name: mailbox_recipient
+        types: [actor]
+    permissions:
+      - name: read
+        expr: tenant_owner + administrator + member
+      - name: update
+        expr: tenant_owner + administrator
+      - name: delete
+        expr: tenant_owner
+      - name: tenant_admin
+        expr: tenant_owner + administrator
+      - name: manage_agents
+        expr: tenant_owner + administrator + agent_manager
+  - name: tenant_default_agent_selections
+    relations:
+      - name: parent
+        types: [tenants]
     permissions:
       - name: read
         expr: parent->read + parent->manage_agents
       - name: update
         expr: parent->manage_agents
       - name: delete
+        expr: parent->tenant_admin
+  - name: tenant_configuration
+    relations:
+      - name: parent
+        types: [tenants]
+      - name: reader
+        types: [actor]
+      - name: selected_by
+        types: [tenant_agents->executor, agents->executor, tenant_configuration->selected_by]
+      - name: selection_manager
+        types: [actor, tenants->tenant_owner, tenants->administrator, tenant_agents->config_writer, agents->config_writer]
+        manages: [selected_by]
+      - name: reader_manager
+        types: [tenants->tenant_owner]
+        manages: [reader, writer]
+      - name: writer
+        types: [actor, tenant_agents->config_writer, agents->config_writer]
+    permissions:
+      - name: read
+        expr: reader + writer + selected_by + parent->read
+      - name: update
+        expr: writer + parent->update
+      - name: delete
+        expr: parent->tenant_admin
+  - name: tenant_pack_approvals
+    relations:
+      - name: parent
+        types: [tenants]
+    permissions:
+      - name: read
+        expr: parent->read
+      - name: update
         expr: parent->delete
+      - name: delete
+        expr: parent->delete
+  - name: tenant_workspace_roots
+    relations:
+      - name: parent
+        types: [tenants]
+      - name: reader
+        types: [actor]
+      - name: reader_manager
+        types: [tenants->tenant_owner, tenants->administrator]
+        manages: [reader]
+    permissions:
+      - name: read
+        expr: reader + parent->read
+      - name: update
+        expr: parent->update
+      - name: delete
+        expr: parent->tenant_admin
+  - name: tenant_source_workspaces
+    relations:
+      - name: parent
+        types: [tenants]
+      - name: reader
+        types: [actor]
+      - name: reader_manager
+        types: [tenants->tenant_owner]
+        manages: [reader]
+    permissions:
+      - name: read
+        expr: reader + parent->read
+      - name: update
+        expr: parent->tenant_admin
+      - name: delete
+        expr: parent->delete
+  - name: tenant_secret_configuration
+    relations:
+      - name: parent
+        types: [tenants]
+      - name: runtime_writer
+        types: [actor]
+      - name: uses
+        types: [actor, tenant_agents->executor, agents->executor]
+      - name: uses_manager
+        types: [tenants->tenant_owner]
+        manages: [uses]
+    permissions:
+      - name: read
+        expr: runtime_writer
+      - name: use
+        expr: uses + runtime_writer
+      - name: update
+        expr: runtime_writer
+      - name: delete
+  - name: tenant_agents
+    relations:
+      - name: parent
+        types: [tenants]
+      - name: reader
+        types: [actor]
+      - name: workspace_selected_by
+        types: [tenant_agents->executor, agents->executor]
+      - name: session_writer
+        types: [actor]
+      - name: administrator
+        types: [actor, tenants->tenant_owner, tenants->administrator]
+        manages: [session_writer, config_writer]
+      - name: privacy_manager
+        types: [tenants->tenant_owner]
+        manages: [administrator, executor, reader, memory_reader, memory_fact_reader]
+      - name: executor
+        types: [actor]
+      - name: config_writer
+        types: [actor]
+      - name: host
+        types: [actor]
+      - name: memory_reader
+        types: [actor]
+      - name: memory_fact_reader
+        types: [actor]
+    permissions:
+      - name: read
+        expr: reader + workspace_selected_by + session_writer + administrator + executor + config_writer + parent->read
+      - name: update
+        expr: administrator + config_writer + parent->update
+      - name: delete
+        expr: administrator + parent->tenant_admin
+      - name: invoke
+        expr: session_writer + executor + administrator + parent->tenant_admin
+      - name: session_read
+        expr: reader
+      - name: session_admin
+        expr: parent->delete
+      - name: session_delete
+        expr: parent->delete
+      - name: memory_read
+        expr: memory_reader + reader
+      - name: memory_fact_read
+        expr: memory_fact_reader
+      - name: memory_write
+        expr: executor
+  - name: shared_inference_backends
+    relations:
+      - name: parent
+        types: [nodes]
+      - name: uses
+        types: [actor, tenants->tenant_owner, tenants->administrator, tenants->member]
+      - name: uses_manager
+        types: [nodes->owner, nodes->administrator]
+        manages: [uses]
+      - name: reader
+        types: [actor]
+      - name: selected_by
+        types: [agents->executor, tenant_agents->executor, configuration->selected_by]
+      - name: selection_manager
+        types: [actor, nodes->owner, nodes->administrator, agents->config_writer]
+        manages: [selected_by]
+      - name: writer
+        types: [actor, agents->config_writer]
+    permissions:
+      - name: read
+        expr: uses + reader + writer + selected_by + parent->read
+      - name: use
+        expr: uses + parent->read
+      - name: update
+        expr: writer + parent->update
+      - name: delete
+        expr: parent->delete
+  - name: default_agent_selections
+    relations:
+      - name: parent
+        types: [nodes]
+      - name: tenant_parent
+        types: [tenants]
+    permissions:
+      - name: read
+        expr: parent->read + parent->manage_agents + tenant_parent->read + tenant_parent->manage_agents
+      - name: update
+        expr: parent->manage_agents + tenant_parent->manage_agents
+      - name: delete
+        expr: parent->delete + tenant_parent->tenant_admin
   - name: operations
     relations:
       - name: parent
@@ -156,55 +370,62 @@ resources:
     relations:
       - name: parent
         types: [nodes]
+      - name: tenant_parent
+        types: [tenants]
       - name: reader
         types: [actor]
       - name: selected_by
         types: [agents->executor, configuration->selected_by]
       - name: selection_manager
-        types: [actor, nodes->owner, nodes->administrator, agents->config_writer]
+        types: [actor, nodes->owner, nodes->administrator, tenants->tenant_owner, tenants->administrator, agents->config_writer]
         manages: [selected_by]
       - name: writer
         types: [actor, agents->config_writer]
     permissions:
       - name: read
-        expr: reader + writer + selected_by + parent->read
+        expr: reader + writer + selected_by + parent->read + tenant_parent->read
       - name: update
-        expr: writer + parent->update
+        expr: writer + parent->update + tenant_parent->update
       - name: delete
-        expr: parent->delete
+        expr: parent->delete + tenant_parent->tenant_admin
   - name: workspace_roots
     relations:
       - name: parent
         types: [nodes]
+      - name: tenant_parent
+        types: [tenants]
       - name: reader
         types: [actor]
       - name: reader_manager
-        types: [nodes->owner, nodes->administrator]
+        types: [nodes->owner, nodes->administrator, tenants->tenant_owner, tenants->administrator]
         manages: [reader]
     permissions:
       - name: read
-        expr: reader + parent->read
+        expr: reader + parent->read + tenant_parent->read
       - name: update
-        expr: parent->update
+        expr: parent->update + tenant_parent->update
       - name: delete
-        expr: parent->delete
+        expr: parent->delete + tenant_parent->tenant_admin
   - name: secret_configuration
     relations:
       - name: parent
         types: [nodes]
+      - name: tenant_parent
+        types: [tenants]
       - name: runtime_writer
         types: [actor]
     permissions:
       - name: read
-        expr: runtime_writer + parent->read
+        expr: runtime_writer
       - name: update
-        expr: runtime_writer + parent->update
+        expr: runtime_writer
       - name: delete
-        expr: parent->delete
   - name: agents
     relations:
       - name: parent
         types: [nodes]
+      - name: tenant_parent
+        types: [tenants]
       - name: reader
         types: [actor]
       - name: workspace_selected_by
@@ -212,8 +433,8 @@ resources:
       - name: session_writer
         types: [actor]
       - name: administrator
-        types: [actor, nodes->owner, nodes->administrator]
-        manages: [parent, reader, session_writer, administrator, executor, config_writer, memory_reader, memory_fact_reader]
+        types: [actor, nodes->owner, nodes->administrator, tenants->tenant_owner]
+        manages: [parent, tenant_parent, reader, session_writer, administrator, executor, config_writer, memory_reader, memory_fact_reader]
       - name: executor
         types: [actor]
         manages: [memory_reader]
@@ -227,23 +448,23 @@ resources:
         types: [actor]
     permissions:
       - name: read
-        expr: reader + workspace_selected_by + session_writer + administrator + executor + config_writer + parent->read
+        expr: reader + workspace_selected_by + session_writer + administrator + executor + config_writer + parent->read + tenant_parent->read
       - name: update
-        expr: administrator + config_writer + parent->update
+        expr: administrator + config_writer + parent->update + tenant_parent->update
       - name: delete
-        expr: administrator + parent->delete
+        expr: administrator + parent->delete + tenant_parent->tenant_admin
       - name: invoke
-        expr: session_writer + executor + administrator + parent->delete
+        expr: session_writer + executor + administrator + parent->delete + tenant_parent->tenant_admin
       - name: session_read
-        expr: reader + administrator + parent->delete
+        expr: reader + administrator + parent->delete + tenant_parent->delete
       - name: session_admin
-        expr: administrator + parent->delete
+        expr: administrator + parent->delete + tenant_parent->delete
       - name: memory_read
-        expr: memory_reader + reader + administrator + parent->delete
+        expr: memory_reader + reader + administrator + parent->delete + tenant_parent->delete
       - name: memory_fact_read
-        expr: memory_fact_reader + administrator + parent->delete
+        expr: memory_fact_reader + administrator + parent->delete + tenant_parent->delete
       - name: memory_write
-        expr: executor + administrator + parent->delete
+        expr: executor + administrator + parent->delete + tenant_parent->delete
   - name: sessions
     relations:
       - name: parent
@@ -434,18 +655,20 @@ resources:
     relations:
       - name: parent
         types: [nodes]
+      - name: tenant_parent
+        types: [tenants]
       - name: reader
         types: [actor]
       - name: reader_manager
-        types: [nodes->owner, nodes->administrator]
+        types: [nodes->owner, nodes->administrator, tenants->tenant_owner]
         manages: [reader]
     permissions:
       - name: read
-        expr: reader + parent->read
+        expr: reader + parent->read + tenant_parent->read
       - name: update
-        expr: parent->update
+        expr: parent->update + tenant_parent->update
       - name: delete
-        expr: parent->delete
+        expr: parent->delete + tenant_parent->delete
   - name: source_files
     relations:
       - name: parent

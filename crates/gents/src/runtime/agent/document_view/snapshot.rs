@@ -132,7 +132,8 @@ pub(crate) async fn resolve_document_runtime_snapshot_from_view(
         view,
         &backend_admission_configs,
         &measured_health,
-    )?;
+    )
+    .await?;
 
     let (principal, agent_results) = assemble_node_and_agents(node_data, agent_factories);
 
@@ -180,7 +181,7 @@ pub(crate) async fn resolve_document_runtime_snapshot_from_view(
     .with_placement_bodies(view.placement_bodies.clone()))
 }
 
-fn resolve_agent_factories(
+async fn resolve_agent_factories(
     node: &Arc<EmbeddedNode>,
     context: &DocumentResolveContext,
     view: &DocumentRuntimeView,
@@ -250,6 +251,23 @@ fn resolve_agent_factories(
 
         match resolved_result {
             Ok((inference, resolved_context, compaction, summary, tool_selection, agent_tools)) => {
+                let (tenant_id, provisioned_as_node_admin) =
+                    gents_store::identity::resolve_agent_tenant_binding(
+                        node,
+                        &agent_config.node_did,
+                        &agent_config.agent_did,
+                    )
+                    .await
+                    .unwrap_or((None, false));
+                let tenant_bounded = tenant_id.is_some() && !provisioned_as_node_admin;
+                let (tool_selection, agent_tools) = if tenant_bounded {
+                    (
+                        gents_tools::surface::clamp_selection_to_tenant_ceiling(tool_selection),
+                        gents_documents::AgentToolConfig::default(),
+                    )
+                } else {
+                    (tool_selection, agent_tools)
+                };
                 let agent_did = agent_config.agent_did.clone();
                 let behavior_value = agent_config.clone();
                 let configuration_documents = resolution::agent_configuration_documents(

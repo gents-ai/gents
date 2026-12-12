@@ -2,11 +2,31 @@ use super::*;
 use gents_session::session::output_render::ordered;
 
 impl ConfigCommandTool {
-    pub(super) fn plugin(&self, argv: &[String]) -> Result<String> {
+    async fn caller_authorized_plugins(&self) -> Result<Option<rapidhash::RapidHashSet<String>>> {
+        if self.holds_catalog_grant() {
+            return Ok(None);
+        }
+        let access = self.core.access()?;
+        let installations =
+            gents_pack::pack::readable_pack_installations(&access, &self.node_did).await?;
+        let mut allowed = rapidhash::RapidHashSet::default();
+        for inst in installations {
+            for plugin in inst.plugins {
+                allowed.insert(plugin);
+            }
+        }
+        for selected in &self.selected_plugins {
+            allowed.insert(selected.plugin.clone());
+        }
+        Ok(Some(allowed))
+    }
+
+    pub(super) async fn plugin(&self, argv: &[String]) -> Result<String> {
         anyhow::ensure!(
             self.core.held_grants().pack_install || self.categories.contains("tools"),
             "plugin inspection requires the pack or tools grant"
         );
+        let allowed_plugins = self.caller_authorized_plugins().await?;
         match argv.first().map(String::as_str) {
             Some("list") => {
                 let parsed = ParsedArgs::parse(&argv[1..])?;
@@ -22,6 +42,12 @@ impl ConfigCommandTool {
                 let limit = parse_limit(&parsed)?;
                 let cursor = parsed.one("cursor")?;
                 let mut records = self.plugins.installed()?;
+                if let Some(allowed) = allowed_plugins.as_ref() {
+                    records.retain(|record| {
+                        let coord = format!("{}/{}", record.namespace, record.name);
+                        allowed.contains(&coord)
+                    });
+                }
                 records.sort_by_key(|record| format!("{}/{}", record.namespace, record.name));
                 let mut items = records.into_iter().filter(|record| cursor.is_none_or(|cursor| format!("{}/{}", record.namespace, record.name).as_str() > cursor)).take(limit + 1).map(|record| json!({"plugin":format!("{}/{}",record.namespace,record.name),"version":record.version,"digest":record.digest,"owner_pack_coordinate":record.owner_pack_coordinate})).collect::<Vec<_>>();
                 let truncated = items.len() > limit;
@@ -37,6 +63,11 @@ impl ConfigCommandTool {
                 ordered! {"items": items, "next_cursor": next_cursor, "next_call": json!({"argv":["plugin","get","<PLUGIN>"]})}.pretty()
             }
             Some("get") if argv.len() == 2 => {
+                if let Some(allowed) = allowed_plugins.as_ref() {
+                    if !allowed.contains(&argv[1]) {
+                        bail!("plugin {:?} is not installed", argv[1]);
+                    }
+                }
                 let record = self.plugins.installed_record(&argv[1])?;
                 let (next_call, guidance) = plugin_get_next_step(
                     self.core.held_grants().pack_install,
@@ -171,7 +202,11 @@ impl ConfigCommandTool {
                 let parsed = ParsedArgs::parse(&argv[1..])?;
                 parsed.reject_mutation_flags()?;
                 installer
-                    .list(parse_limit(&parsed)?, parsed.one("cursor")?)
+                    .list(
+                        self.holds_catalog_grant(),
+                        parse_limit(&parsed)?,
+                        parsed.one("cursor")?,
+                    )
                     .await
             }
             "get" => {

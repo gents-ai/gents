@@ -248,6 +248,7 @@ pub fn tools_request(core: &SelfConfigCore, patch: SelfConfigPatch) -> ApplyRequ
 pub(super) fn refuse_unadmitted_tools_save<F>(
     mut request: ApplyRequest<'static>,
     held: OperatorGrants,
+    holds_catalog: bool,
     allow_drop: BTreeSet<String>,
     qualify_tools_get: bool,
     installed: F,
@@ -263,11 +264,12 @@ where
         .map(|(field, _)| field.clone())
         .collect::<Vec<_>>();
     request.admit = Box::new(move |stored, merged| {
-        let admitted = tools_operation::admit_tools_save(
+        let admitted = tools_operation::admit_tenant_tools_save(
+            holds_catalog,
             &tools_operation::ToolsActor {
                 actor: OperationActor::Agent,
                 agent_held: held.clone(),
-                holds_catalog: true,
+                holds_catalog,
                 installed: Some(&installed),
             },
             tools_operation::ToolsCandidate {

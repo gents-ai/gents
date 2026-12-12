@@ -205,6 +205,24 @@ impl AdmissionRegistry {
                 "inference call requires a managed Agent signer".into(),
             ));
         }
+        let active = gents_store::identity::agent_dispatch_tenant_active(
+            &self.inner.node,
+            context.node_did(),
+            context.agent_did(),
+        )
+        .await
+        .map_err(|error| {
+            AdmissionError(format!(
+                "failed to verify active tenant for agent {}: {error}",
+                context.agent_did()
+            ))
+        })?;
+        if !active {
+            return Err(AdmissionError(format!(
+                "TenantSuspended: agent {} belongs to a suspended or unregistered tenant",
+                context.agent_did()
+            )));
+        }
         let cancel_observer = context.inference_token().cloned();
         let terminal_failure_observer = context.terminal_failure_reason().cloned();
         let pending = super::client::next_call(

@@ -35,7 +35,9 @@ pub use pin_migration::{
 pub use publication_fence::PublicationFence;
 mod refusal;
 mod removal;
-pub use catalog::{installed_catalog, InstalledCatalogEntry};
+pub use catalog::{
+    installed_catalog, readable_pack_installations, InstalledCatalogEntry, ReadablePackInstallation,
+};
 pub use declared_access::declared_readers;
 pub use documents::{
     apply_hosted_document_graph, apply_pack_graph_schemas_for_prepared,

@@ -86,7 +86,9 @@ pub use desired_state::plan::{
     DesiredStateExpectation, DriftedDocument, StaleExpectation,
 };
 pub use desired_state::projection::canonical_struct_fields;
-pub use desired_state::projection::{config_projection, desired_state_document_digest};
+pub use desired_state::projection::{
+    config_projection, desired_state_document_digest, strip_tenant_metadata,
+};
 pub use desired_state::read::read_desired_state_document_in_txn;
 pub use desired_state::read::read_record as read_desired_state_record_in_txn;
 pub use desired_state::read::read_records as read_desired_state_records_in_txn;
@@ -96,7 +98,8 @@ pub use desired_state::validate::{
 };
 pub use desired_state::{
     apply_desired_state_plan, grant_node_administration, grant_selected_self_configuration,
-    provision_engineer, revoke_node_administration,
+    provision_admin_engineer, provision_engineer, provision_tenant_engineer,
+    revoke_node_administration,
 };
 pub use desired_state::{
     apply_desired_state_plan_with_node_binding, configuration_node_doc, ConfigurationNodeBinding,
@@ -156,7 +159,9 @@ pub use surface_tool::{
     merge_datastore_tool_surfaces, MergedSurfaceTools, QueryToolDecl, SurfaceToolDecl, SIGNER_FIELD,
 };
 pub use surface_tool::{validate_datastore_surface, DatastoreSurfaceScope, DatastoreToolSource};
-pub use tools::{load_agent_context_and_tools_in_txn, load_agent_tools_in_txn};
+pub use tools::{
+    load_agent_context_and_tools_in_txn, load_agent_tools_in_txn, tenant_engineer_tools,
+};
 pub use tools::{write_tools_document, write_tools_document_in_txn, ToolsWriteError};
 pub use tools::{
     AgentTools, BashTools, BuiltInTools, CliTool, DatastoreTools, FileTools, HostTools,

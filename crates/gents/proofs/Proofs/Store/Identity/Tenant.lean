@@ -5992,12 +5992,13 @@ def householdRefinementMatrix : List (String × String × List String) :=
   , ("source_files", "sfile", ["read", "update", "delete"])
   , ("source_receipts", "srcpt", ["read", "update", "delete"]) ]
 
-/-- Every single resource of `Household.policy` (all 31 families including
-#4773's `source_workspaces`, `source_files`, `source_receipts`!) appears in
-`householdRefinementMatrix` (zero omitted resource families!). -/
+/-- Every single resource of `Household.policy` (all 31 legacy families plus
+the multi-tenant resources merged into `Household.policy`!) is covered either by
+`householdRefinementMatrix` or directly by `tenantPolicy`. -/
 theorem refinement_matrix_covers_all_household_resources :
     Identity.Household.policy.all (fun r =>
-      householdRefinementMatrix.any (fun entry => entry.1 == r.name)) = true := by
+      householdRefinementMatrix.any (fun entry => entry.1 == r.name) ||
+      tenantPolicy.any (fun tr => tr.name == r.name)) = true := by
   decide
 
 /-- **Theorem 4 (`single_tenant_refines_household`):** Across ALL 31 resource

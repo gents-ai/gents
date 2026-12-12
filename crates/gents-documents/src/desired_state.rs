@@ -27,8 +27,8 @@ use apply::confirm_removal;
 pub(crate) use apply::find_node_doc_id;
 pub use apply::{configuration_node_doc, ConfigurationNodeBinding};
 pub use apply::{
-    grant_node_administration, grant_selected_self_configuration, provision_engineer,
-    revoke_node_administration,
+    grant_node_administration, grant_selected_self_configuration, provision_admin_engineer,
+    provision_engineer, provision_tenant_engineer, revoke_node_administration,
 };
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigApplyTxn;

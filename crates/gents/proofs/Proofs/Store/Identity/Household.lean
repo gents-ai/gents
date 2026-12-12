@@ -191,18 +191,111 @@ only `attest`, the receipt create gate. Their decisions and theorems are
 `Identity.SourceWorkspaceAccess`. -/
 def policy : List ResourceDefinition :=
   [ { name := "nodes"
-      relations := [⟨"administrator", ["actor"], ["administrator", "runtime_reader", "agent_manager"]⟩,
+      relations := [⟨"administrator", ["actor"], ["administrator", "runtime_reader", "agent_manager", "tenant_creator"]⟩,
         ⟨"runtime_reader", ["actor"], []⟩, ⟨"agent_manager", ["nodes->administrator"], []⟩,
+        ⟨"tenant_creator", ["actor"], []⟩,
         ⟨"attestor", ["actor"], []⟩]
       permissions := [permission "read" ["administrator", "runtime_reader"] [],
         permission "update" ["administrator"] [], permission "delete" ["administrator"] [],
         permission "manage_agents" ["administrator", "agent_manager"] [],
+        permission "create_tenant" ["administrator", "tenant_creator"] [],
         permission "attest" ["attestor"] []] }
-  , { name := "default_agent_selections"
+  , { name := "tenant_registrations"
       relations := [⟨"parent", ["nodes"], []⟩]
+      permissions := [permission "read" [] [("parent", "read")],
+        permission "update" [] [("parent", "update")],
+        permission "delete" [] [("parent", "delete")]] }
+  , { name := "tenants"
+      relations := [⟨"parent", ["nodes"], []⟩,
+        ⟨"tenant_owner", ["actor"],
+          ["tenant_owner", "administrator", "member", "agent_manager", "mailbox_recipient"]⟩,
+        ⟨"administrator", ["actor"], ["agent_manager"]⟩,
+        ⟨"member", ["actor"], []⟩,
+        ⟨"agent_manager", ["tenants->tenant_owner", "tenants->administrator"], []⟩,
+        ⟨"mailbox_recipient", ["actor"], []⟩]
+      permissions := [permission "read" ["tenant_owner", "administrator", "member"] [],
+        permission "update" ["tenant_owner", "administrator"] [],
+        permission "delete" ["tenant_owner"] [],
+        permission "tenant_admin" ["tenant_owner", "administrator"] [],
+        permission "manage_agents" ["tenant_owner", "administrator", "agent_manager"] []] }
+  , { name := "tenant_default_agent_selections"
+      relations := [⟨"parent", ["tenants"], []⟩]
       permissions := [permission "read" [] [("parent", "read"), ("parent", "manage_agents")],
         permission "update" [] [("parent", "manage_agents")],
+        permission "delete" [] [("parent", "tenant_admin")]] }
+  , { name := "tenant_configuration"
+      relations := [⟨"parent", ["tenants"], []⟩, ⟨"reader", ["actor"], []⟩,
+        ⟨"selected_by", ["tenant_agents->executor", "agents->executor", "tenant_configuration->selected_by"], []⟩,
+        ⟨"selection_manager",
+          ["actor", "tenants->tenant_owner", "tenants->administrator", "tenant_agents->config_writer", "agents->config_writer"],
+          ["selected_by"]⟩,
+        ⟨"reader_manager", ["tenants->tenant_owner"], ["reader", "writer"]⟩,
+        ⟨"writer", ["actor", "tenant_agents->config_writer", "agents->config_writer"], []⟩]
+      permissions := [permission "read" ["reader", "writer", "selected_by"] [("parent", "read")],
+        permission "update" ["writer"] [("parent", "update")],
+        permission "delete" [] [("parent", "tenant_admin")]] }
+  , { name := "tenant_pack_approvals"
+      relations := [⟨"parent", ["tenants"], []⟩]
+      permissions := [permission "read" [] [("parent", "read")],
+        permission "update" [] [("parent", "delete")],
         permission "delete" [] [("parent", "delete")]] }
+  , { name := "tenant_workspace_roots"
+      relations := [⟨"parent", ["tenants"], []⟩, ⟨"reader", ["actor"], []⟩,
+        ⟨"reader_manager", ["tenants->tenant_owner", "tenants->administrator"], ["reader"]⟩]
+      permissions := [permission "read" ["reader"] [("parent", "read")],
+        permission "update" [] [("parent", "update")],
+        permission "delete" [] [("parent", "tenant_admin")]] }
+  , { name := "tenant_source_workspaces"
+      relations := [⟨"parent", ["tenants"], []⟩, ⟨"reader", ["actor"], []⟩,
+        ⟨"reader_manager", ["tenants->tenant_owner"], ["reader"]⟩]
+      permissions := [permission "read" ["reader"] [("parent", "read")],
+        permission "update" [] [("parent", "tenant_admin")],
+        permission "delete" [] [("parent", "delete")]] }
+  , { name := "tenant_secret_configuration"
+      relations := [⟨"parent", ["tenants"], []⟩, ⟨"runtime_writer", ["actor"], []⟩,
+        ⟨"uses", ["actor", "tenant_agents->executor", "agents->executor"], []⟩,
+        ⟨"uses_manager", ["tenants->tenant_owner"], ["uses"]⟩]
+      permissions := [permission "read" ["runtime_writer"] [],
+        permission "use" ["uses", "runtime_writer"] [],
+        permission "update" ["runtime_writer"] [],
+        permission "delete" [] []] }
+  , { name := "tenant_agents"
+      relations := [⟨"parent", ["tenants"], []⟩, ⟨"reader", ["actor"], []⟩,
+        ⟨"workspace_selected_by", ["tenant_agents->executor", "agents->executor"], []⟩,
+        ⟨"session_writer", ["actor"], []⟩,
+        ⟨"administrator", ["actor", "tenants->tenant_owner", "tenants->administrator"],
+          ["session_writer", "config_writer"]⟩,
+        ⟨"privacy_manager", ["tenants->tenant_owner"],
+          ["administrator", "executor", "reader", "memory_reader", "memory_fact_reader"]⟩,
+        ⟨"executor", ["actor"], []⟩, ⟨"config_writer", ["actor"], []⟩, ⟨"host", ["actor"], []⟩,
+        ⟨"memory_reader", ["actor"], []⟩, ⟨"memory_fact_reader", ["actor"], []⟩]
+      permissions := [permission "read" ["reader", "workspace_selected_by", "session_writer", "administrator", "executor", "config_writer"] [("parent", "read")],
+        permission "update" ["administrator", "config_writer"] [("parent", "update")],
+        permission "delete" ["administrator"] [("parent", "tenant_admin")],
+        permission "invoke" ["session_writer", "executor", "administrator"] [("parent", "tenant_admin")],
+        permission "session_read" ["reader"] [],
+        permission "session_admin" [] [("parent", "delete")],
+        permission "session_delete" [] [("parent", "delete")],
+        permission "memory_read" ["memory_reader", "reader"] [],
+        permission "memory_fact_read" ["memory_fact_reader"] [],
+        permission "memory_write" ["executor"] []] }
+  , { name := "shared_inference_backends"
+      relations := [⟨"parent", ["nodes"], []⟩,
+        ⟨"uses", ["actor", "tenants->tenant_owner", "tenants->administrator", "tenants->member"], []⟩,
+        ⟨"uses_manager", ["nodes->owner", "nodes->administrator"], ["uses"]⟩,
+        ⟨"reader", ["actor"], []⟩,
+        ⟨"selected_by", ["agents->executor", "tenant_agents->executor", "configuration->selected_by"], []⟩,
+        ⟨"selection_manager", ["actor", "nodes->owner", "nodes->administrator", "agents->config_writer"], ["selected_by"]⟩,
+        ⟨"writer", ["actor", "agents->config_writer"], []⟩]
+      permissions := [permission "read" ["uses", "reader", "writer", "selected_by"] [("parent", "read")],
+        permission "use" ["uses"] [("parent", "read")],
+        permission "update" ["writer"] [("parent", "update")],
+        permission "delete" [] [("parent", "delete")]] }
+  , { name := "default_agent_selections"
+      relations := [⟨"parent", ["nodes"], []⟩, ⟨"tenant_parent", ["tenants"], []⟩]
+      permissions := [permission "read" [] [("parent", "read"), ("parent", "manage_agents"), ("tenant_parent", "read"), ("tenant_parent", "manage_agents")],
+        permission "update" [] [("parent", "manage_agents"), ("tenant_parent", "manage_agents")],
+        permission "delete" [] [("parent", "delete"), ("tenant_parent", "tenant_admin")]] }
   , { name := "operations"
       relations := [⟨"parent", ["nodes"], []⟩]
       permissions := [permission "read" [] [("parent", "read")],
@@ -229,41 +322,41 @@ def policy : List ResourceDefinition :=
   , transportResource "scoped_discovery"
   , transportResource "enrollment_records"
   , { name := "configuration"
-      relations := [⟨"parent", ["nodes"], []⟩, ⟨"reader", ["actor"], []⟩,
+      relations := [⟨"parent", ["nodes"], []⟩, ⟨"tenant_parent", ["tenants"], []⟩, ⟨"reader", ["actor"], []⟩,
         ⟨"selected_by", ["agents->executor", "configuration->selected_by"], []⟩,
-        ⟨"selection_manager", ["actor", "nodes->owner", "nodes->administrator", "agents->config_writer"], ["selected_by"]⟩,
+        ⟨"selection_manager", ["actor", "nodes->owner", "nodes->administrator", "tenants->tenant_owner", "tenants->administrator", "agents->config_writer"], ["selected_by"]⟩,
         ⟨"writer", ["actor", "agents->config_writer"], []⟩]
-      permissions := [permission "read" ["reader", "writer", "selected_by"] [("parent", "read")],
-        permission "update" ["writer"] [("parent", "update")],
-        permission "delete" [] [("parent", "delete")]] }
+      permissions := [permission "read" ["reader", "writer", "selected_by"] [("parent", "read"), ("tenant_parent", "read")],
+        permission "update" ["writer"] [("parent", "update"), ("tenant_parent", "update")],
+        permission "delete" [] [("parent", "delete"), ("tenant_parent", "tenant_admin")]] }
   , { name := "workspace_roots"
-      relations := [⟨"parent", ["nodes"], []⟩, ⟨"reader", ["actor"], []⟩,
-        ⟨"reader_manager", ["nodes->owner", "nodes->administrator"], ["reader"]⟩]
-      permissions := [permission "read" ["reader"] [("parent", "read")],
-        permission "update" [] [("parent", "update")],
-        permission "delete" [] [("parent", "delete")]] }
+      relations := [⟨"parent", ["nodes"], []⟩, ⟨"tenant_parent", ["tenants"], []⟩, ⟨"reader", ["actor"], []⟩,
+        ⟨"reader_manager", ["nodes->owner", "nodes->administrator", "tenants->tenant_owner", "tenants->administrator"], ["reader"]⟩]
+      permissions := [permission "read" ["reader"] [("parent", "read"), ("tenant_parent", "read")],
+        permission "update" [] [("parent", "update"), ("tenant_parent", "update")],
+        permission "delete" [] [("parent", "delete"), ("tenant_parent", "tenant_admin")]] }
   , { name := "secret_configuration"
-      relations := [⟨"parent", ["nodes"], []⟩, ⟨"runtime_writer", ["actor"], []⟩]
-      permissions := [permission "read" ["runtime_writer"] [("parent", "read")],
-        permission "update" ["runtime_writer"] [("parent", "update")],
-        permission "delete" [] [("parent", "delete")]] }
+      relations := [⟨"parent", ["nodes"], []⟩, ⟨"tenant_parent", ["tenants"], []⟩, ⟨"runtime_writer", ["actor"], []⟩]
+      permissions := [permission "read" ["runtime_writer"] [],
+        permission "update" ["runtime_writer"] [],
+        permission "delete" [] []] }
   , { name := "agents"
-      relations := [⟨"parent", ["nodes"], []⟩, ⟨"reader", ["actor"], []⟩,
+      relations := [⟨"parent", ["nodes"], []⟩, ⟨"tenant_parent", ["tenants"], []⟩, ⟨"reader", ["actor"], []⟩,
         ⟨"workspace_selected_by", ["configuration->reader", "agents->executor"], []⟩,
-        ⟨"session_writer", ["actor"], []⟩, ⟨"administrator", ["actor", "nodes->owner", "nodes->administrator"],
-          ["parent", "reader", "session_writer", "administrator", "executor", "config_writer",
+        ⟨"session_writer", ["actor"], []⟩, ⟨"administrator", ["actor", "nodes->owner", "nodes->administrator", "tenants->tenant_owner"],
+          ["parent", "tenant_parent", "reader", "session_writer", "administrator", "executor", "config_writer",
             "memory_reader", "memory_fact_reader"]⟩,
         ⟨"executor", ["actor"], ["memory_reader"]⟩, ⟨"config_writer", ["actor"], []⟩, ⟨"host", ["actor"], []⟩,
         ⟨"memory_reader", ["actor"], []⟩, ⟨"memory_fact_reader", ["actor"], []⟩]
-      permissions := [permission "read" ["reader", "workspace_selected_by", "session_writer", "administrator", "executor", "config_writer"] [("parent", "read")],
-        permission "update" ["administrator", "config_writer"] [("parent", "update")],
-        permission "delete" ["administrator"] [("parent", "delete")],
-        permission "invoke" ["session_writer", "executor", "administrator"] [("parent", "delete")],
-        permission "session_read" ["reader", "administrator"] [("parent", "delete")],
-        permission "session_admin" ["administrator"] [("parent", "delete")],
-        permission "memory_read" ["memory_reader", "reader", "administrator"] [("parent", "delete")],
-        permission "memory_fact_read" ["memory_fact_reader", "administrator"] [("parent", "delete")],
-        permission "memory_write" ["executor", "administrator"] [("parent", "delete")]] }
+      permissions := [permission "read" ["reader", "workspace_selected_by", "session_writer", "administrator", "executor", "config_writer"] [("parent", "read"), ("tenant_parent", "read")],
+        permission "update" ["administrator", "config_writer"] [("parent", "update"), ("tenant_parent", "update")],
+        permission "delete" ["administrator"] [("parent", "delete"), ("tenant_parent", "tenant_admin")],
+        permission "invoke" ["session_writer", "executor", "administrator"] [("parent", "delete"), ("tenant_parent", "tenant_admin")],
+        permission "session_read" ["reader", "administrator"] [("parent", "delete"), ("tenant_parent", "delete")],
+        permission "session_admin" ["administrator"] [("parent", "delete"), ("tenant_parent", "delete")],
+        permission "memory_read" ["memory_reader", "reader", "administrator"] [("parent", "delete"), ("tenant_parent", "delete")],
+        permission "memory_fact_read" ["memory_fact_reader", "administrator"] [("parent", "delete"), ("tenant_parent", "delete")],
+        permission "memory_write" ["executor", "administrator"] [("parent", "delete"), ("tenant_parent", "delete")]] }
   , { name := "sessions"
       relations := [⟨"parent", ["agents"], []⟩, ⟨"reader", ["actor"], []⟩,
         ⟨"working_agent", ["actor"], []⟩]
@@ -342,11 +435,11 @@ def policy : List ResourceDefinition :=
         permission "delete" [] [("parent", "delete")]]
       create := some ("parent", "update") }
   , { name := "source_workspaces"
-      relations := [⟨"parent", ["nodes"], []⟩, ⟨"reader", ["actor"], []⟩,
-        ⟨"reader_manager", ["nodes->owner", "nodes->administrator"], ["reader"]⟩]
-      permissions := [permission "read" ["reader"] [("parent", "read")],
-        permission "update" [] [("parent", "update")],
-        permission "delete" [] [("parent", "delete")]] }
+      relations := [⟨"parent", ["nodes"], []⟩, ⟨"tenant_parent", ["tenants"], []⟩, ⟨"reader", ["actor"], []⟩,
+        ⟨"reader_manager", ["nodes->owner", "nodes->administrator", "tenants->tenant_owner"], ["reader"]⟩]
+      permissions := [permission "read" ["reader"] [("parent", "read"), ("tenant_parent", "read")],
+        permission "update" [] [("parent", "update"), ("tenant_parent", "update")],
+        permission "delete" [] [("parent", "delete"), ("tenant_parent", "delete")]] }
   , { name := "source_files"
       relations := [⟨"parent", ["source_workspaces"], []⟩]
       permissions := [permission "read" [] [("parent", "read")],
@@ -1409,11 +1502,11 @@ def RuntimeUse.wire : RuntimeUse → String
   | .agentCreation => "agent_creation"
 
 /-- An `OAuthCredential` is `secret_configuration` and an
-`InferenceBackendMetadata` is `configuration`, each with the Node as parent;
+`InferenceBackendMetadata` is `shared_inference_backends`, each with the Node as parent;
 the hop cap and agent creation read the Node itself. -/
 def RuntimeUse.document : RuntimeUse → String × String
   | .oauthCredential => ("secret_configuration", "credential")
-  | .backend => ("configuration", "backend")
+  | .backend => ("shared_inference_backends", "backend")
   | .hopCap => ("nodes", "node")
   | .agentCreation => ("nodes", "node")
 
@@ -1421,11 +1514,11 @@ def RuntimeUse.document : RuntimeUse → String × String
 grants `runtime_writer`, and a backend it parents. -/
 def runtimeUseFixture : State :=
   { objects := [⟨"nodes", "node", "user"⟩, ⟨"secret_configuration", "credential", "user"⟩,
-      ⟨"configuration", "backend", "user"⟩],
+      ⟨"shared_inference_backends", "backend", "user"⟩],
     relations := [⟨"nodes", "node", "runtime_reader", .actor "runtime"⟩,
       ⟨"secret_configuration", "credential", "parent", .object "nodes" "node"⟩,
       ⟨"secret_configuration", "credential", "runtime_writer", .actor "runtime"⟩,
-      ⟨"configuration", "backend", "parent", .object "nodes" "node"⟩],
+      ⟨"shared_inference_backends", "backend", "parent", .object "nodes" "node"⟩],
     enrolled := [] }
 
 def nodeReaderGrant : Relation := ⟨"nodes", "node", "runtime_reader", .actor "runtime"⟩
@@ -1463,10 +1556,11 @@ theorem revoked_node_reader_leaves_the_credential_writer :
     RuntimeUse.all.map (runtimeMayUseFor · true false) = [true, false, false, false] := by
   native_decide
 
-/-- Revoking only `runtime_writer` leaves the credential usable through its
-Node parent's `runtime_reader`: stopping a credential's use withdraws both. -/
-theorem revoked_credential_writer_alone_leaves_the_parent_read :
-    runtimeMayUseFor .oauthCredential false true = true := by native_decide
+/-- Revoking `runtime_writer` stops the credential read immediately because
+`secret_configuration` grants `read` strictly to `runtime_writer` (never `parent->read`),
+so no Agent holding `nodes#administrator` or `runtime_reader` reads raw credentials via ACP. -/
+theorem revoked_credential_writer_alone_stops_credential_use :
+    runtimeMayUseFor .oauthCredential false true = false := by native_decide
 
 def check (state : State) : Action → Option Bool
   | .check actor resource id permission => some (allowed 5 state actor resource id permission)

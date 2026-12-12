@@ -357,6 +357,80 @@ impl KeyedDocCache {
     }
 }
 
+/// Native schema-change NAC permissions forbidden for any tenant-bounded agent
+/// (`SelfConfig.TenantToolsCeiling.tenant_projection_matches_configuration_owner_and_grants_no_schema_change`).
+pub const TENANT_FORBIDDEN_SCHEMA_PERMISSIONS: &[NodePermission] = &[
+    NodePermission::CollectionPatch,
+    NodePermission::CollectionTruncate,
+    NodePermission::MigrationSet,
+    NodePermission::ViewAdd,
+];
+
+/// Whether an `Agent` document is tenant-bounded for native DefraDB permission
+/// projection (`SelfConfig.TenantToolsCeiling.projectNativeToolPermissions`):
+/// any agent bound to a non-empty `tenant_id` without immutable
+/// `provisioned_as_node_admin = true` is clamped to the tenant ceiling.
+pub fn is_tenant_bounded_agent_row(value: &serde_json::Value) -> bool {
+    let has_tenant = field(value, "tenant_id").is_some_and(|t| !t.is_empty());
+    let admin_provisioned = value
+        .get("provisioned_as_node_admin")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    has_tenant && !admin_provisioned
+}
+
+/// Whether one projected tool operation is admissible for a tenant-bounded agent.
+pub fn tenant_bounded_operation_allowed(
+    operation: &super::projection_policy::ProjectedOperationSource,
+) -> bool {
+    if TENANT_FORBIDDEN_SCHEMA_PERMISSIONS.contains(&operation.permission) {
+        return false;
+    }
+    !matches!(
+        operation.purpose,
+        "schema"
+            | "pack-install"
+            | "p2p-pairing"
+            | "self-config-node"
+            | "self-config-backend"
+            | "self-config-profile"
+            | "self-config-mcp_service"
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TenantProjectionDelta {
+    pub granted: Vec<NodePermission>,
+    pub revoked: Vec<NodePermission>,
+}
+
+/// Pure native-permission projection delta matching Lean
+/// `SelfConfig.TenantToolsCeiling.projectNativeToolPermissions`:
+/// filters elevated schema-change / node-only permissions when `!is_admin_surface`,
+/// and revokes stale elevated permissions from `previously_projected` while
+/// preserving `AgentBaseline` permissions.
+pub fn project_tenant_bounded_permissions(
+    is_admin_surface: bool,
+    wanted_operations: &[super::projection_policy::ProjectedOperationSource],
+    previously_projected: &[NodePermission],
+) -> TenantProjectionDelta {
+    let baseline = crate::identity::GrantSet::AgentBaseline.permissions();
+    let mut granted = Vec::new();
+    for operation in wanted_operations {
+        if (is_admin_surface || tenant_bounded_operation_allowed(operation))
+            && !granted.contains(&operation.permission)
+        {
+            granted.push(operation.permission);
+        }
+    }
+    let revoked = previously_projected
+        .iter()
+        .copied()
+        .filter(|permission| !granted.contains(permission) && !baseline.contains(permission))
+        .collect();
+    TenantProjectionDelta { granted, revoked }
+}
+
 pub struct ToolPermissionProjection {
     node: identity::Did,
     runtime_proof: Option<crate::identity::RuntimeAgentProof>,
@@ -504,6 +578,7 @@ impl ToolPermissionProjection {
         if !self.derives_agent(agent, nonce) {
             return None;
         }
+        let tenant_bounded = is_tenant_bounded_agent_row(value);
         let mut tool_sources = BTreeSet::new();
         for set in
             crate::identity::GrantSet::for_recipient(crate::identity::Recipient::Agent).projected
@@ -518,17 +593,27 @@ impl ToolPermissionProjection {
         // The baseline follows the live Agent alone (Lean
         // `Identity.GrantSets.baselineWanted`); a Context is optional.
         if let Some((context_doc, tools_doc, evaluated)) = resolved_tools {
-            for plugin in &evaluated.plugins {
-                let root = super::plugin_delete_source::root(
-                    node,
-                    &plugin.plugin,
-                    plugin.digest.as_deref(),
-                );
-                let member =
-                    super::plugin_delete_source::member(node, &root, tools_doc, context_doc, agent);
-                plugin_members.insert((root, member));
+            if !tenant_bounded {
+                for plugin in &evaluated.plugins {
+                    let root = super::plugin_delete_source::root(
+                        node,
+                        &plugin.plugin,
+                        plugin.digest.as_deref(),
+                    );
+                    let member = super::plugin_delete_source::member(
+                        node,
+                        &root,
+                        tools_doc,
+                        context_doc,
+                        agent,
+                    );
+                    plugin_members.insert((root, member));
+                }
             }
             for operation in &evaluated.operations {
+                if tenant_bounded && !tenant_bounded_operation_allowed(operation) {
+                    continue;
+                }
                 let source = self.source(tools_doc, context_doc, agent, operation.purpose);
                 tool_sources.insert((operation.permission.as_str().to_owned(), source));
             }

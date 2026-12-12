@@ -919,7 +919,9 @@ fn decode<T>(value: &Value) -> Result<T>
 where
     T: DeserializeOwned,
 {
-    Ok(serde_json::from_value(value.clone())?)
+    Ok(serde_json::from_value(
+        crate::desired_state::projection::strip_tenant_metadata(value),
+    )?)
 }
 
 #[cfg(test)]

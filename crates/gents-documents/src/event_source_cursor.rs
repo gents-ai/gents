@@ -74,6 +74,197 @@ pub fn cursor_may_advance(all_visible: bool, outcome: SourceProbeOutcome, admitt
     }
 }
 
+/// Lean `EventDelivery.TenantProbe.ProbeMode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProbeMode {
+    BoundedAtAuthRev,
+    LegacyDeferUnreadable,
+}
+
+/// Lean `Conformance.MultiTenantProbe.ProbeOutcomeKind`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProbeOutcomeKind {
+    VisibleMatch,
+    VisibleMiss,
+    NotVisibleToActor,
+    TransientError,
+}
+
+impl ProbeOutcomeKind {
+    pub fn from_source_probe(outcome: SourceProbeOutcome) -> Self {
+        match outcome {
+            SourceProbeOutcome::Matched => Self::VisibleMatch,
+            SourceProbeOutcome::FilterMiss => Self::VisibleMiss,
+            SourceProbeOutcome::Unreadable => Self::NotVisibleToActor,
+        }
+    }
+}
+
+/// Lean `EventDelivery.TenantProbe.ActorProbeAction`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActorProbeAction {
+    Deliver,
+    SettleFilterMiss,
+    SuppressAtCurrentAuthRev,
+    DeferUnreadableSpin,
+    RetryTransient,
+    SkipTenantSuspended,
+    SkipAlreadySeen,
+    SkipSuppressedAtCurrentAuthRev,
+}
+
+/// Lean `EventDelivery.TenantProbe.decideActorProbe`:
+/// pure finite-domain probe decision for one `(collection, trigger_id, actor_did, doc)`
+/// checking BOTH `actor_tenant_active` and `source_tenant_active`, `already_seen`,
+/// `suppressed_at_current_rev`, and `outcome`.
+pub fn decide_actor_probe(
+    mode: ProbeMode,
+    actor_tenant_active: bool,
+    source_tenant_active: bool,
+    already_seen: bool,
+    suppressed_at_current_rev: bool,
+    outcome: ProbeOutcomeKind,
+) -> ActorProbeAction {
+    if !actor_tenant_active || !source_tenant_active {
+        ActorProbeAction::SkipTenantSuspended
+    } else if already_seen {
+        ActorProbeAction::SkipAlreadySeen
+    } else if suppressed_at_current_rev {
+        ActorProbeAction::SkipSuppressedAtCurrentAuthRev
+    } else {
+        match outcome {
+            ProbeOutcomeKind::VisibleMatch => ActorProbeAction::Deliver,
+            ProbeOutcomeKind::VisibleMiss => ActorProbeAction::SettleFilterMiss,
+            ProbeOutcomeKind::NotVisibleToActor => match mode {
+                ProbeMode::BoundedAtAuthRev => ActorProbeAction::SuppressAtCurrentAuthRev,
+                ProbeMode::LegacyDeferUnreadable => ActorProbeAction::DeferUnreadableSpin,
+            },
+            ProbeOutcomeKind::TransientError => ActorProbeAction::RetryTransient,
+        }
+    }
+}
+
+/// Lean `EventDelivery.TenantProbe.DocObservation`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DocObservation {
+    pub seen: bool,
+    pub admitted: bool,
+    pub suppressed_at_rev: Option<u64>,
+    pub probe_count: u64,
+    pub defer_count: u64,
+}
+
+impl DocObservation {
+    pub fn is_suppressed_at(&self, auth_rev: u64) -> bool {
+        self.suppressed_at_rev == Some(auth_rev)
+    }
+}
+
+/// Lean `EventDelivery.TenantProbe.stepDoc`.
+pub fn step_doc_observation(
+    mode: ProbeMode,
+    actor_tenant_active: bool,
+    source_tenant_active: bool,
+    obs: DocObservation,
+    auth_rev: u64,
+    outcome: ProbeOutcomeKind,
+    admitted: bool,
+) -> DocObservation {
+    match decide_actor_probe(
+        mode,
+        actor_tenant_active,
+        source_tenant_active,
+        obs.seen,
+        obs.is_suppressed_at(auth_rev),
+        outcome,
+    ) {
+        ActorProbeAction::SkipTenantSuspended
+        | ActorProbeAction::SkipAlreadySeen
+        | ActorProbeAction::SkipSuppressedAtCurrentAuthRev => obs,
+        ActorProbeAction::Deliver => {
+            if admitted {
+                DocObservation {
+                    seen: true,
+                    admitted: true,
+                    suppressed_at_rev: None,
+                    probe_count: obs.probe_count + 1,
+                    defer_count: obs.defer_count,
+                }
+            } else {
+                DocObservation {
+                    probe_count: obs.probe_count + 1,
+                    ..obs
+                }
+            }
+        }
+        ActorProbeAction::SettleFilterMiss => DocObservation {
+            seen: true,
+            suppressed_at_rev: None,
+            probe_count: obs.probe_count + 1,
+            ..obs
+        },
+        ActorProbeAction::SuppressAtCurrentAuthRev => DocObservation {
+            suppressed_at_rev: Some(auth_rev),
+            probe_count: obs.probe_count + 1,
+            ..obs
+        },
+        ActorProbeAction::DeferUnreadableSpin => DocObservation {
+            probe_count: obs.probe_count + 1,
+            defer_count: obs.defer_count + 1,
+            ..obs
+        },
+        ActorProbeAction::RetryTransient => DocObservation {
+            probe_count: obs.probe_count + 1,
+            ..obs
+        },
+    }
+}
+
+/// Lean `EventDelivery.TenantProbe.ArrivalSlot`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArrivalSlot {
+    pub pos: u64,
+    pub doc_id: String,
+}
+
+/// Lean `EventDelivery.TenantProbe.isContiguousFrom`.
+pub fn is_contiguous_from(mut expected: u64, journal: &[ArrivalSlot]) -> bool {
+    for slot in journal {
+        if slot.pos != expected {
+            return false;
+        }
+        expected += 1;
+    }
+    true
+}
+
+/// Lean `EventDelivery.TenantProbe.advanceCursorPrefix`: advances `cursor` only
+/// across a contiguous journal starting at `1` where every slot's observation
+/// has `seen == true`; never skips past a suppressed or unseen slot and rejects
+/// partial slices.
+pub fn advance_cursor_prefix<F>(docs: F, mut cursor: u64, journal: &[ArrivalSlot]) -> u64
+where
+    F: Fn(&str) -> bool,
+{
+    if !is_contiguous_from(1, journal) {
+        return cursor;
+    }
+    for slot in journal {
+        if slot.pos <= cursor {
+            continue;
+        }
+        if docs(&slot.doc_id) {
+            cursor = slot.pos;
+        } else {
+            break;
+        }
+    }
+    cursor
+}
+
 /// Outcome of probing a source document inside a read snapshot, carrying the
 /// composite version CID on a match.
 #[derive(Debug, Clone, PartialEq, Eq)]
