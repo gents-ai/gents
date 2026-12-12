@@ -4,15 +4,12 @@ use std::str::FromStr;
 use afterburner::cli::compile::dispatch_compile;
 use afterburner::cli::compile::lang::SourceLang;
 use afterburner::{EnvAccess, FsAccess};
-use afterburner_cloud::afterburner_afb::pack::Builder as AfbBuilder;
 use afterburner_cloud::{pkg, Afb};
 use anyhow::{Context, Result};
 use gents_fs_runner::beneath::{Intent, Located};
-use gents_pack::plugin::script_engine::{
-    self, EMBEDDED_JS_BUNDLE_MEMBER, EMBEDDED_JS_RUNTIME_TARGET,
-};
-
-mod exports;
+use gents_pack::plugin::js_compile::{self, JsLanguage};
+#[cfg(test)]
+use gents_pack::plugin::script_engine::{EMBEDDED_JS_BUNDLE_MEMBER, EMBEDDED_JS_RUNTIME_TARGET};
 
 pub(crate) fn describe_source(path: &Path) -> String {
     if !path.exists() {
@@ -108,179 +105,24 @@ fn compile_embedded_js(
 ) -> Result<()> {
     let (source_bytes, _) = local.build().context("packing source files into .afb")?;
     let afb = Afb::from_bytes(&source_bytes).context("reparsing source .afb")?;
-
-    let effective_js = build_embedded_js_bundle(&afb, lang)?;
-    script_engine::validate(&effective_js, owner)?;
-
-    let mut manifest = afb.manifest.clone();
-    manifest.runtime.target = Some(EMBEDDED_JS_RUNTIME_TARGET.to_owned());
-
-    let mut builder = AfbBuilder::new(manifest, afb.manifold.clone());
-    for (path, data) in &afb.source {
-        builder = builder.source(path.clone(), data.clone());
-    }
-    builder = builder.precompiled(EMBEDDED_JS_BUNDLE_MEMBER, effective_js.into_bytes());
-
-    let (bytes, _) = builder
-        .build()
-        .context("building embedded-JS .afb archive")?;
+    let language = match lang {
+        SourceLang::Js => JsLanguage::Js,
+        SourceLang::Ts => JsLanguage::Ts,
+        _ => anyhow::bail!("{owner} is not a JS or TS plugin"),
+    };
+    let bytes = js_compile::compile_embedded_js(
+        owner,
+        &afb.manifest,
+        &afb.manifold,
+        &afb.source,
+        language,
+    )?;
     Located::at(out_path, Intent::Create)?
         .replace_with(|file| -> Result<()> {
             std::io::Write::write_all(file, &bytes)?;
             Ok(())
         })
         .with_context(|| format!("writing {}", out_path.display()))
-}
-
-fn transpile_js_or_ts_bytes(rel_path: &str, bytes: &[u8], is_ts_entry: bool) -> Result<Vec<u8>> {
-    let path = Path::new(rel_path);
-    let is_ts = is_ts_entry
-        || path.extension().is_some_and(|ext| {
-            ext.eq_ignore_ascii_case("ts")
-                || ext.eq_ignore_ascii_case("mts")
-                || ext.eq_ignore_ascii_case("cts")
-        });
-    let is_js = path.extension().is_some_and(|ext| {
-        ext.eq_ignore_ascii_case("js")
-            || ext.eq_ignore_ascii_case("mjs")
-            || ext.eq_ignore_ascii_case("cjs")
-    });
-    if !is_ts && !is_js {
-        return Ok(bytes.to_vec());
-    }
-    let source = std::str::from_utf8(bytes)
-        .with_context(|| format!("source file {rel_path:?} is not valid UTF-8"))?;
-    let source = exports::without_imports_in_exports(&strip_bom_and_hashbang(source), path);
-    let lowered = if is_ts {
-        afterburner::ts::transpile_no_source_map(&source, path)
-            .map_err(|error| anyhow::anyhow!("transpiling TypeScript {rel_path:?}: {error}"))?
-    } else {
-        afterburner::ts::lower_esm_js(&source, path)
-            .map_err(|error| anyhow::anyhow!("lowering JavaScript {rel_path:?}: {error}"))?
-    };
-    Ok(lowered.into_bytes())
-}
-
-/// The extensions whose files the bundle holds under a `.js` name, each with
-/// the extension TypeScript also lets an import spell it by.
-///
-/// External premise: the pinned Afterburner `require` resolves a specifier by
-/// trying the exact path and then the path with `.js` appended, and hands a
-/// file whose path ends in `.ts`, `.mts`, `.cts` or `.mjs` to a host
-/// transpiler the embedded engine is built without
-/// (`afterburner-node-compat/polyfills/require.js`, `resolveCandidate` and
-/// `maybeTranspile`). A lowered module therefore lives at `<stem>.js`, and a
-/// specifier that spells its extension reaches it through a forwarding module
-/// at `<specifier>.js`.
-const RENAMED_EXTENSIONS: &[(&str, Option<&str>)] = &[
-    ("ts", None),
-    ("mts", Some("mjs")),
-    ("cts", Some("cjs")),
-    ("mjs", None),
-    ("cjs", None),
-];
-
-fn renamed_extension(path: &Path) -> Option<&'static (&'static str, Option<&'static str>)> {
-    let extension = path.extension()?;
-    RENAMED_EXTENSIONS
-        .iter()
-        .find(|(renamed, _)| extension.eq_ignore_ascii_case(renamed))
-}
-
-fn js_virtual_path(rel_path: &str) -> String {
-    let path = Path::new(rel_path);
-    if renamed_extension(path).is_some() {
-        path.with_extension("js").to_string_lossy().into_owned()
-    } else {
-        rel_path.to_owned()
-    }
-}
-
-/// The forwarding modules of the source file `rel_path`: the path each
-/// explicit spelling of it resolves to, and the module that answers with the
-/// file's own.
-fn forwarding_modules(rel_path: &str) -> Vec<(String, Vec<u8>)> {
-    let path = Path::new(rel_path);
-    let Some((_, emitted)) = renamed_extension(path) else {
-        return Vec::new();
-    };
-    let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
-        return Vec::new();
-    };
-    let target = serde_json::Value::from(format!("./{stem}.js")).to_string();
-    let forward = format!("module.exports = require({target});\n").into_bytes();
-    std::iter::once(rel_path.to_owned())
-        .chain(emitted.map(|emitted| path.with_extension(emitted).to_string_lossy().into_owned()))
-        .map(|spelled| (format!("{spelled}.js"), forward.clone()))
-        .collect()
-}
-
-fn strip_bom_and_hashbang(source: &str) -> String {
-    let stripped = source.strip_prefix('\u{feff}').unwrap_or(source);
-    if let Some(rest) = stripped.strip_prefix("#!") {
-        format!("//{rest}")
-    } else {
-        stripped.to_owned()
-    }
-}
-
-fn build_embedded_js_bundle(afb: &Afb, lang: SourceLang) -> Result<String> {
-    let entry = afb.manifest.package.entry.as_str();
-    let is_ts_lang = matches!(lang, SourceLang::Ts);
-
-    let inner = if afb.needs_linking() {
-        let mut manifest = afb.manifest.clone();
-        manifest.package.entry = js_virtual_path(entry);
-        let mut builder = AfbBuilder::new(manifest, afb.manifold.clone());
-        let mut seen = std::collections::BTreeMap::<String, String>::new();
-        for (rel_path, bytes) in &afb.source {
-            let rewritten =
-                transpile_js_or_ts_bytes(rel_path, bytes, is_ts_lang && rel_path == entry)?;
-            let modules = std::iter::once((js_virtual_path(rel_path), rewritten))
-                .chain(forwarding_modules(rel_path));
-            for (virtual_path, module) in modules {
-                if let Some(existing) = seen.insert(virtual_path.clone(), rel_path.clone()) {
-                    anyhow::bail!(
-                        "source files {existing:?} and {rel_path:?} collide at virtual path {virtual_path:?}"
-                    );
-                }
-                builder = builder.source(virtual_path, module);
-            }
-        }
-        let (rewritten_bytes, _) = builder.build().context("staging linked JS package")?;
-        let rewritten_afb =
-            Afb::from_bytes(&rewritten_bytes).context("reparsing staged JS package")?;
-        rewritten_afb
-            .linked_source(&[], &[])
-            .context("linking multi-file JS package")?
-    } else {
-        let raw = afb
-            .source
-            .get(entry)
-            .with_context(|| format!("missing entry source {entry:?}"))?;
-        let bytes = transpile_js_or_ts_bytes(entry, raw, is_ts_lang)?;
-        String::from_utf8(bytes).with_context(|| format!("entry {entry:?} is not valid UTF-8"))?
-    };
-    let inner = strip_bom_and_hashbang(&inner);
-
-    Ok(format!(
-        "const __gents_mod = {{ exports: {{}} }};\n\
-         (function(module, exports, require) {{\n\
-         {inner}\n\
-         }})(__gents_mod, __gents_mod.exports, require);\n\
-         const __gents_exp = __gents_mod.exports;\n\
-         const __gents_fn = (typeof __gents_exp === \"function\")\n\
-           ? __gents_exp\n\
-           : (__gents_exp && typeof __gents_exp.default === \"function\")\n\
-             ? __gents_exp.default\n\
-             : (__gents_exp && typeof __gents_exp.main === \"function\")\n\
-               ? __gents_exp.main\n\
-               : null;\n\
-         if (typeof __gents_fn !== \"function\") {{\n\
-           throw new TypeError(\"plugin entry must export a function (module.exports, export default, or export function main)\");\n\
-         }}\n\
-         module.exports = __gents_fn;\n"
-    ))
 }
 
 /// Redirects compiler progress so command stdout remains available for JSON output.

@@ -1421,3 +1421,119 @@ async fn an_agent_with_projected_schema_tool_installs_a_lens_backed_view_without
         json!([{"full":"ada"}])
     );
 }
+
+#[nuclei::test]
+async fn a_fileless_agent_without_pack_authority_builds_installs_and_runs_a_multifile_ts_plugin_while_native_is_refused(
+) {
+    let home = tempfile::tempdir().unwrap();
+    let home_path = std::fs::canonicalize(home.path()).unwrap();
+    let fixture =
+        gents_automation::test_support::self_config_fixture("source-ts-no-authority").await;
+    fixture.grant_selected_configuration().await;
+    fixture.grant_pack_install().await;
+    let mut tool_config = gents_toolcalls::test_support::self_config::config(&["tools"]);
+    tool_config.agent_did = fixture.agent_did().to_owned();
+    tool_config.preview = true;
+    tool_config.enable_pack_install = true;
+    tool_config.enable_pack_authority = false;
+    let tools = fixture.tools_with_plugins(
+        &tool_config,
+        std::sync::Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(
+            Some(home_path.clone()),
+        )),
+    );
+
+    ok(
+        &tools,
+        json!({
+            "argv": ["source", "create"],
+            "target_id": "ts_math",
+            "set": {
+                "kind": "plugin",
+                "spec": {"language": "ts", "description": "Multiplies in TS."},
+                "files": {
+                    "src/scale.ts": "export function scale(n: number, factor: number): number { return n * factor; }\n",
+                    "src/main.ts": "import { scale } from './scale';\nexport default (input: { n: number }) => ({ out: scale(input.n, 3) });\n",
+                    "tests/triple.json": "{\"input\":{\"n\":7},\"expect\":{\"out\":21}}"
+                }
+            }
+        }),
+    )
+    .await;
+
+    let built = ok(&tools, json!({"argv": ["source", "build", "ts_math"]})).await;
+    assert_eq!(built["verified"], true, "{built}");
+    assert_eq!(built["passed"], 1, "{built}");
+
+    let receipts = ok(&tools, json!({"argv": ["source", "receipts", "ts_math"]})).await;
+    assert_eq!(receipts["items"][0]["outcome"], "verified", "{receipts}");
+    let node_access = fixture.node_access();
+    let node_did = identity::Did::new(fixture.node_did()).unwrap();
+    let stored = node_access
+        .transact_readonly("test.read_receipt", |txn| {
+            let node_did = &node_did;
+            Box::pin(async move {
+                let ws = find_workspace(txn, node_did.as_str(), "ts_math")
+                    .await?
+                    .expect("ts_math workspace");
+                gents_documents::source_workspace::attested_receipts(
+                    txn,
+                    node_did,
+                    &ws.doc_id,
+                    Some("build"),
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+    let toolchain = &stored.own.last().expect("build receipt").document.toolchain;
+    assert_eq!(toolchain["place"], "in_process", "{toolchain}");
+    assert_eq!(
+        toolchain["runtime"], "oxc, afterburner-quickjs-wasm",
+        "{toolchain}"
+    );
+
+    let ran = ok(
+        &tools,
+        json!({"argv": ["source", "run", "ts_math"], "options": {"input": "{\"n\":10}"}}),
+    )
+    .await;
+    assert_eq!(ran["output"], json!({"out": 30}), "{ran}");
+
+    let installed = install(&tools, "ts_math").await;
+    assert_eq!(installed["installed"], true, "{installed}");
+    assert_eq!(installed["plugin"], "node/ts_math", "{installed}");
+
+    let live = ok(
+        &tools,
+        json!({"argv": ["plugin", "run", "node/ts_math"], "options": {"input": "{\"n\":14}"}}),
+    )
+    .await;
+    assert_eq!(live["output"], json!({"out": 42}), "{live}");
+
+    // A native Rust plugin without enable_pack_authority is still refused.
+    ok(
+        &tools,
+        json!({
+            "argv": ["source", "create"],
+            "target_id": "native_probe",
+            "set": {
+                "kind": "plugin",
+                "spec": {"language": "rust"},
+                "files": {
+                    "src/main.rs": "fn main() {}",
+                    "tests/smoke.json": "{\"input\":{},\"expect\":{}}"
+                }
+            }
+        }),
+    )
+    .await;
+    let refused = call(&tools, json!({"argv": ["source", "build", "native_probe"]}))
+        .await
+        .unwrap_err();
+    assert!(
+        refused.contains("enable_pack_authority"),
+        "native plugin build must require enable_pack_authority: {refused}"
+    );
+}

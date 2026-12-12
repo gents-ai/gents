@@ -56,7 +56,6 @@ pub enum LensMode {
     Preset,
     /// A WebAssembly module the author supplies at `entry`, as text or binary.
     Module,
-    Rust,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

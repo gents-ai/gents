@@ -859,6 +859,7 @@ pub mod host_bridge;
 pub mod host_imports;
 pub mod http_calls;
 pub mod install;
+pub mod js_compile;
 pub mod model_binding;
 #[cfg(test)]
 mod profile_switch_tests;

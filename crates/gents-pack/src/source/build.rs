@@ -31,6 +31,7 @@ use super::snapshot::SourceSnapshot;
 use crate::pack::archive::{PackArchive, MAX_PACK_BYTES};
 use crate::pack::authoring::source as plugin_source;
 use crate::pack::{PackManifest, PackPlugin};
+use crate::plugin::js_compile::{self, JsLanguage};
 
 #[derive(Debug, thiserror::Error)]
 pub enum SourceBuildError {
@@ -567,6 +568,156 @@ where
         .map_err(|error| SourceBuildError::Join(error.to_string()))?
 }
 
+/// Compiles a JS/TS plugin purely in memory (no disk writes, no subprocess),
+/// builds its one-plugin pack files in memory, seals the archive, and reads
+/// the sealed copy back.
+fn compile_and_seal_script_plugin(
+    lease: &ScratchLease,
+    layout: &Layout,
+    version: &str,
+    schemas: &BTreeMap<String, String>,
+    language: JsLanguage,
+) -> Result<Result<(PackPlugin, SealedArchive), CompileFailure>, SourceBuildError> {
+    layout
+        .document
+        .validate()
+        .map_err(SourceBuildError::Materialize)?;
+    let id = &layout.document.plugin_id;
+    let coordinate = layout.document.coordinate();
+    let mut plugin = plugin_source::manifest_entry(&layout.document);
+    let instructions = format!("plugins/{id}/TOOL.md");
+    plugin.instructions = Some(instructions.clone());
+    plugin.validate().map_err(SourceBuildError::Materialize)?;
+
+    let entry =
+        crate::pack::authoring::plugin_entry(&layout.document.language).ok_or_else(|| {
+            SourceBuildError::Language {
+                language: layout.document.language.clone(),
+            }
+        })?;
+    let mut sources = BTreeMap::new();
+    sources.insert(entry.to_owned(), layout.document.source.as_bytes().to_vec());
+    for (relative, bytes) in &layout.modules {
+        let key = format!("source/{}", relative.to_string_lossy().replace('\\', "/"));
+        sources.insert(key, bytes.clone());
+    }
+    let afb_manifest = afterburner_afb::manifest::Manifest {
+        format: afterburner_afb::manifest::Format {
+            version: afterburner_afb::reader_format_version(),
+            min_reader: None,
+        },
+        package: afterburner_afb::manifest::Package {
+            name: id.clone(),
+            namespace: gents_documents::PLUGIN_SOURCE_NAMESPACE.to_owned(),
+            version: version.to_owned(),
+            language: layout.document.language.clone(),
+            entry: entry.to_owned(),
+            description: Some(plugin.description.clone()),
+            homepage: None,
+            license: None,
+            keywords: vec![],
+        },
+        runtime: afterburner_afb::manifest::Runtime {
+            min: afterburner_core::VERSION.to_owned(),
+            target: None,
+        },
+        dependencies: Default::default(),
+        npm: Default::default(),
+        pip: Default::default(),
+        gem: Default::default(),
+        signature: None,
+        metadata: Default::default(),
+        extra: Default::default(),
+    };
+    let artifact = match js_compile::compile_embedded_js(
+        &coordinate,
+        &afb_manifest,
+        &afterburner_core::Manifold::sealed(),
+        &sources,
+        language,
+    ) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            return Ok(Err(CompileFailure {
+                diagnostics: error.to_string(),
+            }));
+        }
+    };
+    if artifact.len() as u64 > MAX_PACK_BYTES as u64 {
+        return Err(SourceBuildError::TooLarge {
+            path: PathBuf::from(&plugin.artifact),
+            limit: MAX_PACK_BYTES as u64,
+        });
+    }
+
+    let mut files = BTreeMap::new();
+    let readme = format!("# {}\n\n{}\n", plugin.name, plugin.description);
+    files.insert("README.md".to_owned(), readme.as_bytes().to_vec());
+    files.insert(instructions.clone(), readme.into_bytes());
+    let mut assets = vec![
+        "README.md".to_owned(),
+        instructions,
+        plugin.artifact.clone(),
+    ];
+    for (index, (collection, sdl)) in schemas.iter().enumerate() {
+        let path = format!(
+            "schemas/{:02}_{}.graphql",
+            index + 1,
+            crate::pack::authoring::names::to_snake_case(collection)
+        );
+        files.insert(path.clone(), sdl.as_bytes().to_vec());
+        assets.push(path);
+    }
+    assets.sort();
+    let manifest_json = serde_json::json!({
+        "manifest_version": 1,
+        "name": id,
+        "version": version,
+        "description": plugin.description,
+        "authors": [format!("{} contributors", gents_documents::PLUGIN_SOURCE_NAMESPACE)],
+        "tags": [],
+        "namespace": gents_documents::PLUGIN_SOURCE_NAMESPACE,
+        "dependencies": [],
+        "plugins": [serde_json::to_value(&plugin).map_err(|error| SourceBuildError::Materialize(error.into()))?],
+        "assets": assets,
+    });
+    let manifest_bytes = (serde_json::to_string_pretty(&manifest_json)
+        .map_err(|error| SourceBuildError::Materialize(error.into()))?
+        + "\n")
+        .into_bytes();
+    let parsed =
+        PackManifest::from_slice(&manifest_bytes).map_err(SourceBuildError::Materialize)?;
+    let [declared] = parsed.metadata.plugins.as_slice() else {
+        return Err(SourceBuildError::Declaration { plugin: id.clone() });
+    };
+    if declared.name != *id
+        || declared.artifact != format!("{}{id}.afb", crate::pack::PLUGIN_ARTIFACT_PREFIX)
+    {
+        return Err(SourceBuildError::Declaration { plugin: id.clone() });
+    }
+    files.insert("manifest.json".to_owned(), manifest_bytes);
+    files.insert(plugin.artifact.clone(), artifact);
+
+    let mut packed = Vec::new();
+    crate::pack::archive::write_built_pack_files(
+        &files,
+        &mut packed,
+        &crate::pack::core_packs::runtime_release(),
+    )
+    .map_err(SourceBuildError::Pack)?;
+    let archive_digest = bytes_digest(&packed);
+    seal(lease, &sealed_name(&archive_digest, "pack"), &packed)?;
+    let sealed = open_sealed(lease, &coordinate, &archive_digest)?
+        .filter(|sealed| {
+            sealed
+                .archive
+                .plugin(&plugin.name)
+                .is_ok_and(|found| *found == plugin)
+        })
+        .ok_or(SourceBuildError::SealChanged)?;
+    Ok(Ok((plugin, sealed)))
+}
+
 /// Builds the plugin workspace `request.snapshot` read. The source digest is
 /// the snapshot's and is never computed again; a failed compile, check or
 /// case is a verdict, not an error.
@@ -581,23 +732,61 @@ pub async fn build_plugin_workspace(
     let holder = request.holder.to_owned();
     let home = request.home.to_owned();
     let lease = acquire(scratch, key, holder).await?;
-    let src = lease.dir(ScratchPart::Src).clone();
-    let pack_dir = src.path().join(&layout.document.plugin_id);
-    let attempt = src.path().parent().unwrap_or(src.path()).to_owned();
-    let (version, trusted) = {
-        let (layout, schemas, home) = (layout.clone(), request.schemas.clone(), home.clone());
+    let required = cases_required(snapshot.tree.header.kind);
+
+    let (version, compiled) = if let Some(js_language) =
+        JsLanguage::parse(&layout.document.language)
+    {
+        let (lease, layout, schemas, home) = (
+            lease.clone(),
+            layout.clone(),
+            request.schemas.clone(),
+            home.clone(),
+        );
         off_runtime(move || {
             let installed = crate::pack::read_home_install(&home, &layout.document.coordinate())
                 .map_err(SourceBuildError::Materialize)?;
             let version = plugin_source::next_version(
                 installed.as_ref().map(|record| record.version.as_str()),
             );
-            let trusted = materialize(&src, &layout, &version, &schemas)?;
-            Ok((version, trusted))
+            let sealed =
+                compile_and_seal_script_plugin(&lease, &layout, &version, &schemas, js_language)?;
+            Ok((version, sealed))
         })
         .await?
+    } else {
+        let src = lease.dir(ScratchPart::Src).clone();
+        let pack_dir = src.path().join(&layout.document.plugin_id);
+        let attempt = src.path().parent().unwrap_or(src.path()).to_owned();
+        let (version, trusted) = {
+            let (layout, schemas, home) = (layout.clone(), request.schemas.clone(), home.clone());
+            off_runtime(move || {
+                let installed =
+                    crate::pack::read_home_install(&home, &layout.document.coordinate())
+                        .map_err(SourceBuildError::Materialize)?;
+                let version = plugin_source::next_version(
+                    installed.as_ref().map(|record| record.version.as_str()),
+                );
+                let trusted = materialize(&src, &layout, &version, &schemas)?;
+                Ok((version, trusted))
+            })
+            .await?
+        };
+        let trusted = std::sync::Arc::new(trusted);
+        let compiled = match request.compiler.compile(&attempt, &pack_dir).await {
+            Err(failure) => Err(failure),
+            Ok(()) => {
+                let plugin = trusted.plugin.clone();
+                let (lease, trusted, coordinate) =
+                    (lease.clone(), trusted.clone(), coordinate.clone());
+                let sealed =
+                    off_runtime(move || pack_and_seal(&lease, &trusted, &coordinate)).await?;
+                Ok((plugin, sealed))
+            }
+        };
+        (version, compiled)
     };
-    let trusted = std::sync::Arc::new(trusted);
+
     let mut build = SourceBuild {
         source_digest: snapshot.source_digest.clone(),
         verdict: Verdict::CompileFailed,
@@ -611,18 +800,12 @@ pub async fn build_plugin_workspace(
         cases: Vec::new(),
         diagnostics: None,
     };
-    let required = cases_required(snapshot.tree.header.kind);
-    match request.compiler.compile(&attempt, &pack_dir).await {
+    match compiled {
         Err(failure) => {
             build.diagnostics = Some(failure.diagnostics);
             build.verdict = build_verdict(false, true, required, case_summary(&[], false));
         }
-        Ok(()) => {
-            let sealed = {
-                let (lease, trusted, coordinate) =
-                    (lease.clone(), trusted.clone(), coordinate.clone());
-                off_runtime(move || pack_and_seal(&lease, &trusted, &coordinate)).await?
-            };
+        Ok((plugin, sealed)) => {
             build.checks = vec![admission_check(&home, &sealed), data_grant_check(&layout)];
             let single = request.single_case;
             let selected = select_cases(&layout.cases, single)?;
@@ -638,7 +821,7 @@ pub async fn build_plugin_workspace(
                             .run(
                                 SealedPlugin {
                                     coordinate: &coordinate,
-                                    plugin: &trusted.plugin,
+                                    plugin: &plugin,
                                     artifact,
                                 },
                                 case,

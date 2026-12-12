@@ -22,23 +22,24 @@ namespace Pack.SourceBuild
 
 open SourceWorkspace (Kind)
 
-/-- What is built. A plugin is compiled by a host toolchain; a lens is a
-prebuilt preset, a WebAssembly module its author supplies as text or binary,
-or Rust source; a page is bundled in process; a view has no code. -/
+/-- What is built. A JS/TS plugin is compiled in process via `oxc` and
+Afterburner's embedded QuickJS-in-WASM engine; a native plugin is compiled by a
+host toolchain; a lens is a prebuilt preset or a WebAssembly module its author
+supplies as text or binary; a page is bundled in process; a view has no code. -/
 inductive Target where
-  | plugin
+  | pluginScript
+  | pluginNative
   | lensPreset
   | lensModule
-  | lensRust
   | page
   | view
   deriving DecidableEq, Repr
 
 def kindOf : Target → Kind
-  | .plugin => .plugin
+  | .pluginScript => .plugin
+  | .pluginNative => .plugin
   | .lensPreset => .lens
   | .lensModule => .lens
-  | .lensRust => .lens
   | .page => .page
   | .view => .view
 
@@ -54,15 +55,17 @@ inductive Place where
   deriving DecidableEq, Repr
 
 /-- Whether building the target runs a program other than Gents on the host.
-Every plugin language is compiled by a host toolchain (rust, go, c, js, ts
-and python through the plugin compiler), and a Rust lens by cargo. Decision:
-a language is admitted here only together with the files its toolchain obeys
-in `SourceWorkspace.obeyedNames`, so no authored file steers a host program.
-A lens module is assembled from WebAssembly text by Gents in process, so no
-host program runs for it. -/
+Native plugin languages (rust, go, c, cpp, python, ruby) are compiled by a host
+toolchain through the plugin compiler. Decision: a language is admitted here
+only together with the files its toolchain obeys in
+`SourceWorkspace.obeyedNames`, so no authored file steers a host program.
+JS/TS plugins are compiled in process via `oxc` into Afterburner's embedded
+QuickJS-in-WASM engine, a lens module is assembled from WebAssembly text by
+Gents in process, and pages are bundled in process, so no host program runs for
+any of them. -/
 def hostCompiler : Target → Bool
-  | .plugin => true
-  | .lensRust => true
+  | .pluginScript => false
+  | .pluginNative => true
   | .lensPreset => false
   | .lensModule => false
   | .page => false
@@ -94,11 +97,11 @@ theorem nothing_but_a_compile_leaves_the_runtime (target : Target) (step : Step)
     (reports : step ≠ .compile) : place target step = .runtime := by
   cases step <;> simp_all [place]
 
-/-- Pack authority is needed exactly by the targets a host program builds:
-a plugin and a Rust lens. A preset, a lens module, a page and a view need
-none. -/
+/-- Pack authority is needed exactly by the target a host program builds:
+a native plugin. A JS/TS script plugin, a preset, a lens module, a page and a
+view need none. -/
 theorem pack_authority_is_needed_exactly_by_a_host_build (target : Target) :
-    packAuthorityRequired target = true ↔ target = .plugin ∨ target = .lensRust := by
+    packAuthorityRequired target = true ↔ target = .pluginNative := by
   cases target <;> decide
 
 /-- Whether a build of this kind must pass at least one case to be verified.

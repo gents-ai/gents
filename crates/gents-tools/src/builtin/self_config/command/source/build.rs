@@ -24,7 +24,7 @@ use gents_pack::source::view::{
 use gents_pack::source::{
     build_plugin_workspace, snapshot, target_of, CaseOutcome, CaseResult, CheckResult,
     CompileFailure, PluginBuildRequest, SealedPlugin, SourceBuild, SourceBuildError, SourceCase,
-    SourceCaseRunner, SourceCompiler, SourceSnapshot, Verdict,
+    SourceCaseRunner, SourceCompiler, SourceSnapshot, Target, Verdict,
 };
 use gents_store::local::scratch::ScratchRoot;
 
@@ -290,14 +290,25 @@ impl ConfigCommandTool {
         let holder = scratch_holder();
         let (scratch, snapshot_ref, holder) = (&scratch, &snapshot, holder.as_str());
         let toolchain = |build: &SourceBuild| match &spec {
-            SourceSpec::Plugin(plugin) => json!({
-                "builder": "gents",
-                "place": "host_compiler_child",
-                "compiler": plugin.language,
-                "target": "afb",
-                "version": build.version,
-                "generation": build.generation,
-            }),
+            SourceSpec::Plugin(plugin) => match target {
+                Target::PluginScript => json!({
+                    "builder": "gents",
+                    "place": "in_process",
+                    "compiler": plugin.language,
+                    "runtime": "oxc, afterburner-quickjs-wasm",
+                    "target": "afb",
+                    "version": build.version,
+                    "generation": build.generation,
+                }),
+                _ => json!({
+                    "builder": "gents",
+                    "place": "host_compiler_child",
+                    "compiler": plugin.language,
+                    "target": "afb",
+                    "version": build.version,
+                    "generation": build.generation,
+                }),
+            },
             SourceSpec::Lens(lens) => json!({
                 "builder": "gents",
                 "place": "in_process",

@@ -129,10 +129,6 @@ afterburner = { git = "https://github.com/afterburner-sh/afterburner.git", rev =
 # `pkg::LocalPackage` from this crate, and two instances of it at different
 # revs are different types to the compiler.
 afterburner-cloud = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" }
-# Parses a plugin module ahead of Afterburner's lowering
-# (src/commands/afterburner_build/exports.rs). Pinned to the oxc Afterburner
-# builds with, so the workspace links one oxc.
-oxc = { version = "=0.127.0", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = { version = "3.7.0", features = ["OSX_10_15"] }

@@ -56,15 +56,15 @@ pub struct CheckResult {
     pub detail: Option<String>,
 }
 
-/// What a build compiles: a kind, and for a lens whether it is a preset, a
-/// module its author supplies, or Rust.
+/// What a build compiles: a script or native plugin, a preset or module lens,
+/// a page, or a view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Target {
-    Plugin,
+    PluginScript,
+    PluginNative,
     LensPreset,
     LensModule,
-    LensRust,
     Page,
     View,
 }
@@ -72,11 +72,13 @@ pub enum Target {
 /// What building `spec` compiles.
 pub fn target_of(spec: &SourceSpec) -> Target {
     match spec {
-        SourceSpec::Plugin(_) => Target::Plugin,
+        SourceSpec::Plugin(plugin) => match plugin.language.trim().to_ascii_lowercase().as_str() {
+            "js" | "javascript" | "ts" | "typescript" => Target::PluginScript,
+            _ => Target::PluginNative,
+        },
         SourceSpec::Lens(lens) => match lens.mode {
             LensMode::Preset => Target::LensPreset,
             LensMode::Module => Target::LensModule,
-            LensMode::Rust => Target::LensRust,
         },
         SourceSpec::Page(_) => Target::Page,
         SourceSpec::View(_) => Target::View,
@@ -86,10 +88,7 @@ pub fn target_of(spec: &SourceSpec) -> Target {
 /// Whether building the target runs a program other than Gents on the host,
 /// which is what pack authority admits.
 pub fn host_compiler(target: Target) -> bool {
-    match target {
-        Target::Plugin | Target::LensRust => true,
-        Target::LensPreset | Target::LensModule | Target::Page | Target::View => false,
-    }
+    matches!(target, Target::PluginNative)
 }
 
 pub fn cases_required(kind: SourceKind) -> bool {

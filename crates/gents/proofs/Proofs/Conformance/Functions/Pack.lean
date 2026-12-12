@@ -80,9 +80,9 @@ end Pack.CollectionPolicy
 
 namespace Pack.SourceBuild
 
-deriving instance Lean.ToJson for CaseOutcome, CaseSummary, Verdict
+deriving instance Lean.ToJson for Target, CaseOutcome, CaseSummary, Verdict
 
-attribute [conformance_function] casesRequired verdict
+attribute [conformance_function] hostCompiler casesRequired verdict
 
 end Pack.SourceBuild
 
