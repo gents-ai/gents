@@ -9,14 +9,14 @@
   "spec": "SessionHeadObservation",
   "steps": [
     {
-      "action": "ClaimA",
+      "action": "Reopen",
       "actor": null,
       "after": {
         "aHigher": false,
         "clock": 0,
-        "dirty": false,
-        "head": "A",
-        "online": false,
+        "dirty": true,
+        "head": "none",
+        "online": true,
         "phase": "idle",
         "proj": {
           "A": "absent",
@@ -33,7 +33,7 @@
           "B": 0
         },
         "state": {
-          "A": "claimed",
+          "A": "pending",
           "B": "none"
         },
         "term": {
@@ -73,7 +73,7 @@
       }
     },
     {
-      "action": "Reopen",
+      "action": "ClaimA",
       "actor": null,
       "after": {
         "aHigher": false,
@@ -108,9 +108,9 @@
       "before": {
         "aHigher": false,
         "clock": 0,
-        "dirty": false,
-        "head": "A",
-        "online": false,
+        "dirty": true,
+        "head": "none",
+        "online": true,
         "phase": "idle",
         "proj": {
           "A": "absent",
@@ -127,7 +127,7 @@
           "B": 0
         },
         "state": {
-          "A": "claimed",
+          "A": "pending",
           "B": "none"
         },
         "term": {

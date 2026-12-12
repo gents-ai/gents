@@ -16,6 +16,66 @@ use gents_inference::test_support::scripted_backend::{
 };
 
 #[nuclei::test(threads = 2)]
+async fn a_followup_is_claimed_after_a_mid_turn_failure() {
+    use crate::support::interrupt::wait_for_request_terminal_state;
+    use crate::support::snapshots::fetch_request_snapshot;
+    use gents::runtime::agent::DocumentRuntimeOptions;
+    use gents::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
+
+    let backend = ScriptedBackend::start_with_plans(
+        "default",
+        vec![
+            StreamPlan::current_authored_user(
+                "first-input",
+                vec![
+                    StreamResponse::Stream(StreamScript::paused("partial-stream", ["partial"])),
+                    StreamResponse::bad_request("turn refused"),
+                ],
+            ),
+            StreamPlan::current_authored_user(
+                "next-input",
+                vec![StreamResponse::completes("next-input", ["reply"])],
+            ),
+        ],
+    )
+    .unwrap();
+    let home = AgentRuntimeHome::start(
+        "failed-head",
+        None,
+        backend.endpoint(),
+        1,
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+    )
+    .await;
+    let runtime = BootedRuntime::boot(&home, DocumentRuntimeOptions::default()).await;
+    let agent = &home.binding.agent_did;
+    let access = home.agent_access();
+    let first = home
+        .submit_request(agent, "first", "session", "first-input")
+        .await;
+    backend.wait_for_chunks("partial-stream", 1).await;
+    backend.hold("partial-stream").fail(400, "turn refused");
+    assert_eq!(
+        wait_for_request_terminal_state(&access, &first).await,
+        RequestLifecycleState::Failed,
+    );
+
+    let next = home
+        .submit_request(agent, "next", "session", "next-input")
+        .await;
+    assert_eq!(
+        wait_for_request_terminal_state(&access, &next).await,
+        RequestLifecycleState::Completed,
+    );
+    assert!(
+        fetch_request_snapshot(&access, &next)
+            .await
+            .claimed_at_present
+    );
+    runtime.shutdown().await.unwrap();
+}
+
+#[nuclei::test(threads = 2)]
 async fn ordinary_queued_turns_follow_the_model_after_client_rediscovery() {
     use gents_lean_vocab::families::fold_queue_contracts_queued_turn_rediscovery as family;
     for case in family::cases::<String, String, String, String, String>() {

@@ -702,8 +702,19 @@ impl DefraWatcher {
         let mut quarantined_doc_ids = RapidHashSet::new();
         let mut hydrated_cache = RapidHashMap::new();
         loop {
-            let pending_candidates =
+            let (pending_candidates, malformed) =
                 select_claimable_pending_candidates(rows, &quarantined_doc_ids);
+            let mut reselect = false;
+            for row in malformed {
+                let Some(doc_id) = &row.doc_id else { continue };
+                if self
+                    .terminalize_incoherent_pending_request(row, "malformed valid_until")
+                    .await
+                {
+                    quarantined_doc_ids.insert(doc_id.clone());
+                    reselect = true;
+                }
+            }
             let mut missing = Vec::new();
             let mut seen_missing = RapidHashSet::new();
             for row in due_parked.iter().chain(pending_candidates.iter().copied()) {
@@ -733,7 +744,6 @@ impl DefraWatcher {
                     valid_rows.push((**hydrated).clone());
                 }
             }
-            let mut reselect = false;
             for row in pending_candidates {
                 let Some(doc_id) = row.doc_id.as_deref() else {
                     continue;
@@ -753,8 +763,11 @@ impl DefraWatcher {
                 match AgentRequest::try_from(hydrated.clone()) {
                     Ok(_) => valid_rows.push(hydrated.clone()),
                     Err(error) => {
-                        self.terminalize_incoherent_pending_request(hydrated, &error)
-                            .await;
+                        self.terminalize_incoherent_pending_request(
+                            hydrated,
+                            &format!("incoherent durable lineage ({error})"),
+                        )
+                        .await;
                         quarantined_doc_ids.insert(doc_id.to_owned());
                         reselect = true;
                     }
@@ -782,24 +795,23 @@ impl DefraWatcher {
     async fn terminalize_incoherent_pending_request(
         &self,
         row: &AgentRequestRow,
-        error: &AgentRequestRowError,
-    ) {
+        error: &str,
+    ) -> bool {
         let Some(agent_did) = row.agent_did.as_deref().filter(|did| !did.is_empty()) else {
             tracing::warn!(
                 doc_id = row.doc_id.as_deref().unwrap_or_default(),
                 "incoherent AgentRequest has no selected agent; leaving it pending"
             );
-            return;
+            return false;
         };
         let Some(identity) = self.managed_agent_for_rejection(agent_did) else {
             tracing::warn!(
                 agent_did,
                 "incoherent request Agent signing capability unavailable; leaving it pending"
             );
-            return;
+            return false;
         };
-        let failure_reason =
-            format!("request rejected at ingest: incoherent durable lineage ({error})");
+        let failure_reason = format!("request rejected at ingest: {error}");
         match crate::request::admission::terminalize_pending_request_rejection(
             &self.node,
             row.doc_id.as_deref().unwrap_or_default(),
@@ -818,13 +830,17 @@ impl DefraWatcher {
                 "failed to terminalize incoherent AgentRequest",
             ),
             Ok(crate::request::admission::PendingRejectionOutcome::NotMatched) => {}
-            Ok(crate::request::admission::PendingRejectionOutcome::Terminalized) => tracing::warn!(
-                doc_id = row.doc_id.as_deref().unwrap_or_default(),
-                request_id = %row.request_id,
-                %error,
-                "terminalized incoherent AgentRequest at watcher ingest",
-            ),
+            Ok(crate::request::admission::PendingRejectionOutcome::Terminalized) => {
+                tracing::warn!(
+                    doc_id = row.doc_id.as_deref().unwrap_or_default(),
+                    request_id = %row.request_id,
+                    %error,
+                    "terminalized incoherent AgentRequest at watcher ingest",
+                );
+                return true;
+            }
         }
+        false
     }
 
     async fn terminalize_malformed_pending_request(&self, row: &MalformedPendingRow) {
@@ -902,14 +918,6 @@ async fn load_backend_waits(
             ))
         })
         .collect())
-}
-
-#[cfg(test)]
-fn active_runtime_rows(data: Option<&serde_json::Value>) -> anyhow::Result<Vec<AgentRequestRow>> {
-    match data.and_then(|d| d.get("AgentRequest")) {
-        Some(value) => Ok(serde_json::from_value(value.clone())?),
-        None => Ok(Vec::new()),
-    }
 }
 
 #[derive(Debug)]
@@ -991,7 +999,7 @@ fn replays_pending_request(purpose: gents_protocol::request_admission::RequestPu
 fn select_claimable_pending_candidates<'a>(
     rows: &'a [AgentRequestRow],
     quarantined_doc_ids: &RapidHashSet<String>,
-) -> Vec<&'a AgentRequestRow> {
+) -> (Vec<&'a AgentRequestRow>, Vec<&'a AgentRequestRow>) {
     let blocked_sessions = rows
         .iter()
         .filter(|row| {
@@ -1003,6 +1011,7 @@ fn select_claimable_pending_candidates<'a>(
         .collect::<RapidHashSet<_>>();
     let mut seen_pending_sessions = RapidHashSet::new();
     let mut claimable = Vec::new();
+    let mut malformed = Vec::new();
 
     for row in rows {
         if row
@@ -1023,13 +1032,7 @@ fn select_claimable_pending_candidates<'a>(
             .is_some_and(gents_protocol::request_admission::RequestPurpose::is_auxiliary);
         match preclaim_signal(row) {
             PreclaimSignal::Terminal => claimable.push(row),
-            PreclaimSignal::Malformed => {
-                tracing::warn!(
-                    doc_id = row.doc_id.as_deref().unwrap_or_default(),
-                    request_id = %row.request_id,
-                    "watcher refusing to claim AgentRequest with malformed valid_until"
-                );
-            }
+            PreclaimSignal::Malformed => malformed.push(row),
             PreclaimSignal::None => {
                 if row.purpose.is_some_and(replays_pending_request)
                     && (auxiliary || (!session_blocked && !pending_session_seen))
@@ -1043,79 +1046,21 @@ fn select_claimable_pending_candidates<'a>(
         }
     }
 
-    claimable
-}
-
-#[cfg(test)]
-fn claimable_pending_rows_from_rows(rows: Vec<AgentRequestRow>) -> Vec<AgentRequestRow> {
-    let blocked_sessions = rows
-        .iter()
-        .filter(|row| {
-            !row.purpose
-                .is_some_and(gents_protocol::request_admission::RequestPurpose::is_auxiliary)
-        })
-        .filter(|row| !is_pending(row))
-        .filter_map(|row| row.session_id.clone())
-        .collect::<RapidHashSet<_>>();
-    let rows = rows
-        .into_iter()
-        .filter_map(|row| match AgentRequest::try_from(row.clone()) {
-            Ok(_) => Some(row),
-            Err(error) => {
-                tracing::warn!(
-                    doc_id = row.doc_id.as_deref().unwrap_or_default(),
-                    request_id = %row.request_id,
-                    %error,
-                    "watcher quarantined incoherent AgentRequest row during pending scan",
-                );
-                None
-            }
-        })
-        .collect::<Vec<_>>();
-    let mut seen_pending_sessions = RapidHashSet::new();
-    let mut claimable = Vec::new();
-
-    for row in rows {
-        let row_is_pending = is_pending(&row);
-        let session_id = row.session_id.as_deref().unwrap_or_default();
-        let pending_session_seen = seen_pending_sessions.contains(session_id);
-        let session_blocked = blocked_sessions.contains(session_id);
-
-        if row_is_pending {
-            let auxiliary = row
-                .purpose
-                .is_some_and(gents_protocol::request_admission::RequestPurpose::is_auxiliary);
-            match preclaim_signal(&row) {
-                PreclaimSignal::Terminal => claimable.push(row.clone()),
-                PreclaimSignal::Malformed => {
-                    tracing::warn!(
-                        doc_id = row.doc_id.as_deref().unwrap_or_default(),
-                        request_id = %row.request_id,
-                        "watcher refusing to claim AgentRequest with malformed valid_until"
-                    );
-                }
-                PreclaimSignal::None => {
-                    if row.purpose.is_some_and(replays_pending_request)
-                        && (auxiliary || (!session_blocked && !pending_session_seen))
-                    {
-                        claimable.push(row.clone());
-                    }
-                }
-            }
-            if !auxiliary {
-                seen_pending_sessions.insert(session_id.to_string());
-            }
-        }
-    }
-
-    claimable
+    (claimable, malformed)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        active_runtime_rows, claimable_pending_rows_from_rows, prioritize_aged_background_wakes,
+        parse_active_runtime_rows, prioritize_aged_background_wakes,
+        select_claimable_pending_candidates, AgentRequestRow, RapidHashSet,
     };
+
+    fn claimable_pending_rows(data: &serde_json::Value) -> Vec<AgentRequestRow> {
+        let (rows, _) = parse_active_runtime_rows(Some(data)).unwrap();
+        let (claimable, _) = select_claimable_pending_candidates(&rows, &RapidHashSet::default());
+        claimable.into_iter().cloned().collect()
+    }
 
     fn versioned_wake_input(session_id: &str) -> serde_json::Value {
         serde_json::json!({
@@ -1183,7 +1128,7 @@ mod tests {
                     row("wake", "parent-session", &i.queue_source, i.wake_age_seconds),
                 ]
             });
-            let rows = claimable_pending_rows_from_rows(active_runtime_rows(Some(&data)).unwrap());
+            let rows = claimable_pending_rows(&data);
             let ranked = prioritize_aged_background_wakes(rows, now);
             assert_eq!(ranked.len(), 2, "{}", i.name);
             gents_lean_vocab::families::contracts_r6_wake_admission::WakeAdmissionOutput {
@@ -1203,7 +1148,7 @@ mod tests {
         );
         row["valid_until"] = serde_json::json!("not-a-timestamp");
         let data = serde_json::json!({ "AgentRequest": [row] });
-        let rows = claimable_pending_rows_from_rows(active_runtime_rows(Some(&data)).unwrap());
+        let rows = claimable_pending_rows(&data);
         assert!(
             rows.is_empty(),
             "malformed valid_until must never be claimable, got {} row(s)",
@@ -1232,7 +1177,7 @@ mod tests {
             "interactive",
         );
         let data = serde_json::json!({ "AgentRequest": [review.clone(), normal] });
-        let rows = claimable_pending_rows_from_rows(active_runtime_rows(Some(&data)).unwrap());
+        let rows = claimable_pending_rows(&data);
         assert_eq!(
             rows.iter()
                 .map(|row| row.request_id.as_str())
@@ -1241,7 +1186,7 @@ mod tests {
         );
         review["valid_until"] = serde_json::json!("2000-01-01T00:00:00Z");
         let data = serde_json::json!({ "AgentRequest": [review] });
-        let rows = claimable_pending_rows_from_rows(active_runtime_rows(Some(&data)).unwrap());
+        let rows = claimable_pending_rows(&data);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].request_id, "review");
     }
