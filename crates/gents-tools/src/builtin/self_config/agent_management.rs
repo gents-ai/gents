@@ -320,7 +320,8 @@ pub(super) async fn agent_apply_in_txn(
                 && args.clone_from.is_none()
                 && args.enable_lsp.is_none()
                 && args.network_mode.is_none()
-                && args.request_workers.is_none(),
+                && args.request_workers.is_none()
+                && args.wait_cap.is_none(),
             AgentOperationError::DisableAcceptsOnlyTarget,
         )?;
     }
@@ -386,7 +387,9 @@ pub(super) async fn agent_apply_in_txn(
             .ok_or(AgentOperationError::AgentDidRequired)?,
     };
     agent::decide_agent_operation(&view, &actor, &op, &id, args.make_default)?;
-    if matches!(op, agent::AgentOperation::Edit(_)) && args.request_workers.is_some() {
+    if matches!(op, agent::AgentOperation::Edit(_))
+        && (args.request_workers.is_some() || args.wait_cap.is_some())
+    {
         admit(
             actor.configures.contains(&id),
             AgentOperationError::AgentNotHeld(id.clone()),
@@ -449,7 +452,7 @@ pub(super) async fn agent_apply_in_txn(
                 context_id,
             )?;
             doc = serde_json::from_value(
-                json!({"agent_did":id,"creation_nonce":args.identity_binding.as_ref().ok_or(AgentOperationError::IdentityBindingMissing)?.creation_nonce,"node_did":owner,"display_name":input.display_name,"description":args.description.value(),"context_id":context_id,"inference_profile_id":input.inference_profile_id,"tags":args.tags,"request_workers":args.request_workers.flatten()}),
+                json!({"agent_did":id,"creation_nonce":args.identity_binding.as_ref().ok_or(AgentOperationError::IdentityBindingMissing)?.creation_nonce,"node_did":owner,"display_name":input.display_name,"description":args.description.value(),"context_id":context_id,"inference_profile_id":input.inference_profile_id,"tags":args.tags,"request_workers":args.request_workers.flatten(),"wait_cap":args.wait_cap.flatten()}),
             )?;
             if let Some(held) = caller.held {
                 let selected =
@@ -652,7 +655,7 @@ pub(super) async fn agent_apply_in_txn(
                 tools,
             )?);
             doc = serde_json::from_value(
-                json!({"agent_did":id,"creation_nonce":args.identity_binding.as_ref().ok_or(AgentOperationError::IdentityBindingMissing)?.creation_nonce,"node_did":owner,"display_name":input.display_name,"description":args.description.value(),"context_id":context.context_id,"inference_profile_id":input.inference_profile_id,"tags":args.tags,"request_workers":args.request_workers.flatten()}),
+                json!({"agent_did":id,"creation_nonce":args.identity_binding.as_ref().ok_or(AgentOperationError::IdentityBindingMissing)?.creation_nonce,"node_did":owner,"display_name":input.display_name,"description":args.description.value(),"context_id":context.context_id,"inference_profile_id":input.inference_profile_id,"tags":args.tags,"request_workers":args.request_workers.flatten(),"wait_cap":args.wait_cap.flatten()}),
             )?;
             guard_agent_profile_choice(
                 txn,
@@ -681,14 +684,19 @@ pub(super) async fn agent_apply_in_txn(
                 .collect();
             let mut merged =
                 gents_documents::patch::apply_patch(SelfConfigTarget::Agent, &stored, &agent_patch);
-            match args.request_workers {
-                Some(Some(workers)) => {
-                    merged.insert("request_workers".to_owned(), json!(workers));
+            for (field, value) in [
+                ("request_workers", args.request_workers),
+                ("wait_cap", args.wait_cap),
+            ] {
+                match value {
+                    Some(Some(number)) => {
+                        merged.insert(field.to_owned(), json!(number));
+                    }
+                    Some(None) => {
+                        merged.remove(field);
+                    }
+                    None => {}
                 }
-                Some(None) => {
-                    merged.remove("request_workers");
-                }
-                None => {}
             }
             if let Some(held) = caller.held {
                 let before = selected_tools(&stored)?;
