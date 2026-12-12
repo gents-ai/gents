@@ -110,12 +110,6 @@ async fn a_plugin_built_on_the_node_exports_as_the_packs_plugin_and_runs_where_i
         &access,
         vec![
             (
-                Collection::PluginSource,
-                json!({"node_did":owner,"plugin_id":"double","language":"js","description":"Doubles n.","source":source,
-                    "input_schema":{"type":"object","properties":{"n":{"type":"number"}}},
-                    "tests":{"cases":[{"name":"two","input":{"n":2},"expect":{"n":4}}]}}),
-            ),
-            (
                 Collection::Tools,
                 json!({"node_did":owner,"tools_id":tools_id,"integrations":{"plugins":[
                     {"plugin":"node/double","digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}
@@ -128,6 +122,63 @@ async fn a_plugin_built_on_the_node_exports_as_the_packs_plugin_and_runs_where_i
         ],
     )
     .await;
+    let ws_doc_id = access
+        .transact_write("test.pack_export.seed_source", |txn| {
+            let owner = owner.clone();
+            Box::pin(async move {
+                let node_doc = gents_documents::configuration_node_doc(txn, &owner, None).await?;
+                let spec = json!({
+                    "language": "js",
+                    "description": "Doubles n.",
+                    "input_schema": {"type": "object", "properties": {"n": {"type": "number"}}}
+                });
+                let ws_doc_id = gents_documents::source_workspace::create_workspace(
+                    txn,
+                    &node_doc,
+                    &gents_documents::source_workspace::NewWorkspace {
+                        node_did: &owner,
+                        workspace_id: "double",
+                        kind: gents_documents::source_workspace::SourceKind::Plugin,
+                        display_name: None,
+                        description: None,
+                        spec: &spec,
+                        tags: &[],
+                    },
+                    chrono::Utc::now(),
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(ws_doc_id)
+            })
+        })
+        .await
+        .unwrap();
+    access
+        .transact_write("test.pack_export.seed_source_files", |txn| {
+            let ws_doc_id = ws_doc_id.clone();
+            Box::pin(async move {
+                let now = chrono::Utc::now();
+                gents_documents::source_workspace::put_file(
+                    txn,
+                    &ws_doc_id,
+                    "src/main.js",
+                    gents_documents::source_workspace::FileContent::Text(source),
+                    now,
+                )
+                .await?;
+                let case_text = json!({"input":{"n":2},"expect":{"n":4}}).to_string();
+                gents_documents::source_workspace::put_file(
+                    txn,
+                    &ws_doc_id,
+                    "tests/two.json",
+                    gents_documents::source_workspace::FileContent::Text(&case_text),
+                    now,
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
     let out = tempfile::tempdir().unwrap();
     let selection = |documents: Vec<(Collection, String)>| ExportSelection {
         documents: documents.into_iter().collect(),
@@ -147,7 +198,7 @@ async fn a_plugin_built_on_the_node_exports_as_the_packs_plugin_and_runs_where_i
     assert_eq!(report.plugins, ["fixture/double"]);
     assert!(
         report.by_reference.iter().any(|pulled| {
-            pulled.part == "PluginSource/double"
+            pulled.part == "SourceWorkspace/double"
                 && pulled.via == format!("Tools/{tools_id} integrations.plugins")
         }),
         "{:?}",
@@ -185,7 +236,7 @@ async fn a_plugin_built_on_the_node_exports_as_the_packs_plugin_and_runs_where_i
         source
     );
     let case: Value = serde_json::from_str(
-        &std::fs::read_to_string(report.dir.join("plugins/double/tests/01_two.json")).unwrap(),
+        &std::fs::read_to_string(report.dir.join("plugins/double/tests/two.json")).unwrap(),
     )
     .unwrap();
     assert_eq!(case, json!({"input":{"n":2},"expect":{"n":4}}));
@@ -288,7 +339,7 @@ async fn a_plugin_built_on_the_node_exports_as_the_packs_plugin_and_runs_where_i
     .unwrap_err();
     let refused = format!("{refused:#}");
     assert!(
-        refused.contains("selects plugin node/absent, and PluginSource/absent"),
+        refused.contains("selects plugin node/absent, and SourceWorkspace/absent"),
         "{refused}"
     );
     assert!(

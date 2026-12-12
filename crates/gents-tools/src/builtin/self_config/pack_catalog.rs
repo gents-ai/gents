@@ -287,8 +287,8 @@ impl PackInstaller {
                     ),
                     HomePackRemovalError::Other(error) => error,
                 })?;
-            // A plugin built on the node keeps its source document, which
-            // `plugin build` installs again.
+            // A plugin built on the node keeps its source workspace, which
+            // `source build` and `source install` can publish again.
             let source = coordinate
                 .strip_prefix("node/")
                 .filter(|_| !removal.plugins.is_empty());
@@ -300,8 +300,8 @@ impl PackInstaller {
                 } else {
                     "The pack's plugins are retired: no call resolves them and plugin list no longer shows them. Their records, the bytes no other plugin uses, the install record, its cached assets and the archive nothing else uses were released."
                 },
-                "source": source.map(|name| format!("The source document {name} is kept, and [\"plugin\",\"build\",{name:?}] installs it again. Delete it with the call below to stop building it.")),
-                "next_call": source.map(|name| json!({"argv":["plugin-source","preview","delete"],"target_id":name})),
+                "source": source.map(|name| format!("The source workspace {name} is kept, and [\"source\",\"build\",{name:?}] + [\"source\",\"install\",{name:?}] publishes it again. Delete it with the call below to stop building it.")),
+                "next_call": source.map(|name| json!({"argv":["source","preview","delete"],"target_id":name})),
             }
             .pretty();
         }

@@ -3,16 +3,11 @@ use std::path::Path;
 use super::*;
 use gents_fs_runner::beneath::{Intent, Located};
 use gents_pack::pack::authoring::{
-    built_pack_name, check_dir, export::collection_sdl, export_pack, pack_built, pack_name,
-    plugins_with_source, read_manifest, scaffold, selectable_kind, source as source_pack,
-    verify_located_pack, CheckReport, ExportReport, ExportSelection, PackAddition, PackEdit,
-    ScaffoldInput, Template, SELECTABLE_KINDS,
+    built_pack_name, check_dir, export_pack, pack_built, pack_name, plugins_with_source,
+    read_manifest, scaffold, selectable_kind, verify_located_pack, CheckReport, ExportReport,
+    ExportSelection, PackAddition, PackEdit, ScaffoldInput, Template, SELECTABLE_KINDS,
 };
 use gents_session::session::output_render::ordered;
-
-mod plugin_source;
-#[cfg(any(test, feature = "test-fixtures"))]
-pub use plugin_source::{RebuildTestPause, REBUILD_TEST_PAUSE};
 
 const PACK_PARTS: &str = "agent, task, trigger, schema, skill, plugin, page";
 const UNDECLARED_NOTE: &str =
@@ -209,11 +204,12 @@ fn parse_authoring_args(verb: &str, argv: &[String]) -> Result<AuthoringCall> {
                     ("namespace" | "dir" | "version", _) => {}
                     ("tag", _) => selection.tags.extend(values.iter().cloned()),
                     ("collection", _) => selection.collections.extend(values.iter().cloned()),
+                    ("source", _) => selection.sources.extend(values.iter().cloned()),
                     (_, Some(kind)) => selection
                         .documents
                         .extend(values.iter().map(|id| (kind, id.clone()))),
                     _ => bail!(
-                        "unknown pack export option --{option}; it takes --namespace, --dir, --version, --tag, --collection and IDs per kind: {}",
+                        "unknown pack export option --{option}; it takes --namespace, --dir, --version, --tag, --collection, --source and IDs per kind: {}",
                         SELECTABLE_KINDS
                             .iter()
                             .map(|(word, _)| format!("--{word}"))

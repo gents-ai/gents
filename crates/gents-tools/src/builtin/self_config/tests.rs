@@ -564,7 +564,6 @@ fn help_contracts_conform_to_canonical_types_and_enum_vocabulary() {
         "datastore",
         "skill",
         "page",
-        "plugin-source",
         "agent-target",
         "execution",
     ]

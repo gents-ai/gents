@@ -312,7 +312,6 @@ def networkProtocolResource : String → Option String
   | "Tools" => some "configuration"
   | "DatastoreToolSurface" => some "configuration"
   | "Page" => some "configuration"
-  | "PluginSource" => some "configuration"
   | "PackInstallation" => some "configuration"
   | "Schedule" => some "configuration"
   | "FileInventoryRequest" => some "configuration"

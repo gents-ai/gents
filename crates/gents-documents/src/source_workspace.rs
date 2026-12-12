@@ -29,8 +29,8 @@ pub use query::{
     StoredReceipt, StoredWorkspace, WorkspaceChange,
 };
 pub use spec::{
-    LensBinding, LensMode, LensSpec, LensUse, PageSpec, PluginSpec, SourceKind, SourceSpec,
-    ViewSpec,
+    LensBinding, LensMode, LensSpec, LensUse, PageSpec, PluginCase, PluginSpec, SourceKind,
+    SourceSpec, ViewSpec, PLUGIN_SOURCE_NAMESPACE,
 };
 pub use store::{
     create_receipt, create_workspace, delete_file, delete_workspace, files_admitted, grant_reader,

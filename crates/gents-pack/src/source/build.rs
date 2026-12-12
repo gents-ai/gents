@@ -15,9 +15,8 @@ use std::path::{Path, PathBuf};
 
 use futures::future::BoxFuture;
 use gents_documents::source_workspace::{
-    role_of, Budget, Role, SourceKind, SourceSpec, SourceWorkspaceError, TreeCheck,
+    role_of, Budget, PluginCase, Role, SourceKind, SourceSpec, SourceWorkspaceError, TreeCheck,
 };
-use gents_documents::{PluginSourceCase, PluginSourceDocument};
 use gents_fs_runner::beneath::{Access, BeneathError, Intent, RootDir};
 use gents_store::local::scratch::{
     ScratchClass, ScratchError, ScratchLease, ScratchPart, ScratchRoot,
@@ -29,7 +28,7 @@ use super::decision::{
 };
 use super::snapshot::SourceSnapshot;
 use crate::pack::archive::{PackArchive, MAX_PACK_BYTES};
-use crate::pack::authoring::source as plugin_source;
+use crate::pack::authoring::source::{self as plugin_source, PluginLayout};
 use crate::pack::{PackManifest, PackPlugin};
 use crate::plugin::js_compile::{self, JsLanguage};
 
@@ -325,8 +324,7 @@ pub(super) fn seal(lease: &ScratchLease, name: &str, bytes: &[u8]) -> Result<(),
 }
 
 pub(super) struct Layout {
-    pub(super) document: PluginSourceDocument,
-    modules: Vec<(PathBuf, Vec<u8>)>,
+    pub(super) plugin: PluginLayout,
     cases: Vec<SourceCase>,
 }
 
@@ -397,23 +395,21 @@ pub(super) fn layout(snapshot: &SourceSnapshot) -> Result<Layout, SourceBuildErr
         }
     }
     cases.sort_by(|left, right| left.name.cmp(&right.name));
-    let document = PluginSourceDocument {
+    let case_pairs = cases
+        .iter()
+        .map(|case| (case.name.clone(), case.text.clone()))
+        .collect();
+    let plugin = PluginLayout {
         plugin_id: header.workspace_id.clone(),
-        node_did: header.node_did.clone(),
         description: spec.description.clone(),
         language,
-        source: source.ok_or(SourceBuildError::EntryMissing { path: entry })?,
+        entry_source: source.ok_or(SourceBuildError::EntryMissing { path: entry })?,
         input_schema: spec.input_schema.clone(),
         data: spec.data.clone(),
-        tests: None,
-        created_at: None,
-        tags: Vec::new(),
-    };
-    Ok(Layout {
-        document,
         modules,
-        cases,
-    })
+        cases: case_pairs,
+    };
+    Ok(Layout { plugin, cases })
 }
 
 /// The pack as the runtime laid it out before the compiler ran: every file
@@ -433,23 +429,15 @@ fn materialize(
     version: &str,
     schemas: &BTreeMap<String, String>,
 ) -> Result<Trusted, SourceBuildError> {
-    let id = &layout.document.plugin_id;
-    plugin_source::materialize_plugin_source(
+    let id = &layout.plugin.plugin_id;
+    plugin_source::materialize_plugin_layout(
         &src.path().join(id),
-        &layout.document,
+        &layout.plugin,
         version,
         schemas,
     )
     .map_err(SourceBuildError::Materialize)?;
     let pack_root = src.subdir(id)?.without_links();
-    let source_dir = pack_root.subdir(
-        Path::new(crate::pack::PLUGIN_ARTIFACT_PREFIX)
-            .join(id)
-            .join("source"),
-    )?;
-    for (relative, bytes) in &layout.modules {
-        source_dir.write(relative, bytes)?;
-    }
     let manifest_bytes = pack_root.read("manifest.json")?;
     let manifest =
         PackManifest::from_slice(&manifest_bytes).map_err(SourceBuildError::Materialize)?;
@@ -518,19 +506,21 @@ fn pack_and_seal(
 }
 
 fn data_grant_check(layout: &Layout) -> CheckResult {
-    let mut document = layout.document.clone();
-    document.tests = Some(
-        layout
-            .cases
-            .iter()
-            .filter_map(|case| {
-                let mut parsed: PluginSourceCase = serde_json::from_str(&case.text).ok()?;
-                parsed.name = Some(case.name.clone());
-                Some(parsed)
-            })
-            .collect(),
-    );
-    let missing = plugin_source::missing_data_grant_warning(&document).is_some();
+    let parsed_cases: Vec<PluginCase> = layout
+        .cases
+        .iter()
+        .filter_map(|case| {
+            let mut parsed: PluginCase = serde_json::from_str(&case.text).ok()?;
+            parsed.name = Some(case.name.clone());
+            Some(parsed)
+        })
+        .collect();
+    let missing = plugin_source::missing_data_grant_warning(
+        &layout.plugin.plugin_id,
+        layout.plugin.data.as_ref(),
+        &parsed_cases,
+    )
+    .is_some();
     CheckResult {
         name: "data_declared".to_owned(),
         advisory: true,
@@ -579,25 +569,27 @@ fn compile_and_seal_script_plugin(
     language: JsLanguage,
 ) -> Result<Result<(PackPlugin, SealedArchive), CompileFailure>, SourceBuildError> {
     layout
-        .document
+        .plugin
         .validate()
         .map_err(SourceBuildError::Materialize)?;
-    let id = &layout.document.plugin_id;
-    let coordinate = layout.document.coordinate();
-    let mut plugin = plugin_source::manifest_entry(&layout.document);
+    let id = &layout.plugin.plugin_id;
+    let coordinate = layout.plugin.coordinate();
+    let mut plugin = plugin_source::manifest_entry(&layout.plugin);
     let instructions = format!("plugins/{id}/TOOL.md");
     plugin.instructions = Some(instructions.clone());
     plugin.validate().map_err(SourceBuildError::Materialize)?;
 
-    let entry =
-        crate::pack::authoring::plugin_entry(&layout.document.language).ok_or_else(|| {
-            SourceBuildError::Language {
-                language: layout.document.language.clone(),
-            }
-        })?;
+    let entry = crate::pack::authoring::plugin_entry(&layout.plugin.language).ok_or_else(|| {
+        SourceBuildError::Language {
+            language: layout.plugin.language.clone(),
+        }
+    })?;
     let mut sources = BTreeMap::new();
-    sources.insert(entry.to_owned(), layout.document.source.as_bytes().to_vec());
-    for (relative, bytes) in &layout.modules {
+    sources.insert(
+        entry.to_owned(),
+        layout.plugin.entry_source.as_bytes().to_vec(),
+    );
+    for (relative, bytes) in &layout.plugin.modules {
         let key = format!("source/{}", relative.to_string_lossy().replace('\\', "/"));
         sources.insert(key, bytes.clone());
     }
@@ -610,7 +602,7 @@ fn compile_and_seal_script_plugin(
             name: id.clone(),
             namespace: gents_documents::PLUGIN_SOURCE_NAMESPACE.to_owned(),
             version: version.to_owned(),
-            language: layout.document.language.clone(),
+            language: layout.plugin.language.clone(),
             entry: entry.to_owned(),
             description: Some(plugin.description.clone()),
             homepage: None,
@@ -726,7 +718,7 @@ pub async fn build_plugin_workspace(
 ) -> Result<SourceBuild, SourceBuildError> {
     let snapshot = request.snapshot;
     let layout = std::sync::Arc::new(layout(snapshot)?);
-    let coordinate = layout.document.coordinate();
+    let coordinate = layout.plugin.coordinate();
     let scratch = request.scratch.clone();
     let key = snapshot.workspace_doc_id.clone();
     let holder = request.holder.to_owned();
@@ -734,8 +726,7 @@ pub async fn build_plugin_workspace(
     let lease = acquire(scratch, key, holder).await?;
     let required = cases_required(snapshot.tree.header.kind);
 
-    let (version, compiled) = if let Some(js_language) =
-        JsLanguage::parse(&layout.document.language)
+    let (version, compiled) = if let Some(js_language) = JsLanguage::parse(&layout.plugin.language)
     {
         let (lease, layout, schemas, home) = (
             lease.clone(),
@@ -744,7 +735,7 @@ pub async fn build_plugin_workspace(
             home.clone(),
         );
         off_runtime(move || {
-            let installed = crate::pack::read_home_install(&home, &layout.document.coordinate())
+            let installed = crate::pack::read_home_install(&home, &layout.plugin.coordinate())
                 .map_err(SourceBuildError::Materialize)?;
             let version = plugin_source::next_version(
                 installed.as_ref().map(|record| record.version.as_str()),
@@ -756,14 +747,13 @@ pub async fn build_plugin_workspace(
         .await?
     } else {
         let src = lease.dir(ScratchPart::Src).clone();
-        let pack_dir = src.path().join(&layout.document.plugin_id);
+        let pack_dir = src.path().join(&layout.plugin.plugin_id);
         let attempt = src.path().parent().unwrap_or(src.path()).to_owned();
         let (version, trusted) = {
             let (layout, schemas, home) = (layout.clone(), request.schemas.clone(), home.clone());
             off_runtime(move || {
-                let installed =
-                    crate::pack::read_home_install(&home, &layout.document.coordinate())
-                        .map_err(SourceBuildError::Materialize)?;
+                let installed = crate::pack::read_home_install(&home, &layout.plugin.coordinate())
+                    .map_err(SourceBuildError::Materialize)?;
                 let version = plugin_source::next_version(
                     installed.as_ref().map(|record| record.version.as_str()),
                 );
@@ -811,7 +801,7 @@ pub async fn build_plugin_workspace(
             let selected = select_cases(&layout.cases, single)?;
             let artifact = sealed
                 .archive
-                .plugin_artifact(&layout.document.plugin_id)
+                .plugin_artifact(&layout.plugin.plugin_id)
                 .map_err(SourceBuildError::Pack)?;
             if checks_ok(&build.checks) {
                 for case in selected {

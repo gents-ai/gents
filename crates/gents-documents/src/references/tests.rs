@@ -407,7 +407,6 @@ fn referenced_collections_matches_references_of_for_every_collection() {
             | Collection::EvalDefinition
             | Collection::Skill
             | Collection::Page
-            | Collection::PluginSource
             | Collection::CallbackModule => vec![json!({"node_did":"owner"})],
         }
     };

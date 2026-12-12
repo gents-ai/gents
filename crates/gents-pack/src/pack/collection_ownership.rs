@@ -1004,7 +1004,7 @@ pub async fn application_collection_users(
                 .and_then(|name| name.strip_prefix('/'))
             {
                 Some(source) => format!(
-                    r#"config ["plugin","build","{source}"] with a set.source whose data.collections no longer names it: a plugin built on this node is rebuilt, not removed with its collections"#
+                    r#"config ["source","update","{source}"] with a spec.data.collections that no longer names it, then rebuild and install with ["source","build","{source}"] and ["source","install","{source}"]"#
                 ),
                 None => format!(
                     r#"config ["pack","remove","{coordinate}","--with-collections"]"#

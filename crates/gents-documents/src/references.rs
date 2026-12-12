@@ -658,7 +658,6 @@ impl ConfigReferences {
             Collection::RepositoryPlacement => decode::<RepositoryPlacement>(value)?.validate()?,
             Collection::EvalDefinition => decode::<EvalDefinition>(value)?.validate()?,
             Collection::Page => decode::<PageDocument>(value)?.validate()?,
-            Collection::PluginSource => decode::<PluginSourceDocument>(value)?.validate()?,
             Collection::Skill | Collection::CallbackModule => {}
         }
         Ok(())
@@ -864,7 +863,6 @@ pub fn references_of(
         | Collection::EvalDefinition
         | Collection::Skill
         | Collection::Page
-        | Collection::PluginSource
         | Collection::CallbackModule => {}
     }
     Ok(references)
@@ -913,7 +911,6 @@ fn referenced_collections(collection: Collection) -> &'static [Collection] {
         | Collection::EvalDefinition
         | Collection::Skill
         | Collection::Page
-        | Collection::PluginSource
         | Collection::CallbackModule => &[],
     }
 }

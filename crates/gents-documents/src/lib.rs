@@ -41,7 +41,6 @@ mod page;
 pub mod patch;
 pub mod plugin_coordinate;
 pub mod plugin_job_settings;
-mod plugin_source;
 mod principal;
 mod references;
 mod schedule;
@@ -180,10 +179,8 @@ pub use page::{
     validate_ux_data, PageDocument, UxDataSurface, MAX_PAGE_SOURCE_BYTES,
     MAX_UX_DATA_SURFACE_ID_LEN, PAGE_AREAS,
 };
-pub use plugin_source::{
-    PluginSourceCase, PluginSourceDocument, MAX_PLUGIN_SOURCE_BYTES, PLUGIN_SOURCE_NAMESPACE,
-};
 pub use skill::{SkillDocument, SKILL_FIELDS};
+pub use source_workspace::{PluginCase, PLUGIN_SOURCE_NAMESPACE};
 
 mod command_task_run;
 pub use command_task_run::{

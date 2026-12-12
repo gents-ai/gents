@@ -234,24 +234,6 @@ configuration_view!(
         TAGS,
     ]
 );
-configuration_view!(
-    PluginSourceList,
-    crate::PluginSourceDocument,
-    plugin_source,
-    PLUGIN_ID,
-    [
-        PLUGIN_ID,
-        NODE_DID,
-        DESCRIPTION,
-        LANGUAGE,
-        SOURCE,
-        INPUT_SCHEMA,
-        DATA,
-        TESTS,
-        CREATED_AT,
-        TAGS,
-    ]
-);
 
 #[derive(Debug, Clone, Default)]
 pub struct VisibleNodes {

@@ -28,7 +28,7 @@ use gents_pack::pack::node_packs::{
 use gents_protocol::operations::pack::{
     EditedDocuments, PackActor, PackChangeInput, PackOperation, PackOperationError,
 };
-use pack_installer::{pin_edit, pin_move_call, PackInstaller};
+use pack_installer::PackInstaller;
 mod pack_plugins;
 mod pack_wiring;
 mod read;

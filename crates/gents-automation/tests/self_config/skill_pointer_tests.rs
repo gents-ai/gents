@@ -153,7 +153,7 @@ async fn every_engineer_help_page_names_its_covering_skill() {
             }
             "pack" => Some("gents::packs"),
             "page" | "ux" => Some("gents::pages"),
-            "plugin" | "plugin-source" => Some("gents::plugins"),
+            "plugin" | "source" => Some("gents::plugins"),
             _ => None,
         };
         assert_eq!(

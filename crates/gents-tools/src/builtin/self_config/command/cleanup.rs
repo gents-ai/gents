@@ -138,38 +138,6 @@ impl ConfigCommandTool {
             )
             .await
             .map_err(|error| delete_failure(error, &targets))?;
-            if let Some(store) = self.plugins.store_writer() {
-                let plugin_source_ids: Vec<String> = targets
-                    .iter()
-                    .filter(|(_, target, _)| *target == SelfConfigTarget::PluginSource)
-                    .map(|(_, _, id)| id.clone())
-                    .collect();
-                if !plugin_source_ids.is_empty() {
-                    let home = store.home().to_owned();
-                    nuclei::task::spawn_blocking(move || {
-                        for id in plugin_source_ids {
-                            if let Err(error) =
-                                gents_pack::pack::authoring::remove_plugin_source_build_root(
-                                    &home, &id,
-                                )
-                            {
-                                tracing::warn!(
-                                    plugin = %id,
-                                    error = %format!("{error:#}"),
-                                    "PluginSource deleted, but removing its build directory failed"
-                                );
-                            }
-                        }
-                    })
-                    .join()
-                    .await
-                    .map_err(|error| {
-                        anyhow::anyhow!(
-                            "cleaning up deleted plugin source build directories: {error}"
-                        )
-                    })?;
-                }
-            }
             receipt
         };
         let receipt_targets = receipt
@@ -270,7 +238,6 @@ pub(super) const CLEANUP_TARGET_NAMES: &[&str] = &[
     "datastore",
     "skill",
     "page",
-    "plugin-source",
 ];
 
 pub(super) fn cleanup_target_granted(
@@ -307,7 +274,6 @@ pub(super) fn cleanup_target(name: &str) -> Result<SelfConfigTarget> {
         "datastore" => Ok(SelfConfigTarget::DatastoreToolSurface),
         "skill" => Ok(SelfConfigTarget::Skill),
         "page" => Ok(SelfConfigTarget::Page),
-        "plugin-source" => Ok(SelfConfigTarget::PluginSource),
         other => bail!("unknown cleanup resource {other:?}; see [\"help\",\"cleanup\"]"),
     }
 }

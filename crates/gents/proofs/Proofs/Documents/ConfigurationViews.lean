@@ -14,7 +14,6 @@ inductive Collection where
   | target
   | surface
   | page
-  | pluginSource
   deriving DecidableEq, Repr, ToJson
 
 def visible (_collection : Collection) (readable sameNode : Bool) : Bool :=

@@ -8,8 +8,6 @@ pub mod agents;
 pub(super) mod agents;
 mod args;
 mod authoring;
-#[cfg(any(test, feature = "test-fixtures"))]
-pub use authoring::{RebuildTestPause, REBUILD_TEST_PAUSE};
 mod automation;
 mod automation_inventory;
 mod cleanup;
@@ -89,16 +87,12 @@ const HELP_INDEX: &[(&str, &str)] = &[
         "page",
         "a desktop page held on this node as a document, or shipped in a pack",
     ),
-    (
-        "plugin-source",
-        "one plugin's source; plugin build compiles it",
-    ),
     ("source", "workspaces to build and install"),
     (
         "policy",
         "node permissions, document policies and relationships, as this agent",
     ),
-    ("plugin", "build, run, inspect and select plugins"),
+    ("plugin", "inspect, run and select installed plugins"),
     (
         "ux",
         "render a pack's UI page in the real sandbox: ux preview",
@@ -208,7 +202,7 @@ impl ConfigCommandParams {
                 | ["profile", "create", ..]
                 | ["skill", "get", ..]
                 | ["pack", "get" | "install" | "update" | "remove", ..]
-                | ["plugin", "get" | "run" | "build", ..]
+                | ["plugin", "get" | "run", ..]
                 | ["page", "lint", ..]
                 | ["source", "show" | "create" | "update" | "delete" | "tag" | "untag" | "grant" | "revoke" | "build" | "run" | "install" | "receipts", ..] => 2,
                 ["task", "run", ..] => 2,
@@ -838,9 +832,6 @@ impl ConfigCommandTool {
             "task" => self.task_run(&argv[1..]).await,
             "plugin" if argv.get(1).is_some_and(|verb| verb == "run") => {
                 self.plugin_run(&argv[2..]).await
-            }
-            "plugin" if argv.get(1).is_some_and(|verb| verb == "build") => {
-                self.plugin_build(&argv[2..]).await
             }
             "plugin" => self.plugin(&argv[1..]),
             "page" => self.page(&argv[1..]).await,

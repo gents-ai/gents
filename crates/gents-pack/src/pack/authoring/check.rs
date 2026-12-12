@@ -376,7 +376,7 @@ fn check_non_portable_plugin_pins(
         {
             if let Some(name) = plugin.plugin.strip_prefix(&prefix) {
                 problems.push(format!(
-                    "tools {:?} selects non-portable plugin {:?}; bundle it via pack export --plugin-source {name} or manifest.json plugins and select {}/{name}",
+                    "tools {:?} selects non-portable plugin {:?}; bundle it via pack export --source {name} or manifest.json plugins and select {}/{name}",
                     tools.tools_id, plugin.plugin, manifest.metadata.namespace
                 ));
             }
@@ -847,7 +847,7 @@ mod tests {
         assert!(
             report.problems.iter().any(|problem| {
                 problem.contains("node/order_total")
-                    && problem.contains("--plugin-source order_total")
+                    && problem.contains("--source order_total")
                     && problem.contains("acme/order_total")
             }),
             "{:#?}",

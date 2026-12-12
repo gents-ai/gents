@@ -10,7 +10,7 @@ use super::root::extract_sidecars;
 pub use super::select::PulledByReference;
 use super::select::{built_here, close, pack_part, Closure, ExportSelection, PackPart};
 use crate::pack::authoring::{
-    add_plugin_source, check_dir, pack_name, scaffold, to_snake_case, CheckReport, Names, PackEdit,
+    add_source_plugin, check_dir, pack_name, scaffold, to_snake_case, CheckReport, Names, PackEdit,
     ScaffoldInput, Template,
 };
 use crate::pack::{
@@ -91,17 +91,30 @@ pub async fn export_pack(
         is_valid_pack_name(namespace),
         "pack namespaces are snake_case, not {namespace:?}"
     );
-    let snapshot = access
+    let (snapshot, workspaces) = access
         .transact_readonly("pack.export", |txn| {
             Box::pin(async move {
-                super::snapshot::read_owned_documents_in_txn(txn, node_did, &|collection| {
-                    pack_part(collection).is_some()
-                })
-                .await
+                let docs =
+                    super::snapshot::read_owned_documents_in_txn(txn, node_did, &|collection| {
+                        pack_part(collection).is_some()
+                    })
+                    .await?;
+                let headers =
+                    gents_documents::source_workspace::list_workspaces(txn, node_did, None, &[])
+                        .await?;
+                let mut workspaces = BTreeMap::new();
+                for ws in headers {
+                    if let Some(tree) =
+                        gents_documents::source_workspace::read_tree(txn, &ws.doc_id).await?
+                    {
+                        workspaces.insert(ws.document.workspace_id, tree);
+                    }
+                }
+                Ok::<_, anyhow::Error>((docs, workspaces))
             })
         })
         .await?;
-    let closure = close(node_did, &snapshot, selection)?;
+    let closure = close(node_did, &snapshot, &workspaces, selection)?;
     let mut schemas = BTreeMap::new();
     for collection in &closure.collections {
         schemas.insert(
@@ -254,11 +267,6 @@ fn write(dir: &Located, node_did: &str, plan: Plan) -> Result<Written> {
 
     let mut config = Map::new();
     for ((collection, id), document) in &closure.documents {
-        if *collection == Collection::PluginSource && closure.plugins.contains(id) {
-            // Shipped as the pack's plugin, whose source directory is the
-            // one copy of this document.
-            continue;
-        }
         let Some(PackPart::Documents(list)) = pack_part(*collection) else {
             anyhow::bail!(
                 "{} {id} is not a kind a pack carries",
@@ -410,9 +418,8 @@ fn write(dir: &Located, node_did: &str, plan: Plan) -> Result<Written> {
         schema_paths.push(path);
     }
     let mut plugins = Vec::new();
-    for id in &closure.plugins {
-        let document = &closure.documents[&(Collection::PluginSource, id.clone())];
-        add_plugin_source(&mut pack, &serde_json::from_value(document.clone())?)?;
+    for (id, (tree, spec)) in &closure.source_plugins {
+        add_source_plugin(&mut pack, tree, spec)?;
         plugins.push(format!("{namespace}/{id}"));
     }
     let inference_slots: Vec<Value> = inference

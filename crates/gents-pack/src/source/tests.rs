@@ -149,11 +149,11 @@ mod plugin_build {
         .unwrap();
         assert_eq!(build.verdict, Verdict::Verified, "{build:?}");
         let laid_out = layout(&snapshot).unwrap();
-        let declared = crate::pack::authoring::source::manifest_entry(&laid_out.document);
+        let declared = crate::pack::authoring::source::manifest_entry(&laid_out.plugin);
         let lease = scratch
             .acquire(ScratchClass::Source, WORKSPACE, "test")
             .unwrap();
-        let coordinate = laid_out.document.coordinate();
+        let coordinate = laid_out.plugin.coordinate();
         let archive_digest = build.archive_digest.clone().unwrap();
         let sealed = open_sealed(&lease, &coordinate, &archive_digest)
             .unwrap()
@@ -260,7 +260,7 @@ mod plugin_build {
     fn the_manifest_is_made_only_of_hashed_inputs() {
         let laid_out = layout(&probe()).unwrap();
         assert_eq!(
-            laid_out.document.description, None,
+            laid_out.plugin.description, None,
             "the header's description is not part of the source digest"
         );
         let described = layout(&snapshot(
@@ -268,7 +268,7 @@ mod plugin_build {
             &[("src/main.js", "x")],
         ))
         .unwrap();
-        assert_eq!(described.document.description.as_deref(), Some("Echoes."));
+        assert_eq!(described.plugin.description.as_deref(), Some("Echoes."));
     }
 
     #[nuclei::test]
