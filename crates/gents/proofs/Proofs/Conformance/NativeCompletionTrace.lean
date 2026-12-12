@@ -9,7 +9,7 @@ deriving instance ToJson for Caller, Event, Observation
 
 /-- The embedded transaction path a trace runs through: a caller dropped after
 native begin returned and before any statement, or a signed idempotent
-transaction whose statement outlives the caller's storage step deadline. -/
+transaction whose statement outlives the callback deadline. -/
 inductive Path where
   | cancelledAfterBegin
   | abandonedStatement
@@ -29,7 +29,8 @@ def abandonment : Family Input (List Observation) where
         steps := [[.callerCancelled, .registryAbandoned, .gateReleaseRequested]] }
     , { path := .abandonedStatement
         steps :=
-          [ [.nativeStarted, .callerTimedOut, .registryAbandoned, .retryRequested,
+          [ [.nativeStarted, .executeStepElapsed]
+          , [.callerTimedOut, .registryAbandoned, .retryRequested,
               .gateReleaseRequested]
           , [.nativeReturned, .gateReleaseRequested] ] } ]
   model := fun i => observeSteps transaction i.steps

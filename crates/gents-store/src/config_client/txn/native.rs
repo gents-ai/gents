@@ -27,12 +27,20 @@ pub(super) struct NativeOperationState {
 
 #[derive(Default)]
 pub(super) struct NativeOperationTracker {
+    statement_timeout: Option<std::time::Duration>,
     pub(super) state: StdMutex<NativeOperationState>,
     idle: nuclei::sync::Notify,
     abandoned: nuclei::sync::Notify,
 }
 
 impl NativeOperationTracker {
+    pub(super) fn for_renewal() -> Self {
+        Self {
+            statement_timeout: Some(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn start(self: &Arc<Self>) -> Result<NativeOperationPermit> {
         let mut state = self
             .state
@@ -202,10 +210,13 @@ where
         .instrument(span),
     )
     .detach();
-    let result = nuclei::time::timeout(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT, receive)
-        .await
-        .map_err(|_| native_operation_abandoned(ConfigClientError::ExecuteCallerTimeout))?
-        .map_err(|_| native_operation_abandoned(ConfigClientError::ExecutionTaskEnded))?;
+    let result = match tracker.statement_timeout {
+        Some(limit) => nuclei::time::timeout(limit, receive)
+            .await
+            .map_err(|_| native_operation_abandoned(ConfigClientError::ExecuteCallerTimeout))?,
+        None => receive.await,
+    }
+    .map_err(|_| native_operation_abandoned(ConfigClientError::ExecutionTaskEnded))?;
     caller.complete();
     Ok(result)
 }

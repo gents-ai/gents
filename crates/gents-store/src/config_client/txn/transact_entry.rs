@@ -417,7 +417,7 @@ impl ConfigAccess {
         E: TransactionFailure + From<ConfigClientError> + Send + 'a,
         F: for<'txn> Fn(&'txn ConfigApplyTxn<'a>) -> BoxFuture<'txn, Result<T, E>> + Send + 'a,
     {
-        let native_operations = Arc::new(NativeOperationTracker::default());
+        let native_operations = Arc::new(NativeOperationTracker::for_renewal());
         let operations_for_attempt = Arc::clone(&native_operations);
         let result = transact_owned(
             "lifecycle.renew_execution_lease",
