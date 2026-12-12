@@ -46,6 +46,13 @@ invalidation and within its freshness interval. The interval also bounds
 staleness on servers without a notification stream. -/
 def reusable (current fresh : Bool) : Bool := current && fresh
 
+/-- Discovery can finish out of order. Once a newer response has been
+published, an older one may answer its caller but cannot replace it. -/
+def publish (current newerPublished : Bool) : Bool := current && !newerPublished
+
+theorem older_reply_never_replaces_newer (current : Bool) : publish current true = false := by
+  cases current <;> rfl
+
 theorem invalidated_never_reused (fresh : Bool) : reusable false fresh = false := rfl
 
 /-- A fresh schema can never substitute for service health on the call

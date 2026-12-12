@@ -149,10 +149,13 @@ fn install_repair_service_holders_match_lean() {
 #[test]
 fn refused_home_unloads_and_disables_only_its_own_launch_agent() {
     let platform = NativeServicePlatform::Macos;
-    for (recorded, executable, expected_stop) in [
-        ("chosen", "/opt/gents/gents", true),
-        ("chosen", "/opt/newer/gents", false),
-        ("other", "/opt/gents/gents", false),
+    let me = std::process::id();
+    for (recorded, executable, pid, expected_stop) in [
+        ("chosen", "/opt/gents/gents", Some(me), true),
+        ("chosen", "/opt/gents/gents", None, true),
+        ("chosen", "/opt/gents/gents", Some(me + 1), false),
+        ("chosen", "/opt/newer/gents", None, false),
+        ("other", "/opt/gents/gents", None, false),
     ] {
         let machine = HeldMachine::new(
             &serde_json::json!({
@@ -162,6 +165,7 @@ fn refused_home_unloads_and_disables_only_its_own_launch_agent() {
             platform,
         );
         let manager = machine.manager(platform);
+        manager.runner().pid.set(pid);
         let home = machine.record.as_ref().unwrap().home.as_ref().unwrap();
         let plist = format!(
             r#"<plist><dict><key>Label</key><string>{SERVICE_LABEL}</string><key>ProgramArguments</key><array>

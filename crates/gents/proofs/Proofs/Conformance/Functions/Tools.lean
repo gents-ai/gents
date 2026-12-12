@@ -119,4 +119,4 @@ attribute [conformance_function]
 
 end SourceInstall
 
-attribute [conformance_function] Proofs.MCPHealth.McpCatalog.reusable
+attribute [conformance_function] Proofs.MCPHealth.McpCatalog.reusable Proofs.MCPHealth.McpCatalog.publish

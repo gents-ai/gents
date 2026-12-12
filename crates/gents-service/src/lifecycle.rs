@@ -138,6 +138,26 @@ where
     Ok(())
 }
 
+pub fn check_command_launch<R>(
+    manager: &NativeServiceManager<R>,
+    action: ServiceLifecycleAction,
+    current: &std::path::Path,
+) -> anyhow::Result<bool>
+where
+    R: CommandRunner,
+{
+    if !action.requires_compatible_home() {
+        return Ok(false);
+    }
+    let same = if action == ServiceLifecycleAction::Install {
+        manager.config().executable == current
+    } else {
+        !manager.installed_executable_differs()?
+    };
+    let running = same && !action.disrupts() && manager.job_pid()?.is_some();
+    Ok(action.check_launch(same, running))
+}
+
 pub async fn check_launch(
     home: &std::path::Path,
     action: ServiceLifecycleAction,
@@ -164,8 +184,13 @@ pub async fn check_launch(
     Err(refusal.into())
 }
 
-fn unload_refused(installed_here: bool, same_executable: bool, may_change: bool) -> bool {
-    installed_here && same_executable && may_change
+fn unload_refused(
+    installed_here: bool,
+    same_executable: bool,
+    may_change: bool,
+    other_running: bool,
+) -> bool {
+    installed_here && same_executable && may_change && !other_running
 }
 
 pub(crate) fn stop_refused_job<R>(manager: &NativeServiceManager<R>) -> anyhow::Result<()>
@@ -176,14 +201,16 @@ where
         return Ok(());
     };
     let here = installed == manager.home();
+    let job = manager.job_pid()?;
     if !unload_refused(
         here,
         here && !manager.installed_executable_differs()?,
         manager.holder()?.may_change(),
+        job.is_some_and(|pid| pid != std::process::id()),
     ) {
         return Ok(());
     }
-    if manager.job_pid()? == Some(std::process::id()) {
+    if job == Some(std::process::id()) {
         manager.set_enabled(false)?;
         manager.stop(false)?;
     } else {
@@ -258,7 +285,15 @@ mod tests {
     #[test]
     fn lifecycle_admission_matches_lean() {
         families::service_lifecycle_unload_refused::replay(|i| {
-            super::unload_refused(i.installed_here, i.same_executable, i.may_change)
+            super::unload_refused(
+                i.installed_here,
+                i.same_executable,
+                i.may_change,
+                i.other_running,
+            )
+        });
+        families::service_lifecycle_action_check_launch::replay(|i| {
+            ServiceLifecycleAction::check_launch(i.action, i.same_executable, i.running)
         });
         families::service_lifecycle_action_requires_compatible_home::replay(|i| {
             ServiceLifecycleAction::requires_compatible_home(i.action)

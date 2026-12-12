@@ -1896,6 +1896,19 @@ fn ensure_rendered_request_was_captured(
     Ok(())
 }
 
+pub async fn tool_definitions(
+    tools: &[Box<dyn ToolDyn>],
+    prompt: &str,
+    context: &crate::tool::ToolCallEnvelope,
+) -> Vec<crate::tool::ToolDefinition> {
+    let context = context.for_definitions();
+    let mut definitions = Vec::with_capacity(tools.len());
+    for tool in tools.iter().filter(|tool| !tool.hidden()) {
+        definitions.push(tool.definition_for(prompt.to_owned(), &context).await);
+    }
+    definitions
+}
+
 pub async fn build_request(
     prompt: Message,
     history: &[Message],
@@ -1904,13 +1917,7 @@ pub async fn build_request(
     config: &LoopConfig,
 ) -> Result<CompletionRequest, StreamingError> {
     let rag_text = current_rag_text(&prompt, history, prior);
-    let mut tool_defs = Vec::with_capacity(tools.len());
-    for tool in tools.iter().filter(|tool| !tool.hidden()) {
-        tool_defs.push(
-            tool.definition_for(rag_text.clone(), &config.tool_context)
-                .await,
-        );
-    }
+    let tool_defs = tool_definitions(tools, &rag_text, &config.tool_context).await;
 
     Ok(CompletionRequest {
         chat_history: assemble_chat_history(config, &prompt, history, prior)?,

@@ -33,31 +33,42 @@ def Action.contendsWithUpdate : Action → Bool
   | .install | .start | .restart => true
   | _ => false
 
-/-- Refuse a launch before changing the job. An existing job for that home
-must be stopped through normal lifecycle admission even when the home cannot open.
+/-- Refuse a launch before opening the store. An installed job checks its own home.
 Stop and uninstall themselves never need the store. -/
 def Action.requiresCompatibleHome (action : Action) : Bool :=
   action.contendsWithUpdate || action == .enable
 
 theorem refused_home_can_be_stopped : Action.stop.requiresCompatibleHome = false := rfl
 
+/-- The command can judge only the executable it is about to launch.
+Start and enable leave a live job alone. A replacement or restart checks
+before disrupting it, while the server always checks on entry. -/
+def Action.checkLaunch (action : Action) (sameExecutable running : Bool) : Bool :=
+  action.requiresCompatibleHome && sameExecutable && (action.disrupts || !running)
+
+theorem running_start_preserved (same : Bool) : Action.start.checkLaunch same true = false := by
+  cases same <;> rfl
+
 /-- Only an installed definition for the refused home may be unloaded.
 The manager's independently observed holder must also permit a change.
 A blocked repair still makes no changes to the installation. -/
-def unloadRefused (installedHere sameExecutable mayChange : Bool) : Bool :=
-  installedHere && sameExecutable && mayChange
+def unloadRefused (installedHere sameExecutable mayChange otherRunning : Bool) : Bool :=
+  installedHere && sameExecutable && mayChange && !otherRunning
 
-theorem a_different_executable_cannot_unload (here allowed : Bool) :
-    unloadRefused here false allowed = false := by simp [unloadRefused]
+theorem another_process_is_preserved (here same allowed : Bool) :
+    unloadRefused here same allowed true = false := by simp [unloadRefused]
+
+theorem a_different_executable_cannot_unload (here allowed running : Bool) :
+    unloadRefused here false allowed running = false := by simp [unloadRefused]
 
 theorem another_home_survives_refusal (r : InstallRepair.ManagerRecord)
-    (other : InstallRepair.holder r = .another) (installedHere sameExecutable : Bool) :
-    unloadRefused installedHere sameExecutable (InstallRepair.mayChange r) = false := by
+    (other : InstallRepair.holder r = .another) (installedHere sameExecutable running : Bool) :
+    unloadRefused installedHere sameExecutable (InstallRepair.mayChange r) running = false := by
   simp [unloadRefused, InstallRepair.mayChange, other]
 
 theorem own_refused_job_is_unloaded (r : InstallRepair.ManagerRecord)
     (own : InstallRepair.holder r = .chosen) :
-    unloadRefused true true (InstallRepair.mayChange r) = true := by
+    unloadRefused true true (InstallRepair.mayChange r) false = true := by
   simp [unloadRefused, InstallRepair.mayChange, own]
 
 /-- Once the disk observation shows that the refused store is absent, a settled

@@ -554,13 +554,17 @@ async fn service_command(command: ServiceCommand) -> Result<()> {
         .map(absolutize)
         .transpose()?
         .unwrap_or_else(|| current.clone());
-    if executable == current
-        || !matches!(action, gents_service::args::ServiceAction::Install { .. })
-    {
-        gents_service::lifecycle::check_launch(&home, action.lifecycle()).await?;
+    let lifecycle = action.lifecycle();
+    let (manager, check) = nuclei::task::spawn_blocking(move || -> Result<_> {
+        let manager = NativeServiceManager::new(NativeServiceConfig::new(home, executable)?)?;
+        let check = gents_service::lifecycle::check_command_launch(&manager, lifecycle, &current)?;
+        Ok((manager, check))
+    })
+    .await?;
+    if check {
+        gents_service::lifecycle::check_launch(manager.home(), lifecycle).await?;
     }
     nuclei::task::spawn_blocking(move || -> Result<()> {
-        let manager = NativeServiceManager::new(NativeServiceConfig::new(home, executable)?)?;
         let clears_keychain_wait = matches!(
             action,
             gents_service::args::ServiceAction::Stop { .. }

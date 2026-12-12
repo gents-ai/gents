@@ -1,5 +1,5 @@
 ---- MODULE RefusedService ----
-\* lean: ServiceLifecycle.Action.requiresCompatibleHome, ServiceLifecycle.admission, ServiceLifecycle.unloadRefused
+\* lean: ServiceLifecycle.Action.checkLaunch, ServiceLifecycle.Action.requiresCompatibleHome, ServiceLifecycle.admission, ServiceLifecycle.unloadRefused
 \* crates: gents-cli, gents-host, gents-service, gents-desktop-bridge
 \* models: InstallRepair.holder, InstallRepair.refusalAction
 \* The label holds this home's definition and its store is incompatible.
@@ -7,10 +7,10 @@
 \* KeepAlive can dispatch before an operator's bootout. The launched
 \* job disables first because bootout can terminate it immediately.
 EXTENDS LeanDecision_ServiceLifecycle_Action, LeanDecision_ServiceLifecycle
-CONSTANT CheckServer, StopOnRefusal, RecheckStopped
+CONSTANT CheckServer, StopOnRefusal, RecheckStopped, ProtectRunning
 VARIABLES loaded, enabled, job, operator, observed
 vars == <<loaded, enabled, job, operator, observed>>
-Init == /\ loaded = TRUE /\ enabled = TRUE /\ job = "idle" /\ operator = "idle" /\ observed = "waiting"
+Init == /\ loaded = TRUE /\ enabled = TRUE /\ job \in {"idle", "serving", "different", "otherHome"} /\ operator = "idle" /\ observed = "waiting"
 Dispatch ==
   /\ loaded /\ job = "idle"
   /\ job' = "spawned" /\ UNCHANGED <<loaded, enabled, operator>>
@@ -19,20 +19,25 @@ Preflight ==
   /\ job' = IF CheckServer /\ requiresCompatibleHome("start") THEN "refused" ELSE "opened"
   /\ UNCHANGED <<loaded, enabled, operator>>
 DisableSelf ==
-  /\ job = "refused" /\ unloadRefused(TRUE, TRUE, TRUE)
+  /\ job = "refused" /\ unloadRefused(TRUE, TRUE, TRUE, FALSE)
   /\ enabled' = FALSE /\ job' = "disabled" /\ UNCHANGED <<loaded, operator>>
 UnloadSelf ==
   /\ job = "disabled"
   /\ loaded' = FALSE /\ job' = "idle" /\ UNCHANGED <<enabled, operator>>
 Start ==
-  /\ operator = "idle" /\ requiresCompatibleHome("start")
-  /\ operator' = IF StopOnRefusal /\ unloadRefused(TRUE, TRUE, TRUE) THEN "stop" ELSE "done"
+  /\ operator = "idle"
+  /\ LET live == job \notin {"idle", "different", "otherHome"} /\ ProtectRunning
+         same == job # "different"
+         here == job # "otherHome"
+     IN operator' = IF ~checkLaunch("start", same, live) THEN "preserve"
+                    ELSE IF ~StopOnRefusal THEN "done"
+                    ELSE IF unloadRefused(here, same, TRUE, live) THEN "refusalStop" ELSE "preserve"
   /\ UNCHANGED <<loaded, enabled, job>>
 Stop ==
-  /\ operator = "idle" /\ operator' = "stop"
+  /\ operator = "idle" /\ job \notin {"otherHome", "different"} /\ operator' = "stop"
   /\ UNCHANGED <<loaded, enabled, job>>
 Bootout ==
-  /\ operator = "stop"
+  /\ operator \in {"stop", "refusalStop"}
   /\ admission("stop", FALSE, FALSE) = "admitted" /\ ~requiresCompatibleHome("stop")
   /\ loaded' = FALSE /\ job' = "idle" /\ operator' = "disable" /\ UNCHANGED enabled
 Disable ==
@@ -44,7 +49,8 @@ ObserveStopped ==
   /\ UNCHANGED <<loaded, enabled, job, operator>>
 Next == ( (Dispatch \/ Preflight \/ DisableSelf \/ UnloadSelf \/ Start \/ Stop \/ Bootout \/ Disable)
           /\ UNCHANGED observed )
-        \/ ObserveStopped \/ (operator = "done" /\ UNCHANGED vars)
+        \/ ObserveStopped \/ (operator \in {"done", "preserve"} /\ UNCHANGED vars)
+RunningPreserved == job \in {"serving", "different", "otherHome"} => operator # "refusalStop"
 RefusalVisible == observed # "stopped"
 NoRefusedService == job # "opened" /\ (operator = "done" => ~loaded /\ ~enabled)
 Spec == Init /\ [][Next]_vars

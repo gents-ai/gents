@@ -110,21 +110,35 @@ impl ToolDyn for FlatRemoteTool {
     fn name(&self) -> String {
         self.name.clone()
     }
-    fn definition<'a>(&'a self, _prompt: String) -> BoxFuture<'a, ToolDefinition> {
+    fn definition<'a>(&'a self, prompt: String) -> BoxFuture<'a, ToolDefinition> {
         Box::pin(async move {
-            match self.catalog().await {
-                Ok(catalog) => {
-                    if let Some(tool) = catalog
-                        .tools
-                        .iter()
-                        .find(|tool| tool.name == self.tool_name)
-                    {
-                        return definition(self.name(), &self.service_id, tool);
+            self.definition_for(prompt, &gents_loop::tool::ToolCallEnvelope::default())
+                .await
+        })
+    }
+    fn definition_for<'a>(
+        &'a self,
+        _prompt: String,
+        context: &'a gents_loop::tool::ToolCallEnvelope,
+    ) -> BoxFuture<'a, ToolDefinition> {
+        Box::pin(async move {
+            let group = context.definition_group(&self.service_id).await;
+            let catalog = group.get_or_init(|| async {
+                match self.catalog().await {
+                    Ok(catalog) => Some(catalog),
+                    Err(error) => {
+                        tracing::warn!(service_id = %self.service_id, %error, "flat MCP catalog refresh failed");
+                        None
                     }
                 }
-                Err(error) => {
-                    tracing::warn!(service_id = %self.service_id, %error, "flat MCP catalog refresh failed")
-                }
+            }).await;
+            if let Some(tool) = catalog.as_ref().and_then(|catalog| {
+                catalog
+                    .tools
+                    .iter()
+                    .find(|tool| tool.name == self.tool_name)
+            }) {
+                return definition(self.name(), &self.service_id, tool);
             }
             ToolDefinition {
                 name: self.name(),

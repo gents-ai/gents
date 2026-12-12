@@ -250,6 +250,37 @@ async fn endpoint_rebind_during_preflight_does_not_dispatch_to_either_route() {
 }
 
 #[nuclei::test]
+async fn a_failed_discovery_is_shared_by_every_flat_tool_for_one_request() {
+    let (node, _runtime) = remote_node().await;
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let lists = attempts.clone();
+    let pool = crate::mcp::pool::McpPool::new_with_list_tools_handler(move |_, _| {
+        let initial = lists.fetch_add(1, Ordering::SeqCst) == 0;
+        async move {
+            anyhow::ensure!(initial, "discovery unavailable");
+            Ok(catalog())
+        }
+    });
+    let mut context = remote_context(node, pool);
+    context.remote_tools = remote_selection(&["shared"], &["selected", "hidden"]);
+    context.remote_tools.services[0].style = RemoteToolStyle::Flat;
+    let tools = super::build_meta_tools(context.clone()).await.unwrap();
+    assert_eq!(tools.len(), 2);
+    context.mcp_pool.remove("shared").await;
+    let envelope = gents_loop::tool::ToolCallEnvelope::default();
+    let one = gents_loop::loop_stream::tool_definitions(&tools[..1], "", &envelope).await;
+    let first = attempts.load(Ordering::SeqCst);
+    assert!(first > 1);
+    let both = gents_loop::loop_stream::tool_definitions(&tools, "", &envelope).await;
+    assert_eq!(one[0], both[0]);
+    assert!(both
+        .iter()
+        .all(|tool| tool.description.contains("unavailable")));
+    assert_eq!(attempts.load(Ordering::SeqCst) - first, first - 1);
+    context.node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
 async fn flat_definitions_follow_the_connection_without_rebuilding_the_slot() {
     let (node, _runtime) = remote_node().await;
     let count = Arc::new(AtomicUsize::new(0));
