@@ -200,6 +200,17 @@ context_calls! {
         timer.finish_result_for_node(self, "", "", &result);
         result
     }
+    fn send_owed_acp_as(
+        &self,
+        context: &RequestContext,
+        actor: &str,
+    ) -> defra_node::Result<Vec<acp::OwedEntry>> {
+        let scope = scoped(self, context)?;
+        let timer = AcpOpTimer::start("send_owed_acp");
+        let result = scope.send_owed_acp(actor).await;
+        timer.finish_result_for_node(self, "", "", &result);
+        result
+    }
     fn await_owed_acp_as(
         &self,
         context: &RequestContext,

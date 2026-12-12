@@ -272,26 +272,57 @@ impl Household {
         }
         let context =
             defra_core::RequestContext::default().with_identity(Some(self.node_did.to_string()));
+        let mut access = self.node.subscribe(&[
+            events::EventName::AcpCacheInvalidated,
+            events::EventName::AcpHeightAdvanced,
+        ]);
         let deadline = nuclei::time::Instant::now() + SETTLE_CEILING;
         loop {
+            while access.try_recv().is_ok() {}
             let owed = self.node.owed_acp_as(&context, actor.as_str()).await?;
             let now = nuclei::time::Instant::now();
-            if done(&owed) || now >= deadline {
+            if done(&owed) || now >= deadline || !owed.iter().any(|entry| entry.sendable) {
                 return Ok(owed);
             }
-            let Some(handle) = owed
+            if let Some(handle) = owed
                 .iter()
+                .filter(|entry| entry.sendable)
                 .find_map(|entry| entry.txn)
                 .and_then(|txn| txn.to_string().parse::<query::TransactionHandle>().ok())
-            else {
-                anyhow::bail!(
-                    "owed ACP entries for {actor} have no transaction handle to await: {owed:?}"
-                );
-            };
-            let _ = self
-                .node
-                .await_owed_acp_as(&context, &handle, deadline - now)
-                .await?;
+            {
+                let wait = self
+                    .node
+                    .await_owed_acp_as(&context, &handle, deadline - now)
+                    .await?;
+                if matches!(
+                    wait,
+                    acp::OwedWait::Pending {
+                        provider_unavailable: true,
+                        ..
+                    }
+                ) {
+                    let _ = nuclei::time::timeout_at(deadline, access.recv()).await;
+                }
+            } else {
+                let Ok(sent) = nuclei::time::timeout_at(
+                    deadline,
+                    self.node.send_owed_acp_as(&context, actor.as_str()),
+                )
+                .await
+                else {
+                    return Ok(owed);
+                };
+                let after = sent?;
+                if done(&after)
+                    || nuclei::time::Instant::now() >= deadline
+                    || !after.iter().any(|entry| entry.sendable)
+                {
+                    return Ok(after);
+                }
+                if after == owed {
+                    let _ = nuclei::time::timeout_at(deadline, access.recv()).await;
+                }
+            }
         }
     }
 
