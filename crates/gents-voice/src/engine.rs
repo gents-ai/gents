@@ -84,13 +84,6 @@ const SOUNDS: &[&str] = &[
     "ahem",
     "clears throat",
 ];
-/// A transcript ending in one of these trails off, however it is punctuated:
-/// transcription closes nearly every pause with a period.
-const TRAILING: &[&str] = &[
-    "and", "or", "but", "because", "um", "uh", "like", "the", "a", "an", "to", "of", "with", "if",
-    "then", "maybe", "that", "which", "i", "i'm", "we", "my", "your", "is", "are", "was", "for",
-    "just",
-];
 
 /// Whether `text` is nothing but a phrase transcription invents from noise.
 fn phantom(text: &str) -> bool {
@@ -135,29 +128,6 @@ fn sound_tags_only(text: &str) -> bool {
         }
     }
     tagged && close.is_none()
-}
-
-/// Whether `text` stops mid-thought: on a trailing word, an ellipsis, a comma
-/// or a dash.
-fn trails_off(text: &str) -> bool {
-    let text = text.trim_end();
-    if text.ends_with("...") || text.ends_with(['\u{2026}', ',', '-', '\u{2014}']) {
-        return true;
-    }
-    decide::words(text)
-        .last()
-        .is_some_and(|word| TRAILING.contains(&word.as_str()))
-}
-
-/// How a transcript ends for `decide::turn_ends`.
-fn ending_of(text: &str) -> Ending {
-    if text.trim().is_empty() {
-        Ending::Closed
-    } else if trails_off(text) {
-        Ending::Open
-    } else {
-        Ending::of(text)
-    }
 }
 
 /// The agent a conversation talks to.
@@ -749,7 +719,7 @@ where
         } else {
             Pause::Short
         };
-        let ending = ending_of(&text);
+        let ending = decide::ending_of(&text);
         let ends = decide::turn_ends(pause, ending);
         self.log.line(format_args!(
             "transcribed {:?} ({}ms voiced) after a {}ms pause: {ending:?}, {}",

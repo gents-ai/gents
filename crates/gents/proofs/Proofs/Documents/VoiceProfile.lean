@@ -19,8 +19,8 @@ structure Turn where
 
 /-- Default timings when a pack omits `turn` or writes `"turn": null`. -/
 def defaultTurn : Turn :=
-  { pauseMillis := 700
-    quickPauseMillis := 250
+  { pauseMillis := 1500
+    quickPauseMillis := 800
     echoGuardMillis := 250 }
 
 /-- Spoken prompt templates around tool approval. -/

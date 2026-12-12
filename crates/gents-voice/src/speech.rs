@@ -14,8 +14,11 @@ use crate::VoiceError;
 const PIECE: usize = 4_800;
 /// A local model server that cannot be reached at once is not running.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-/// A request that goes this long without a byte has stalled: a reply would
-/// otherwise wait on it forever. Loading a model takes a few seconds at most.
+/// Uploading a full 60 s turn (~1.9 MB WAV) and waiting for the speech or
+/// transcription service's compute and response headers.
+const RESPONSE_TIMEOUT: Duration = Duration::from_secs(120);
+/// Once response headers arrive, a body read that goes this long without a
+/// byte has stalled: a reply would otherwise wait on it forever.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// Separates the parts of a transcription request. None of them can hold
 /// it: the audio is a WAV header and samples, and the fields are a model
@@ -59,7 +62,8 @@ impl Services {
             fields.push(("prompt", prompt));
         }
         let failed = |error: net::Error| VoiceError::Transcription(error.to_string());
-        let response = stalls(
+        let response = within(
+            RESPONSE_TIMEOUT,
             self.http
                 .post(service.url.as_str())
                 .header(
@@ -70,10 +74,10 @@ impl Services {
                 .send(),
         )
         .await
-        .ok_or_else(|| VoiceError::Transcription("the transcription service stalled".into()))?
+        .ok_or_else(|| VoiceError::Transcription("the transcription service timed out".into()))?
         .and_then(net::http::Response::error_for_status)
         .map_err(failed)?;
-        let body = stalls(response.bytes())
+        let body = within(READ_TIMEOUT, response.bytes())
             .await
             .ok_or_else(|| VoiceError::Transcription("the transcription service stalled".into()))?
             .map_err(failed)?;
@@ -98,15 +102,19 @@ impl Services {
         if let Some(voice) = &service.voice {
             body["voice"] = voice.clone().into();
         }
+        let timed_out = || VoiceError::Speech("the speech service timed out".into());
         let stalled = || VoiceError::Speech("the speech service stalled".into());
-        let mut response = stalls(self.http.post(service.url.as_str()).json(&body).send())
-            .await
-            .ok_or_else(stalled)?
-            .and_then(net::http::Response::error_for_status)
-            .map_err(|error| VoiceError::Speech(error.to_string()))?;
+        let mut response = within(
+            RESPONSE_TIMEOUT,
+            self.http.post(service.url.as_str()).json(&body).send(),
+        )
+        .await
+        .ok_or_else(timed_out)?
+        .and_then(net::http::Response::error_for_status)
+        .map_err(|error| VoiceError::Speech(error.to_string()))?;
         let mut odd: Option<u8> = None;
         let mut piece = Vec::with_capacity(PIECE);
-        while let Some(chunk) = stalls(response.chunk())
+        while let Some(chunk) = within(READ_TIMEOUT, response.chunk())
             .await
             .ok_or_else(stalled)?
             .map_err(|error| VoiceError::Speech(error.to_string()))?
@@ -140,9 +148,9 @@ impl Services {
     }
 }
 
-/// `step`'s output, or `None` once it went `READ_TIMEOUT` without one.
-async fn stalls<T>(step: impl Future<Output = T>) -> Option<T> {
-    nuclei::time::timeout(READ_TIMEOUT, step).await.ok()
+/// `step`'s output, or `None` once `limit` elapses without one.
+async fn within<T>(limit: Duration, step: impl Future<Output = T>) -> Option<T> {
+    nuclei::time::timeout(limit, step).await.ok()
 }
 
 /// A `multipart/form-data` body: the text `fields`, then `audio` as the file
@@ -184,4 +192,171 @@ fn wav(samples: &[i16]) -> Vec<u8> {
         out.extend_from_slice(&sample.to_le_bytes());
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use nuclei::io::{AsyncReadExt, AsyncWriteExt};
+    use nuclei::net::TcpListener;
+    use nuclei::sync::oneshot;
+    use nuclei::time::Instant;
+
+    use super::*;
+
+    async fn read_request(socket: &mut nuclei::net::TcpStream) {
+        let mut buffer = Vec::new();
+        let head_end = loop {
+            if let Some(end) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
+                break end + 4;
+            }
+            let mut chunk = [0; 4096];
+            let read = socket.read(&mut chunk).await.unwrap();
+            assert!(read > 0);
+            buffer.extend_from_slice(&chunk[..read]);
+        };
+        let head = String::from_utf8_lossy(&buffer[..head_end]).to_lowercase();
+        let length = head
+            .lines()
+            .find_map(|line| line.strip_prefix("content-length:"))
+            .map_or(0, |value| value.trim().parse::<usize>().unwrap());
+        while buffer.len() < head_end + length {
+            let mut chunk = [0; 65536];
+            let read = socket.read(&mut chunk).await.unwrap();
+            assert!(read > 0);
+            buffer.extend_from_slice(&chunk[..read]);
+        }
+    }
+
+    #[test]
+    fn slow_transcription_compute_is_not_treated_as_a_read_stall() {
+        edge::testing::paused(|edge| async move {
+            // Keep real clock running while loopback TCP connects and uploads so
+            // paused-clock auto-advance never fires CONNECT_TIMEOUT mid-handshake.
+            nuclei::time::resume();
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let (received_tx, received_rx) = oneshot::channel();
+            let (release_tx, release_rx) = oneshot::channel();
+            nuclei::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                read_request(&mut socket).await;
+                let _ = received_tx.send(());
+                let _ = release_rx.await;
+                let body = br#"{"text":"Transcribed after slow compute."}"#;
+                let reply = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", body.len());
+                let _ = socket.write_all(reply.as_bytes()).await;
+                let _ = socket.write_all(body).await;
+            })
+            .detach();
+
+            let services = Services::new(edge).unwrap();
+            let endpoint = VoiceTranscription {
+                url: format!("http://{address}/v1/audio/transcriptions"),
+                model: "stt".into(),
+                prompt: None,
+            };
+            let task =
+                nuclei::spawn(async move { services.transcribe(&endpoint, "en", &[0; 320]).await });
+            received_rx.await.unwrap();
+
+            nuclei::time::pause();
+            nuclei::time::advance(READ_TIMEOUT + Duration::from_secs(15)).await;
+            nuclei::time::resume();
+            let _ = release_tx.send(());
+
+            let transcript = task.await.unwrap();
+            assert_eq!(transcript, "Transcribed after slow compute.");
+        });
+    }
+
+    #[test]
+    fn transcription_headers_beyond_compute_budget_time_out() {
+        edge::testing::paused(|edge| async move {
+            nuclei::time::resume();
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let (received_tx, received_rx) = oneshot::channel();
+            let (_hold_tx, hold_rx) = oneshot::channel::<()>();
+            nuclei::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                read_request(&mut socket).await;
+                let _ = received_tx.send(());
+                let _ = hold_rx.await;
+                drop(socket);
+            })
+            .detach();
+
+            let services = Services::new(edge).unwrap();
+            let endpoint = VoiceTranscription {
+                url: format!("http://{address}/v1/audio/transcriptions"),
+                model: "stt".into(),
+                prompt: None,
+            };
+            let task =
+                nuclei::spawn(async move { services.transcribe(&endpoint, "en", &[0; 320]).await });
+            received_rx.await.unwrap();
+
+            nuclei::time::pause();
+            let started = Instant::now();
+            let error = task.await.unwrap_err();
+            assert!(
+                matches!(error, VoiceError::Transcription(ref message) if message.contains("timed out")),
+                "{error:?}"
+            );
+            assert!(
+                started.elapsed() >= RESPONSE_TIMEOUT,
+                "{:?}",
+                started.elapsed()
+            );
+        });
+    }
+
+    #[test]
+    fn stalled_speech_stream_fails_at_read_timeout() {
+        edge::testing::paused(|edge| async move {
+            nuclei::time::resume();
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let first_piece = vec![0u8; PIECE * 2];
+            let total_bytes = first_piece.len() + 64;
+            let (_hold_tx, hold_rx) = oneshot::channel::<()>();
+            nuclei::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                read_request(&mut socket).await;
+                let header = format!("HTTP/1.1 200 OK\r\ncontent-length: {total_bytes}\r\n\r\n");
+                let _ = socket.write_all(header.as_bytes()).await;
+                let _ = socket.write_all(&first_piece).await;
+                let _ = socket.flush().await;
+                let _ = hold_rx.await;
+                drop(socket);
+            })
+            .detach();
+
+            let services = Services::new(edge).unwrap();
+            let endpoint = VoiceSpeech {
+                url: format!("http://{address}/v1/audio/speech"),
+                model: "tts".into(),
+                voice: None,
+                sample_rate: 24_000,
+            };
+            let (tx, mut rx) = mpsc::channel(4);
+            let task =
+                nuclei::spawn(async move { services.synthesize(&endpoint, "Hello.", &tx).await });
+            let piece = rx.recv().await.unwrap();
+            assert_eq!(piece.len(), PIECE);
+
+            nuclei::time::pause();
+            let started = Instant::now();
+            let error = task.await.unwrap_err();
+            let elapsed = started.elapsed();
+            assert!(
+                matches!(error, VoiceError::Speech(ref message) if message.contains("stalled")),
+                "{error:?}"
+            );
+            assert!(
+                elapsed >= READ_TIMEOUT && elapsed < RESPONSE_TIMEOUT,
+                "{elapsed:?}"
+            );
+        });
+    }
 }

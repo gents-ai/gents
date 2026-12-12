@@ -618,13 +618,12 @@ fn words_over_a_reply_hush_it_stop_the_turn_and_are_sent() {
 }
 
 /// Every value `heard` takes from now on.
-fn record(mut heard: watch::Receiver<String>) -> Arc<std::sync::Mutex<Vec<String>>> {
-    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let seeing = seen.clone();
+fn record(mut heard: watch::Receiver<String>) -> watch::Receiver<Vec<String>> {
+    let (seeing, seen) = watch::channel(Vec::new());
     nuclei::spawn(async move {
         while heard.changed().await.is_ok() {
-            let now = heard.borrow_and_update().clone();
-            seeing.lock().unwrap().push(now);
+            let mut now = Some(heard.borrow_and_update().clone());
+            seeing.send_modify(|items| items.extend(now.take()));
         }
     })
     .detach();
@@ -658,13 +657,23 @@ fn what_the_user_says_shows_as_they_speak_and_clears_once_sent() {
         )
         .await
         .unwrap();
-        let seen = record(voice.heard());
+        let mut seen = record(voice.heard());
         let mut phase = voice.phase();
         reaches(&mut phase, Phase::Hearing).await;
         reaches(&mut phase, Phase::Listening).await;
+        let cleared = nuclei::time::timeout(
+            Duration::from_secs(30),
+            seen.wait_for(|items| items.last().is_some_and(String::is_empty)),
+        )
+        .await;
+        assert!(
+            matches!(cleared, Ok(Ok(_))),
+            "heard never cleared; saw {:?}",
+            *seen.borrow()
+        );
         assert_eq!(*agent.sent.lock().unwrap(), ["What is two plus two?"]);
         assert_eq!(
-            *seen.lock().unwrap(),
+            *seen.borrow(),
             ["What is", "What is two", "What is two plus two?", ""]
         );
     });
@@ -691,11 +700,7 @@ fn a_blip_never_shows_words() {
         let mut phase = voice.phase();
         reaches(&mut phase, Phase::Hearing).await;
         reaches(&mut phase, Phase::Listening).await;
-        assert!(
-            seen.lock().unwrap().is_empty(),
-            "{:?}",
-            seen.lock().unwrap()
-        );
+        assert!(seen.borrow().is_empty(), "{:?}", *seen.borrow());
     });
 }
 
@@ -814,25 +819,77 @@ fn phantoms_are_whole_transcripts_only() {
 }
 
 #[test]
-fn a_transcript_that_trails_off_is_not_finished_whatever_its_period() {
-    use crate::decide::Ending;
-    for said in [
-        "I'm going to.",
-        "Yeah, maybe who can do that, or maybe...",
-        "and the",
-        "So I was thinking,",
-        "It took me a minute —",
-        "Check the logs and.",
-    ] {
-        assert_eq!(super::ending_of(said), Ending::Open, "{said}");
-    }
-    for said in [
-        "Yeah, let's time them both.",
-        "What is two plus two?",
-        "Go for it!",
-        "I think so.",
-    ] {
-        assert_eq!(super::ending_of(said), Ending::Closed, "{said}");
-    }
-    assert_eq!(super::ending_of(""), Ending::Closed);
+fn speaking_yes_over_an_approval_question_allows_it_without_interrupting() {
+    edge::testing::paused(|edge| async move {
+        let (base, _) = speech_service_reading(Arc::new(|length| {
+            if length > 40_000 {
+                "Run the tests."
+            } else {
+                "Yes."
+            }
+        }))
+        .await;
+        let agent = Recorder::asking("approval-allow", "Can I run the tests?");
+        let (media, heard, host) = media_host(question_then(&vowel(12_000)));
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            Vec::new(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        reaches(&mut phase, Phase::Asking).await;
+        reaches(&mut phase, Phase::Answering).await;
+        reaches(&mut phase, Phase::Thinking).await;
+        assert_eq!(
+            *agent.decided.lock().unwrap(),
+            [("approval-allow".to_owned(), true)]
+        );
+        assert!(agent.interrupted.lock().unwrap().is_empty());
+        assert_eq!(*agent.sent.lock().unwrap(), ["Run the tests."]);
+        assert_eq!(host.hushes.load(Ordering::SeqCst), 1);
+    });
+}
+
+#[test]
+fn speaking_no_over_an_approval_question_denies_it_without_interrupting() {
+    edge::testing::paused(|edge| async move {
+        let (base, _) = speech_service_reading(Arc::new(|length| {
+            if length > 40_000 {
+                "Run the tests."
+            } else {
+                "No."
+            }
+        }))
+        .await;
+        let agent = Recorder::asking("approval-deny", "Can I run the tests?");
+        let (media, heard, host) = media_host(question_then(&vowel(12_000)));
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            Vec::new(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        reaches(&mut phase, Phase::Asking).await;
+        reaches(&mut phase, Phase::Answering).await;
+        reaches(&mut phase, Phase::Thinking).await;
+        assert_eq!(
+            *agent.decided.lock().unwrap(),
+            [("approval-deny".to_owned(), false)]
+        );
+        assert!(agent.interrupted.lock().unwrap().is_empty());
+        assert_eq!(*agent.sent.lock().unwrap(), ["Run the tests."]);
+        assert_eq!(host.hushes.load(Ordering::SeqCst), 1);
+    });
 }

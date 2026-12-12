@@ -117,7 +117,7 @@ GROUPS = [
     Group("cli", "portable", ["gents-cli", "gents-host", "gents-client-ops"],
           nocapture=True, isolate_target=True, timeout=180, macos="cli"),
     Group("desktop", "portable", [
-        "gents-desktop-core", "gents-desktop", "gents-client-host", "gents-media-host", "fixture-domain-plugin",
+        "gents-desktop-core", "gents-desktop", "gents-client-host", "gents-media-host", "gents-voice", "fixture-domain-plugin",
     ], timeout=150, macos="desktop"),
     Group("native", "desktop", [
         "gents-service", "gents-desktop-bridge", "gents-fixture-host", "gents-desktop-tauri",

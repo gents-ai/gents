@@ -41,12 +41,38 @@ pub enum Ending {
     Closed,
 }
 
-impl Ending {
-    pub fn of(transcript: &str) -> Self {
-        match transcript.trim_end().chars().last() {
-            None => Self::Unknown,
-            Some('.' | '?' | '!') => Self::Closed,
-            Some(_) => Self::Open,
+/// A transcript ending in one of these trails off, however it is punctuated:
+/// transcription closes nearly every pause with a period.
+/// Lean: `Voice.trailingWords`.
+const TRAILING: &[&str] = &[
+    "and", "or", "but", "because", "um", "uh", "like", "the", "a", "an", "to", "of", "with", "if",
+    "then", "maybe", "that", "which", "i", "i'm", "we", "my", "your", "is", "are", "was", "for",
+    "just",
+];
+
+/// Whether `text` stops mid-thought: on a trailing word, an ellipsis, a comma
+/// or a dash. Lean: `Voice.trailsOff`.
+fn trails_off(text: &str) -> bool {
+    let text = text.trim_end();
+    if text.ends_with("...") || text.ends_with(['\u{2026}', ',', '-', '\u{2014}']) {
+        return true;
+    }
+    words(text)
+        .last()
+        .is_some_and(|word| TRAILING.contains(&word.as_str()))
+}
+
+/// How a returned transcript ends for `turn_ends`. Lean: `Voice.endingOf`.
+pub fn ending_of(text: &str) -> Ending {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        Ending::Closed
+    } else if trails_off(trimmed) {
+        Ending::Open
+    } else {
+        match trimmed.chars().last() {
+            Some('.' | '?' | '!') => Ending::Closed,
+            _ => Ending::Open,
         }
     }
 }
@@ -257,5 +283,10 @@ mod tests {
         families::voice_contracts_answers::replay::<Answer>(|reply| {
             understand(&reply.text, &reply.yes, &reply.no, &reply.fillers)
         });
+    }
+
+    #[test]
+    fn transcript_endings_match_the_lean_model() {
+        families::voice_contracts_endings::replay::<Ending>(|text| ending_of(text));
     }
 }

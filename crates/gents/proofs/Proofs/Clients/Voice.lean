@@ -1,3 +1,5 @@
+import Proofs.Shared.TextNormalization
+
 /-! A hands-free voice conversation (gents#4655), owned by `gents-voice`. The
 microphone stays open while the agent speaks. A voiced run becomes the user's
 speech only when it passes the echo gate; a pause ends the user's turn; the
@@ -47,13 +49,76 @@ inductive Pause where
 
 /-- What the speculative transcript of the turn so far says about its end. -/
 inductive Ending where
-  /-- No transcript yet. -/
+  /-- No transcript yet for the current speech run. -/
   | unknown
-  /-- The transcript does not end a sentence. -/
+  /-- The transcript trails off or does not end a sentence. -/
   | open
-  /-- The transcript ends with `.`, `?` or `!`. -/
+  /-- The transcript is empty (noise) or ends a sentence with `.`, `?` or `!`
+  without trailing off. -/
   | closed
   deriving DecidableEq, Repr
+
+/-- The words of a transcript: ASCII letters lowered, `’` read as `'`, and
+anything but letters, digits, `'` and non-ASCII characters splitting words. -/
+def words (text : String) : List String :=
+  let kept := text.toList.map fun c =>
+    let c := if c == '’' then '\'' else c.toLower
+    if c.isAlphanum || c == '\'' || c.val > 127 then c else ' '
+  (String.mk kept).splitOn " " |>.filter (!·.isEmpty)
+
+/-- A transcript ending in one of these trails off, however it is punctuated:
+transcription closes nearly every pause with a period. -/
+def trailingWords : List String :=
+  [ "and", "or", "but", "because", "um", "uh", "like", "the", "a", "an", "to", "of", "with", "if"
+  , "then", "maybe", "that", "which", "i", "i'm", "we", "my", "your", "is", "are", "was", "for"
+  , "just" ]
+
+private def trimRightChars (cs : List Char) : List Char :=
+  (cs.reverse.dropWhile TextNormalization.objectiveWhitespace).reverse
+
+private def trimChars (cs : List Char) : List Char :=
+  trimRightChars (cs.dropWhile TextNormalization.objectiveWhitespace)
+
+/-- Whether `text` stops mid-thought: on a trailing word, an ellipsis, a comma
+or a dash. -/
+def trailsOff (text : String) : Bool :=
+  let trimmedChars := trimRightChars text.toList
+  let trimmed := String.mk trimmedChars
+  if trimmed.endsWith "..." ||
+      match trimmedChars.getLast? with
+      | some '…' | some ',' | some '-' | some '—' => true
+      | _ => false then
+    true
+  else
+    match (words trimmed).getLast? with
+    | some word => trailingWords.contains word
+    | none => false
+
+/-- How a returned transcript ends for `turnEnds`. An empty or blank transcript
+is `closed` so a quick pause ends a noise turn at once rather than waiting for
+the full pause (unlike `unknown`, which means no transcript has returned yet).
+A transcript that trails off is `open` even when transcription added a period;
+otherwise `.`, `?` or `!` closes it and anything else leaves it `open`. -/
+def endingOf (text : String) : Ending :=
+  let trimmedChars := trimChars text.toList
+  if trimmedChars.isEmpty then
+    .closed
+  else if trailsOff (String.mk trimmedChars) then
+    .open
+  else
+    match trimmedChars.getLast? with
+    | some '.' | some '?' | some '!' => .closed
+    | _ => .open
+
+theorem blank_transcript_is_closed : endingOf "" = .closed := rfl
+
+theorem ending_of_is_never_unknown (text : String) : endingOf text ≠ .unknown := by
+  dsimp only [endingOf]
+  split
+  · decide
+  · split
+    · decide
+    · split <;> decide
 
 /-- End of turn. The turn so far is transcribed once a quick pause passes; a
 turn whose transcript ends a sentence ends then, any other at the full
@@ -227,14 +292,6 @@ def cover (phrases : List (List String × Bool)) : Nat → List String → Optio
   | fuel + 1, words => match longest phrases words with
     | none => none
     | some (phrase, strong) => (cover phrases fuel (words.drop phrase.length)).map (strong || ·)
-
-/-- The words of a transcript: ASCII letters lowered, `’` read as `'`, and
-anything but letters, digits, `'` and non-ASCII characters splitting words. -/
-def words (text : String) : List String :=
-  let kept := text.toList.map fun c =>
-    let c := if c == '’' then '\'' else c.toLower
-    if c.isAlphanum || c == '\'' || c.val > 127 then c else ' '
-  (String.mk kept).splitOn " " |>.filter (!·.isEmpty)
 
 /-- Reads an answer from its words. Any `no` phrase anywhere makes
 it a no. It is a yes only when the words are covered by `yes` and `filler`

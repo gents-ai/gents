@@ -45,4 +45,28 @@ def answers : Conformance.Family Reply Answer where
     , reply "YES" ]
   model := fun r => understand r.text r.yes r.no r.fillers
 
+@[conformance_family]
+def endings : Conformance.Family String Ending where
+  inputs :=
+    (trailingWords.map fun word => s!"Check the logs {word}.") ++
+    [ ""
+    , "   "
+    , "\u00a0\u2003"
+    , "I'm going to."
+    , "I’m going to."
+    , "Yeah, maybe who can do that, or maybe..."
+    , "Wait…"
+    , "So I was thinking,"
+    , "Hold on-"
+    , "It took me a minute —"
+    , "and the"
+    , "Check the logs and."
+    , "Still talking without punctuation"
+    , "Yeah, let's time them both."
+    , "What is two plus two?"
+    , "Go for it!"
+    , "I think so."
+    , "  Done.  " ]
+  model := endingOf
+
 end Voice.Contracts
