@@ -1123,40 +1123,10 @@ async fn pack_document_installation_uses_existing_lifecycle() {
     };
     drop_collection().await;
 
-    gents_pack::pack::store::PackStore::new(home.path())
-        .import(
-            &gents_pack::pack::archive::pack_dir(&directory).unwrap().0[..],
-            None,
-        )
-        .unwrap();
-    config_call(&tools, &install).await.unwrap();
-    admin
-        .write(
-            "pack_test.seed",
-            r#"mutation { create_FixtureJob(input:{job_id:"one"}) { _docID } }"#,
-        )
-        .await
-        .unwrap();
-    let denied = config_call(&tools, &with_collections).await.unwrap_err();
-    assert!(
-        denied
-            .to_string()
-            .contains("cleaning up its collections failed"),
-        "{denied}"
-    );
-    assert!(
-        collection().is_some(),
-        "the Agent's own DID lacks truncate-collection"
-    );
-    drop_collection().await;
-
-    admin
-        .grant_node_permission(
-            &identity::Did::new(fixture.agent_did()).unwrap(),
-            gents_store::config_client::NodePermission::CollectionTruncate,
-        )
-        .await
-        .unwrap();
+    // A fresh install by the Agent creates FixtureJob under the Agent's DID,
+    // which DefraDB's collection-scoped NAC records as collection owner; the
+    // Agent can therefore empty and remove the collection it created without a
+    // node-wide truncate-collection grant.
     gents_pack::pack::store::PackStore::new(home.path())
         .import(
             &gents_pack::pack::archive::pack_dir(&directory).unwrap().0[..],
@@ -1178,6 +1148,44 @@ async fn pack_document_installation_uses_existing_lifecycle() {
         json!([{"collection":"FixtureJob","removed":true,"documents_removed":1}])
     );
     assert!(collection().is_none());
+
+    // Collections created by another identity remain protected: the Agent's
+    // own DID still lacks node-wide truncate-collection until explicitly granted.
+    admin
+        .add_collection("type ForeignJob { job_id: String }")
+        .await
+        .unwrap();
+    admin
+        .write(
+            "pack_test.seed_foreign",
+            r#"mutation { create_ForeignJob(input:{job_id:"one"}) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+    assert!(
+        fixture
+            .agent_access()
+            .truncate_collection("ForeignJob")
+            .await
+            .is_err(),
+        "the Agent's own DID lacks node-wide truncate-collection on a foreign collection"
+    );
+    admin
+        .grant_node_permission(
+            &identity::Did::new(fixture.agent_did()).unwrap(),
+            gents_store::config_client::NodePermission::CollectionTruncate,
+        )
+        .await
+        .unwrap();
+    fixture
+        .agent_access()
+        .truncate_collection("ForeignJob")
+        .await
+        .unwrap();
+    admin
+        .remove_collections(&["ForeignJob".to_owned()])
+        .await
+        .unwrap();
 }
 
 use gents_tools::builtin::self_config::agent_management::model_agent_mutate;
