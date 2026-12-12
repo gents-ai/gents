@@ -1568,6 +1568,7 @@ async fn initialize_runtime_home(
         enabled: true,
         tags,
         request_workers: None,
+        wait_cap: None,
         created_at: Some(chrono::Utc::now().to_rfc3339()),
     };
     if let Some(error) = tools

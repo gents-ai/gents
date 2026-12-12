@@ -64,6 +64,9 @@ pub(super) async fn agent_set(args: AgentUpsertArgs) -> Result<()> {
             if args.request_workers.is_some() {
                 agent.request_workers = args.request_workers;
             }
+            if args.wait_cap.is_some() {
+                agent.wait_cap = args.wait_cap;
+            }
             (agent, None)
         }
         None => {
@@ -81,6 +84,7 @@ pub(super) async fn agent_set(args: AgentUpsertArgs) -> Result<()> {
                 enabled: args.enabled,
                 tags: args.tags.clone(),
                 request_workers: args.request_workers,
+                wait_cap: args.wait_cap,
                 created_at: Some(chrono::Utc::now().to_rfc3339()),
             };
             (agent, Some(binding))
