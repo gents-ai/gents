@@ -157,12 +157,8 @@ theorem read_only_effects_are_bounded_by_the_read_only_profile
   subst readOnly
   cases sb with
   | none => simp [RuntimeSupport.workspaceWriteSandboxEnforced] at backend
-  | macosSeatbelt =>
+  | macosSeatbelt | linuxLandlock =>
       simp only [commandProfile, selectSandbox, seatbeltProfile]
-      cases network <;> rfl
-  | linuxLandlock =>
-      simp only [commandProfile, selectSandbox, seatbeltProfile]
-      cases network <;> rfl
 
 /-- Without a sandbox backend no kernel profile contains a read-only command:
 the allowlist, the argument validators and the launch options
