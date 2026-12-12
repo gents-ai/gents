@@ -94,12 +94,18 @@ def release (s : State) (ticket : Ticket) : State :=
     resuming := s.resuming.filter (· ≠ ticket) }
 
 /-- Decision: only a tool call the request sits through while a process outside
-it runs gives its worker back: `bash` and `process` wait on a program, not on
-the request's own work. A WASM plugin, the embedder, a file edit and a
-database write all run inside the request's process, so the request keeps its
-worker for them and only its own end gives it back. -/
-def releasesWhileWaiting (toolName : String) : Bool :=
-  toolName == "bash" || toolName == "process"
+it runs gives its worker back: `bash` and `process wait` wait on a program, not
+on the request's own work. `process help`, `list`, `read` and `cancel` run
+inside the request's process, as a WASM plugin, the embedder, a file edit and a
+database write do, so the request keeps its worker for them and only its own end
+gives it back. -/
+def releasesWhileWaiting (toolName : String) (argv : List String := []) : Bool :=
+  toolName == "bash" || (toolName == "process" && argv.head? == some "wait")
+
+/-- Decision: the calls of a lease that run inside the request's own process keep
+its worker. A request lends that worker only while it has none in flight. -/
+def inProcessCallsKeepTheWorker (inProcessCalls : Nat) : Bool :=
+  decide (inProcessCalls = 0)
 
 /-- Decision: a request's wait gives its worker back only while fewer than
 `waitCap` requests of its level already wait without one. A level that waits
@@ -109,22 +115,32 @@ def mayWaitWorkerless (waiting waitCap : Nat) : Bool :=
   decide (waiting < waitCap)
 
 /-- Decision: a request that sits through a tool call on an external process
-gives its worker back while its level is under its cap of workerless waits and
-keeps it at the cap. -/
-def givesTheWorkerBackFor (toolName : String) (waiting waitCap : Nat) : Bool :=
-  releasesWhileWaiting toolName && mayWaitWorkerless waiting waitCap
+gives its worker back while its level is under its cap of workerless waits, and
+it has no call in its own process in flight. A parallel batch runs a call that
+works in the request's process beside one that waits, and that call needs the
+worker the wait would lend, so one of them in flight holds it. -/
+def givesTheWorkerBackFor (toolName : String) (waiting waitCap : Nat)
+    (argv : List String := []) (inProcessCalls : Nat := 0) : Bool :=
+  releasesWhileWaiting toolName argv && inProcessCallsKeepTheWorker inProcessCalls
+    && mayWaitWorkerless waiting waitCap
 
-/-- Decision: the wait a level's pool decides on this way reads the cap and the
-waits it already has. -/
-def givesTheWorkerBack (s : State) (toolName : String) : Bool :=
-  givesTheWorkerBackFor toolName s.waiting.card s.waitCap
+/-- Decision: the wait a level's pool decides on this way reads the cap, the
+waits it already has, the verb the call runs and the calls it still has in its
+own process. -/
+def givesTheWorkerBack (s : State) (toolName : String) (argv : List String := [])
+    (inProcessCalls : Nat := 0) : Bool :=
+  givesTheWorkerBackFor toolName s.waiting.card s.waitCap argv inProcessCalls
 
-/-- A wait decides on the level's cap alone: an external-process wait under the
-cap gives the worker back and every other call keeps it. -/
-theorem givesTheWorkerBack_iff (s : State) (toolName : String) :
-    givesTheWorkerBack s toolName = true ↔
-      releasesWhileWaiting toolName = true ∧ s.waiting.card < s.waitCap := by
-  simp [givesTheWorkerBack, givesTheWorkerBackFor, mayWaitWorkerless]
+/-- A wait decides on the level's cap, the call's verb and the request's own
+calls alone: an external-process wait under the cap gives the worker back and
+every other call keeps it. -/
+theorem givesTheWorkerBack_iff (s : State) (toolName : String)
+    (argv : List String := []) (inProcessCalls : Nat := 0) :
+    givesTheWorkerBack s toolName argv inProcessCalls = true ↔
+      releasesWhileWaiting toolName argv = true ∧ inProcessCalls = 0
+        ∧ s.waiting.card < s.waitCap := by
+  simp [givesTheWorkerBack, givesTheWorkerBackFor, mayWaitWorkerless,
+    inProcessCallsKeepTheWorker, Bool.and_eq_true, decide_eq_true_eq, and_assoc]
 
 /-- The request gives its worker back for the wait and keeps its ticket. A
 request already queued for a worker gives up that claim too: it waits again, so
@@ -150,8 +166,9 @@ def wake (s : State) (ticket : Ticket) : State :=
 does no work of its own, so it gives its worker back for the wait while its
 level is under its cap of workerless waits. A request's waits share one lease:
 it holds no worker while any of them runs. -/
-def wait (s : State) (ticket : Ticket) (toolName : String) : State :=
-  if givesTheWorkerBack s toolName then lend s ticket else s
+def wait (s : State) (ticket : Ticket) (toolName : String) (argv : List String := [])
+    (inProcessCalls : Nat := 0) : State :=
+  if givesTheWorkerBack s toolName argv inProcessCalls then lend s ticket else s
 
 /-- Decision: a level grows another daemon once every daemon it has holds a
 request and a worker permit is free: a daemon runs one request at a time, so the
@@ -170,10 +187,14 @@ structure Wait where
 back: a request with a wait already in flight holds none, so a nested wait adds
 nothing. A tool call that works inside the request's own process is no wait at
 all and leaves the request's worker where it was. -/
-def beginWait (s : State) (w : Wait) (ticket : Ticket) (toolName : String) : State × Wait :=
+def beginWait (s : State) (w : Wait) (ticket : Ticket) (toolName : String)
+    (argv : List String := []) (inProcessCalls : Nat := 0) : State × Wait :=
   match w with
-  | ⟨0⟩ => (wait s ticket toolName, if releasesWhileWaiting toolName then ⟨1⟩ else ⟨0⟩)
-  | ⟨n + 1⟩ => if releasesWhileWaiting toolName then (s, ⟨n + 2⟩) else (s, ⟨n + 1⟩)
+  | ⟨0⟩ =>
+      if inProcessCallsKeepTheWorker inProcessCalls then
+        (wait s ticket toolName argv inProcessCalls, ⟨if releasesWhileWaiting toolName argv then 1 else 0⟩)
+      else (s, ⟨0⟩)
+  | ⟨n + 1⟩ => if releasesWhileWaiting toolName argv then (s, ⟨n + 2⟩) else (s, ⟨n + 1⟩)
 
 /-- Decision: the request's wait ends, whether it returned from it or dropped it
 mid-flight. The last wait to end queues the request for a worker; every earlier
@@ -261,6 +282,25 @@ theorem in_process_calls_keep_the_worker (s : State) (ticket : Ticket) (toolName
     wait s ticket toolName = s := by
   unfold wait givesTheWorkerBack givesTheWorkerBackFor
   rw [if_neg (by simp [hkeep])]
+
+/-- A call that runs in the request's process, or a wait that runs beside one,
+keeps the worker: a parallel batch lends nothing while any call of the batch
+works inside the request. -/
+theorem in_process_calls_hold_the_worker (s : State) (ticket : Ticket) (toolName : String)
+    (argv : List String) (inProcessCalls : Nat) (h : inProcessCalls ≠ 0) :
+    wait s ticket toolName argv inProcessCalls = s := by
+  unfold wait givesTheWorkerBack givesTheWorkerBackFor inProcessCallsKeepTheWorker
+  have hkeep : (decide (inProcessCalls = 0)) = false := by
+    rw [decide_eq_false (by simp [h])]
+  simp [hkeep]
+
+/-- A `process` call that is not `wait` runs in the request's process, so the
+request keeps its worker for it. -/
+theorem process_read_verbs_keep_the_worker (s : State) (ticket : Ticket) (argv : List String)
+    (h : argv.head? ≠ some "wait") :
+    wait s ticket "process" argv = s := by
+  unfold wait givesTheWorkerBack givesTheWorkerBackFor releasesWhileWaiting
+  simp [h]
 
 /-- A wait keeps the worker where the level already holds as many workerless
 waits as its cap allows, so a level starts no daemon per waiting request. -/
