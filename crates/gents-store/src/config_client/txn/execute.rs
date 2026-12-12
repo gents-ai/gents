@@ -998,50 +998,64 @@ impl ConfigApplyTxn<'_> {
             )
             .await
         } else {
-            let owners = self
-                .document_owners("Node", std::slice::from_ref(&node_doc_id))
-                .await?;
-            if owners.into_iter().any(|obs| {
-                obs.visible
-                    && obs
-                        .owner
-                        .as_ref()
-                        .is_some_and(|did| did.as_str() == actor_did)
-            }) {
-                return Ok(true);
-            }
             let TxnBackend::Http {
-                endpoint, client, ..
+                endpoint,
+                id,
+                client,
             } = &self.backend
             else {
                 return Ok(false);
             };
+            if !id.is_empty() {
+                let owners = self
+                    .document_owners("Node", std::slice::from_ref(&node_doc_id))
+                    .await?;
+                if owners.into_iter().any(|obs| {
+                    obs.visible
+                        && obs
+                            .owner
+                            .as_ref()
+                            .is_some_and(|did| did.as_str() == actor_did)
+                }) {
+                    return Ok(true);
+                }
+            }
             let url = format!(
                 "{}/acp/document/relationship",
                 graphql_api_base(endpoint.url())?
             );
-            let rel_response = endpoint
-                .send_resolving(|endpoint| {
-                    endpoint.authorize(client.get(&url).query(&[
-                        ("collection", "Node"),
-                        ("docID", node_doc_id.as_str()),
-                        ("relation", "administrator"),
-                        ("targetActor", actor_did),
-                    ]))
-                })
-                .await??;
-            if rel_response.status().is_success() {
-                return Ok(rel_response.json::<bool>().await.unwrap_or(false));
+            let relations: &[&str] = if id.is_empty() {
+                &["owner", "administrator"]
+            } else {
+                &["administrator"]
+            };
+            for &relation in relations {
+                let rel_response = endpoint
+                    .send_resolving(|endpoint| {
+                        endpoint.authorize(client.get(&url).query(&[
+                            ("collection", "Node"),
+                            ("docID", node_doc_id.as_str()),
+                            ("relation", relation),
+                            ("targetActor", actor_did),
+                        ]))
+                    })
+                    .await??;
+                if rel_response.status().is_success() {
+                    if rel_response.json::<bool>().await.unwrap_or(false) {
+                        return Ok(true);
+                    }
+                    continue;
+                }
+                if matches!(
+                    rel_response.status(),
+                    net::http::StatusCode::BAD_REQUEST
+                        | net::http::StatusCode::FORBIDDEN
+                        | net::http::StatusCode::UNAUTHORIZED
+                ) {
+                    continue;
+                }
+                rel_response.error_for_status()?;
             }
-            if matches!(
-                rel_response.status(),
-                net::http::StatusCode::BAD_REQUEST
-                    | net::http::StatusCode::FORBIDDEN
-                    | net::http::StatusCode::UNAUTHORIZED
-            ) {
-                return Ok(false);
-            }
-            rel_response.error_for_status()?;
             Ok(false)
         }
     }

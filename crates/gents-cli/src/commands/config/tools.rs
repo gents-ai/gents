@@ -33,6 +33,11 @@ pub(super) async fn tools_set(args: ToolsSetArgs) -> Result<()> {
     };
     let tools_id = identity("tools_id")?;
     let owner = identity("node_did")?;
+    if matches!(document.get("tenant_id"), Some(Value::Null))
+        || matches!(document.get("tenant_id"), Some(Value::String(value)) if value.trim().is_empty())
+    {
+        document.remove("tenant_id");
+    }
     let input = ToolsSaveInput {
         tools_id,
         mode: WriteMode::Save,

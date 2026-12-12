@@ -487,6 +487,12 @@ pub(super) async fn agent_show(args: AgentShowArgs) -> Result<()> {
                 let mut value = document_value(tools, fields::tools::FIELD_NAMES)?;
                 if let Some(object) = value.as_object_mut() {
                     object.remove(fields::tools::UPDATED_AT.name());
+                    if object
+                        .get(fields::tools::TENANT_ID.name())
+                        .is_none_or(|v| v.is_null() || v.as_str() == Some(""))
+                    {
+                        object.remove(fields::tools::TENANT_ID.name());
+                    }
                 }
                 Ok::<_, anyhow::Error>(value)
             }).transpose()?;
