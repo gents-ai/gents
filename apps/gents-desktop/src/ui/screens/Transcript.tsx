@@ -45,7 +45,10 @@ import {
 } from "@gents/ui/components/collapsible";
 
 import { ActivityLine } from "./Thinking";
-import { CreditsRequiredNotice, useAgentInference } from "./session/CreditsRequiredNotice";
+import {
+  CreditsRequiredNotice,
+  useAgentInference,
+} from "./session/CreditsRequiredNotice";
 import { activityStatus } from "./activity-status";
 import { AgentInitials } from "./parts";
 import { AnswerText } from "./AnswerText";
