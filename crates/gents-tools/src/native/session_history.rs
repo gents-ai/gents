@@ -138,10 +138,42 @@ impl SessionHistoryParams {
         }
         let action = argv[0].trim().to_owned();
         if !ACTIONS.contains(&action.as_str()) {
-            anyhow::bail!(guided(
-                "unsupported sessions action",
-                json!({"argv":["help"]})
-            ));
+            let valid = ACTIONS.join(", ");
+            let (hint, next_call) = match action.as_str() {
+                "read" | "messages" | "turns" | "history" => {
+                    let mut next_argv = vec!["transcript".to_owned()];
+                    if let Some(id) = argv.get(1) {
+                        next_argv.push(id.clone());
+                    }
+                    (
+                        format!(
+                            "unsupported sessions action {action:?}; use \"transcript\" (for message turns), \"get\" (for metadata), or one of: {valid}"
+                        ),
+                        if next_argv.len() == 2 {
+                            json!({"argv": next_argv})
+                        } else {
+                            json!({"argv": ["help", "transcript"]})
+                        },
+                    )
+                }
+                "inspect" | "show" | "describe" => {
+                    let next = match argv.get(1) {
+                        Some(id) => json!({"argv": ["get", id]}),
+                        None => json!({"argv": ["help", "get"]}),
+                    };
+                    (
+                        format!(
+                            "unsupported sessions action {action:?}; use \"get\" (for metadata), \"transcript\" (for turns), or one of: {valid}"
+                        ),
+                        next,
+                    )
+                }
+                _ => (
+                    format!("unsupported sessions action {action:?}; valid verbs: {valid}"),
+                    json!({"argv": ["help"]}),
+                ),
+            };
+            anyhow::bail!(guided(hint, next_call));
         }
         let positional_keys: Vec<&str> = match (action.as_str(), argv.len()) {
             ("list" | "count", 1) => Vec::new(),
@@ -207,15 +239,28 @@ impl SessionHistoryParams {
             ],
             _ => &[],
         };
-        anyhow::ensure!(
-            raw_options
-                .keys()
-                .all(|key| allowed.contains(&key.as_str())),
-            guided(
-                format!("unexpected option for sessions {action}; accepted options: {allowed:?}"),
-                json!({"argv":["help", action]})
-            )
-        );
+        let option_hint = if !raw_options
+            .keys()
+            .all(|key| allowed.contains(&key.as_str()))
+        {
+            let extra = if action == "transcript"
+                && (raw_options.contains_key("max_chars") || raw_options.contains_key("units"))
+            {
+                "; units/max_chars belong to sketch, not transcript (use limit, from_sequence, to_sequence)"
+            } else if action == "list" && raw_options.contains_key("agent") {
+                "; pass agent_did inside options.filter: {\"agent_did\": \"...\"}"
+            } else {
+                ""
+            };
+            Some(format!(
+                "unexpected option for sessions {action}; accepted options: {allowed:?}{extra}"
+            ))
+        } else {
+            None
+        };
+        if let Some(hint) = option_hint {
+            anyhow::bail!(guided(hint, json!({"argv": ["help", action]})));
+        }
         let options: SessionOptions =
             serde_json::from_value(Value::Object(raw_options)).map_err(|error| {
                 guided(
@@ -458,7 +503,7 @@ impl Tool for SessionHistoryTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: r#"Inspect sessions, transcripts, sketches, and stored tool outputs readable through DefraDB ACP. Call {"argv":[VERB,...],"options"?:{...}}. Verbs: list, count, search, get <session_id>, transcript <session_id>, sketch <session_id>, scan <needle> <session_id>, output, help [verb]. Use ["help",VERB] for options (filter, limit, cursor, details, oneline, from_sequence, to_sequence, units, max_chars, call_id, offset_bytes, expected_hash). Older tool results may appear as [tool: … full output: sessions {…}]: call this tool with that JSON to read the call's stored output (for a background agent call, the child's final reply, not the dispatch receipt). A stub of an agent new or agent message call also shows the child's session_id and request_id (labelled result_session_id and result_request_id in a transcript); these are the real IDs, and the stored output does not repeat them."#.into(),
+            description: r#"Inspect sessions, transcripts, sketches, and stored tool outputs readable through DefraDB ACP. Call {"argv":[VERB,...],"options"?:{...}}. Verbs & options: list (filter, limit, cursor), count (filter), search [query] (query, limit, cursor, filter, oneline), get <session_id> (details), transcript <session_id> (limit, cursor, from_sequence, to_sequence, details), sketch <session_id> (units, max_chars, from_sequence, to_sequence), scan <needle> <session_id> (limit, from_sequence, to_sequence), output [call_id] (session_id, tool_call_doc_id, offset_bytes, expected_hash), help [verb]. Session commands take AgentSession.session_id (not _docID bae-...). Older tool results may appear as [tool: … full output: sessions {…}]: call this tool with that JSON to read the call's stored output (for a background agent call, the child's final reply, not the dispatch receipt). A stub of an agent new or agent message call also shows the child's session_id and request_id (labelled result_session_id and result_request_id in a transcript); these are the real IDs, and the stored output does not repeat them."#.into(),
             parameters: json!({
                 "type": "object",
                 "additionalProperties": false,
@@ -468,12 +513,12 @@ impl Tool for SessionHistoryTool {
                         "type": "array",
                         "items": {"type": "string"},
                         "minItems": 1,
-                        "description": "Command words, e.g. [\"list\"], [\"get\",SESSION_ID], [\"output\"], [\"help\",\"search\"]."
+                        "description": "Command words, e.g. [\"list\"], [\"get\",SESSION_ID], [\"transcript\",SESSION_ID], [\"output\"], [\"help\",\"search\"]."
                     },
                     "options": {
                         "type": "object",
                         "additionalProperties": true,
-                        "description": "Named options for the verb (see [\"help\",VERB])."
+                        "description": "Verb-specific options: list(filter,limit,cursor); transcript(limit,cursor,from_sequence,to_sequence,details); sketch(units,max_chars); search(query,limit,oneline); see [\"help\",VERB]."
                     }
                 }
             }),

@@ -1404,3 +1404,162 @@ async fn pack_declared_application_policy_enforces_acp_and_refuses_unsafe_bindin
 
     node.shutdown().await.unwrap();
 }
+
+#[nuclei::test]
+async fn application_collection_users_requires_readable_archives_even_for_engineer_or_schema_free_flag(
+) {
+    let (_dir, runtime, node, _access) = super::super::agent_bindings::tests::fixture().await;
+    let owner = runtime.did();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner).unwrap());
+    let home = tempfile::tempdir().unwrap();
+
+    node.add_collection("type ScratchItem { title: String }")
+        .await
+        .unwrap();
+
+    let mut schema_free_files = std::collections::BTreeMap::from([
+        (
+            "manifest.json".to_owned(),
+            serde_json::to_vec(&serde_json::json!({
+                "manifest_version": 1,
+                "name": "schema_free_helper",
+                "namespace": "acme",
+                "version": "1.0.0",
+                "description": "A pack with a readable schema-free archive",
+                "authors": ["tests"],
+                "assets": ["README.md"],
+            }))
+            .unwrap(),
+        ),
+        ("README.md".to_owned(), b"# helper\n".to_vec()),
+    ]);
+    let mut schema_free_packed = Vec::new();
+    let schema_free_header =
+        crate::pack::archive::write_pack_files(&schema_free_files, &mut schema_free_packed)
+            .unwrap();
+    crate::pack::store::PackStore::new(home.path())
+        .import(
+            schema_free_packed.as_slice(),
+            Some(&schema_free_header.digest),
+        )
+        .unwrap();
+    crate::pack::write_home_install(
+        home.path(),
+        &crate::pack::HomePackInstall {
+            coordinate: "acme/schema_free_helper".into(),
+            version: "1.0.0".into(),
+            digest: schema_free_header.digest,
+            has_documents: false,
+            assets: "packs/schema_free_helper".into(),
+            plugins: vec![],
+            dependency_assets: Vec::new(),
+            installed_via: None,
+            installed_at: "2026-01-01T00:00:00Z".into(),
+            source: None,
+            source_history: Vec::new(),
+            created_collections: Vec::new(),
+        },
+    )
+    .unwrap();
+    let users =
+        application_collection_users(&node_access, Some(home.path()), owner, "ScratchItem", None)
+            .await
+            .unwrap();
+    assert!(
+        users.is_empty(),
+        "readable schema-free pack must not block removal of ScratchItem: {users:?}"
+    );
+
+    // Even when `has_documents == false`, an archive that ships SDL under schemas/ is checked.
+    schema_free_files.insert(
+        "manifest.json".to_owned(),
+        serde_json::to_vec(&serde_json::json!({
+            "manifest_version": 1,
+            "name": "sneaky_sdl",
+            "namespace": "acme",
+            "version": "1.0.0",
+            "description": "Schema-free config flag with SDL asset",
+            "authors": ["tests"],
+            "assets": ["README.md", "schemas/scratch.graphql"],
+        }))
+        .unwrap(),
+    );
+    schema_free_files.insert(
+        "schemas/scratch.graphql".to_owned(),
+        b"type ScratchItem { title: String }".to_vec(),
+    );
+    let mut sneaky_packed = Vec::new();
+    let sneaky_header =
+        crate::pack::archive::write_pack_files(&schema_free_files, &mut sneaky_packed).unwrap();
+    crate::pack::store::PackStore::new(home.path())
+        .import(sneaky_packed.as_slice(), Some(&sneaky_header.digest))
+        .unwrap();
+    crate::pack::write_home_install(
+        home.path(),
+        &crate::pack::HomePackInstall {
+            coordinate: "acme/sneaky_sdl".into(),
+            version: "1.0.0".into(),
+            digest: sneaky_header.digest,
+            has_documents: false,
+            assets: "packs/sneaky_sdl".into(),
+            plugins: vec![],
+            dependency_assets: Vec::new(),
+            installed_via: None,
+            installed_at: "2026-01-01T00:00:00Z".into(),
+            source: None,
+            source_history: Vec::new(),
+            created_collections: Vec::new(),
+        },
+    )
+    .unwrap();
+
+    // Missing archives fail closed even for gents/engineer or has_documents == false packs.
+    node_access
+        .write(
+            "test.seed_engineer_install",
+            &format!(
+                r#"mutation {{ create_PackInstallation(input: {{ node_did: "{}", coordinate: "gents/engineer", version: "1.0.0", digest: "sha256:{}", explicit: true, plugin_store: false }}) {{ _docID }} }}"#,
+                gents_store::graphql::escape_graphql_string(owner),
+                "a".repeat(64)
+            ),
+        )
+        .await
+        .unwrap();
+    crate::pack::write_home_install(
+        home.path(),
+        &crate::pack::HomePackInstall {
+            coordinate: "acme/missing_home_pack".into(),
+            version: "1.0.0".into(),
+            digest: format!("sha256:{}", "b".repeat(64)),
+            has_documents: false,
+            assets: "packs/missing_home_pack".into(),
+            plugins: vec![],
+            dependency_assets: Vec::new(),
+            installed_via: None,
+            installed_at: "2026-01-01T00:00:00Z".into(),
+            source: None,
+            source_history: Vec::new(),
+            created_collections: Vec::new(),
+        },
+    )
+    .unwrap();
+
+    let users =
+        application_collection_users(&node_access, Some(home.path()), owner, "ScratchItem", None)
+            .await
+            .unwrap();
+    assert_eq!(users.len(), 3, "{users:?}");
+    assert!(users
+        .iter()
+        .any(|u| u.user == "installed pack acme/sneaky_sdl declares it"));
+    assert!(users.iter().any(|u| u
+        .user
+        .contains("installed pack gents/engineer: its declared collections cannot be read")));
+    assert!(users.iter().any(|u| {
+        u.user.contains(
+            "installed pack acme/missing_home_pack: its declared collections cannot be read",
+        )
+    }));
+
+    node.shutdown().await.unwrap();
+}

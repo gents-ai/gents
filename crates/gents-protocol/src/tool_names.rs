@@ -233,7 +233,7 @@ fn schema_subcommand_is_read(rest: &[String]) -> bool {
         words.as_slice(),
         ["collection", "list" | "get" | "preview", ..]
             | ["version", "list" | "get" | "preview", ..]
-            | ["view", "preview", ..]
+            | ["view", "list" | "preview", ..]
             | ["migration", "preview", ..]
     )
 }

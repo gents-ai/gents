@@ -344,10 +344,16 @@ impl ConfigCommandTool {
         id: &str,
         fields: &SourceFields,
     ) -> Result<String> {
-        anyhow::ensure!(
-            gents_documents::pack_spec::is_valid_pack_name(id),
-            "source ID {id:?} must be snake_case: lowercase letters, digits and underscores, starting with a letter"
-        );
+        if !gents_documents::pack_spec::is_valid_pack_name(id) {
+            if let Some(suggested) = gents_documents::suggest_snake_case_name(id) {
+                bail!(
+                    "source ID {id:?} must be snake_case (lowercase letters, digits and underscores, starting with a letter); try {suggested:?}"
+                );
+            }
+            bail!(
+                "source ID {id:?} must be snake_case: lowercase letters, digits and underscores, starting with a letter"
+            );
+        }
         let kind = fields
             .kind()?
             .context("source create needs set.kind: plugin, lens, page or view")?;

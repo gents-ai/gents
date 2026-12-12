@@ -3281,3 +3281,89 @@ async fn read_only_package_refuses_language_servers_that_write_and_unsandboxed_p
         }
     }
 }
+
+#[nuclei::test]
+async fn lsp_advertised_actions_conform_to_lean() {
+    use gents_lean_vocab::families::tool_policy_advertised_surface_lsp_advertised_actions as family;
+    let dir = tempfile::tempdir().unwrap();
+    let pool = LspPool::new();
+    let cases = family::cases::<FileToolMode, super::LspAction>();
+    assert_eq!(cases.len(), 3);
+
+    for case in cases {
+        let envelope = gents_loop::tool::ToolCallEnvelope::default();
+        let tool = LspTool::new(
+            sample_config(
+                dir.path().to_path_buf(),
+                case.input.file_cap,
+                "sess-lean",
+                vec![],
+            ),
+            pool.clone(),
+        )
+        .unwrap();
+        let def = tool.definition_for(String::new(), &envelope).await;
+        let props = def.parameters["properties"].as_object().unwrap();
+        let action_enum: Vec<&str> = props["action"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+
+        let advertised_mode = tool.advertised_mode(&envelope);
+        let advertised = super::lsp_advertised_actions(true, advertised_mode);
+        let expected_enum: Vec<&str> = advertised
+            .iter()
+            .filter_map(|action| action.wire_verb())
+            .collect();
+        assert_eq!(action_enum, expected_enum);
+
+        let can_apply = advertised.contains(&super::LspAction::CodeActionsApply);
+        assert_eq!(props.contains_key("apply"), can_apply);
+        assert_eq!(
+            props.contains_key("new_name"),
+            advertised.contains(&super::LspAction::Rename)
+        );
+        if case.input.file_cap != FileToolMode::ReadWrite {
+            assert!(!def.description.contains("renames"));
+            assert!(!def.description.contains("rename_file"));
+        } else {
+            assert!(def.description.contains("renames"));
+        }
+        case.check(advertised);
+    }
+
+    // Overlays under read-only command authority or artifact scope refuse execution in `call()`
+    // and therefore advertise no actions in `definition_for()`.
+    let ro_overlay = crate::runtime_context::entered_with_workspace_overlay(
+        &gents_loop::tool::ToolCallEnvelope::default(),
+        crate::runtime_context::ToolWorkspaceScope {
+            runtime_home: None,
+            workspace_cwd: None,
+            workspace_root: Some(dir.path().to_path_buf()),
+            workspace_authority: Some(crate::native::WorkspaceAuthority::ReadOnly),
+            workspace_artifact: None,
+        },
+        gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
+            None,
+            nuclei::sync::CancellationToken::new(),
+        ),
+    );
+    let rw_tool = LspTool::new(
+        sample_config(
+            dir.path().to_path_buf(),
+            FileToolMode::ReadWrite,
+            "sess-lean",
+            vec![],
+        ),
+        pool,
+    )
+    .unwrap();
+    let overlay_def = rw_tool.definition_for(String::new(), &ro_overlay).await;
+    assert_eq!(
+        overlay_def.parameters["properties"]["action"]["enum"],
+        serde_json::json!([])
+    );
+    assert!(super::lsp_advertised_actions(true, rw_tool.advertised_mode(&ro_overlay)).is_empty());
+}

@@ -11,10 +11,20 @@ const KNOWN_RESOURCES: &[&str] = &[
     "help",
 ];
 
-const GET_SYNONYMS: &[&str] = &["describe", "inspect", "show", "info", "fields", "schema"];
+const GET_SYNONYMS: &[&str] = &[
+    "describe",
+    "inspect",
+    "show",
+    "info",
+    "fields",
+    "schema",
+    "sdl",
+    "definition",
+];
 
 pub(super) fn argument_correction(args: &SchemaParams) -> Option<(String, SchemaParams)> {
     explain_correction(args)
+        .or_else(|| flag_token_correction(args))
         .or_else(|| plural_resource_correction(args))
         .or_else(|| verb_first_correction(args))
         .or_else(|| collection_verb_alias_correction(args))
@@ -65,17 +75,206 @@ fn help_params(topic: &[&str]) -> SchemaParams {
     }
 }
 
+fn options_target(options: &Map<String, Value>) -> Option<&str> {
+    options
+        .get("collection")
+        .or_else(|| options.get("name"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+}
+
 fn resolve_single_target<'a>(
     positional: Option<&'a str>,
     target_id: Option<&'a str>,
+    options: &'a Map<String, Value>,
 ) -> Option<&'a str> {
     match (positional, target_id.filter(|id| !id.is_empty())) {
         (Some(pos), Some(target)) if pos == target => Some(pos),
         (Some(_), Some(_)) => None,
         (Some(pos), None) => Some(pos),
         (None, Some(target)) => Some(target),
-        (None, None) => None,
+        (None, None) => options_target(options),
     }
+}
+
+fn flag_token_correction(args: &SchemaParams) -> Option<(String, SchemaParams)> {
+    if args
+        .argv
+        .iter()
+        .any(|word| matches!(word.as_str(), "--help" | "-h"))
+    {
+        return None;
+    }
+    if !args.argv.iter().any(|word| word.starts_with('-')) {
+        return None;
+    }
+    let mut cleaned_argv = Vec::new();
+    let mut cleaned_options = args.options.clone();
+    let mut cleaned_target = args.target_id.clone();
+    let mut skip_next = false;
+    let tokens = &args.argv;
+    for index in 0..tokens.len() {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        let token = tokens[index].as_str();
+        if let Some(flag) = token.strip_prefix("--") {
+            let (name, inline_val) = match flag.split_once('=') {
+                Some((k, v)) => (k, Some(v)),
+                None => (flag, None),
+            };
+            let takes_value = matches!(
+                name,
+                "scope"
+                    | "collection"
+                    | "name"
+                    | "target_id"
+                    | "target-id"
+                    | "digest"
+                    | "query"
+                    | "config"
+                    | "patch"
+                    | "migration"
+                    | "sdl"
+                    | "schema"
+            );
+            let value = if let Some(v) = inline_val {
+                Some(v)
+            } else if takes_value {
+                tokens
+                    .get(index + 1)
+                    .filter(|next| !next.starts_with("--"))
+                    .map(|next| {
+                        skip_next = true;
+                        next.as_str()
+                    })
+            } else {
+                None
+            };
+            if matches!(name, "collection" | "name" | "target_id" | "target-id") {
+                if let Some(v) = value {
+                    if cleaned_target.is_none() {
+                        cleaned_target = Some(v.to_owned());
+                    }
+                }
+            } else if matches!(name, "scope" | "digest" | "query" | "sdl" | "schema") {
+                if let Some(v) = value {
+                    cleaned_options
+                        .entry(name.to_owned())
+                        .or_insert_with(|| Value::String(v.to_owned()));
+                }
+            } else if matches!(name, "patch" | "config" | "migration") {
+                if let Some(v) = value {
+                    let parsed = serde_json::from_str::<Value>(v)
+                        .unwrap_or_else(|_| Value::String(v.to_owned()));
+                    cleaned_options.entry(name.to_owned()).or_insert(parsed);
+                }
+            }
+            continue;
+        }
+        if token.starts_with('-') {
+            continue;
+        }
+        cleaned_argv.push(tokens[index].clone());
+    }
+    let candidate = SchemaParams {
+        argv: cleaned_argv,
+        target_id: cleaned_target,
+        options: cleaned_options,
+    };
+    let next = if let Some((_, corrected)) = plural_resource_correction(&candidate)
+        .or_else(|| verb_first_correction(&candidate))
+        .or_else(|| collection_verb_alias_correction(&candidate))
+        .or_else(|| collection_first_correction(&candidate))
+        .or_else(|| canonical_command_correction(&candidate))
+    {
+        corrected
+    } else {
+        let stripped = candidate
+            .argv
+            .iter()
+            .filter(|w| w.as_str() != "preview")
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        match stripped.as_slice() {
+            ["collection", "get"] => {
+                if let Some(name) =
+                    resolve_single_target(None, candidate.target_id.as_deref(), &candidate.options)
+                {
+                    collection_get_params(name)
+                } else {
+                    collection_list_params(&Map::new())
+                }
+            }
+            ["collection", "get", name] => collection_get_params(name),
+            ["collection", "list"] => collection_list_params(&candidate.options),
+            ["view", "list"] => SchemaParams {
+                argv: vec!["view".into(), "list".into()],
+                target_id: None,
+                options: Map::new(),
+            },
+            ["version", "list"] => SchemaParams {
+                argv: vec!["version".into(), "list".into()],
+                target_id: candidate.target_id,
+                options: Map::new(),
+            },
+            ["version", "list", name] => SchemaParams {
+                argv: vec!["version".into(), "list".into(), (*name).to_owned()],
+                target_id: None,
+                options: Map::new(),
+            },
+            ["version", "get"] => match candidate.target_id {
+                Some(id) => SchemaParams {
+                    argv: vec!["version".into(), "get".into(), id],
+                    target_id: None,
+                    options: Map::new(),
+                },
+                None => help_params(&["version", "get"]),
+            },
+            ["version", "get", id] => SchemaParams {
+                argv: vec!["version".into(), "get".into(), (*id).to_owned()],
+                target_id: None,
+                options: Map::new(),
+            },
+            ["collection", "create"] => singular_mutation_next(&candidate, &stripped)
+                .unwrap_or_else(|| help_params(&["collection", "create"])),
+            ["collection", verb @ ("update" | "materialize" | "empty" | "remove")] => {
+                let target =
+                    resolve_single_target(None, candidate.target_id.as_deref(), &candidate.options);
+                build_collection_mutation_next(verb, target, &candidate.options)
+            }
+            ["collection", verb @ ("update" | "materialize" | "empty" | "remove"), name] => {
+                let target = resolve_single_target(
+                    Some(name),
+                    candidate.target_id.as_deref(),
+                    &candidate.options,
+                );
+                build_collection_mutation_next(verb, target, &candidate.options)
+            }
+            ["version", "activate"]
+            | ["version", "activate", _]
+            | ["view", "create"]
+            | ["migration", "set"] => singular_mutation_next(&candidate, &stripped)
+                .unwrap_or_else(|| help_params(&stripped[..2])),
+            _ => help_params(&[]),
+        }
+    };
+    let get_note = if next.argv.first().map(String::as_str) == Some("collection")
+        && next.argv.get(1).map(String::as_str) == Some("get")
+    {
+        " (and collection get takes no scope or sdl options)"
+    } else {
+        ""
+    };
+    Some((
+        format!(
+            "db schema does not accept CLI --flags in argv; pass options in options:{{...}}{get_note}. Review the corrected call; it has not been executed (use {:?})",
+            db_argv(&next.argv)
+        ),
+        next,
+    ))
 }
 
 fn strip_preview<'a>(words: &'a [&'a str]) -> Vec<&'a str> {
@@ -194,6 +393,7 @@ fn plural_resource_correction(args: &SchemaParams) -> Option<(String, SchemaPara
             | ["version", "list", _]
             | ["version", "get"]
             | ["version", "get", _]
+            | ["view", "list"]
     );
     if valid_read {
         rewritten.argv = stripped_owned;
@@ -293,7 +493,9 @@ fn verb_first_correction(args: &SchemaParams) -> Option<(String, SchemaParams)> 
             collection_list_params(&args.options),
         )),
         [verb] if *verb == "get" || GET_SYNONYMS.contains(verb) => {
-            if let Some(name) = args.target_id.as_deref().filter(|id| !id.is_empty()) {
+            if let Some(name) =
+                resolve_single_target(None, args.target_id.as_deref(), &args.options)
+            {
                 Some((
                     format!(
                         "start schema argv with resource \"collection\", not {verb:?}; use [\"schema\", \"collection\", \"get\", {name:?}] to inspect its schema"
@@ -310,7 +512,8 @@ fn verb_first_correction(args: &SchemaParams) -> Option<(String, SchemaParams)> 
             }
         }
         [verb, name] if *verb == "get" || GET_SYNONYMS.contains(verb) => {
-            let target = resolve_single_target(Some(name), args.target_id.as_deref())?;
+            let target =
+                resolve_single_target(Some(name), args.target_id.as_deref(), &args.options)?;
             Some((
                 format!(
                     "start schema argv with resource \"collection\", not {verb:?}; use [\"schema\", \"collection\", \"get\", {target:?}] to inspect its schema"
@@ -348,7 +551,11 @@ fn verb_first_correction(args: &SchemaParams) -> Option<(String, SchemaParams)> 
         }
         [verb] | [verb, _] => {
             let canonical = canonical_collection_mutation_verb(verb)?;
-            let target = resolve_single_target(stripped.get(1).copied(), args.target_id.as_deref());
+            let target = resolve_single_target(
+                stripped.get(1).copied(),
+                args.target_id.as_deref(),
+                &args.options,
+            );
             let next = build_collection_mutation_next(canonical, target, &args.options);
             Some((
                 format!(
@@ -387,6 +594,9 @@ fn build_collection_mutation_next(
         if let Some(patch) = options.get("patch") {
             kept.insert("patch".into(), patch.clone());
         }
+        if let Some(migration) = options.get("migration") {
+            kept.insert("migration".into(), migration.clone());
+        }
     }
     SchemaParams {
         argv: vec![
@@ -408,19 +618,26 @@ fn collection_verb_alias_correction(args: &SchemaParams) -> Option<(String, Sche
     }
     let verb = *stripped.get(1)?;
     if GET_SYNONYMS.contains(&verb) {
-        if let Some(name) =
-            resolve_single_target(stripped.get(2).copied(), args.target_id.as_deref())
-        {
+        let query_hint = if verb == "fields" {
+            " (or [\"query\", \"fields\"] with options.collection if db query is granted)"
+        } else {
+            ""
+        };
+        if let Some(name) = resolve_single_target(
+            stripped.get(2).copied(),
+            args.target_id.as_deref(),
+            &args.options,
+        ) {
             return Some((
                 format!(
-                    "collection has no {verb:?} verb; use [\"schema\", \"collection\", \"get\", {name:?}] to inspect its schema"
+                    "collection has no {verb:?} verb; use [\"schema\", \"collection\", \"get\", {name:?}] to inspect its schema{query_hint}"
                 ),
                 collection_get_params(name),
             ));
         }
         return Some((
             format!(
-                "collection has no {verb:?} verb; use [\"schema\", \"collection\", \"list\"] to discover names, then [\"schema\", \"collection\", \"get\", NAME]"
+                "collection has no {verb:?} verb; use [\"schema\", \"collection\", \"list\"] to discover names, then [\"schema\", \"collection\", \"get\", NAME]{query_hint}"
             ),
             collection_list_params(&Map::new()),
         ));
@@ -449,7 +666,11 @@ fn collection_verb_alias_correction(args: &SchemaParams) -> Option<(String, Sche
         "patch" | "alter" | "edit" | "evolve" | "delete" | "drop" | "truncate" | "clear"
     ) {
         let canonical = canonical_collection_mutation_verb(verb)?;
-        let target = resolve_single_target(stripped.get(2).copied(), args.target_id.as_deref());
+        let target = resolve_single_target(
+            stripped.get(2).copied(),
+            args.target_id.as_deref(),
+            &args.options,
+        );
         let next = build_collection_mutation_next(canonical, target, &args.options);
         return Some((
             format!(
@@ -543,7 +764,9 @@ fn canonical_command_correction(args: &SchemaParams) -> Option<(String, SchemaPa
             .map(String::as_str)
             .collect::<Vec<_>>()
             .as_slice(),
-        ["collection" | "version", "list" | "get"] | ["collection" | "version", "list" | "get", _]
+        ["collection" | "version", "list" | "get"]
+            | ["collection" | "version", "list" | "get", _]
+            | ["view", "list"]
     );
     if read
         && (args.argv.get(1).is_some_and(|word| word == "preview")

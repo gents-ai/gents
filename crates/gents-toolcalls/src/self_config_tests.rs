@@ -1248,7 +1248,16 @@ async fn outcome_schema_error_returns_an_executable_schema_recovery() {
             .await
             .unwrap();
     }
-    let tools = fixture.tools(&["automation"]);
+    let without_schema = fixture.tools(&["automation"]);
+    let without_schema_tool = without_schema
+        .iter()
+        .find(|tool| tool.name() == CONFIG_TOOL_NAME)
+        .unwrap();
+    let mut grants = crate::test_support::self_config::config(&["automation"]);
+    grants.agent_did = fixture.agent_did().to_owned();
+    grants.preview = true;
+    grants.enable_schema_tool = true;
+    let tools = fixture.tools_with_config(&grants);
     let tool = tools
         .iter()
         .find(|tool| tool.name() == CONFIG_TOOL_NAME)
@@ -1260,6 +1269,25 @@ async fn outcome_schema_error_returns_an_executable_schema_recovery() {
         config_request(&tools, call).await.unwrap();
     }
     let trigger = json!({"argv":["trigger","create","on-delivery"],"set":{"task_id":"handle","source":{"kind":"event","event_source_id":"deliveries"}}});
+    let ungranted_error = without_schema_tool
+        .call(
+            trigger.to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap_err();
+    let gents_loop::tool::ToolError::ToolCallError(ungranted_error) = ungranted_error else {
+        panic!("{ungranted_error}")
+    };
+    let ungranted_failure: Value = serde_json::from_str(&ungranted_error.to_string()).unwrap();
+    assert!(
+        ungranted_failure["recovery"].get("tool").is_none(),
+        "ungranted schema tool must not advertise db: {ungranted_failure}"
+    );
+    assert_eq!(
+        ungranted_failure["recovery"]["next_call"],
+        json!({"argv": ["help", "automation"]})
+    );
     let error = tool
         .call(
             trigger.to_string(),

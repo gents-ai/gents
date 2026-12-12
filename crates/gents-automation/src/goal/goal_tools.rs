@@ -16,7 +16,7 @@ use gents_toolcalls::call::hook::persistence::goal_tools::{
 };
 use gents_toolcalls::call::hook::persistence::helpers::json_string;
 use gents_tools::native::{
-    goal_help, parse_goal_command, CreateGoalArgs, GoalCommand, UpdateGoalArgs,
+    goal_help, parse_goal_command_for, CreateGoalArgs, GoalCommand, UpdateGoalArgs,
 };
 
 /// The Goals plugin's answers to the Goal tools.
@@ -26,7 +26,7 @@ pub struct GoalToolAnswers;
 #[async_trait::async_trait]
 impl GoalTools for GoalToolAnswers {
     async fn answer(&self, call: &GoalToolCall<'_>) -> anyhow::Result<GoalToolReply> {
-        match parse_goal_command(call.args()) {
+        match parse_goal_command_for(call.args(), call.can_create()) {
             Err(error) => {
                 let result = json_string(json!({
                     "accepted": false,

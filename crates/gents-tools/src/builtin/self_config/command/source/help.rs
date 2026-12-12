@@ -24,7 +24,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "source receipts ID  options: phase (build|install|retire), limit",
 ];
 
-pub(crate) const NOTES: &str = "A build reads the files as they are, compiles them offline in the command sandbox, seals the result, then runs each tests/NAME.json case against the sealed bytes. Only a verified build installs, and only while the files are unchanged: any write after it needs another build. An install publishes the sealed build and moves the pin of each Tools that selected the replaced build in one transaction, or publishes nothing. A plugin installed is not selected: pack wire node/ID selects it. Lens, page and view builds run in process; a view, and a collection update that binds a migration lens, need the schema tool; a lens is installed only by what binds it.";
+pub(crate) const NOTES: &str = "A build reads the files as they are, compiles them offline in the command sandbox, seals the result, then runs each tests/NAME.json case against the sealed bytes. Only a verified build installs, and only while the files are unchanged: any write after it needs another build. An install publishes the sealed build and moves the pin of each Tools that selected the replaced build in one transaction (listed in pins_moved / selections_moved), or publishes nothing. A plugin installed is not selected: pack wire node/ID selects it. Lens, page and view builds run in process; a view, and a collection update that binds a migration lens, need the schema tool; a lens is installed only by what binds it.";
 
 pub(crate) const NEXT: &str =
     "[\"help\",\"source\",KIND] for the spec, file layout and case shape of plugin, lens, page or view.";

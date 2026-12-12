@@ -16,6 +16,28 @@ use gents_pack::plugin::store::InstalledPlugin;
 use gents_pack::plugin::PluginOutcome;
 use gents_store::config_client::ConfigAccess;
 
+/// Caller capabilities passed to the application-write backend so error
+/// guidance never directs a caller to ungranted `db` or `config` actions.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DbWriteCapabilities {
+    pub query_scope: crate::builtin::defra_query::CollectionScope,
+    pub has_schema: bool,
+    pub holds_tools: bool,
+}
+
+impl DbWriteCapabilities {
+    pub fn allows_query(&self, collection: &str) -> bool {
+        self.query_scope.ensure_allowed(collection).is_ok()
+    }
+
+    pub fn has_any_query(&self) -> bool {
+        !matches!(
+            self.query_scope,
+            crate::builtin::defra_query::CollectionScope::None
+        )
+    }
+}
+
 /// The agent a plugin run acts for: its node and identities.
 pub struct PluginRunAgent<'a> {
     pub node: Arc<EmbeddedNode>,
@@ -84,6 +106,7 @@ pub trait PluginHost: Send + Sync {
         access: ConfigAccess,
         collections: BTreeSet<String>,
         actor: Option<identity::Did>,
+        capabilities: DbWriteCapabilities,
     ) -> Result<Box<dyn ToolDyn>>;
 
     /// The tool a plugin tool reference resolves to, bound to the calling
@@ -164,6 +187,7 @@ impl PluginHost for NoPluginHost {
         _access: ConfigAccess,
         _collections: BTreeSet<String>,
         _actor: Option<identity::Did>,
+        _capabilities: DbWriteCapabilities,
     ) -> Result<Box<dyn ToolDyn>> {
         Err(no_runtime())
     }

@@ -573,7 +573,7 @@ pub const AGENT_CREATE: AgentCreateDeclaration = AgentCreateDeclaration {
         option("system-prompt", OptionRequirement::Required),
         OperationOption {
             name: "preset",
-            requirement: OptionRequirement::Expected,
+            requirement: OptionRequirement::Optional,
             values: Some("readonly|write"),
         },
         option("profile", OptionRequirement::Required),
@@ -581,7 +581,7 @@ pub const AGENT_CREATE: AgentCreateDeclaration = AgentCreateDeclaration {
         option("root", OptionRequirement::Optional),
         option("context-id", OptionRequirement::Optional),
     ],
-    option_note: Some("readonly permits shell commands; to forbid shell set host.bash.mode Off"),
+    option_note: Some("preset is for host workspace agents — requires options.root; readonly permits shell commands; to forbid shell set host.bash.mode Off"),
     switches: &["default"],
     usage: "agent create takes options.display-name, profile, and either system-prompt (with optional preset/root) or context-id; it allocates a fresh agent_did. Use agent update for an existing role",
     notes: CREATE_NOTES,
@@ -620,7 +620,7 @@ mod tests {
     fn syntax_lines_render_the_declared_options() {
         assert_eq!(
             AGENT_CREATE.syntax_line(),
-            "agent [preview] create  options: display-name, system-prompt, preset (readonly|write), profile; readonly permits shell commands; to forbid shell set host.bash.mode Off; optional description, root, context-id; argv switch --default"
+            "agent [preview] create  options: display-name, system-prompt, profile; preset is for host workspace agents — requires options.root; readonly permits shell commands; to forbid shell set host.bash.mode Off; optional preset (readonly|write), description, root, context-id; argv switch --default"
         );
         assert_eq!(
             AGENT_CLONE.syntax_line(),

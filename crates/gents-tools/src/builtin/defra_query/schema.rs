@@ -13,9 +13,17 @@ pub(crate) fn visible_fields<'a>(
 }
 
 pub fn unknown_collection_message(collection: &str) -> String {
+    unknown_collection_message_for(collection, true, true)
+}
+
+pub(crate) fn unknown_collection_message_for(
+    collection: &str,
+    has_schema: bool,
+    holds_tools: bool,
+) -> String {
     format!(
         "collection {collection:?} does not exist; {}",
-        super::command::COLLECTION_GUIDANCE
+        super::command::collection_guidance(has_schema, holds_tools)
     )
 }
 

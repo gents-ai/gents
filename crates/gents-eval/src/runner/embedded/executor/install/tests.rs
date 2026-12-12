@@ -1351,6 +1351,21 @@ export default {
     let surfaces = gents_documents::list_datastore_tool_surfaces(&engineer, home.did())
         .await
         .unwrap();
+    let users = gents_pack::pack::collection_ownership::application_collection_users(
+        &engineer,
+        Some(home.path()),
+        home.did(),
+        "Holding",
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(
+        users
+            .iter()
+            .all(|user| !user.user.contains("its declared collections cannot be read")),
+        "installed subject pack archive must be readable for collection ownership checks: {users:?}"
+    );
     assert_eq!(pages.len(), 2);
     assert!(surfaces
         .iter()

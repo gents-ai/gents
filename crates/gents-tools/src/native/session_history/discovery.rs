@@ -704,13 +704,16 @@ async fn authorized_session(txn: &ConfigApplyTxn<'_>, node_did: &str, id: &str) 
             ..Default::default()
         })
         .await?;
-    anyhow::ensure!(
-        sessions.len() == 1,
-        guided(
-            "session is unavailable or ambiguous under ACP",
-            json!({"argv":["list"]})
-        )
-    );
+    if sessions.len() != 1 {
+        let message = if sessions.is_empty() && id.starts_with("bae-") {
+            format!(
+                "{id:?} looks like a DefraDB _docID rather than a session_id; pass AgentSession.session_id or call sessions [\"list\"] to discover valid session_id values"
+            )
+        } else {
+            "session is unavailable or ambiguous under ACP".to_owned()
+        };
+        anyhow::bail!(guided(message, json!({"argv": ["list"]})));
+    }
     Ok(serde_json::to_value(sessions.remove(0))?)
 }
 

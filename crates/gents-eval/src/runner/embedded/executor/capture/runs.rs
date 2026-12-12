@@ -130,29 +130,91 @@ async fn fired_requests(access: &ConfigAccess) -> Result<Vec<Value>> {
         .collect())
 }
 
-/// Each fired request's `TriggerFire.source_collection`: the collection the
-/// trigger that wrote it watches.
+/// Each fired request's watched collection: `TriggerFire.source_collection`, or
+/// for grouped triggers (`"EventGroupState"`), the node trigger's
+/// `EventSource.source_collection` (neither `EventGroupState` nor
+/// `AgentRequest` stores `source_collection` directly).
 async fn watched_collections(
     access: &ConfigAccess,
     trial_did: &str,
 ) -> Result<BTreeMap<String, String>> {
+    let owner = escape_graphql_string(trial_did);
     let response = access
         .execute(&format!(
-            r#"{{ TriggerFire(filter: {{ owner_did: {{ _eq: "{}" }} }}) {{ request_id source_collection }} }}"#,
-            escape_graphql_string(trial_did)
+            r#"{{ TriggerFire(filter: {{ owner_did: {{ _eq: "{owner}" }} }}) {{ request_id trigger_id source_collection }} }}"#,
         ))
         .await?;
-    Ok(response
+    let fires = response
         .get("data")
         .and_then(|data| data.get("TriggerFire"))
         .and_then(Value::as_array)
-        .context("observing the evaluator-visible trigger fires")?
+        .context("observing the evaluator-visible trigger fires")?;
+    let grouped = if fires
+        .iter()
+        .any(|row| string(row, "source_collection").as_deref() == Some("EventGroupState"))
+    {
+        grouped_trigger_source_collections(access, &owner).await?
+    } else {
+        BTreeMap::new()
+    };
+    Ok(fires
         .iter()
         .filter_map(|row| {
+            let request_id = string(row, "request_id")?;
+            let collection = string(row, "source_collection")?;
+            let watched = if collection == "EventGroupState" {
+                string(row, "trigger_id")
+                    .and_then(|trigger_id| grouped.get(&trigger_id).cloned())
+                    .unwrap_or(collection)
+            } else {
+                collection
+            };
+            Some((request_id, watched))
+        })
+        .collect())
+}
+
+async fn grouped_trigger_source_collections(
+    access: &ConfigAccess,
+    escaped_owner: &str,
+) -> Result<BTreeMap<String, String>> {
+    let response = access
+        .execute(&format!(
+            r#"{{
+                Trigger(filter: {{ node_did: {{ _eq: "{escaped_owner}" }} }}) {{ trigger_id source }}
+                EventSource(filter: {{ node_did: {{ _eq: "{escaped_owner}" }} }}) {{ event_source_id source_collection }}
+            }}"#
+        ))
+        .await?;
+    let data = response
+        .get("data")
+        .context("observing grouped trigger sources")?;
+    let event_sources: BTreeMap<String, String> = data
+        .get("EventSource")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
             Some((
-                string(row, "request_id")?,
+                string(row, "event_source_id")?,
                 string(row, "source_collection")?,
             ))
+        })
+        .collect();
+    Ok(data
+        .get("Trigger")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let trigger_id = string(row, "trigger_id")?;
+            let source_id = row
+                .get("source")
+                .and_then(|source| source.get("event_source_id"))
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())?;
+            let collection = event_sources.get(source_id)?.clone();
+            Some((trigger_id, collection))
         })
         .collect())
 }

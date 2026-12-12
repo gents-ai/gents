@@ -9,7 +9,7 @@
       "coordinate": "gents/pack_builder",
       "profile": "standard",
       "plugins": [],
-      "source": { "git": { "repo": "https://github.com/gents-ai/packs.git", "rev": "188cf21e2126b417db624ccfdbb29c44b92598ac", "path": "packs/core/pack_builder" } },
+      "source": { "git": { "repo": "https://github.com/gents-ai/packs.git", "rev": "ebda3a3035b0a72ac4e817683cb2cfd69ab94d48", "path": "packs/core/pack_builder" } },
       "purpose": "skills for building and sharing packs",
       "without": "Without it the Engineer has no guide for packaging what it builds."
     },
@@ -17,7 +17,7 @@
       "coordinate": "gents/web",
       "profile": "standard",
       "plugins": ["web_search", "web_fetch", "web_crawl", "browser_exec"],
-      "source": { "git": { "repo": "https://github.com/gents-ai/packs.git", "rev": "188cf21e2126b417db624ccfdbb29c44b92598ac", "path": "packs/core/web" } },
+      "source": { "git": { "repo": "https://github.com/gents-ai/packs.git", "rev": "ebda3a3035b0a72ac4e817683cb2cfd69ab94d48", "path": "packs/core/web" } },
       "purpose": "searching and reading the web",
       "without": "Without it the Engineer cannot search or read the web."
     },
@@ -25,7 +25,7 @@
       "coordinate": "gents/dynamic_workflows",
       "profile": "opt_in_dynamic",
       "plugins": ["workflow"],
-      "source": { "git": { "repo": "https://github.com/gents-ai/packs.git", "rev": "188cf21e2126b417db624ccfdbb29c44b92598ac", "path": "packs/core/dynamic_workflows" } },
+      "source": { "git": { "repo": "https://github.com/gents-ai/packs.git", "rev": "ebda3a3035b0a72ac4e817683cb2cfd69ab94d48", "path": "packs/core/dynamic_workflows" } },
       "purpose": "workflows that put several agents on one job",
       "without": "Without it the Engineer cannot run workflows."
     },
@@ -33,7 +33,7 @@
       "coordinate": "gents/charts",
       "profile": "standard",
       "plugins": ["charts"],
-      "source": { "git": { "repo": "https://github.com/gents-ai/packs.git", "rev": "188cf21e2126b417db624ccfdbb29c44b92598ac", "path": "packs/core/charts" } },
+      "source": { "git": { "repo": "https://github.com/gents-ai/packs.git", "rev": "ebda3a3035b0a72ac4e817683cb2cfd69ab94d48", "path": "packs/core/charts" } },
       "purpose": "charts on the pages it builds",
       "without": "Without it the Engineer's pages have no charts."
     },
@@ -41,7 +41,7 @@
       "coordinate": "gents/data_tables",
       "profile": "standard",
       "plugins": ["data_tables"],
-      "source": { "git": { "repo": "https://github.com/gents-ai/packs.git", "rev": "188cf21e2126b417db624ccfdbb29c44b92598ac", "path": "packs/core/data_tables" } },
+      "source": { "git": { "repo": "https://github.com/gents-ai/packs.git", "rev": "ebda3a3035b0a72ac4e817683cb2cfd69ab94d48", "path": "packs/core/data_tables" } },
       "purpose": "data tables on the pages it builds",
       "without": "Without it the Engineer's pages have no data tables."
     },
@@ -49,7 +49,7 @@
       "coordinate": "gents/script",
       "profile": "tool_caller",
       "plugins": ["script"],
-      "source": { "git": { "repo": "https://github.com/gents-ai/packs.git", "rev": "188cf21e2126b417db624ccfdbb29c44b92598ac", "path": "packs/core/script" } },
+      "source": { "git": { "repo": "https://github.com/gents-ai/packs.git", "rev": "ebda3a3035b0a72ac4e817683cb2cfd69ab94d48", "path": "packs/core/script" } },
       "purpose": "short scripts over its own tools: waiting, trying logic, bulk changes",
       "without": "Without it the Engineer makes every tool call one at a time."
     }

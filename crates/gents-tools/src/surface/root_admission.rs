@@ -38,8 +38,10 @@ pub fn refuse_too_broad_root(
     Ok(())
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct WorkspaceRootDocument {
+    #[serde(rename = "_docID", default)]
+    pub doc_id: Option<String>,
     pub root_path: Option<String>,
     pub enabled: Option<bool>,
 }
@@ -422,6 +424,20 @@ pub fn project_workspace_root_policy(
     project_workspace_root_policy_with_completeness(documents, ceiling_root, true)
 }
 
+fn admitted_root_under_ceiling(
+    candidate: &Path,
+    ceiling_root: Option<&Path>,
+    resolved_ceiling: Option<&Path>,
+) -> Option<PathBuf> {
+    match resolved_ceiling {
+        Some(ceiling) => resolve_admitted_tool_root(candidate, [ceiling])
+            .ok()
+            .and_then(RootAdmission::admitted),
+        None if ceiling_root.is_some() => None,
+        None => resolve_configured_tool_root(candidate).ok(),
+    }
+}
+
 fn project_workspace_root_policy_with_completeness(
     documents: Vec<WorkspaceRootDocument>,
     ceiling_root: Option<&Path>,
@@ -452,16 +468,13 @@ fn project_workspace_root_policy_with_completeness(
 
     let mut published = std::collections::BTreeSet::new();
     for candidate in candidates {
-        let admitted = match &resolved_ceiling {
-            Some(ceiling) => {
-                resolve_admitted_tool_root(&PathBuf::from(&candidate), [ceiling.path.as_path()])
-                    .ok()
-                    .and_then(RootAdmission::admitted)
-            }
-            None if ceiling_root.is_some() => None,
-            None => resolve_configured_tool_root(Path::new(&candidate)).ok(),
-        };
-        if let Some(root) = admitted {
+        if let Some(root) = admitted_root_under_ceiling(
+            Path::new(&candidate),
+            ceiling_root,
+            resolved_ceiling
+                .as_ref()
+                .map(|ceiling| ceiling.path.as_path()),
+        ) {
             published.insert(root);
         }
     }
@@ -483,10 +496,10 @@ fn decode_workspace_root_rows(value: &serde_json::Value) -> Result<Vec<Workspace
 
 fn workspace_root_query(complete: bool, node_did: &str) -> String {
     if complete {
-        "{ WorkspaceRoot { root_path enabled } }".to_owned()
+        "{ WorkspaceRoot { _docID root_path enabled } }".to_owned()
     } else {
         format!(
-            "{{ WorkspaceRoot(filter: {{node_did: {{_eq: \"{}\"}}}}) {{ root_path enabled }} }}",
+            "{{ WorkspaceRoot(filter: {{node_did: {{_eq: \"{}\"}}}}) {{ _docID root_path enabled }} }}",
             gents_store::graphql::escape_graphql_string(node_did)
         )
     }
@@ -510,19 +523,23 @@ pub(crate) async fn load_workspace_root_policy_in_txn(
     ))
 }
 
-/// The stored path of the enabled WorkspaceRoot, visible to the transaction's
-/// actor, whose resolution contains `root`. Reader grants name a root by this
-/// exact stored path, which can differ from its canonical resolution.
-pub(crate) async fn published_root_covering_in_txn(
+/// The `(_docID, root_path)` of every enabled, ceiling-admitted WorkspaceRoot
+/// visible to `txn`'s actor whose resolution contains `root`.
+pub(crate) async fn published_root_docs_covering_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     node_did: &str,
     root: &Path,
-) -> Result<Option<String>> {
+    ceiling_root: Option<&Path>,
+) -> Result<Vec<(String, String)>> {
     let complete = txn.collection_has_no_document_policy("WorkspaceRoot");
     let response = txn
         .execute(&workspace_root_query(complete, node_did))
         .await
         .context("querying WorkspaceRoot paths in configuration transaction")?;
+    let resolved_ceiling = ceiling_root
+        .and_then(|ceiling| resolve_tool_root(ceiling).ok())
+        .map(|resolved| resolved.path);
+    let mut covering = Vec::new();
     for document in decode_workspace_root_rows(&response)? {
         let Some(path) = document
             .root_path
@@ -530,17 +547,41 @@ pub(crate) async fn published_root_covering_in_txn(
         else {
             continue;
         };
-        let Ok(published) = resolve_configured_tool_root(Path::new(path.trim())) else {
+        let Some(doc_id) = document.doc_id.filter(|id| !id.is_empty()) else {
+            continue;
+        };
+        let Some(published) = admitted_root_under_ceiling(
+            Path::new(path.trim()),
+            ceiling_root,
+            resolved_ceiling.as_deref(),
+        ) else {
             continue;
         };
         if matches!(
             resolve_admitted_tool_root(root, [published.as_path()]),
             Ok(RootAdmission::Admitted(_))
         ) {
-            return Ok(Some(path));
+            covering.push((doc_id, path));
         }
     }
-    Ok(None)
+    Ok(covering)
+}
+
+/// The stored path of an enabled WorkspaceRoot, visible to the transaction's
+/// actor, whose resolution contains `root`. Reader grants name a root by this
+/// exact stored path, which can differ from its canonical resolution.
+pub(crate) async fn published_root_covering_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
+    root: &Path,
+) -> Result<Option<String>> {
+    Ok(
+        published_root_docs_covering_in_txn(txn, node_did, root, None)
+            .await?
+            .into_iter()
+            .next()
+            .map(|(_, path)| path),
+    )
 }
 
 /// The stored paths of every enabled WorkspaceRoot, visible to the
@@ -702,6 +743,17 @@ pub async fn agents_tool_root_readers(
         .await
 }
 
+/// Verification outcome for a foreign agent's `WorkspaceRoot` access status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RootAccessVisibility {
+    /// Agent creation: no reader grant can exist yet.
+    KnownMissingOnCreate,
+    /// Observed via native ACP that `agent_did` lacks `WorkspaceRoot` access.
+    VerifiedMissing,
+    /// Caller lacks standing to verify whether `agent_did` can read the root.
+    Unverified,
+}
+
 /// The step a Node administrator takes so `agent_did` may run host tools under
 /// a published root. WorkspaceRoot `reader` is managed only by the Node's owner
 /// and administrators (`workspace_roots.reader_manager`), so an Agent creating
@@ -714,12 +766,32 @@ pub(crate) fn reader_grant_step(
     home: Option<&std::path::Path>,
     known_missing: bool,
 ) -> serde_json::Value {
+    let visibility = if known_missing {
+        RootAccessVisibility::KnownMissingOnCreate
+    } else {
+        RootAccessVisibility::Unverified
+    };
+    reader_grant_step_for(agent_did, published_root, home, visibility)
+}
+
+pub(crate) fn reader_grant_step_for(
+    agent_did: &str,
+    published_root: Option<&str>,
+    home: Option<&std::path::Path>,
+    visibility: RootAccessVisibility,
+) -> serde_json::Value {
     let (answer, user_command) = match (published_root, home) {
         (Some(root), Some(home)) => (
-            if known_missing {
-                format!("Saved, but {agent_did} cannot use its host tools yet: a User must grant it reader on the published WorkspaceRoot {root}. Until then the runtime cannot load its tools and reports the agent unavailable.")
-            } else {
-                format!("{agent_did} uses host tools only if a User granted it reader on the published WorkspaceRoot {root}; without that grant the runtime cannot load its tools and the agent is unavailable (`agent new` to it is not offered).")
+            match visibility {
+                RootAccessVisibility::KnownMissingOnCreate => format!(
+                    "Saved, but {agent_did} cannot use its host tools yet: a User must grant it reader on the published WorkspaceRoot {root}. Until then the runtime cannot load its tools and reports the agent unavailable."
+                ),
+                RootAccessVisibility::VerifiedMissing => format!(
+                    "{agent_did} lacks read access to any published WorkspaceRoot covering this tool root (such as {root}); a User must grant reader before its host tools can load."
+                ),
+                RootAccessVisibility::Unverified => format!(
+                    "Cannot verify from this caller's permissions whether {agent_did} has read access to the published WorkspaceRoot {root}; host tools work if a User already granted access, otherwise ask a User to run user_command."
+                ),
             },
             gents_protocol::node_readiness::workspace_root_reader_grant(
                 root,
@@ -728,17 +800,30 @@ pub(crate) fn reader_grant_step(
             ),
         ),
         (Some(root), None) => (
-            if known_missing {
-                format!("Saved, but {agent_did} cannot use its host tools yet: a User must grant it reader on the published WorkspaceRoot {root}. Until then the runtime cannot load its tools and reports the agent unavailable.")
-            } else {
-                format!("{agent_did} uses host tools only if a User granted it reader on the published WorkspaceRoot {root}; without that grant the runtime cannot load its tools and the agent is unavailable (`agent new` to it is not offered).")
+            match visibility {
+                RootAccessVisibility::KnownMissingOnCreate => format!(
+                    "Saved, but {agent_did} cannot use its host tools yet: a User must grant it reader on the published WorkspaceRoot {root}. Until then the runtime cannot load its tools and reports the agent unavailable."
+                ),
+                RootAccessVisibility::VerifiedMissing => format!(
+                    "{agent_did} lacks read access to any published WorkspaceRoot covering this tool root (such as {root}); a User must grant reader before its host tools can load."
+                ),
+                RootAccessVisibility::Unverified => format!(
+                    "Cannot verify from this caller's permissions whether {agent_did} has read access to the published WorkspaceRoot {root}; host tools work if a User already granted access, otherwise ask a User to run user_command."
+                ),
             },
             format!(
                 "gents config workspace-root grant-reader --path {root} --agent-did {agent_did}"
             ),
         ),
         (None, home) => (
-            format!("{agent_did} uses host tools read through a WorkspaceRoot this node has not published. Until a User publishes one and grants {agent_did} reader on it, the runtime cannot load its tools and the agent is unavailable."),
+            match visibility {
+                RootAccessVisibility::KnownMissingOnCreate | RootAccessVisibility::VerifiedMissing => format!(
+                    "{agent_did} uses host tools read through a WorkspaceRoot this node has not published. Until a User publishes one and grants {agent_did} reader on it, the runtime cannot load its tools and the agent is unavailable."
+                ),
+                RootAccessVisibility::Unverified => format!(
+                    "Cannot verify whether a published WorkspaceRoot covers {agent_did}'s tool root from this caller's permissions; if a User has not granted {agent_did} reader on a covering WorkspaceRoot yet, ask a User to list and grant one."
+                ),
+            },
             match home {
                 Some(home) => gents_protocol::node_readiness::workspace_root_list_call(home),
                 None => "gents config workspace-root list".to_owned(),
@@ -748,9 +833,14 @@ pub(crate) fn reader_grant_step(
     let target_guidance = home
         .is_none()
         .then_some(gents_protocol::node_readiness::TARGET_GUIDANCE);
+    let state = match visibility {
+        RootAccessVisibility::KnownMissingOnCreate => "waiting_for_user",
+        RootAccessVisibility::VerifiedMissing => "requires_user_grant",
+        RootAccessVisibility::Unverified => "unverified",
+    };
     serde_json::json!({
         "target_guidance": target_guidance,
-        "state": if known_missing { "waiting_for_user" } else { "requires_user_grant" },
+        "state": state,
         "published_root": published_root,
         "answer": answer,
         "user_command": user_command,
@@ -977,6 +1067,7 @@ mod tests {
         gents_lean_vocab::families::workspace_root_completeness::replay(|i| {
             let documents = if i.visible_configured {
                 vec![WorkspaceRootDocument {
+                    doc_id: None,
                     root_path: None,
                     enabled: Some(false),
                 }]
@@ -1055,6 +1146,7 @@ mod tests {
         let ceiling = tempfile::tempdir().expect("ceiling");
         let policy = project_workspace_root_policy(
             vec![WorkspaceRootDocument {
+                doc_id: None,
                 root_path: Some(ceiling.path().to_string_lossy().into_owned()),
                 enabled: Some(false),
             }],
@@ -1070,10 +1162,12 @@ mod tests {
         let policy = project_workspace_root_policy(
             vec![
                 WorkspaceRootDocument {
+                    doc_id: None,
                     root_path: Some("   ".to_string()),
                     enabled: Some(true),
                 },
                 WorkspaceRootDocument {
+                    doc_id: None,
                     root_path: Some("relative/workspace".to_string()),
                     enabled: Some(true),
                 },
@@ -1091,6 +1185,7 @@ mod tests {
         std::fs::create_dir_all(&allowed).expect("allowed root");
         let policy = project_workspace_root_policy(
             vec![WorkspaceRootDocument {
+                doc_id: None,
                 root_path: Some(format!("  {}  ", allowed.display())),
                 enabled: Some(true),
             }],
@@ -1107,6 +1202,7 @@ mod tests {
         let allowed = tempfile::tempdir().expect("allowed root");
         let policy = project_workspace_root_policy(
             vec![WorkspaceRootDocument {
+                doc_id: None,
                 root_path: Some(allowed.path().to_string_lossy().into_owned()),
                 enabled: Some(true),
             }],
@@ -1219,6 +1315,7 @@ mod tests {
         let elsewhere = tempfile::tempdir().expect("disjoint root");
         let policy = project_workspace_root_policy(
             vec![WorkspaceRootDocument {
+                doc_id: None,
                 root_path: Some(allowed.path().to_string_lossy().into_owned()),
                 enabled: Some(true),
             }],
@@ -1332,6 +1429,7 @@ mod tests {
         let policy_for = |root: &Path, ceiling: &Path| {
             project_workspace_root_policy(
                 vec![WorkspaceRootDocument {
+                    doc_id: None,
                     root_path: Some(root.to_string_lossy().into_owned()),
                     enabled: Some(true),
                 }],

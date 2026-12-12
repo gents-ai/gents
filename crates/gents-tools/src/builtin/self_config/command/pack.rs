@@ -332,7 +332,7 @@ fn plugin_get_next_step(pack_install_granted: bool, owner_pack: Option<&str>) ->
     }
     (
         json!({"argv": ["tools", "get"]}),
-        "Read the target Tools document and preserve its other integration settings and plugin entries. Explicitly update integrations.plugins with the pinned selection, then read tools get and effective config get for resolved readback. Call the tool from your next turn; installation alone does not expose it.".to_owned(),
+        "Read the target Tools document and preserve its other integration settings and plugin entries. Explicitly update integrations.plugins with the pinned selection, then read tools get and effective config get for resolved readback. For your own Tools, call the tool on your next top-level tool call (not later lines inside the same script call); return from the script and call the tool next without ending your reply (installation alone does not expose it).".to_owned(),
     )
 }
 

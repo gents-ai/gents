@@ -12,3 +12,4 @@ import Proofs.Tools.ToolPolicy.PluginData
 import Proofs.Tools.ToolPolicy.PluginHostServices
 
 import Proofs.Tools.ToolPolicy.WorkspacePermissions
+import Proofs.Tools.ToolPolicy.AdvertisedSurface

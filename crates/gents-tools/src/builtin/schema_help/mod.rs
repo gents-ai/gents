@@ -352,26 +352,17 @@ impl SchemaTool {
     /// How the calling agent writes to the collections it just created.
     async fn write_access(&self, collections: &[String]) -> Option<Value> {
         let (agent_did, holds_tools) = self.caller.as_ref()?;
-        let datastore = self
-            .access
-            .transact_readonly("schema.write_grant", |txn| {
-                Box::pin(async move {
-                    gents_documents::load_agent_context_and_tools_in_txn(
-                        txn,
-                        &self.node_did,
-                        agent_did,
-                    )
-                    .await
-                })
-            })
-            .await
-            .ok()
-            .and_then(|(_, tools)| tools)
-            .map(|tools| tools.datastore.unwrap_or_default());
+        let datastore = crate::builtin::defra_write::load_caller_datastore(
+            &self.access,
+            &self.node_did,
+            agent_did,
+        )
+        .await;
         Some(crate::builtin::defra_write::write_grant_guidance(
             *holds_tools,
             datastore.as_ref(),
             collections,
+            true,
         ))
     }
 
@@ -482,16 +473,21 @@ impl SchemaTool {
             ["view", "create"] => &["query", "sdl"],
             ["migration", "set"] => &["config"],
             ["collection", "list"] => &["scope"],
-            ["collection", "get" | "materialize" | "empty" | "remove"] | ["version", "list" | "get" | "activate"] => &[],
-            _ => bail!("unknown schema command; use RESOURCE VERB [ID] where RESOURCE is collection (list|get|create|update|materialize|empty|remove), version (list|get|activate), view (create), migration (set), or batch. Read [\"help\"] for details, or RESOURCE VERB --help for parameters"),
+            ["collection", "get" | "materialize" | "empty" | "remove"]
+            | ["version", "list" | "get" | "activate"]
+            | ["view", "list"] => &[],
+            _ => bail!("unknown schema command; use RESOURCE VERB [ID] where RESOURCE is collection (list|get|create|update|materialize|empty|remove), version (list|get|activate), view (list|create), migration (set), or batch. Example: {{\"argv\":[\"schema\",\"collection\",\"list\"]}} or {{\"argv\":[\"schema\",\"collection\",\"get\",\"NAME\"]}} (use [\"help\",\"schema\"] or RESOURCE VERB --help for parameters)"),
         };
         let uses_target = !matches!(
             words.as_slice(),
-            ["collection", "list" | "create"] | ["view", "create"] | ["migration", "set"]
+            ["collection" | "view", "list"]
+                | ["collection" | "view", "create"]
+                | ["migration", "set"]
         );
         for key in args.options.keys() {
             if !allowed.contains(&key.as_str()) {
                 if uses_target
+                    && args.target_id.is_none()
                     && (allowed.is_empty() || matches!(key.as_str(), "name" | "collection"))
                 {
                     bail!(
@@ -500,10 +496,19 @@ impl SchemaTool {
                         words[1]
                     );
                 }
+                if words.as_slice() == ["collection", "get"] {
+                    bail!(
+                        "unknown option {key:?}; schema collection get takes no options (no scope or sdl needed — it returns full fields, directives, and SDL for any app or runtime collection). Call {{\"argv\":[\"schema\",\"collection\",\"get\",{:?}]}} without options",
+                        args.target_id.as_deref().unwrap_or("NAME")
+                    );
+                }
                 bail!("unknown option {key:?}; accepted options: {allowed:?}");
             }
         }
-        let read = matches!(words.as_slice(), ["collection" | "version", "list" | "get"]);
+        let read = matches!(
+            words.as_slice(),
+            ["collection" | "version" | "view", "list"] | ["collection" | "version", "get"]
+        );
         ensure!(
             !read || (!command.preview && command.digest.is_none()),
             "reads do not use preview or digest"
@@ -562,6 +567,22 @@ impl SchemaTool {
                 return Ok(Ok(
                     json!({"version":find_version(access, target()?).await?}),
                 ))
+            }
+            ["view", "list"] => {
+                let versions = access.collection_versions().await?;
+                let views: Vec<_> = versions
+                    .into_iter()
+                    .filter(|v| v["IsActive"].as_bool() == Some(true) && !v["Query"].is_null())
+                    .map(|v| {
+                        json!({
+                            "Name": v["Name"],
+                            "VersionID": v["VersionID"],
+                            "IsMaterialized": v["IsMaterialized"],
+                            "SourceCollection": v["Query"]["Query"]["Name"],
+                        })
+                    })
+                    .collect();
+                return Ok(Ok(json!({"views":views})));
             }
             _ => {}
         }
@@ -1014,10 +1035,11 @@ impl SchemaTool {
     async fn call_one(&self, mut args: SchemaParams) -> std::result::Result<String, SchemaError> {
         if args
             .argv
-            .last()
-            .is_some_and(|word| matches!(word.as_str(), "--help" | "-h"))
+            .iter()
+            .any(|word| matches!(word.as_str(), "--help" | "-h"))
         {
-            args.argv.pop();
+            args.argv
+                .retain(|word| !matches!(word.as_str(), "--help" | "-h"));
             if args.argv.first().is_some_and(|word| word == "help") {
                 if args.argv.len() >= 4 && args.argv.get(2).is_some_and(|word| word == "preview") {
                     args.argv.remove(2);

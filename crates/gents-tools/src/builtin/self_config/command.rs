@@ -109,9 +109,6 @@ const HELP_INDEX: &[(&str, &str)] = &[
     ("batch", "ordered config calls"),
 ];
 
-const HELP_GRAMMAR: &str = "Config resources: list, get, create, update, delete. target_id names the resource; set writes fields, clear removes optional fields. list takes options.limit/cursor. create requires a new ID; update requires an existing ID. agent create takes options (including required options.profile) instead of set and allocates its ID and Context/Tools.
-Preview: [RESOURCE,preview,VERB]. Delete needs options.digest from preview. batch takes options.operations: ordered config calls; each commits separately, stopping on error. Packs use installation workflows. Application data uses query, write and schema.";
-
 #[derive(Debug, thiserror::Error)]
 #[error("{message}")]
 pub(super) struct CommandGuidance {
@@ -147,14 +144,38 @@ impl ConfigCommandParams {
     fn into_argv(self) -> Result<Vec<String>> {
         anyhow::ensure!(!self.argv.is_empty(), "argv requires a config command");
         if config_help_resource(&self.argv).is_some() {
-            anyhow::ensure!(
-                self.target_id.is_none()
+            let has_extras = self.target_id.is_some()
+                || !self.set.is_empty()
+                || !self.clear.is_empty()
+                || !self.options.is_empty()
+                || self.experience.is_some();
+            if has_extras {
+                if self.argv == ["help"]
                     && self.set.is_empty()
                     && self.clear.is_empty()
-                    && self.options.is_empty()
-                    && self.experience.is_none(),
-                "help accepts a command path only; remove target_id, set, clear, options and experience"
-            );
+                    && self.experience.is_none()
+                    && self.target_id.is_none()
+                {
+                    if let Some(topic) = self
+                        .options
+                        .get("topic")
+                        .or_else(|| self.options.get("resource"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        let resource = help::help_resource(topic);
+                        return Err(CommandGuidance {
+                            message: format!(
+                                "help accepts a command path only; remove target_id, set, clear, options and experience (use {{\"argv\":[\"help\",{resource:?}]}})"
+                            ),
+                            next_call: json!({"argv": ["help", resource]}),
+                        }
+                        .into());
+                    }
+                }
+                bail!("help accepts a command path only; remove target_id, set, clear, options and experience");
+            }
         }
         if let Some(next_call) = self.options_moved_out_of_argv() {
             return Err(CommandGuidance {
@@ -192,10 +213,7 @@ impl ConfigCommandParams {
                 | ["source", "show" | "create" | "update" | "delete" | "tag" | "untag" | "grant" | "revoke" | "build" | "run" | "install" | "receipts", ..] => 2,
                 ["task", "run", ..] => 2,
                 ["automation", "get" | "preview" | "edit", _, ..] => 3,
-                ["get", ..] => return Err(CommandGuidance {
-                    message: "Put the resource before the verb: use agent get to inspect an agent.".into(),
-                    next_call: json!({"argv":["agent","get"],"target_id":id}),
-                }.into()),
+                ["get", ..] => 1,
                 ["agent", "create" | "clone", ..] | ["agent", "preview", "create" | "clone", ..] => bail!(
                     "agent create/clone allocates the ID from options.display-name; omit target_id. The receipt returns the new agent, Context and Tools IDs; use resource update for later changes"
                 ),
@@ -504,6 +522,30 @@ impl Tool for ConfigCommandTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> ToolDefinition {
+        let has_node = self.categories.contains("node");
+        let has_agent = self.categories.contains("agent");
+        let preview_sentence = if self.preview {
+            " Preview writes nothing."
+        } else {
+            ""
+        };
+        let validate_sentence = if has_node {
+            " [\"validate\"] audits saved configuration."
+        } else {
+            ""
+        };
+        let agent_sentence = if has_node {
+            "\nAgent IDs are DIDs: copy the exact agent_did from create or [\"agent\",\"list\"]."
+        } else if has_agent {
+            "\nAgent IDs are DIDs: inspect yours with [\"agent\",\"get\"]."
+        } else {
+            ""
+        };
+        let options_desc = if has_node {
+            "Named options (no --). agent create/clone take options (incl. options.profile), not set."
+        } else {
+            "Named options (no --)."
+        };
         let mut properties = serde_json::Map::from_iter([
             (
                 "argv".to_owned(),
@@ -520,7 +562,7 @@ impl Tool for ConfigCommandTool {
             ),
             (
                 "set".to_owned(),
-                json!({"type":"object", "additionalProperties":true, "description":"Fields to set (replaces whole field)."}),
+                json!({"type":"object", "additionalProperties":true, "description":"Fields to set (replaces whole field; group fields like set.datastore replace the entire group)."}),
             ),
             (
                 "clear".to_owned(),
@@ -528,7 +570,7 @@ impl Tool for ConfigCommandTool {
             ),
             (
                 "options".to_owned(),
-                json!({"type":"object", "additionalProperties":true, "description":"Named options (no --). agent create/clone take options (incl. options.profile), not set."}),
+                json!({"type":"object", "additionalProperties":true, "description": options_desc}),
             ),
         ]);
         if self.memory_enabled {
@@ -552,9 +594,9 @@ impl Tool for ConfigCommandTool {
         }
         ToolDefinition {
             name: Self::NAME.to_owned(),
-            description: r#"Read/change Gents config via native API (not a shell; schemas and data use db).
-argv:[RESOURCE,VERB] with list/get/create/update/delete. Writes commit immediately; Preview writes nothing. ["validate"] audits saved configuration.
-Agent IDs are DIDs: copy the exact agent_did from create or ["agent","list"]. ["help"] lists granted resources; ["help",RESOURCE] shows fields."#.to_owned(),
+            description: format!(
+                "Read/change Gents config via native API (not a shell; schemas and data use db).\nargv:[RESOURCE,VERB] with list/get/create/update/delete. Writes commit immediately.{preview_sentence}{validate_sentence}{agent_sentence} [\"help\"] lists granted resources; [\"help\",RESOURCE] shows fields."
+            ),
             parameters: json!({
                 "type": "object",
                 "properties": properties,
@@ -588,6 +630,18 @@ Agent IDs are DIDs: copy the exact agent_did from create or ["agent","list"]. ["
                     call.memory_enabled,
                     "memory is disabled for this agent; enable memory in Tools before recording experience"
                 );
+            }
+            if args.argv.first().map(String::as_str) == Some("pack")
+                && args.argv.get(1).map(String::as_str) == Some("export")
+                && args.target_id.is_some()
+                && call.process_ceiling.file_mode != gents_documents::FileToolMode::ReadWrite
+                && call.core.held_grants().pack_install
+            {
+                return Err(CommandGuidance {
+                    message: "pack export requires readwrite files; see [\"help\",\"pack\"]".into(),
+                    next_call: json!({"argv": ["help", "pack"]}),
+                }
+                .into());
             }
             let argv = args.into_argv()?;
             if experience.is_some() && !accepts_experience(&argv) && argv.first().map(String::as_str) != Some("batch") {
@@ -692,7 +746,10 @@ impl ConfigCommandTool {
             bail!("missing config command; see [\"help\"]");
         };
         if command == "schema" {
-            bail!("Schema management uses the db tool (argv:[\"schema\",...]). Call db with argv:[\"help\",\"schema\"]. Enable it through Tools.built_ins.enable_schema_tool; config grants do not imply schema access");
+            if self.schema_tool {
+                bail!("Schema management uses the db tool (argv:[\"schema\",...]). Call db with argv:[\"help\",\"schema\"].");
+            }
+            bail!("Schema management uses the db tool (not granted to this agent); configure via Tools.built_ins.enable_schema_tool");
         }
         if matches!(command, "documents" | "document" | "docs" | "doc") {
             bail!(
@@ -757,10 +814,7 @@ impl ConfigCommandTool {
             "get" => {
                 let (agent_did, rest) = extract_agent_target(&argv[1..])?;
                 if !rest.is_empty() {
-                    return Err(CommandGuidance {
-                        message: "Put the resource before the verb: use agent get to inspect an agent.".into(),
-                        next_call: json!({"argv":["agent","get"],"target_id":rest[0]}),
-                    }.into());
+                    return Err(self.verb_first_get_guidance(&rest[0]).into());
                 }
                 let core = self.target_core(agent_did.as_deref(), None).await?;
                 let value = core
@@ -798,6 +852,64 @@ impl ConfigCommandTool {
                 "unknown config resource or command {other:?}; put the resource first, e.g. [\"profile\",\"list\"]. Accepted: help, get, {}. See [\"help\"]",
                 model_resources(&self.categories, self.core.held_grants().pack_install).join(", ")
             ),
+        }
+    }
+}
+
+impl ConfigCommandTool {
+    fn verb_first_get_guidance(&self, target: &str) -> CommandGuidance {
+        let enabled = model_resources(&self.categories, self.core.held_grants().pack_install);
+        let resource = help::help_resource(target);
+        if enabled.contains(&resource) {
+            let next_call = match resource {
+                "tools" | "validate" | "policy" => Some(json!({"argv": [resource, "get"]})),
+                "agent" => Some(json!({
+                    "argv": ["agent", if self.categories.contains("node") { "list" } else { "get" }]
+                })),
+                "discovery" => Some(json!({"argv": ["discovery", "scan"]})),
+                _ if crud::resource_target(resource).is_some()
+                    || matches!(resource, "pack" | "plugin" | "ux" | "source") =>
+                {
+                    Some(json!({"argv": [resource, "list"]}))
+                }
+                _ => None,
+            };
+            if let Some(next_call) = next_call {
+                let accepted = match resource {
+                    "tools" | "validate" | "policy" => format!("[\"{resource}\",\"get\"]"),
+                    "discovery" => "[\"discovery\",\"scan\"]".to_owned(),
+                    _ => format!("[\"{resource}\",\"get\"|\"list\"]"),
+                };
+                return CommandGuidance {
+                    message: format!(
+                        "Put the resource before the verb: use {accepted} instead of [\"get\",{target:?}]."
+                    ),
+                    next_call,
+                };
+            }
+            return CommandGuidance {
+                message: format!(
+                    "Put the resource before the verb; see [\"help\",{resource:?}] for {resource} commands."
+                ),
+                next_call: json!({"argv": ["help", resource]}),
+            };
+        }
+        if grants::agent_command_exposed(&self.categories)
+            && help::page(resource).is_none()
+            && !matches!(resource, "help" | "get" | "batch")
+        {
+            return CommandGuidance {
+                message: "Put the resource before the verb: use agent get to inspect an agent."
+                    .into(),
+                next_call: json!({"argv": ["agent", "get"], "target_id": target}),
+            };
+        }
+        CommandGuidance {
+            message: format!(
+                "Put the resource before the verb (cannot run [\"get\",{target:?}]); call [\"help\"] for granted resources: {}.",
+                enabled.join(", ")
+            ),
+            next_call: json!({"argv": ["help"]}),
         }
     }
 }

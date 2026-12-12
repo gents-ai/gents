@@ -236,6 +236,7 @@ impl ConfigCommandTool {
                 tools_request(&core, patch),
                 core.held_grants().clone(),
                 allow_drop,
+                !bound || core.is_foreign_target(),
                 {
                     let plugins = self.plugins.clone();
                     move |plugin: &str| plugins.installed_record(plugin).map(|_| ())

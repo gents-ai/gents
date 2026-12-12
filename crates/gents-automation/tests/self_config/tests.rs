@@ -451,6 +451,17 @@ async fn a_created_agent_with_host_tools_names_the_users_root_reader_grant() {
         observed["user_command"], access["user_command"],
         "{inspected}"
     );
+    gents_tools::surface::grant_workspace_root_reader(&fixture.user_access, &root, created)
+        .await
+        .unwrap();
+    let after_grant: Value =
+        serde_json::from_str(&agent_inspect(&ceiled, created).await.unwrap()).unwrap();
+    assert!(
+        after_grant["effective_config"]["runtime_effective"]
+            .get("root_access")
+            .is_none(),
+        "root_access must disappear once reader relationship is granted: {after_grant}"
+    );
     let own: Value =
         serde_json::from_str(&agent_inspect(&ceiled, fixture.agent_did()).await.unwrap()).unwrap();
     assert!(
@@ -479,6 +490,72 @@ async fn a_created_agent_with_host_tools_names_the_users_root_reader_grant() {
     assert!(
         conversational.get("host_root_access").is_none(),
         "{conversational}"
+    );
+}
+
+#[nuclei::test]
+async fn foreign_root_access_checks_all_covering_roots_and_parent_node_read() {
+    let (fixture, core) = account_choice_core("multi-covering-roots").await;
+    let dir = tempfile::tempdir().unwrap();
+    let parent_root = dir.path().join("workspace");
+    let nested_root = parent_root.join("nested");
+    std::fs::create_dir_all(&nested_root).unwrap();
+    fixture.publish_workspace_root(&parent_root).await;
+    fixture.publish_workspace_root(&nested_root).await;
+
+    let nested_str = nested_root.to_str().unwrap().to_owned();
+    let create_argv = [
+        "--display-name",
+        "NestedScout",
+        "--system-prompt",
+        "Find.",
+        "--preset",
+        "readonly",
+        "--root",
+        nested_str.as_str(),
+        "--profile",
+        "p-grok",
+    ]
+    .iter()
+    .map(|arg| (*arg).to_owned())
+    .collect::<Vec<_>>();
+    let created_doc: Value = serde_json::from_str(
+        &model_agent_mutate(
+            &core,
+            fixture.agent.as_ref(),
+            &agent_params("create", None, &create_argv).unwrap(),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    let created = created_doc["agent_did"].as_str().unwrap();
+
+    // Grant reader ONLY on the SECOND covering root (`nested_root`), leaving `parent_root` ungranted.
+    let canonical_parent = std::fs::canonicalize(&parent_root).unwrap();
+    let canonical_nested = std::fs::canonicalize(&nested_root).unwrap();
+    gents_tools::surface::grant_workspace_root_reader(
+        &fixture.user_access,
+        canonical_nested.to_str().unwrap(),
+        created,
+    )
+    .await
+    .unwrap();
+
+    let ceiled =
+        core.clone()
+            .with_process_ceiling(gents_tools::surface::SelfConfigProcessCeiling {
+                file_mode: gents_documents::FileToolMode::ReadOnly,
+                bash_mode: gents_documents::BashMode::ReadOnly,
+                root: Some(canonical_parent),
+            });
+    let after_nested_grant: Value =
+        serde_json::from_str(&agent_inspect(&ceiled, created).await.unwrap()).unwrap();
+    assert!(
+        after_nested_grant["effective_config"]["runtime_effective"]
+            .get("root_access")
+            .is_none(),
+        "reader on second covering WorkspaceRoot must satisfy root_access: {after_nested_grant}"
     );
 }
 

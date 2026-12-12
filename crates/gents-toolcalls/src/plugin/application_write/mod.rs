@@ -211,6 +211,15 @@ fn parse_write_operation<'a>(
     }
 }
 
+fn next_for_corrected_options(corrected: &WriteParams, preview: bool) -> Value {
+    let next = if preview || corrected.options.contains_key("digest") {
+        corrected.clone()
+    } else {
+        preview_call(corrected)
+    };
+    db_mutate_args(&next)
+}
+
 fn unknown_write_option(
     args: &WriteParams,
     operation: &str,
@@ -218,24 +227,82 @@ fn unknown_write_option(
     key: &str,
     allowed: &[&str],
 ) -> WriteFailure {
-    if key == "fields" && matches!(operation, "create" | "update") {
+    if matches!(key, "fields" | "doc" | "values" | "value" | "data")
+        && matches!(operation, "create" | "update")
+    {
         let next_args = if !args.options.contains_key("input") {
             let mut corrected = args.clone();
-            if let Some(val) = corrected.options.remove("fields") {
+            if let Some(val) = corrected.options.remove(key) {
                 corrected.options.insert("input".into(), val);
             }
-            let next = if preview || corrected.options.contains_key("digest") {
-                corrected
-            } else {
-                preview_call(&corrected)
-            };
-            db_mutate_args(&next)
+            next_for_corrected_options(&corrected, preview)
         } else {
             json!({"argv":["help","mutate",operation]})
         };
         return recovery(
             format!(
-                "unknown option \"fields\"; use options.input (not \"fields\") for document fields. Accepted options: {allowed:?}"
+                "unknown option {key:?}; use options.input (not {key:?}) for document fields. Accepted options: {allowed:?}"
+            ),
+            DB_TOOL_NAME,
+            next_args,
+        );
+    }
+    if matches!(key, "doc_id" | "id") && matches!(operation, "update" | "delete") {
+        let next_args = if !args.options.contains_key("filter") {
+            if let Some(id_val) = args.options.get(key).filter(|v| v.as_str().is_some()) {
+                let mut corrected = args.clone();
+                corrected.options.remove(key);
+                corrected
+                    .options
+                    .insert("filter".into(), json!({"_docID": {"_eq": id_val}}));
+                corrected
+                    .options
+                    .entry("max_targets")
+                    .or_insert_with(|| json!(1));
+                next_for_corrected_options(&corrected, preview)
+            } else {
+                json!({"argv":["help","mutate",operation]})
+            }
+        } else {
+            json!({"argv":["help","mutate",operation]})
+        };
+        return recovery(
+            format!(
+                "unknown option {key:?}; {operation} selects records by options.filter (for example {{\"_docID\":{{\"_eq\":\"bae-...\"}}}}) and options.max_targets (1–100). Accepted options: {allowed:?}"
+            ),
+            DB_TOOL_NAME,
+            next_args,
+        );
+    }
+    if key == "input" && operation == "delete" {
+        let mut next_args = json!({"argv":["help","mutate","delete"]});
+        if !args.options.contains_key("filter") {
+            if let Some(input_obj) = args.options.get("input").and_then(Value::as_object) {
+                if !input_obj.is_empty() {
+                    let mut filter = Map::new();
+                    for (field, val) in input_obj {
+                        if val.is_object() {
+                            filter.insert(field.clone(), val.clone());
+                        } else {
+                            filter.insert(field.clone(), json!({"_eq": val}));
+                        }
+                    }
+                    let mut corrected = args.clone();
+                    corrected.options.remove("input");
+                    corrected
+                        .options
+                        .insert("filter".into(), Value::Object(filter));
+                    corrected
+                        .options
+                        .entry("max_targets")
+                        .or_insert_with(|| json!(1));
+                    next_args = next_for_corrected_options(&corrected, preview);
+                }
+            }
+        }
+        return recovery(
+            format!(
+                "unknown option \"input\"; delete takes options.filter and options.max_targets (not \"input\"). Accepted options: {allowed:?}"
             ),
             DB_TOOL_NAME,
             next_args,
@@ -259,6 +326,7 @@ pub struct WriteTool {
     access: ConfigAccess,
     collections: BTreeSet<String>,
     actor: Option<identity::Did>,
+    capabilities: gents_tools::plugin_host::DbWriteCapabilities,
 }
 impl WriteTool {
     pub fn new(
@@ -270,7 +338,16 @@ impl WriteTool {
             access,
             collections,
             actor,
+            capabilities: gents_tools::plugin_host::DbWriteCapabilities::default(),
         }
+    }
+
+    pub fn with_capabilities(
+        mut self,
+        capabilities: gents_tools::plugin_host::DbWriteCapabilities,
+    ) -> Self {
+        self.capabilities = capabilities;
+        self
     }
     pub async fn execute(&self, args: &WriteParams) -> Result<Value> {
         self.run(args).await.map_err(WriteFailure::erased)
@@ -302,15 +379,37 @@ impl WriteTool {
                     );
                 }
             };
-            let help = gents_tools::builtin::db::mutate_help(command)?;
+            let help = gents_tools::builtin::db::mutate_help(
+                command,
+                self.capabilities.has_schema,
+                self.capabilities.holds_tools,
+            )?;
             return Ok(json!({"help":help}));
         }
         let preview = args.argv.first().is_some_and(|v| v == "preview");
         let words: Vec<_> = args.argv.iter().map(String::as_str).collect();
         let operation = parse_write_operation(args, &words, preview)?;
-        let collection = args.collection.as_deref().context(
-            "collection is required; discover fields with db argv:[\"query\",\"fields\"]",
-        )?;
+        let collection = args.collection.as_deref().ok_or_else(|| {
+            let can_query_writable = (self.collections.is_empty()
+                && self.capabilities.has_any_query())
+                || self
+                    .collections
+                    .iter()
+                    .any(|c| self.capabilities.allows_query(c));
+            let hint = if can_query_writable {
+                "options.collection is required; discover fields with db argv:[\"query\",\"fields\"]"
+                    .to_owned()
+            } else if self.capabilities.has_schema {
+                "options.collection is required; list collections with db argv:[\"schema\",\"collection\",\"list\"]"
+                    .to_owned()
+            } else {
+                format!(
+                    "options.collection is required; granted write collections: {:?}",
+                    self.collections
+                )
+            };
+            anyhow!(hint)
+        })?;
         gents_store::graphql::validate_collection_identifier(collection)
             .map_err(anyhow::Error::from)?;
         let managed = gents_store::schema::catalog::is_runtime_collection(collection);
@@ -334,7 +433,24 @@ impl WriteTool {
             ));
         }
         if !self.collections.contains(collection) {
-            return Err(recovery(format!("collection {collection:?} is outside the exact write grant {:?}; configure datastore.write_collections",self.collections),"config",json!({"argv":["help","tools"]})));
+            if self.capabilities.holds_tools {
+                return Err(recovery(
+                    format!(
+                        "collection {collection:?} is outside the exact write grant {:?}; configure datastore.write_collections (read-merge-write with config tools get first)",
+                        self.collections
+                    ),
+                    "config",
+                    json!({"argv": ["help", "tools"]}),
+                ));
+            }
+            return Err(recovery(
+                format!(
+                    "collection {collection:?} is outside the exact write grant {:?}; you do not hold tools config access to widen write_collections, so use only your granted collections or ask an operator/Engineer",
+                    self.collections
+                ),
+                DB_TOOL_NAME,
+                json!({"argv": ["help", "mutate"]}),
+            ));
         }
         let allowed: &[&str] = match operation {
             "create" => &["input", "digest"],
@@ -361,19 +477,35 @@ impl WriteTool {
         let filter = if operation == "create" {
             None
         } else {
-            Some(args.options.get("filter").filter(|v|v.as_object().is_some_and(|m|!m.is_empty())).context("update/delete require a nonempty filter object; use query find to choose exact targets")?.clone())
+            let missing_filter = if self.capabilities.allows_query(collection) {
+                "update/delete require a nonempty filter object; use db query find to choose exact targets"
+            } else {
+                "update/delete require a nonempty filter object"
+            };
+            Some(
+                args.options
+                    .get("filter")
+                    .filter(|v| v.as_object().is_some_and(|m| !m.is_empty()))
+                    .context(missing_filter)?
+                    .clone(),
+            )
         };
         let input = if operation == "delete" {
             None
         } else {
+            let missing_input = if self.capabilities.allows_query(collection) {
+                "options.input must be a nonempty object; discover fields with db query fields"
+            } else if self.capabilities.has_schema {
+                "options.input must be a nonempty object; inspect fields with db schema collection get"
+            } else {
+                "options.input must be a nonempty object of field values for this collection"
+            };
             Some(
                 args.options
                     .get("input")
                     .and_then(Value::as_object)
                     .filter(|v| !v.is_empty())
-                    .context(
-                        "input must be a nonempty object; discover fields with query argv:[fields]",
-                    )?
+                    .context(missing_input)?
                     .clone(),
             )
         };
@@ -423,16 +555,34 @@ impl WriteTool {
             input,
         } = plan;
         let schema = txn.collection_version(collection).await?.ok_or_else(|| {
-            recovery(
-                "collection not found",
-                DB_TOOL_NAME,
-                json!({"argv":["schema","collection","list"]}),
-            )
+            if self.capabilities.has_schema {
+                recovery(
+                    format!("collection {collection:?} was not found"),
+                    DB_TOOL_NAME,
+                    json!({"argv": ["schema", "collection", "list"]}),
+                )
+            } else {
+                recovery(
+                    format!(
+                        "collection {collection:?} was not found; granted write collections: {:?}",
+                        self.collections
+                    ),
+                    DB_TOOL_NAME,
+                    json!({"argv": ["help", "mutate"]}),
+                )
+            }
         })?;
         let version: ::schema::CollectionVersion =
             serde_json::from_value(schema.clone()).map_err(anyhow::Error::from)?;
         let mut input = input;
         if let Some(input) = &mut input {
+            let mut available_fields: Vec<&str> = version
+                .fields
+                .iter()
+                .map(|field| field.name.as_str())
+                .filter(|name| !name.starts_with('_'))
+                .collect();
+            available_fields.sort_unstable();
             for (name, value) in input.iter_mut() {
                 gents_store::graphql::validate_graphql_name(name).map_err(anyhow::Error::from)?;
                 if name.starts_with('_') {
@@ -443,10 +593,24 @@ impl WriteTool {
                     .iter()
                     .find(|f| &f.name == name)
                     .ok_or_else(|| {
+                        let fields_list = if available_fields.is_empty() {
+                            "none".to_owned()
+                        } else {
+                            available_fields.join(", ")
+                        };
+                        let next = if self.capabilities.allows_query(collection) {
+                            json!({"argv": ["query", "fields"], "options": {"collection": collection}})
+                        } else if self.capabilities.has_schema {
+                            json!({"argv": ["schema", "collection", "get", collection]})
+                        } else {
+                            json!({"argv": ["help", "mutate"]})
+                        };
                         recovery(
-                            format!("unknown field {name:?}"),
+                            format!(
+                                "unknown field {name:?} on {collection}; available fields: {fields_list}"
+                            ),
                             DB_TOOL_NAME,
-                            json!({"argv":["query","fields"],"options":{"collection":collection}}),
+                            next,
                         )
                     })?;
                 if value.as_array().is_some_and(Vec::is_empty) && field.kind.is_array() {
@@ -515,19 +679,28 @@ impl WriteTool {
         };
         if !observation.admitted() && (preview || observation.digest_matches) {
             if targets == 0 {
+                if self.capabilities.allows_query(collection) {
+                    return Err(recovery(
+                        format!(
+                            "selected 0 targets in {collection}; no matching records found. Check options.filter or query existing rows in {collection} first before previewing"
+                        ),
+                        DB_TOOL_NAME,
+                        json!({
+                            "argv": ["query", "find"],
+                            "options": {
+                                "collection": collection,
+                                "fields": ["_docID"],
+                                "limit": 10
+                            }
+                        }),
+                    ));
+                }
                 return Err(recovery(
                     format!(
-                        "selected 0 targets in {collection}; no matching records found. Check options.filter or query existing rows in {collection} first before previewing"
+                        "selected 0 targets in {collection}; no matching records found. Adjust options.filter before previewing"
                     ),
                     DB_TOOL_NAME,
-                    json!({
-                        "argv": ["query", "find"],
-                        "options": {
-                            "collection": collection,
-                            "fields": ["_docID"],
-                            "limit": 10
-                        }
-                    }),
+                    json!({"argv": ["help", "mutate", operation]}),
                 ));
             }
             return Err(recovery(

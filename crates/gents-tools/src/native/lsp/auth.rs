@@ -22,6 +22,44 @@ pub enum LspAction {
 }
 
 impl LspAction {
+    pub const ALL_ADVERTISABLE: [Self; 15] = [
+        Self::Status,
+        Self::Reload,
+        Self::Capabilities,
+        Self::Diagnostics,
+        Self::Definition,
+        Self::TypeDefinition,
+        Self::Implementation,
+        Self::References,
+        Self::Hover,
+        Self::Symbols,
+        Self::CodeActionsList,
+        Self::RequestRead,
+        Self::Rename,
+        Self::RenameFile,
+        Self::CodeActionsApply,
+    ];
+
+    pub const fn wire_verb(self) -> Option<&'static str> {
+        match self {
+            Self::Status => Some("status"),
+            Self::Reload => Some("reload"),
+            Self::Capabilities => Some("capabilities"),
+            Self::Diagnostics => Some("diagnostics"),
+            Self::Definition => Some("definition"),
+            Self::TypeDefinition => Some("type_definition"),
+            Self::Implementation => Some("implementation"),
+            Self::References => Some("references"),
+            Self::Hover => Some("hover"),
+            Self::Symbols => Some("symbols"),
+            Self::CodeActionsList => Some("code_actions"),
+            Self::RequestRead => Some("request"),
+            Self::Rename => Some("rename"),
+            Self::RenameFile => Some("rename_file"),
+            Self::CodeActionsApply | Self::RequestWrite => None,
+        }
+    }
+
     pub fn parse(name: &str) -> Option<Self> {
         Some(match name {
             "diagnostics" => Self::Diagnostics,
@@ -66,6 +104,13 @@ pub fn lsp_advertised(lsp: bool, file: FileToolMode) -> bool {
 
 pub fn lsp_action_authorized(lsp: bool, file: FileToolMode, action: LspAction) -> bool {
     lsp_advertised(lsp, file) && (!action.mutates() || matches!(file, FileToolMode::ReadWrite))
+}
+
+pub fn lsp_advertised_actions(lsp: bool, file: FileToolMode) -> Vec<LspAction> {
+    LspAction::ALL_ADVERTISABLE
+        .into_iter()
+        .filter(|action| lsp_action_authorized(lsp, file, *action))
+        .collect()
 }
 
 pub fn lsp_apply_authorized(lsp: bool, file: FileToolMode, src: LspMutationSource) -> bool {

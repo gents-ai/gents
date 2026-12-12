@@ -130,8 +130,15 @@ impl crate::plugin_host::PluginHost for HomePluginHost {
         access: gents_store::config_client::ConfigAccess,
         collections: std::collections::BTreeSet<String>,
         actor: Option<identity::Did>,
+        capabilities: crate::plugin_host::DbWriteCapabilities,
     ) -> anyhow::Result<Box<dyn gents_loop::tool::ToolDyn>> {
-        crate::plugin_host::PluginHost::application_write_tool(&self.0, access, collections, actor)
+        crate::plugin_host::PluginHost::application_write_tool(
+            &self.0,
+            access,
+            collections,
+            actor,
+            capabilities,
+        )
     }
 
     fn plugin_tool(

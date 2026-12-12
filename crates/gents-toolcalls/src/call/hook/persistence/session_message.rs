@@ -8,7 +8,7 @@ use gents_documents::AgentToolConfig;
 use gents_protocol::request_lifecycle::{SessionMessageCause, SessionMessageTarget};
 use gents_protocol::row::AgentRequest;
 use gents_session::session::message::{
-    parse_agent_command_str, AgentCommand, AgentMessageArgs, AgentMessageDelivery, Plan,
+    parse_agent_command_str_for, AgentCommand, AgentMessageArgs, AgentMessageDelivery, Plan,
     RenderedBody,
 };
 use gents_store::config_client::{ConfigAccess, TransactionFailure};
@@ -272,7 +272,7 @@ impl DefraSessionHook {
         Option<String>,
         AgentMessageDelivery,
     )> {
-        let command = match parse_agent_command_str(args) {
+        let command = match parse_agent_command_str_for(args, tools.agent_new_enabled()) {
             Ok(command) => command,
             Err(error) => refuse!(
                 FailureClass::ArgumentInvalid,
@@ -689,7 +689,7 @@ impl DefraSessionHook {
                 tools.target_names(),
             ));
         }
-        let command = match parse_agent_command_str(args) {
+        let command = match parse_agent_command_str_for(args, tools.agent_new_enabled()) {
             Ok(command) => command,
             Err(error) => {
                 return Ok(invalid_tool_arguments_payload(

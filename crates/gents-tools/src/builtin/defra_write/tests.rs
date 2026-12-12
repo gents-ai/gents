@@ -817,7 +817,7 @@ fn write_grant_guidance_names_the_call_that_keeps_the_callers_datastore_group() 
     }))
     .unwrap();
     let names = ["Board".to_owned()];
-    let held = super::write_grant_guidance(true, Some(&group), &names);
+    let held = super::write_grant_guidance(true, Some(&group), &names, false);
     assert_eq!(held["writable"], false);
     assert_eq!(held["next_call"]["tool"], "config");
     assert_eq!(
@@ -832,19 +832,44 @@ fn write_grant_guidance_names_the_call_that_keeps_the_callers_datastore_group() 
     );
     let how = held["how"].as_str().unwrap();
     assert!(
-        how.contains("next tool call in this same response") && !how.contains("in your next turn"),
+        how.contains("next top-level tool call") && !how.contains("in your next turn"),
         "{how}"
     );
 
-    let unheld = super::write_grant_guidance(false, Some(&group), &names);
+    let unknown_group = super::write_grant_guidance(true, None, &names, false);
+    assert_eq!(
+        unknown_group["next_call"],
+        json!({"tool": "config", "args": {"argv": ["tools", "get"]}})
+    );
+    let unknown_how = unknown_group["how"].as_str().unwrap();
+    assert!(
+        unknown_how.contains("First read your current Tools")
+            && !unknown_how.contains("Add it with next_call"),
+        "{unknown_how}"
+    );
+
+    // When collection is omitted, never emit an unchanged tools update.
+    let no_collection = super::write_grant_guidance(true, Some(&group), &[], false);
+    assert_eq!(no_collection["writable"], false);
+    assert_eq!(
+        no_collection["next_call"],
+        json!({"tool": "config", "args": {"argv": ["help", "tools"]}})
+    );
+
+    let unheld = super::write_grant_guidance(false, Some(&group), &names, false);
     assert!(unheld.get("next_call").is_none(), "{unheld}");
     assert!(unheld["how"]
         .as_str()
         .unwrap()
         .contains("you do not hold the tools category"));
 
-    let granted = super::write_grant_guidance(false, Some(&group), &["Kept".to_owned()]);
+    let granted = super::write_grant_guidance(false, Some(&group), &["Kept".to_owned()], true);
     assert_eq!(granted["writable"], true);
+
+    let denied_despite_saved =
+        super::write_grant_guidance(true, Some(&group), &["Kept".to_owned()], false);
+    assert_eq!(denied_despite_saved["writable"], false);
+    assert!(denied_despite_saved.get("next_call").is_none());
 }
 
 #[nuclei::test]
