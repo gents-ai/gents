@@ -458,6 +458,7 @@ pub async fn install_subject_for_tests(
         script_key: None,
         progress: Default::default(),
         review: Default::default(),
+        partial_evidence: Default::default(),
     };
     let installed = install(&spec, &home, &workspace, archives, isolation).await?;
     Ok(InstalledSubject {
@@ -801,6 +802,7 @@ pub(super) async fn recollect_retained(
             failure_kind: outcome.map(|(kind, _)| kind),
             failure_detail: None,
             seed_drifted: false,
+            cancelled: false,
             messages: evidence.messages,
             tool_calls: evidence.tool_calls,
             inference_calls: evidence.inference_calls,

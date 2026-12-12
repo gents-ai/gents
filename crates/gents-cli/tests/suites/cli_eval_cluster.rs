@@ -227,6 +227,7 @@ async fn in_process_and_child_process_executors_produce_identical_stage_evidence
         script_key: None,
         progress: Default::default(),
         review: Default::default(),
+        partial_evidence: Default::default(),
     };
 
     let edge = test_edge();
@@ -619,6 +620,7 @@ async fn dedicated_multinode_pinc_cluster_survives_peer_kill_restart_and_capture
         script_key: None,
         progress: Default::default(),
         review: Default::default(),
+        partial_evidence: Default::default(),
     };
 
     let gents_bin = gents_binary();

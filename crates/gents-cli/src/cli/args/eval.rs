@@ -87,6 +87,35 @@ pub(crate) struct EvalHostBashArgs {
         default_value_t = EvalScopeModeArg::Auto
     )]
     pub(crate) placement_scope: EvalScopeModeArg,
+
+    /// Optional per-trial wall-clock timeout in seconds; when exceeded, the
+    /// trial is cancelled, its child server is torn down, and a host-written
+    /// `not_evidence` outcome is recorded so remaining trials continue.
+    #[arg(
+        long = "trial-timeout",
+        value_name = "SECS",
+        env = "GENTS_EVAL_TRIAL_TIMEOUT",
+        value_parser = parse_optional_positive_secs
+    )]
+    pub(crate) trial_timeout: Option<OptionalPositiveSecs>,
+}
+
+/// An empty value leaves the timeout unset, as an unset environment variable does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OptionalPositiveSecs(pub(crate) Option<u64>);
+
+pub(crate) fn parse_optional_positive_secs(raw: &str) -> Result<OptionalPositiveSecs, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(OptionalPositiveSecs(None));
+    }
+    let secs: u64 = trimmed
+        .parse()
+        .map_err(|_| format!("{raw:?} is not a positive number of seconds"))?;
+    if secs == 0 {
+        return Err("--trial-timeout must be at least 1 second".to_owned());
+    }
+    Ok(OptionalPositiveSecs(Some(secs)))
 }
 
 /// An empty value leaves a switch off, as an unset one does.
@@ -221,6 +250,15 @@ impl EvalCommand {
             Self::Batch(args) => args.host_bash.placement_scope,
             Self::Resume(args) => args.host_bash.placement_scope,
             _ => EvalScopeModeArg::Auto,
+        }
+    }
+
+    pub(crate) fn trial_timeout_secs(&self) -> Option<u64> {
+        match self {
+            Self::Run(args) => args.host_bash.trial_timeout.and_then(|value| value.0),
+            Self::Batch(args) => args.host_bash.trial_timeout.and_then(|value| value.0),
+            Self::Resume(args) => args.host_bash.trial_timeout.and_then(|value| value.0),
+            _ => None,
         }
     }
 

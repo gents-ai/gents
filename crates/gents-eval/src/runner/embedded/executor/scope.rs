@@ -228,6 +228,7 @@ pub(in crate::runner::embedded) struct TrialRequestSet {
     pub(in crate::runner::embedded) request_ids: BTreeSet<String>,
     pub(in crate::runner::embedded) session_ids: BTreeSet<String>,
     pub(in crate::runner::embedded) agent_dids: BTreeSet<String>,
+    pub(in crate::runner::embedded) enabled_agent_dids: BTreeSet<String>,
     pub(in crate::runner::embedded) existing_agent_docs: usize,
     pub(in crate::runner::embedded) existing_trigger_docs: usize,
 }
@@ -238,6 +239,8 @@ pub(super) struct AgentRefRow {
     doc_id: String,
     #[serde(default)]
     agent_did: Option<String>,
+    #[serde(default)]
+    enabled: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -284,8 +287,12 @@ where
 
 pub(super) fn agent_ref_query(node_did: &str) -> Query<fields::agent::Doc> {
     use fields::agent;
-    Query::select(Selection::doc_id().field(agent::AGENT_DID))
-        .filter(Filter::eq(agent::NODE_DID, node_did))
+    Query::select(
+        Selection::doc_id()
+            .field(agent::AGENT_DID)
+            .field(agent::ENABLED),
+    )
+    .filter(Filter::eq(agent::NODE_DID, node_did))
 }
 
 pub(super) fn task_ref_query(node_did: &str) -> Query<fields::task::Doc> {
@@ -515,6 +522,11 @@ pub(super) async fn resolve_requests_from_data(
     let owned_agents = resolve_agents_from_rows(access, scope, &agents).await;
     let owned_triggers =
         resolve_triggers_from_rows(access, scope, &owned_agents, &tasks, &triggers).await;
+    let enabled_agent_dids: BTreeSet<String> = agents
+        .iter()
+        .filter(|agent| agent.enabled != Some(false))
+        .filter_map(|agent| non_empty(&agent.agent_did).map(str::to_owned))
+        .collect();
     let existing_agent_docs = agents
         .iter()
         .filter(|agent| non_empty(&agent.agent_did).is_some_and(|did| owned_agents.contains(did)))
@@ -526,6 +538,7 @@ pub(super) async fn resolve_requests_from_data(
         })
         .count();
     let mut set = close_request_lineage(scope, owned_agents, owned_triggers, &sessions, requests);
+    set.enabled_agent_dids = enabled_agent_dids;
     set.existing_agent_docs = existing_agent_docs;
     set.existing_trigger_docs = existing_trigger_docs;
     Ok(set)
@@ -637,6 +650,7 @@ pub(super) fn close_request_lineage(
         request_ids: owned_request_ids,
         session_ids: owned_sessions,
         agent_dids: owned_agents,
+        enabled_agent_dids: BTreeSet::new(),
         existing_agent_docs: 0,
         existing_trigger_docs: 0,
     }

@@ -242,13 +242,14 @@ async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease()
         if cancel_stage {
             let cancel = CancellationToken::new();
             cancel.cancel();
-            let (terminal, stopped) = nuclei::time::timeout(
+            let (terminal, stopped, cancelled) = nuclei::time::timeout(
                 Duration::from_secs(30),
                 observe_stage_terminal(client, &cancel, cluster.primary(), &request_id, None),
             )
             .await
             .expect("stage cancellation must settle active inference");
             assert!(stopped);
+            assert!(cancelled);
             assert_eq!(
                 terminal.unwrap().terminal_state,
                 Some(RequestLifecycleState::Interrupted)
@@ -630,9 +631,10 @@ async fn a_request_that_settled_before_its_runtime_exited_keeps_its_outcome() {
     assert!(!node.is_running());
 
     nuclei::time::pause();
-    let (observed, stopped) =
+    let (observed, stopped, cancelled) =
         observe_stage_terminal(&access, &CancellationToken::new(), &node, request_id, None).await;
     nuclei::time::resume();
+    assert!(!cancelled);
 
     let observed = observed.expect("settled request should remain observable after exit");
     assert_eq!(
@@ -653,4 +655,42 @@ async fn a_request_that_settled_before_its_runtime_exited_keeps_its_outcome() {
 
 async fn seed_request(home: &EmbeddedHome, request_id: &str) {
     seed_request_with_state(home, request_id, "completed").await;
+}
+
+#[test]
+fn settle_cancellation_does_not_erase_decided_stage_subject_failure() {
+    assert!(!stage_cancelled(
+        false,
+        true,
+        Some((OutcomeKind::Tool, None))
+    ));
+    assert!(!stage_cancelled(
+        false,
+        true,
+        Some((OutcomeKind::ModelAcceptance, None))
+    ));
+    assert!(!stage_cancelled(
+        false,
+        true,
+        Some((OutcomeKind::Provider, Some(crate::ProviderReason::Rejected)))
+    ));
+    assert!(stage_cancelled(false, true, None));
+    assert!(stage_cancelled(
+        false,
+        true,
+        Some((OutcomeKind::Infrastructure, None))
+    ));
+    assert!(stage_cancelled(
+        false,
+        true,
+        Some((
+            OutcomeKind::Provider,
+            Some(crate::ProviderReason::Unavailable)
+        ))
+    ));
+    assert!(stage_cancelled(
+        true,
+        false,
+        Some((OutcomeKind::Runtime, None))
+    ));
 }

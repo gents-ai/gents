@@ -958,3 +958,201 @@ impl crate::runner::cluster::NodeControl for StaticNodeControl {
         Ok(())
     }
 }
+
+/// Test double whose `execute` observes `cancel` then hangs until dropped,
+/// verifying that `execute_with_timeout` drops its future (triggering `Drop`
+/// cleanup guards) when teardown grace expires.
+pub(crate) struct PendingUntilDropped {
+    pub(crate) cancelled: std::sync::Arc<AtomicBool>,
+    pub(crate) dropped: std::sync::Arc<AtomicBool>,
+}
+
+struct DropFlag(std::sync::Arc<AtomicBool>);
+
+impl Drop for DropFlag {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+#[async_trait::async_trait]
+impl TrialExecutor for PendingUntilDropped {
+    fn isolation(&self) -> Isolation {
+        Isolation::Embedded
+    }
+
+    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
+        default_trial_locator()
+    }
+
+    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
+        let _guard = DropFlag(self.dropped.clone());
+        cancel.cancelled().await;
+        self.cancelled.store(true, Ordering::SeqCst);
+        std::future::pending::<TrialEvidence>().await
+    }
+
+    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
+        None
+    }
+}
+
+/// Test double whose first `timeout_count` trials block until their per-trial
+/// `cancel` token fires (returning a cancelled `Runtime` stage, mirroring
+/// `stage.rs` cancellation), while all subsequent trials complete immediately
+/// with `passed_evidence()`.
+pub(crate) struct TimeoutFirstThenPass {
+    pub(crate) timeout_count: usize,
+    pub(crate) cancelled_count: AtomicUsize,
+    pub(crate) calls: AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl TrialExecutor for TimeoutFirstThenPass {
+    fn isolation(&self) -> Isolation {
+        Isolation::Embedded
+    }
+
+    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
+        default_trial_locator()
+    }
+
+    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
+        let index = self.calls.fetch_add(1, Ordering::SeqCst);
+        if index < self.timeout_count {
+            cancel.cancelled().await;
+            self.cancelled_count.fetch_add(1, Ordering::SeqCst);
+            let mut evidence = ScriptedExecutor::failed_evidence(
+                "did:key:trial",
+                "check",
+                OutcomeKind::Runtime,
+                None,
+            );
+            evidence.stages[0].cancelled = true;
+            return evidence;
+        }
+        passed_evidence()
+    }
+
+    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
+        None
+    }
+}
+
+/// Test double whose `execute` waits for timeout cancellation and returns a
+/// stage with an already-decided subject failure (`cancelled: false`), proving
+/// teardown timeout never erases an established subject failure.
+pub(crate) struct TimeoutAfterDecidedFailure;
+
+#[async_trait::async_trait]
+impl TrialExecutor for TimeoutAfterDecidedFailure {
+    fn isolation(&self) -> Isolation {
+        Isolation::Embedded
+    }
+
+    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
+        default_trial_locator()
+    }
+
+    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
+        cancel.cancelled().await;
+        ScriptedExecutor::failed_evidence(
+            "did:key:trial",
+            "check",
+            OutcomeKind::ModelAcceptance,
+            None,
+        )
+    }
+
+    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
+        None
+    }
+}
+
+/// Test double whose `execute` waits for timeout cancellation and writes the
+/// run cancel marker right before returning, verifying cancel-marker precedence
+/// over per-trial timeout at finalization.
+pub(crate) struct MarksDuringTimeoutTeardown {
+    pub(crate) runs_dir: PathBuf,
+    pub(crate) run_id: String,
+}
+
+#[async_trait::async_trait]
+impl TrialExecutor for MarksDuringTimeoutTeardown {
+    fn isolation(&self) -> Isolation {
+        Isolation::Embedded
+    }
+
+    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
+        default_trial_locator()
+    }
+
+    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
+        cancel.cancelled().await;
+        request_cancel(&self.runs_dir, &self.run_id).unwrap();
+        let mut evidence =
+            ScriptedExecutor::failed_evidence("did:key:trial", "check", OutcomeKind::Runtime, None);
+        evidence.stages[0].cancelled = true;
+        evidence
+    }
+
+    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
+        None
+    }
+}
+
+/// Test double that records completed stage evidence into `spec.partial_evidence`
+/// and then hangs past teardown grace, verifying forced drop still preserves
+/// completed evidence and pooled provenance.
+pub(crate) struct PendingAfterStoringPartial {
+    pub(crate) evidence: TrialEvidence,
+    pub(crate) dropped: std::sync::Arc<AtomicBool>,
+}
+
+#[async_trait::async_trait]
+impl TrialExecutor for PendingAfterStoringPartial {
+    fn isolation(&self) -> Isolation {
+        Isolation::Embedded
+    }
+
+    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
+        default_trial_locator()
+    }
+
+    async fn execute(&self, spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
+        let _guard = DropFlag(self.dropped.clone());
+        spec.partial_evidence.store(self.evidence.clone());
+        cancel.cancelled().await;
+        std::future::pending::<TrialEvidence>().await
+    }
+
+    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
+        None
+    }
+}
+
+/// Test double whose stage finishes normally (`failure_kind: None`,
+/// `cancelled: false`) with zero captured rows (failing the registered
+/// `captured_rows_count` acceptance check), and then hits timeout during
+/// teardown.
+pub(crate) struct TimeoutAfterCompletedCheckFailure;
+
+#[async_trait::async_trait]
+impl TrialExecutor for TimeoutAfterCompletedCheckFailure {
+    fn isolation(&self) -> Isolation {
+        Isolation::Embedded
+    }
+
+    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
+        default_trial_locator()
+    }
+
+    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
+        cancel.cancelled().await;
+        ScriptedExecutor::passed_evidence("did:key:trial", "check", "findings", Vec::new())
+    }
+
+    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
+        None
+    }
+}

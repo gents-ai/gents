@@ -9,7 +9,7 @@ use gents_documents::{apply_desired_state_plan, DesiredStateApplyDocument, Desir
 use gents_store::collection::Collection;
 use gents_store::config_client::{ClientSigningCapability, ConfigAccess, GraphqlEndpoint};
 use gents_store::identity::{GrantSet, NodeIdentity, Recipient};
-use nuclei::sync::{watch, Mutex as AsyncMutex};
+use nuclei::sync::watch;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -197,7 +197,7 @@ pub struct PooledServerGeneration {
     operator_access: ConfigAccess,
     operator_identity: Arc<dyn NodeIdentity>,
     operator_capability: ClientSigningCapability,
-    leased_tenants: AsyncMutex<Vec<LeasedTenant>>,
+    leased_tenants: std::sync::Mutex<Vec<LeasedTenant>>,
     finished: std::sync::atomic::AtomicBool,
 }
 
@@ -346,7 +346,7 @@ impl PooledServerGeneration {
             operator_access,
             operator_identity,
             operator_capability,
-            leased_tenants: AsyncMutex::new(Vec::new()),
+            leased_tenants: std::sync::Mutex::new(Vec::new()),
             finished: std::sync::atomic::AtomicBool::new(false),
         })
     }
@@ -485,7 +485,7 @@ impl PooledServerGeneration {
             operator_access,
             operator_identity,
             operator_capability,
-            leased_tenants: AsyncMutex::new(Vec::new()),
+            leased_tenants: std::sync::Mutex::new(Vec::new()),
             finished: std::sync::atomic::AtomicBool::new(false),
         })
     }
@@ -531,8 +531,25 @@ impl PooledServerGeneration {
         }
     }
 
+    pub fn register_leased_sync(&self, leased: LeasedTenant) {
+        if self.finished.load(std::sync::atomic::Ordering::Acquire) {
+            tracing::warn!(
+                server_id = %self.server_id,
+                wave_id = %self.wave_id,
+                tenant_id = %leased.tenant_id,
+                trial_id = %leased.trial_id,
+                "pooled tenant registered after wave finish already drained leased tenants"
+            );
+            return;
+        }
+        self.leased_tenants
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(leased);
+    }
+
     pub async fn register_leased(&self, leased: LeasedTenant) {
-        self.leased_tenants.lock().await.push(leased);
+        self.register_leased_sync(leased);
     }
 
     /// Drains all leased tenants, runs the after-wave cross-tenant isolation
@@ -556,7 +573,10 @@ impl PooledServerGeneration {
             });
         }
         let tenants = {
-            let mut guard = self.leased_tenants.lock().await;
+            let mut guard = self
+                .leased_tenants
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             std::mem::take(&mut *guard)
         };
         let server = self.shared_server();
@@ -585,7 +605,16 @@ impl PooledServerGeneration {
             })
         };
 
-        self.cluster.shutdown().await;
+        if nuclei::time::timeout(std::time::Duration::from_secs(30), self.cluster.shutdown())
+            .await
+            .is_err()
+        {
+            tracing::warn!(
+                server_id = %self.server_id,
+                wave_id = %self.wave_id,
+                "pooled wave cluster shutdown exceeded 30s budget; relying on Drop cleanup"
+            );
+        }
         provisioner.cleanup_wave(&self.wave_id).await;
         let wave_dir = self.wave_dir.clone();
         nuclei::task::spawn_blocking(move || {

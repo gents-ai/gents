@@ -234,3 +234,12 @@ def unrunStage : Family UnrunStageInput OutcomeKind where
   model := fun i => unrunStageOutcome i.observedNothing i.priorUnscoredNotEvidence
 
 end Conformance.Eval
+
+namespace Eval
+
+deriving instance Lean.ToJson for TargetAgentAvailability, QuiescenceRequestState,
+  TrialTerminationAction, BreakerDelta
+
+attribute [conformance_function] requestBlocksQuiescence trialTerminationAction breakerDelta
+
+end Eval

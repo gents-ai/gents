@@ -14,6 +14,7 @@ pub use executor::{
 pub use gents::runtime::embedded::{
     boot_runtime, wait_for_runtime_ready, EmbeddedHome, RunningRuntime,
 };
+pub(crate) use inspect::POOLED_EVIDENCE_FILE;
 pub use inspect::{inspect_retained_requests, RetainedRequest};
 pub use observe::{
     classify_request_outcome, evidence_query, inference_sample_query,

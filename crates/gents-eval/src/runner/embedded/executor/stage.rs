@@ -63,6 +63,7 @@ pub(super) async fn run_stages(spec: &TrialSpec, env: &StageEnv<'_>) -> Vec<Stag
                         failure_kind: Some(OutcomeKind::Grader),
                         failure_detail: None,
                         seed_drifted: false,
+                        cancelled: false,
                         provider_reason: None,
                         messages: Vec::new(),
                         tool_calls: Vec::new(),
@@ -98,6 +99,7 @@ pub(super) async fn run_stages(spec: &TrialSpec, env: &StageEnv<'_>) -> Vec<Stag
             evidence.seed_drifted = true;
             evidence.provider_reason = None;
         }
+        spec.partial_evidence.push_stage(evidence.clone());
         if let Some(bindings) = env.bindings {
             bindings
                 .record_finished_async(
@@ -166,6 +168,7 @@ pub(super) async fn run_stage(
                 failure_kind: Some(OutcomeKind::Infrastructure),
                 failure_detail: Some(error.to_string()),
                 seed_drifted: false,
+                cancelled: false,
                 provider_reason: None,
                 messages: Vec::new(),
                 tool_calls: Vec::new(),
@@ -188,6 +191,7 @@ pub(super) async fn run_stage(
             failure_kind: Some(OutcomeKind::Infrastructure),
             failure_detail: Some(format!("cluster node {node_index} is unavailable")),
             seed_drifted: false,
+            cancelled: false,
             provider_reason: None,
             messages: Vec::new(),
             tool_calls: Vec::new(),
@@ -252,6 +256,11 @@ pub(super) async fn run_stage(
             )
         }
     };
+    let cancelled = stage_cancelled(
+        observed.cancelled_by_token,
+        observed.cancelled_in_settle,
+        outcome,
+    );
     let stage_agent_did = env.agent_did_for_node(node_index);
     StageEvidence {
         subject_agent: Some(super::super::super::subject_binding::SubjectAgent {
@@ -265,6 +274,7 @@ pub(super) async fn run_stage(
         failure_kind: outcome.map(|(kind, _)| kind),
         failure_detail,
         seed_drifted: false,
+        cancelled,
         messages: observed.evidence.messages,
         tool_calls: observed.evidence.tool_calls,
         inference_calls: observed.evidence.inference_calls,
@@ -291,6 +301,16 @@ pub(super) async fn run_stage(
     }
 }
 
+pub(super) fn stage_cancelled(
+    cancelled_by_token: bool,
+    cancelled_in_settle: bool,
+    outcome: Option<(OutcomeKind, Option<crate::ProviderReason>)>,
+) -> bool {
+    let stage_decided_subject_failure = outcome
+        .is_some_and(|(kind, reason)| crate::classify(kind, reason) == crate::EvidenceClass::Fail);
+    cancelled_by_token || (cancelled_in_settle && !stage_decided_subject_failure)
+}
+
 struct ObservedStage {
     request_id: Option<String>,
     seed_doc_id: Option<String>,
@@ -299,6 +319,8 @@ struct ObservedStage {
     terminal_state: Option<RequestLifecycleState>,
     failure_kind: Option<OutcomeKind>,
     failure_detail: Option<String>,
+    cancelled_by_token: bool,
+    cancelled_in_settle: bool,
     parked_for_backend: bool,
     /// The fires recorded as failed since the stage began; `None` when the
     /// trigger record could not be read.
@@ -319,6 +341,8 @@ impl ObservedStage {
             terminal_state: None,
             failure_kind: Some(OutcomeKind::Infrastructure),
             failure_detail: None,
+            cancelled_by_token: false,
+            cancelled_in_settle: false,
             parked_for_backend: false,
             failed_fires: Some(Vec::new()),
             stage_inference: StageInferenceSnapshot::default(),
@@ -329,6 +353,7 @@ impl ObservedStage {
     fn cancelled() -> Self {
         Self {
             failure_kind: Some(OutcomeKind::Runtime),
+            cancelled_by_token: true,
             ..Self::unsubmitted()
         }
     }
@@ -340,17 +365,30 @@ async fn observe_stage_terminal(
     node: &NodeHandle,
     request_id: &str,
     remaining: Option<Duration>,
-) -> (Result<TerminalObservation>, bool) {
+) -> (Result<TerminalObservation>, bool, bool) {
     let watch_started = std::time::Instant::now();
     let stopped;
+    let cancelled_by_token;
     let observed = nuclei::select! {
+        biased;
         observed = await_submitted_terminal_with_access(access, request_id, remaining, GRACE, &NoHook) => {
             stopped = false;
+            cancelled_by_token = false;
             observed
         }
         () = cancel.cancelled() => {
-            stopped = true;
-            interrupt_and_settle(access, request_id).await
+            match interrupt_and_settle(access, request_id).await {
+                Ok((obs, already_settled)) => {
+                    stopped = !already_settled;
+                    cancelled_by_token = !already_settled;
+                    Ok(obs)
+                }
+                Err(error) => {
+                    stopped = true;
+                    cancelled_by_token = true;
+                    Err(error)
+                }
+            }
         }
         // Nothing is left to settle the request; the request may have settled
         // within the same poll, so one last unbounded read first.
@@ -369,10 +407,11 @@ async fn observe_stage_terminal(
                 })
             });
             stopped = settled.is_none();
+            cancelled_by_token = false;
             settled.ok_or_else(|| anyhow!("the trial runtime exited before the request settled"))
         }
     };
-    (observed, stopped)
+    (observed, stopped, cancelled_by_token)
 }
 
 async fn submit_and_observe(
@@ -449,11 +488,15 @@ async fn submit_and_observe(
                     )
                     .await;
             }
+            let mut cancelled_in_settle = false;
             if stage.settle && !already_quiet && node.is_running() {
                 let budget = remaining_of(deadline, started);
                 nuclei::select! {
                     biased;
-                    () = cancel.cancelled() => {}
+                    () = cancel.cancelled() => {
+                        cancelled_in_settle = true;
+                    }
+                    () = node.wait_exited() => {}
                     quiet = settle_trial(access, env.scope, budget) => match quiet {
                         Ok(true) => {}
                         Ok(false) => tracing::warn!(
@@ -477,6 +520,7 @@ async fn submit_and_observe(
                 prior_runs,
                 failure_kind: None,
                 failure_detail,
+                cancelled_in_settle,
                 failed_fires,
                 ..ObservedStage::unsubmitted()
             };
@@ -525,7 +569,7 @@ async fn submit_and_observe(
         );
     }
 
-    let (observed, stopped) =
+    let (observed, stopped, cancelled_by_token) =
         observe_stage_terminal(access, cancel, node, &request_id, remaining).await;
     let observed = match observed {
         Ok(observed) => Some(observed),
@@ -541,11 +585,15 @@ async fn submit_and_observe(
     };
 
     let settling = stage.settle && !stopped && node.is_running() && observed.is_some();
+    let mut cancelled_in_settle = false;
     if settling {
         let budget = remaining_of(deadline, started);
         nuclei::select! {
             biased;
-            () = cancel.cancelled() => {}
+            () = cancel.cancelled() => {
+                cancelled_in_settle = true;
+            }
+            () = node.wait_exited() => {}
             quiet = settle_trial(access, env.scope, budget) => match quiet {
                 Ok(true) => {}
                 Ok(false) => tracing::warn!(
@@ -563,11 +611,13 @@ async fn submit_and_observe(
         }
     }
 
-    let (prods, prod_failed) = if settling {
-        continue_until_done(spec, env, node, access, stage, deadline, started).await
-    } else {
-        (0, false)
-    };
+    let (prods, prod_failed, cancelled_in_continue) =
+        if settling && !cancelled_in_settle && !cancel.is_cancelled() {
+            continue_until_done(spec, env, node, access, stage, deadline, started).await
+        } else {
+            (0, false, false)
+        };
+    cancelled_in_settle |= cancelled_in_continue;
 
     let mut collected = true;
     let mut evidence = collect_request_evidence_with_access(access, &request_id)
@@ -616,6 +666,8 @@ async fn submit_and_observe(
                     .and_then(|observed| observed.terminal_state),
                 failure_kind: Some(OutcomeKind::Infrastructure),
                 failure_detail: None,
+                cancelled_by_token,
+                cancelled_in_settle,
                 parked_for_backend: false,
                 failed_fires: Some(Vec::new()),
                 stage_inference,
@@ -636,6 +688,8 @@ async fn submit_and_observe(
             .and_then(|observed| observed.terminal_state),
         failure_kind,
         failure_detail,
+        cancelled_by_token,
+        cancelled_in_settle,
         parked_for_backend: observed
             .as_ref()
             .is_some_and(|observed| observed.parked_for_backend),
@@ -777,7 +831,7 @@ async fn continue_until_done(
     stage: &StageSpec,
     deadline: Option<Duration>,
     started: Instant,
-) -> (u32, bool) {
+) -> (u32, bool, bool) {
     let StageEnv {
         agent_did,
         cancel,
@@ -785,7 +839,7 @@ async fn continue_until_done(
         ..
     } = *env;
     let Some(continuation) = &stage.continuation else {
-        return (0, false);
+        return (0, false, false);
     };
     let until = stage.captures.iter().find_map(|capture| match capture {
         Capture::Documents {
@@ -798,14 +852,15 @@ async fn continue_until_done(
         _ => None,
     });
     let Some((collection, filter, fields)) = until else {
-        return (0, false);
+        return (0, false, false);
     };
     let prod = StageSpec {
         prompt: continuation.prompt.clone(),
         ..stage.clone()
     };
     let mut prods = 0;
-    while prods < continuation.max && !cancel.is_cancelled() {
+    let mut cancelled = false;
+    while prods < continuation.max {
         match capture_documents_with_access(access, collection, filter, fields, node.did()).await {
             Ok(rows) if !rows.is_empty() => break,
             Ok(_) => {}
@@ -815,8 +870,12 @@ async fn continue_until_done(
                     trial_id = %spec.trial_id,
                     "eval continuation could not read its until capture"
                 );
-                return (prods, true);
+                return (prods, true, false);
             }
+        }
+        if cancel.is_cancelled() {
+            cancelled = true;
+            break;
         }
         let remaining = remaining_of(deadline, started);
         if remaining.is_some_and(|remaining| remaining.is_zero()) {
@@ -825,7 +884,10 @@ async fn continue_until_done(
         let request_id = uuid::Uuid::new_v4().to_string();
         let observed = nuclei::select! {
             biased;
-            () = cancel.cancelled() => break,
+            () = cancel.cancelled() => {
+                cancelled = true;
+                break;
+            }
             observed = await_session_goal_observation_ready(
                 access,
                 env.tenant.user_identity(),
@@ -840,7 +902,7 @@ async fn continue_until_done(
                 trial_id = %spec.trial_id,
                 "eval continuation could not observe session goal state"
             );
-            return (prods, true);
+            return (prods, true, false);
         }
         let remaining = remaining_of(deadline, started);
         if remaining.is_some_and(|remaining| remaining.is_zero()) {
@@ -863,33 +925,40 @@ async fn continue_until_done(
                 trial_id = %spec.trial_id,
                 "eval continuation prod could not be submitted"
             );
-            return (prods, true);
+            return (prods, true, false);
         }
         prods += 1;
         tracing::info!(target: "gents::eval", trial_id = %spec.trial_id, prods, "continuation prod sent");
         nuclei::select! {
             biased;
-            () = cancel.cancelled() => break,
+            () = cancel.cancelled() => {
+                cancelled = true;
+                break;
+            }
             _ = await_submitted_terminal_with_access(access, &request_id, remaining, GRACE, &NoHook) => {}
         }
         let remaining = remaining_of(deadline, started);
         nuclei::select! {
             biased;
-            () = cancel.cancelled() => break,
+            () = cancel.cancelled() => {
+                cancelled = true;
+                break;
+            }
+            () = node.wait_exited() => break,
             _ = settle_trial(access, env.scope, remaining) => {}
         }
     }
-    (prods, false)
+    (prods, false, cancelled)
 }
 
 async fn interrupt_and_settle(
     access: &gents_store::config_client::ConfigAccess,
     request_id: &str,
-) -> Result<TerminalObservation> {
+) -> Result<(TerminalObservation, bool)> {
     let row = poll_request_with_access(access, request_id)
         .await?
         .context("cancelled stage request is unavailable")?;
-    gents_session::request::interrupt::interrupt_request_by_doc_id_with_access(
+    let disposition = gents_session::request::interrupt::interrupt_request_by_doc_id_with_access(
         access,
         row.doc_id
             .as_deref()
@@ -901,7 +970,14 @@ async fn interrupt_and_settle(
     )
     .await
     .context("interrupting a cancelled stage")?;
-    await_terminal_with_access(access, request_id, Some(Duration::ZERO), GRACE, &NoHook).await
+    let already_settled = matches!(
+        disposition,
+        gents_session::request::interrupt::RequestInterrupt::Settled
+    );
+    let observed =
+        await_terminal_with_access(access, request_id, Some(Duration::ZERO), GRACE, &NoHook)
+            .await?;
+    Ok((observed, already_settled))
 }
 
 #[cfg(test)]

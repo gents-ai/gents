@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::io::Write;
 
 use anyhow::{Context, Result};
-use clap::Parser;
+use clap::{CommandFactory, FromArgMatches, Parser};
 use futures_util::{stream::FuturesUnordered, StreamExt};
 use gents_eval::report::load_report;
 use gents_eval::runner::{self, TrialBudget};
@@ -27,6 +27,25 @@ struct Entry {
 struct RunParser {
     #[command(flatten)]
     args: EvalRunArgs,
+}
+
+const BATCH_OWNED_ARGS: &[&str] = &[
+    "allow_host_bash",
+    "trial_workspace",
+    "container_spec",
+    "executor",
+    "placement_scope",
+    "trial_timeout",
+];
+
+fn run_parser_command() -> clap::Command {
+    RunParser::command().mut_args(|arg| {
+        if BATCH_OWNED_ARGS.contains(&arg.get_id().as_str()) {
+            arg.env(None)
+        } else {
+            arg
+        }
+    })
 }
 
 fn parse_plan(bytes: &[u8]) -> Result<Vec<EvalRunArgs>> {
@@ -56,11 +75,22 @@ fn parse_plan(bytes: &[u8]) -> Result<Vec<EvalRunArgs>> {
                 "batch run {} must use the batch's --scope",
                 index + 1
             );
-            let mut args = RunParser::try_parse_from(
-                std::iter::once("eval batch run".to_owned()).chain(entry.args),
-            )
-            .with_context(|| format!("parsing batch run {}", index + 1))?
-            .args;
+            anyhow::ensure!(
+                !entry
+                    .args
+                    .iter()
+                    .any(|arg| arg.split('=').next() == Some("--trial-timeout")),
+                "batch run {} must use the batch's --trial-timeout",
+                index + 1
+            );
+            let matches = run_parser_command()
+                .try_get_matches_from(
+                    std::iter::once("eval batch run".to_owned()).chain(entry.args),
+                )
+                .with_context(|| format!("parsing batch run {}", index + 1))?;
+            let mut args = RunParser::from_arg_matches(&matches)
+                .with_context(|| format!("parsing batch run {}", index + 1))?
+                .args;
             anyhow::ensure!(
                 args.scope.home.is_none() && args.scope.graphql.is_none(),
                 "batch run {} must use the batch's --home/--graphql scope",
@@ -240,12 +270,31 @@ mod tests {
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--allow-host-bash=true"]}]}),
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--scope","pooled"]}]}),
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--scope=dedicated"]}]}),
+            json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--trial-timeout","60"]}]}),
+            json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--trial-timeout=60"]}]}),
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--unknown"]}]}),
         ] {
             assert!(
                 parse_plan(&serde_json::to_vec(&plan).unwrap()).is_err(),
                 "{plan}"
             );
+        }
+
+        let cmd = run_parser_command();
+        let env_for = |id: &str| {
+            cmd.get_arguments()
+                .find(|arg| arg.get_id() == id)
+                .and_then(|arg| arg.get_env())
+                .and_then(|name| name.to_str())
+                .map(str::to_owned)
+        };
+        assert_eq!(env_for("cases").as_deref(), Some("GENTS_EVAL_CASES"));
+        assert_eq!(
+            env_for("seed_base").as_deref(),
+            Some("GENTS_EVAL_SEED_BASE")
+        );
+        for owned in BATCH_OWNED_ARGS {
+            assert_eq!(env_for(owned), None, "{owned} must not inherit env in plan");
         }
     }
     fn fixture_entry(fixture: &super::super::testing::Fixture, id: &str) -> serde_json::Value {
