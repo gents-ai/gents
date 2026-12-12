@@ -31,6 +31,8 @@ mod snapshot;
 
 pub use admission::{session_collection_name, SessionCollection, SessionDocument};
 pub use direct::read_direct_inventory;
+#[cfg(any(test, feature = "test-fixtures"))]
+pub use snapshot::refusal_reason;
 pub use snapshot::{FileInventoryPageError, FileInventorySnapshot};
 
 #[derive(Debug, Clone, Default)]
@@ -49,6 +51,3 @@ struct TranscriptRow {
     node_did: Option<String>,
     session_id: Option<String>,
 }
-
-#[cfg(test)]
-mod tests;

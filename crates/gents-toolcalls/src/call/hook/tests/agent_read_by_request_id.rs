@@ -4,7 +4,7 @@
 //! read that way gets the same answer.
 
 use super::*;
-use crate::test_support::enable_agents_tools_with_access;
+use gents_plugin_exec::test_support::enable_agents_tools_with_access;
 use gents_store::config_client::ConfigAccess;
 
 struct Parent {

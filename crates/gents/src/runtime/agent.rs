@@ -191,7 +191,7 @@ pub(crate) struct DocumentResolveContext {
     pub(crate) identity: Arc<dyn NodeIdentity>,
     pub(crate) tool_ceiling: ToolCeiling,
     pub(crate) backend_health: BackendHealthMap,
-    pub(crate) plugins: Arc<gents_toolcalls::plugin::executor::PluginExecutor>,
+    pub(crate) plugins: Arc<gents_plugin_exec::executor::PluginExecutor>,
 }
 
 impl DocumentResolveContext {
@@ -253,7 +253,7 @@ pub struct Gents {
         Arc<std::sync::RwLock<Option<gents_p2p::p2p_reconcile::EnrollmentAuthorityHandle>>>,
     operator_tool_root: Option<PathBuf>,
     sandbox_denied_paths: Vec<PathBuf>,
-    plugins: Arc<gents_toolcalls::plugin::executor::PluginExecutor>,
+    plugins: Arc<gents_plugin_exec::executor::PluginExecutor>,
     native_executables: gents_tools::native::NativeExecutables,
 }
 
@@ -263,13 +263,13 @@ pub(crate) fn plugin_executor(
         gents_store::config_client::ConfigAccess,
     >,
     actor_calls: Option<Arc<gents_pack::actor::PackActorCallRouter>>,
-) -> gents_toolcalls::plugin::executor::PluginExecutor {
+) -> gents_plugin_exec::executor::PluginExecutor {
     let edge = models
         .0
         .local_node()
         .and_then(|node| gents_store::edge_runtime::node_edge(node));
     let mut executor =
-        gents_toolcalls::plugin::executor::PluginExecutor::new(home).with_models(Arc::new(models));
+        gents_plugin_exec::executor::PluginExecutor::new(home).with_models(Arc::new(models));
     if let Some(edge) = edge {
         executor = executor.with_edge(edge);
     }
@@ -520,7 +520,7 @@ impl Gents {
         &self.native_executables
     }
 
-    pub(crate) fn plugins(&self) -> &Arc<gents_toolcalls::plugin::executor::PluginExecutor> {
+    pub(crate) fn plugins(&self) -> &Arc<gents_plugin_exec::executor::PluginExecutor> {
         &self.plugins
     }
 

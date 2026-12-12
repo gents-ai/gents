@@ -29,7 +29,7 @@ async fn composed_agent_new(name: &str) -> ComposedAgentNew {
     )
     .await;
     bind_admitted_deadline(&fixture).await;
-    gents_toolcalls::test_support::enable_agents_tools_with_access(
+    gents_plugin_exec::test_support::enable_agents_tools_with_access(
         &fixture.owner,
         fixture.db.node_identity.did(),
         fixture.agent.did(),
@@ -295,7 +295,7 @@ async fn a_completed_agent_new_effect_keeps_its_starter() {
 
 #[nuclei::test]
 async fn cancelling_a_background_script_settles_its_in_flight_child() {
-    use gents_toolcalls::test_support::host_call_plugin_wat;
+    use gents_plugin_exec::test_support::host_call_plugin_wat;
     let wat = host_call_plugin_wat(&json!({"tool_name":"stall", "arguments":{}}), 1);
     let (_home, tool, digest) = host_call_tool(&wat);
     let registry = BackgroundToolRegistry::from_tools(vec![tool], &["plugin".into()]);

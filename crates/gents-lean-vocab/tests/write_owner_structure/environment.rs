@@ -46,7 +46,7 @@ const ENVIRONMENT_READ_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-service/src/telemetry.rs", 1, "OTEL_EXPORTER_OTLP_* and OTEL_SERVICE_NAME: standard OpenTelemetry convention; legitimately external"),
     ("crates/gents-session/src/workspace/adapter.rs", 1, "inherits the process environment for a managed git child, minus the git variables it overrides; legitimately external"),
     ("crates/gents-shell/src/host.rs", 2, "TMUX and OSC7577_TOKEN: the multiplexer convention deciding passthrough wrapping, and herdr-core's resume secret, removed from the environment as it is read; legitimately external"),
-    ("crates/gents-toolcalls/src/plugin/service.rs", 1, "filters the host environment passed to a pack-owned native service according to its consented Manifold.env grant; legitimately external"),
+    ("crates/gents-plugin-exec/src/service.rs", 1, "filters the host environment passed to a pack-owned native service according to its consented Manifold.env grant; legitimately external"),
     ("crates/gents-tools/src/ux_preview/browser.rs", 1, "PATH: platform discovery of a system browser; legitimately external"),
     ("crates/gents/examples/serve_default_agent.rs", 1, "a developer example configured from the shell that runs it, never shipped; legitimately external"),
     ("crates/gents/src/client_runtime/mod.rs", 1, "HOME: platform discovery of the user home before configuration exists; legitimately external"),

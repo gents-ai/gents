@@ -449,7 +449,7 @@ pub async fn plugin_build(dir: PathBuf, run_cases: bool) -> Result<()> {
     .await
     .context("the plugin build task did not finish")?;
     let cases = if run_cases {
-        Some(gents_toolcalls::plugin::authoring_test::run_plugin_cases(&dir).await?)
+        Some(gents_plugin_exec::authoring_test::run_plugin_cases(&dir).await?)
     } else {
         None
     };

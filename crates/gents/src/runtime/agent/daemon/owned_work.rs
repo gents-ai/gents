@@ -26,14 +26,14 @@ where
     ) -> Result<(
         Vec<gents_documents::TaskHook>,
         PathBuf,
-        Option<gents_toolcalls::call::task_hooks::TaskHookRecordHandle>,
+        Option<gents_tools::task_hooks::TaskHookRecordHandle>,
         bool,
-        Option<Vec<gents_toolcalls::call::task_hooks::HookAttempt>>,
+        Option<Vec<gents_tools::task_hooks::HookAttempt>>,
     )> {
         let access =
             managed_agent_access(&self.node, &self.agent_config, &self.agent_config.agent_did)?;
         let (hooks, task_owned) =
-            gents_toolcalls::call::task_hooks::resolve_request_task_hooks(&access, request).await?;
+            gents_tools::task_hooks::resolve_request_task_hooks(&access, request).await?;
         if resumed_from_backend && task_owned {
             let (record, handle, before) = self
                 .background_execution_registry
@@ -58,7 +58,7 @@ where
         let record = self
             .background_execution_registry
             .task_hook_records()
-            .begin(gents_toolcalls::call::task_hooks::TaskHookRecord {
+            .begin(gents_tools::task_hooks::TaskHookRecord {
                 request_doc_id: request.doc_id.clone(),
                 request_id: request.request_id.clone(),
                 node_did: request.node_did.clone(),
@@ -98,9 +98,9 @@ where
         interrupt_rx: nuclei::sync::watch::Receiver<
             Option<gents_session::request::interrupt::InterruptIntent>,
         >,
-        hook_record: Option<&gents_toolcalls::call::task_hooks::TaskHookRecordHandle>,
+        hook_record: Option<&gents_tools::task_hooks::TaskHookRecordHandle>,
     ) -> OwnedWorkOutcome {
-        use gents_toolcalls::call::task_hooks::TaskAgentResult;
+        use gents_tools::task_hooks::TaskAgentResult;
 
         // Erased so the agent loop's `Send` proof restarts here: through the
         // request, inference, tool-call and store futures the inline proof
@@ -276,7 +276,7 @@ pub(super) enum OwnedWorkOutcome {
     Parked,
     UncertainParking(anyhow::Error),
     Observed {
-        observation: gents_toolcalls::call::task_hooks::TaskAgentResult,
+        observation: gents_tools::task_hooks::TaskAgentResult,
         reason: Option<String>,
         release_writer_binding: bool,
     },
@@ -286,7 +286,7 @@ pub(super) enum OwnedWorkOutcome {
 
 impl OwnedWorkOutcome {
     pub(super) fn observed(
-        observation: gents_toolcalls::call::task_hooks::TaskAgentResult,
+        observation: gents_tools::task_hooks::TaskAgentResult,
         reason: Option<String>,
         release_writer_binding: bool,
     ) -> Self {
@@ -297,15 +297,15 @@ impl OwnedWorkOutcome {
         }
     }
 
-    pub(super) fn observation(&self) -> gents_toolcalls::call::task_hooks::TaskAgentResult {
+    pub(super) fn observation(&self) -> gents_tools::task_hooks::TaskAgentResult {
         match self {
-            Self::Interrupted(_) => gents_toolcalls::call::task_hooks::TaskAgentResult::Cancelled,
+            Self::Interrupted(_) => gents_tools::task_hooks::TaskAgentResult::Cancelled,
             Self::Parked | Self::UncertainParking(_) => {
-                gents_toolcalls::call::task_hooks::TaskAgentResult::Parked
+                gents_tools::task_hooks::TaskAgentResult::Parked
             }
             Self::Observed { observation, .. } => *observation,
             Self::OwnershipLost | Self::DrainFailed(_) => {
-                gents_toolcalls::call::task_hooks::TaskAgentResult::Interrupted
+                gents_tools::task_hooks::TaskAgentResult::Interrupted
             }
         }
     }

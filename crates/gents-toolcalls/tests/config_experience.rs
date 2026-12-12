@@ -7,9 +7,9 @@ use gents_documents::patch::SelfConfigTarget;
 use gents_loop::tool_call_lifecycle::runtime::{
     CurrentToolRuntimeContext, ToolRequestIdentity, ToolScopeEntry,
 };
+use gents_plugin_exec::test_support::self_config::{config, SelfConfigFixture};
 use gents_protocol::tool_names::CONFIG_TOOL_NAME;
 use gents_store::graphql::escape_graphql_string;
-use gents_toolcalls::test_support::self_config::{config, SelfConfigFixture};
 use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
 

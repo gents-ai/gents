@@ -4,7 +4,7 @@ use gents_session::session::message::inspection::*;
 use gents_store::graphql::escape_graphql_string;
 use serde_json::json;
 
-use gents_toolcalls::test_support::doubles::ReadWorkerGoal;
+use gents_plugin_exec::test_support::doubles::ReadWorkerGoal;
 
 #[nuclei::test]
 async fn trigger_worker_inspection_reads_canonical_output_status_and_goal() {

@@ -190,7 +190,7 @@ async fn load_chat_patch_in_txn(
     let views = scopes
         .iter()
         .map(|(node, session)| {
-            gents_automation::views::GoalRows::new(node).sessions(vec![session.clone()])
+            gents_documents::views::automation::GoalRows::new(node).sessions(vec![session.clone()])
         })
         .collect::<Vec<_>>();
     let goals = txn

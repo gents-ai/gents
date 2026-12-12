@@ -305,9 +305,7 @@ async fn generated_session_control_cases_drive_native_interrupt_stop_and_resume(
             let job_driver = gents_toolcalls::background::job::driver::JobDriver::new(
                 gents_toolcalls::background::job::driver::JobRuntime::new(
                     db.node.clone(),
-                    std::sync::Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(
-                        None,
-                    )),
+                    std::sync::Arc::new(gents_plugin_exec::executor::PluginExecutor::new(None)),
                     job_home.path().to_path_buf(),
                     None,
                 )
@@ -402,7 +400,7 @@ async fn generated_resume_after_settlement_stages_the_paused_goal_continuation()
         let job_driver = gents_toolcalls::background::job::driver::JobDriver::new(
             gents_toolcalls::background::job::driver::JobRuntime::new(
                 db.node.clone(),
-                std::sync::Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(None)),
+                std::sync::Arc::new(gents_plugin_exec::executor::PluginExecutor::new(None)),
                 job_home.path().to_path_buf(),
                 None,
             )

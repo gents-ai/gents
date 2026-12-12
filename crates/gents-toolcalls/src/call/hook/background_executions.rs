@@ -116,7 +116,7 @@ pub struct BackgroundExecutionRegistry {
     failed_jobs: Arc<
         std::sync::Mutex<RapidHashMap<String, (String, Arc<gents_session::exec::FailedJobOwner>)>>,
     >,
-    task_hook_records: crate::call::task_hooks::TaskHookRecordStore,
+    task_hook_records: gents_tools::task_hooks::TaskHookRecordStore,
     service_admission: gents_store::service::RuntimeServiceAdmission,
     #[cfg(test)]
     stop_release_observer: Option<Arc<nuclei::sync::Notify>>,
@@ -179,11 +179,11 @@ impl BackgroundExecutionRegistry {
     }
 
     pub fn with_task_hook_records(mut self, dir: PathBuf) -> Self {
-        self.task_hook_records = crate::call::task_hooks::TaskHookRecordStore::durable(dir);
+        self.task_hook_records = gents_tools::task_hooks::TaskHookRecordStore::durable(dir);
         self
     }
 
-    pub fn task_hook_records(&self) -> &crate::call::task_hooks::TaskHookRecordStore {
+    pub fn task_hook_records(&self) -> &gents_tools::task_hooks::TaskHookRecordStore {
         &self.task_hook_records
     }
 

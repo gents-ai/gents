@@ -1,6 +1,6 @@
 use super::*;
 use gents_automation::test_support::self_config::*;
-use gents_toolcalls::test_support::self_config::{config_call, node_identity};
+use gents_plugin_exec::test_support::self_config::{config_call, node_identity};
 use gents_tools::builtin::self_config::test_support::{
     agent_inspect, agent_request, anchored_request, backend_request, tools_request,
 };
@@ -562,7 +562,7 @@ async fn foreign_root_access_checks_all_covering_roots_and_parent_node_read() {
 #[nuclei::test]
 async fn pack_install_uses_current_node_and_inference_chain() {
     let (home, plugins) =
-        gents_toolcalls::test_support::home_with_fixture_pack("plugin_documents_fixture");
+        gents_plugin_exec::test_support::home_with_fixture_pack("plugin_documents_fixture");
     let (fixture, tools) = signed_pack_tool("pack-install", plugins).await;
     let node_did = fixture.node_did();
     let coordinator = fixture.install_sibling("coordinator").await;
@@ -879,7 +879,7 @@ async fn pack_install_uses_current_node_and_inference_chain() {
 #[nuclei::test]
 async fn pack_documents_install_and_release_documents_dependencies() {
     let (home, plugins) =
-        gents_toolcalls::test_support::home_with_fixture_pack("dependent_fixture");
+        gents_plugin_exec::test_support::home_with_fixture_pack("dependent_fixture");
     let (_fixture, directory) =
         gents_pack::test_support::fixture_pack_copy("dependee_fixture", &json!({}));
     let (bytes, _) = gents_pack::pack::archive::pack_dir(&directory).unwrap();
@@ -939,7 +939,7 @@ async fn pack_document_installation_uses_existing_lifecycle() {
         serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
     manifest.as_object_mut().unwrap().remove("schemas");
     std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
-    let (home, plugins) = gents_toolcalls::test_support::home_with_pack_dir(&directory);
+    let (home, plugins) = gents_plugin_exec::test_support::home_with_pack_dir(&directory);
     let (fixture, tools) = signed_pack_tool("inspect-documents-pack", plugins).await;
     let did = fixture.db.node_identity.did();
     let slot = format!("worker={}:inference", fixture.agent_did());

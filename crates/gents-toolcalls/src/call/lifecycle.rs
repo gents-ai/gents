@@ -153,7 +153,7 @@ pub struct ToolCallLifecycle {
     plugin_receipt: Option<gents_protocol::plugin::PluginExecutionReceipt>,
     /// Data writes a plugin tool returned beside its output; committed with a
     /// Completed terminal and discarded by any other.
-    plugin_writes: Option<delivery::PluginToolWrites>,
+    plugin_writes: Option<gents_plugin_exec::tool::PluginToolWrites>,
     /// Model-facing refusal text persisted when deferred plugin writes failed
     /// and rolled back a `Completed` terminal into `Failed`.
     plugin_writes_refusal: Option<String>,
@@ -291,7 +291,9 @@ impl ToolCallLifecycle {
         writes: Option<gents_loop::live_output::DeferredToolWrites>,
     ) {
         if let Some(writes) = writes.as_ref() {
-            if let Some(pending) = writes.downcast_ref::<delivery::PluginToolWrites>() {
+            if let Some(pending) =
+                writes.downcast_ref::<gents_plugin_exec::tool::PluginToolWrites>()
+            {
                 self.plugin_writes = Some(pending.clone());
             }
             if let Some(changes) =
@@ -399,6 +401,10 @@ impl ToolCallLifecycle {
 
     pub fn actor(&self) -> &identity::Did {
         &self.actor
+    }
+
+    pub(crate) fn agent_signer(&self) -> Option<gents_store::identity::ManagedAgentSigner> {
+        self.agent_signer.clone()
     }
 
     pub(crate) fn node(&self) -> &std::sync::Arc<defra_node::Node> {

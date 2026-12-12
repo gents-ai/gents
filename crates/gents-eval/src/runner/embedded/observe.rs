@@ -764,8 +764,7 @@ mod tests {
         use gents_session::request::streaming::DefraStreamWriter;
         use gents_store::identity::NodeIdentity;
         use gents_toolcalls::call::lifecycle::admission_fixture::{
-            pending_client_fixture_request, publish_accepted_on_claimed_request,
-            AcceptedFixtureCall,
+            publish_accepted_on_claimed_request, AcceptedFixtureCall,
         };
         let db = crate::support::trial_store("observe-evidence").await;
         let signed_home =
@@ -799,7 +798,7 @@ mod tests {
             "2026-01-01T00:00:00Z".to_owned(),
             gents_protocol::request_admission::AgentRequestAdmissionRecord::client(user.did()),
         );
-        let mut request = pending_client_fixture_request(
+        let mut request = gents_session::test_support::pending_client_fixture_request(
             &db.node,
             &client,
             db.node_identity.clone(),

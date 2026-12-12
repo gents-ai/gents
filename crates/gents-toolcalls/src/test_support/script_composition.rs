@@ -86,7 +86,7 @@ pub fn host_call_tool(wat: &str) -> (tempfile::TempDir, Box<dyn ToolDyn>, String
     let (home, mut record) = installed_plugin(wat, None);
     record.declaration.host_imports = vec![gents_pack::pack::HostImport::HostCall];
     gents_pack::plugin::store::write_record(home.path(), &record).unwrap();
-    let executor = Arc::new(crate::plugin::executor::PluginExecutor::new(Some(
+    let executor = Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
         home.path().to_owned(),
     )));
     let selected = gents_documents::PluginToolRef {
@@ -96,7 +96,7 @@ pub fn host_call_tool(wat: &str) -> (tempfile::TempDir, Box<dyn ToolDyn>, String
         input_fields: Vec::new(),
         job: None,
     };
-    let tool = crate::plugin::tool::PluginTool::resolve(executor, &selected, None).unwrap();
+    let tool = gents_plugin_exec::tool::PluginTool::resolve(executor, &selected, None).unwrap();
     (home, Box::new(tool), record.digest)
 }
 
@@ -151,12 +151,12 @@ pub async fn guest_stopped(digest: &str, within: std::time::Duration) {
 
 /// Resolves once no guest of `digest` occupies a worker thread.
 pub async fn guest_released(digest: &str) {
-    crate::plugin::host_calls::live::released(digest).await;
+    gents_plugin_exec::host_calls::live::released(digest).await;
 }
 
 /// The compute allowance of each running guest of `digest`.
 pub async fn guest_allowances(digest: &str) -> Vec<std::time::Duration> {
-    crate::plugin::host_calls::live::started(digest).await
+    gents_plugin_exec::host_calls::live::started(digest).await
 }
 
 pub fn spinning_wat(name: &str, host_calls: bool) -> String {
@@ -219,7 +219,7 @@ pub async fn spawn_spinner(
     let id = receipt["tool_call_id"].as_str().unwrap().to_owned();
     nuclei::time::timeout(
         std::time::Duration::from_secs(30),
-        crate::plugin::host_calls::live::started(&digest),
+        gents_plugin_exec::host_calls::live::started(&digest),
     )
     .await
     .expect("the guest started");

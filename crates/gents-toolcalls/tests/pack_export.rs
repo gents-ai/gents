@@ -245,8 +245,7 @@ async fn a_plugin_built_on_the_node_exports_as_the_packs_plugin_and_runs_where_i
         live["Tools"][0]["integrations"]["plugins"][0]["plugin"], "fixture/double",
         "{live}"
     );
-    let executor =
-        gents_toolcalls::plugin::executor::PluginExecutor::new(Some(home.path().to_owned()));
+    let executor = gents_plugin_exec::executor::PluginExecutor::new(Some(home.path().to_owned()));
     let installed = executor.resolve("fixture/double", None).unwrap();
     let call = executor
         .call(

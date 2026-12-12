@@ -109,7 +109,7 @@ GROUPS = [
         "gents-store", "gents-documents", "gents-inference", "gents-p2p", "gents-pack",
     ], timeout=90),
     Group("session", "portable", [
-        "gents-session", "gents-tools", "gents-toolcalls", "gents-automation", "gents-observe",
+        "gents-session", "gents-tools", "gents-plugin-exec", "gents-toolcalls", "gents-automation", "gents-observe",
     ], timeout=120),
     Group("runtime", "portable", ["gents", "gents-eval"], timeout=150, macos="runtime"),
     # CLI tests spawn Cargo for plugin builds, which must not inherit the
@@ -825,6 +825,7 @@ PORTABLE_PARTITION_WEIGHTS = {
     "gents-pack": 410,
     "gents-documents": 265,
     "gents-observe": 220,
+    "gents-plugin-exec": 220,
     "gents-lean-vocab": 205,
     "gents-loop": 130,
     "gents-protocol": 125,

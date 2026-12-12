@@ -1,5 +1,6 @@
 #[cfg(test)]
 pub(crate) mod identity;
+pub mod loop_stream;
 pub mod observers;
 #[cfg(test)]
 pub(crate) mod readiness;

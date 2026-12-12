@@ -13,10 +13,10 @@ path = "tests/integration.rs"
 
 [features]
 default = ["defra-node/http", "defra-node/p2p", "defra-node/wasmtime-runtime"]
-typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-inference/typescript", "gents-pack/typescript", "gents-session/typescript", "gents-tools/typescript", "gents-toolcalls/typescript"]
-live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e", "gents-inference/live-e2e", "gents-pack/live-e2e", "gents-session/live-e2e", "gents-tools/live-e2e", "gents-toolcalls/live-e2e"]
-test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard", "gents-inference/test-home-guard", "gents-pack/test-home-guard", "gents-session/test-home-guard", "gents-tools/test-home-guard", "gents-toolcalls/test-home-guard"]
-test-fixtures = ["gents-loop/test-fixtures", "dep:gents-lean-vocab", "test-home-guard", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures", "gents-pack/test-fixtures", "gents-session/test-fixtures", "gents-tools/test-fixtures", "gents-toolcalls/test-fixtures"]
+typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-inference/typescript", "gents-pack/typescript", "gents-session/typescript", "gents-tools/typescript", "gents-plugin-exec/typescript"]
+live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e", "gents-inference/live-e2e", "gents-pack/live-e2e", "gents-session/live-e2e", "gents-tools/live-e2e", "gents-plugin-exec/live-e2e"]
+test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard", "gents-inference/test-home-guard", "gents-pack/test-home-guard", "gents-session/test-home-guard", "gents-tools/test-home-guard", "gents-plugin-exec/test-home-guard"]
+test-fixtures = ["gents-loop/test-fixtures", "dep:gents-lean-vocab", "test-home-guard", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures", "gents-pack/test-fixtures", "gents-session/test-fixtures", "gents-tools/test-fixtures", "gents-plugin-exec/test-fixtures"]
 
 [dependencies]
 nuclei.workspace = true
@@ -27,7 +27,7 @@ gents-inference.workspace = true
 gents-pack.workspace = true
 gents-session.workspace = true
 gents-tools.workspace = true
-gents-toolcalls.workspace = true
+gents-plugin-exec.workspace = true
 acp.workspace = true
 db.workspace = true
 document.workspace = true
@@ -70,7 +70,7 @@ gents-inference = { workspace = true, features = ["test-fixtures"] }
 gents-pack = { workspace = true, features = ["test-fixtures"] }
 gents-session = { workspace = true, features = ["test-fixtures"] }
 gents-tools = { workspace = true, features = ["test-fixtures"] }
-gents-toolcalls = { workspace = true, features = ["test-fixtures"] }
+gents-plugin-exec = { workspace = true, features = ["test-fixtures"] }
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
 gents-callback-fixture-create-workspace = { path = "../gents-callbacks/fixture_create_workspace" }

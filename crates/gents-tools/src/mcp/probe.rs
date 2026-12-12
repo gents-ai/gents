@@ -18,7 +18,7 @@ pub async fn enabled_services(
     service_id: Option<&str>,
 ) -> anyhow::Result<Vec<gents_documents::ToolServiceRegistry>> {
     let services = access
-        .read_view(&super::views::Services {
+        .read_view(&gents_documents::views::mcp::Services {
             node_did,
             service_id: service_id.map(str::trim),
             enabled_only: true,

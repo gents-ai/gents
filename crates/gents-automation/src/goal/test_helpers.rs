@@ -1,7 +1,7 @@
 use gents_store::config_client::{ConfigAccess, NodePermission};
 use gents_store::graphql::escape_graphql_string;
 
-pub(crate) async fn grant_node_permissions(
+pub async fn grant_node_permissions(
     admin: &ConfigAccess,
     actor: &::identity::Did,
     permissions: impl IntoIterator<Item = NodePermission>,
@@ -14,14 +14,9 @@ pub(crate) async fn grant_node_permissions(
     }
 }
 
-#[cfg(test)]
 /// Goal rows carry document ACP, so their signed blocks are read as the
 /// owning actor; the node's own caller holds no relation to them.
-pub(crate) async fn verified_block_signer_did(
-    node: &defra_node::Node,
-    reader: &str,
-    cid: &str,
-) -> String {
+pub async fn verified_block_signer_did(node: &defra_node::Node, reader: &str, cid: &str) -> String {
     use gents_store::node_scope::ContextCalls as _;
     let (block, signature) = node
         .authorized_signed_block_bytes_by(cid, reader)
@@ -34,7 +29,7 @@ pub(crate) async fn verified_block_signer_did(
         .unwrap_or_else(|error| panic!("verify {cid}: {error}"))
 }
 
-pub(crate) async fn update_goal_fields(
+pub async fn update_goal_fields(
     access: &ConfigAccess,
     goal: &crate::goal::GoalDocument,
     fields: &str,

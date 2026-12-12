@@ -11,8 +11,8 @@ use super::*;
 use gents_documents::source_workspace::{
     create_receipt, find_workspace, SourceKind, SourceReceiptDocument,
 };
+use gents_plugin_exec::test_support::self_config::SelfConfigFixture;
 use gents_store::config_client::NodePermission;
-use gents_toolcalls::test_support::self_config::SelfConfigFixture;
 use gents_tools::builtin::schema_help::{SchemaParams, SchemaTool};
 
 /// Every sealed build under `home` whose name ends in `extension`.

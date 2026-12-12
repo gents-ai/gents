@@ -484,7 +484,7 @@ pub async fn load_latest_session_request_context(
     requester_did: Option<&str>,
     session_id: &str,
 ) -> anyhow::Result<Option<LoadedRequestContext>> {
-    let rows = gents_tools::native::load_latest_session_context_calls(
+    let rows = gents_session::views::context_calls::load_latest_session_context_calls(
         access,
         node_did,
         requester_did,

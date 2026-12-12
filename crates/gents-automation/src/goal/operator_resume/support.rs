@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 pub const SESSION: &str = "contract-session";
-pub(crate) const PARENT: &str = "contract-parent";
+pub const PARENT: &str = "contract-parent";
 pub(crate) const PROFILE: &str = "contract-behavior:inference";
 
 pub struct ClaudeAccounts {
@@ -1193,12 +1193,10 @@ impl Fixture {
             "children":children,"tokens_used":g.tokens_used.unwrap_or(0),"token_budget":g.token_budget})
     }
 }
-#[cfg(test)]
-pub(crate) async fn execute(access: &ConfigAccess, query: &str) {
+pub async fn execute(access: &ConfigAccess, query: &str) {
     access.write("test.goal.fixture", query).await.unwrap();
 }
-#[cfg(test)]
-pub(crate) async fn request_rows(access: &ConfigAccess) -> Vec<AgentRequestRow> {
+pub async fn request_rows(access: &ConfigAccess) -> Vec<AgentRequestRow> {
     let response = access.execute(&format!("{{ AgentRequest(order: [{{ created_at: DESC }}, {{ request_id: DESC }}]) {{ {SIGNED_REQUEST_FIELDS} }} }}")).await.unwrap();
     serde_json::from_value(response["data"]["AgentRequest"].clone()).unwrap()
 }

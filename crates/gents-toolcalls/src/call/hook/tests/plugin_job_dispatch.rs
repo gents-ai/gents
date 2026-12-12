@@ -3,12 +3,12 @@ use crate::background::job::driver::{settle_plugin_job, JobDriver, JobRuntime, S
 use crate::background::job::records::{read_pin, read_progress, read_step_state, write_pin_in_txn};
 use crate::background::job::JobBinding;
 use crate::call::lifecycle::admission_fixture::fixture_job_pin;
-use crate::plugin::executor::PluginExecutor;
 use crate::test_support::live_settings;
 use defra_node::Node as EmbeddedNode;
 use gents_pack::pack::{write_home_install, HomePackInstall, InstalledVia};
 use gents_pack::plugin::store;
 use gents_pack::plugin::test_fixtures::installed_plugin;
+use gents_plugin_exec::executor::PluginExecutor;
 use gents_protocol::job::keys::{job_session_id, job_spawn_key};
 use gents_protocol::job::{
     DynamicMode, JobPin, JobPolicy, JobState, PluginDataDeclaration, PluginJobDeclaration,

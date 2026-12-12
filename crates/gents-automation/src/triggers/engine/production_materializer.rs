@@ -23,13 +23,13 @@ type ResolvedAgent = (
     Arc<dyn gents_store::identity::NodeIdentity>,
 );
 
-pub(crate) struct ProductionMaterializer {
+pub struct ProductionMaterializer {
     node: Arc<EmbeddedNode>,
     snapshot_rx: watch::Receiver<Arc<ActiveRuntimeSnapshot>>,
 }
 
 impl ProductionMaterializer {
-    pub(crate) fn new(
+    pub fn new(
         node: Arc<EmbeddedNode>,
         snapshot_rx: watch::Receiver<Arc<ActiveRuntimeSnapshot>>,
     ) -> Self {

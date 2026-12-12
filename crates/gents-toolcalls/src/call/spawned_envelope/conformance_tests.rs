@@ -41,7 +41,7 @@ enum Cancel {
     Fresh,
 }
 
-use crate::test_support::doubles::CapturedEffects;
+use gents_plugin_exec::test_support::doubles::CapturedEffects;
 
 struct World {
     parent_deadline: DateTime<Utc>,
@@ -158,7 +158,7 @@ impl World {
                     CancellationToken::new(),
                     ProcessRecorder::new(|_| {}),
                 ),
-                Path::Plugin => match crate::plugin::tool_calls::Session::for_call(true, &parent)
+                Path::Plugin => match gents_plugin_exec::tool_calls::Session::for_call(true, &parent)
                 {
                     Some(mut session) => {
                         session.call("child", Default::default()).await.unwrap();
@@ -171,7 +171,7 @@ impl World {
                         serde_json::json!({"hook_id": "hook", "phase": "before", "command": ["true"]}),
                     )
                     .unwrap();
-                    let request = crate::call::task_hooks::hook_exec_request(
+                    let request = gents_tools::task_hooks::hook_exec_request(
                         &hook,
                         std::env::temp_dir(),
                         self.admitted_deadline,

@@ -2,6 +2,7 @@ use super::*;
 use crate::goal::test_helpers::grant_node_permissions;
 use crate::test_support::doubles::NativeReader;
 use gents_store::config_client::ConfigAccess;
+use gents_store::graphql::escape_graphql_string;
 use std::io::Write;
 
 fn model(facts: &[ReuseFacts]) -> Vec<bool> {

@@ -22,13 +22,13 @@ use super::output::{guest_state_of, progress_of, scratch_of, settlement_of, writ
 use super::rows::{load_lifecycle, read_lifecycle_state, read_step_row, read_step_row_in_txn};
 use super::settle::settle_plugin_job_in_txn;
 use super::{step_failure, JobRuntime, StepFailure};
+use crate::background::job::job_calls::JobCaller;
 use crate::background::status::ProcessControlScope;
 use crate::call::lifecycle::{PluginJobTerminal, ToolCallLifecycle};
-use crate::plugin::data::{DataCaller, StampContext};
-use crate::plugin::job_calls::JobCaller;
 use gents_documents::plugin_coordinate::parse_coordinate;
 use gents_pack::plugin::store::{InstalledPlugin, PublishedPluginReadError};
 use gents_pack::plugin::GuestTrap;
+use gents_plugin_exec::data::{DataCaller, StampContext};
 use gents_protocol::job::keys::job_session_id;
 use gents_protocol::request_lifecycle::SessionMessageCause;
 use gents_protocol::session::SessionScope;
@@ -196,7 +196,7 @@ async fn try_step_on(
                 &caller.node_did,
                 agent_identity.did(),
             )?),
-            jobs,
+            jobs.into_host(),
             &gents_loop::tool::ToolCallEnvelope::default(),
         )
         .await;
@@ -474,7 +474,7 @@ async fn step_transaction(
         let agent_identity =
             runtime.agent_identity(&input.caller.node_did, &input.caller.agent_did)?;
         let actor = ::identity::Did::new(agent_identity.did().to_owned())?;
-        crate::plugin::application_write::apply_plugin_writes_in_txn(
+        gents_plugin_exec::application_write::apply_plugin_writes_in_txn(
             txn,
             &actor,
             &grant,

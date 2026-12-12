@@ -278,25 +278,7 @@ pub(super) fn bounded_tool_result_with_presentation(
 }
 
 pub fn json_string(value: serde_json::Value) -> String {
-    gents_session::session::output_render::render(
-        &value,
-        &[
-            "output",
-            "result",
-            "processes",
-            "entries",
-            "sessions",
-            "agents",
-            "message",
-            "status",
-            "process",
-            "error",
-            "next_call",
-            "next_offset",
-            "ok",
-        ],
-    )
-    .expect("JSON values serialize")
+    gents_session::goal_tools::json_string(value)
 }
 
 pub(super) fn json_envelope_with_bounded_result(

@@ -5,4 +5,3 @@ pub mod pool;
 pub mod probe;
 pub mod registry;
 pub mod server;
-pub mod views;

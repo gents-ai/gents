@@ -45,6 +45,10 @@ const ACCESS_HOLDER_FAMILIES: &[(&str, &str)] = &[
     ("gents-service", "access_classification_service_wrapped"),
     ("gents-tools", "access_classification_tools_wrapped"),
     ("gents-eval", "access_classification_eval_wrapped"),
+    (
+        "gents-plugin-exec",
+        "access_classification_plugin_exec_wrapped",
+    ),
     ("gents-toolcalls", "access_classification_toolcalls_wrapped"),
     (
         "gents-desktop-core",

@@ -199,7 +199,7 @@ pub(in crate::runtime::agent::runtime) async fn validate_startup_snapshot(
 async fn resolve_tool_surfaces(
     node: &std::sync::Arc<defra_node::Node>,
     agents: &[gents_tools::surface::AgentWithTools],
-    plugins: &gents_toolcalls::plugin::executor::PluginExecutor,
+    plugins: &gents_plugin_exec::executor::PluginExecutor,
 ) -> Result<RapidHashMap<String, Arc<ToolSurface>>> {
     let mut tool_surfaces = RapidHashMap::with_capacity(agents.len());
     for agent in agents {
