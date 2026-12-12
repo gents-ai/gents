@@ -3,11 +3,11 @@ use std::path::Path;
 use anyhow::Result;
 use serde_json::json;
 
-use crate::cli::args::PackBuildArgs;
+use crate::args::PackBuildArgs;
 
-pub(crate) use gents_pack::pack::authoring::BuildReport;
+pub use gents_pack::pack::authoring::BuildReport;
 
-pub(crate) const BUILDER_ID: &str = concat!("gents-cli/", env!("CARGO_PKG_VERSION"));
+pub const BUILDER_ID: &str = concat!("gents-cli/", env!("CARGO_PKG_VERSION"));
 
 struct CliPluginCompiler;
 
@@ -17,34 +17,34 @@ impl gents_pack::pack::authoring::PluginCompiler for CliPluginCompiler {
     }
 
     fn load_and_validate(&self, owner: &str, dir: &Path) -> Result<()> {
-        crate::commands::afterburner_build::load_and_validate(owner, dir).map(|_| ())
+        crate::afterburner_build::load_and_validate(owner, dir).map(|_| ())
     }
 
     fn compile(&self, owner: &str, dir: &Path, out_path: &Path) -> Result<()> {
-        let package = crate::commands::afterburner_build::load_and_validate(owner, dir)?;
-        crate::commands::afterburner_build::compile(owner, dir, package, out_path)
+        let package = crate::afterburner_build::load_and_validate(owner, dir)?;
+        crate::afterburner_build::compile(owner, dir, package, out_path)
     }
 }
 
-pub(crate) fn dispatch(args: PackBuildArgs) -> Result<()> {
+pub fn dispatch(args: PackBuildArgs) -> Result<()> {
     if args.all {
         let reports = build_all(Path::new("packs"))?;
-        return crate::print_json(&json!({ "packs": reports }));
+        return crate::report::print_json(&json!({ "packs": reports }));
     }
     let dir = args.dir.unwrap_or_else(|| Path::new(".").to_path_buf());
     let report = build_pack(&dir, args.out.as_deref())?;
-    crate::print_json(&serde_json::to_value(report)?)
+    crate::report::print_json(&serde_json::to_value(report)?)
 }
 
-pub(crate) fn build_all(root: &Path) -> Result<Vec<BuildReport>> {
+pub fn build_all(root: &Path) -> Result<Vec<BuildReport>> {
     gents_pack::pack::authoring::build_all(root, &CliPluginCompiler, |_| Ok(None))
 }
 
-pub(crate) fn build_pack(dir: &Path, out: Option<&Path>) -> Result<BuildReport> {
+pub fn build_pack(dir: &Path, out: Option<&Path>) -> Result<BuildReport> {
     gents_pack::pack::authoring::build_pack(dir, &CliPluginCompiler, out)
 }
 
-pub(crate) fn build_plugin(
+pub fn build_plugin(
     dir: &Path,
     manifest: &gents_pack::pack::PackManifest,
     plugin: &gents_pack::pack::PackPlugin,
@@ -52,7 +52,7 @@ pub(crate) fn build_plugin(
     gents_pack::pack::authoring::build_plugin(dir, manifest, plugin, &CliPluginCompiler)
 }
 
-pub(crate) fn plugin_entry(language: &str) -> Option<&'static str> {
+pub fn plugin_entry(language: &str) -> Option<&'static str> {
     gents_pack::pack::authoring::plugin_entry(language)
 }
 
@@ -79,55 +79,6 @@ mod tests {
             serde_json::to_vec_pretty(&manifest).unwrap(),
         )
         .unwrap();
-    }
-
-    #[test]
-    fn an_unchanged_plugin_is_not_recompiled() {
-        let root = tempfile::tempdir().unwrap();
-        let dir = root.path().join("format_check");
-        super::super::scaffold::scaffold(
-            &dir,
-            "format_check",
-            &crate::cli::PackScaffoldArgs {
-                namespace: "acme".into(),
-                template: Some(crate::cli::PackTemplate::PluginTool),
-                language: None,
-                ux: false,
-            },
-        )
-        .unwrap();
-        let _guard = crate::commands::afterburner_build::compile_lock()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let artifact = dir.join("plugins/format_check.afb");
-        build_pack(&dir, Some(&root.path().join("a.pack"))).unwrap();
-        let first = std::fs::metadata(&artifact).unwrap().modified().unwrap();
-        build_pack(&dir, Some(&root.path().join("b.pack"))).unwrap();
-        assert_eq!(
-            std::fs::metadata(&artifact).unwrap().modified().unwrap(),
-            first,
-            "unchanged source must not be recompiled"
-        );
-
-        let stamp = dir.join("target/plugins/format_check/target/gents-build.stamp");
-        let recorded = std::fs::read_to_string(&stamp).unwrap();
-        let other_builder = recorded.replacen(super::BUILDER_ID, "gents-cli/0.0.0-other", 1);
-        assert_ne!(recorded, other_builder, "the stamp records the builder");
-        std::fs::write(&stamp, other_builder).unwrap();
-        build_pack(&dir, Some(&root.path().join("b2.pack"))).unwrap();
-        let rebuilt = std::fs::metadata(&artifact).unwrap().modified().unwrap();
-        assert_ne!(rebuilt, first, "another compiler's artifact is rebuilt");
-        let first = rebuilt;
-
-        let source = dir.join("plugins/format_check/source/main.rs");
-        let edited = std::fs::read_to_string(&source).unwrap() + "\n// edited\n";
-        std::fs::write(&source, edited).unwrap();
-        build_pack(&dir, Some(&root.path().join("c.pack"))).unwrap();
-        assert_ne!(
-            std::fs::metadata(&artifact).unwrap().modified().unwrap(),
-            first,
-            "an edited source is rebuilt"
-        );
     }
 
     #[test]
@@ -180,8 +131,7 @@ mod tests {
     }
 
     fn committed_job_fixture_path() -> std::path::PathBuf {
-        crate::commands::pack::test_support::fixture_dir("job_plugin_fixture")
-            .join("plugins/job_fixture.afb")
+        crate::test_support::fixture_dir("job_plugin_fixture").join("plugins/job_fixture.afb")
     }
 
     const JOB_FIXTURE_BUILD_ROOT: &str = "GENTS_JOB_FIXTURE_BUILD_ROOT";
@@ -257,12 +207,12 @@ mod tests {
     }
 
     fn build_job_fixture() -> Vec<u8> {
-        let _guard = crate::commands::afterburner_build::compile_lock()
+        let _guard = crate::test_support::compile_lock()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let tmp = tempfile::tempdir().unwrap();
-        crate::commands::pack::test_support::copy_tree(
-            &crate::commands::pack::test_support::fixture_dir("job_plugin_fixture"),
+        crate::test_support::copy_tree(
+            &crate::test_support::fixture_dir("job_plugin_fixture"),
             tmp.path(),
         )
         .unwrap();

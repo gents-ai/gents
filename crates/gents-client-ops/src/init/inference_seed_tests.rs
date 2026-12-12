@@ -19,7 +19,11 @@ fn parse_case(case: &family::SeedInput) -> InitArgs {
             argv.extend([flag.to_string(), value]);
         }
     }
-    let Some(Command::Init(args)) = Cli::try_parse_from(argv).unwrap().command else {
+    let crate::runtime_cli::RuntimeCommand::Init(args) =
+        crate::runtime_cli::RuntimeCli::try_parse_from(argv)
+            .unwrap()
+            .command
+    else {
         panic!("expected init");
     };
     assert_eq!(case.local_default, crate::DEFAULT_INIT_MODEL_NAME);
@@ -27,7 +31,7 @@ fn parse_case(case: &family::SeedInput) -> InitArgs {
         args.preset_default_model_name(),
         case.preset_default.as_deref()
     );
-    args
+    *args
 }
 
 macro_rules! generated_initial_inference_shards {
@@ -196,7 +200,8 @@ async fn replay_case(
 
 #[nuclei::test]
 async fn provider_selection_after_unconfigured_init_uses_the_discovered_limits() -> Result<()> {
-    let Some(Command::Init(args)) = Cli::try_parse_from(["gents", "init", "--engineer"])?.command
+    let crate::runtime_cli::RuntimeCommand::Init(args) =
+        crate::runtime_cli::RuntimeCli::try_parse_from(["gents", "init", "--engineer"])?.command
     else {
         panic!("expected init");
     };

@@ -45,7 +45,7 @@ heap-profiling = ["dep:tikv-jemallocator"]
 # Release builds enable it (`make release-cli` and the release workflows);
 # workspace builds and tests leave it off because it adds the Vera node and
 # its consensus library to the build.
-vera = ["gents-host/vera"]
+vera = ["gents-host/vera", "gents-client-ops/vera"]
 
 [dependencies]
 gents-eval.workspace = true
@@ -64,6 +64,7 @@ gents-claude-login.workspace = true
 gents-desktop-core.workspace = true
 gents-service.workspace = true
 gents-host.workspace = true
+gents-client-ops.workspace = true
 gents = { path = "../gents" }
 gents-store = { workspace = true }
 gents-documents = { workspace = true }
@@ -109,30 +110,7 @@ tempfile = "3"
 tar = "0.4"
 notify = { version = "8.2", default-features = false, features = ["macos_kqueue"] }
 wait-timeout = "0.2"
-
-# `gents config pack build` (src/commands/pack/build.rs) compiles a tool's source
-# through Afterburner's own compiler rather than growing a second one:
-# `dispatch_compile` covers Ruby via wasi-vfs, Python to an emscripten-pyodide
-# bundle, Rust/Go/C/C++ via their native toolchains, and non-sealed JS/TS;
-# sealed JS/TS plugins bundle in-process for Afterburner's embedded QuickJS.
-# `cli::compile` sits behind the `bin` feature. Pinned to the same rev as the afterburner-*
-# crates in crates/gents/Cargo.toml so all of them agree on the
-# `.afb`/`Manifold` wire shapes.
-afterburner = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1", default-features = false, features = [
-    "bin",
-] }
-# The package loader `dispatch_compile` expects (`pkg::LocalPackage`):
-# `burn compile` loads a tool's source the same way, so this reuses that
-# loader instead of hand-rolling a second `afb.toml` reader.
-#
-# Pinned to the same rev as `afterburner` above: `dispatch_compile` takes a
-# `pkg::LocalPackage` from this crate, and two instances of it at different
-# revs are different types to the compiler.
 afterburner-cloud = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" }
-# Parses a plugin module ahead of Afterburner's lowering
-# (src/commands/afterburner_build/exports.rs). Pinned to the oxc Afterburner
-# builds with, so the workspace links one oxc.
-oxc = { version = "=0.127.0", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = { version = "3.7.0", features = ["OSX_10_15"] }
@@ -165,6 +143,7 @@ jsonschema = { version = "0.46.5", default-features = false }
 gents = { path = "../gents", features = ["test-fixtures", "typescript"] }
 gents-service = { workspace = true, features = ["test-home-guard"] }
 gents-host = { workspace = true, features = ["test-fixtures"] }
+gents-client-ops = { workspace = true, features = ["test-fixtures"] }
 gents-session = { workspace = true, features = ["test-fixtures"] }
 gents-pack = { workspace = true, features = ["test-fixtures"] }
 ctor = "0.2"

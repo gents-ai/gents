@@ -5,9 +5,9 @@ use anyhow::{Context, Result};
 use gents_pack::pack::{PackChangeError, RemoveReport};
 use serde_json::{json, Value};
 
-use crate::cli::PackRemoveArgs;
+use crate::args::PackRemoveArgs;
 
-pub(crate) async fn remove_value(args: PackRemoveArgs) -> Result<Value, PackChangeError> {
+pub async fn remove_value(args: PackRemoveArgs) -> Result<Value, PackChangeError> {
     let (namespace, name) = gents_pack::pack::registry::split_pack_coordinate(&args.package);
     let coordinate = format!("{namespace}/{name}");
     let home = gents_service::home_state::resolve_home_dir(args.scope.home.as_deref());
@@ -67,8 +67,8 @@ pub(crate) async fn remove_value(args: PackRemoveArgs) -> Result<Value, PackChan
     result
 }
 
-pub(crate) async fn remove(args: PackRemoveArgs) -> Result<(), PackChangeError> {
-    Ok(crate::print_json(&remove_value(args).await?)?)
+pub async fn remove(args: PackRemoveArgs) -> Result<(), PackChangeError> {
+    Ok(crate::report::print_json(&remove_value(args).await?)?)
 }
 
 fn augment_report(
@@ -118,7 +118,7 @@ pub(super) static REMOVAL_TEST_PAUSE: std::sync::Mutex<Option<std::sync::Arc<Rem
 /// This preflight observes one document snapshot. The post-removal
 /// PackInstallation notification remains required for configuration changes
 /// racing the filesystem operation.
-pub(crate) async fn ensure_home_plugins_unreferenced(
+pub async fn ensure_home_plugins_unreferenced(
     home: &Path,
     plugins: &BTreeSet<String>,
     guard: &gents_pack::plugin::store::StoreGuard,
@@ -162,14 +162,14 @@ pub(crate) async fn ensure_home_plugins_unreferenced(
     result
 }
 
-pub(crate) async fn remove_home_install(home: &Path, coordinate: &str) -> Result<Value> {
+pub async fn remove_home_install(home: &Path, coordinate: &str) -> Result<Value> {
     let guard = gents_pack::plugin::store::StoreWriter::Offline(home.to_owned())
         .lock_until(nuclei::time::Instant::now() + gents_pack::plugin::store::LEASE_WAIT)
         .await?;
     remove_home_install_with_guard(home, coordinate, guard).await
 }
 
-pub(crate) async fn remove_home_install_with_guard(
+pub async fn remove_home_install_with_guard(
     home: &Path,
     coordinate: &str,
     guard: gents_pack::plugin::store::StoreGuard,

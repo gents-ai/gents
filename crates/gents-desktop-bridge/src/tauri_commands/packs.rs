@@ -6,8 +6,8 @@ use tauri::State;
 use ts_rs::TS;
 
 use crate::state::{current_core, DesktopAppState};
+use gents_client_ops::packs;
 use gents_protocol::operations::pack::EditedDocuments;
-use gents_server::packs;
 use gents_store::client_error::BridgeError;
 use gents_store::client_error::BridgeErrorCode;
 
@@ -619,9 +619,9 @@ mod tests {
         let home = root.path().join("node");
         let desktop = root.path().join("desktop");
         let expected_url = registry.uri();
-        gents_server::server_host::ensure_standard_home(
+        gents_client_ops::server_host::ensure_standard_home(
             &gents_store::test_support::test_edge(),
-            gents_server::server_host::ProvisionOptions {
+            gents_client_ops::server_host::ProvisionOptions {
                 home: home.clone(),
                 desktop_root: desktop.clone(),
                 node_name: "local".into(),
@@ -640,9 +640,9 @@ mod tests {
         );
 
         // Re-provisioning without an explicit registry keeps the home's recorded one.
-        gents_server::server_host::ensure_standard_home(
+        gents_client_ops::server_host::ensure_standard_home(
             &gents_store::test_support::test_edge(),
-            gents_server::server_host::ProvisionOptions {
+            gents_client_ops::server_host::ProvisionOptions {
                 home: home.clone(),
                 desktop_root: desktop,
                 node_name: "local".into(),

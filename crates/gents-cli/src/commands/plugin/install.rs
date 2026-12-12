@@ -132,7 +132,7 @@ pub(crate) async fn install(args: PluginInstallArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::pack::registry::tests::serve_fake_pack;
+    use gents_client_ops::test_support::serve_fake_pack;
     use std::sync::atomic::Ordering;
 
     use super::super::store;

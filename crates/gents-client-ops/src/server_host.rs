@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use clap::Parser;
 use gents_service::args::ToolCeilingArg;
 
-use crate::cli::{Cli, Command};
+use crate::runtime_cli::{RuntimeCli, RuntimeCommand};
 
 #[derive(Debug, Clone)]
 pub struct ProvisionOptions {
@@ -97,16 +97,18 @@ async fn ensure_standard_home_inner(
     {
         argv.extend(["--registry".to_string(), registry]);
     }
-    let cli = Cli::try_parse_from(argv).context("building standard Gents provision request")?;
-    let Some(Command::Init(mut args)) = cli.command else {
+    let cli =
+        RuntimeCli::try_parse_from(argv).context("building standard Gents provision request")?;
+    let RuntimeCommand::Init(mut args) = cli.command else {
         unreachable!("standard provision argv must parse as init")
     };
     args.no_default_packs = !options.default_packs;
-    let initialized = crate::commands::init::init_home_with_core_packs(
-        args,
+    let initialized = crate::init::init_home_with_core_packs(
+        *args,
         gents_pack::pack::core_packs::StarterBundle::embedded(),
         archives,
-        crate::commands::init::default_packs::InitEntryPoint::Desktop,
+        crate::init::default_packs::InitEntryPoint::Desktop,
+        &crate::init::NoopInitHooks,
     )
     .await?;
     for pack in initialized["default_packs"]["not_installed"]

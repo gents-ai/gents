@@ -28,6 +28,7 @@ const TEST_ONLY_DECODERS: &[&str] = &["gents-lean-vocab", "gents-lean-contract"]
 /// Crates that operate or expose the runtime; no layered crate may name them.
 const CLIENT_CRATES: &[&str] = &[
     "gents-cli",
+    "gents-client-ops",
     "gents-eval",
     "gents-desktop-core",
     "gents-desktop",

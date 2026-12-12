@@ -353,15 +353,7 @@ pub(crate) enum UtilsCommand {
     },
 }
 
-#[derive(clap::Args, Clone)]
-pub(crate) struct ScopeArgs {
-    #[arg(long)]
-    pub(crate) home: Option<PathBuf>,
-    #[arg(long)]
-    pub(crate) graphql: Option<String>,
-    #[arg(long)]
-    pub(crate) node_did: Option<String>,
-}
+pub(crate) use gents_client_ops::args::ScopeArgs;
 
 #[derive(Subcommand)]
 pub(crate) enum DesktopCommand {

@@ -1,16 +1,12 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use anyhow::{Context, Result};
-use gents_protocol::row::{
-    decode_node_readiness_snapshot, NodeReadinessProcessState, NodeReadinessRow,
-};
-use gents_store::identity::{KeyIdentity, NodeIdentity};
-use serde_json::Value;
+use anyhow::Result;
 
 use crate::cli::ManifestNodeDidBindingArg;
 use crate::config_writes::ConfigAccess;
 use crate::desired_state::{self, DesiredStateManifest, DesiredStateValidationReport};
 use crate::print_json;
+pub(crate) use gents_client_ops::access::resolve_target_node_did;
 
 pub(crate) struct ManifestBindingOptions<'a> {
     pub(crate) root: &'a Path,
@@ -119,42 +115,6 @@ pub(crate) async fn load_bound_manifest(
     })
 }
 
-pub(crate) async fn resolve_target_node_did(
-    explicit_node_did: Option<&str>,
-    bind_node_did: Option<ManifestNodeDidBindingArg>,
-    home: Option<&Path>,
-    graphql: Option<&str>,
-    access: Option<&ConfigAccess>,
-) -> Result<String> {
-    if explicit_node_did
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .is_some()
-        && bind_node_did.is_some()
-    {
-        anyhow::bail!("pass either --node-did or --bind-node-did, not both");
-    }
-
-    if let Some(node_did) = explicit_node_did
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        return Ok(node_did.to_string());
-    }
-
-    let Some(bind_node_did) = bind_node_did else {
-        return gents_service::home_state::resolve_node_did(home, None);
-    };
-
-    resolve_bound_node_did(
-        ManifestBindMode::from_cli(Some(bind_node_did)),
-        home,
-        graphql,
-        access,
-    )
-    .await
-}
-
 fn validation_report_for_manifest(
     root_display: String,
     manifest: &DesiredStateManifest,
@@ -186,121 +146,14 @@ async fn resolve_bound_node_did(
     graphql: Option<&str>,
     access: Option<&ConfigAccess>,
 ) -> Result<String> {
-    match bind_mode {
+    let bind_arg = match bind_mode {
         ManifestBindMode::Manifest => {
             anyhow::bail!("manifest binding mode does not resolve a runtime DID")
         }
-        ManifestBindMode::Home => {
-            resolve_home_binding_node_did(home).context("resolving node DID from initialized home")
-        }
-        ManifestBindMode::Live => {
-            if let Some(access) = access {
-                return resolve_live_node_did(access).await;
-            }
-            let (access, _) = crate::resolve_config_access(home, graphql).await?;
-            resolve_live_node_did(&access).await
-        }
-    }
-}
-
-fn resolve_home_binding_node_did(home: Option<&Path>) -> Result<String> {
-    let home_dir = gents_service::home_state::resolve_home_dir(home);
-    let init_config = gents_service::home_state::read_init_config(&home_dir)?.ok_or_else(|| {
-        anyhow::anyhow!(
-            "initialized home metadata is required for --bind-node-did home; run `gents init --identity-only --home {}` first",
-            home_dir.display()
-        )
-    })?;
-
-    let init_did = init_config.node_did.trim();
-    if !init_did.is_empty() {
-        if let Some(key_did) = load_init_key_did(init_config.key_path.as_deref(), &home_dir)? {
-            if key_did != init_did {
-                anyhow::bail!(
-                    "initialized home {} has node DID {init_did}, but identity key resolves to {key_did}; rerun `gents init --identity-only` or repair the home identity metadata",
-                    home_dir.display()
-                );
-            }
-        }
-        return Ok(init_did.to_string());
-    }
-
-    load_init_key_did(init_config.key_path.as_deref(), &home_dir)?.ok_or_else(|| {
-        anyhow::anyhow!(
-            "initialized home {} does not contain an node DID or identity key path; rerun `gents init --identity-only`",
-            home_dir.display()
-        )
-    })
-}
-
-fn load_init_key_did(key_path: Option<&str>, home_dir: &Path) -> Result<Option<String>> {
-    let Some(key_path) = key_path
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-    else {
-        return Ok(None);
+        ManifestBindMode::Home => ManifestNodeDidBindingArg::Home,
+        ManifestBindMode::Live => ManifestNodeDidBindingArg::Live,
     };
-    if !key_path.exists() {
-        anyhow::bail!(
-            "initialized home {} points to missing identity key {}; rerun `gents init --identity-only`",
-            home_dir.display(),
-            key_path.display()
-        );
-    }
-
-    let identity = KeyIdentity::load_or_create(&key_path, None)
-        .with_context(|| format!("loading identity key {}", key_path.display()))?;
-    Ok(Some(identity.did().to_string()))
-}
-
-async fn resolve_live_node_did(access: &ConfigAccess) -> Result<String> {
-    let response = access
-        .execute(
-            r#"{
-                NodeReadiness(order: { updated_at: DESC }) {
-                    node_did
-                    snapshot_json
-                    updated_at
-                }
-            }"#,
-        )
-        .await
-        .context("querying live node readiness for node DID")?;
-    let rows = response
-        .pointer("/data/NodeReadiness")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>();
-    let selected = rows
-        .iter()
-        .copied()
-        .find(|row| {
-            serde_json::from_value::<NodeReadinessRow>((*row).clone())
-                .ok()
-                .and_then(|row| {
-                    decode_node_readiness_snapshot(&row, &row.node_did)
-                        .ok()
-                        .map(|snapshot| snapshot.process_state)
-                })
-                .is_some_and(is_active_runtime_state)
-        })
-        .ok_or_else(|| anyhow::anyhow!("live runtime did not publish active node readiness"))?;
-    let node_did = selected
-        .get("node_did")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| anyhow::anyhow!("live node readiness row did not contain node_did"))?;
-    Ok(node_did.to_string())
-}
-
-fn is_active_runtime_state(state: NodeReadinessProcessState) -> bool {
-    !matches!(
-        state,
-        NodeReadinessProcessState::Shutdown | NodeReadinessProcessState::ShuttingDown
-    )
+    gents_client_ops::access::resolve_bound_node_did(bind_arg, home, graphql, access).await
 }
 
 mod owner;

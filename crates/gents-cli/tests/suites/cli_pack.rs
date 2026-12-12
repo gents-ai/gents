@@ -1505,7 +1505,7 @@ async fn wire_sources_in_fixture_home() -> Result<()> {
     let home = std::path::PathBuf::from(
         std::env::var_os(WIRE_SOURCES_HOME_ENV).context("fixture home is not set")?,
     );
-    let sources = gents_server::packs::wire_sources(home).await?;
+    let sources = gents_client_ops::packs::wire_sources(home).await?;
     let plugins = sources["plugins"]
         .as_array()
         .context("wire_sources printed no plugins")?;
@@ -1853,7 +1853,7 @@ async fn core_packs_in_fixture_home() -> Result<()> {
         .iter()
         .map(|(coordinate, bytes)| (coordinate.as_str(), bytes.as_slice()))
         .collect();
-    let listed = gents_server::packs::core_packs_from(home.clone(), &archives).await?;
+    let listed = gents_client_ops::packs::core_packs_from(home.clone(), &archives).await?;
     let state = |pack: &str| {
         listed["packs"]
             .as_array()
@@ -1880,10 +1880,13 @@ async fn core_packs_in_fixture_home() -> Result<()> {
                     .all(|pack| state(pack) == Some("missing".into())),
                 "the running node's packs are missing and installable: {listed}"
             );
-            let refused =
-                gents_server::packs::enable_core_packs_from(home.clone(), fixtures(), &archives)
-                    .await
-                    .expect_err("enabling a pack the home lacks while the runtime serves it");
+            let refused = gents_client_ops::packs::enable_core_packs_from(
+                home.clone(),
+                fixtures(),
+                &archives,
+            )
+            .await
+            .expect_err("enabling a pack the home lacks while the runtime serves it");
             let refused = format!("{refused:#}");
             anyhow::ensure!(
                 refused.contains("is not installed on this home")
@@ -1899,12 +1902,12 @@ async fn core_packs_in_fixture_home() -> Result<()> {
         }
         "stopped" => {
             let report =
-                gents_server::packs::install_core_packs_from(home.clone(), &archives).await?;
+                gents_client_ops::packs::install_core_packs_from(home.clone(), &archives).await?;
             anyhow::ensure!(
                 report["installed"].as_array().map(Vec::len) == Some(2),
                 "init's install did not install both packs: {report}"
             );
-            let listed = gents_server::packs::core_packs_from(home.clone(), &archives).await?;
+            let listed = gents_client_ops::packs::core_packs_from(home.clone(), &archives).await?;
             let state = |pack: &str| {
                 listed["packs"]
                     .as_array()
@@ -1921,7 +1924,7 @@ async fn core_packs_in_fixture_home() -> Result<()> {
         }
         "enable-running" => {
             for _ in 0..2 {
-                let report = gents_server::packs::enable_core_packs_from(
+                let report = gents_client_ops::packs::enable_core_packs_from(
                     home.clone(),
                     vec!["gents/dynamic_workflows".to_owned()],
                     &archives,
@@ -1945,7 +1948,7 @@ async fn core_packs_in_fixture_home() -> Result<()> {
                     "enabling attaches the skill, grants the permission and the worker's reader and enables the worker: {report}"
                 );
             }
-            let listed = gents_server::packs::core_packs_from(home.clone(), &archives).await?;
+            let listed = gents_client_ops::packs::core_packs_from(home.clone(), &archives).await?;
             anyhow::ensure!(
                 listed["packs"]
                     .as_array()
