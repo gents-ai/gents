@@ -1,7 +1,7 @@
 ---- MODULE AgentWorkers ----
 \* lean: none
 \* crates: gents, gents-automation, gents-inference, gents-pack, gents-toolcalls
-\* models: CanonicalOutput.Execution.WorkerLevels.level, CanonicalOutput.Execution.WorkerLevels.admit, CanonicalOutput.Execution.WorkerLevels.lane, CanonicalOutput.Execution.WorkerCapacity.wait, CanonicalOutput.Execution.WorkerCapacity.beginWait, CanonicalOutput.Execution.WorkerCapacity.endWait, CanonicalOutput.Execution.WorkerCapacity.releasesWhileWaiting, CanonicalOutput.Execution.WorkerCapacity.mayWaitWorkerless, Triggers.Durable.observedClaimAllowed
+\* models: CanonicalOutput.Execution.WorkerLevels.level, CanonicalOutput.Execution.WorkerLevels.admit, CanonicalOutput.Execution.WorkerLevels.lane, CanonicalOutput.Execution.WorkerCapacity.wait, CanonicalOutput.Execution.WorkerCapacity.beginWait, CanonicalOutput.Execution.WorkerCapacity.endWait, CanonicalOutput.Execution.WorkerCapacity.releasesWhileWaiting, CanonicalOutput.Execution.WorkerCapacity.inProcessCallsKeepTheWorker, CanonicalOutput.Execution.WorkerCapacity.mayWaitWorkerless, Triggers.Durable.observedClaimAllowed
 \* Turns of one Agent that each start a delegate of the same Agent and wait
 \* for its result, against the Agent's request workers and its backend's
 \* admission pool.
@@ -21,8 +21,11 @@
 \* wait with their worker given back: past that cap a waiting request keeps its
 \* worker, as it does for a tool call in its own process, so a level starts no
 \* daemon and no process per waiting request (Lean
-\* `WorkerCapacity.mayWaitWorkerless`). Without `ReleaseOnWait` the request
-\* holds its worker from admission until it ends, its tool calls included
+\* `WorkerCapacity.mayWaitWorkerless`). A parallel batch runs a call that works
+\* in the request's own process beside one that waits, and that call needs the
+\* worker the wait would lend, so one in flight holds it (Lean
+\* `WorkerCapacity.inProcessCallsKeepTheWorker`). Without `ReleaseOnWait` the
+\* request holds its worker from admission until it ends, its tool calls included
 \* (`AgentDaemon::run`). A request's level is its causal hop, capped at the
 \* last level (Lean `WorkerLevels.level`); each level has `LevelWorkers`
 \* workers and admits a request only while one is free (Lean
@@ -91,7 +94,9 @@ CONSTANTS
   WaitCap,          \* the most requests of a level that may wait without a worker
   WaitCapped,       \* a request past that cap keeps its worker while it waits
   ResumersFirst,    \* a level admits no request while one of its requests returns
-  ReturnNeedsRoom   \* a returning request takes a worker only where one is free
+  ReturnNeedsRoom,  \* a returning request takes a worker only where one is free
+  SiblingInProcessCall,     \* the batch a wait runs in also runs a call here
+  InProcessCallHoldsWorker \* that wait keeps the worker
 
 ASSUME /\ Roots \in Nat \ {0}
        /\ Levels \in Nat \ {0}
@@ -108,6 +113,8 @@ ASSUME /\ Roots \in Nat \ {0}
        /\ WaitCapped \in BOOLEAN
        /\ ResumersFirst \in BOOLEAN
        /\ ReturnNeedsRoom \in BOOLEAN
+       /\ SiblingInProcessCall \in BOOLEAN
+       /\ InProcessCallHoldsWorker \in BOOLEAN
 
 VARIABLES
   phase,    \* per request
@@ -155,9 +162,15 @@ Live(l) ==
 Workerless(l) ==
   Cardinality({q \in Requests : ReleaseOnWait /\ WaitPhase(q) /\ phase[q] # "held"
                                /\ Level(q) = l})
-\* Lean `WorkerCapacity.mayWaitWorkerless`: a level lets only its cap of
-\* requests wait without a worker, and without the cap every one of them does.
-LendsWorkerForWait(l) == ReleaseOnWait /\ (~WaitCapped \/ Workerless(l) < WaitCap)
+\* A request lends its worker for a wait only while none of its calls works in
+\* its own process, where nothing else of its batch would run (Lean
+\* `WorkerCapacity.inProcessCallsKeepTheWorker`). Lean
+\* `WorkerCapacity.mayWaitWorkerless`: a level lets only its cap of requests
+\* wait without a worker, and without the cap every one of them does.
+LendsWorkerForWait(l) ==
+  ReleaseOnWait
+    /\ (~WaitCapped \/ Workerless(l) < WaitCap)
+    /\ (~SiblingInProcessCall \/ ~InProcessCallHoldsWorker)
 
 \* Where a request that enters its wait stands: it keeps its worker, in "held",
 \* where its level is at its cap of workerless waits.
@@ -357,6 +370,12 @@ WorkersWithinLevels == \A l \in 0..(Levels - 1) : Live(l) <= LevelWorkers
 \* A level never lends more workers than its cap: with the cap the daemons a
 \* level starts stay within its workers and its cap, not grow with its requests.
 WaitsWithinCap == \A l \in 0..(Levels - 1) : Workerless(l) <= WaitCap
+
+\* A wait whose batch also runs a call in the request's own process keeps the
+\* worker, so that call runs on one (Lean
+\* `WorkerCapacity.inProcessCallsKeepTheWorker`).
+InProcessCallsHoldTheWorker ==
+  \A q \in Requests : (SiblingInProcessCall /\ WaitPhase(q)) => HoldsWorker(q)
 
 \* Every turn gets its delegate's result: no turn waits forever on a delegate
 \* that cannot start.
