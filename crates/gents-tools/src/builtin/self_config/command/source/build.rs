@@ -588,6 +588,9 @@ impl ConfigCommandTool {
                     "plugin": coordinate,
                     "digest": sealed.artifact_digest,
                     "installed": false,
+                    "dry_run": true,
+                    "writes_applied": false,
+                    "note": "Dry-run against the workspace artifact only: writes were NOT applied to DefraDB and no execution receipt was recorded. Install via next_call, then call the wired tool directly to execute live.",
                     "next_call": json!({"argv":["source","preview","install",id]}),
                 }
                 .pretty()
@@ -622,6 +625,9 @@ impl ConfigCommandTool {
                     "inverse": inverse,
                     "lens_cid": sealed.artifact_digest,
                     "installed": false,
+                    "dry_run": true,
+                    "writes_applied": false,
+                    "note": "Dry-run against the workspace artifact only: no collection documents were modified. Install via next_call to use this lens in a migration or view.",
                     "next_call": json!({"argv":["source","preview","install",id]}),
                 }
                 .pretty()

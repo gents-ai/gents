@@ -1828,3 +1828,207 @@ async fn concurrent_fire_admissions_stay_within_the_budget() {
         "{receipts}"
     );
 }
+
+/// Lean `Triggers.FireBudget.actor_scoped_sequence_admits_after_retarget`:
+/// firing a Trigger as Agent A commits `fire_sequence = 0` under Agent A's
+/// `children` ACP scope; re-targeting the Trigger's Task to Agent B (who
+/// cannot read Agent A's `TriggerFire` under ACP) admits cleanly without a
+/// `UNIQUE_CONSTRAINT_VIOLATION` loop and advances monotonically for Agent B.
+#[nuclei::test]
+async fn retargeting_trigger_to_another_agent_admits_without_unique_sequence_conflict() {
+    let signed_home = gents_documents::test_support::SignedHome::start(
+        "retarget-trigger-fire-seq",
+        crate::lifecycle_hooks::composition(),
+    )
+    .await;
+    let binding_a = gents_inference::test_support::default_agent(&signed_home).await;
+    let binding_b = signed_home
+        .create_agent("Agent B", &gents_inference::resolved::ProviderProfilePolicy)
+        .await;
+    let (db, _user, client) = signed_home.into_parts();
+    let owner = db.node_identity.did().to_owned();
+    let template =
+        nuclei::task::spawn_blocking(|| integration_test_agent("materializer-template")).await;
+    let runtime_node = Arc::new(gents_store::identity::RuntimeNode {
+        node_did: owner.clone(),
+        identity: db.node_identity.clone(),
+        default_agent_did: binding_a.agent_did.clone(),
+        display_name: None,
+        enabled: true,
+    });
+    let resolve_behavior = |binding: &gents_protocol::agent_identity::AgentIdentityBinding| {
+        let mut agent = (*template).clone();
+        agent.agent_did = binding.agent_did.clone();
+        agent.agent_identity =
+            gents_store::identity::resolve_agent_identity(db.node_identity.as_ref(), binding)
+                .unwrap();
+        agent.node = runtime_node.clone();
+        Arc::new(agent)
+    };
+    let agent_a_did = binding_a.agent_did.clone();
+    let agent_b_did = binding_b.agent_did.clone();
+    let agent_a_behavior = resolve_behavior(&binding_a);
+    let agent_b_behavior = resolve_behavior(&binding_b);
+
+    let config_for = |trigger_id: &str, target_did: &str| {
+        serde_json::from_value(serde_json::json!({
+            "node": {"node_did": owner},
+            "default_agent_selection": {"node_did": owner, "default_agent_did": agent_a_did},
+            "tasks": [{"node_did": owner, "task_id": format!("task-{trigger_id}"), "agent_did": target_did, "prompt_template": "work"}],
+            "schedules": [{"node_did": owner, "schedule_id": format!("sched-{trigger_id}"), "cadence": {"kind": "interval", "interval_secs": 60}}],
+            "triggers": [{"node_did": owner, "trigger_id": trigger_id, "task_id": format!("task-{trigger_id}"), "source": {"kind": "schedule", "schedule_id": format!("sched-{trigger_id}")}}]
+        }))
+        .unwrap()
+    };
+
+    let resolved = ResolvedRuntimeSnapshot::from_parts_with_admission_configs(
+        agent_a_did.clone(),
+        vec![
+            with_default_tools(agent_a_behavior.clone()),
+            with_default_tools(agent_b_behavior.clone()),
+        ],
+        RapidHashMap::new(),
+        RapidHashMap::new(),
+        RapidHashMap::new(),
+    )
+    .with_node(agent_a_behavior.node.clone())
+    .with_local_did(owner.clone());
+    let (_tx, rx) = watch::channel(Arc::new(resolved.activate(1, RapidHashMap::new())));
+    let materializer = ProductionMaterializer::new(db.node.clone(), rx);
+    let agent_a_access = agent_access(&db.node, &agent_a_behavior);
+    let agent_b_access = agent_access(&db.node, &agent_b_behavior);
+
+    let base_time = chrono::DateTime::parse_from_rfc3339(BUDGET_NOW)
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+
+    for case in gents_lean_vocab::families::trigger_delivery_actor_scoped_fire_budget::cases() {
+        let trigger_id = format!("handoff-{}", case.input.name);
+        let task_id = format!("task-{trigger_id}");
+        let budget = u32::try_from(case.input.budget).unwrap();
+        let mut admitted = Vec::new();
+        let mut exhausted_steps: u64 = 0;
+        let mut saw_acp_isolation = false;
+
+        for (step_idx, actor_label) in case.input.steps.iter().enumerate() {
+            let (actor_did, actor_access) = match actor_label.as_str() {
+                "agent-a" => (&agent_a_did, &agent_a_access),
+                "agent-b" => (&agent_b_did, &agent_b_access),
+                other => panic!("unknown modeled actor {other}"),
+            };
+            let trigger_doc =
+                apply_user_config(&client, &config_for(&trigger_id, actor_did), &trigger_id).await;
+
+            // On the first step targeting Agent B after Agent A has admitted, verify
+            // real ACP isolation: Agent B cannot read Agent A's TriggerFire.
+            if actor_label == "agent-b" && !saw_acp_isolation && !admitted.is_empty() {
+                let visible_to_b = agent_b_access
+                    .execute(&format!(
+                        r#"{{ TriggerFire(filter: {{trigger_id: {{_eq: "{trigger_id}"}}}}) {{ fire_sequence actor_did }} }}"#
+                    ))
+                    .await
+                    .unwrap();
+                assert!(
+                    visible_to_b["data"]["TriggerFire"]
+                        .as_array()
+                        .unwrap()
+                        .is_empty(),
+                    "Agent B must not read Agent A's TriggerFire under ACP: {visible_to_b}"
+                );
+                saw_acp_isolation = true;
+            }
+
+            let created_at = (base_time + chrono::Duration::seconds((step_idx as i64) * 10))
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            let identity = gents_protocol::trigger_delivery::FireIdentity::schedule(
+                &owner,
+                &trigger_id,
+                &format!("doc-{step_idx}"),
+            );
+            let fire = durable::PreparedFire {
+                receipt: gents_protocol::trigger_delivery::TriggerFire {
+                    fire_key: identity.fire_key(),
+                    request_id: identity.request_id(),
+                    session_id: identity.session_id(),
+                    identity,
+                    task_id: task_id.clone(),
+                    goal_id: None,
+                    goal_objective: None,
+                    goal_token_budget: None,
+                    goal_max_infrastructure_retries: None,
+                    goal_assignment_applied: false,
+                    emit_outcome: false,
+                    queued_serial: false,
+                    source_handoff_id: None,
+                    reply_session_id: None,
+                    shard_id: None,
+                    attempt: None,
+                    created_at,
+                },
+                target_existing: false,
+                create_session: false,
+                replace_prior: false,
+                event_source_generation: None,
+                max_fires_per_hour: budget,
+            };
+            let task = ResolvedTask {
+                task_id: task_id.clone(),
+                agent_did: actor_did.clone(),
+                ..resolved_task("work")
+            };
+            match materializer
+                .materialize(FireMaterialization {
+                    task: &task,
+                    trigger_id: Some(&trigger_id),
+                    trigger_kind: TriggerKind::Schedule,
+                    trigger_doc_id: Some(&trigger_doc),
+                    source_doc_id: None,
+                    correlation: None,
+                    trigger_context: None,
+                    rendered_prompt: "work",
+                    rendered_goal_objective: None,
+                    durable_fire_key: &fire.receipt.fire_key,
+                    delivery: Some(&fire),
+                    prepared_ids: None,
+                })
+                .await
+            {
+                Ok(_) => {
+                    let row = actor_access
+                        .execute(&format!(
+                            r#"{{ TriggerFire(filter: {{fire_key: {{_eq: "{}"}}}}) {{ fire_sequence actor_did }} }}"#,
+                            gents_store::graphql::escape_graphql_string(&fire.receipt.fire_key)
+                        ))
+                        .await
+                        .unwrap();
+                    let receipts = row["data"]["TriggerFire"].as_array().unwrap();
+                    assert_eq!(receipts.len(), 1, "{row}");
+                    assert_eq!(receipts[0]["actor_did"].as_str(), Some(actor_did.as_str()));
+                    let sequence = receipts[0]["fire_sequence"].as_u64().unwrap();
+                    admitted.push(
+                        gents_lean_vocab::families::trigger_delivery_actor_scoped_fire_budget::ActorFireBudgetEntry {
+                            actor: actor_label.clone(),
+                            sequence,
+                        },
+                    );
+                }
+                Err(MaterializeError::BudgetExhausted(_)) => {
+                    exhausted_steps += 1;
+                }
+                Err(error) => {
+                    panic!(
+                        "case {} step {step_idx} ({actor_label}) failed unexpectedly: {error:?}",
+                        case.input.name
+                    );
+                }
+            }
+        }
+
+        case.check(
+            gents_lean_vocab::families::trigger_delivery_actor_scoped_fire_budget::ActorFireBudgetOutput {
+                admitted,
+                exhausted_steps,
+            },
+        );
+    }
+}

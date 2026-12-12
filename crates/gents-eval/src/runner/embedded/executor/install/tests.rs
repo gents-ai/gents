@@ -631,11 +631,15 @@ async fn authored_seed_schema_signs_without_installing_the_collection() {
         .execute("{ EvalSeedInput { correlation } }")
         .await
         .is_err());
-    let trusted = trusted_seed_schema(&spec, "EvalSeedInput").unwrap();
+    let trusted = trusted_seed_schema_opt(&spec, "EvalSeedInput")
+        .unwrap()
+        .expect("trusted schema");
     assert_eq!(trusted, sdl);
     let mut missing = spec.clone();
     missing.fixtures.seed_schemas.clear();
-    assert!(trusted_seed_schema(&missing, "EvalSeedInput").is_err());
+    assert!(trusted_seed_schema_opt(&missing, "EvalSeedInput")
+        .unwrap()
+        .is_none());
 
     install_schema(&owner, sdl).await.unwrap();
     let client = home.client_access(&spec.evaluator_did).unwrap();
@@ -678,11 +682,15 @@ async fn authored_seed_schema_signs_without_installing_the_collection() {
     )
     .await
     .unwrap();
-    let resolved = resolve_seed_signing_schema(&strict_spec, &owner, "WorkflowInput")
-        .await
-        .unwrap();
     let seeded = json!({"correlation":"seed-006", "message":"process this"});
-    create_document(
+    let SeedSigningSchema::Target(resolved) =
+        resolve_seed_signing_schema(&strict_spec, &owner, "WorkflowInput", &seeded, true)
+            .await
+            .unwrap()
+    else {
+        panic!("strict WorkflowInput schema must remain compatible");
+    };
+    create_document_with_signing(
         &client,
         "eval.test.strict_agent_seed",
         "WorkflowInput",
@@ -704,6 +712,202 @@ async fn authored_seed_schema_signs_without_installing_the_collection() {
         rows
     );
     home.node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
+async fn fixtures_schema_additive_patch_resolves_to_live_sdl_and_breaking_edit_is_incompatible() {
+    let dir = tempfile::tempdir().unwrap();
+    let initial_sdl = "type FleetOrder { order_id: String status: String }";
+    let (home, spec, _) = EmbeddedTrial::new(dir.path(), "fixture-schema-patch")
+        .with_spec(|spec| spec.fixtures.schemas = vec![initial_sdl.into()])
+        .install()
+        .await;
+    let owner =
+        ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
+    let client = home.client_access(&spec.evaluator_did).unwrap();
+
+    let patch = json!([
+        {"op": "add", "path": "/FleetOrder/Fields/-", "value": {"Name": "notes", "Kind": "String"}}
+    ]);
+    owner
+        .patch_collection_schema("FleetOrder", &patch)
+        .await
+        .unwrap();
+    let seeded = json!({"order_id": "ord-1", "status": "open"});
+    let SeedSigningSchema::Target(live_target) =
+        resolve_seed_signing_schema(&spec, &client, "FleetOrder", &seeded, true)
+            .await
+            .unwrap()
+    else {
+        panic!("additive patch on fixtures.schemas collection must be compatible");
+    };
+    assert!(
+        matches!(&live_target, SeedSigningTarget::Version(validated) if validated.version().fields.iter().any(|field| field.name == "notes") && validated.version().previous_version.is_some()),
+        "{live_target:?}"
+    );
+    create_document_with_signing(
+        &client,
+        "eval.test.patched_fixture_seed",
+        "FleetOrder",
+        &seeded,
+        Some(&live_target),
+    )
+    .await
+    .unwrap();
+    let rows = owner
+        .execute("{ FleetOrder { order_id status } }")
+        .await
+        .unwrap();
+    assert_eq!(rows["data"]["FleetOrder"], json!([seeded]));
+
+    install_schema(&owner, "type BrokenMissing { order_id: String }")
+        .await
+        .unwrap();
+    let mut missing_spec = spec.clone();
+    missing_spec
+        .fixtures
+        .schemas
+        .push("type BrokenMissing { order_id: String status: String }".into());
+    let incompatible =
+        resolve_seed_signing_schema(&missing_spec, &client, "BrokenMissing", &seeded, true)
+            .await
+            .unwrap();
+    assert!(
+        matches!(incompatible, SeedSigningSchema::Incompatible(ref detail) if detail.contains("status")),
+        "{incompatible:?}"
+    );
+
+    install_schema(&owner, "type BrokenType { order_id: String status: Int }")
+        .await
+        .unwrap();
+    let mut wrong_type_spec = spec.clone();
+    wrong_type_spec
+        .fixtures
+        .schemas
+        .push("type BrokenType { order_id: String status: String }".into());
+    let incompatible_type =
+        resolve_seed_signing_schema(&wrong_type_spec, &client, "BrokenType", &seeded, true)
+            .await
+            .unwrap();
+    assert!(
+        matches!(incompatible_type, SeedSigningSchema::Incompatible(ref detail) if detail.contains("changed type")),
+        "{incompatible_type:?}"
+    );
+
+    // A missing collection after a prompt stage is Incompatible (ModelAcceptance).
+    let mut absent_spec = spec.clone();
+    absent_spec
+        .fixtures
+        .seed_schemas
+        .push("type NeverCreated { order_id: String }".into());
+    let absent_after_prompt =
+        resolve_seed_signing_schema(&absent_spec, &client, "NeverCreated", &seeded, true)
+            .await
+            .unwrap();
+    assert!(
+        matches!(absent_after_prompt, SeedSigningSchema::Incompatible(ref detail) if detail.contains("missing")),
+        "{absent_after_prompt:?}"
+    );
+
+    // Policied fixture collection patched additively must preserve policy validation
+    // (including DefraDB's populated policy_cid) and commit client-signed writes.
+    let policy_yaml = "\
+name: eval_scoped_orders
+description: Scoped orders policy for eval seed signing test
+resources:
+  - name: orders
+    relations:
+      - name: reader
+    permissions:
+      - name: read
+        expr: reader
+      - name: update
+      - name: delete
+";
+    let policy_id = client.add_document_policy(policy_yaml).await.unwrap();
+    let policied_sdl = format!(
+        r#"type ScopedOrder @policy(id: "{policy_id}", resource: "orders") {{ order_id: String status: String }}"#
+    );
+    install_schema(&owner, &policied_sdl).await.unwrap();
+    let before_policied: ::schema::CollectionVersion = serde_json::from_value(
+        client
+            .collection_version("ScopedOrder")
+            .await
+            .unwrap()
+            .expect("ScopedOrder before patch"),
+    )
+    .unwrap();
+    let expected_policy = before_policied
+        .policy
+        .clone()
+        .expect("ScopedOrder policy before patch");
+    assert_eq!(expected_policy.id, policy_id);
+    assert_eq!(expected_policy.resource_name, "orders");
+    let mut policied_spec = spec.clone();
+    policied_spec.fixtures.schemas.push(policied_sdl);
+    let policied_patch = json!([
+        {"op": "add", "path": "/ScopedOrder/Fields/-", "value": {"Name": "notes", "Kind": "String"}}
+    ]);
+    owner
+        .patch_collection_schema("ScopedOrder", &policied_patch)
+        .await
+        .unwrap();
+    let after_policied: ::schema::CollectionVersion = serde_json::from_value(
+        client
+            .collection_version("ScopedOrder")
+            .await
+            .unwrap()
+            .expect("ScopedOrder after patch"),
+    )
+    .unwrap();
+    assert_eq!(
+        after_policied.policy.as_ref(),
+        Some(&expected_policy),
+        "additive patch must preserve ScopedOrder policy"
+    );
+    assert!(
+        after_policied.previous_version.is_some(),
+        "additive patch must advance ScopedOrder PreviousVersion"
+    );
+    if let Some(cid) = after_policied.policy_cid.as_deref() {
+        assert_eq!(
+            cid,
+            ::schema::generate_policy_cid(&expected_policy)
+                .unwrap()
+                .to_string()
+        );
+    }
+    let policied_doc = json!({"order_id": "scoped-1", "status": "open"});
+    let SeedSigningSchema::Target(policied_target) =
+        resolve_seed_signing_schema(&policied_spec, &client, "ScopedOrder", &policied_doc, true)
+            .await
+            .unwrap()
+    else {
+        panic!("additive patch on policied fixture collection must be compatible");
+    };
+    create_document_with_signing(
+        &client,
+        "eval.test.patched_policied_seed",
+        "ScopedOrder",
+        &policied_doc,
+        Some(&policied_target),
+    )
+    .await
+    .unwrap();
+    let policied_rows = client
+        .execute("{ ScopedOrder { order_id status } }")
+        .await
+        .unwrap();
+    assert_eq!(policied_rows["data"]["ScopedOrder"], json!([policied_doc]));
+
+    home.node.shutdown().await.unwrap();
+}
+
+#[test]
+fn seed_schema_incompatible_outcome_matches_the_lean_model() {
+    gents_lean_vocab::families::eval_seed_schema_incompatible::replay(|seen_prompt| {
+        seed_schema_incompatible_outcome(*seen_prompt)
+    });
 }
 
 #[nuclei::test]

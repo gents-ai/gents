@@ -368,6 +368,43 @@ impl ConfigApplyTxn<'_> {
             schemas[0].name.clone(),
         )
         .await?;
+        self.record_client_signed_create(response).await
+    }
+
+    /// Create using the authenticated client's key and a store-validated live
+    /// [`super::super::ValidatedSigningVersion`], preserving the active
+    /// `VersionID`, `PreviousVersion`, and field identities across additive
+    /// schema patches (Lean `ClientAgentCreation.authoredEvolutionRoute`).
+    pub async fn execute_client_signed_create_for_version(
+        &self,
+        document: &str,
+        variables: &Value,
+        schema: &super::super::ValidatedSigningVersion,
+    ) -> Result<Value> {
+        if self.has_pack_interpreter() {
+            return Err(ConfigClientError::ClientConfigurationUpdateInvalid);
+        }
+        if variables.get("input") != Some(schema.input()) {
+            return Err(ConfigClientError::ClientConfigurationUpdateInvalid);
+        }
+        let TxnBackend::Http { endpoint, id, .. } = &self.backend else {
+            return Err(ConfigClientError::ClientAgentTransportRequired);
+        };
+        super::super::client_signed_agent::client_signer(endpoint)?;
+        self.client_signed_write_dispatched
+            .store(true, Ordering::Release);
+        let response = super::super::client_signed_agent::execute_for_version(
+            endpoint,
+            id,
+            document,
+            variables,
+            schema.version().clone(),
+        )
+        .await?;
+        self.record_client_signed_create(response).await
+    }
+
+    async fn record_client_signed_create(&self, response: Value) -> Result<Value> {
         self.affected_documents
             .fetch_add(graphql::affected_documents(&response), Ordering::Relaxed);
         #[cfg(any(test, feature = "test-fixtures"))]

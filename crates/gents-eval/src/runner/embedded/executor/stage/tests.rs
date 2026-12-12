@@ -135,7 +135,10 @@ async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
             0,
             cluster.primary(),
             tenant.primary_access(),
-            SETTLE_QUIET,
+            StageRunOptions {
+                quiet_for: SETTLE_QUIET,
+                seen_prompt_stage: false,
+            },
         ));
         nuclei::time::timeout(Duration::from_secs(5), async {
             nuclei::select! {
@@ -369,6 +372,7 @@ async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
             bindings: None,
         },
         &stage,
+        false,
     )
     .await;
 
@@ -442,6 +446,7 @@ async fn a_runtime_that_exits_mid_stage_fails_the_stage_as_runtime_at_once() {
                 bindings: None,
             },
             &stage,
+            false,
         ),
     )
     .await
@@ -581,6 +586,7 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
                 bindings: None,
             },
             &stage,
+            false,
         ),
     )
     .await;
@@ -832,4 +838,86 @@ async fn a_continuation_capture_error_populates_failure_detail() {
     assert_eq!(verdicts[0].kind, OutcomeKind::Infrastructure);
     assert_eq!(verdicts[0].raw["reason_code"], "stage_failed");
     assert_eq!(verdicts[0].raw["detail"], detail);
+}
+
+#[nuclei::test]
+async fn breaking_fixture_schema_seed_stage_surfaces_model_acceptance_not_not_evidence() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, mut spec, _installed) = EmbeddedTrial::new(dir.path(), "seed-schema-incompatible")
+        .install()
+        .await;
+    // Live schema omits the fixture's required `status` field.
+    let owner =
+        ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
+    install_schema(&owner, "type FleetOrder { order_id: String }")
+        .await
+        .unwrap();
+    spec.fixtures
+        .schemas
+        .push("type FleetOrder { order_id: String status: String }".to_owned());
+    let stage = StageSpec {
+        stage_id: "seed-after-edit".into(),
+        prompt: String::new(),
+        seed: Some(FixtureDocument {
+            collection: "FleetOrder".into(),
+            document: json!({"order_id": "ord-1", "status": "open"}),
+            session_readers: Vec::new(),
+            session_agent_owned: false,
+            expired_client_request: false,
+        }),
+        expect_fire: true,
+        deadline_secs: None,
+        settle: false,
+        continuation: None,
+        review_previous: false,
+        node: None,
+        captures: Vec::new(),
+    };
+    let locator = TrialLocator {
+        trial_node_did: home.did().to_string(),
+        peer_node_dids: Vec::new(),
+        session_id: "s".into(),
+        home_hint: None,
+    };
+    let (_ready_tx, ready) = watch::channel(Some(Ok(())));
+    let scope = TrialScopeHandle::new(crate::runner::embedded::executor::scope::TrialScope::new(
+        home.did(),
+        &locator.session_id,
+    ));
+    let (cluster, tenant) = cluster_for_exited(home, ready, &spec.evaluator_did, Path::new("."));
+    let cancel = CancellationToken::new();
+    let stage_env = StageEnv {
+        agent_did: "did:test:unselected",
+        peer_agent_dids: &[],
+        cancel: &cancel,
+        cluster: &cluster,
+        tenant: &tenant,
+        locator: &locator,
+        scope: &scope,
+        fixture: None,
+        bindings: None,
+    };
+    let post_prompt = run_stage(&spec, &stage_env, &stage, true).await;
+    assert_failure_class(
+        post_prompt.failure_kind,
+        OutcomeKind::ModelAcceptance,
+        crate::EvidenceClass::Fail,
+    );
+    assert!(
+        post_prompt
+            .failure_detail
+            .as_deref()
+            .is_some_and(|detail| detail.contains("FleetOrder") && detail.contains("status")),
+        "{:?}",
+        post_prompt.failure_detail
+    );
+
+    // Pre-prompt incompatibility cannot be the subject's fault -> Infrastructure (not_evidence).
+    let pre_prompt = run_stage(&spec, &stage_env, &stage, false).await;
+    assert_failure_class(
+        pre_prompt.failure_kind,
+        OutcomeKind::Infrastructure,
+        crate::EvidenceClass::NotEvidence,
+    );
+    cluster.shutdown().await;
 }

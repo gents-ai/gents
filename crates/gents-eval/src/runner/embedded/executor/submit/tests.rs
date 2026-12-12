@@ -2,6 +2,7 @@ use super::*;
 use crate::runner::cluster::in_process::EventSourcesReadyObserver;
 use crate::runner::cluster::{InProcessNodeControl, NodeControl as _, NodeHandle};
 use crate::runner::embedded::executor::close;
+use crate::runner::embedded::executor::install::create_document;
 use crate::runner::embedded::executor::install::install_schema;
 use crate::runner::embedded::executor::tests::seed_trigger;
 use crate::runner::embedded::home::{EmbeddedHome, RunningRuntime};

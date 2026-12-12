@@ -351,3 +351,56 @@ impl AssignmentRuntime for AssignmentTestRuntime {
         None
     }
 }
+
+/// A [`crate::config_client::PackReplayTransport`] stand-in that refuses every
+/// operation, used to construct a pack-interpreter `ConfigAccess` when testing
+/// that evolved-version creates reject the pack interpreter before dispatch.
+pub(crate) struct UnusedPackReplay;
+
+#[async_trait::async_trait]
+impl crate::config_client::PackReplayTransport for UnusedPackReplay {
+    async fn read(
+        &self,
+        _document: &str,
+        _variables: &serde_json::Value,
+    ) -> Result<serde_json::Value, crate::config_client::PackApprovalError> {
+        Err(crate::config_client::PackApprovalError::Refused(
+            "unused pack replay".into(),
+        ))
+    }
+
+    async fn apply_graph(
+        &self,
+        _mutation: &crate::config_client::PackMutation,
+    ) -> Result<serde_json::Value, crate::config_client::PackApprovalError> {
+        Err(crate::config_client::PackApprovalError::Refused(
+            "unused pack replay".into(),
+        ))
+    }
+
+    async fn apply_relationship(
+        &self,
+        _relationship: &crate::config_client::PackRelationship,
+    ) -> Result<(), crate::config_client::PackApprovalError> {
+        Err(crate::config_client::PackApprovalError::Refused(
+            "unused pack replay".into(),
+        ))
+    }
+
+    async fn next_timestamp(
+        &self,
+        _kind: &'static str,
+    ) -> Result<String, crate::config_client::PackApprovalError> {
+        Err(crate::config_client::PackApprovalError::Refused(
+            "unused pack replay".into(),
+        ))
+    }
+
+    async fn commit(&self) -> Result<(), crate::config_client::PackApprovalError> {
+        Ok(())
+    }
+
+    async fn abort(&self) -> Result<(), crate::config_client::PackApprovalError> {
+        Ok(())
+    }
+}

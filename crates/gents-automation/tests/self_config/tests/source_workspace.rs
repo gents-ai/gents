@@ -167,6 +167,16 @@ async fn a_plugin_workspace_builds_is_attested_and_installs_only_its_verified_bu
     assert_eq!(shown["source_digest"], built["source_digest"], "{shown}");
     let ran = ok(&tools, json!({"argv":["source","run"],"target_id":"probe"})).await;
     assert_eq!(ran["output"], json!({"build": 1}), "{ran}");
+    assert_eq!(ran["dry_run"], json!(true), "{ran}");
+    assert_eq!(ran["writes_applied"], json!(false), "{ran}");
+    assert!(
+        ran["note"]
+            .as_str()
+            .is_some_and(|note| note.contains("Dry-run")
+                && note.contains("NOT applied to DefraDB")
+                && note.contains("no execution receipt")),
+        "{ran}"
+    );
     assert_eq!(installed(&home_path), None, "a run installs nothing");
 
     // The install publishes only what its preview showed.
@@ -748,6 +758,14 @@ async fn a_preset_lens_builds_installs_and_migrates_old_documents() {
     )
     .await;
     assert_eq!(ran["output"], json!([{"heading":"x"}]), "{ran}");
+    assert_eq!(ran["dry_run"], json!(true), "{ran}");
+    assert_eq!(ran["writes_applied"], json!(false), "{ran}");
+    assert!(
+        ran["note"]
+            .as_str()
+            .is_some_and(|note| note.contains("Dry-run") && note.contains("next_call")),
+        "{ran}"
+    );
 
     // Bytes changed under the seal are no build of this receipt.
     let unsealed = tempfile::tempdir().unwrap();
@@ -1515,6 +1533,14 @@ async fn a_fileless_agent_without_pack_authority_builds_installs_and_runs_a_mult
     )
     .await;
     assert_eq!(ran["output"], json!({"out": 30}), "{ran}");
+    assert_eq!(ran["dry_run"], json!(true), "{ran}");
+    assert_eq!(ran["writes_applied"], json!(false), "{ran}");
+    assert!(
+        ran["note"]
+            .as_str()
+            .is_some_and(|note| note.contains("Dry-run") && note.contains("NOT applied to DefraDB")),
+        "{ran}"
+    );
 
     let installed = install(&tools, "ts_math").await;
     assert_eq!(installed["installed"], true, "{installed}");
