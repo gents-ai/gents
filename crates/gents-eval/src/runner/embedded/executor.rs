@@ -608,6 +608,10 @@ impl TrialExecutor for EmbeddedExecutor {
         self.isolation
     }
 
+    fn core_pack_archives(&self) -> gents::core_packs::Archives<'_> {
+        self.core_pack_archives
+    }
+
     async fn provider_answers(&self, spec: &TrialSpec) -> bool {
         match serde_json::from_value(spec.inference.backend.clone()) {
             Ok(backend) => {

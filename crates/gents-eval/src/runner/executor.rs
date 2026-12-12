@@ -561,6 +561,11 @@ pub trait TrialExecutor: Send + Sync {
         false
     }
 
+    /// Core pack archives carried for trial installation and freeze validation.
+    fn core_pack_archives(&self) -> gents::core_packs::Archives<'_> {
+        gents_core_packs::archives()
+    }
+
     /// Boots one shared server generation for a conflict-free pooled wave,
     /// returning its unique `server_id`.
     async fn begin_pooled_wave(
