@@ -420,3 +420,72 @@ fn node_export_schema_and_decoder_accept_materialized_agents() {
     assert_eq!(decoded.agents.len(), 1);
     assert_eq!(decoded.agents[0].agent_did, "did:key:worker");
 }
+
+#[test]
+fn voice_profile_pack_schema_and_loader_accept_null_defaults() {
+    let schema = super::authored_pack_config_schema();
+    let allows_null = |property: &Value| {
+        property["type"] == "null"
+            || property["type"]
+                .as_array()
+                .is_some_and(|types| types.iter().any(|kind| kind == "null"))
+            || property["anyOf"]
+                .as_array()
+                .is_some_and(|branches| branches.iter().any(|branch| branch["type"] == "null"))
+    };
+    let voice_profile = &schema.as_value()["$defs"]["VoiceProfile"]["properties"];
+    let voice_phrases = &schema.as_value()["$defs"]["VoicePhrases"]["properties"];
+    assert!(
+        allows_null(&voice_profile["turn"]),
+        "authored pack schema must allow null for VoiceProfile.turn: {}",
+        voice_profile["turn"]
+    );
+    assert!(
+        allows_null(&voice_phrases["fillers"]),
+        "authored pack schema must allow null for VoicePhrases.fillers: {}",
+        voice_phrases["fillers"]
+    );
+    assert!(
+        allows_null(&voice_phrases["corrections"]),
+        "authored pack schema must allow null for VoicePhrases.corrections: {}",
+        voice_phrases["corrections"]
+    );
+
+    let config = load(json!({
+        "voice_profiles": [{
+            "voice_profile_id": "desk",
+            "language": "en",
+            "transcription": {
+                "url": "http://127.0.0.1:8080/v1/audio/transcriptions",
+                "model": "whisper-1"
+            },
+            "speech": {
+                "url": "https://voice.example.com/v1/audio/speech",
+                "model": "tts-1",
+                "sample_rate": 24000
+            },
+            "turn": null,
+            "phrases": {
+                "say": {
+                    "approval": "{question}?",
+                    "approval_again": "{question}?",
+                    "approved": "Approved.",
+                    "denied": "Denied.",
+                    "no_answer": "No answer."
+                },
+                "yes": ["yes"],
+                "no": ["no"],
+                "fillers": null,
+                "corrections": null
+            }
+        }]
+    }))
+    .unwrap();
+    assert_eq!(config.voice_profiles.len(), 1);
+    let profile = &config.voice_profiles[0];
+    assert_eq!(profile.node_did, "did:key:owner");
+    assert_eq!(profile.turn, gents_documents::VoiceTurn::default());
+    assert!(profile.phrases.fillers.is_empty());
+    assert!(profile.phrases.corrections.is_empty());
+    profile.validate().unwrap();
+}

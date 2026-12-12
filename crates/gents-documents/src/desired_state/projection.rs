@@ -181,6 +181,7 @@ pub fn config_projection(
         Collection::RepositoryPlacement => project::<RepositoryPlacement>(collection, value),
         Collection::EvalDefinition => project::<EvalDefinition>(collection, value),
         Collection::Page => project::<PageDocument>(collection, value),
+        Collection::VoiceProfile => project::<VoiceProfile>(collection, value),
     }
 }
 

@@ -903,7 +903,9 @@ fn every_helper_member_carries_a_note() {
     fn patterned<'v>(value: &'v Value, at: String, out: &mut Vec<(String, &'v Value)>) {
         match value {
             Value::Object(object) => {
-                if object.contains_key("pattern") {
+                // A property named `pattern` is no `pattern` keyword: the
+                // member's own `pattern` has to be the schema string.
+                if object.get("pattern").is_some_and(Value::is_string) {
                     out.push((at.clone(), value));
                 }
                 for (key, child) in object {
@@ -954,5 +956,59 @@ fn every_helper_member_carries_a_note() {
     assert!(
         notes.iter().any(|note| note.contains("trimmed")),
         "trimmed spelling members are annotated: {notes:?}"
+    );
+}
+
+#[test]
+fn voice_profile_authored_schema_accepts_null_defaults() {
+    let profile = json!({
+        "voice_profile_id": "desk",
+        "language": "en",
+        "transcription": {
+            "url": "http://127.0.0.1:8080/v1/audio/transcriptions",
+            "model": "whisper-1"
+        },
+        "speech": {
+            "url": "https://voice.example.com/v1/audio/speech",
+            "model": "tts-1",
+            "sample_rate": 24000
+        },
+        "turn": null,
+        "phrases": {
+            "say": {
+                "approval": "{question}?",
+                "approval_again": "{question}?",
+                "approved": "Approved.",
+                "denied": "Denied.",
+                "no_answer": "No answer."
+            },
+            "yes": ["yes"],
+            "no": ["no"],
+            "fillers": null,
+            "corrections": null
+        }
+    });
+    let document_schema = authored_document_schema(Collection::VoiceProfile);
+    let document_validator =
+        jsonschema::validator_for(document_schema.as_value()).expect("compiles");
+    let errors: Vec<_> = document_validator
+        .iter_errors(&profile)
+        .map(|error| format!("{error} at {}", error.instance_path()))
+        .collect();
+    assert!(
+        errors.is_empty(),
+        "VoiceProfile authored schema rejected null defaults: {errors:?}"
+    );
+
+    let pack = json!({ "voice_profiles": [profile] });
+    let pack_schema = authored_pack_config_schema();
+    let pack_validator = jsonschema::validator_for(pack_schema.as_value()).expect("compiles");
+    let errors: Vec<_> = pack_validator
+        .iter_errors(&pack)
+        .map(|error| format!("{error} at {}", error.instance_path()))
+        .collect();
+    assert!(
+        errors.is_empty(),
+        "PackConfig authored schema rejected null voice profile defaults: {errors:?}"
     );
 }

@@ -36,7 +36,8 @@ pub(super) fn pack_part(collection: Collection) -> Option<PackPart> {
         | Collection::Schedule
         | Collection::EventSource
         | Collection::Trigger
-        | Collection::Page => collection.dir_name().map(PackPart::Documents),
+        | Collection::Page
+        | Collection::VoiceProfile => collection.dir_name().map(PackPart::Documents),
         Collection::Node
         | Collection::DefaultAgentSelection
         | Collection::InferenceBackend
@@ -68,6 +69,7 @@ pub const SELECTABLE_KINDS: &[(&str, Collection)] = &[
     ("event-source", Collection::EventSource),
     ("schedule", Collection::Schedule),
     ("page", Collection::Page),
+    ("voice-profile", Collection::VoiceProfile),
 ];
 
 pub fn selectable_kind(word: &str) -> Option<Collection> {
