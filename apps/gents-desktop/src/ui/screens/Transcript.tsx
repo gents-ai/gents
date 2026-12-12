@@ -45,6 +45,10 @@ import {
 } from "@gents/ui/components/collapsible";
 
 import { ActivityLine } from "./Thinking";
+import {
+  CreditsRequiredNotice,
+  useAgentInference,
+} from "./session/CreditsRequiredNotice";
 import { activityStatus } from "./activity-status";
 import { AgentInitials } from "./parts";
 import { AnswerText } from "./AnswerText";
@@ -736,6 +740,8 @@ export type TranscriptSource = Pick<
       | "timelinePage"
       | "latestRequestOutcome"
       | "inferenceActivity"
+      | "inferenceRefusedModel"
+      | "agentDid"
       | "turnState"
       | "latestRequestId"
       | "retryEligibility"
@@ -778,13 +784,27 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   );
 
   const latest = session?.latestRequestOutcome;
-  const observed = inferenceActivityStatus(session?.inferenceActivity);
-  const status =
-    inFlight && rows.joined
-      ? stopping
-        ? "Stopping…"
-        : (observed?.label ?? activityStatus(rows.items, false))
-      : null;
+  const running = inFlight && rows.joined;
+  const { profile: agentProfile } = useAgentInference(
+    session?.nodeDid ?? null,
+    session?.agentDid ?? null,
+  );
+  const creditsRequired =
+    running &&
+    !stopping &&
+    session?.inferenceActivity === "credits_required" &&
+    (session.inferenceRefusedModel ?? agentProfile?.model_name) ===
+      agentProfile?.model_name;
+  const observed = inferenceActivityStatus(
+    session?.inferenceActivity === "credits_required" && !creditsRequired
+      ? "awaiting_provider"
+      : session?.inferenceActivity,
+  );
+  const status = running
+    ? stopping
+      ? "Stopping…"
+      : (observed?.label ?? activityStatus(rows.items, false))
+    : null;
   const wasInterrupted = session?.turnState === "interrupted";
   const responseError =
     latest?.failureReason?.trim() ||
@@ -1383,7 +1403,14 @@ export const TranscriptPanel = memo(function TranscriptPanel({
                     {/* the run's line: laid out as a reply is, but not one */}
                     <div className="relative min-w-0">
                       <div data-slot="activity-line" className="prose-app px-2">
-                        <ActivityLine status={status} />
+                        {creditsRequired ? (
+                          <CreditsRequiredNotice
+                            nodeDid={session?.nodeDid ?? null}
+                            agentDid={session?.agentDid ?? null}
+                          />
+                        ) : (
+                          <ActivityLine status={status} />
+                        )}
                       </div>
                     </div>
                   </div>

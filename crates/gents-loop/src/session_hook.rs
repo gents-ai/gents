@@ -34,7 +34,26 @@ pub enum ProviderObservation {
     Retrying {
         turn: usize,
         attempt: u32,
+        reason: Option<RetryReason>,
     },
+}
+
+/// What the provider's refusal of the retried attempt asks a person to do,
+/// when it names something no retry can settle.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RetryReason {
+    /// The account must buy usage credits before the provider serves
+    /// `model`, the model the refused attempt asked for
+    /// ([`crate::error::ProviderReport::credits_required`]).
+    CreditsRequired { model: String },
+}
+
+impl RetryReason {
+    pub fn of(report: &crate::error::ProviderReport, model: &str) -> Option<Self> {
+        report.credits_required.then(|| Self::CreditsRequired {
+            model: model.to_owned(),
+        })
+    }
 }
 
 #[async_trait]

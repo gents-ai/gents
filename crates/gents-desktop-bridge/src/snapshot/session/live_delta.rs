@@ -130,10 +130,12 @@ pub async fn build_session_live_delta(
                     request, node, session_id, request_id,
                 );
                 if let Some(generation) = generation {
-                    delta.inference_activity = super::inference_activity::read_activity(
+                    let inference = super::inference_activity::read_activity(
                         core, request, node, session_id, request_id,
                     )
                     .await?;
+                    delta.inference_activity = inference.activity;
+                    delta.inference_refused_model = inference.refused_model;
                     let latest = core.stores().snapshot(node);
                     let current = latest
                         .requests
@@ -148,6 +150,7 @@ pub async fn build_session_live_delta(
                     {
                         delta.outcome = "snapshotRequired".into();
                         delta.inference_activity = None;
+                        delta.inference_refused_model = None;
                     }
                 } else {
                     delta.outcome = "snapshotRequired".into();
@@ -216,6 +219,7 @@ pub(crate) fn build_session_live_delta_from_store(
         request_id: request_id.into(),
         turn_state: turn_state.map(turn_state_label).map(str::to_owned),
         inference_activity: None,
+        inference_refused_model: None,
         status: None,
         content: None,
         reasoning: None,

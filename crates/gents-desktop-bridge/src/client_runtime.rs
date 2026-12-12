@@ -29,7 +29,9 @@ use rapidhash::RapidHashMap;
 use std::sync::{Arc, RwLock as StdRwLock};
 
 pub use goal::RetainedGoalSubmission;
-pub use inference_observation::{InferenceActivity, InferenceObservation, InferenceTarget};
+pub use inference_observation::{
+    InferenceActivity, InferenceObservation, InferenceTarget, ObservedActivity,
+};
 pub use writes::{ChatRouteRefusal, LocalHomeAccessError, RefreshedRequestProjection};
 
 #[derive(Debug, Clone, Default)]

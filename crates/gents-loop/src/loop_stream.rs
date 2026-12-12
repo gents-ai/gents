@@ -563,6 +563,7 @@ where
                             let crate::error::ClassifiedFailure {
                                 error: classified,
                                 text: error_text,
+                                report,
                                 ..
                             } = failure;
                             match directive {
@@ -586,6 +587,10 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: crate::session_hook::RetryReason::of(
+                                                &report,
+                                                config.provider_input_counter.model(),
+                                            ),
                                         });
                                     }
                                     sleep_retry_delay(delay, config.deadline).await?;
@@ -597,6 +602,7 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: None,
                                         });
                                     }
                                     retry.mark_repair_used();
@@ -624,6 +630,7 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: None,
                                         });
                                     }
                                     yield OwnedLoopItem::Output(LoopStreamItem::AttemptFailed {
@@ -843,6 +850,7 @@ where
                         let crate::error::ClassifiedFailure {
                             error: classified,
                             text: error_text,
+                            report,
                             ..
                         } = failure;
                         if let Some(directive) = directive {
@@ -867,6 +875,10 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: crate::session_hook::RetryReason::of(
+                                                &report,
+                                                config.provider_input_counter.model(),
+                                            ),
                                         });
                                     }
                                     sleep_retry_delay(delay, config.deadline).await?;
@@ -879,6 +891,7 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: None,
                                         });
                                     }
                                     retry.mark_repair_used();
@@ -907,6 +920,7 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: None,
                                         });
                                     }
                                     yield OwnedLoopItem::Output(LoopStreamItem::AttemptFailed {
@@ -1007,6 +1021,7 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: None,
                                         });
                                     }
                                     sleep_retry_delay(delay, config.deadline).await?;
@@ -1247,6 +1262,7 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: None,
                                         });
                                     }
                                     sleep_retry_delay(delay, config.deadline).await?;
@@ -1309,6 +1325,7 @@ where
                                         hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
                                             turn: turn_index,
                                             attempt,
+                                            reason: None,
                                         });
                                     }
                                     sleep_retry_delay(delay, config.deadline).await?;

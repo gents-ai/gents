@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gents_loop::provider_activity::ActivityPhase;
-use gents_loop::session_hook::ProviderObservation;
+use gents_loop::session_hook::{ProviderObservation, RetryReason};
 use rapidhash::RapidHashMap;
 use serde::{Deserialize, Serialize};
 
@@ -26,6 +26,9 @@ pub enum InferenceActivity {
     Waiting,
     Working,
     Retrying,
+    /// Retrying a refusal no retry settles: the account must buy usage
+    /// credits for this model, or the request must use another model.
+    CreditsRequired,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -38,6 +41,10 @@ pub struct InferenceSnapshot {
     pub attempt: u32,
     pub sequence: u64,
     pub activity: InferenceActivity,
+    /// The model the provider refused, while `activity` is
+    /// [`InferenceActivity::CreditsRequired`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused_model: Option<String>,
 }
 
 struct Entry {
@@ -45,6 +52,7 @@ struct Entry {
     attempt: u32,
     sequence: u64,
     observation: Option<ProviderObservation>,
+    refused_model: Option<String>,
     tools: RapidHashMap<String, std::time::Instant>,
 }
 
@@ -69,6 +77,7 @@ impl InferenceObservationRegistry {
                 attempt: 0,
                 sequence: 0,
                 observation: None,
+                refused_model: None,
                 tools: Default::default(),
             },
         );
@@ -108,12 +117,24 @@ impl InferenceObservationRegistry {
         } else {
             match entry.observation.as_ref() {
                 None => InferenceActivity::AwaitingProvider,
-                Some(ProviderObservation::Retrying { .. }) => InferenceActivity::Retrying,
+                Some(ProviderObservation::Retrying {
+                    reason: Some(RetryReason::CreditsRequired { .. }),
+                    ..
+                }) => InferenceActivity::CreditsRequired,
+                Some(ProviderObservation::Retrying { reason: None, .. }) => {
+                    InferenceActivity::Retrying
+                }
                 Some(ProviderObservation::Attempt { activity, .. }) => {
                     match activity.as_ref().map(|activity| activity.phase()) {
-                        Some(ActivityPhase::Active(last)) if last.elapsed() < SILENT_AFTER => {
-                            InferenceActivity::Working
+                        Some(ActivityPhase::Active(last)) => {
+                            entry.refused_model = None;
+                            if last.elapsed() < SILENT_AFTER {
+                                InferenceActivity::Working
+                            } else {
+                                InferenceActivity::Waiting
+                            }
                         }
+                        _ if entry.refused_model.is_some() => InferenceActivity::CreditsRequired,
                         _ => InferenceActivity::Waiting,
                     }
                 }
@@ -128,6 +149,9 @@ impl InferenceObservationRegistry {
             turn: entry.turn,
             attempt: entry.attempt,
             sequence: entry.sequence,
+            refused_model: matches!(activity, InferenceActivity::CreditsRequired)
+                .then(|| entry.refused_model.clone())
+                .flatten(),
             activity,
         })
     }
@@ -169,9 +193,19 @@ impl InferenceObservationGuard {
         };
         let (turn, attempt) = match &observation {
             ProviderObservation::Attempt { turn, attempt, .. }
-            | ProviderObservation::Retrying { turn, attempt } => (*turn, *attempt),
+            | ProviderObservation::Retrying { turn, attempt, .. } => (*turn, *attempt),
         };
         if (turn, attempt) >= (entry.turn, entry.attempt) {
+            entry.refused_model = match &observation {
+                ProviderObservation::Retrying {
+                    reason: Some(RetryReason::CreditsRequired { model }),
+                    ..
+                } => Some(model.clone()),
+                ProviderObservation::Retrying { reason: None, .. } => None,
+                ProviderObservation::Attempt { .. } => {
+                    entry.refused_model.take().filter(|_| turn == entry.turn)
+                }
+            };
             entry.turn = turn;
             entry.attempt = attempt;
             entry.observation = Some(observation);
@@ -217,10 +251,50 @@ mod tests {
         guard.observe(ProviderObservation::Retrying {
             turn: 0,
             attempt: 0,
+            reason: None,
         });
         let retry = registry.snapshot(&key()).unwrap();
         assert!(matches!(retry.activity, InferenceActivity::Retrying));
         assert!(retry.sequence > first.sequence);
+        guard.observe(ProviderObservation::Retrying {
+            turn: 0,
+            attempt: 1,
+            reason: Some(RetryReason::CreditsRequired {
+                model: "claude-fable-5-2".into(),
+            }),
+        });
+        let refused = registry.snapshot(&key()).unwrap();
+        assert!(matches!(
+            refused.activity,
+            InferenceActivity::CreditsRequired
+        ));
+        assert_eq!(
+            serde_json::to_value(refused.activity).unwrap(),
+            "credits_required"
+        );
+        assert_eq!(refused.refused_model.as_deref(), Some("claude-fable-5-2"));
+        let retried = Arc::new(gents_loop::provider_activity::ProviderActivity::default());
+        guard.observe(ProviderObservation::Attempt {
+            turn: 0,
+            attempt: 2,
+            activity: Some(retried.clone()),
+        });
+        let still_refused = registry.snapshot(&key()).unwrap();
+        assert!(matches!(
+            still_refused.activity,
+            InferenceActivity::CreditsRequired
+        ));
+        retried.touch();
+        let answered = registry.snapshot(&key()).unwrap();
+        assert!(matches!(answered.activity, InferenceActivity::Working));
+        assert_eq!(answered.refused_model, None);
+        guard.observe(ProviderObservation::Retrying {
+            turn: 0,
+            attempt: 3,
+            reason: Some(RetryReason::CreditsRequired {
+                model: "claude-fable-5-2".into(),
+            }),
+        });
         guard.observe(ProviderObservation::Attempt {
             turn: 1,
             attempt: 0,
@@ -229,6 +303,7 @@ mod tests {
         guard.observe(ProviderObservation::Retrying {
             turn: 0,
             attempt: 4,
+            reason: None,
         });
         let next = registry.snapshot(&key()).unwrap();
         assert_eq!((next.turn, next.attempt), (1, 0));
