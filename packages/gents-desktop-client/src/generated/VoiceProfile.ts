@@ -7,7 +7,7 @@ import type { VoiceTurn } from "./VoiceTurn.js";
 /**
  * How a client holds a hands-free voice conversation: the speech services it
  * calls, when a turn ends, and what it says and understands around approvals.
- * Lean: `ConfigDocuments.Collection.voiceProfile`.
+ * Lean: `ConfigDocuments.Collection.voiceProfile`, `VoiceProfile.violations`.
  */
 export type VoiceProfile = { voice_profile_id: string, node_did: string, display_name?: string | null, description?: string | null,
 /**

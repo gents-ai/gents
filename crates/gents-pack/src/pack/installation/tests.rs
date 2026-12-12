@@ -489,23 +489,48 @@ async fn install_then_remove_leaves_no_pack_documents_and_keeps_adopted_ones() {
 #[nuclei::test]
 async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
     let access = access().await;
-    let mut config = config(&[("voice-tools", "Voice tools")]);
-    config.voice_profiles = vec![serde_json::from_value(json!({
-        "node_did": OWNER,
-        "voice_profile_id": "desk",
-        "language": "en",
-        "transcription": {"url": "http://127.0.0.1:8080/v1/audio/transcriptions", "model": "whisper-1"},
-        "speech": {"url": "http://127.0.0.1:8081/v1/audio/speech", "model": "tts-1", "sample_rate": 24000},
-        "phrases": {
-            "say": {"approval": "{question}?", "approval_again": "{question}?", "approved": "Approved.",
-                "denied": "Denied.", "no_answer": "No answer."},
-            "yes": ["yes"], "no": ["no"]
-        },
-        "tags": ["gents:pack:acme/demo"]
+    let manifest: crate::pack::PackManifest = serde_json::from_value(json!({
+        "manifest_version": 1,
+        "name": "demo",
+        "namespace": "acme",
+        "version": "1",
+        "description": "Demo voice pack",
+        "authors": ["Demo"],
+        "assets": ["README.md", "pack_config.json"],
+        "config": "pack_config.json",
     }))
-    .unwrap()];
+    .unwrap();
+    let authored = json!({
+        "tools": [{"tools_id": "voice-tools", "display_name": "Voice tools"}],
+        "voice_profiles": [{
+            "voice_profile_id": "desk",
+            "language": "en",
+            "transcription": {"url": "http://127.0.0.1:8080/v1/audio/transcriptions", "model": "whisper-1"},
+            "speech": {"url": "http://127.0.0.1:8081/v1/audio/speech", "model": "tts-1", "sample_rate": 24000},
+            "phrases": {
+                "say": {"approval": "{question}?", "approval_again": "{question}?", "approved": "Approved.",
+                    "denied": "Denied.", "no_answer": "No answer."},
+                "yes": ["yes"], "no": ["no"]
+            }
+        }]
+    });
+    let loaded = crate::pack::load_pack_config(
+        &manifest,
+        &crate::pack::PackInstallOptions {
+            node_did: OWNER.into(),
+        },
+        &|_| Ok(serde_json::to_vec(&authored)?),
+        &|_| None,
+    )
+    .unwrap();
+    assert!(
+        loaded.voice_profiles[0].tags.is_empty(),
+        "authored profile starts without an origin tag"
+    );
+    let bound =
+        crate::pack::bind_pack_install_config(&manifest, &loaded, &BTreeMap::new()).unwrap();
 
-    let report = install(&access, "1", &config, DriftPolicy::Refuse)
+    let report = install(&access, "1", &bound, DriftPolicy::Refuse)
         .await
         .unwrap();
     assert_eq!(
