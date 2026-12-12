@@ -804,7 +804,7 @@ mod tests {
 
         let valid_regex = BTreeMap::from([(
             "source/main.js".to_owned(),
-            b"const re = /((((((((/;\nmodule.exports = (x) => ({ ok: re.test(x.s || '') });\n"
+            b"const re = /[((((((((]/;\nmodule.exports = (x) => ({ ok: re.test(x.s || '') });\n"
                 .to_vec(),
         )]);
         assert!(compile_embedded_js(
