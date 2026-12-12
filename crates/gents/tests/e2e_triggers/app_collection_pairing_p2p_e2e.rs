@@ -1343,8 +1343,9 @@ async fn install_shared_fixture(
     archive: &gents_pack::pack::archive::PackArchive,
 ) {
     use gents_pack::pack::{
-        install_prepared_document_pack, load_pack_config, prepare_document_pack_install,
-        DriftPolicy, InstalledVia, PackInferenceBindings, PackInstallOptions,
+        install_prepared_document_pack_with_options, load_pack_config,
+        prepare_document_pack_install, DocumentPackInstallOptions, DriftPolicy, InstalledVia,
+        PackInferenceBindings, PackInstallOptions,
     };
     let owner = db.node_identity.did().to_string();
     let user = crate::support::load_managed_fixture_user(db).await;
@@ -1378,7 +1379,7 @@ async fn install_shared_fixture(
     )
     .await
     .unwrap();
-    install_prepared_document_pack(
+    install_prepared_document_pack_with_options(
         &gents_pack::pack::InstallTarget {
             access: &access,
             owner: &owner,
@@ -1387,11 +1388,15 @@ async fn install_shared_fixture(
         archive,
         &[],
         &prepared,
-        false,
-        InstalledVia::Operator,
-        gents_pack::pack::DocumentGraphPolicy {
-            drift: DriftPolicy::Refuse,
-            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        DocumentPackInstallOptions {
+            grant_authority: false,
+            installed_via: InstalledVia::Operator,
+            policy: gents_pack::pack::DocumentGraphPolicy {
+                drift: DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+            guard: None,
+            held: None,
         },
     )
     .await

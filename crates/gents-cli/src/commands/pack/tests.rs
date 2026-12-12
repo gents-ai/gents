@@ -1,5 +1,6 @@
 use super::scope::resolve_plugin_slot_owner;
 use super::source::names_a_directory;
+use super::test_support::initialized_home;
 use super::*;
 use anyhow::Context;
 use gents_client_ops::access::resolve_pack_config_access;
@@ -190,27 +191,6 @@ fn document_pack_preview_shows_the_install_variable_and_its_target() {
     for item in preview["uses"].as_array().unwrap() {
         assert!(item.get("resolved").is_none(), "{item}");
     }
-}
-
-pub(super) async fn initialized_home() -> tempfile::TempDir {
-    use clap::Parser;
-    let home = tempfile::tempdir().unwrap();
-    let cli = crate::cli::Cli::try_parse_from([
-        "gents",
-        "init",
-        "--store-key-custody",
-        "file",
-        "--node-name",
-        "installer",
-        "--home",
-        home.path().to_str().unwrap(),
-    ])
-    .unwrap();
-    let Some(crate::cli::Command::Init(init_args)) = cli.command else {
-        panic!("expected init")
-    };
-    crate::commands::init::init(init_args).await.unwrap();
-    home
 }
 
 #[nuclei::test]

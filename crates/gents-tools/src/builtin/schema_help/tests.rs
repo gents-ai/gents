@@ -1341,6 +1341,7 @@ async fn collection_cleanup_refuses_managed_and_referenced_collections() {
                 source: None,
                 source_history: Vec::new(),
                 created_collections: Vec::new(),
+                pack_identity: Default::default(),
             },
         )
         .unwrap();

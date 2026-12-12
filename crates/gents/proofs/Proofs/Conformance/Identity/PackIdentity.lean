@@ -225,4 +225,71 @@ def verifiedBindingPlan : Family VerifiedBindingInput VerifiedBindingOutput wher
   inputs := verifiedBindingCases
   model := VerifiedBindingInput.model
 
+deriving instance ToJson for Identity.PackIdentity.PackResources
+deriving instance ToJson for Identity.PackIdentity.InstallationIdentityOutcome
+
+structure InstallationIdentityInput where
+  name : String
+  coordinate : String
+  hasDocuments : Bool
+  hasCollections : Bool
+  hasExportableRoot : Bool
+  recordedKind : RecordedBindingKind
+  deriving ToJson
+
+structure InstallationIdentityOutput where
+  outcome : InstallationIdentityOutcome
+  deriving ToJson
+
+def installationIdentityCases : List InstallationIdentityInput :=
+  [ ⟨"fresh-documents-pack-binds", "gents/notes", true, true, true, .absent⟩
+  , ⟨"fresh-schema-only-pack-binds", "gents/notes", false, true, true, .absent⟩
+  , ⟨"assets-only-pack-records-none", "gents/notes", false, false, true, .absent⟩
+  , ⟨"assets-only-pack-in-a-home-without-a-node-records-none", "gents/notes",
+      false, false, false, .absent⟩
+  , ⟨"upgrade-keeps-a-matching-binding", "gents/notes", true, true, true, .matchingDerived⟩
+  , ⟨"upgrade-keeps-the-binding-when-the-new-version-drops-its-resources",
+      "gents/notes", false, false, true, .matchingDerived⟩
+  , ⟨"upgrade-refuses-a-foreign-node-did", "gents/notes", true, true, true,
+      .foreignNodeDerived⟩
+  , ⟨"upgrade-refuses-another-packs-did", "gents/notes", true, true, true,
+      .otherPackDerived⟩
+  , ⟨"upgrade-refuses-a-wrong-coordinate", "gents/notes", true, true, true,
+      .wrongCoordinate⟩
+  , ⟨"upgrade-refuses-an-invalid-nonce", "gents/notes", true, true, true, .invalidNonce⟩
+  , ⟨"upgrade-refuses-an-invalid-did", "gents/notes", true, true, true, .invalidDid⟩
+  , ⟨"nonexportable-root-refuses-before-binding", "gents/notes", true, true, false,
+      .absent⟩
+  , ⟨"nonexportable-root-refuses-a-recorded-binding", "gents/notes", true, true, false,
+      .matchingDerived⟩
+  , ⟨"invalid-coordinate-refused", "bad-coord", true, true, true, .absent⟩ ]
+
+def InstallationIdentityInput.recorded : InstallationIdentityInput → Option PackBinding
+  | i =>
+    match i.recordedKind with
+    | .absent => none
+    | .matchingDerived => some ⟨i.coordinate, nonceA, packDidA⟩
+    | .foreignNodeDerived => some ⟨i.coordinate, nonceA, packDidB⟩
+    | .otherPackDerived => some ⟨i.coordinate, nonceA, packDidB⟩
+    | .wrongCoordinate => some ⟨"gents/other", nonceA, packDidA⟩
+    | .invalidNonce => some ⟨i.coordinate, "short", packDidA⟩
+    | .invalidDid => some ⟨i.coordinate, nonceA, "not-a-did"⟩
+
+def InstallationIdentityInput.derivedMatches : InstallationIdentityInput → Bool
+  | i =>
+    match i.recordedKind with
+    | .matchingDerived => true
+    | _ => false
+
+def InstallationIdentityInput.model (i : InstallationIdentityInput) :
+    InstallationIdentityOutput :=
+  { outcome := planInstallationIdentity i.coordinate
+      ⟨i.hasDocuments, i.hasCollections⟩ i.recorded i.hasExportableRoot
+      i.derivedMatches }
+
+@[conformance_family]
+def installationIdentity : Family InstallationIdentityInput InstallationIdentityOutput where
+  inputs := installationIdentityCases
+  model := InstallationIdentityInput.model
+
 end Conformance.PackIdentity

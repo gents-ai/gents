@@ -104,6 +104,42 @@ pub fn fixture_pack_names() -> Vec<String> {
 
 pub use crate::plugin::test_fixtures::{asking_plugin_wat, installed_echo, installed_plugin};
 
+/// A temporary home as `gents init` leaves one: an `init.json` naming a file
+/// node key, and that key on disk. Pack installs derive each pack's identity
+/// from the home's node key, so a bare temporary directory is not a home a
+/// pack that acts on DefraDB can install into. The key is left in place, not
+/// held, so a fixture can load the same identity a later install derives.
+#[cfg(any(test, feature = "test-fixtures"))]
+pub fn initialized_home(node_name: &str) -> tempfile::TempDir {
+    use gents_store::identity::NodeIdentity as _;
+
+    let home = tempfile::tempdir().expect("temporary home");
+    let key_path = gents_store::local::home::default_key_path(home.path(), node_name);
+    let key =
+        gents_store::identity::KeyIdentity::load_or_create(&key_path, None).expect("node key");
+    gents_store::local::home::write_init_config(
+        home.path(),
+        &gents_store::local::home::StoredInitConfig::<String, String> {
+            home: home.path().display().to_string(),
+            node_name: node_name.to_owned(),
+            node_did: key.did().to_owned(),
+            key_path: Some(key_path.display().to_string()),
+            identity_backend: None,
+            keychain_label: None,
+            secure_enclave_label: None,
+            tool_package: None,
+            tool_ceiling: "readonly".into(),
+            tool_root: None,
+            store_encryption: None,
+            document_acp: Default::default(),
+            client_identity: None,
+            registry: None,
+        },
+    )
+    .expect("init config");
+    home
+}
+
 pub fn load_pack_system_prompt(root: &std::path::Path) -> anyhow::Result<String> {
     use crate::pack::{load_pack_config, PackInstallOptions, PackManifest};
     use anyhow::Context;

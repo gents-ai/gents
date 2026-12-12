@@ -736,6 +736,7 @@ fn install_engine_wat(job: &Job, wat: &str) -> InstalledPlugin {
             source: None,
             source_history: Vec::new(),
             created_collections: Vec::new(),
+            pack_identity: Default::default(),
         },
     )
     .unwrap();

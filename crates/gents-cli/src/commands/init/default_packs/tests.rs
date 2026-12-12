@@ -418,9 +418,10 @@ async fn a_pack_the_build_does_not_carry_is_reported_before_the_store_opens() {
     assert_eq!(format!("{error:#}"), not_carried(WEB));
 }
 
-/// Only installing a pack loads the node's runtime key, so re-applying
-/// an installed one, as enabling it does on a served home, never reads
-/// the key.
+/// Only installing a pack loads the node's runtime key, and re-applying an
+/// installed one, as enabling it does on a served home, never verifies the
+/// identity its record binds: the record names another key here, so a read
+/// that verified would refuse.
 #[nuclei::test]
 async fn reapplying_an_installed_pack_never_loads_the_runtime_key() {
     let archives = gents_pack::test_support::skill_only_core_pack_archives(BUNDLE);
@@ -438,6 +439,17 @@ async fn reapplying_an_installed_pack_never_loads_the_runtime_key() {
         .as_str()
         .unwrap()
         .to_owned();
+    // A record that binds another key: a read that verified it would
+    // refuse, and re-applying must not.
+    let mut record = gents_pack::pack::read_home_install_record(home.path(), WEB)
+        .unwrap()
+        .unwrap();
+    record.pack_identity = gents_pack::pack::InstallationIdentity::Bound {
+        coordinate: WEB.to_owned(),
+        install_nonce: "b".repeat(64),
+        pack_did: "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76".to_owned(),
+    };
+    gents_pack::pack::write_home_install(home.path(), &record).unwrap();
     let source = gents::core_packs::resolve(home.path(), WEB, &archives, None)
         .await
         .unwrap();

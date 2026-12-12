@@ -467,6 +467,24 @@ async fn run_inner(
     );
     let failed = SessionFailure::not_installed::<anyhow::Error>(Class::PreparationFailed);
     let prepare = async {
+        let root_coordinate = format!(
+            "{}/{}",
+            received.root.manifest().metadata.namespace,
+            received.root.manifest().name
+        );
+        let pack_identity = match gents_pack::pack::install_identity::decide_install_identity(
+            received.request.explicit.then_some(home.as_path()),
+            state.node_identity.as_deref(),
+            &root_coordinate,
+            gents_pack::pack::install_identity::PackResources::of(received.root.archive()),
+        ) {
+            Ok(identity) => identity,
+            Err(error) => {
+                return Ok(Err(
+                    SessionFailure::not_installed(Class::PreparationFailed)(error),
+                ))
+            }
+        };
         let requested =
             gents_pack::operations::pack::parse_inference_slots(&received.request.inference_slots)?;
         let supplied = gents_pack::pack::install_flow::supplied_variables(
@@ -578,10 +596,18 @@ async fn run_inner(
             gents_store::drop_cleanup::DropCleanup::for_access(&access),
         )
         .await?;
-        Ok::<_, anyhow::Error>(Ok((received, prepared, stage, planned)))
+        Ok::<_, anyhow::Error>(Ok((
+            received,
+            prepared,
+            stage,
+            planned,
+            root_coordinate,
+            pack_identity,
+        )))
     }
     .await;
-    let (received, prepared, stage, planned) = prepare.map_err(failed)??;
+    let (received, prepared, stage, planned, root_coordinate, pack_identity) =
+        prepare.map_err(failed)??;
     let installed_plugins = stage.installed_plugins().to_vec();
     let materialized = if received.request.explicit {
         let cache_home = home.clone();
@@ -659,11 +685,6 @@ async fn run_inner(
     // entire pack graph (dependencies + root) before applying documents; roll
     // back only newly published collections if a later step or document commit
     // is rejected.
-    let root_coordinate = format!(
-        "{}/{}",
-        received.root.manifest().metadata.namespace,
-        received.root.manifest().name
-    );
     let applied_schemas = if received.root.manifest().has_documents() {
         gents_pack::pack::apply_pack_graph_schemas_for_prepared(
             &runtime_access,
@@ -691,11 +712,7 @@ async fn run_inner(
         pending_id: AtomicU64::new(0),
     });
     let home_publication = if received.request.explicit {
-        let coordinate = format!(
-            "{}/{}",
-            received.root.manifest().metadata.namespace,
-            received.root.manifest().name
-        );
+        let coordinate = root_coordinate.clone();
         let record = gents_pack::pack::HomePackInstall {
             coordinate: coordinate.clone(),
             version: received.root.manifest().version.clone(),
@@ -718,6 +735,7 @@ async fn run_inner(
             source: Some(received.root.provenance()),
             source_history: Vec::new(),
             created_collections,
+            pack_identity,
         };
         Some(gents_pack::pack::HostedHomePublication {
             home,

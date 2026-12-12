@@ -550,6 +550,7 @@ mod tests {
                     source: None,
                     source_history: Vec::new(),
                     created_collections: Vec::new(),
+                    pack_identity: Default::default(),
                 },
                 leases: Vec::new(),
             };

@@ -5,9 +5,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use gents_store::config_client::GraphqlEndpoint;
-use gents_store::identity::{
-    load_macos_keychain_identity, load_macos_secure_enclave_identity, KeyIdentity, NodeIdentity,
-};
+use gents_store::identity::NodeIdentity;
 use gents_store::local::home::{INIT_PENDING_FILE_NAME, SERVED_MARKER_FILE_NAME};
 
 use crate::state::{StoredInitConfig, StoredRuntimeState, RUNTIME_STATE_FILE_NAME};
@@ -137,84 +135,16 @@ pub fn load_initialized_home_identity(
     home_dir: &Path,
     config: &StoredInitConfig,
 ) -> Result<Arc<dyn NodeIdentity>> {
-    let expected_did = config.node_did.trim();
-    if expected_did.is_empty() {
-        anyhow::bail!("initialized home {} has no node DID", home_dir.display());
-    }
-
-    let identity: Arc<dyn NodeIdentity> = if let Some(key_path) = config
-        .key_path
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        let key_path = PathBuf::from(key_path);
-        if !key_path.exists() {
-            anyhow::bail!(
-                "initialized home node DID {expected_did} requires identity key {} to already exist",
-                key_path.display()
-            );
-        }
-        Arc::new(
-            KeyIdentity::load_existing(&key_path, None)
-                .with_context(|| format!("loading identity key {}", key_path.display()))?,
-        )
-    } else {
-        match config
-            .identity_backend
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            Some("macos-keychain") => {
-                let label = config
-                    .keychain_label
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .ok_or_else(|| {
-                        anyhow::anyhow!(
-                            "initialized home {} uses macos-keychain but has no keychain_label",
-                            home_dir.display()
-                        )
-                    })?;
-                Arc::new(
-                    load_macos_keychain_identity(label, None)
-                        .with_context(|| format!("loading macOS keychain identity {label}"))?,
-                )
-            }
-            Some("macos-secure-enclave") => {
-                let label = config
-                    .secure_enclave_label
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .ok_or_else(|| {
-                        anyhow::anyhow!(
-                            "initialized home {} uses macos-secure-enclave but has no secure_enclave_label",
-                            home_dir.display()
-                        )
-                    })?;
-                Arc::new(
-                    load_macos_secure_enclave_identity(label, None).with_context(|| {
-                        format!("loading macOS Secure Enclave identity {label}")
-                    })?,
-                )
-            }
-            backend => anyhow::bail!(
-                "initialized home {} has no key_path and unsupported identity_backend {backend:?}",
-                home_dir.display()
-            ),
-        }
-    };
-
-    if identity.did() != expected_did {
-        anyhow::bail!(
-            "initialized home node DID {expected_did} does not match loaded identity DID {}",
-            identity.did()
-        );
-    }
-    Ok(identity)
+    Ok(gents_store::local::home::load_recorded_home_identity(
+        home_dir,
+        gents_store::local::home::RecordedCustody {
+            node_did: &config.node_did,
+            key_path: config.key_path.as_deref(),
+            identity_backend: config.identity_backend.as_deref(),
+            keychain_label: config.keychain_label.as_deref(),
+            secure_enclave_label: config.secure_enclave_label.as_deref(),
+        },
+    )?)
 }
 
 pub fn write_runtime_state(home_dir: &Path, state: &StoredRuntimeState) -> Result<()> {

@@ -1955,3 +1955,63 @@ async fn source_install_receipts_and_recovery_guidance_are_coherent() {
         "{installed_view}"
     );
 }
+
+#[nuclei::test]
+async fn plugin_source_with_node_data_collections_installs_and_binds_pack_identity() {
+    let home = tempfile::tempdir().unwrap();
+    let home_path = std::fs::canonicalize(home.path()).unwrap();
+    let (fixture, tools) = fileless_tool("source-plugin-data", &home_path).await;
+    fixture
+        .add_collection("type DeskTicket { subject: String @index(unique: true) status: String }")
+        .await;
+    ok(
+        &tools,
+        json!({
+            "argv": ["source", "create"],
+            "target_id": "probe",
+            "set": {
+                "kind": "plugin",
+                "spec": {
+                    "language": "js",
+                    "description": "Reads DeskTicket rows.",
+                    "data": {"collections": ["DeskTicket"], "ops": ["query"]}
+                },
+                "files": {
+                    "src/main.js": "export default (input) => ({ ok: true, input });\n",
+                    "tests/smoke.json": "{\"input\":{},\"expect\":{\"ok\":true,\"input\":{}}}"
+                }
+            }
+        }),
+    )
+    .await;
+
+    verified(&tools, "probe").await;
+    let installed = install(&tools, "probe").await;
+    assert_eq!(installed["plugin"], "node/probe", "{installed}");
+
+    let plugin = gents_pack::plugin::store::read_record(&home_path, "node", "probe").unwrap();
+    let fields = &plugin.data_collection_fields["DeskTicket"];
+    assert!(
+        fields.contains(&"status".to_owned()) && fields.contains(&"subject".to_owned()),
+        "the node's collection is the plugin's data declaration: {fields:?}"
+    );
+    assert_eq!(plugin.data_unique_keys["DeskTicket"], [["subject"]]);
+
+    let record = gents_pack::pack::read_home_install_record(&home_path, "node/probe")
+        .unwrap()
+        .expect("installed plugin pack has a home record");
+    let binding = record
+        .pack_identity
+        .binding()
+        .expect("schema-bearing plugin install binds a pack identity via the held runtime");
+    assert_eq!(binding.coordinate, "node/probe");
+    assert_eq!(
+        gents_store::identity::derive_pack_did(
+            fixture.db.node_identity.as_ref(),
+            "node/probe",
+            &binding.install_nonce,
+        )
+        .unwrap(),
+        binding.pack_did
+    );
+}

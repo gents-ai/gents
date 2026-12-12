@@ -77,7 +77,7 @@ pub async fn resolve(
     archives: Archives<'_>,
     registry: Option<&str>,
 ) -> Result<CorePackSource> {
-    let installed = gents_pack::pack::read_home_install(home, coordinate)?;
+    let installed = gents_pack::pack::read_home_install_record(home, coordinate)?;
     let (digest, origin) = match &installed {
         Some(record) => (record.digest.clone(), Origin::Other),
         None => {

@@ -448,7 +448,7 @@ async fn plugin_update_retirement_conforms_to_lean() {
             PluginRetirementObservation::Observed => {
                 let fixture =
                     AcpRetirementFixture::setup(&case.input.visible_references, &[]).await;
-                let home = tempfile::tempdir().unwrap();
+                let home = crate::test_support::initialized_home("node");
                 let writer = crate::plugin::store::StoreWriter::Offline(home.path().to_owned());
                 let prev_specs: Vec<(&str, &[u8])> = case
                     .input
@@ -548,6 +548,7 @@ async fn plugin_update_retirement_conforms_to_lean() {
                         registry_url: crate::pack::registry::DEFAULT_REGISTRY_URL,
                         store: Some(&writer),
                         grants_authority: false,
+                        runtime: None,
                     };
                     let distribution =
                         Distribution::stored(next_archive, PackSource::Local { file_name: None });
@@ -618,6 +619,7 @@ async fn plugins_pack_update_retires_dropped_plugins_or_refuses_when_selected() 
         registry_url: crate::pack::registry::DEFAULT_REGISTRY_URL,
         store: Some(&writer),
         grants_authority: false,
+        runtime: None,
     };
     let installed_v1 = user_packs
         .install_plugins(
@@ -710,6 +712,7 @@ async fn plugins_pack_update_retires_dropped_plugins_or_refuses_when_selected() 
         registry_url: crate::pack::registry::DEFAULT_REGISTRY_URL,
         store: Some(&writer),
         grants_authority: false,
+        runtime: None,
     };
     let hidden_plan = actor_packs
         .plan_plugins(
@@ -831,7 +834,7 @@ async fn install_doc_pack(
         InstalledVia::Operator,
     )
     .await?;
-    crate::pack::install_prepared_document_pack(
+    crate::pack::install_prepared_document_pack_with_options(
         &crate::pack::InstallTarget {
             access: user_access,
             owner,
@@ -840,11 +843,15 @@ async fn install_doc_pack(
         archive,
         &[],
         &prepared,
-        false,
-        InstalledVia::Operator,
-        crate::pack::DocumentGraphPolicy {
-            drift: DriftPolicy::Refuse,
-            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        DocumentPackInstallOptions {
+            grant_authority: false,
+            installed_via: InstalledVia::Operator,
+            policy: crate::pack::DocumentGraphPolicy {
+                drift: DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+            guard: None,
+            held: None,
         },
     )
     .await
@@ -853,7 +860,7 @@ async fn install_doc_pack(
 #[nuclei::test]
 async fn documents_pack_update_retires_dropped_plugins_or_refuses_when_selected() {
     let fixture = AcpRetirementFixture::setup(&["acme/beta".to_owned()], &[]).await;
-    let home = tempfile::tempdir().unwrap();
+    let home = crate::test_support::initialized_home("node");
     let writer = crate::plugin::store::StoreWriter::Offline(home.path().to_owned());
     let config = json!({
     "tools": [{"tools_id": "pack-tools", "display_name": "Pack tools"}],

@@ -144,7 +144,7 @@ pub fn record_installed(home: &Path) -> Result<()> {
 pub fn not_installed(home: &Path, bundle: StarterBundle) -> Result<Vec<StarterPack>> {
     let mut missing = Vec::new();
     for pack in bundle.packs() {
-        if gents_pack::pack::read_home_install(home, pack.coordinate)?.is_none() {
+        if gents_pack::pack::read_home_install_record(home, pack.coordinate)?.is_none() {
             missing.push(*pack);
         }
     }
@@ -413,7 +413,8 @@ pub async fn engineer_packs(
         let tools = tools.context("the Engineer has no Tools document")?;
         let mut packs = Vec::new();
         for pack in bundle.packs() {
-            let installed = match gents_pack::pack::read_home_install(home, pack.coordinate)? {
+            let installed = match gents_pack::pack::read_home_install_record(home, pack.coordinate)?
+            {
                 Some(record) => {
                     let wiring = match job_plugins(home, &record) {
                         Ok(jobs) => Ok(observed_wiring(
@@ -533,7 +534,8 @@ pub async fn enable(
     let engineer = engineer?
         .context("this home's default agent is not the Engineer, so it has no core packs")?;
     for pack in packs {
-        let installed = gents_pack::pack::read_home_install(home, pack.coordinate)?.is_some();
+        let installed =
+            gents_pack::pack::read_home_install_record(home, pack.coordinate)?.is_some();
         if core_packs::enable_route(served, installed) == EnableRoute::StopFirst {
             anyhow::bail!(
                 "{} is not installed on this home, and it is installed as the Engineer through the home's own store, which the running node holds. Nothing was changed. {}",
@@ -563,7 +565,7 @@ pub async fn enable(
             Err(error) => failed.push(json!({
                 "pack": pack.coordinate,
                 "error": format!("{error:#}"),
-                "installed": gents_pack::pack::read_home_install(home, pack.coordinate)
+                "installed": gents_pack::pack::read_home_install_record(home, pack.coordinate)
                     .ok()
                     .flatten()
                     .is_some(),

@@ -70,7 +70,7 @@ pub(crate) async fn dispatch(command: PackCommand, edge: edge::Edge) -> Result<(
 pub(crate) mod test_support {
     pub(crate) use gents_client_ops::test_support::{
         build_unbuilt_plugins, copy_tree, every_fixture_dir, fixture_dir, fixture_pack_source,
-        local_pack_source,
+        initialized_home, local_pack_source,
     };
 }
 

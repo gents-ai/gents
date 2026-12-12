@@ -1,11 +1,15 @@
 use std::path::{Path, PathBuf};
 
+mod custody;
 mod init_config;
 mod lock;
 mod retire;
 mod served;
 mod test_guard;
 
+pub use custody::{
+    load_home_node_identity, load_recorded_home_identity, HomeNodeIdentityError, RecordedCustody,
+};
 pub use init_config::{
     default_key_path, ensure_home_identity_can_serve, init_config_path, keys_dir,
     normalize_registry, read_init_config, recorded_client_identity, recorded_registry,
@@ -347,6 +351,10 @@ fn write_remembered_home(
 
 const DATA_DIR_NAME: &str = "data";
 const KEYS_DIR_NAME: &str = "keys";
+/// The node key of a home opened without an `init.json` — a trial or embedded
+/// home, which `ServedHome::open_at` creates and `EmbeddedHome::open_retained`
+/// requires. Initialized homes keep theirs under `init.json`'s `key_path`.
+pub const HOME_NODE_KEY_FILE_NAME: &str = "node.key";
 pub const RUNTIME_STATE_FILE_NAME: &str = "runtime.json";
 /// Written with the first `runtime.json` and kept by `gents reset`, so a home
 /// that has served is never taken for a new one.
@@ -411,6 +419,7 @@ pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     DATA_DIR_NAME,
     INIT_CONFIG_FILE_NAME,
     INIT_PENDING_FILE_NAME,
+    HOME_NODE_KEY_FILE_NAME,
     BOOTSTRAP_CONSUMED_FILE_NAME,
     SETUP_UNFINISHED_FILE_NAME,
     KEYS_DIR_NAME,
