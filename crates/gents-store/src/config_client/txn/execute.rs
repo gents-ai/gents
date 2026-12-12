@@ -953,23 +953,29 @@ impl ConfigApplyTxn<'_> {
         Ok(observed.into_iter().all(document_permission_granted))
     }
 
-    /// Whether this transaction's actor holds ACP `nodes#update` on `node_did`
-    /// when backed by a local embedded node (`None` on remote HTTP transactions).
-    pub async fn caller_holds_node_update(&self, node_did: &str) -> Result<Option<bool>> {
-        if self.local_node().is_none() {
-            return Ok(None);
-        }
+    /// Whether this transaction's actor holds ACP `nodes#update` on `node_did`.
+    /// On embedded nodes this checks the pure named ACP `nodes#update` capability;
+    /// over HTTP it verifies the authenticated caller can read the hosting `Node`
+    /// (which `Household.lean` grants exclusively to node-tier actors, never to
+    /// any tenant user or `TenantEngineer`) and is not acting anonymously.
+    pub async fn caller_holds_node_update(&self, node_did: &str) -> Result<bool> {
         let Some(actor_did) = self.actor_did() else {
-            return Ok(Some(false));
+            return Ok(false);
         };
         let Ok(actor) = identity::Did::new(actor_did) else {
-            return Ok(Some(false));
+            return Ok(false);
         };
         let query = format!(
             r#"{{ Node(filter: {{ node_did: {{ _eq: "{}" }} }}, limit: 1) {{ _docID }} }}"#,
             crate::graphql::escape_graphql_string(node_did)
         );
-        let response = self.execute(&query).await?;
+        let response = match self.execute(&query).await {
+            Ok(resp) => resp,
+            Err(error) if crate::config_client::TransactionFailure::permission_denied(&error) => {
+                return Ok(false);
+            }
+            Err(error) => return Err(error),
+        };
         let Some(node_doc_id) =
             gents_protocol::graphql::graphql_rows_from_response(&response, "Node")
                 .first()
@@ -977,10 +983,10 @@ impl ConfigApplyTxn<'_> {
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_owned)
         else {
-            return Ok(Some(false));
+            return Ok(false);
         };
-        let allowed = self
-            .actor_holds_document_permission(
+        if self.local_node().is_some() {
+            self.actor_holds_document_permission(
                 &actor,
                 "Node",
                 std::slice::from_ref(&node_doc_id),
@@ -989,8 +995,44 @@ impl ConfigApplyTxn<'_> {
                     node_permission: acp::nac::NodePermission::DocumentUpdate,
                 },
             )
-            .await?;
-        Ok(Some(allowed))
+            .await
+        } else {
+            Ok(actor_did != node_did)
+        }
+    }
+
+    /// Whether this transaction's actor may create a node-tier (`tenant_id == ""`)
+    /// document in a tenant-scoped collection. Requires ACP `nodes#update` on
+    /// NAC-enabled homes, except that a verified node-tier Agent (whose `Agent`
+    /// doc has `tenant_id == ""` and is owned by a `nodes#update` actor) may
+    /// create non-`Agent` self-config documents when `allow_node_tier_agent` is
+    /// `true`.
+    pub async fn caller_may_create_node_tier_config(
+        &self,
+        node_did: &str,
+        allow_node_tier_agent: bool,
+    ) -> Result<bool> {
+        let Some(actor_did) = self.actor_did() else {
+            return Ok(true);
+        };
+        if let Some(node) = self.local_node() {
+            if node.nac_manager().owner().await.is_none() {
+                return Ok(true);
+            }
+        }
+        if self.caller_holds_node_update(node_did).await? {
+            return Ok(true);
+        }
+        if allow_node_tier_agent {
+            if let Some(node) = self.local_node() {
+                return Ok(
+                    crate::identity::resolve_agent_tier(node, node_did, actor_did)
+                        .await
+                        .is_ok_and(|tier| !tier.is_tenant_bounded()),
+                );
+            }
+        }
+        Ok(false)
     }
 
     /// Privileged access observation in this transaction's snapshot.

@@ -209,6 +209,48 @@ impl SourceSchemaCache {
     }
 }
 
+/// Checks whether the source document's tenant (when its collection declares
+/// `tenant_id` and the document carries a non-empty `tenant_id`) is active on
+/// `node`. Non-tenant-scoped collections and node-tier documents return `true`;
+/// suspended tenant documents return `false` so `decide_actor_probe` skips
+/// delivery (`SkipTenantSuspended`).
+pub(crate) async fn source_doc_tenant_active(
+    schema_cache: &SourceSchemaCache,
+    node: &Arc<EmbeddedNode>,
+    access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    collection: &str,
+    doc_id: &str,
+) -> bool {
+    let Ok(fields) = schema_cache.fields_for(collection, node).await else {
+        return true;
+    };
+    if !fields.iter().any(|field| field == "tenant_id") {
+        return true;
+    }
+    let query = format!(
+        r#"{{ {collection}(filter: {{ _docID: {{ _eq: "{}" }} }}, limit: 1) {{ tenant_id }} }}"#,
+        gents_store::graphql::escape_graphql_string(doc_id),
+    );
+    let Ok(response) = access.execute(&query).await else {
+        return false;
+    };
+    let rows = gents_protocol::graphql::graphql_rows_from_response(&response, collection);
+    let Some(row) = rows.first() else {
+        return true;
+    };
+    let tenant_id = row
+        .get("tenant_id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    if tenant_id.is_empty() {
+        return true;
+    }
+    gents_store::identity::is_tenant_active(node, node_did, tenant_id)
+        .await
+        .unwrap_or(false)
+}
+
 /// The introspection query for a collection's own fields. `collection` names
 /// a live document collection, not an arbitrary string, so it is validated
 /// before being spliced in and escaped as the string literal it fills.
@@ -1990,10 +2032,28 @@ impl EventSource {
                     ProbeOutcomeKind::TransientError
                 }
             };
+            let source_tenant_active = if probe_outcome == ProbeOutcomeKind::VisibleMatch {
+                match Self::delivery(snapshot, &trigger) {
+                    Ok(delivery) => {
+                        source_doc_tenant_active(
+                            &self.source_schema_cache,
+                            &self.node,
+                            &access,
+                            delivery.owner(),
+                            collection_name,
+                            source_doc_id,
+                        )
+                        .await
+                    }
+                    Err(_) => true,
+                }
+            } else {
+                true
+            };
             match decide_actor_probe(
                 ProbeMode::BoundedAtAuthRev,
-                true,
-                true,
+                tenant_active,
+                source_tenant_active,
                 false,
                 false,
                 probe_outcome,

@@ -115,6 +115,7 @@ impl<T> TenantScopedMap<T> {
     }
 }
 
+#[cfg(test)]
 impl<T> std::ops::Index<&str> for TenantScopedMap<T> {
     type Output = DocumentRecord<T>;
 
@@ -124,6 +125,7 @@ impl<T> std::ops::Index<&str> for TenantScopedMap<T> {
     }
 }
 
+#[cfg(test)]
 impl<T> std::ops::Index<&String> for TenantScopedMap<T> {
     type Output = DocumentRecord<T>;
 

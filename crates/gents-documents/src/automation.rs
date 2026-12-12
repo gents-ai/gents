@@ -93,6 +93,24 @@ pub struct ResolvedAutomation {
     pub unavailable_event_triggers: RapidHashSet<String>,
 }
 
+/// Composite key for tenant-scoped automation entries (`tasks`, `schedules`,
+/// `event_triggers`, and their unavailable sets). Node-tier entries
+/// (`tenant_id == ""`) keep their bare logical ID; tenant entries are
+/// namespaced as `"{tenant_id}::{id}"` so identical IDs in distinct tenants
+/// never collide or disable each other.
+pub fn scoped_automation_key(tenant_id: &str, id: &str) -> String {
+    if tenant_id.is_empty() {
+        id.to_owned()
+    } else {
+        format!("{tenant_id}::{id}")
+    }
+}
+
+/// Splits a [`scoped_automation_key`] back into `(tenant_id, logical_id)`.
+pub fn split_scoped_automation_key(key: &str) -> (&str, &str) {
+    key.split_once("::").unwrap_or(("", key))
+}
+
 pub fn seed_schedule_next_run_at(
     cadence: &ScheduleCadence,
     now: DateTime<Utc>,

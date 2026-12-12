@@ -574,13 +574,27 @@ impl EventSource {
                     continue;
                 }
                 let probe = self.probe_filter(&access, doc_id, trigger).await?;
+                let probe_outcome = ProbeOutcomeKind::from_source_probe(probe.outcome());
+                let source_tenant_active = if probe_outcome == ProbeOutcomeKind::VisibleMatch {
+                    super::source_doc_tenant_active(
+                        &self.source_schema_cache,
+                        &self.node,
+                        &access,
+                        &owner,
+                        &trigger.source_collection,
+                        doc_id,
+                    )
+                    .await
+                } else {
+                    true
+                };
                 match decide_actor_probe(
                     ProbeMode::BoundedAtAuthRev,
                     true,
-                    true,
+                    source_tenant_active,
                     false,
                     false,
-                    ProbeOutcomeKind::from_source_probe(probe.outcome()),
+                    probe_outcome,
                 ) {
                     ActorProbeAction::SettleFilterMiss => {
                         self.clear_suppressed(

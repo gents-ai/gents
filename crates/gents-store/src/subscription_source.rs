@@ -37,6 +37,13 @@ impl LocalAuthRevision {
     fn attached(node: &EmbeddedNode) -> Option<Arc<Self>> {
         crate::node_extension::attached::<Self>(node)
     }
+
+    /// Advances the monotonic revision counter without emitting a second
+    /// local watch wakeup (used when Vera's `AcpCacheInvalidated` event is
+    /// already delivering the wakeup batch).
+    fn bump_rev_only(&self) -> u64 {
+        self.rev.fetch_add(1, Ordering::AcqRel) + 1
+    }
 }
 
 /// Current monotonic Local ACP authorization revision for `node`.
@@ -118,6 +125,7 @@ pub struct ChangeSubscription {
     rows: DocumentChangeSubscription,
     access: Option<Subscription>,
     local_access: Option<watch::Receiver<u64>>,
+    local_rev: Option<Arc<LocalAuthRevision>>,
 }
 
 impl From<DocumentChangeSubscription> for ChangeSubscription {
@@ -127,6 +135,7 @@ impl From<DocumentChangeSubscription> for ChangeSubscription {
             rows,
             access: None,
             local_access: None,
+            local_rev: None,
         }
     }
 }
@@ -138,6 +147,7 @@ impl ChangeSubscription {
             rows,
             access,
             local_access: None,
+            local_rev: None,
         }
     }
 
@@ -151,6 +161,21 @@ impl ChangeSubscription {
             rows,
             access,
             local_access,
+            local_rev: None,
+        }
+    }
+
+    fn with_local_access_and_rev(
+        rows: DocumentChangeSubscription,
+        access: Option<Subscription>,
+        local_access: Option<watch::Receiver<u64>>,
+        local_rev: Option<Arc<LocalAuthRevision>>,
+    ) -> Self {
+        Self {
+            rows,
+            access,
+            local_access,
+            local_rev,
         }
     }
 
@@ -167,6 +192,12 @@ impl ChangeSubscription {
                         message = access.recv() => match message {
                             Some(_) => {
                                 while access.try_recv().is_ok() {}
+                                if let Some(rev) = self.local_rev.as_ref() {
+                                    rev.bump_rev_only();
+                                }
+                                if let Some(local) = self.local_access.as_mut() {
+                                    let _ = local.borrow_and_update();
+                                }
                                 return Some(access_batch());
                             }
                             None => self.access = None,
@@ -191,6 +222,12 @@ impl ChangeSubscription {
                         message = access.recv() => match message {
                             Some(_) => {
                                 while access.try_recv().is_ok() {}
+                                if let Some(rev) = self.local_rev.as_ref() {
+                                    rev.bump_rev_only();
+                                }
+                                if let Some(local) = self.local_access.as_mut() {
+                                    let _ = local.borrow_and_update();
+                                }
                                 return Some(access_batch());
                             }
                             None => self.access = None,
@@ -214,6 +251,12 @@ impl ChangeSubscription {
             match access.try_recv() {
                 Ok(_) => {
                     while access.try_recv().is_ok() {}
+                    if let Some(rev) = self.local_rev.as_ref() {
+                        rev.bump_rev_only();
+                    }
+                    if let Some(local) = self.local_access.as_mut() {
+                        let _ = local.borrow_and_update();
+                    }
                     return Ok(access_batch());
                 }
                 Err(events::TryRecvError::Empty) => {}
@@ -263,11 +306,13 @@ pub fn overflowed(batch: &DocumentChangeBatch) -> bool {
 pub fn subscribe_arc(node: &Arc<EmbeddedNode>, collection_ids: Vec<String>) -> ChangeSubscription {
     let wakes = document_acp::access_wakes(document_acp::provider_of(node));
     let access = wakes.then(|| node.subscribe(&[EventName::AcpCacheInvalidated]));
-    let local_access = wakes.then(|| subscribe_local_auth_rev(node));
-    ChangeSubscription::with_local_access(
+    let local_rev = wakes.then(|| LocalAuthRevision::for_arc(node));
+    let local_access = local_rev.as_ref().map(|rev| rev.tx.subscribe());
+    ChangeSubscription::with_local_access_and_rev(
         node.subscribe_collection_changes(collection_ids),
         access,
         local_access,
+        local_rev,
     )
 }
 
@@ -276,13 +321,13 @@ pub fn subscribe_arc(node: &Arc<EmbeddedNode>, collection_ids: Vec<String>) -> C
 pub fn subscribe(node: &EmbeddedNode, collection_ids: Vec<String>) -> ChangeSubscription {
     let wakes = document_acp::access_wakes(document_acp::provider_of(node));
     let access = wakes.then(|| node.subscribe(&[EventName::AcpCacheInvalidated]));
-    let local_access = wakes
-        .then(|| LocalAuthRevision::attached(node).map(|rev| rev.tx.subscribe()))
-        .flatten();
-    ChangeSubscription::with_local_access(
+    let local_rev = wakes.then(|| LocalAuthRevision::attached(node)).flatten();
+    let local_access = local_rev.as_ref().map(|rev| rev.tx.subscribe());
+    ChangeSubscription::with_local_access_and_rev(
         node.subscribe_collection_changes(collection_ids),
         access,
         local_access,
+        local_rev,
     )
 }
 

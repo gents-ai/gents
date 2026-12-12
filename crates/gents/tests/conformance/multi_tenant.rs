@@ -1,6 +1,6 @@
 use gents_documents::test_support::SignedHome;
 use gents_protocol::graphql::graphql_rows_from_response;
-use gents_store::config_client::{ConfigAccess, ConfigClientError, TransactionFailure};
+use gents_store::config_client::{ConfigAccess, TransactionFailure};
 use gents_store::graphql::{created_doc_id, escape_graphql_string};
 use gents_store::identity::{
     actor_holds_shared_backend_use, actor_tenant_active, agent_dispatch_tenant_active,
@@ -61,6 +61,11 @@ async fn create_signed_doc(
 }
 
 async fn can_update_tools_doc(access: &ConfigAccess, doc_id: &str, name: &str) -> bool {
+    // DefraDB client-signed updates require reading the document head first; if
+    // the actor cannot read the document at all, update is denied by ACP.
+    if !can_read_doc(access, "Tools", doc_id).await {
+        return false;
+    }
     let mutation = format!(
         r#"mutation($input: ToolsMutationInputArg!) {{ update_Tools(docID: "{}", input: $input) {{ _docID }} }}"#,
         escape_graphql_string(doc_id),
@@ -78,12 +83,7 @@ async fn can_update_tools_doc(access: &ConfigAccess, doc_id: &str, name: &str) -
         .await
     {
         Ok(_) => true,
-        Err(error)
-            if error.permission_denied()
-                || matches!(error, ConfigClientError::ClientSignedSnapshotHistory(_)) =>
-        {
-            false
-        }
+        Err(error) if error.permission_denied() => false,
         Err(error) => panic!("unexpected store error updating Tools/{doc_id}: {error}"),
     }
 }
@@ -897,7 +897,9 @@ async fn multi_tenant_auth_rev_quiescence_immutability_and_composite_identity() 
         "clearing immutable Agent.tenant_id must be rejected by DefraDB"
     );
 
-    // 3. Composite `(node_did, tenant_id, tools_id)` identity in DesiredStateApplyPlan.
+    // 3. Composite `(node_did, tenant_id, tools_id)` identity in DesiredStateApplyPlan
+    //    AND real `apply_desired_state_plan` execution with overlapping `"default"` IDs
+    //    across Node + Tenant A + Tenant B, plus rejection of non-Node-admin node-tier creates.
     let node_tools = serde_json::json!({
         "tools_id": "default",
         "node_did": node_did,
@@ -909,22 +911,176 @@ async fn multi_tenant_auth_rev_quiescence_immutability_and_composite_identity() 
         "tenant_id": "tenant-b",
         "display_name": "Tenant B Default Tools",
     });
-    let plan = gents_documents::DesiredStateApplyPlan::new(vec![
+    let combined_plan = gents_documents::DesiredStateApplyPlan::new(vec![
+        gents_documents::DesiredStateApplyDocument {
+            collection: gents_store::collection::Collection::Tools,
+            add: node_tools.clone(),
+            update: node_tools.clone(),
+        },
+        gents_documents::DesiredStateApplyDocument {
+            collection: gents_store::collection::Collection::Tools,
+            add: tenant_b_tools.clone(),
+            update: tenant_b_tools.clone(),
+        },
+    ])
+    .expect("DesiredStateApplyPlan must admit identical logical IDs in distinct tenants");
+    assert_eq!(combined_plan.documents().len(), 2);
+
+    // Apply Node `"default"` via `apply_desired_state_plan` as Node admin while
+    // Tenant A already has a `"default"` Tools document in DefraDB!
+    let node_plan = gents_documents::DesiredStateApplyPlan::new(vec![
         gents_documents::DesiredStateApplyDocument {
             collection: gents_store::collection::Collection::Tools,
             add: node_tools.clone(),
             update: node_tools,
         },
+    ])
+    .expect("node tools plan");
+    node_admin_access
+        .transact_write("test.hardening.apply_node_default_tools", |txn| {
+            let plan = &node_plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("apply_desired_state_plan must succeed for Node default Tools alongside Tenant A default Tools");
+
+    // Apply Tenant A `"default"` update via `apply_desired_state_plan` as Tenant A owner!
+    let tenant_a_update = serde_json::json!({
+        "tools_id": "default",
+        "node_did": node_did,
+        "tenant_id": "tenant-a",
+        "display_name": "Tenant A Updated Via Apply",
+    });
+    let tenant_a_plan = gents_documents::DesiredStateApplyPlan::new(vec![
         gents_documents::DesiredStateApplyDocument {
             collection: gents_store::collection::Collection::Tools,
-            add: tenant_b_tools.clone(),
-            update: tenant_b_tools,
+            add: tenant_a_update.clone(),
+            update: tenant_a_update,
         },
     ])
-    .expect("DesiredStateApplyPlan must admit identical logical IDs in distinct tenants");
-    assert_eq!(plan.documents().len(), 2);
+    .expect("tenant-a tools plan");
+    owner_a_access
+        .transact_write("test.hardening.apply_tenant_a_default_tools", |txn| {
+            let plan = &tenant_a_plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("apply_desired_state_plan must update Tenant A default Tools without colliding with Node default Tools");
 
-    // 4. `ensure_default_tenant` idempotent recovery after partial completion.
+    // Non-Node-admin MUST NOT be allowed to create a node-tier (`tenant_id == ""`) doc.
+    let forged_node_tools = serde_json::json!({
+        "tools_id": "forged-node-tools",
+        "node_did": node_did,
+        "display_name": "Forged",
+    });
+    let forged_plan = gents_documents::DesiredStateApplyPlan::new(vec![
+        gents_documents::DesiredStateApplyDocument {
+            collection: gents_store::collection::Collection::Tools,
+            add: forged_node_tools.clone(),
+            update: forged_node_tools,
+        },
+    ])
+    .expect("forged node tools plan");
+    let forged_result = owner_a_access
+        .transact_write("test.hardening.forged_node_tier_tools", |txn| {
+            let plan = &forged_plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await;
+    assert!(
+        forged_result.is_err(),
+        "tenant owner must be refused when creating a node-tier (empty tenant_id) document via apply_desired_state_plan"
+    );
+
+    // Tenant `Tools` row containing `tenant_id` decodes cleanly via `strip_tenant_metadata`
+    // (Codex H3 regression for `decode_merged`).
+    let raw_tenant_tools = owner_a_access
+        .execute(&format!(
+            r#"{{ Tools(filter: {{ _docID: {{ _eq: "{}" }} }}, limit: 1) {{ tools_id node_did tenant_id display_name }} }}"#,
+            escape_graphql_string(&tools_a_doc),
+        ))
+        .await
+        .expect("query tenant-a Tools row");
+    let row = graphql_rows_from_response(&raw_tenant_tools, "Tools")[0].clone();
+    let decoded: gents_documents::Tools =
+        serde_json::from_value(gents_documents::strip_tenant_metadata(&row))
+            .expect("strip_tenant_metadata must allow decoding tenant Tools row");
+    assert_eq!(decoded.tools_id, "default");
+
+    // 4. Live `ToolPermissionProjection` on `SignedHome` refuses `CollectionPatch` and
+    //    `LensCreate` for a tenant-bounded agent even when its `Tools` sets `schema = true`
+    //    (Codex M3 regression).
+    let schema_tools_doc = create_signed_doc(
+        &owner_a_access,
+        "test.hardening.schema_tools",
+        "Tools",
+        gents_protocol::schemas::TOOLS,
+        serde_json::json!({
+            "tools_id": "schema-attempt",
+            "node_did": node_did,
+            "tenant_id": "tenant-a",
+            "display_name": "Schema Attempt",
+            "datastore": {
+                "schema": true,
+                "schema_scope": ["*"],
+            },
+        }),
+    )
+    .await;
+    let _schema_ctx_doc = create_signed_doc(
+        &owner_a_access,
+        "test.hardening.schema_ctx",
+        "AgentContext",
+        gents_protocol::schemas::AGENT_CONTEXT,
+        serde_json::json!({
+            "context_id": "schema-attempt-ctx",
+            "node_did": node_did,
+            "tenant_id": "tenant-a",
+            "tools_id": "schema-attempt",
+        }),
+    )
+    .await;
+    let _ = schema_tools_doc;
+    let tenant_agent_did = identity::Did::new(tenant_agent.did()).expect("valid agent DID");
+    for forbidden in [
+        gents_store::config_client::NodePermission::CollectionPatch,
+        gents_store::config_client::NodePermission::LensCreate,
+    ] {
+        let allowed = home
+            .store
+            .node
+            .nac_manager()
+            .check_permission(&tenant_agent_did, forbidden)
+            .await
+            .expect("check forbidden schema permission on tenant-bounded agent");
+        assert!(
+            !allowed,
+            "tenant-bounded agent must never hold {forbidden:?} even with Tools.schema = true"
+        );
+    }
+
+    // 5. `ensure_default_tenant` idempotent recovery after partial completion.
     let default_first = ensure_default_tenant(
         node_admin_access,
         &runtime_access,

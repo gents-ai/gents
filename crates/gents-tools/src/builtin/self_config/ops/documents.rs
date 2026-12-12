@@ -45,7 +45,8 @@ pub(crate) fn decode_merged<T>(collection: &str, merged: &Map<String, Value>) ->
 where
     T: serde::de::DeserializeOwned,
 {
-    serde_path_to_error::deserialize(Value::Object(merged.clone())).map_err(|error| {
+    let cleaned = gents_documents::strip_tenant_metadata(&Value::Object(merged.clone()));
+    serde_path_to_error::deserialize(cleaned).map_err(|error| {
         let path = error.path().to_string();
         let inner = error.inner().to_string();
         match super::super::command::contracts::field_shape(collection, &path) {

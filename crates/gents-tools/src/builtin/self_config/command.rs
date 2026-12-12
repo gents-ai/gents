@@ -716,17 +716,26 @@ impl ConfigCommandTool {
         let Ok(access) = self.core.access() else {
             return Ok(false);
         };
-        let Some(node) = access.local_node() else {
-            return Ok(self.holds_catalog_grant());
-        };
         let Some(actor_did) = access.actor_did() else {
             return Ok(false);
         };
-        Ok(
-            gents_store::identity::actor_holds_node_update(node, &self.node_did, &actor_did)
-                .await
-                .unwrap_or(false),
-        )
+        if let Some(node) = access.local_node() {
+            return Ok(gents_store::identity::actor_holds_node_update(
+                node,
+                &self.node_did,
+                &actor_did,
+            )
+            .await
+            .unwrap_or(false));
+        }
+        let owner = self.node_did.clone();
+        Ok(access
+            .transact_readonly("self_config.node_admin_check", |txn| {
+                let owner = owner.clone();
+                Box::pin(async move { txn.caller_holds_node_update(&owner).await })
+            })
+            .await
+            .unwrap_or(false))
     }
 
     /// The attempt the committing write carries, with the embedder a new

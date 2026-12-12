@@ -226,6 +226,15 @@ impl RelationshipRevocationFence {
             .insert(tx_id.to_owned());
     }
 
+    fn has_http_tx_revocations(&self, tx_id: &str) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pending_http_tx
+            .get(tx_id)
+            .is_some_and(|staged| !staged.is_empty())
+    }
+
     fn take_http_tx_revocations(&self, tx_id: &str) -> (u64, Vec<StagedRevocation>, bool) {
         let mut state = self
             .state
@@ -300,9 +309,9 @@ async fn fence_relationship_http(
     if let Some(tx_id) = path.strip_prefix(TX_PREFIX) {
         let fence = RelationshipRevocationFence::for_node(&node);
         if method == Method::POST {
-            let (begin_seq, staged, auth_changed) = fence.take_http_tx_revocations(tx_id);
-            if staged.is_empty() {
+            if !fence.has_http_tx_revocations(tx_id) {
                 let response = next.run(request).await;
+                let (_, _, auth_changed) = fence.take_http_tx_revocations(tx_id);
                 if auth_changed && response.status().is_success() {
                     crate::subscription_source::bump_local_auth_rev(&node);
                 }
@@ -310,11 +319,16 @@ async fn fence_relationship_http(
             }
             let _gate = fence.lock_gate().await;
             let response = next.run(request).await;
+            let (begin_seq, staged, auth_changed) = fence.take_http_tx_revocations(tx_id);
             if response.status().is_success() {
-                fence
-                    .reconcile_committed_revocations(&node, begin_seq, staged)
-                    .await;
-                crate::subscription_source::bump_local_auth_rev(&node);
+                if !staged.is_empty() {
+                    fence
+                        .reconcile_committed_revocations(&node, begin_seq, staged)
+                        .await;
+                }
+                if auth_changed {
+                    crate::subscription_source::bump_local_auth_rev(&node);
+                }
             }
             return response;
         }
@@ -495,10 +509,19 @@ async fn handle_http_detached_grant(
                 .into_response()
         }
         CompletionDecision::Grant => {
+            let tx_id = request
+                .headers()
+                .get("x-defradb-tx")
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
             let response = next.run(request).await;
             if response.status().is_success() {
                 fence.record_detached_grant(&tuple);
-                crate::subscription_source::bump_local_auth_rev(node);
+                if let Some(tx_id) = tx_id {
+                    fence.stage_http_tx_auth_change(&tx_id);
+                } else {
+                    crate::subscription_source::bump_local_auth_rev(node);
+                }
             }
             response
         }

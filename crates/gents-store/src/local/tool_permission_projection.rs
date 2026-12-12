@@ -913,7 +913,7 @@ impl ToolPermissionProjection {
             .await
             .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?;
         if owners.is_empty() {
-            return Ok(false);
+            return Ok(true);
         }
         let mut node_admins = store
             .get_relation_subjects(&policy.id, "nodes", &node_doc, "owner")

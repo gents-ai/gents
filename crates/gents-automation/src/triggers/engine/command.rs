@@ -177,13 +177,14 @@ pub trait CommandHost: Send + Sync {
 
     /// Verify that `task_id` is authorized to launch a host command (Lean
     /// `SelfConfig.TenantToolsCeiling.decideTaskLaunch`): refuses any tenant-
-    /// scoped Task or Task authored by a non-Node-admin.
+    /// scoped Task or Task authored by a non-Node-admin. Fails closed by
+    /// default so new hosts must explicitly authorize task launches.
     fn check_task_launch_allowed<'a>(
         &'a self,
         _node_did: &'a str,
         _task_id: &'a str,
     ) -> BoxFuture<'a, anyhow::Result<bool>> {
-        Box::pin(async { Ok(true) })
+        Box::pin(async { Ok(false) })
     }
 }
 

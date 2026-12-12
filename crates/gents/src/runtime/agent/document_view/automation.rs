@@ -1,8 +1,8 @@
 use super::DocumentRuntimeView;
 use gents_automation::triggers::runtime_snapshot::UnavailableAgent;
 use gents_documents::automation::{
-    resolved_task_from, EventTriggerFireMode, ResolvedAutomation, ResolvedEventTrigger,
-    ResolvedSchedule, ResolvedTask,
+    resolved_task_from, scoped_automation_key, EventTriggerFireMode, ResolvedAutomation,
+    ResolvedEventTrigger, ResolvedSchedule, ResolvedTask,
 };
 use gents_documents::ConcurrencyMode;
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
@@ -22,77 +22,77 @@ pub(super) fn resolve_automation(
     for trigger_record in view.triggers.values() {
         let trigger = &trigger_record.value;
         let trigger_tenant = trigger_record.tenant_id.as_str();
-        let trigger_id = trigger.trigger_id.clone();
+        let trigger_key = scoped_automation_key(trigger_tenant, &trigger.trigger_id);
 
         if !trigger.enabled {
-            unavailable_triggers.insert(trigger_id.clone());
+            unavailable_triggers.insert(trigger_key);
             continue;
         }
 
         let task_id = trigger.task_id.as_str();
         if task_id.is_empty() {
-            unavailable_triggers.insert(trigger_id.clone());
+            unavailable_triggers.insert(trigger_key);
             continue;
         }
         let Some(task_record) = view.tasks.get_for_tenant(trigger_tenant, task_id) else {
-            unavailable_triggers.insert(trigger_id.clone());
+            unavailable_triggers.insert(trigger_key);
             continue;
         };
         let task = &task_record.value;
         if !task.enabled {
-            unavailable_triggers.insert(trigger_id.clone());
+            unavailable_triggers.insert(trigger_key);
             continue;
         }
         if !trigger_tenant.is_empty() && (task.command.is_some() || !task.hooks.is_empty()) {
-            unavailable_triggers.insert(trigger_id.clone());
+            unavailable_triggers.insert(trigger_key);
             continue;
         }
         if task.command.is_some() {
             // The Node runs a command Task from its schedule; an event source
             // reads documents as the Task's Agent, and a command Task has none.
             if matches!(trigger.source, gents_documents::TriggerSource::Event { .. }) {
-                unavailable_triggers.insert(trigger_id.clone());
+                unavailable_triggers.insert(trigger_key);
             } else {
-                trigger_tasks.insert(trigger_id, resolved_task_from(task));
+                trigger_tasks.insert(trigger_key, resolved_task_from(task));
             }
             continue;
         }
         let agent_did = task.agent_did.as_str();
         let Some(behavior_record) = view.agents.get(agent_did) else {
-            unavailable_triggers.insert(trigger_id.clone());
+            unavailable_triggers.insert(trigger_key);
             continue;
         };
         if behavior_record.tenant_id != trigger_tenant {
-            unavailable_triggers.insert(trigger_id.clone());
+            unavailable_triggers.insert(trigger_key);
             continue;
         }
         if !behavior_record.value.enabled {
-            unavailable_triggers.insert(trigger_id.clone());
+            unavailable_triggers.insert(trigger_key);
             continue;
         }
         if unavailable_agents.contains_key(agent_did) {
-            unavailable_triggers.insert(trigger_id.clone());
+            unavailable_triggers.insert(trigger_key);
             continue;
         }
-        trigger_tasks.insert(trigger_id, resolved_task_from(task));
+        trigger_tasks.insert(trigger_key, resolved_task_from(task));
     }
 
     for trigger_record in view.triggers.values() {
         let trigger = &trigger_record.value;
         let trigger_tenant = trigger_record.tenant_id.as_str();
-        let trigger_id = trigger.trigger_id.clone();
-        if unavailable_triggers.contains(&trigger_id) {
+        let trigger_key = scoped_automation_key(trigger_tenant, &trigger.trigger_id);
+        if unavailable_triggers.contains(&trigger_key) {
             match &trigger.source {
                 gents_documents::TriggerSource::Schedule { .. } => {
-                    unavailable_schedules.insert(trigger_id);
+                    unavailable_schedules.insert(trigger_key);
                 }
                 gents_documents::TriggerSource::Event { .. } => {
-                    unavailable_event_triggers.insert(trigger_id);
+                    unavailable_event_triggers.insert(trigger_key);
                 }
             }
             continue;
         }
-        let Some(task) = trigger_tasks.get(&trigger_id) else {
+        let Some(task) = trigger_tasks.get(&trigger_key) else {
             continue;
         };
 
@@ -105,15 +105,15 @@ pub(super) fn resolve_automation(
                     trigger_tenant,
                     schedule_id,
                     &trigger_record.doc_id,
-                    &trigger_id,
+                    &trigger_key,
                     concurrency,
                     task.clone(),
                 ) {
                     Some(schedule) => {
-                        schedules.insert(trigger_id.clone(), schedule);
+                        schedules.insert(trigger_key.clone(), schedule);
                     }
                     None => {
-                        unavailable_schedules.insert(trigger_id.clone());
+                        unavailable_schedules.insert(trigger_key.clone());
                     }
                 }
             }
@@ -123,27 +123,27 @@ pub(super) fn resolve_automation(
                     trigger_tenant,
                     event_source_id,
                     &trigger_record.doc_id,
-                    &trigger_id,
+                    &trigger_key,
                     concurrency,
                     task.clone(),
                 ) {
                     Some(event_trigger) => {
-                        event_triggers.insert(trigger_id.clone(), event_trigger);
+                        event_triggers.insert(trigger_key.clone(), event_trigger);
                     }
                     None => {
-                        unavailable_event_triggers.insert(trigger_id.clone());
+                        unavailable_event_triggers.insert(trigger_key.clone());
                     }
                 }
             }
         }
         let create_session = trigger.create_session.unwrap_or(false);
         let budget = trigger.effective_max_fires_per_hour();
-        if let Some(schedule) = schedules.get_mut(&trigger_id) {
+        if let Some(schedule) = schedules.get_mut(&trigger_key) {
             schedule.session_id_template = trigger.session_id_template.clone();
             schedule.create_session = create_session;
             schedule.max_fires_per_hour = budget;
         }
-        if let Some(event) = event_triggers.get_mut(&trigger_id) {
+        if let Some(event) = event_triggers.get_mut(&trigger_key) {
             event.session_id_template = trigger.session_id_template.clone();
             event.create_session = create_session;
             event.max_fires_per_hour = budget;
@@ -177,7 +177,10 @@ fn resolve_tasks(
         }
 
         if task.command.is_some() {
-            active_tasks.insert(task_id.clone(), resolved_task_from(task));
+            active_tasks.insert(
+                scoped_automation_key(task_tenant, task_id),
+                resolved_task_from(task),
+            );
             continue;
         }
 
@@ -199,7 +202,10 @@ fn resolve_tasks(
             continue;
         }
 
-        active_tasks.insert(task_id.clone(), resolved_task_from(task));
+        active_tasks.insert(
+            scoped_automation_key(task_tenant, task_id),
+            resolved_task_from(task),
+        );
     }
 
     active_tasks

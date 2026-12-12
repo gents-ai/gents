@@ -374,12 +374,11 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
                                 !is_tenant_bound,
                                 "tenant-scoped Agent cannot set provisioned_as_node_admin = true"
                             );
-                            if let Some(can_update) = txn.caller_holds_node_update(owner).await? {
-                                anyhow::ensure!(
-                                    can_update,
-                                    "provisioned_as_node_admin requires ACP nodes#update standing"
-                                );
-                            }
+                            let can_update = txn.caller_holds_node_update(owner).await?;
+                            anyhow::ensure!(
+                                can_update,
+                                "provisioned_as_node_admin requires ACP nodes#update standing"
+                            );
                         }
                         if is_tenant_bound {
                             if let Some(object) = add.as_object_mut() {
@@ -389,6 +388,24 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
                                 );
                             }
                         }
+                    }
+                    if super::projection::collection_supports_tenant_id(document.collection)
+                        && tenant_id.is_empty()
+                        && txn.actor_did().is_some()
+                    {
+                        let allow_node_tier_agent = binding.is_some()
+                            && !matches!(
+                                document.collection,
+                                Collection::Agent | Collection::DefaultAgentSelection
+                            );
+                        let allowed = txn
+                            .caller_may_create_node_tier_config(owner, allow_node_tier_agent)
+                            .await?;
+                        anyhow::ensure!(
+                            allowed,
+                            "creating node-tier (empty tenant_id) {} requires ACP nodes#update standing",
+                            document.collection.graphql_type()
+                        );
                     }
                     if let Some(object) = add.as_object_mut() {
                         object.insert("updated_at".to_owned(), txn.pack_timestamp("document").await?.into());

@@ -56,7 +56,7 @@ pub(crate) struct CallbackEngine {
     loaded_bindings: Vec<scan::LoadedCallbackConfig>,
     source_schema_cache: scan::SourceSchemaCache,
     seen_docs: RapidHashMap<String, RapidHashMap<String, RapidHashSet<String>>>,
-    suppressed_docs: RapidHashMap<(String, String), u64>,
+    suppressed_docs: RapidHashMap<(String, String, String, String), u64>,
     cursor_bindings: RapidHashMap<String, String>,
     settled_cursors: RapidHashMap<String, (String, RapidHashSet<u64>)>,
     #[cfg(test)]
