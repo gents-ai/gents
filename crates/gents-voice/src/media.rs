@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
@@ -28,17 +29,34 @@ pub enum Heard {
 /// the reply that conversation, or its speaker, waits on.
 pub struct HeardQueue {
     messages: mpsc::UnboundedReceiver<Result<Heard, VoiceError>>,
+    buffered: VecDeque<Result<Heard, VoiceError>>,
     frames: Arc<AtomicUsize>,
 }
 
 impl HeardQueue {
     /// The next message, or `None` once the reader has stopped. Cancel-safe.
     pub async fn recv(&mut self) -> Option<Result<Heard, VoiceError>> {
-        let message = self.messages.recv().await;
+        let message = match self.buffered.pop_front() {
+            Some(message) => Some(message),
+            None => self.messages.recv().await,
+        };
         if let Some(Ok(Heard::Frame(_))) = message {
             self.frames.fetch_sub(1, Ordering::Relaxed);
         }
         message
+    }
+
+    /// Takes every `Heard::Spoken` already queued by the reader, preserving
+    /// microphone frames and errors in order for later `recv` calls.
+    pub fn drain_spoken(&mut self) -> Vec<String> {
+        let mut spoken = Vec::new();
+        while let Ok(message) = self.messages.try_recv() {
+            match message {
+                Ok(Heard::Spoken(utterance)) => spoken.push(utterance),
+                other => self.buffered.push_back(other),
+            }
+        }
+        spoken
     }
 }
 
@@ -93,7 +111,11 @@ impl Media {
                 next: AtomicU32::new(1),
                 _child: None,
             },
-            HeardQueue { messages, frames },
+            HeardQueue {
+                messages,
+                buffered: VecDeque::new(),
+                frames,
+            },
         )
     }
 

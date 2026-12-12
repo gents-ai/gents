@@ -27,11 +27,17 @@ struct Say {
 pub enum Said {
     /// `samples` of `utterance` have reached the media host so far.
     Progress { utterance: String, samples: u64 },
+    /// Synthesis of `utterance` completed cleanly and all `samples` were
+    /// handed off and ended on the media host.
+    Complete { utterance: String, samples: u64 },
     /// The utterance will not play, or not all of it: synthesis failed or
-    /// the media host refused its audio.
+    /// the media host refused its audio. `playing` is true when partial audio
+    /// was handed off and ended on the media host, which will still report it
+    /// spoken once that prefix plays out.
     Failed {
         utterance: String,
         error: VoiceError,
+        playing: bool,
     },
 }
 
@@ -112,6 +118,7 @@ impl Speaker {
                 }
                 // An utterance the media host has begun must be ended, even
                 // cut short, or every one after it is refused.
+                let mut playing = false;
                 if samples > 0 {
                     if let Err(error) = media.speak(&say.utterance, &[], true).await {
                         log.line(format_args!(
@@ -121,9 +128,11 @@ impl Speaker {
                         let _ = said.send(Said::Failed {
                             utterance: say.utterance.clone(),
                             error,
+                            playing: false,
                         });
                         continue;
                     }
+                    playing = true;
                 }
                 drop(current);
                 let failed = failed
@@ -136,6 +145,12 @@ impl Speaker {
                     let _ = said.send(Said::Failed {
                         utterance: say.utterance.clone(),
                         error,
+                        playing,
+                    });
+                } else {
+                    let _ = said.send(Said::Complete {
+                        utterance: say.utterance.clone(),
+                        samples,
                     });
                 }
             }

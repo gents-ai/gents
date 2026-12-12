@@ -289,6 +289,8 @@ where
         profile,
         corrections,
         media,
+        media_heard: heard,
+        said,
         services,
         speaker,
         phase: phase_sender,
@@ -318,12 +320,13 @@ where
         echo_until: Instant::now(),
         note: None,
         approval: None,
+        approval_utterance: None,
         asked: false,
         notices,
         log,
         timing: Timing::default(),
     };
-    let task = nuclei::spawn(conversation.run(heard, said, stopped));
+    let task = nuclei::spawn(conversation.run(stopped));
     Ok(Voice {
         phase,
         heard: heard_words,
@@ -380,10 +383,18 @@ struct Live {
     results: (mpsc::Sender<Lived>, mpsc::Receiver<Lived>),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Synthesis {
+    Streaming,
+    Complete,
+    Failed,
+}
+
 struct Utterance {
     text: String,
     samples: u64,
-    spoken: bool,
+    synthesis: Synthesis,
+    done: bool,
     reply: bool,
 }
 
@@ -416,6 +427,8 @@ struct Conversation<A> {
     profile: VoiceProfile,
     corrections: Vec<(Regex, String)>,
     media: Arc<Media>,
+    media_heard: HeardQueue,
+    said: mpsc::UnboundedReceiver<Said>,
     services: Services,
     speaker: Speaker,
     phase: watch::Sender<Phase>,
@@ -444,6 +457,7 @@ struct Conversation<A> {
     /// The cut-off note the next turn starts with.
     note: Option<String>,
     approval: Option<(String, String)>,
+    approval_utterance: Option<String>,
     asked: bool,
     notices: mpsc::UnboundedSender<String>,
     log: VoiceLog,
@@ -454,22 +468,17 @@ impl<A> Conversation<A>
 where
     A: Agent,
 {
-    async fn run(
-        mut self,
-        mut heard: HeardQueue,
-        mut said: mpsc::UnboundedReceiver<Said>,
-        mut stopped: oneshot::Receiver<()>,
-    ) -> Result<(), VoiceError> {
+    async fn run(mut self, mut stopped: oneshot::Receiver<()>) -> Result<(), VoiceError> {
         let outcome = loop {
             nuclei::select! {
                 _ = &mut stopped => break Ok(()),
-                message = heard.recv() => match message {
+                message = self.media_heard.recv() => match message {
                     Some(Ok(Heard::Frame(samples))) => self.hear(&samples).await?,
                     Some(Ok(Heard::Spoken(utterance))) => self.spoken(&utterance).await?,
                     Some(Err(error)) => break Err(error),
                     None => break Err(VoiceError::Media("The media host stopped.".into())),
                 },
-                Some(report) = said.recv() => self.said(report).await?,
+                Some(report) = self.said.recv() => self.said(report).await?,
                 Some((runs, result)) = self.transcripts.1.recv() => self.transcribed(runs, result).await?,
                 Some((turn, issue, result)) = self.live.results.1.recv() => self.lived(turn, issue, result),
                 event = next_turn_event(&mut self.turn) => self.turn_event(event).await?,
@@ -497,9 +506,18 @@ where
         *self.phase.borrow()
     }
 
+    fn any_playing(&self) -> bool {
+        self.utterances.values().any(|utterance| !utterance.done)
+    }
+
+    fn reply_playing(&self) -> bool {
+        self.utterances
+            .values()
+            .any(|utterance| utterance.reply && !utterance.done)
+    }
+
     fn playback(&self) -> Playback {
-        let queued = self.utterances.values().any(|utterance| !utterance.spoken);
-        if queued || Instant::now() < self.echo_until {
+        if self.any_playing() || Instant::now() < self.echo_until {
             Playback::Playing
         } else {
             Playback::Silent
@@ -822,6 +840,16 @@ where
 
     async fn hush(&mut self) -> Result<(), VoiceError> {
         let hushed = self.speaker.hush(&self.media).await?;
+        // Drain reports already queued before the hush reply so utterances
+        // that finished synthesizing or playing right before hush are recorded.
+        while let Ok(report) = self.said.try_recv() {
+            self.record_said(report);
+        }
+        for utterance in self.media_heard.drain_spoken() {
+            if let Some(said) = self.utterances.get_mut(&utterance) {
+                said.done = true;
+            }
+        }
         self.log.line(format_args!(
             "hushed {} after {}ms of it played",
             hushed.utterance.as_deref().unwrap_or("nothing"),
@@ -832,10 +860,10 @@ where
             let Some(utterance) = self.utterances.get(id) else {
                 continue;
             };
-            if !utterance.reply {
+            if !utterance.reply || utterance.synthesis != Synthesis::Complete {
                 continue;
             }
-            if utterance.spoken {
+            if utterance.done {
                 heard.push(utterance.text.clone());
             } else if hushed.utterance.as_deref() == Some(id.as_str()) && utterance.samples > 0 {
                 let played = u64::from(hushed.played_millis)
@@ -854,6 +882,7 @@ where
         }
         self.utterances.clear();
         self.said_order.clear();
+        self.approval_utterance = None;
         self.echo_until = self.echo_end();
         Ok(())
     }
@@ -874,24 +903,31 @@ where
         self.reply = Sentences::default();
         self.turn_done = false;
         self.held.clear();
+        self.approval = None;
+        self.approval_utterance = None;
+        self.asked = false;
     }
 
     /// The turn goes on after noise: the paused reply plays on and what it
-    /// said meanwhile is said after it, unless it waits on an approval, which
-    /// is asked instead.
+    /// said meanwhile is said after it, or if no reply audio remains and it
+    /// waits on an approval, the approval question is asked.
     async fn release(&mut self) -> Option<Event> {
         if let Err(error) = self.media.resume().await {
             self.notice(error);
         }
-        if self.approval.is_some() {
-            self.held.clear();
-            return Some(Event::Approval);
-        }
-        let playing = self.utterances.values().any(|utterance| !utterance.spoken);
-        if playing || !self.held.is_empty() {
+        if self.reply_playing() || !self.held.is_empty() {
             return Some(Event::Sentence);
         }
-        (self.turn_done && !playing).then(|| {
+        if self.approval.is_some() {
+            if let Some(id) = &self.approval_utterance {
+                if self.utterances.get(id).is_some_and(|u| u.samples > 0) {
+                    return Some(Event::Question);
+                }
+                return None;
+            }
+            return Some(Event::Approval);
+        }
+        (self.turn_done && !self.any_playing()).then(|| {
             self.turn_done = false;
             self.utterances.clear();
             self.said_order.clear();
@@ -932,12 +968,18 @@ where
         match verdict {
             Answer::Other => Some(Event::Misheard),
             Answer::Yes | Answer::No => {
-                if let Err(error) = self.agent.decide(approval, verdict == Answer::Yes).await {
-                    self.notice(error);
+                match self.agent.decide(approval, verdict == Answer::Yes).await {
+                    Ok(()) => {
+                        self.approval = None;
+                        self.approval_utterance = None;
+                        self.asked = false;
+                        Some(Event::Understood)
+                    }
+                    Err(error) => {
+                        self.notice(error);
+                        Some(Event::Misheard)
+                    }
                 }
-                self.approval = None;
-                self.asked = false;
-                Some(Event::Understood)
             }
         }
     }
@@ -961,10 +1003,12 @@ where
             say.approval.replace("{question}", question)
         };
         self.asked = true;
-        self.say(text, false).await
+        let id = self.say(text, false).await?;
+        self.approval_utterance = Some(id);
+        Ok(())
     }
 
-    async fn say(&mut self, text: String, reply: bool) -> Result<(), VoiceError> {
+    async fn say(&mut self, text: String, reply: bool) -> Result<String, VoiceError> {
         self.next_utterance += 1;
         let id = format!("u{}", self.next_utterance);
         self.log.line(format_args!("saying {id}: {text:?}"));
@@ -973,17 +1017,19 @@ where
             Utterance {
                 text: text.clone(),
                 samples: 0,
-                spoken: false,
+                synthesis: Synthesis::Streaming,
+                done: false,
                 reply,
             },
         );
         self.said_order.push(id.clone());
-        self.speaker.say(id, text).await
+        self.speaker.say(id.clone(), text).await?;
+        Ok(id)
     }
 
     async fn spoken(&mut self, utterance: &str) -> Result<(), VoiceError> {
         if let Some(said) = self.utterances.get_mut(utterance) {
-            said.spoken = true;
+            said.done = true;
         }
         self.log.line(format_args!("spoken {utterance}"));
         if let Some(millis) = self.timing.first(|timing| &mut timing.spoken) {
@@ -995,7 +1041,7 @@ where
         self.check_done().await
     }
 
-    async fn said(&mut self, report: Said) -> Result<(), VoiceError> {
+    fn record_said(&mut self, report: Said) -> Option<String> {
         match report {
             Said::Progress { utterance, samples } => {
                 if let Some(said) = self.utterances.get_mut(&utterance) {
@@ -1006,17 +1052,61 @@ where
                         "first audio reached the speaker {millis}ms after the turn was sent"
                     ));
                 }
-                Ok(())
+                Some(utterance)
             }
-            Said::Failed { utterance, error } => {
+            Said::Complete { utterance, samples } => {
+                if let Some(said) = self.utterances.get_mut(&utterance) {
+                    said.samples = samples;
+                    said.synthesis = Synthesis::Complete;
+                }
+                None
+            }
+            Said::Failed {
+                utterance,
+                error,
+                playing,
+            } => {
                 self.log.line(format_args!("speech {utterance} failed"));
                 self.notice(error);
                 if let Some(said) = self.utterances.get_mut(&utterance) {
-                    said.spoken = true;
+                    said.synthesis = Synthesis::Failed;
+                    if !playing {
+                        said.done = true;
+                    }
                 }
-                self.check_done().await
+                if self.approval_utterance.as_deref() == Some(utterance.as_str()) {
+                    self.approval_utterance = None;
+                }
+                None
             }
         }
+    }
+
+    async fn said(&mut self, report: Said) -> Result<(), VoiceError> {
+        let is_failed = matches!(report, Said::Failed { .. });
+        let progressed = self.record_said(report);
+        if let Some(utterance) = progressed {
+            if self.approval_utterance.as_deref() == Some(utterance.as_str())
+                && matches!(self.phase(), Phase::Thinking | Phase::Speaking)
+            {
+                self.apply(Event::Question).await?;
+            }
+        }
+        if is_failed {
+            self.check_done().await?;
+        }
+        Ok(())
+    }
+
+    async fn maybe_ask_approval(&mut self) -> Result<(), VoiceError> {
+        if self.approval.is_some()
+            && self.approval_utterance.is_none()
+            && !self.reply_playing()
+            && matches!(self.phase(), Phase::Thinking | Phase::Speaking)
+        {
+            self.apply(Event::Approval).await?;
+        }
+        Ok(())
     }
 
     async fn turn_event(&mut self, event: Option<TurnEvent>) -> Result<(), VoiceError> {
@@ -1034,8 +1124,9 @@ where
             }
             TurnEvent::Approval { id, question } => {
                 self.approval = Some((id, question));
+                self.approval_utterance = None;
                 self.asked = false;
-                self.apply(Event::Approval).await?;
+                self.maybe_ask_approval().await?;
             }
             TurnEvent::Settled { id } => {
                 if self
@@ -1045,7 +1136,12 @@ where
                 {
                     self.approval = None;
                     self.asked = false;
-                    self.apply(Event::Settled).await?;
+                    if matches!(self.phase(), Phase::Asking | Phase::Answering) {
+                        self.approval_utterance = None;
+                        self.apply(Event::Settled).await?;
+                    } else if self.approval_utterance.take().is_some() && !self.reply_playing() {
+                        self.hush().await?;
+                    }
                 }
             }
             TurnEvent::Done => {
@@ -1075,8 +1171,12 @@ where
     }
 
     async fn check_done(&mut self) -> Result<(), VoiceError> {
-        let playing = self.utterances.values().any(|utterance| !utterance.spoken);
-        if self.turn_done && !playing && matches!(self.phase(), Phase::Thinking | Phase::Speaking) {
+        self.maybe_ask_approval().await?;
+        if self.turn_done
+            && !self.any_playing()
+            && self.approval.is_none()
+            && matches!(self.phase(), Phase::Thinking | Phase::Speaking)
+        {
             self.turn_done = false;
             self.utterances.clear();
             self.said_order.clear();

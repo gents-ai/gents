@@ -62,7 +62,7 @@ impl Services {
             fields.push(("prompt", prompt));
         }
         let failed = |error: net::Error| VoiceError::Transcription(error.to_string());
-        let response = within(
+        let mut response = within(
             RESPONSE_TIMEOUT,
             self.http
                 .post(service.url.as_str())
@@ -77,10 +77,14 @@ impl Services {
         .ok_or_else(|| VoiceError::Transcription("the transcription service timed out".into()))?
         .and_then(net::http::Response::error_for_status)
         .map_err(failed)?;
-        let body = within(READ_TIMEOUT, response.bytes())
+        let mut body = Vec::new();
+        while let Some(chunk) = within(READ_TIMEOUT, response.chunk())
             .await
             .ok_or_else(|| VoiceError::Transcription("the transcription service stalled".into()))?
-            .map_err(failed)?;
+            .map_err(failed)?
+        {
+            body.extend_from_slice(&chunk);
+        }
         let transcript: Transcript = serde_json::from_slice(&body)
             .map_err(|error| VoiceError::Transcription(error.to_string()))?;
         Ok(transcript.text.trim().to_owned())
@@ -351,6 +355,108 @@ mod tests {
             let elapsed = started.elapsed();
             assert!(
                 matches!(error, VoiceError::Speech(ref message) if message.contains("stalled")),
+                "{error:?}"
+            );
+            assert!(
+                elapsed >= READ_TIMEOUT && elapsed < RESPONSE_TIMEOUT,
+                "{elapsed:?}"
+            );
+        });
+    }
+
+    #[test]
+    fn progressing_transcription_body_past_read_timeout_succeeds() {
+        edge::testing::paused(|edge| async move {
+            nuclei::time::resume();
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let (part1_tx, part1_rx) = oneshot::channel();
+            let (send2_tx, send2_rx) = oneshot::channel();
+            let (part2_tx, part2_rx) = oneshot::channel();
+            let (send3_tx, send3_rx) = oneshot::channel();
+            nuclei::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                read_request(&mut socket).await;
+                let parts: [&[u8]; 3] = [br#"{"text":"Streamed "#, b"across ", br#"chunks."}"#];
+                let total: usize = parts.iter().map(|part| part.len()).sum();
+                let header = format!("HTTP/1.1 200 OK\r\ncontent-length: {total}\r\n\r\n");
+                let _ = socket.write_all(header.as_bytes()).await;
+                let _ = socket.write_all(parts[0]).await;
+                let _ = socket.flush().await;
+                let _ = part1_tx.send(());
+                let _ = send2_rx.await;
+                let _ = socket.write_all(parts[1]).await;
+                let _ = socket.flush().await;
+                let _ = part2_tx.send(());
+                let _ = send3_rx.await;
+                let _ = socket.write_all(parts[2]).await;
+                let _ = socket.flush().await;
+            })
+            .detach();
+
+            let services = Services::new(edge).unwrap();
+            let endpoint = VoiceTranscription {
+                url: format!("http://{address}/v1/audio/transcriptions"),
+                model: "stt".into(),
+                prompt: None,
+            };
+            let task =
+                nuclei::spawn(async move { services.transcribe(&endpoint, "en", &[0; 320]).await });
+
+            part1_rx.await.unwrap();
+            nuclei::time::pause();
+            nuclei::time::advance(Duration::from_secs(20)).await;
+            nuclei::time::resume();
+            let _ = send2_tx.send(());
+
+            part2_rx.await.unwrap();
+            nuclei::time::pause();
+            nuclei::time::advance(Duration::from_secs(20)).await;
+            nuclei::time::resume();
+            let _ = send3_tx.send(());
+
+            let transcript = task.await.unwrap();
+            assert_eq!(transcript, "Streamed across chunks.");
+        });
+    }
+
+    #[test]
+    fn stalled_transcription_body_fails_at_read_timeout() {
+        edge::testing::paused(|edge| async move {
+            nuclei::time::resume();
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let (part1_tx, part1_rx) = oneshot::channel();
+            let (_hold_tx, hold_rx) = oneshot::channel::<()>();
+            nuclei::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                read_request(&mut socket).await;
+                let header = "HTTP/1.1 200 OK\r\ncontent-length: 64\r\n\r\n";
+                let _ = socket.write_all(header.as_bytes()).await;
+                let _ = socket.write_all(br#"{"text":"half"#).await;
+                let _ = socket.flush().await;
+                let _ = part1_tx.send(());
+                let _ = hold_rx.await;
+                drop(socket);
+            })
+            .detach();
+
+            let services = Services::new(edge).unwrap();
+            let endpoint = VoiceTranscription {
+                url: format!("http://{address}/v1/audio/transcriptions"),
+                model: "stt".into(),
+                prompt: None,
+            };
+            let task =
+                nuclei::spawn(async move { services.transcribe(&endpoint, "en", &[0; 320]).await });
+            part1_rx.await.unwrap();
+
+            nuclei::time::pause();
+            let started = Instant::now();
+            let error = task.await.unwrap_err();
+            let elapsed = started.elapsed();
+            assert!(
+                matches!(error, VoiceError::Transcription(ref message) if message.contains("stalled")),
                 "{error:?}"
             );
             assert!(

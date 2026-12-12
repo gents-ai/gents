@@ -162,9 +162,11 @@ inductive Event where
   | done
   /-- The agent's turn waits on a tool approval. -/
   | approval
-  /-- The answer was understood and sent. -/
+  /-- The approval question's audio has reached the speaker. -/
+  | question
+  /-- The answer was understood and submitted. -/
   | understood
-  /-- The answer was neither yes nor no. -/
+  /-- The answer was neither yes nor no, or submitting it failed. -/
   | misheard
   /-- The approval was answered elsewhere or expired. -/
   | settled
@@ -185,7 +187,7 @@ inductive Action where
   | answer
   /-- Queue the sentence behind what is already playing. -/
   | say
-  /-- Ask the approval question aloud, behind what is already playing. -/
+  /-- Ask the approval question aloud once prior reply speech has finished. -/
   | ask
   /-- Keep the sentence until the user's interjection ends. -/
   | hold
@@ -211,11 +213,13 @@ def step : Phase → Event → Transition
   | .thinking, .speech => ⟨.interjecting, []⟩
   | .thinking, .sentence => ⟨.speaking, [.say]⟩
   | .thinking, .done => ⟨.listening, []⟩
-  | .thinking, .approval => ⟨.asking, [.ask]⟩
+  | .thinking, .approval => ⟨.thinking, [.ask]⟩
+  | .thinking, .question => ⟨.asking, []⟩
   | .speaking, .speech => ⟨.interjecting, [.pause]⟩
   | .speaking, .sentence => ⟨.speaking, [.say]⟩
   | .speaking, .done => ⟨.listening, []⟩
-  | .speaking, .approval => ⟨.asking, [.ask]⟩
+  | .speaking, .approval => ⟨.speaking, [.ask]⟩
+  | .speaking, .question => ⟨.asking, []⟩
   | .asking, .speech => ⟨.answering, [.hush]⟩
   | .asking, .settled => ⟨.thinking, [.hush]⟩
   | .answering, .words => ⟨.answering, [.answer]⟩
@@ -247,6 +251,18 @@ theorem an_answer_never_stops_the_waiting_turn (phase : Phase) (event : Event)
     (h : phase = .asking ∨ phase = .answering) :
     .interrupt ∉ (step phase event).actions := by
   rcases h with rfl | rfl <;> cases event <;> simp [step]
+
+/-- Waiting on a tool approval never enters `asking` until the question's audio
+reaches the speaker, so speech over an earlier reply cannot approve an unheard
+action. -/
+theorem approval_alone_never_enters_asking (phase : Phase) (h : phase ≠ .asking) :
+    (step phase .approval).phase ≠ .asking := by
+  cases phase <;> simp_all [step]
+
+theorem only_a_playing_question_enters_asking (phase : Phase) (event : Event)
+    (h : phase ≠ .asking ∧ phase ≠ .answering)
+    (h_ask : (step phase event).phase = .asking) : event = .question := by
+  cases phase <;> cases event <;> simp_all [step]
 
 theorem only_the_users_words_are_sent (phase : Phase) (event : Event)
     (h : .send ∈ (step phase event).actions) :

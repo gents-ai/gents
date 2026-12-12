@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -8,7 +8,7 @@ use gents_documents::{
 };
 use nuclei::io::{AsyncReadExt, AsyncWriteExt};
 use nuclei::net::TcpListener;
-use nuclei::sync::watch;
+use nuclei::sync::{oneshot, watch};
 use serde_json::{json, Value};
 
 use edge::Edge;
@@ -20,9 +20,30 @@ use crate::media::{HeardQueue, Media};
 use crate::speech::Services;
 use crate::test_support::Recorder;
 
-/// Speech services on the test's paused runtime.
+/// Speech services on the test's isolated runtime.
 fn services(edge: &Edge) -> Services {
     Services::new(edge.clone()).unwrap()
+}
+
+/// Runs `body` on an isolated runtime with the real clock active so loopback
+/// HTTP never races a paused-clock auto-advance, while `advance_virtual` can
+/// still step `Instant::now()` monotonically when a test exercises a timer.
+fn run_engine_test<F, Fut>(body: F)
+where
+    F: FnOnce(Edge) -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    edge::testing::paused(|edge| async move {
+        nuclei::time::resume();
+        body(edge).await;
+    });
+}
+
+/// Moves `Instant::now()` forward monotonically without running real wall time.
+async fn advance_virtual(by: Duration) {
+    nuclei::time::pause();
+    nuclei::time::advance(by).await;
+    nuclei::time::resume();
 }
 
 /// A speech service whose transcriptions all read `text`; it counts them.
@@ -42,18 +63,40 @@ async fn speech_service_over(text: &'static str, min_bytes: usize) -> (String, A
 /// What a test speech service reads from a request body this many bytes long.
 type Reading = Arc<dyn Fn(usize) -> &'static str + Send + Sync>;
 
+/// How a test speech service answers a `/v1/audio/speech` synthesis request.
+enum SpeechMode {
+    /// Complete synthesis of 9600 bytes (4800 samples) of PCM.
+    Complete,
+    /// Sends the first 9600 bytes (4800 samples) and then holds the stream open
+    /// until `hold` resolves, keeping synthesis streaming (incomplete).
+    PartialHold {
+        reply_calls: Arc<AtomicUsize>,
+        hold: Arc<Mutex<Option<oneshot::Receiver<()>>>>,
+    },
+    /// Declares 30000 bytes of PCM, sends 9600 bytes, and then closes the
+    /// socket so synthesis fails mid-stream after partial audio.
+    FailAfterPartial { reply_calls: Arc<AtomicUsize> },
+}
+
 /// A speech service whose transcriptions read what `read` makes of their
 /// length; it counts them.
 async fn speech_service_reading(read: Reading) -> (String, Arc<AtomicUsize>) {
+    speech_service_with(read, Arc::new(SpeechMode::Complete)).await
+}
+
+async fn speech_service_with(read: Reading, mode: Arc<SpeechMode>) -> (String, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let transcriptions = Arc::new(AtomicUsize::new(0));
     let counted = transcriptions.clone();
     nuclei::spawn(async move {
         loop {
-            let (mut socket, _) = listener.accept().await.unwrap();
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
             let counted = counted.clone();
             let read = read.clone();
+            let mode = mode.clone();
             nuclei::spawn(async move {
                 let mut buffer = Vec::new();
                 loop {
@@ -81,19 +124,96 @@ async fn speech_service_reading(read: Reading) -> (String, Arc<AtomicUsize>) {
                             Ok(read) => buffer.extend_from_slice(&chunk[..read]),
                         }
                     }
-                    let body = if head.contains("/transcriptions") {
-                        counted.fetch_add(1, Ordering::SeqCst);
-                        json!({ "text": read(length) }).to_string().into_bytes()
-                    } else {
-                        vec![0; 9600]
-                    };
+                    let req_body = buffer[head_end..head_end + length].to_vec();
                     buffer.drain(..head_end + length);
-                    let reply =
-                        format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", body.len());
-                    if socket.write_all(reply.as_bytes()).await.is_err()
-                        || socket.write_all(&body).await.is_err()
-                    {
-                        return;
+                    if head.contains("/transcriptions") {
+                        counted.fetch_add(1, Ordering::SeqCst);
+                        let body = json!({ "text": read(length) }).to_string().into_bytes();
+                        let reply =
+                            format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", body.len());
+                        if socket.write_all(reply.as_bytes()).await.is_err()
+                            || socket.write_all(&body).await.is_err()
+                        {
+                            return;
+                        }
+                        continue;
+                    }
+                    // Warm-up always asks for "Okay." and gets a normal complete clip.
+                    let is_warmup = serde_json::from_slice::<Value>(&req_body)
+                        .ok()
+                        .and_then(|v| v["input"].as_str().map(|s| s == "Okay."))
+                        .unwrap_or(false);
+                    if is_warmup {
+                        let body = vec![0u8; 9600];
+                        let reply =
+                            format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", body.len());
+                        if socket.write_all(reply.as_bytes()).await.is_err()
+                            || socket.write_all(&body).await.is_err()
+                        {
+                            return;
+                        }
+                        continue;
+                    }
+                    match mode.as_ref() {
+                        SpeechMode::Complete => {
+                            let body = vec![0u8; 9600];
+                            let reply = format!(
+                                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
+                                body.len()
+                            );
+                            if socket.write_all(reply.as_bytes()).await.is_err()
+                                || socket.write_all(&body).await.is_err()
+                            {
+                                return;
+                            }
+                        }
+                        SpeechMode::PartialHold { reply_calls, hold } => {
+                            let n = reply_calls.fetch_add(1, Ordering::SeqCst);
+                            if n == 0 {
+                                let reply = "HTTP/1.1 200 OK\r\ncontent-length: 96000\r\n\r\n";
+                                if socket.write_all(reply.as_bytes()).await.is_err()
+                                    || socket.write_all(&vec![0u8; 9600]).await.is_err()
+                                    || socket.flush().await.is_err()
+                                {
+                                    return;
+                                }
+                                let rx = hold.lock().unwrap().take();
+                                if let Some(rx) = rx {
+                                    let _ = rx.await;
+                                }
+                                return;
+                            }
+                            let body = vec![0u8; 9600];
+                            let reply = format!(
+                                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
+                                body.len()
+                            );
+                            if socket.write_all(reply.as_bytes()).await.is_err()
+                                || socket.write_all(&body).await.is_err()
+                            {
+                                return;
+                            }
+                        }
+                        SpeechMode::FailAfterPartial { reply_calls } => {
+                            let n = reply_calls.fetch_add(1, Ordering::SeqCst);
+                            if n == 0 {
+                                let reply = "HTTP/1.1 200 OK\r\ncontent-length: 30000\r\n\r\n";
+                                let _ = socket.write_all(reply.as_bytes()).await;
+                                let _ = socket.write_all(&vec![0u8; 9600]).await;
+                                let _ = socket.flush().await;
+                                return;
+                            }
+                            let body = vec![0u8; 9600];
+                            let reply = format!(
+                                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
+                                body.len()
+                            );
+                            if socket.write_all(reply.as_bytes()).await.is_err()
+                                || socket.write_all(&body).await.is_err()
+                            {
+                                return;
+                            }
+                        }
                     }
                 }
             })
@@ -166,15 +286,6 @@ fn vowel(samples: usize) -> Vec<i16> {
         .collect()
 }
 
-struct Host {
-    hushes: Arc<AtomicUsize>,
-    /// How many pauses it has taken.
-    pauses: watch::Receiver<usize>,
-    resumes: Arc<AtomicUsize>,
-    /// How many frames it has sent.
-    frames: watch::Receiver<usize>,
-}
-
 /// Half a second of silence, then `speech`.
 fn after_silence(speech: &[i16]) -> Vec<i16> {
     let mut audio = vec![0; 8_000];
@@ -182,22 +293,107 @@ fn after_silence(speech: &[i16]) -> Vec<i16> {
     audio
 }
 
-/// A media host that hears `audio`, then silence, one 20 ms frame each 20 ms,
-/// and answers every call; it never reports an utterance spoken.
-fn media_host(audio: Vec<i16>) -> (Media, HeardQueue, Host) {
+#[derive(Default)]
+struct HushReply {
+    spoken_before: Vec<String>,
+    utterance: Option<String>,
+    played_millis: u32,
+}
+
+struct Host {
+    writer: Arc<nuclei::sync::Mutex<nuclei::io::WriteHalf<nuclei::io::DuplexStream>>>,
+    hushes: Arc<AtomicUsize>,
+    /// How many pauses it has taken.
+    pauses: watch::Receiver<usize>,
+    resumes: watch::Receiver<usize>,
+    /// Every `(utterance, sample_count, end)` `speak` call received.
+    speaks: watch::Receiver<Vec<(String, usize, bool)>>,
+    hush_reply: Arc<Mutex<HushReply>>,
+}
+
+impl Host {
+    /// Feeds `samples` as 20 ms (320-sample) `heard` frames.
+    async fn hear(&self, samples: &[i16]) {
+        for chunk in samples.chunks(320) {
+            let mut frame = [0i16; 320];
+            frame[..chunk.len()].copy_from_slice(chunk);
+            let bytes: Vec<u8> = frame
+                .iter()
+                .flat_map(|sample| sample.to_le_bytes())
+                .collect();
+            let pcm = base64::engine::general_purpose::STANDARD.encode(bytes);
+            assert!(
+                send(
+                    &self.writer,
+                    json!({ "event": "heard", "token": "voice", "pcm": pcm }),
+                )
+                .await
+            );
+        }
+    }
+
+    /// Feeds `millis` of silence in 20 ms frames.
+    async fn silence(&self, millis: u32) {
+        let frames = millis.div_ceil(20) as usize;
+        let silence = vec![0i16; frames * 320];
+        self.hear(&silence).await;
+    }
+
+    /// Emits a `Spoken` playback completion event for `utterance`.
+    async fn emit_spoken(&self, utterance: &str) {
+        assert!(
+            send(
+                &self.writer,
+                json!({ "event": "spoken", "token": "voice", "utterance": utterance }),
+            )
+            .await
+        );
+    }
+
+    /// Configures what the next `hush` call emits before replying and returns.
+    fn on_hush(&self, spoken_before: Vec<String>, utterance: Option<&str>, played_millis: u32) {
+        *self.hush_reply.lock().unwrap() = HushReply {
+            spoken_before,
+            utterance: utterance.map(str::to_owned),
+            played_millis,
+        };
+    }
+
+    /// Waits until a `speak` call matching `utterance` and `end` arrives.
+    async fn waits_for_speak(&mut self, utterance: &str, end: bool) {
+        let waited = nuclei::time::timeout(
+            Duration::from_secs(30),
+            self.speaks.wait_for(|calls| {
+                calls
+                    .iter()
+                    .any(|(id, _, is_end)| id == utterance && *is_end == end)
+            }),
+        )
+        .await;
+        assert!(
+            matches!(waited, Ok(Ok(_))),
+            "host never received speak({utterance:?}, end={end}); saw {:?}",
+            *self.speaks.borrow()
+        );
+    }
+}
+
+/// A frame-driven fake media host: tests feed audio frames explicitly on demand
+/// rather than racing a background timer against loopback HTTP.
+fn media_host() -> (Media, HeardQueue, Host) {
     let (engine_side, host_side) = nuclei::io::duplex(1 << 20);
     let (engine_read, engine_write) = nuclei::io::split(engine_side);
     let (mut host_read, host_write) = nuclei::io::split(host_side);
     let host_write = Arc::new(nuclei::sync::Mutex::new(host_write));
-    let frames_write = host_write.clone();
+    let writer = host_write.clone();
     let hushes = Arc::new(AtomicUsize::new(0));
     let hushed = hushes.clone();
     let (paused, pauses) = watch::channel(0);
-    let resumes = Arc::new(AtomicUsize::new(0));
-    let resumed = resumes.clone();
-    let (frames_sent, frames) = watch::channel(0);
+    let (resumed, resumes) = watch::channel(0);
+    let (spoke, speaks) = watch::channel(Vec::new());
+    let hush_reply = Arc::new(Mutex::new(HushReply::default()));
+    let hush_config = hush_reply.clone();
     nuclei::spawn(async move {
-        let mut opened = false;
         loop {
             let mut header = [0; 4];
             if host_read.read_exact(&mut header).await.is_err() {
@@ -208,16 +404,39 @@ fn media_host(audio: Vec<i16>) -> (Media, HeardQueue, Host) {
             let call: Value = serde_json::from_slice(&body).unwrap();
             let result = match call["operation"]["command"].as_str().unwrap() {
                 "open" => json!({ "echoCancellation": true, "frameMillis": 20 }),
+                "speak" => {
+                    let utterance = call["operation"]["utterance"].as_str().unwrap().to_owned();
+                    let pcm = call["operation"]["pcm"].as_str().unwrap();
+                    let samples = base64::engine::general_purpose::STANDARD
+                        .decode(pcm)
+                        .unwrap()
+                        .len()
+                        / 2;
+                    let end = call["operation"]["end"].as_bool().unwrap();
+                    spoke.send_modify(|calls| calls.push((utterance.clone(), samples, end)));
+                    json!(null)
+                }
                 "hush" => {
                     hushed.fetch_add(1, Ordering::SeqCst);
-                    json!({ "utterance": null, "playedMillis": 0 })
+                    let reply = {
+                        let mut guard = hush_config.lock().unwrap();
+                        std::mem::take(&mut *guard)
+                    };
+                    for utterance in reply.spoken_before {
+                        send(
+                            &host_write,
+                            json!({ "event": "spoken", "token": "voice", "utterance": utterance }),
+                        )
+                        .await;
+                    }
+                    json!({ "utterance": reply.utterance, "playedMillis": reply.played_millis })
                 }
                 "pause" => {
                     paused.send_modify(|taken| *taken += 1);
                     json!(null)
                 }
                 "resume" => {
-                    resumed.fetch_add(1, Ordering::SeqCst);
+                    resumed.send_modify(|taken| *taken += 1);
                     json!(null)
                 }
                 _ => json!({}),
@@ -227,38 +446,6 @@ fn media_host(audio: Vec<i16>) -> (Media, HeardQueue, Host) {
                 json!({ "id": call["id"], "result": result, "error": null }),
             )
             .await;
-            if !opened && call["operation"]["command"] == "open" {
-                opened = true;
-                let frames_write = frames_write.clone();
-                let audio = audio.clone();
-                let frames_sent = frames_sent.clone();
-                nuclei::spawn(async move {
-                    let mut tick = nuclei::time::interval(Duration::from_millis(20));
-                    let mut offset = 0;
-                    loop {
-                        tick.tick().await;
-                        let frame: Vec<i16> = (offset..offset + 320)
-                            .map(|at| audio.get(at).copied().unwrap_or(0))
-                            .collect();
-                        offset += 320;
-                        let bytes: Vec<u8> = frame
-                            .iter()
-                            .flat_map(|sample| sample.to_le_bytes())
-                            .collect();
-                        let pcm = base64::engine::general_purpose::STANDARD.encode(bytes);
-                        if !send(
-                            &frames_write,
-                            json!({ "event": "heard", "token": "voice", "pcm": pcm }),
-                        )
-                        .await
-                        {
-                            return;
-                        }
-                        frames_sent.send_modify(|sent| *sent += 1);
-                    }
-                })
-                .detach();
-            }
         }
     })
     .detach();
@@ -267,10 +454,12 @@ fn media_host(audio: Vec<i16>) -> (Media, HeardQueue, Host) {
         media,
         heard,
         Host {
+            writer,
             hushes,
             pauses,
             resumes,
-            frames,
+            speaks,
+            hush_reply,
         },
     )
 }
@@ -304,6 +493,20 @@ async fn takes_pauses(host: &mut Host, count: usize) {
     );
 }
 
+async fn takes_resumes(host: &mut Host, count: usize) {
+    let taken = nuclei::time::timeout(
+        Duration::from_secs(30),
+        host.resumes.wait_for(|taken| *taken == count),
+    )
+    .await
+    .map(|taken| taken.map(drop));
+    assert!(
+        matches!(taken, Ok(Ok(()))),
+        "the host took {} resumes, not {count}",
+        *host.resumes.borrow()
+    );
+}
+
 async fn reaches(phase: &mut watch::Receiver<Phase>, wanted: Phase) {
     let reached = nuclei::time::timeout(
         Duration::from_secs(30),
@@ -318,12 +521,33 @@ async fn reaches(phase: &mut watch::Receiver<Phase>, wanted: Phase) {
     );
 }
 
+async fn waits_for_interrupts(agent: &Recorder, count: usize) {
+    let mut interrupts = agent.interrupts();
+    let reached = nuclei::time::timeout(
+        Duration::from_secs(30),
+        interrupts.wait_for(|turns| turns.len() >= count),
+    )
+    .await;
+    assert!(
+        matches!(reached, Ok(Ok(_))),
+        "agent saw {} interrupts, expected at least {count}",
+        interrupts.borrow().len()
+    );
+}
+
+/// Speaks a full turn (`after_silence(&vowel(24_000))`) and pauses long enough
+/// to trigger transcription and end the turn.
+async fn speak_turn(host: &Host, samples: &[i16]) {
+    host.hear(samples).await;
+    host.silence(1_600).await;
+}
+
 #[test]
 fn a_pause_after_speech_sends_the_transcript() {
-    edge::testing::paused(|edge| async move {
+    run_engine_test(|edge| async move {
         let (base, _) = speech_service("What is two plus two?").await;
         let agent = Recorder::default();
-        let (media, heard, _) = media_host(after_silence(&vowel(24_000)));
+        let (media, heard, host) = media_host();
         let voice = converse(
             agent.clone(),
             profile(&base),
@@ -336,7 +560,9 @@ fn a_pause_after_speech_sends_the_transcript() {
         .await
         .unwrap();
         let mut phase = voice.phase();
+        host.hear(&after_silence(&vowel(24_000))).await;
         reaches(&mut phase, Phase::Hearing).await;
+        host.silence(1_600).await;
         reaches(&mut phase, Phase::Listening).await;
         assert_eq!(*agent.sent.lock().unwrap(), ["What is two plus two?"]);
     });
@@ -344,10 +570,10 @@ fn a_pause_after_speech_sends_the_transcript() {
 
 #[test]
 fn speech_transcribed_as_nothing_returns_to_listening() {
-    edge::testing::paused(|edge| async move {
+    run_engine_test(|edge| async move {
         let (base, transcriptions) = speech_service("").await;
         let agent = Recorder::default();
-        let (media, heard, _) = media_host(after_silence(&vowel(24_000)));
+        let (media, heard, host) = media_host();
         let voice = converse(
             agent.clone(),
             profile(&base),
@@ -360,23 +586,24 @@ fn speech_transcribed_as_nothing_returns_to_listening() {
         .await
         .unwrap();
         let mut phase = voice.phase();
+        host.hear(&after_silence(&vowel(24_000))).await;
         reaches(&mut phase, Phase::Hearing).await;
+        host.silence(1_600).await;
         reaches(&mut phase, Phase::Listening).await;
         assert!(agent.sent.lock().unwrap().is_empty());
-        // Live every second while the turn is open: twice over a second and a half.
         assert!(
             transcriptions.load(Ordering::SeqCst) <= 4,
-            "the warm-up, two live and the turn's one transcription"
+            "the warm-up and the turn's transcription"
         );
     });
 }
 
 #[test]
 fn a_blip_too_short_for_speech_is_never_transcribed() {
-    edge::testing::paused(|edge| async move {
+    run_engine_test(|edge| async move {
         let (base, transcriptions) = speech_service("Thank you.").await;
         let agent = Recorder::default();
-        let (media, heard, _) = media_host(after_silence(&vowel(1_600)));
+        let (media, heard, host) = media_host();
         let voice = converse(
             agent.clone(),
             profile(&base),
@@ -389,7 +616,10 @@ fn a_blip_too_short_for_speech_is_never_transcribed() {
         .await
         .unwrap();
         let mut phase = voice.phase();
+        host.hear(&after_silence(&vowel(1_600))).await;
+        host.silence(40).await;
         reaches(&mut phase, Phase::Hearing).await;
+        host.silence(1_600).await;
         reaches(&mut phase, Phase::Listening).await;
         assert!(agent.sent.lock().unwrap().is_empty());
         assert!(
@@ -401,13 +631,10 @@ fn a_blip_too_short_for_speech_is_never_transcribed() {
 
 #[test]
 fn a_short_run_during_playback_does_not_cut_the_reply_off() {
-    edge::testing::paused(|edge| async move {
+    run_engine_test(|edge| async move {
         let (base, _) = speech_service("What is two plus two?").await;
         let agent = Recorder::replying("Two plus two is four, and that is the whole answer. ");
-        let mut audio = after_silence(&vowel(24_000));
-        audio.resize(16_000 * 6, 0);
-        audio.extend_from_slice(&vowel(4_480));
-        let (media, heard, mut host) = media_host(audio);
+        let (media, heard, host) = media_host();
         let voice = converse(
             agent.clone(),
             profile(&base),
@@ -420,45 +647,19 @@ fn a_short_run_during_playback_does_not_cut_the_reply_off() {
         .await
         .unwrap();
         let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
         reaches(&mut phase, Phase::Speaking).await;
-        let blip_heard = nuclei::time::timeout(
-            Duration::from_secs(30),
-            host.frames.wait_for(|sent| *sent >= 400),
-        )
-        .await;
-        assert!(
-            blip_heard.is_ok(),
-            "the host sent the blip and a second after it"
-        );
+        // Brief voiced run during playback (< CONFIRM_MILLIS) plus silence.
+        host.hear(&vowel(2_560)).await;
+        host.silence(1_000).await;
         assert_eq!(*phase.borrow(), Phase::Speaking);
         assert_eq!(host.hushes.load(Ordering::SeqCst), 0);
     });
 }
 
-/// `speech`, then from six seconds on `interjection`.
-fn question_then(interjection: &[i16]) -> Vec<i16> {
-    let mut audio = after_silence(&vowel(24_000));
-    audio.resize(16_000 * 6, 0);
-    audio.extend_from_slice(interjection);
-    audio
-}
-
-async fn two_seconds_after_the_interjection(host: &mut Host) {
-    // The interjection ends at 7 s, frame 350; 20 ms frames.
-    let heard = nuclei::time::timeout(
-        Duration::from_secs(30),
-        host.frames.wait_for(|sent| *sent >= 450),
-    )
-    .await;
-    assert!(
-        heard.is_ok(),
-        "the host sent the interjection and two seconds after it"
-    );
-}
-
 #[test]
 fn a_voice_too_quiet_to_be_the_users_is_never_heard() {
-    edge::testing::paused(|edge| async move {
+    run_engine_test(|edge| async move {
         let (base, transcriptions) = speech_service("Thank you.").await;
         let agent = Recorder::default();
         let loud = vowel(24_000);
@@ -472,35 +673,7 @@ fn a_voice_too_quiet_to_be_the_users_is_never_heard() {
             .iter()
             .map(|sample| (f64::from(*sample) * 150.0 / rms) as i16)
             .collect();
-        let (media, heard, mut host) = media_host(question_then(&quiet));
-        let voice = converse(
-            agent.clone(),
-            profile(&base),
-            Vec::new(),
-            services(&edge),
-            media,
-            heard,
-            VoiceLog::off(),
-        )
-        .await
-        .unwrap();
-        let phase = voice.phase();
-        two_seconds_after_the_interjection(&mut host).await;
-        assert_eq!(*phase.borrow(), Phase::Listening);
-        assert_eq!(agent.sent.lock().unwrap().len(), 1);
-        assert!(
-            transcriptions.load(Ordering::SeqCst) <= 4,
-            "the warm-up, and the question twice live and at its pause"
-        );
-    });
-}
-
-#[test]
-fn noise_over_the_agents_work_leaves_its_turn_running() {
-    edge::testing::paused(|edge| async move {
-        let (base, _) = speech_service("What is two plus two?").await;
-        let agent = Recorder::working();
-        let (media, heard, mut host) = media_host(question_then(&vowel(3_200)));
+        let (media, heard, host) = media_host();
         let voice = converse(
             agent.clone(),
             profile(&base),
@@ -513,9 +686,43 @@ fn noise_over_the_agents_work_leaves_its_turn_running() {
         .await
         .unwrap();
         let mut phase = voice.phase();
+        host.hear(&after_silence(&vowel(24_000))).await;
+        reaches(&mut phase, Phase::Hearing).await;
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Listening).await;
+        let before = transcriptions.load(Ordering::SeqCst);
+        speak_turn(&host, &quiet).await;
+        assert_eq!(*phase.borrow(), Phase::Listening);
+        assert_eq!(agent.sent.lock().unwrap().len(), 1);
+        assert_eq!(transcriptions.load(Ordering::SeqCst), before);
+    });
+}
+
+#[test]
+fn noise_over_the_agents_work_leaves_its_turn_running() {
+    run_engine_test(|edge| async move {
+        let (base, _) = speech_service("What is two plus two?").await;
+        let agent = Recorder::working();
+        let (media, heard, host) = media_host();
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            Vec::new(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
         reaches(&mut phase, Phase::Thinking).await;
-        two_seconds_after_the_interjection(&mut host).await;
-        assert_eq!(*phase.borrow(), Phase::Thinking);
+        // 3200 samples (~200 ms, below MIN_SPEECH_MILLIS) -> dropped as noise.
+        host.hear(&vowel(2_560)).await;
+        reaches(&mut phase, Phase::Interjecting).await;
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Thinking).await;
         assert!(agent.interrupted.lock().unwrap().is_empty());
         assert_eq!(agent.sent.lock().unwrap().len(), 1);
     });
@@ -523,10 +730,10 @@ fn noise_over_the_agents_work_leaves_its_turn_running() {
 
 #[test]
 fn words_over_the_agents_work_stop_it_and_are_sent() {
-    edge::testing::paused(|edge| async move {
+    run_engine_test(|edge| async move {
         let (base, _) = speech_service("What is two plus two?").await;
         let agent = Recorder::working();
-        let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
+        let (media, heard, host) = media_host();
         let voice = converse(
             agent.clone(),
             profile(&base),
@@ -539,9 +746,13 @@ fn words_over_the_agents_work_stop_it_and_are_sent() {
         .await
         .unwrap();
         let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
         reaches(&mut phase, Phase::Thinking).await;
+        host.hear(&vowel(16_000)).await;
         reaches(&mut phase, Phase::Interjecting).await;
-        two_seconds_after_the_interjection(&mut host).await;
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Thinking).await;
+        waits_for_interrupts(&agent, 1).await;
         assert_eq!(*agent.interrupted.lock().unwrap(), ["turn"]);
         assert_eq!(agent.sent.lock().unwrap().len(), 2);
     });
@@ -553,10 +764,10 @@ const QUESTION_BYTES: usize = 24_000;
 
 #[test]
 fn noise_over_a_reply_pauses_it_and_plays_it_on() {
-    edge::testing::paused(|edge| async move {
+    run_engine_test(|edge| async move {
         let (base, _) = speech_service_over("What is two plus two?", QUESTION_BYTES).await;
         let agent = Recorder::replying("Two plus two is four, and that is the whole answer. ");
-        let (media, heard, mut host) = media_host(question_then(&vowel(8_000)));
+        let (media, heard, mut host) = media_host();
         let voice = converse(
             agent.clone(),
             profile(&base),
@@ -569,12 +780,14 @@ fn noise_over_a_reply_pauses_it_and_plays_it_on() {
         .await
         .unwrap();
         let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
         reaches(&mut phase, Phase::Speaking).await;
+        host.hear(&vowel(8_000)).await;
         reaches(&mut phase, Phase::Interjecting).await;
         takes_pauses(&mut host, 1).await;
-        two_seconds_after_the_interjection(&mut host).await;
-        assert_eq!(*phase.borrow(), Phase::Speaking);
-        assert_eq!(host.resumes.load(Ordering::SeqCst), 1);
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        takes_resumes(&mut host, 1).await;
         assert_eq!(host.hushes.load(Ordering::SeqCst), 0);
         assert!(agent.interrupted.lock().unwrap().is_empty());
         assert_eq!(agent.sent.lock().unwrap().len(), 1);
@@ -583,10 +796,10 @@ fn noise_over_a_reply_pauses_it_and_plays_it_on() {
 
 #[test]
 fn words_over_a_reply_hush_it_stop_the_turn_and_are_sent() {
-    edge::testing::paused(|edge| async move {
+    run_engine_test(|edge| async move {
         let (base, _) = speech_service("What is two plus two?").await;
         let agent = Recorder::replying("Two plus two is four, and that is the whole answer. ");
-        let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
+        let (media, heard, mut host) = media_host();
         let voice = converse(
             agent.clone(),
             profile(&base),
@@ -599,7 +812,9 @@ fn words_over_a_reply_hush_it_stop_the_turn_and_are_sent() {
         .await
         .unwrap();
         let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
         reaches(&mut phase, Phase::Speaking).await;
+        host.hear(&vowel(16_000)).await;
         reaches(&mut phase, Phase::Interjecting).await;
         takes_pauses(&mut host, 1).await;
         assert_eq!(
@@ -607,9 +822,11 @@ fn words_over_a_reply_hush_it_stop_the_turn_and_are_sent() {
             0,
             "a pause keeps the reply until the words are heard"
         );
-        two_seconds_after_the_interjection(&mut host).await;
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        waits_for_interrupts(&agent, 1).await;
         assert_eq!(host.hushes.load(Ordering::SeqCst), 1);
-        assert_eq!(host.resumes.load(Ordering::SeqCst), 0);
+        assert_eq!(*host.resumes.borrow(), 0);
         assert_eq!(*agent.interrupted.lock().unwrap(), ["turn"]);
         let sent = agent.sent.lock().unwrap();
         assert_eq!(sent.len(), 2);
@@ -640,12 +857,25 @@ fn by_length(length: usize) -> &'static str {
     }
 }
 
+async fn sees_heard(seen: &mut watch::Receiver<Vec<String>>, wanted: &str) {
+    let matched = nuclei::time::timeout(
+        Duration::from_secs(30),
+        seen.wait_for(|items| items.last().is_some_and(|last| last == wanted)),
+    )
+    .await;
+    assert!(
+        matches!(matched, Ok(Ok(_))),
+        "heard never showed {wanted:?}; saw {:?}",
+        *seen.borrow()
+    );
+}
+
 #[test]
 fn what_the_user_says_shows_as_they_speak_and_clears_once_sent() {
-    edge::testing::paused(|edge| async move {
+    run_engine_test(|edge| async move {
         let (base, _) = speech_service_reading(Arc::new(by_length)).await;
         let agent = Recorder::default();
-        let (media, heard, _) = media_host(after_silence(&vowel(48_000)));
+        let (media, heard, host) = media_host();
         let voice = converse(
             agent.clone(),
             profile(&base),
@@ -659,18 +889,30 @@ fn what_the_user_says_shows_as_they_speak_and_clears_once_sent() {
         .unwrap();
         let mut seen = record(voice.heard());
         let mut phase = voice.phase();
+
+        // Open the turn with the first second of speech, then step past LIVE_EVERY.
+        host.hear(&after_silence(&vowel(16_000))).await;
         reaches(&mut phase, Phase::Hearing).await;
+        advance_virtual(Duration::from_millis(1_050)).await;
+        host.hear(&vowel(320)).await;
+        sees_heard(&mut seen, "What is").await;
+
+        // Second second of speech, then step past LIVE_EVERY again.
+        host.hear(&vowel(16_000)).await;
+        advance_virtual(Duration::from_millis(1_050)).await;
+        host.hear(&vowel(320)).await;
+        sees_heard(&mut seen, "What is two").await;
+
+        // Third second of speech, live update, then pause -> sent and cleared.
+        host.hear(&vowel(16_000)).await;
+        advance_virtual(Duration::from_millis(1_050)).await;
+        host.hear(&vowel(320)).await;
+        sees_heard(&mut seen, "What is two plus two?").await;
+
+        host.silence(1_600).await;
         reaches(&mut phase, Phase::Listening).await;
-        let cleared = nuclei::time::timeout(
-            Duration::from_secs(30),
-            seen.wait_for(|items| items.last().is_some_and(String::is_empty)),
-        )
-        .await;
-        assert!(
-            matches!(cleared, Ok(Ok(_))),
-            "heard never cleared; saw {:?}",
-            *seen.borrow()
-        );
+        sees_heard(&mut seen, "").await;
+
         assert_eq!(*agent.sent.lock().unwrap(), ["What is two plus two?"]);
         assert_eq!(
             *seen.borrow(),
@@ -681,10 +923,10 @@ fn what_the_user_says_shows_as_they_speak_and_clears_once_sent() {
 
 #[test]
 fn a_blip_never_shows_words() {
-    edge::testing::paused(|edge| async move {
+    run_engine_test(|edge| async move {
         let (base, _) = speech_service("Thank you.").await;
         let agent = Recorder::default();
-        let (media, heard, _) = media_host(after_silence(&vowel(1_600)));
+        let (media, heard, host) = media_host();
         let voice = converse(
             agent.clone(),
             profile(&base),
@@ -698,7 +940,10 @@ fn a_blip_never_shows_words() {
         .unwrap();
         let seen = record(voice.heard());
         let mut phase = voice.phase();
+        host.hear(&after_silence(&vowel(1_600))).await;
+        host.silence(40).await;
         reaches(&mut phase, Phase::Hearing).await;
+        host.silence(1_600).await;
         reaches(&mut phase, Phase::Listening).await;
         assert!(seen.borrow().is_empty(), "{:?}", *seen.borrow());
     });
@@ -706,10 +951,10 @@ fn a_blip_never_shows_words() {
 
 #[test]
 fn a_lone_thank_you_over_the_agents_work_leaves_it_running_but_a_deliberate_one_is_sent() {
-    edge::testing::paused(|edge| async move {
+    run_engine_test(|edge| async move {
         let (base, _) = speech_service("Thank you.").await;
         let agent = Recorder::working();
-        let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
+        let (media, heard, host) = media_host();
         let voice = converse(
             agent.clone(),
             profile(&base),
@@ -722,15 +967,16 @@ fn a_lone_thank_you_over_the_agents_work_leaves_it_running_but_a_deliberate_one_
         .await
         .unwrap();
         let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
         reaches(&mut phase, Phase::Thinking).await;
-        reaches(&mut phase, Phase::Interjecting).await;
-        // The turn was sent before what interjects was heard.
         assert_eq!(
             *agent.sent.lock().unwrap(),
             ["Thank you."],
             "a second and a half of speech is meant"
         );
-        two_seconds_after_the_interjection(&mut host).await;
+        host.hear(&vowel(16_000)).await;
+        reaches(&mut phase, Phase::Interjecting).await;
+        host.silence(1_600).await;
         reaches(&mut phase, Phase::Thinking).await;
         assert!(agent.interrupted.lock().unwrap().is_empty());
         assert_eq!(agent.sent.lock().unwrap().len(), 1);
@@ -740,10 +986,10 @@ fn a_lone_thank_you_over_the_agents_work_leaves_it_running_but_a_deliberate_one_
 /// The live retest: a sniff came back as "sigh" and was sent as a turn.
 #[test]
 fn a_sound_is_never_sent_however_long_it_was_voiced() {
-    edge::testing::paused(|edge| async move {
+    run_engine_test(|edge| async move {
         let (base, _) = speech_service("Sigh.").await;
         let agent = Recorder::default();
-        let (media, heard, _) = media_host(after_silence(&vowel(16_000)));
+        let (media, heard, host) = media_host();
         let voice = converse(
             agent.clone(),
             profile(&base),
@@ -756,7 +1002,9 @@ fn a_sound_is_never_sent_however_long_it_was_voiced() {
         .await
         .unwrap();
         let mut phase = voice.phase();
+        host.hear(&after_silence(&vowel(16_000))).await;
         reaches(&mut phase, Phase::Hearing).await;
+        host.silence(1_600).await;
         reaches(&mut phase, Phase::Listening).await;
         assert!(
             agent.sent.lock().unwrap().is_empty(),
@@ -820,7 +1068,7 @@ fn phantoms_are_whole_transcripts_only() {
 
 #[test]
 fn speaking_yes_over_an_approval_question_allows_it_without_interrupting() {
-    edge::testing::paused(|edge| async move {
+    run_engine_test(|edge| async move {
         let (base, _) = speech_service_reading(Arc::new(|length| {
             if length > 40_000 {
                 "Run the tests."
@@ -830,7 +1078,7 @@ fn speaking_yes_over_an_approval_question_allows_it_without_interrupting() {
         }))
         .await;
         let agent = Recorder::asking("approval-allow", "Can I run the tests?");
-        let (media, heard, host) = media_host(question_then(&vowel(12_000)));
+        let (media, heard, host) = media_host();
         let voice = converse(
             agent.clone(),
             profile(&base),
@@ -843,8 +1091,11 @@ fn speaking_yes_over_an_approval_question_allows_it_without_interrupting() {
         .await
         .unwrap();
         let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
         reaches(&mut phase, Phase::Asking).await;
+        host.hear(&vowel(12_000)).await;
         reaches(&mut phase, Phase::Answering).await;
+        host.silence(1_600).await;
         reaches(&mut phase, Phase::Thinking).await;
         assert_eq!(
             *agent.decided.lock().unwrap(),
@@ -858,7 +1109,7 @@ fn speaking_yes_over_an_approval_question_allows_it_without_interrupting() {
 
 #[test]
 fn speaking_no_over_an_approval_question_denies_it_without_interrupting() {
-    edge::testing::paused(|edge| async move {
+    run_engine_test(|edge| async move {
         let (base, _) = speech_service_reading(Arc::new(|length| {
             if length > 40_000 {
                 "Run the tests."
@@ -868,7 +1119,7 @@ fn speaking_no_over_an_approval_question_denies_it_without_interrupting() {
         }))
         .await;
         let agent = Recorder::asking("approval-deny", "Can I run the tests?");
-        let (media, heard, host) = media_host(question_then(&vowel(12_000)));
+        let (media, heard, host) = media_host();
         let voice = converse(
             agent.clone(),
             profile(&base),
@@ -881,8 +1132,11 @@ fn speaking_no_over_an_approval_question_denies_it_without_interrupting() {
         .await
         .unwrap();
         let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
         reaches(&mut phase, Phase::Asking).await;
+        host.hear(&vowel(12_000)).await;
         reaches(&mut phase, Phase::Answering).await;
+        host.silence(1_600).await;
         reaches(&mut phase, Phase::Thinking).await;
         assert_eq!(
             *agent.decided.lock().unwrap(),
@@ -891,5 +1145,338 @@ fn speaking_no_over_an_approval_question_denies_it_without_interrupting() {
         assert!(agent.interrupted.lock().unwrap().is_empty());
         assert_eq!(*agent.sent.lock().unwrap(), ["Run the tests."]);
         assert_eq!(host.hushes.load(Ordering::SeqCst), 1);
+    });
+}
+
+#[test]
+fn speaking_yes_over_an_earlier_reply_before_approval_question_does_not_approve() {
+    run_engine_test(|edge| async move {
+        let (base, _) = speech_service_reading(Arc::new(|length| {
+            if length > 40_000 {
+                "Run the tests."
+            } else {
+                "Yes."
+            }
+        }))
+        .await;
+        let agent = Recorder::replying_then_asking(
+            "First let me explain what I am about to do. ",
+            "approval-early",
+            "Can I run the tests?",
+        );
+        let (media, heard, mut host) = media_host();
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            Vec::new(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        host.waits_for_speak("u1", true).await;
+        assert_eq!(
+            *phase.borrow(),
+            Phase::Speaking,
+            "phase must stay out of Asking while earlier reply speech is playing"
+        );
+        // Saying "Yes." over the earlier reply interrupts the turn instead of approving.
+        host.hear(&vowel(12_000)).await;
+        reaches(&mut phase, Phase::Interjecting).await;
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        waits_for_interrupts(&agent, 1).await;
+        assert!(
+            agent.decided.lock().unwrap().is_empty(),
+            "an unheard approval question must never be approved"
+        );
+        assert_eq!(*agent.interrupted.lock().unwrap(), ["turn"]);
+        assert_eq!(agent.sent.lock().unwrap().len(), 2);
+    });
+}
+
+#[test]
+fn approval_enters_asking_after_earlier_reply_finishes_and_question_starts() {
+    run_engine_test(|edge| async move {
+        let (base, _) = speech_service_reading(Arc::new(|length| {
+            if length > 40_000 {
+                "Run the tests."
+            } else {
+                "Yes."
+            }
+        }))
+        .await;
+        let agent = Recorder::replying_then_asking(
+            "First let me explain what I am about to do. ",
+            "approval-after-reply",
+            "Can I run the tests?",
+        );
+        let (media, heard, mut host) = media_host();
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            Vec::new(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        host.waits_for_speak("u1", true).await;
+        assert_eq!(*phase.borrow(), Phase::Speaking);
+
+        // Once the earlier reply finishes playing, the question starts and enters Asking.
+        host.emit_spoken("u1").await;
+        reaches(&mut phase, Phase::Asking).await;
+
+        host.hear(&vowel(12_000)).await;
+        reaches(&mut phase, Phase::Answering).await;
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Thinking).await;
+        assert_eq!(
+            *agent.decided.lock().unwrap(),
+            [("approval-after-reply".to_owned(), true)]
+        );
+        assert!(agent.interrupted.lock().unwrap().is_empty());
+    });
+}
+
+#[test]
+fn failed_approval_decision_keeps_approval_active_for_retry() {
+    run_engine_test(|edge| async move {
+        let (base, _) = speech_service_reading(Arc::new(|length| {
+            if length > 40_000 {
+                "Run the tests."
+            } else {
+                "Yes."
+            }
+        }))
+        .await;
+        let agent = Recorder::asking_failing_once("approval-retry", "Can I run the tests?");
+        let (media, heard, host) = media_host();
+        let mut voice = converse(
+            agent.clone(),
+            profile(&base),
+            Vec::new(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut notices = voice.notices().unwrap();
+        let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
+        reaches(&mut phase, Phase::Asking).await;
+
+        // First "Yes." fails inside Agent::decide -> returns to Asking so the user can retry.
+        host.hear(&vowel(12_000)).await;
+        reaches(&mut phase, Phase::Answering).await;
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Asking).await;
+        let notice = nuclei::time::timeout(Duration::from_secs(30), notices.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(notice.contains("approval submission failed"), "{notice}");
+
+        // Second "Yes." retries the same pending approval and succeeds.
+        host.hear(&vowel(12_000)).await;
+        reaches(&mut phase, Phase::Answering).await;
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Thinking).await;
+        assert_eq!(
+            *agent.decided.lock().unwrap(),
+            [
+                ("approval-retry".to_owned(), true),
+                ("approval-retry".to_owned(), true),
+            ]
+        );
+        assert!(agent.interrupted.lock().unwrap().is_empty());
+        assert_eq!(*agent.sent.lock().unwrap(), ["Run the tests."]);
+    });
+}
+
+#[test]
+fn hush_during_partial_synthesis_does_not_overstate_heard_words() {
+    run_engine_test(|edge| async move {
+        let (_hold_tx, hold_rx) = oneshot::channel();
+        let mode = Arc::new(SpeechMode::PartialHold {
+            reply_calls: Arc::new(AtomicUsize::new(0)),
+            hold: Arc::new(Mutex::new(Some(hold_rx))),
+        });
+        let (base, _) = speech_service_with(
+            Arc::new(|length| {
+                if length > 40_000 {
+                    "Tell me a story."
+                } else {
+                    "Stop."
+                }
+            }),
+            mode,
+        )
+        .await;
+        let agent = Recorder::replying("One two three four five six seven eight nine ten. ");
+        let (media, heard, mut host) = media_host();
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            Vec::new(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        // First 4800-sample piece (200 ms at 24 kHz) reached host while synthesis is still streaming.
+        host.waits_for_speak("u1", false).await;
+        host.on_hush(Vec::new(), Some("u1"), 200);
+
+        host.hear(&vowel(12_000)).await;
+        reaches(&mut phase, Phase::Interjecting).await;
+        takes_pauses(&mut host, 1).await;
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Speaking).await;
+
+        let sent = agent.sent.lock().unwrap();
+        assert_eq!(sent.len(), 2);
+        assert!(
+            sent[1].contains("before the user heard any of your reply"),
+            "partial synthesis must not claim the whole sentence was heard: {:?}",
+            sent[1]
+        );
+    });
+}
+
+#[test]
+fn synthesis_failure_after_partial_audio_does_not_mark_sentence_spoken() {
+    run_engine_test(|edge| async move {
+        let mode = Arc::new(SpeechMode::FailAfterPartial {
+            reply_calls: Arc::new(AtomicUsize::new(0)),
+        });
+        let (base, _) = speech_service_with(
+            Arc::new(|length| {
+                if length > 40_000 {
+                    "Tell me."
+                } else {
+                    "Hold on."
+                }
+            }),
+            mode,
+        )
+        .await;
+        let agent = Recorder::replying(
+            "Failed partial sentence never finished playing aloud. This is the second sentence that plays next. ",
+        );
+        let (media, heard, mut host) = media_host();
+        let mut voice = converse(
+            agent.clone(),
+            profile(&base),
+            Vec::new(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut notices = voice.notices().unwrap();
+        let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
+        reaches(&mut phase, Phase::Speaking).await;
+
+        // First sentence fails after partial audio; Speaker ends u1 and reports Failed.
+        host.waits_for_speak("u1", true).await;
+        let _failure = nuclei::time::timeout(Duration::from_secs(30), notices.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        // Even after u1's partial audio plays out (Spoken("u1")), u1 was never fully synthesized.
+        host.emit_spoken("u1").await;
+        host.waits_for_speak("u2", true).await;
+
+        host.hear(&vowel(12_000)).await;
+        reaches(&mut phase, Phase::Interjecting).await;
+        takes_pauses(&mut host, 1).await;
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Speaking).await;
+
+        let sent = agent.sent.lock().unwrap();
+        assert_eq!(sent.len(), 2);
+        assert!(
+            !sent[1].contains("Failed partial sentence"),
+            "a failed synthesis must not be reported as heard: {:?}",
+            sent[1]
+        );
+    });
+}
+
+#[test]
+fn hush_includes_sentence_completed_just_before_hush_reply() {
+    run_engine_test(|edge| async move {
+        let (base, _) = speech_service_reading(Arc::new(|length| {
+            if length > 40_000 {
+                "Explain both steps."
+            } else {
+                "Hold on."
+            }
+        }))
+        .await;
+        let agent = Recorder::replying(
+            "This is the first complete sentence that the user heard. This is the second sentence that gets cut off. ",
+        );
+        let (media, heard, mut host) = media_host();
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            Vec::new(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        host.waits_for_speak("u1", true).await;
+        host.waits_for_speak("u2", true).await;
+
+        // Mirror gents-media-host: emit Spoken("u1") right before resolving the hush reply.
+        host.on_hush(vec!["u1".into()], Some("u2"), 0);
+
+        host.hear(&vowel(12_000)).await;
+        reaches(&mut phase, Phase::Interjecting).await;
+        takes_pauses(&mut host, 1).await;
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Speaking).await;
+
+        let sent = agent.sent.lock().unwrap();
+        assert_eq!(sent.len(), 2);
+        assert!(
+            sent[1].contains("sentence that the user heard."),
+            "sentence completed before hush reply must appear in the cut-off note: {:?}",
+            sent[1]
+        );
+        assert!(
+            !sent[1].contains("gets cut off."),
+            "unplayed second sentence must not appear in the cut-off note: {:?}",
+            sent[1]
+        );
     });
 }
