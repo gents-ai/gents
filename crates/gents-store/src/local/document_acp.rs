@@ -10,45 +10,16 @@ use crate::local::home::{StoredInitConfig, SECURE_ENCLAVE_IDENTITY_BACKEND};
 use crate::local::store_key::StoreKey;
 
 #[cfg(feature = "vera")]
-mod autoswitch;
-#[cfg(feature = "vera")]
-mod device_desk;
-#[cfg(feature = "vera")]
-mod device_state;
-#[cfg(feature = "vera")]
-mod device_sync;
-mod devices;
-#[cfg(feature = "vera")]
-mod embedded_vera;
+pub mod embedded_vera;
 mod enrollment;
 mod external_vera;
 #[cfg(feature = "vera")]
-mod host_answer;
+pub mod host_answer;
 mod http_edge;
-#[cfg(feature = "vera")]
-mod pairing;
-mod reach;
-mod role;
-#[cfg(feature = "vera")]
-mod switch;
-#[cfg(feature = "vera")]
-mod terms;
+mod record;
 #[cfg(test)]
 mod tests;
 
-#[cfg(feature = "vera")]
-pub use autoswitch::{leave, take_over_when_gone, Moved};
-#[cfg(feature = "vera")]
-pub use device_desk::{
-    sign_letter, signed_by, AccountRecoveryApproval, AccountRecoveryProposal, ApprovalError,
-    DevicePeer, HomeDesk, Standing, TakeOverError, NONCES_FILE_NAME,
-};
-#[cfg(feature = "vera")]
-pub use device_state::{change_device, home_devices, remove_device};
-pub use devices::{
-    list_device, list_own_hub, listed_hubs, recorded_devices, DevicePart, HomeDevice,
-    RelayedAddress,
-};
 pub use enrollment::{
     enrollment, enrollment_root, ensure_enrollment, EnrollmentAnswer, EnrollmentRequest,
     EnrollmentRoot,
@@ -58,30 +29,68 @@ pub use external_vera::{
     validate_chain_id, validate_consensus_key, SelectedRpcEndpoint, VeraNodeStatus,
     CONSENSUS_KEY_BYTES, DEFAULT_RPC_PROBE_TIMEOUT, MAX_NODE_STATUS_RESPONSE_BYTES,
 };
+#[cfg(feature = "vera")]
+pub use host_answer::HostAnswer;
 pub use http_edge::HttpEdge;
-#[cfg(feature = "vera")]
-pub(crate) use pairing::paired_home;
-#[cfg(feature = "vera")]
-pub use pairing::{
-    open_pairing, pair_and_seal_device, pair_device, seal_pairing, Pairing, PairingKey,
-};
-#[cfg(feature = "vera")]
-pub use reach::active_reach;
-#[cfg(feature = "vera")]
-pub(crate) use reach::await_port;
-pub use reach::{home_reach, state_reach, HomeReach, Reach, StatedReach};
-#[cfg(feature = "vera")]
-pub(crate) use reach::{keep_bound, keep_moved_active};
-#[cfg(feature = "vera")]
-pub(crate) use role::{settle_learned_holder, settle_refused, settle_started};
-#[cfg(feature = "vera")]
-pub use switch::{follow, take_over};
-#[cfg(feature = "vera")]
-pub use terms::{hand_over, take_over_alone, Account, TermApprover};
+pub use record::{DevicePart, HomeDevice, PendingHandover, PendingSwitch, RelayedAddress};
 
 const VERA_DIR_NAME: &str = "vera";
 const NODE_DIR_NAME: &str = "node";
-pub(crate) const DEPLOYMENT_RECORD: &str = ".gents-embedded-vera-deployment";
+pub const DEPLOYMENT_RECORD: &str = ".gents-embedded-vera-deployment";
+
+/// Lifecycle hooks for a shared embedded-Vera home whose multi-device
+/// reachability and role settlement live above `gents-store`.
+pub trait SharedHomeLifecycle: Send + Sync {
+    /// Connection a shared home's node starts in, accounting for any pending
+    /// role switch recorded in `deployment`.
+    fn starting_connection(&self, deployment: &Deployment) -> VeraConnection;
+
+    /// Consensus listener address a shared home's node asks for on open.
+    fn listen_address(
+        &self,
+        deployment: &Deployment,
+        own_node: &str,
+    ) -> Option<std::net::SocketAddr>;
+
+    /// Before the node of a shared home starts: wait for its kept port when
+    /// another program holds it and other devices dial it.
+    fn await_port<'a>(
+        &'a self,
+        data: &'a Path,
+        own_node: &'a str,
+    ) -> futures::future::BoxFuture<'a, Result<()>>;
+
+    /// After the node of a shared home starts: persist the listener it bound
+    /// and watch for active-device address moves.
+    fn on_node_started<'a>(
+        &'a self,
+        data: &'a Path,
+        node: &'a Arc<defra_node::Node>,
+    ) -> futures::future::BoxFuture<'a, Result<()>>;
+
+    /// After a node start fails with `error`: settle a term refusal against
+    /// the recorded role and say whether to retry the start in the settled part.
+    fn settle_refused<'a>(
+        &'a self,
+        data: &'a Path,
+        key: &'a StoreKey,
+        node: &'a Arc<dyn NodeIdentity>,
+        error: &'a defra_node::Error,
+    ) -> futures::future::BoxFuture<'a, Result<bool>>;
+
+    /// After a node start succeeds: commit any pending role switch in the
+    /// home's record.
+    fn settle_started(&self, data: &Path) -> Result<()>;
+
+    /// After a preflight node closes cleanly: if it learned a later term's
+    /// holder, settle the home's record to follow that holder before serving.
+    fn settle_learned_holder<'a>(
+        &'a self,
+        data: &'a Path,
+        key: &'a StoreKey,
+        node: &'a Arc<dyn NodeIdentity>,
+    ) -> futures::future::BoxFuture<'a, Result<bool>>;
+}
 
 /// Independently provisioned identity of a shared Vera deployment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -289,7 +298,7 @@ impl VeraConnection {
 /// Where a home keeps its embedded node's signing material.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum HeldKeys {
+pub enum HeldKeys {
     /// In the Keychain, beside the home's Keychain store key.
     Keychain,
     /// Sealed under the home's store key in its encrypted keyring.
@@ -298,54 +307,54 @@ pub(crate) enum HeldKeys {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Deployment {
-    consensus_key: String,
+pub struct Deployment {
+    pub consensus_key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    keys: Option<HeldKeys>,
+    pub keys: Option<HeldKeys>,
     #[serde(default)]
-    pub(super) connection: VeraConnection,
+    pub connection: VeraConnection,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) transport: Option<crate::schema::catalog::SharedTransportHome>,
+    pub transport: Option<crate::schema::catalog::SharedTransportHome>,
     /// This device's consensus listener on a shared home, as its node
     /// bound it last; every later start asks for its port again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) listen: Option<std::net::SocketAddr>,
+    pub listen: Option<std::net::SocketAddr>,
     /// The interface the listener binds, as the device's host stated it;
     /// loopback when none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) interface: Option<std::net::IpAddr>,
+    pub interface: Option<std::net::IpAddr>,
     /// The address the account's other devices dial this device at when it
     /// is not `listen`, as through a forwarder, as the device's host stated
     /// it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) dialable: Option<std::net::SocketAddr>,
+    pub dialable: Option<std::net::SocketAddr>,
     /// The account's devices, this one included, on a shared home.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    devices: Vec<HomeDevice>,
+    pub devices: Vec<HomeDevice>,
     /// What every device of a shared home that runs a node holds, whatever
     /// its part.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) membership: Option<Membership>,
+    pub membership: Option<Membership>,
     /// A switch of this device's part that began and whose outcome is not
     /// recorded yet (`DeviceRole.Pending`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) pending: Option<role::PendingSwitch>,
+    pub pending: Option<PendingSwitch>,
     /// A handover certificate issued by this device whose delivery to the
     /// successor has not been confirmed yet; kept across restarts so the
     /// outgoing device stays fenced and redelivers the certificate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) pending_handover: Option<role::PendingHandover>,
+    pub pending_handover: Option<PendingHandover>,
 }
 
 /// What a device of a shared home holds to take either part.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Membership {
+pub struct Membership {
     /// The home's genesis record, which a backup's node follows from.
-    pub(crate) record: String,
+    pub record: String,
     /// The account-signed registration of this device's Node, which every
     /// open checks against the account and the transport scope.
-    pub(crate) registration: serde_json::Value,
+    pub registration: serde_json::Value,
 }
 
 impl Deployment {
@@ -362,7 +371,7 @@ impl Deployment {
 
     /// The address the home lists this device at for the account's other
     /// devices.
-    pub(crate) fn listed_at(&self) -> Option<std::net::SocketAddr> {
+    pub fn listed_at(&self) -> Option<std::net::SocketAddr> {
         self.dialable.or(self.listen)
     }
 }
@@ -945,7 +954,7 @@ pub(crate) fn refused(error: &defra_node::Error) -> Option<DocumentAcpError> {
     }
 }
 
-pub(crate) fn vera_dir(data: &Path) -> PathBuf {
+pub fn vera_dir(data: &Path) -> PathBuf {
     data.join(VERA_DIR_NAME)
 }
 
@@ -953,7 +962,7 @@ fn node_dir(data: &Path) -> PathBuf {
     vera_dir(data).join(NODE_DIR_NAME)
 }
 
-pub(crate) fn recorded_deployment(data: &Path) -> Result<Option<Deployment>> {
+pub fn recorded_deployment(data: &Path) -> Result<Option<Deployment>> {
     let path = data.join(DEPLOYMENT_RECORD);
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
@@ -1182,7 +1191,7 @@ pub(crate) async fn membership_of(
 }
 
 /// The caller writes the store's lineage marker only after this returns.
-pub(crate) fn record(data: &Path, deployment: &Deployment) -> std::io::Result<()> {
+pub fn record(data: &Path, deployment: &Deployment) -> std::io::Result<()> {
     use std::io::Write as _;
     let _guard = lock_deployment_record(data)?;
     let mut file = std::fs::OpenOptions::new()
@@ -1219,7 +1228,7 @@ fn rewrite_locked(data: &Path, deployment: &Deployment) -> std::io::Result<()> {
 /// or rewriting when no record exists or when `update` reports no change, and
 /// preflights compatibility before locking so an incompatible older home is
 /// never touched.
-pub(super) fn update_deployment_if_present<T>(
+pub fn update_deployment_if_present<T>(
     data: &Path,
     update: impl FnOnce(&mut Deployment) -> Result<Option<T>>,
 ) -> Result<Option<T>> {
@@ -1245,7 +1254,7 @@ pub(super) fn update_deployment_if_present<T>(
 /// Serialize a read-modify-write of a required deployment record under the
 /// home's single record lock, preflighting compatibility before creating any
 /// lock file so an incompatible older home is never touched.
-pub(super) fn update_deployment<T>(
+pub fn update_deployment<T>(
     data: &Path,
     update: impl FnOnce(&mut Deployment) -> Result<Option<T>>,
 ) -> Result<Option<T>> {
@@ -1469,7 +1478,18 @@ pub async fn configure(
     requested: DocumentAcp,
     node: &Arc<dyn NodeIdentity>,
 ) -> Result<defra_node::NodeBuilder> {
-    apply(builder, data, key, Open::Serve, requested, node)
+    configure_with_hooks(builder, data, key, requested, node, None).await
+}
+
+pub async fn configure_with_hooks(
+    builder: defra_node::NodeBuilder,
+    data: &Path,
+    key: &StoreKey,
+    requested: DocumentAcp,
+    node: &Arc<dyn NodeIdentity>,
+    hooks: Option<&dyn SharedHomeLifecycle>,
+) -> Result<defra_node::NodeBuilder> {
+    apply(builder, data, key, Open::Serve, requested, node, hooks)
         .await
         .map(|(builder, _)| builder)
 }
@@ -1480,8 +1500,9 @@ pub(crate) async fn configure_preflight(
     key: &StoreKey,
     requested: DocumentAcp,
     node: &Arc<dyn NodeIdentity>,
+    hooks: Option<&dyn SharedHomeLifecycle>,
 ) -> Result<defra_node::NodeBuilder> {
-    apply(builder, data, key, Open::Preflight, requested, node)
+    apply(builder, data, key, Open::Preflight, requested, node, hooks)
         .await
         .map(|(builder, _)| builder)
 }
@@ -1504,7 +1525,16 @@ pub(crate) async fn configure_fresh(
     node: &Arc<dyn NodeIdentity>,
     connection: &VeraConnection,
 ) -> Result<(defra_node::NodeBuilder, NewDevice)> {
-    apply(builder, data, key, Open::Fresh(connection), requested, node).await
+    apply(
+        builder,
+        data,
+        key,
+        Open::Fresh(connection),
+        requested,
+        node,
+        None,
+    )
+    .await
 }
 
 /// The builder of a paired device's new home at `data`, whose record will
@@ -1517,6 +1547,7 @@ pub(crate) async fn configure_paired(
     node: &Arc<dyn NodeIdentity>,
     deployment: &Deployment,
     device: vera_embedded::DeviceKey,
+    hooks: &dyn SharedHomeLifecycle,
 ) -> Result<defra_node::NodeBuilder> {
     apply(
         builder,
@@ -1525,9 +1556,22 @@ pub(crate) async fn configure_paired(
         Open::Paired(deployment, Box::new(device)),
         DocumentAcp::Vera,
         node,
+        Some(hooks),
     )
     .await
     .map(|(builder, _)| builder)
+}
+
+/// Build the embedded Vera configuration for serving the existing home at
+/// `data`, using `hooks` for shared-home role/listener resolution.
+#[cfg(feature = "vera")]
+pub fn vera_config_for_serve(
+    data: &Path,
+    key: &StoreKey,
+    node: &Arc<dyn NodeIdentity>,
+    hooks: &dyn SharedHomeLifecycle,
+) -> Result<defra_node::EmbeddedVeraConfig> {
+    vera_config(data, key, Open::Serve, false, node, Some(hooks)).map(|(config, _)| config)
 }
 
 async fn apply(
@@ -1537,6 +1581,7 @@ async fn apply(
     open: Open<'_>,
     requested: DocumentAcp,
     node: &Arc<dyn NodeIdentity>,
+    hooks: Option<&dyn SharedHomeLifecycle>,
 ) -> Result<(defra_node::NodeBuilder, NewDevice)> {
     let available = cfg!(feature = "vera");
     let fresh = match open {
@@ -1562,12 +1607,12 @@ async fn apply(
                 let builder = configure_cluster(builder, &connection, data, key, node).await?;
                 return Ok((builder, NewDevice { key: None }));
             }
-            let (config, device) = vera_config(data, key, open, fresh, node)?;
+            let (config, device) = vera_config(data, key, open, fresh, node, hooks)?;
             Ok((builder.with_embedded_vera(config), device))
         }
         #[cfg(not(feature = "vera"))]
         DocumentAcp::Vera => {
-            let _ = key;
+            let _ = (key, hooks);
             Err(DocumentAcpError::Unavailable)
         }
     }
@@ -1657,6 +1702,7 @@ fn vera_config(
     open: Open<'_>,
     fresh: bool,
     node: &Arc<dyn NodeIdentity>,
+    hooks: Option<&dyn SharedHomeLifecycle>,
 ) -> Result<(defra_node::EmbeddedVeraConfig, NewDevice)> {
     let recorded;
     let starting;
@@ -1677,24 +1723,35 @@ fn vera_config(
                 recorded_deployment(data)?.ok_or_else(|| DocumentAcpError::DeploymentMissing {
                     path: data.join(DEPLOYMENT_RECORD),
                 })?;
-            starting = role::starting(&recorded);
+            let is_shared_embedded = matches!(
+                recorded.connection,
+                VeraConnection::Shared {
+                    device: SharedDevice::Active | SharedDevice::Backup { .. },
+                    ..
+                }
+            );
+            starting = if is_shared_embedded {
+                let hooks = hooks.ok_or(DocumentAcpError::Unavailable)?;
+                hooks.starting_connection(&recorded)
+            } else {
+                recorded.connection.clone()
+            };
             (
                 &starting,
                 Some(recorded.keys),
                 Some(&recorded),
-                devices::DeviceList::of(data).read()?,
+                recorded.devices.clone(),
             )
         }
     };
     let (listen, dialable) = match kept {
-        Some(kept) if kept.listen.is_some() => (
-            Some(reach::listener(
-                kept.listen,
-                kept.interface,
-                reach::dialed(kept, node.did()),
-            )),
-            kept.dialable,
-        ),
+        Some(kept) if kept.listen.is_some() => {
+            let listener = match hooks {
+                Some(hooks) => hooks.listen_address(kept, node.did()),
+                None => kept.listen,
+            };
+            (listener, kept.dialable)
+        }
         _ => (None, None),
     };
     if connection.is_external() {

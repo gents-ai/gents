@@ -569,12 +569,7 @@ fn record_compatibility_matches_the_lean_model() {
             },
         };
         if outcome != RecordCompatibility::Compatible {
-            assert!(super::state_reach(
-                store.path(),
-                "did:key:z6MkOwn",
-                super::StatedReach::default()
-            )
-            .is_err());
+            assert!(super::update_deployment_if_present(store.path(), |_| Ok(Some(()))).is_err());
         }
         let after_entries: std::collections::BTreeSet<_> = std::fs::read_dir(store.path())
             .unwrap()
@@ -640,9 +635,8 @@ fn concurrent_deployment_updates_lose_no_fields_or_corrupt_record() {
         let data_a = data.clone();
         let a = scope.spawn(move || {
             for index in 1..=20u16 {
-                super::list_device(
-                    &data_a,
-                    super::HomeDevice {
+                super::update_deployment(&data_a, |deployment| {
+                    deployment.devices.push(super::HomeDevice {
                         key: format!("{index:064x}"),
                         address: SocketAddr::from((Ipv4Addr::LOCALHOST, 5000 + index)),
                         peer_address: None,
@@ -652,22 +646,27 @@ fn concurrent_deployment_updates_lose_no_fields_or_corrupt_record() {
                         part: super::DevicePart::Backup,
                         hub: None,
                         replaced: Vec::new(),
-                    },
-                )
+                    });
+                    Ok(Some(()))
+                })
                 .unwrap();
             }
         });
         let data_b = data.clone();
         let b = scope.spawn(move || {
             for _ in 0..20 {
-                super::state_reach(
-                    &data_b,
-                    "did:key:z6MkOwn",
-                    super::StatedReach {
-                        interface: Some(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1))),
-                        address: Some(dialable),
-                    },
-                )
+                super::update_deployment_if_present(&data_b, |deployment| {
+                    deployment.interface = Some(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)));
+                    deployment.dialable = Some(dialable);
+                    if let Some(own) = deployment
+                        .devices
+                        .iter_mut()
+                        .find(|device| device.node == "did:key:z6MkOwn")
+                    {
+                        own.address = dialable;
+                    }
+                    Ok(Some(()))
+                })
                 .unwrap();
             }
         });
@@ -675,7 +674,18 @@ fn concurrent_deployment_updates_lose_no_fields_or_corrupt_record() {
         let hub_c = hub.clone();
         let c = scope.spawn(move || {
             for _ in 0..20 {
-                super::list_own_hub(&data_c, "did:key:z6MkOwn", Some(hub_c.clone())).unwrap();
+                let hub_c = hub_c.clone();
+                super::update_deployment(&data_c, |deployment| {
+                    if let Some(own) = deployment
+                        .devices
+                        .iter_mut()
+                        .find(|device| device.node == "did:key:z6MkOwn")
+                    {
+                        own.hub = Some(hub_c);
+                    }
+                    Ok(Some(()))
+                })
+                .unwrap();
             }
         });
         a.join().unwrap();

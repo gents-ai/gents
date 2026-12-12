@@ -1,6 +1,6 @@
 ---- MODULE DeviceRole ----
 \* lean: DeviceRole.startPart, DeviceRole.settle
-\* crates: gents-store
+\* crates: gents-store, gents-shared-home
 EXTENDS LeanDecision_DeviceRole, Naturals
 
 \* A device D of a shared home switches its part with the account's other

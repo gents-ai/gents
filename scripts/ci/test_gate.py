@@ -539,7 +539,7 @@ class Shards(unittest.TestCase):
         self.assertLessEqual(sum(1 for entry in slices if entry["go"]), len(gate.AFTERBURNER))
         self.assertEqual(len(vera_entries), 1)
         self.assertEqual(vera_entries[0]["packages"], "")
-        self.assertEqual(vera_entries[0]["vera"], "gents-store gents-p2p gents-tools gents-toolcalls gents gents-cli")
+        self.assertEqual(vera_entries[0]["vera"], "gents-store gents-shared-home gents-tools gents-toolcalls gents gents-cli")
         self.assertEqual(vera_entries[0]["unit"], "build:portable:vera")
 
     def test_six_portable_partitions_isolate_heavy_crates_and_deep_compile_chains(self):
@@ -622,7 +622,7 @@ class Shards(unittest.TestCase):
             gate.run_build(selection, "portable")
         self.assertEqual(set(union_captured[0]["packages"].split()), set(self.PORTABLE))
         self.assertTrue(union_captured[0]["go"])
-        self.assertEqual(union_captured[0]["vera"], "gents-store gents-p2p gents-tools gents-toolcalls gents gents-cli")
+        self.assertEqual(union_captured[0]["vera"], "gents-store gents-shared-home gents-tools gents-toolcalls gents gents-cli")
         with self.assertRaises(SystemExit):
             gate.run_build(selection, "portable", ROLES["portable"]["partitions"] + 1)
 
@@ -861,14 +861,14 @@ class VeraTests(unittest.TestCase):
     def test_the_groups_holding_the_crates_run_their_vera_tests(self):
         selection = with_event("push", lambda: select(everything=True))
         vera = {entry["job"]: entry["vera"] for entry in selection["matrix"]}
-        self.assertEqual(vera.pop("test:store"), "gents-store gents-p2p")
+        self.assertEqual(vera.pop("test:store"), "gents-store gents-shared-home")
         self.assertEqual(vera.pop("test:session"), "gents-tools gents-toolcalls")
         self.assertEqual(vera.pop("test:runtime"), "gents")
         self.assertEqual(vera.pop("test:cli"), "gents-cli")
         self.assertEqual(set(vera.values()), {""})
 
     def test_the_archive_runs_the_vera_tests_of_the_crates_it_holds(self):
-        expected = "gents-store gents-p2p gents-tools gents-toolcalls gents gents-cli"
+        expected = "gents-store gents-shared-home gents-tools gents-toolcalls gents gents-cli"
         partitioned = with_event("merge_group", lambda: sharded(1, everything=True))
         vera_entry = next(entry for entry in partitioned["archives"] if entry.get("partition") == "vera")
         self.assertEqual(vera_entry["vera"], expected)
@@ -889,7 +889,7 @@ class VeraTests(unittest.TestCase):
         self.assertEqual(pr_vera, push_vera)
         selection = with_event("pull_request", lambda: select(everything=True))
         vera = {entry["job"]: entry["vera"] for entry in selection["matrix"]}
-        self.assertEqual(vera.pop("test:store"), "gents-store gents-p2p")
+        self.assertEqual(vera.pop("test:store"), "gents-store gents-shared-home")
         self.assertEqual(vera.pop("test:session"), "gents-tools gents-toolcalls")
         self.assertEqual(vera.pop("test:runtime"), "gents")
         self.assertEqual(vera.pop("test:cli"), "gents-cli")
@@ -917,7 +917,7 @@ class VeraTests(unittest.TestCase):
         self.assertEqual(options["drop_env"], ("CARGO_TARGET_DIR",))
         self.assertEqual(
             arguments[arguments.index("--features") + 1],
-            "gents-store/vera,gents-p2p/vera,gents-tools/vera,gents-toolcalls/vera,gents/vera,gents-cli/vera",
+            "gents-store/vera,gents-shared-home/vera,gents-tools/vera,gents-toolcalls/vera,gents/vera,gents-cli/vera",
         )
         filterset = arguments[arguments.index("-E") + 1]
         for package in gate.VERA_TESTS:
@@ -958,9 +958,9 @@ class VeraTests(unittest.TestCase):
         self.assertEqual(archive[0], "archive")
         self.assertNotIn("vera", " ".join(archive))
         self.assertEqual(vera[:20], [
-            "run", "-p", "gents-store", "-p", "gents-p2p", "-p", "gents-tools", "-p", "gents-toolcalls", "-p", "gents", "-p", "gents-cli",
+            "run", "-p", "gents-store", "-p", "gents-shared-home", "-p", "gents-tools", "-p", "gents-toolcalls", "-p", "gents", "-p", "gents-cli",
             "--lib", "--test", "e2e_triggers", "--test", "integration", "--features",
-            "gents-store/vera,gents-p2p/vera,gents-tools/vera,gents-toolcalls/vera,gents/vera,gents-cli/vera",
+            "gents-store/vera,gents-shared-home/vera,gents-tools/vera,gents-toolcalls/vera,gents/vera,gents-cli/vera",
         ])
         filterset = vera[vera.index("-E") + 1]
         for package in entry["vera"].split():
@@ -993,9 +993,9 @@ class VeraTests(unittest.TestCase):
         with mock.patch.object(gate, "cargo_test", lambda label, arguments, **options: calls.append(
                 (label, arguments, options.get("harness")))):
             gate.run_test(selection, "store")
-        self.assertEqual(calls[-1], ("gents-p2p (vera)", ["-p", "gents-p2p", "--lib", "--features", "vera"],
-                                     ["device_channel::"]))
-        self.assertEqual([label for label, _, _ in calls if label.endswith("(vera)")], ["gents-store (vera)", "gents-p2p (vera)"])
+        self.assertEqual(calls[-1], ("gents-shared-home (vera)", ["-p", "gents-shared-home", "--lib", "--features", "vera"],
+                                     list(gate.vera_filters(gate.VERA_TESTS["gents-shared-home"][1]))))
+        self.assertEqual([label for label, _, _ in calls if label.endswith("(vera)")], ["gents-store (vera)", "gents-shared-home (vera)"])
 
 
 ROLES = gate.inventory()["roles"]

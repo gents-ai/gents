@@ -184,7 +184,8 @@ async fn resolve_config_access_inner(
     let protected = gents_store::local::backend_protection::ProtectedBackendStore::open(
         &data_dir, &store_key, &claim,
     )
-    .await?;
+    .await?
+    .with_shared_home(gents_shared_home::lifecycle());
     let runtime_identity = load_initialized_home_identity(&home_dir, &config)?;
     let protected = protected
         .preflight(&store_key, &runtime_identity, config.document_acp)

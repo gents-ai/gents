@@ -11,9 +11,8 @@ mod node_policies;
 mod shared_transport;
 #[cfg(test)]
 pub(crate) use shared_transport::HostAdmissionError;
-pub(crate) use shared_transport::{
-    ensure_admission_schema, verify_installed_transport, SharedTransportHome,
-};
+pub use shared_transport::SharedTransportHome;
+pub(crate) use shared_transport::{ensure_admission_schema, verify_installed_transport};
 #[cfg(test)]
 mod tests;
 #[cfg(feature = "vera")]

@@ -7,7 +7,7 @@ repository.workspace = true
 description = "Shared operator commands for Desktop, client host, and CLI: packs, home provisioning, accounts, jobs, and local runtime CLI"
 
 [features]
-vera = ["gents-host/vera"]
+vera = ["gents-host/vera", "gents-shared-home/vera"]
 test-fixtures = ["gents-store/test-fixtures"]
 
 [dependencies]
@@ -35,6 +35,7 @@ gents-plugin-exec = { workspace = true }
 gents-protocol.workspace = true
 gents-service.workspace = true
 gents-session = { workspace = true }
+gents-shared-home = { workspace = true }
 gents-store = { workspace = true }
 gents-toolcalls = { workspace = true }
 gents-tools = { workspace = true }

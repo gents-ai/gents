@@ -35,9 +35,9 @@ mod device_group;
 pub mod placement_fence;
 #[cfg(feature = "vera")]
 pub(crate) use device_group::registration_evidence;
-#[cfg(all(test, feature = "vera"))]
-pub(crate) use device_group::signed_registration;
-pub(crate) use device_group::verified_publisher_node;
+#[cfg(all(any(test, feature = "test-fixtures"), feature = "vera"))]
+pub use device_group::signed_registration;
+pub use device_group::verified_publisher_node;
 pub(crate) mod transport_replica;
 pub use device_group::DeviceGroupReadError;
 pub mod account_recovery;
@@ -113,7 +113,7 @@ pub mod session_children;
 mod stored_create;
 mod subscription;
 pub mod transport_publication;
-pub(crate) mod transport_sentinel;
+pub mod transport_sentinel;
 mod txn;
 pub mod user_write;
 #[cfg(test)]
@@ -481,6 +481,15 @@ impl GraphqlEndpoint {
     /// **Must end with `/graphql`**: begin/commit/discard derive the REST base by stripping this suffix.
     pub fn url(&self) -> &str {
         &self.url
+    }
+
+    /// The genesis identifier from this endpoint's held delegation audience,
+    /// if one was reported.
+    pub fn held_genesis_id(&self) -> Option<String> {
+        self.delegation_audience
+            .record()
+            .audience
+            .and_then(|audience| audience.genesis_id)
     }
 
     /// Mint this endpoint's bearers with `lifetime`; a subscription is then

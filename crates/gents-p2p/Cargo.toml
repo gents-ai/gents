@@ -12,9 +12,6 @@ typescript = ["gents-protocol/typescript", "gents-store/typescript"]
 live-e2e = ["gents-store/live-e2e"]
 test-home-guard = ["gents-store/test-home-guard"]
 test-fixtures = ["test-home-guard", "gents-store/test-fixtures"]
-# The channel between a shared home's devices, which carries their term
-# approvals; it needs the home's embedded Vera node.
-vera = ["gents-store/vera", "dep:vera-embedded"]
 
 [dependencies]
 gents-store.workspace = true
@@ -46,7 +43,6 @@ net.workspace = true
 url.workspace = true
 tempfile = "3"
 hex = "0.4"
-vera-embedded = { workspace = true, optional = true, features = ["node"] }
 
 [dev-dependencies]
 gents-claude = { workspace = true, features = ["transport"] }

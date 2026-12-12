@@ -15,8 +15,8 @@ owns everything it uses.
 | --- | --- | --- |
 | Vocabulary | `gents-schemas`, `gents-protocol`, `gents-lean-vocab`, `gents-loop`, `gents-claude` | SDL and access policy; wire types, operation contracts, typed queries; Lean case decoders; the provider turn loop and provider input; the Claude wire protocol |
 | Store | `gents-store` | DefraDB access, transactions, identity, ACP |
-| Documents | `gents-documents` | Configuration documents, desired state |
-| Inference, P2P | `gents-inference`, `gents-p2p` | Backends and accounts; peers, enrollment, sync |
+| Documents, P2P, Shared home | `gents-documents`, `gents-p2p`, `gents-shared-home` | Configuration documents, desired state; peers, enrollment, sync; multi-device shared-home switchover, handover, pairing, device channel |
+| Inference | `gents-inference` | Backends and accounts |
 | Packs | `gents-pack` | Packs, the plugin runner |
 | Session | `gents-session` | Requests, sessions, the lifecycle hook seam |
 | Tools, Observe | `gents-tools`, `gents-observe` | The tool surface, the Engineer's self-config; timelines, trace export, file inventory |

@@ -222,14 +222,14 @@ async fn a_shared_home_keeps_its_signing_keys_out_of_files_and_reopens() -> Resu
             "the shared home keeps {kept_in_files} in its node directory"
         );
     }
-    let devices = gents_store::local::document_acp::recorded_devices(
+    let devices = gents_shared_home::recorded_devices(
         &gents_store::local::home::default_data_dir(Path::new(home)),
     )?;
     anyhow::ensure!(
         matches!(
             devices.as_slice(),
             [listed] if listed.node == device
-                && listed.part == gents_store::local::document_acp::DevicePart::Active
+                && listed.part == gents_shared_home::DevicePart::Active
                 && listed.key.len() == 64
                 && listed.address.ip().is_loopback()
                 && listed.address.port() != 0
@@ -301,13 +301,12 @@ async fn a_shared_home_serves_with_always_on_hub_and_refuses_older_records() -> 
             .is_file(),
         "always-on server must persist hub-secret-key"
     );
-    let first_hubs = gents_store::local::document_acp::listed_hubs(&data)?;
+    let first_hubs = gents_shared_home::listed_hubs(&data)?;
     anyhow::ensure!(
         first_hubs.len() == 1 && first_hubs[0].ends_with(&format!("@{hub_addr}")),
         "expected listed hub ticket at {hub_addr}, got {first_hubs:?}"
     );
-    let reach = gents_store::local::document_acp::home_reach(&data)?
-        .context("shared home should record reach")?;
+    let reach = gents_shared_home::home_reach(&data)?.context("shared home should record reach")?;
     anyhow::ensure!(
         reach.listed.to_string() == reach_addr,
         "expected listed reach {reach_addr}, got {reach:?}"
@@ -330,7 +329,7 @@ async fn a_shared_home_serves_with_always_on_hub_and_refuses_older_records() -> 
         gents_store::test_support::STALL_CEILING,
     )
     .await?;
-    let second_hubs = gents_store::local::document_acp::listed_hubs(&data)?;
+    let second_hubs = gents_shared_home::listed_hubs(&data)?;
     anyhow::ensure!(
         second_hubs == first_hubs,
         "hub peer identity changed across restart: {first_hubs:?} vs {second_hubs:?}"
@@ -487,12 +486,11 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
         derive_decision_id, encode_offer, EnrollmentDecisionKind, EnrollmentDecisionRecord,
         EnrollmentOfferRecord, EnrollmentRequestRecord, ENROLLMENT_PROTOCOL_VERSION,
     };
+    use gents_shared_home::{open_pairing, pair_and_seal_device, recorded_devices, PairingKey};
     use gents_store::config_client::OwnerStagedRoute;
     use gents_store::identity::{KeyIdentity, NodeIdentity};
     use gents_store::local::backend_protection::{FreshBackendStore, ProtectedBackendStore};
-    use gents_store::local::document_acp::{
-        open_pairing, pair_and_seal_device, recorded_devices, DocumentAcp, PairingKey,
-    };
+    use gents_store::local::document_acp::DocumentAcp;
     use std::sync::Arc;
 
     let active_root = tempfile::tempdir()?;
@@ -634,6 +632,7 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
     )?;
     let preflight = ProtectedBackendStore::open(&active_data, &active_key, &active_lock)
         .await?
+        .with_shared_home(gents_shared_home::lifecycle())
         .preflight(&active_key, &active_node_id, DocumentAcp::Vera)
         .await?;
     let (temp_active, _) = gents::runtime::node_start::start_node(
@@ -664,7 +663,7 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
     let client_cap = gents_store::config_client::ClientSigningCapability::from_ed25519_key(
         client_identity.private_key_bytes(),
     )?;
-    let owner_access = gents_store::test_support::shared_home::account_access(
+    let owner_access = gents_shared_home::test_support::shared_home::account_access(
         &temp_url,
         &client_cap,
         &temp_active,
@@ -796,10 +795,8 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
     fs::write(&init_config_path, serde_json::to_vec_pretty(&backup_cfg)?)?;
 
     let backup_lock = gents_store::local::home::lock_store(backup_home, &backup_data)?;
-    FreshBackendStore::observe(&backup_data, &backup_lock)
-        .await?
-        .initialize_paired(&backup_key, &backup_node_id, pairing)
-        .await?;
+    let fresh = FreshBackendStore::observe(&backup_data, &backup_lock).await?;
+    gents_shared_home::initialize_paired(fresh, &backup_key, &backup_node_id, pairing).await?;
     drop(backup_lock);
 
     temp_active.shutdown().await?;

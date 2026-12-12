@@ -194,7 +194,7 @@ impl GraphqlEndpoint {
 /// home's.
 pub(super) type Home = std::result::Result<AuthenticatedHome, HomeStatusRefusal>;
 
-pub(super) async fn discovery_client() -> Result<&'static net::http::Client> {
+pub async fn discovery_client() -> Result<&'static net::http::Client> {
     static CLIENT: nuclei::sync::OnceCell<net::http::Client> = nuclei::sync::OnceCell::const_new();
     CLIENT
         .get_or_try_init(|| async {
