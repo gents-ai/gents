@@ -2614,3 +2614,118 @@ async fn self_config_top_friction_v2_recoveries_replay_cleanly() {
 }
 
 const HELP_INDEX_CEILING: usize = 1_900;
+
+#[nuclei::test]
+async fn source_page_plugin_ux_help_and_receipts_stay_within_ceilings() {
+    let fixture =
+        gents_automation::test_support::self_config_fixture("source-ux-help-ceilings").await;
+    fixture.grant_selected_configuration().await;
+    fixture.grant_pack_install().await;
+    let mut cfg = config(&["tools"]);
+    cfg.agent_did = fixture.agent_did().to_owned();
+    cfg.preview = true;
+    cfg.enable_pack_install = true;
+    cfg.enable_pack_authority = false;
+    cfg.enable_schema_tool = true;
+    cfg.process_ceiling.file_mode = gents_documents::FileToolMode::ReadOnly;
+    let tools = fixture.tools_with_config(&cfg);
+
+    let mut rows = Vec::new();
+    for (argv, ceiling) in [
+        (json!(["help", "source"]), 2_600),
+        (json!(["help", "source", "plugin"]), 2_600),
+        (json!(["help", "source", "lens"]), 2_600),
+        (json!(["help", "source", "page"]), 2_600),
+        (json!(["help", "source", "view"]), 2_600),
+        (json!(["help", "page"]), 2_200),
+        (json!(["help", "plugin"]), 2_600),
+        (json!(["help", "ux"]), 2_600),
+        (json!(["help", "ux", "lint"]), 2_600),
+    ] {
+        let out = text(&tools, json!({"argv": argv})).await;
+        rows.push((argv.to_string(), out.len(), ceiling));
+    }
+    assert_sizes(&rows);
+
+    let page_help = text(&tools, json!({"argv": ["help", "page"]})).await;
+    assert!(
+        !page_help.contains("no JSX or TypeScript") && page_help.contains("oxc"),
+        "{page_help}"
+    );
+    let source_plugin = text(&tools, json!({"argv": ["help", "source", "plugin"]})).await;
+    assert!(
+        source_plugin.contains("no enable_pack_authority needed")
+            && source_plugin.contains("native plugins"),
+        "{source_plugin}"
+    );
+    let ux_help = text(&tools, json!({"argv": ["help", "ux"]})).await;
+    assert!(
+        ux_help.starts_with("ux:") && ux_help.contains("ux lint FILE"),
+        "{ux_help}"
+    );
+
+    // Compact source receipts stay within byte ceilings.
+    let created = text(
+        &tools,
+        json!({
+            "argv": ["source", "create", "tiny_plug"],
+            "set": {
+                "kind": "plugin",
+                "spec": {"language": "js"},
+                "files": {"src/main.js": "module.exports = () => ({ ok: true });"}
+            }
+        }),
+    )
+    .await;
+    let shown = text(&tools, json!({"argv": ["source", "get", "tiny_plug"]})).await;
+    let listed = text(&tools, json!({"argv": ["source", "list"]})).await;
+    let del_preview = text(
+        &tools,
+        json!({"argv": ["source", "preview", "delete", "tiny_plug"]}),
+    )
+    .await;
+    let del_preview_json: Value = serde_json::from_str(&del_preview).unwrap();
+    let deleted = text(&tools, del_preview_json["apply_with"].clone()).await;
+    assert_sizes(&[
+        ("source create receipt".into(), created.len(), 700),
+        ("source get receipt".into(), shown.len(), 900),
+        ("source list receipt".into(), listed.len(), 700),
+        (
+            "source preview delete receipt".into(),
+            del_preview.len(),
+            700,
+        ),
+        ("source delete receipt".into(), deleted.len(), 700),
+    ]);
+
+    // page lint is admitted with pack_install alone (without tools category),
+    // and help ux works even when config preview is false.
+    ok(
+        &tools,
+        json!({
+            "argv": ["page", "create", "sample_page"],
+            "set": {
+                "display_name": "Sample",
+                "module": "export default { id: 'sample_page', name: 'Sample', register(ctx) { ctx.registerMany([]); } };"
+            }
+        }),
+    )
+    .await;
+    let mut pack_only = config(&[]);
+    pack_only.agent_did = fixture.agent_did().to_owned();
+    pack_only.preview = false;
+    pack_only.enable_pack_install = true;
+    pack_only.process_ceiling.file_mode = gents_documents::FileToolMode::ReadOnly;
+    let pack_only_tools = fixture.tools_with_config(&pack_only);
+    let linted = ok(
+        &pack_only_tools,
+        json!({"argv": ["page", "lint", "sample_page"]}),
+    )
+    .await;
+    assert_eq!(linted["admitted"], true, "{linted}");
+    let ux_help_no_preview = text(&pack_only_tools, json!({"argv": ["help", "ux"]})).await;
+    assert!(
+        ux_help_no_preview.starts_with("ux:") && ux_help_no_preview.contains("page lint ID"),
+        "{ux_help_no_preview}"
+    );
+}

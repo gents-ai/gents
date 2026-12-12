@@ -48,6 +48,8 @@ pub enum SourceWorkspaceError {
         collection: &'static str,
         doc_id: String,
     },
+    #[error("source workspace changed after preview (expected {expected}, got {actual})")]
+    DeleteDigestMismatch { expected: String, actual: String },
 }
 
 impl TransactionFailure for SourceWorkspaceError {

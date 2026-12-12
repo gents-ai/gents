@@ -94,7 +94,7 @@ impl ConfigCommandTool {
                 enabled.join(", ")
             );
         };
-        if !self.preview && command.first() == Some(&"preview") {
+        if !self.preview && requested != "ux" && command.first() == Some(&"preview") {
             bail!("{resource} preview is not granted for this agent");
         }
         if resource == "agent" {
@@ -112,8 +112,11 @@ impl ConfigCommandTool {
                 return self.render_own_agent_page();
             }
         }
+        if requested == "ux" {
+            return self.render_ux_help(&command, renders, has_tools, held.pack_install, file_mode);
+        }
         if resource == "page" && command.is_empty() && !has_tools {
-            return self.render_ux_only_page(renders);
+            return Ok(self.render_ux_page(renders, false, held.pack_install));
         }
         if resource == "cleanup" && command.is_empty() {
             return Ok(self.render_cleanup_page());
@@ -170,37 +173,37 @@ impl ConfigCommandTool {
             {
                 return Ok((*text).to_owned());
             }
-            if requested == "ux" && command.first() == Some(&"preview") && !renders {
-                bail!("ux preview requires a build with a page renderer");
-            }
-            if requested == "ux"
-                && command.first() == Some(&"lint")
-                && file_mode == gents_documents::FileToolMode::Off
-            {
-                bail!("ux lint requires file access on this agent");
-            }
             if !has_tools {
                 let verb = command.first().copied().unwrap_or_default();
                 let allowed_ux = match verb {
                     "list" | "module" => true,
-                    "lint" => requested == "ux" && file_mode != gents_documents::FileToolMode::Off,
-                    "preview" => requested == "ux" && renders,
+                    "lint" => held.pack_install,
                     _ => false,
                 };
                 if !allowed_ux {
                     bail!("page {verb} requires the tools category");
                 }
             }
-            if requested == "ux" || command.first() == Some(&"lint") {
+            if command.first() == Some(&"lint") {
                 if let Some(text) = command_help(resource, &page, &command) {
                     return Ok(text);
                 }
             }
         }
         if resource == "source" {
+            let grants = super::source::help::SourceHelpGrants {
+                preview: self.preview,
+                pack_install: held.pack_install,
+                pack_authority: held.pack_authority,
+                schema_tool: self.schema_tool,
+                renders,
+            };
+            if command.is_empty() {
+                return Ok(super::source::help::render_page(grants));
+            }
             if let Some(text) = command
                 .first()
-                .and_then(|kind| super::source::help::topic(kind))
+                .and_then(|kind| super::source::help::topic(kind, grants))
             {
                 return Ok(text);
             }
@@ -329,22 +332,67 @@ impl ConfigCommandTool {
         ))
     }
 
-    fn render_ux_only_page(&self, renders: bool) -> Result<String> {
+    fn render_ux_help(
+        &self,
+        command: &[&str],
+        renders: bool,
+        has_tools: bool,
+        pack_install: bool,
+        file_mode: gents_documents::FileToolMode,
+    ) -> Result<String> {
+        let Some(&verb) = command.first() else {
+            return Ok(self.render_ux_page(renders, has_tools, pack_install));
+        };
+        match verb {
+            "preview" => {
+                anyhow::ensure!(renders, "ux preview requires a build with a page renderer");
+                Ok("ux preview PLUGIN  render page/ID, a listed id or a page file in the real sandbox with this node's data (compiles .tsx/.ts/.jsx/.mts via oxc); ux preview --help\nPage: [\"help\",\"ux\"]".to_owned())
+            }
+            "lint" => {
+                anyhow::ensure!(
+                    file_mode != gents_documents::FileToolMode::Off,
+                    "ux lint requires file access on this agent"
+                );
+                let mut out = String::from(
+                    "ux lint FILE  static lint on one page file inside the tool root (compiles .tsx/.ts/.jsx/.mts via oxc); page/ID lints a stored Page document\n",
+                );
+                if has_tools || pack_install {
+                    out.push_str("page lint ID  static lint on a stored page's module and stylesheet\n");
+                }
+                out.push_str("Page: [\"help\",\"ux\"]");
+                Ok(out)
+            }
+            "list" => Ok("ux list  options: limit, cursor; every page on this node with its door, areas and data grants\nPage: [\"help\",\"ux\"]".to_owned()),
+            "module" => Ok("ux module ID  the module the desktop receives for a listed id, source capped at 64 KiB\nPage: [\"help\",\"ux\"]".to_owned()),
+            _ => Ok(self.render_ux_page(renders, has_tools, pack_install)),
+        }
+    }
+
+    fn render_ux_page(&self, renders: bool, has_tools: bool, pack_install: bool) -> String {
         let mut lines = vec![
-            "page: inspect desktop UI pages on this node (read/ux grants via pack).".to_owned(),
+            "ux: inspect, lint and preview desktop UI pages on this node.".to_owned(),
             "  ux list  options: limit, cursor; every page on this node with its door, areas and data grants".to_owned(),
             "  ux module ID  the module the desktop receives for a listed id, source capped at 64 KiB".to_owned(),
         ];
         if self.process_ceiling.file_mode != gents_documents::FileToolMode::Off {
             lines.push(
-                "  ux lint FILE  the static lint on one page file inside the tool root".to_owned(),
+                "  ux lint FILE  static lint on one page file inside the tool root (compiles .tsx/.ts/.jsx/.mts via oxc); page/ID lints a stored page".to_owned(),
+            );
+        }
+        if has_tools || pack_install {
+            lines.push(
+                "  page lint ID  static lint on a stored page's module and stylesheet".to_owned(),
             );
         }
         if renders {
             lines.push("  ux preview PLUGIN  render page/ID, a listed id or a page file in the real sandbox".to_owned());
         }
-        lines.push("Next: [\"ux\",\"list\"]. Creating or editing Page documents requires the tools category.".to_owned());
-        Ok(lines.join("\n"))
+        if has_tools {
+            lines.push("Next: [\"ux\",\"list\"]. Author Page documents with [\"help\",\"page\"] or [\"help\",\"source\",\"page\"].".to_owned());
+        } else {
+            lines.push("Next: [\"ux\",\"list\"]. Creating or editing Page documents requires the tools category.".to_owned());
+        }
+        lines.join("\n")
     }
 
     fn render_cleanup_page(&self) -> String {
@@ -866,7 +914,7 @@ pub(super) fn page(resource: &str) -> Option<Page> {
                 "cleanup preview  options.target: RESOURCE=ID or a list of them",
                 "cleanup remove  options.digest from the preview and the same options.target",
             ],
-            notes: "RESOURCE: agent, context, tools, agent-target, profile, sampling, execution, retry-policy, compaction, backend, mcp-service, task, schedule, trigger, event-source, datastore, skill, page. Datastore surfaces and skills are removable once unreferenced. Application collections are emptied and removed with the schema tool (collection empty, collection remove) once nothing here names them. Remove refuses if any target changed since the preview. Agent and context need the agent catalog grant.",
+            notes: "RESOURCE: agent, context, tools, agent-target, profile, sampling, execution, retry-policy, compaction, backend, mcp-service, task, schedule, trigger, event-source, datastore, skill, page, source. Datastore surfaces, skills and source workspaces are removable once unreferenced. Application collections are emptied and removed with the schema tool (collection empty, collection remove) once nothing here names them. Remove refuses if any target changed since the preview. Agent and context need the agent catalog grant.",
             next: "read back to confirm the targets are gone.",
         },
         "policy" => Page {
@@ -882,7 +930,7 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             next: "policy get to see what you hold; policy check --permission NAME to test one permission.",
         },
         "page" => Page {
-            what: "a desktop page held on this node as a document: one plain ES module (no JSX or TypeScript), an optional stylesheet and the datastore tools it may run (tools grant). The desktop loads it from the selected node in its own frame and reloads it when the document changes.",
+            what: "a desktop page held on this node as a document: one ES module, optional stylesheet and datastore tool grants (tools grant). TypeScript/JSX compiles in process via oxc in source (kind: \"page\"), ux lint/preview, and pack build; page create/update stores compiled ESM directly.",
             commands: &[
                 "ux lint FILE  the static lint on one page file inside the tool root, compiling a .tsx, .ts, .jsx or .mts entry first; page/ID lints a page document",
                 "page lint ID  the static lint on a stored page's module and stylesheet",
@@ -1438,7 +1486,7 @@ mod accepted_command_tests {
                 "{name} is listed but refused"
             );
         }
-        for accepted in ["page"] {
+        for accepted in ["page", "source"] {
             assert!(
                 listed.contains(&accepted),
                 "{accepted} is accepted but unlisted"

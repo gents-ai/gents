@@ -96,7 +96,7 @@ fn snapshot_refusal(id: &str, error: SourceBuildError) -> anyhow::Error {
         ),
         SourceBuildError::EntryMissing { path } => (
             format!("source {id} was not built: it has no entry file {path}."),
-            json!({"argv":["source","file","write",id,path]}),
+            json!({"argv":["source","file","write",id,path],"set":{"text":""}}),
         ),
         SourceBuildError::CaseMissing { name } => (
             format!("source {id} has no case {name:?}; cases are files under tests/."),
@@ -253,8 +253,6 @@ impl ConfigCommandTool {
                     workspace.document.kind
                 );
                     self.source_update_from(&workspace, &fields).await?;
-                    self.source_put_files(&workspace.doc_id, &fields.files()?)
-                        .await?;
                     self.source_workspace(id).await?
                 }
                 None if fields.is_empty() => self.source_workspace(id).await?,
@@ -507,7 +505,7 @@ impl ConfigCommandTool {
                         ))
                         .collect::<String>()
                 ),
-                next_call: json!({"argv":["source","show",id]}),
+                next_call: json!({"argv":["source","get",id]}),
             },
             Verdict::CasesFailed => CommandGuidance {
                 message: format!(

@@ -468,6 +468,22 @@ pub async fn revoke_reader(
         .await?)
 }
 
+/// The digest binding a workspace's header and file tree for delete
+/// confirmation.
+pub fn workspace_delete_digest(workspace_doc_id: &str, tree: &SourceTree) -> String {
+    let payload = json!([
+        workspace_doc_id,
+        tree.header.workspace_id,
+        tree.header.membership_rev,
+        tree.header.updated_at,
+        tree.header.display_name,
+        tree.header.description,
+        tree.header.tags,
+        tree.digest(),
+    ]);
+    gents_protocol::file_changes::content_hash(payload.to_string().as_bytes())
+}
+
 /// Deletes the workspace as its owner or as the owner or an administrator of
 /// its Node: one transaction writes the header, withdraws every `reader` and
 /// deletes the header and every file it finds.
@@ -485,6 +501,37 @@ pub async fn delete_workspace(
     access
         .transact_signed_conflict_rebuild("source_workspace.delete", |txn| {
             Box::pin(async move { delete_in(access, txn, workspace_doc_id, now).await })
+        })
+        .await
+}
+
+/// Like [`delete_workspace`], re-checking [`workspace_delete_digest`] inside
+/// the delete transaction and returning the deleted tree's source digest.
+pub async fn delete_workspace_checked(
+    access: &ConfigAccess,
+    workspace_doc_id: &str,
+    expected_digest: &str,
+    now: DateTime<Utc>,
+) -> Result<Option<String>> {
+    access
+        .transact_signed_conflict_rebuild("source_workspace.delete", |txn| {
+            Box::pin(async move {
+                let Some(tree) = read_tree(txn, workspace_doc_id).await? else {
+                    return Err(SourceWorkspaceError::WorkspaceMissing {
+                        doc_id: workspace_doc_id.to_owned(),
+                    });
+                };
+                let actual = workspace_delete_digest(workspace_doc_id, &tree);
+                if actual != expected_digest {
+                    return Err(SourceWorkspaceError::DeleteDigestMismatch {
+                        expected: expected_digest.to_owned(),
+                        actual,
+                    });
+                }
+                let digest = tree.digest();
+                delete_in(access, txn, workspace_doc_id, now).await?;
+                Ok(digest)
+            })
         })
         .await
 }

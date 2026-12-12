@@ -1,9 +1,36 @@
 use super::*;
+use chrono::Utc;
 use gents_documents::operations::delete;
+use gents_documents::source_workspace::{
+    delete_workspace_checked, workspace_delete_digest, SourceWorkspaceError, StoredWorkspace,
+};
+use gents_protocol::file_changes::content_hash;
 use gents_protocol::operations::document::{
     DocumentDeleteError, DocumentDeletePreview, OperationActor,
 };
 use gents_session::session::output_render::ordered;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CleanupTarget {
+    Document(SelfConfigTarget),
+    Source,
+}
+
+impl CleanupTarget {
+    pub(super) fn collection_name(self) -> &'static str {
+        match self {
+            Self::Document(target) => target.collection_name(),
+            Self::Source => "SourceWorkspace",
+        }
+    }
+}
+
+struct PlannedSource {
+    resource: String,
+    id: String,
+    workspace: StoredWorkspace,
+    content_digest: String,
+}
 
 impl ConfigCommandTool {
     pub(super) async fn cleanup(&self, argv: &[String]) -> Result<String> {
@@ -48,7 +75,8 @@ impl ConfigCommandTool {
             .options
             .get("target")
             .context("cleanup requires at least one --target RESOURCE=ID")?;
-        let mut targets = Vec::with_capacity(values.len());
+        let mut doc_targets = Vec::new();
+        let mut source_targets = Vec::new();
         let mut seen = BTreeSet::new();
         for value in values {
             let (resource, id) = value
@@ -59,43 +87,72 @@ impl ConfigCommandTool {
                 "cleanup target {resource:?} requires a non-empty ID"
             );
             let target = cleanup_target(resource)?;
-            let id = if target == SelfConfigTarget::Agent {
+            let id = if target == CleanupTarget::Document(SelfConfigTarget::Agent) {
                 self.resolve_agent_did(id).await?
             } else {
                 id.to_owned()
             };
-            let id = id.as_str();
             if !cleanup_target_granted(&self.categories, target) {
-                if matches!(
-                    target,
-                    SelfConfigTarget::Agent | SelfConfigTarget::AgentContext
-                ) {
-                    anyhow::bail!(
-                        "{resource} cleanup requires the agent catalog grant (category node)"
-                    );
+                match target {
+                    CleanupTarget::Document(
+                        SelfConfigTarget::Agent | SelfConfigTarget::AgentContext,
+                    ) => {
+                        anyhow::bail!(
+                            "{resource} cleanup requires the agent catalog grant (category node)"
+                        );
+                    }
+                    CleanupTarget::Document(doc) => {
+                        self.ensure_resource(match doc.category() {
+                            "mcp_service" => "mcp-service",
+                            category => category,
+                        })?;
+                    }
+                    CleanupTarget::Source => {
+                        self.ensure_resource("tools")?;
+                    }
                 }
-                self.ensure_resource(match target.category() {
-                    "mcp_service" => "mcp-service",
-                    category => category,
-                })?;
             }
             anyhow::ensure!(
-                seen.insert((target.collection_name(), id.to_owned())),
+                seen.insert((target.collection_name(), id.clone())),
                 "duplicate cleanup target {resource}={id}"
             );
-            targets.push((resource.to_owned(), target, id.to_owned()));
+            match target {
+                CleanupTarget::Document(doc) => doc_targets.push((resource.to_owned(), doc, id)),
+                CleanupTarget::Source => source_targets.push((resource.to_owned(), id)),
+            }
         }
-        targets.sort_by(|left, right| {
+        doc_targets.sort_by(|left, right| {
             (left.1.collection_name(), left.2.as_str())
                 .cmp(&(right.1.collection_name(), right.2.as_str()))
         });
+        source_targets.sort_by(|left, right| left.1.cmp(&right.1));
 
+        let preview = verb == "preview";
+        if source_targets.is_empty() {
+            return self
+                .cleanup_documents(&doc_targets, preview, expected_digest.as_deref())
+                .await;
+        }
+        self.cleanup_with_sources(
+            &doc_targets,
+            &source_targets,
+            preview,
+            expected_digest.as_deref(),
+        )
+        .await
+    }
+
+    async fn cleanup_documents(
+        &self,
+        targets: &[(String, SelfConfigTarget, String)],
+        preview: bool,
+        expected_digest: Option<&str>,
+    ) -> Result<String> {
         let owner = self.node_did.clone();
         let removals = targets
             .iter()
             .map(|(_, target, id)| (target.collection(), id.clone()))
             .collect::<Vec<_>>();
-        let preview = verb == "preview";
         if !preview {
             self.execution.enter_mutation();
         }
@@ -111,11 +168,11 @@ impl ConfigCommandTool {
                 &policy,
             )
             .await
-            .map_err(|error| delete_failure(error, &targets))?
+            .map_err(|error| delete_failure(error, targets))?
             {
                 DocumentDeletePreview::Admitted(receipt) => receipt,
                 DocumentDeletePreview::Refused { refusal, error } => {
-                    let guidance = delete_guidance(&error, &targets);
+                    let guidance = delete_guidance(&error, targets);
                     return ordered! {
                         "admitted": false,
                         "committed": false,
@@ -127,23 +184,22 @@ impl ConfigCommandTool {
                 }
             }
         } else {
-            let receipt = delete::delete(
+            delete::delete(
                 &access,
                 "self_config.cleanup_remove",
                 &owner,
                 &removals,
                 OperationActor::Agent,
-                expected_digest.as_deref(),
+                expected_digest,
                 &policy,
             )
             .await
-            .map_err(|error| delete_failure(error, &targets))?;
-            receipt
+            .map_err(|error| delete_failure(error, targets))?
         };
         let receipt_targets = receipt
             .targets
             .iter()
-            .zip(&targets)
+            .zip(targets)
             .map(|(deleted, (resource, _, _))| {
                 json!({
                     "resource": resource,
@@ -153,7 +209,173 @@ impl ConfigCommandTool {
                 })
             })
             .collect::<Vec<_>>();
-        let plan_digest = receipt.plan_digest;
+        let repeat_targets = targets
+            .iter()
+            .map(|(resource, _, id)| format!("{resource}={id}"))
+            .collect::<Vec<_>>();
+        self.render_cleanup_receipt(
+            preview,
+            receipt_targets,
+            receipt.plan_digest,
+            repeat_targets,
+        )
+    }
+
+    async fn cleanup_with_sources(
+        &self,
+        doc_targets: &[(String, SelfConfigTarget, String)],
+        source_targets: &[(String, String)],
+        preview: bool,
+        expected_digest: Option<&str>,
+    ) -> Result<String> {
+        let access = self.core.access()?;
+        let owner = self.node_did.clone();
+        let policy = gents_inference::resolved::ProviderProfilePolicy;
+        let doc_preview = if doc_targets.is_empty() {
+            None
+        } else {
+            let removals = doc_targets
+                .iter()
+                .map(|(_, target, id)| (target.collection(), id.clone()))
+                .collect::<Vec<_>>();
+            match delete::preview_delete(
+                &access,
+                "self_config.cleanup_preview",
+                &owner,
+                &removals,
+                OperationActor::Agent,
+                &policy,
+            )
+            .await
+            .map_err(|error| delete_failure(error, doc_targets))?
+            {
+                DocumentDeletePreview::Admitted(receipt) => Some(receipt),
+                DocumentDeletePreview::Refused { refusal, error } => {
+                    let guidance = delete_guidance(&error, doc_targets);
+                    return ordered! {
+                        "admitted": false,
+                        "committed": false,
+                        "refusal": refusal.as_str(),
+                        "message": guidance.message,
+                        "next_call": guidance.next_call,
+                    }
+                    .pretty();
+                }
+            }
+        };
+        let mut planned_sources = Vec::with_capacity(source_targets.len());
+        for (resource, id) in source_targets {
+            let workspace = self.source_workspace(id).await?;
+            let tree = self.source_tree(&workspace).await?;
+            let content_digest = workspace_delete_digest(&workspace.doc_id, &tree);
+            planned_sources.push(PlannedSource {
+                resource: resource.clone(),
+                id: id.clone(),
+                workspace,
+                content_digest,
+            });
+        }
+        let plan_digest = combined_cleanup_digest(
+            doc_preview
+                .as_ref()
+                .map(|receipt| receipt.plan_digest.as_str()),
+            &planned_sources,
+        );
+        let mut receipt_targets = Vec::new();
+        if let Some(receipt) = &doc_preview {
+            for (deleted, (resource, _, _)) in receipt.targets.iter().zip(doc_targets) {
+                receipt_targets.push(json!({
+                    "resource": resource,
+                    "collection": deleted.collection,
+                    "id": deleted.id,
+                    "content_digest": deleted.content_digest,
+                }));
+            }
+        }
+        for source in &planned_sources {
+            receipt_targets.push(json!({
+                "resource": source.resource,
+                "collection": "SourceWorkspace",
+                "id": source.id,
+                "content_digest": source.content_digest,
+            }));
+        }
+        let repeat_targets = doc_targets
+            .iter()
+            .map(|(resource, _, id)| format!("{resource}={id}"))
+            .chain(
+                planned_sources
+                    .iter()
+                    .map(|source| format!("{}={}", source.resource, source.id)),
+            )
+            .collect::<Vec<_>>();
+        if preview {
+            return self.render_cleanup_receipt(true, receipt_targets, plan_digest, repeat_targets);
+        }
+        if expected_digest != Some(plan_digest.as_str()) {
+            return Err(CommandGuidance {
+                message: "cleanup target set changed after preview; run cleanup preview again before removing.".to_owned(),
+                next_call: json!({
+                    "argv": ["cleanup", "preview"],
+                    "options": {"target": repeat_targets},
+                }),
+            }
+            .into());
+        }
+        self.execution.enter_mutation();
+        if let Some(receipt) = &doc_preview {
+            let removals = doc_targets
+                .iter()
+                .map(|(_, target, id)| (target.collection(), id.clone()))
+                .collect::<Vec<_>>();
+            delete::delete(
+                &access,
+                "self_config.cleanup_remove",
+                &owner,
+                &removals,
+                OperationActor::Agent,
+                Some(receipt.plan_digest.as_str()),
+                &policy,
+            )
+            .await
+            .map_err(|error| delete_failure(error, doc_targets))?;
+        }
+        for source in &planned_sources {
+            let digest = delete_workspace_checked(
+                &access,
+                &source.workspace.doc_id,
+                &source.content_digest,
+                Utc::now(),
+            )
+            .await
+            .map_err(|error| match error {
+                SourceWorkspaceError::DeleteDigestMismatch { .. } => CommandGuidance {
+                    message: format!(
+                        "source {} changed after cleanup preview; run cleanup preview again before removing.",
+                        source.id
+                    ),
+                    next_call: json!({
+                        "argv": ["cleanup", "preview"],
+                        "options": {"target": repeat_targets},
+                    }),
+                }
+                .into(),
+                other => anyhow::Error::new(other),
+            })?;
+            let _ = self
+                .source_retired(&source.workspace, digest.unwrap_or_default())
+                .await;
+        }
+        self.render_cleanup_receipt(false, receipt_targets, plan_digest, repeat_targets)
+    }
+
+    fn render_cleanup_receipt(
+        &self,
+        preview: bool,
+        receipt_targets: Vec<Value>,
+        plan_digest: String,
+        repeat_targets: Vec<String>,
+    ) -> Result<String> {
         ordered! {
             "committed": !preview,
             "operation": if preview { "preview cleanup" } else { "cleanup" },
@@ -165,13 +387,22 @@ impl ConfigCommandTool {
             },
             "apply_with": preview.then(|| json!({
                 "argv_prefix": ["cleanup", "remove", "--digest", plan_digest],
-                "repeat_targets": targets.iter().map(|(resource, _, id)| format!("{resource}={id}")).collect::<Vec<_>>(),
+                "repeat_targets": repeat_targets,
             })),
             "plan_digest": plan_digest,
             "owner": self.node_did,
         }
         .pretty()
     }
+}
+
+fn combined_cleanup_digest(doc_digest: Option<&str>, sources: &[PlannedSource]) -> String {
+    let items: Vec<Value> = sources
+        .iter()
+        .map(|source| json!(["SourceWorkspace", source.id, source.content_digest]))
+        .collect();
+    let payload = json!({"documents": doc_digest, "sources": items});
+    content_hash(payload.to_string().as_bytes())
 }
 
 fn delete_guidance(
@@ -199,8 +430,11 @@ fn delete_guidance(
         DocumentDeleteError::StillReferenced { collection, id, .. } => HELP_INDEX
             .iter()
             .find(|(resource, _)| {
-                cleanup_target(resource)
-                    .is_ok_and(|target| target.collection().graphql_type() == *collection)
+                matches!(
+                    cleanup_target(resource),
+                    Ok(CleanupTarget::Document(target))
+                        if target.collection().graphql_type() == *collection
+                )
             })
             .map(|(resource, _)| json!({"argv":[resource,"get"],"target_id":id})),
         _ => None,
@@ -238,42 +472,40 @@ pub(super) const CLEANUP_TARGET_NAMES: &[&str] = &[
     "datastore",
     "skill",
     "page",
+    "source",
 ];
 
-pub(super) fn cleanup_target_granted(
-    categories: &BTreeSet<String>,
-    target: SelfConfigTarget,
-) -> bool {
-    if matches!(
-        target,
-        SelfConfigTarget::Agent | SelfConfigTarget::AgentContext
-    ) {
-        categories.contains("node")
-    } else {
-        categories.contains(target.category())
+pub(super) fn cleanup_target_granted(categories: &BTreeSet<String>, target: CleanupTarget) -> bool {
+    match target {
+        CleanupTarget::Document(SelfConfigTarget::Agent | SelfConfigTarget::AgentContext) => {
+            categories.contains("node")
+        }
+        CleanupTarget::Document(doc) => categories.contains(doc.category()),
+        CleanupTarget::Source => categories.contains("tools"),
     }
 }
 
-pub(super) fn cleanup_target(name: &str) -> Result<SelfConfigTarget> {
-    match name {
-        "agent" => Ok(SelfConfigTarget::Agent),
-        "context" => Ok(SelfConfigTarget::AgentContext),
-        "tools" => Ok(SelfConfigTarget::Tools),
-        "agent-target" => Ok(SelfConfigTarget::AgentTarget),
-        "profile" => Ok(SelfConfigTarget::InferenceProfile),
-        "sampling" => Ok(SelfConfigTarget::InferenceSampling),
-        "execution" => Ok(SelfConfigTarget::InferenceExecution),
-        "retry-policy" => Ok(SelfConfigTarget::InferenceRetryPolicy),
-        "compaction" => Ok(SelfConfigTarget::Compaction),
-        "backend" => Ok(SelfConfigTarget::InferenceBackend),
-        "mcp-service" => Ok(SelfConfigTarget::ToolServiceRegistry),
-        "task" => Ok(SelfConfigTarget::Task),
-        "schedule" => Ok(SelfConfigTarget::Schedule),
-        "trigger" => Ok(SelfConfigTarget::Trigger),
-        "event-source" => Ok(SelfConfigTarget::EventSource),
-        "datastore" => Ok(SelfConfigTarget::DatastoreToolSurface),
-        "skill" => Ok(SelfConfigTarget::Skill),
-        "page" => Ok(SelfConfigTarget::Page),
+pub(super) fn cleanup_target(name: &str) -> Result<CleanupTarget> {
+    Ok(match name {
+        "agent" => CleanupTarget::Document(SelfConfigTarget::Agent),
+        "context" => CleanupTarget::Document(SelfConfigTarget::AgentContext),
+        "tools" => CleanupTarget::Document(SelfConfigTarget::Tools),
+        "agent-target" => CleanupTarget::Document(SelfConfigTarget::AgentTarget),
+        "profile" => CleanupTarget::Document(SelfConfigTarget::InferenceProfile),
+        "sampling" => CleanupTarget::Document(SelfConfigTarget::InferenceSampling),
+        "execution" => CleanupTarget::Document(SelfConfigTarget::InferenceExecution),
+        "retry-policy" => CleanupTarget::Document(SelfConfigTarget::InferenceRetryPolicy),
+        "compaction" => CleanupTarget::Document(SelfConfigTarget::Compaction),
+        "backend" => CleanupTarget::Document(SelfConfigTarget::InferenceBackend),
+        "mcp-service" => CleanupTarget::Document(SelfConfigTarget::ToolServiceRegistry),
+        "task" => CleanupTarget::Document(SelfConfigTarget::Task),
+        "schedule" => CleanupTarget::Document(SelfConfigTarget::Schedule),
+        "trigger" => CleanupTarget::Document(SelfConfigTarget::Trigger),
+        "event-source" => CleanupTarget::Document(SelfConfigTarget::EventSource),
+        "datastore" => CleanupTarget::Document(SelfConfigTarget::DatastoreToolSurface),
+        "skill" => CleanupTarget::Document(SelfConfigTarget::Skill),
+        "page" => CleanupTarget::Document(SelfConfigTarget::Page),
+        "source" => CleanupTarget::Source,
         other => bail!("unknown cleanup resource {other:?}; see [\"help\",\"cleanup\"]"),
-    }
+    })
 }

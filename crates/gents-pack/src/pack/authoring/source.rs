@@ -382,7 +382,8 @@ mod tests {
             }
         }))
         .unwrap();
-        let warning = missing_data_grant_warning("writer", None, &[writes_case.clone()]).unwrap();
+        let warning =
+            missing_data_grant_warning("writer", None, std::slice::from_ref(&writes_case)).unwrap();
         assert!(
             warning.contains("\"writes\"") && warning.contains("spec.data"),
             "{warning}"

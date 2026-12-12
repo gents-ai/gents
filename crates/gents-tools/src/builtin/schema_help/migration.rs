@@ -8,7 +8,7 @@
 
 use anyhow::{Context, Result};
 use gents_documents::source_workspace::{LensBinding, LensUse};
-use gents_store::config_client::schema_gate::SchemaChangeError;
+use gents_store::config_client::schema_gate::{SchemaChangeError, SchemaPermission};
 use gents_store::config_client::ConfigAccess;
 use serde_json::{json, Value};
 
@@ -20,11 +20,11 @@ use crate::builtin::self_config::source_install::{lenses_admission, Plan, Step};
 /// The lens workspaces `options.migration` names, in order.
 fn migration_sources(migration: &Value) -> Result<Vec<String>> {
     let lenses = migration
-        .get("Lenses")
+        .get("lenses")
         .and_then(Value::as_array)
         .filter(|lenses| !lenses.is_empty())
         .context(
-            "options.migration is {\"Lenses\":[{\"Source\":LENS}]}: one or more verified lens workspaces, applied in order",
+            "options.migration is {\"lenses\":[{\"source\":LENS}]}: one or more verified lens workspaces, applied in order",
         )?;
     lenses
         .iter()
@@ -32,11 +32,11 @@ fn migration_sources(migration: &Value) -> Result<Vec<String>> {
             let named = lens
                 .as_object()
                 .filter(|lens| lens.len() == 1)
-                .and_then(|lens| lens.get("Source"))
+                .and_then(|lens| lens.get("source"))
                 .and_then(Value::as_str)
                 .filter(|source| !source.is_empty());
             named.map(str::to_owned).context(
-                "each migration lens is {\"Source\":LENS}, a lens workspace with a verified build; inline modules, paths, arguments and inverses are refused",
+                "each migration lens is {\"source\":LENS}, a lens workspace with a verified build; inline modules, paths, arguments and inverses are refused",
             )
         })
         .collect()
@@ -51,6 +51,10 @@ pub(super) struct MigrationLenses {
 /// Why [`MigrationLenses::apply`] did not commit.
 pub(super) enum MigrationApplyError {
     View(gents_store::config_client::SchemaViewError),
+    Refused {
+        collection: String,
+        missing: Vec<SchemaPermission>,
+    },
     Other(anyhow::Error),
 }
 
@@ -132,10 +136,10 @@ impl MigrationLenses {
                 Err(MigrationApplyError::View(error))
             }
             Err(ApplyTxnError::Change(SchemaChangeError::Refused { missing, .. })) => {
-                Err(MigrationApplyError::Other(anyhow::anyhow!(
-                    "{collection} was not patched: a patch that carries a migration needs the get-collection, patch-collection and set-migration node permissions, and this agent lacks {}; the node's administrator grants them",
-                    json!(missing)
-                )))
+                Err(MigrationApplyError::Refused {
+                    collection: collection.to_owned(),
+                    missing,
+                })
             }
             Err(ApplyTxnError::Change(error)) => Err(MigrationApplyError::Other(
                 anyhow::Error::new(error).context(format!("{collection} was not patched")),

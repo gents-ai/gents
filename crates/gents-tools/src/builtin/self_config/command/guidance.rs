@@ -202,7 +202,7 @@ impl ConfigCommandTool {
             let next = match argv.get(2).map(String::as_str) {
                 Some(target) => match gents_pack::plugin::ux::page::page_id(target) {
                     Some(id) if has_tools => json!({"argv": ["page", "lint"], "target_id": id}),
-                    None if target.ends_with(".js") && has_files => {
+                    None if is_page_source_file(target) && has_files => {
                         json!({"argv": ["ux", "lint", target]})
                     }
                     None if gents_documents::is_snake_case_name(target) && has_tools => {
@@ -242,4 +242,16 @@ impl ConfigCommandTool {
         };
         (message, json!({"next_call":next}))
     }
+}
+
+fn is_page_source_file(target: &str) -> bool {
+    std::path::Path::new(target)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "js" | "jsx" | "ts" | "tsx" | "mts"
+            )
+        })
 }

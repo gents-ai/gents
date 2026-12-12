@@ -2,7 +2,10 @@ use super::*;
 use gents_session::session::output_render::{ordered, Ordered};
 
 pub(super) fn resource_target(resource: &str) -> Option<SelfConfigTarget> {
-    cleanup_target(resource).ok()
+    match cleanup_target(resource).ok()? {
+        cleanup::CleanupTarget::Document(target) => Some(target),
+        cleanup::CleanupTarget::Source => None,
+    }
 }
 
 impl ConfigCommandTool {

@@ -192,7 +192,7 @@ impl ConfigCommandParams {
                 | ["agent", "preview", "edit" | "default", ..]
                 | ["backend" | "profile", "preview", "create", ..]
                 | ["pack", "preview", "install" | "update" | "remove", ..]
-                | ["source", "preview", "install", ..]
+                | ["source", "preview", "install" | "delete", ..]
                 | ["source", "file", _, ..] => 3,
                 ["trigger", "explain", ..] => 2,
                 ["datastore" | "agent-target" | "execution", "get" | "create" | "edit", ..]
@@ -204,7 +204,7 @@ impl ConfigCommandParams {
                 | ["pack", "get" | "install" | "update" | "remove", ..]
                 | ["plugin", "get" | "run", ..]
                 | ["page", "lint", ..]
-                | ["source", "show" | "create" | "update" | "delete" | "tag" | "untag" | "grant" | "revoke" | "build" | "run" | "install" | "receipts", ..] => 2,
+                | ["source", "get" | "create" | "update" | "delete" | "tag" | "untag" | "grant" | "revoke" | "build" | "run" | "install" | "receipts", ..] => 2,
                 ["task", "run", ..] => 2,
                 ["automation", "get" | "preview" | "edit", _, ..] => 3,
                 ["get", ..] => 1,
@@ -640,7 +640,7 @@ impl Tool for ConfigCommandTool {
             let argv = args.into_argv()?;
             if experience.is_some() && !accepts_experience(&argv) && argv.first().map(String::as_str) != Some("batch") {
                 anyhow::bail!(
-                    "experience is recorded only by an edit, create, clone, disable, default or update write; remove it from this call, or record the attempt with memory attempt"
+                    "experience is recorded only by configuration document writes (edit, create, clone, disable, default, update; not source, pack or policy calls); remove it from this call, or record the attempt with memory attempt"
                 );
             }
             previewing = argv.iter().any(|word| word == "preview");
@@ -911,9 +911,12 @@ impl ConfigCommandTool {
 /// cleanup or policy call records nothing, so experience is refused before it
 /// can run.
 fn accepts_experience(argv: &[String]) -> bool {
-    let Some((_, rest)) = argv.split_first() else {
+    let Some((resource, rest)) = argv.split_first() else {
         return false;
     };
+    if matches!(resource.as_str(), "source" | "pack" | "policy") {
+        return false;
+    }
     let rest = match rest.first().map(String::as_str) {
         Some("preview") => &rest[1..],
         _ => rest,

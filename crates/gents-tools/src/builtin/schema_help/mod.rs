@@ -140,8 +140,40 @@ enum SchemaCommandError {
     View(#[source] gents_store::config_client::SchemaViewError),
     #[error("{}", view_change_guidance(.0))]
     ViewChange(#[source] gents_store::config_client::SchemaViewError),
+    #[error(
+        "{collection} was not patched: a patch that carries a migration needs the get-collection, patch-collection and set-migration node permissions, and this agent lacks {missing_list}; the node's administrator grants them",
+        missing_list = format_missing_permissions(.missing)
+    )]
+    MigrationPermissionRefused {
+        collection: String,
+        missing: Vec<gents_store::config_client::schema_gate::SchemaPermission>,
+    },
     #[error(fmt = gents_protocol::error_chain::held)]
     Other(#[from] anyhow::Error),
+}
+
+fn schema_permission_name(
+    permission: gents_store::config_client::schema_gate::SchemaPermission,
+) -> &'static str {
+    use gents_store::config_client::schema_gate::SchemaPermission;
+    match permission {
+        SchemaPermission::GetCollection => "get-collection",
+        SchemaPermission::PatchCollection => "patch-collection",
+        SchemaPermission::SetMigration => "set-migration",
+        SchemaPermission::AddLens => "add-lens",
+        SchemaPermission::AddView => "add-view",
+    }
+}
+
+fn format_missing_permissions(
+    missing: &[gents_store::config_client::schema_gate::SchemaPermission],
+) -> String {
+    missing
+        .iter()
+        .copied()
+        .map(schema_permission_name)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 impl SchemaCommandError {
@@ -150,16 +182,22 @@ impl SchemaCommandError {
     fn chain(&self) -> &(dyn std::error::Error + 'static) {
         match self {
             Self::Other(error) => error.as_ref(),
-            Self::DigestMismatch | Self::Sdl(_) | Self::View(_) | Self::ViewChange(_) => self,
+            Self::DigestMismatch
+            | Self::Sdl(_)
+            | Self::View(_)
+            | Self::ViewChange(_)
+            | Self::MigrationPermissionRefused { .. } => self,
         }
     }
 
     fn into_anyhow(self) -> anyhow::Error {
         match self {
             Self::Other(error) => error,
-            Self::DigestMismatch | Self::Sdl(_) | Self::View(_) | Self::ViewChange(_) => {
-                anyhow::Error::new(self)
-            }
+            Self::DigestMismatch
+            | Self::Sdl(_)
+            | Self::View(_)
+            | Self::ViewChange(_)
+            | Self::MigrationPermissionRefused { .. } => anyhow::Error::new(self),
         }
     }
 }
@@ -815,6 +853,15 @@ impl SchemaTool {
                             Err(migration::MigrationApplyError::View(error)) => {
                                 return Ok(Err(view_change_failure(error)))
                             }
+                            Err(migration::MigrationApplyError::Refused {
+                                collection,
+                                missing,
+                            }) => {
+                                return Ok(Err(SchemaCommandError::MigrationPermissionRefused {
+                                    collection,
+                                    missing,
+                                }))
+                            }
                             Err(migration::MigrationApplyError::Other(error)) => return Err(error),
                         }
                     }
@@ -1135,6 +1182,19 @@ impl SchemaTool {
                     .and_then(|refusal| refusal.recovery())
                 {
                     db_schema_help_call(&[resource, verb])
+                } else if let SchemaCommandError::MigrationPermissionRefused { missing, .. } =
+                    &failure
+                {
+                    let missing_permissions: Vec<&'static str> = missing
+                        .iter()
+                        .copied()
+                        .map(schema_permission_name)
+                        .collect();
+                    json!({
+                        "missing_permissions": missing_permissions,
+                        "required_permissions": ["get-collection", "patch-collection", "set-migration"],
+                        "action": "Ask the node administrator to grant the missing node permissions, then retry the update.",
+                    })
                 } else if let SchemaCommandError::View(error) = &failure {
                     view_recovery(error, args)
                 } else if let SchemaCommandError::ViewChange(_) = &failure {
