@@ -9,14 +9,14 @@
   "spec": "SessionHeadObservation",
   "steps": [
     {
-      "action": "Reopen",
+      "action": "ClaimA",
       "actor": null,
       "after": {
         "aHigher": true,
         "clock": 0,
-        "dirty": true,
-        "head": "none",
-        "online": true,
+        "dirty": false,
+        "head": "A",
+        "online": false,
         "phase": "idle",
         "proj": {
           "A": "absent",
@@ -33,7 +33,7 @@
           "B": 0
         },
         "state": {
-          "A": "pending",
+          "A": "claimed",
           "B": "none"
         },
         "term": {
@@ -73,14 +73,44 @@
       }
     },
     {
-      "action": "ClaimA",
+      "action": "AdmitB",
       "actor": null,
       "after": {
         "aHigher": true,
         "clock": 0,
-        "dirty": true,
+        "dirty": false,
         "head": "A",
-        "online": true,
+        "online": false,
+        "phase": "idle",
+        "proj": {
+          "A": "absent",
+          "B": "absent"
+        },
+        "q1Head": "none",
+        "q1State": {
+          "A": "absent",
+          "B": "absent"
+        },
+        "refusedWhileLive": false,
+        "second": {
+          "A": 0,
+          "B": 0
+        },
+        "state": {
+          "A": "claimed",
+          "B": "pending"
+        },
+        "term": {
+          "A": 0,
+          "B": 0
+        }
+      },
+      "before": {
+        "aHigher": true,
+        "clock": 0,
+        "dirty": false,
+        "head": "A",
+        "online": false,
         "phase": "idle",
         "proj": {
           "A": "absent",
@@ -104,36 +134,6 @@
           "A": 0,
           "B": 0
         }
-      },
-      "before": {
-        "aHigher": true,
-        "clock": 0,
-        "dirty": true,
-        "head": "none",
-        "online": true,
-        "phase": "idle",
-        "proj": {
-          "A": "absent",
-          "B": "absent"
-        },
-        "q1Head": "none",
-        "q1State": {
-          "A": "absent",
-          "B": "absent"
-        },
-        "refusedWhileLive": false,
-        "second": {
-          "A": 0,
-          "B": 0
-        },
-        "state": {
-          "A": "pending",
-          "B": "none"
-        },
-        "term": {
-          "A": 0,
-          "B": 0
-        }
       }
     },
     {
@@ -142,9 +142,9 @@
       "after": {
         "aHigher": true,
         "clock": 1,
-        "dirty": true,
+        "dirty": false,
         "head": "A",
-        "online": true,
+        "online": false,
         "phase": "idle",
         "proj": {
           "A": "absent",
@@ -162,7 +162,7 @@
         },
         "state": {
           "A": "completed",
-          "B": "none"
+          "B": "pending"
         },
         "term": {
           "A": 1,
@@ -172,9 +172,9 @@
       "before": {
         "aHigher": true,
         "clock": 0,
-        "dirty": true,
+        "dirty": false,
         "head": "A",
-        "online": true,
+        "online": false,
         "phase": "idle",
         "proj": {
           "A": "absent",
@@ -192,7 +192,7 @@
         },
         "state": {
           "A": "claimed",
-          "B": "none"
+          "B": "pending"
         },
         "term": {
           "A": 0,
@@ -201,7 +201,7 @@
       }
     },
     {
-      "action": "AdmitB",
+      "action": "Reopen",
       "actor": null,
       "after": {
         "aHigher": true,
@@ -236,9 +236,9 @@
       "before": {
         "aHigher": true,
         "clock": 1,
-        "dirty": true,
+        "dirty": false,
         "head": "A",
-        "online": true,
+        "online": false,
         "phase": "idle",
         "proj": {
           "A": "absent",
@@ -256,7 +256,7 @@
         },
         "state": {
           "A": "completed",
-          "B": "none"
+          "B": "pending"
         },
         "term": {
           "A": 1,

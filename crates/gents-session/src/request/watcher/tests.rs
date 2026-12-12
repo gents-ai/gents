@@ -388,6 +388,48 @@ async fn pending_requests_quarantines_incoherent_row_without_hiding_valid_work()
 }
 
 #[nuclei::test]
+async fn the_watcher_settles_an_unclaimable_head_and_offers_its_successor() {
+    use gents_lean_vocab::families::request_context_watcher_refuses as family;
+
+    for case in family::cases::<String>() {
+        let fixture = ScopedWatcherFixture::new().await;
+        let mut first = fixture.request_input("first", "session");
+        first["valid_until"] = match case.input.ttl.as_str() {
+            "not_set" => serde_json::Value::Null,
+            "expired" => "2000-01-01T00:00:00Z".into(),
+            "live" => "2999-01-01T00:00:00Z".into(),
+            "malformed" => "invalid".into(),
+            other => panic!("unknown TTL observation {other}"),
+        };
+        let doc = fixture.create_request(first).await;
+        fixture
+            .create_request(fixture.request_input("next", "session"))
+            .await;
+        let scan = fixture.watcher().scan_pending_requests().await.unwrap();
+        assert!(scan.failures.is_empty(), "{:?}", scan.failures);
+        let pending = scan.requests;
+        let row = fixture.request_row(&doc).await;
+        assert!(row["claimed_at"].is_null());
+        let refused = row["lifecycle_state"] == "failed";
+        case.check(refused);
+        let [offered] = pending.as_slice() else {
+            panic!("expected one offer: {pending:?}")
+        };
+        if refused {
+            assert_eq!(scan.terminalized_incoherent, ["first"]);
+            assert!(row["failure_reason"]
+                .as_str()
+                .unwrap()
+                .contains("valid_until"));
+            assert_eq!(offered.request_id, "next");
+        } else {
+            assert!(scan.terminalized_incoherent.is_empty());
+            assert_eq!(offered.request_id, "first");
+        }
+    }
+}
+
+#[nuclei::test]
 async fn malformed_pending_row_terminalizes_by_doc_id_without_poisoning_valid_row() {
     let fixture = ScopedWatcherFixture::new().await;
     let mut malformed = fixture.request_input("unused", "sess-malformed-a");

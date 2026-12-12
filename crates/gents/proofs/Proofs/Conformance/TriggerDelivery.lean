@@ -1,6 +1,7 @@
 import Proofs.Automation.Triggers.Durable
 import Proofs.Automation.EventDelivery.Durable
 import Proofs.Conformance.ContractTypes
+import Proofs.Conformance.Functions.Session
 import Proofs.Conformance.Family
 import Proofs.Automation.Triggers.SessionKey
 import Proofs.Automation.Triggers.FireBudget
@@ -796,6 +797,8 @@ structure ObservedClaimInput where
   candidate : ClaimObservation
   rows : List ClaimObservation
   deriving Lean.ToJson
+
+attribute [conformance_function] Triggers.Durable.sessionFollowupAllowed
 
 def observedClaimCases : List ObservedClaimInput :=
   let old : ClaimObservation := { document := "old", owner := "owner", session := "session" }

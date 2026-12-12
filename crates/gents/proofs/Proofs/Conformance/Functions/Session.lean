@@ -25,7 +25,7 @@ namespace RequestContext
 
 deriving instance Lean.ToJson for TtlObservation, PendingDisposition
 
-attribute [conformance_function] pendingDisposition
+attribute [conformance_function] pendingDisposition watcherRefuses
 
 end RequestContext
 
