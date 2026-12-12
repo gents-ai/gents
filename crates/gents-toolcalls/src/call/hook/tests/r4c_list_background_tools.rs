@@ -2,9 +2,9 @@ use crate::call::hook::fixtures::r4c_private_support::{
     accepted_call, assert_accepted_control_rows, setup_private_hook,
 };
 use crate::call::hook::{BackgroundToolRegistry, DefraSessionHook};
-use crate::test_support::doubles::{GatedTool, PendingTool, SilentChanges, StaticTool};
 use gents_inference::llm::ToolCallHookAction;
 use gents_loop::tool::ToolDyn;
+use gents_plugin_exec::test_support::doubles::{GatedTool, PendingTool, SilentChanges, StaticTool};
 use gents_store::graphql::escape_graphql_string;
 use gents_store::test_support::TestStore;
 use serde_json::{json, Value};

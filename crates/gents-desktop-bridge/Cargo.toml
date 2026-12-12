@@ -49,6 +49,7 @@ gents-inference = { workspace = true }
 gents-pack = { workspace = true }
 gents-session = { workspace = true }
 gents-tools = { workspace = true }
+gents-plugin-exec = { workspace = true }
 gents-toolcalls = { workspace = true }
 gents-automation = { workspace = true }
 gents-loop = { workspace = true }

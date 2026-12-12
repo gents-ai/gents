@@ -376,7 +376,7 @@ pub(crate) fn plan_existing_goal_control(
         GoalOperation::Pause {} => make_input(Some(GoalStatus::Paused), None, None),
         GoalOperation::Stop {} => make_input(Some(GoalStatus::Stopped), None, None),
         GoalOperation::Resume {} => {
-            let Some(state) = goal.state() else {
+            let Some(state) = crate::goal::GoalState::of(&goal) else {
                 return Err("goal has an unknown status".into());
             };
             return prepare_goal_resume(goal, state, requests);

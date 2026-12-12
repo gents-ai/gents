@@ -71,12 +71,12 @@ pub async fn load_mcp_pool_snapshot(
     let access = ConfigAccess::Graphql(graphql.clone());
     let (registry, health) = access
         .read_views(&(
-            gents_tools::mcp::views::ServiceInventory {
+            gents_documents::views::mcp::ServiceInventory {
                 node_did,
                 service_id: None,
                 enabled_only: false,
             },
-            gents_tools::mcp::views::Health { node_did },
+            gents_documents::views::mcp::Health { node_did },
         ))
         .await?;
     let envelope = McpPoolEnvelope {

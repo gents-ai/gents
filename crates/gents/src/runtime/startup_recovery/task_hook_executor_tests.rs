@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gents_documents::TaskHookPhase;
-use gents_toolcalls::call::task_hooks::{
+use gents_tools::task_hooks::{
     effective_timeout_secs, run_task_hooks, HookAttempt, HookCommandResult, HookPrimaryError,
     ManagedTaskHookExec, TaskAgentResult, TaskHookCancellation, TaskHookOutcome,
 };

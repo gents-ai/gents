@@ -102,7 +102,7 @@ pub use lsp::{
     result_path_matches, LspAction, LspMutationSource,
 };
 pub use session_history::{
-    build_session_history_tool, load_latest_session_context_calls, load_session_context_details,
+    build_session_history_tool, load_session_context_details,
     load_session_history_snapshot_with_access, load_session_investigation, SessionCompactionEvent,
     SessionContextDetails, SessionHistoryRow, SessionHistorySnapshot, SessionInvestigationSnapshot,
     SessionRequestEvent, SessionToolCallStats,

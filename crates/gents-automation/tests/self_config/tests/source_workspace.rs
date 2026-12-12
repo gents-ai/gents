@@ -11,8 +11,8 @@ use super::*;
 use gents_documents::source_workspace::{
     create_receipt, find_workspace, SourceKind, SourceReceiptDocument,
 };
+use gents_plugin_exec::test_support::self_config::SelfConfigFixture;
 use gents_store::config_client::NodePermission;
-use gents_toolcalls::test_support::self_config::SelfConfigFixture;
 use gents_tools::builtin::schema_help::{SchemaParams, SchemaTool};
 
 /// Every sealed build under `home` whose name ends in `extension`.
@@ -1446,16 +1446,16 @@ async fn a_fileless_agent_without_pack_authority_builds_installs_and_runs_a_mult
         gents_automation::test_support::self_config_fixture("source-ts-no-authority").await;
     fixture.grant_selected_configuration().await;
     fixture.grant_pack_install().await;
-    let mut tool_config = gents_toolcalls::test_support::self_config::config(&["tools"]);
+    let mut tool_config = gents_plugin_exec::test_support::self_config::config(&["tools"]);
     tool_config.agent_did = fixture.agent_did().to_owned();
     tool_config.preview = true;
     tool_config.enable_pack_install = true;
     tool_config.enable_pack_authority = false;
     let tools = fixture.tools_with_plugins(
         &tool_config,
-        std::sync::Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(
-            Some(home_path.clone()),
-        )),
+        std::sync::Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+            home_path.clone(),
+        ))),
     );
 
     ok(
@@ -1738,7 +1738,7 @@ async fn source_delete_checks_digest_and_cleanup_removes_source_workspaces() {
 async fn source_create_is_atomic_and_refuses_experience() {
     let home = tempfile::tempdir().unwrap();
     let (fixture, _) = fileless_tool("source-atomic-exp", home.path()).await;
-    let mut cfg = gents_toolcalls::test_support::self_config::config(&["tools"]);
+    let mut cfg = gents_plugin_exec::test_support::self_config::config(&["tools"]);
     cfg.agent_did = fixture.agent_did().to_owned();
     cfg.preview = true;
     cfg.memory_enabled = true;

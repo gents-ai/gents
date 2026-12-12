@@ -811,7 +811,7 @@ async fn interrupting_a_before_hook_skips_the_agent_and_still_cleans_up() {
 
 #[nuclei::test]
 async fn task_bindings_follow_the_lean_model() {
-    use gents_toolcalls::call::task_hooks::TaskBindingRefusal;
+    use gents_tools::task_hooks::TaskBindingRefusal;
     for case in gents_lean_vocab::families::task_hooks_hookless_bound_request::cases::<
         String,
         gents_protocol::request_lifecycle::RequestLifecycleState,

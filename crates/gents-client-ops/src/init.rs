@@ -2743,7 +2743,7 @@ mod tests {
                 categories: categories.into_iter().collect(),
                 ..Default::default()
             },
-            std::sync::Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::default()),
+            std::sync::Arc::new(gents_plugin_exec::executor::PluginExecutor::default()),
             std::sync::Arc::new(gents_automation::triggers::task_run::TaskRuns),
         );
         let config = tools

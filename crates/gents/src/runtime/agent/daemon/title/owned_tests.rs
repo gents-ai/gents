@@ -601,9 +601,9 @@ async fn selected_review_policy_survives_configuration_edits(launch: bool) {
             categories: std::collections::BTreeSet::from(["automation".into()]),
             ..Default::default()
         },
-        Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(
-            Some(rw.home.path().to_owned()),
-        )),
+        Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+            rw.home.path().to_owned(),
+        ))),
         Arc::new(gents_automation::triggers::task_run::TaskRuns),
     );
     let config = tools

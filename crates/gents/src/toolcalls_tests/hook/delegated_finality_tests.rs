@@ -160,17 +160,16 @@ async fn fixture(name: &str) -> Fixture {
         chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         AgentRequestAdmissionRecord::client(user.did()),
     );
-    let mut owner =
-        gents_toolcalls::call::lifecycle::admission_fixture::pending_client_fixture_request(
-            &node,
-            &user_access,
-            runtime.clone(),
-            &user,
-            parent_identity.as_ref(),
-            create,
-        )
-        .await
-        .unwrap();
+    let mut owner = gents_session::test_support::pending_client_fixture_request(
+        &node,
+        &user_access,
+        runtime.clone(),
+        &user,
+        parent_identity.as_ref(),
+        create,
+    )
+    .await
+    .unwrap();
     let access = ConfigAccess::local_managed_agent(
         node.clone(),
         parent.agent_did.parse().unwrap(),

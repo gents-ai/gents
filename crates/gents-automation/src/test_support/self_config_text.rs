@@ -1,7 +1,7 @@
 use anyhow::Result;
 use gents_loop::tool::ToolDyn;
+use gents_plugin_exec::test_support::self_config::{config, SelfConfigFixture};
 use gents_protocol::tool_names::CONFIG_TOOL_NAME;
-use gents_toolcalls::test_support::self_config::{config, SelfConfigFixture};
 use serde_json::Value;
 
 pub async fn call(tools: &Vec<Box<dyn ToolDyn>>, args: Value) -> Result<Value, String> {
@@ -185,9 +185,9 @@ pub async fn ux_preview_tools(
     grants.agent_did = fixture.agent_did().to_owned();
     let tools = fixture.tools_with_plugins(
         &grants,
-        std::sync::Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(
-            Some(home.to_owned()),
-        )),
+        std::sync::Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+            home.to_owned(),
+        ))),
     );
     (fixture, tools)
 }

@@ -1,6 +1,6 @@
 use super::*;
 use gents_automation::test_support::self_config_text::*;
-use gents_toolcalls::test_support::self_config::{config, config_call, node_identity};
+use gents_plugin_exec::test_support::self_config::{config, config_call, node_identity};
 use gents_tools::builtin::self_config::test_support::tools_request;
 
 #[nuclei::test]

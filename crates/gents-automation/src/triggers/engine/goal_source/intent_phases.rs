@@ -65,8 +65,7 @@ impl GoalSource {
                 .request_usage_limit_failure(actor, &goal.node_did, &latest.request_id)
                 .await?
             {
-                let post = goal
-                    .state()
+                let post = crate::goal::GoalState::of(goal)
                     .and_then(|state| state.step(GoalAction::UsageLimit))
                     .context("usage-limit transition must be legal from active")?;
                 let now = Utc::now();

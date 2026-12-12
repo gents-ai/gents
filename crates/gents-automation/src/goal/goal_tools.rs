@@ -11,10 +11,7 @@ use crate::operations::goal::set_as_working_agent;
 use gents_loop::tool_call_lifecycle::FailureClass;
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::operations::goal::{GoalOperationError, GoalSetInput};
-use gents_toolcalls::call::hook::persistence::goal_tools::{
-    GoalToolCall, GoalToolReply, GoalTools,
-};
-use gents_toolcalls::call::hook::persistence::helpers::json_string;
+use gents_session::goal_tools::{json_string, GoalToolCall, GoalToolReply, GoalTools};
 use gents_tools::native::{
     goal_help, parse_goal_command_for, CreateGoalArgs, GoalCommand, UpdateGoalArgs,
 };
@@ -381,6 +378,3 @@ async fn write_through_handler(
         )),
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -2,7 +2,7 @@
 //! an agent with no shell and no file tools.
 
 use super::*;
-use gents_toolcalls::test_support::self_config::{config, SelfConfigFixture};
+use gents_plugin_exec::test_support::self_config::{config, SelfConfigFixture};
 use std::{collections::BTreeMap, sync::Arc};
 
 /// A config tool whose agent has bash off, no file tools and no tool root.
@@ -58,9 +58,9 @@ async fn fileless_tool_under(
     assert!(tool_config.process_ceiling.root.is_none());
     let tools = fixture.tools_with_plugins(
         &tool_config,
-        Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(
-            Some(home.to_owned()),
-        )),
+        Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+            home.to_owned(),
+        ))),
     );
     (fixture, tools)
 }
@@ -402,9 +402,9 @@ async fn plugin_run_composes_through_the_dispatcher_of_the_config_call() {
     }];
     let tools = fixture.tools_with_plugins(
         &tool_config,
-        Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(
-            Some(home.path().to_owned()),
-        )),
+        Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+            home.path().to_owned(),
+        ))),
     );
     let dispatcher = Arc::new(RecordingEffectDispatcher::default());
     let envelope = gents_loop::tool::ToolCallEnvelope::default()

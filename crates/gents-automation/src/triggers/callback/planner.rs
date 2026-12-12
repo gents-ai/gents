@@ -177,10 +177,9 @@ pub fn invoke_plugin_planner(
         max_output_bytes: limits.max_output_bytes,
         ..Default::default()
     };
-    let outcome = gents_toolcalls::plugin::executor::PluginExecutor::call_sealed_artifact(
-        artifact, input, budget,
-    )
-    .map_err(|error| format!("callback plugin denied: {error:#}"))?;
+    let outcome =
+        gents_plugin_exec::executor::PluginExecutor::call_sealed_artifact(artifact, input, budget)
+            .map_err(|error| format!("callback plugin denied: {error:#}"))?;
     if outcome.verdict != gents_pack::plugin::PluginVerdict::Success {
         return Err(format!(
             "callback plugin {:?}: {}",
@@ -201,7 +200,7 @@ fn require_artifact_size(artifact: &[u8]) -> Result<(), String> {
 
 fn require_artifact(artifact: &[u8]) -> Result<(), String> {
     require_artifact_size(artifact)?;
-    gents_toolcalls::plugin::executor::PluginExecutor::validate_sealed_artifact(artifact).map_err(
+    gents_plugin_exec::executor::PluginExecutor::validate_sealed_artifact(artifact).map_err(
         |error| format!("callback requires a bounded Afterburner .afb artifact: {error:#}"),
     )
 }

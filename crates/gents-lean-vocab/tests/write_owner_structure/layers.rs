@@ -16,10 +16,9 @@ const CRATE_LAYERS: &[&[&str]] = &[
     &["gents-documents", "gents-p2p"],
     &["gents-inference"],
     &["gents-pack", "gents-session"],
-    &["gents-tools"],
-    &["gents-toolcalls"],
-    &["gents-automation"],
-    &["gents-observe"],
+    &["gents-tools", "gents-observe"],
+    &["gents-plugin-exec"],
+    &["gents-toolcalls", "gents-automation"],
     &["gents"],
 ];
 

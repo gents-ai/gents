@@ -1,7 +1,7 @@
 use super::*;
 use gents_lean_vocab::families::skill_pointer_named as family;
 use gents_loop::tool_call_lifecycle::runtime::{ToolRequestIdentity, ToolScopeEntry};
-use gents_toolcalls::test_support::self_config::config;
+use gents_plugin_exec::test_support::self_config::config;
 use std::sync::Arc;
 
 /// The skill a help page or failure text names, as the model reads it.

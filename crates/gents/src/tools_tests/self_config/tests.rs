@@ -1,10 +1,10 @@
 use super::*;
 use gents_automation::test_support::self_config::account_choice_core;
 use gents_loop::test_support::scripted_provider::{Reply, ScriptedProvider};
-use gents_protocol::tool_names::CONFIG_TOOL_NAME;
-use gents_toolcalls::test_support::self_config::{
+use gents_plugin_exec::test_support::self_config::{
     config, config_call, config_request, node_identity,
 };
+use gents_protocol::tool_names::CONFIG_TOOL_NAME;
 use gents_tools::builtin::self_config::test_support::{
     agent_inspect, agent_request, backend_request, protect_working_agent, tools_request,
 };

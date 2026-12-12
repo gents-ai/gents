@@ -15,8 +15,8 @@ use crate::support::agent_requests::RequestActors;
 use crate::support::trial_store;
 use gents_store::test_support::TestStore;
 
-fn test_plugins() -> Arc<gents_toolcalls::plugin::executor::PluginExecutor> {
-    Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::default())
+fn test_plugins() -> Arc<gents_plugin_exec::executor::PluginExecutor> {
+    Arc::new(gents_plugin_exec::executor::PluginExecutor::default())
 }
 
 const CONTEXT_ID: &str = "self-config-context";

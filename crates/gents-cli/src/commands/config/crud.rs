@@ -403,11 +403,13 @@ pub(crate) async fn query_collection(
             Collection::DatastoreToolSurface => config!(config::DatastoreToolSurfaceList),
             Collection::Skill => config!(config::SkillList),
             Collection::Page => config!(config::PageList),
-            Collection::ToolServiceRegistry => read!(gents_tools::mcp::views::ServiceInventory {
-                node_did,
-                service_id: id,
-                enabled_only: false,
-            }),
+            Collection::ToolServiceRegistry => {
+                read!(gents_documents::views::mcp::ServiceInventory {
+                    node_did,
+                    service_id: id,
+                    enabled_only: false,
+                })
+            }
             Collection::Task => {
                 let mut view = tasks::TaskList::new(node_did);
                 if let Some(id) = id {

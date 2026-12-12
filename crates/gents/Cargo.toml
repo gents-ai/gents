@@ -25,14 +25,14 @@ default = [
     "gents-store/p2p",
 ]
 vera = ["gents-store/vera", "gents-p2p/vera", "dep:objc2-core-foundation", "dep:objc2-io-kit", "dep:zbus"]
-typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-inference/typescript", "gents-p2p/typescript", "gents-pack/typescript", "gents-session/typescript", "gents-tools/typescript", "gents-toolcalls/typescript", "gents-automation/typescript", "gents-observe/typescript"]
+typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-inference/typescript", "gents-p2p/typescript", "gents-pack/typescript", "gents-session/typescript", "gents-tools/typescript", "gents-plugin-exec/typescript", "gents-toolcalls/typescript", "gents-automation/typescript", "gents-observe/typescript"]
 # Gates the optional live-inference collection out of default builds.
-live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e", "gents-inference/live-e2e", "gents-p2p/live-e2e", "gents-pack/live-e2e", "gents-session/live-e2e", "gents-tools/live-e2e", "gents-toolcalls/live-e2e", "gents-automation/live-e2e", "gents-observe/live-e2e"]
+live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e", "gents-inference/live-e2e", "gents-p2p/live-e2e", "gents-pack/live-e2e", "gents-session/live-e2e", "gents-tools/live-e2e", "gents-plugin-exec/live-e2e", "gents-toolcalls/live-e2e", "gents-automation/live-e2e", "gents-observe/live-e2e"]
 # Test builds refuse to resolve the operator's real Gents homes; enabled only
 # through dev-dependencies, never by production builds.
-test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard", "gents-inference/test-home-guard", "gents-p2p/test-home-guard", "gents-pack/test-home-guard", "gents-session/test-home-guard", "gents-tools/test-home-guard", "gents-toolcalls/test-home-guard", "gents-automation/test-home-guard", "gents-observe/test-home-guard"]
+test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard", "gents-inference/test-home-guard", "gents-p2p/test-home-guard", "gents-pack/test-home-guard", "gents-session/test-home-guard", "gents-tools/test-home-guard", "gents-plugin-exec/test-home-guard", "gents-toolcalls/test-home-guard", "gents-automation/test-home-guard", "gents-observe/test-home-guard"]
 # Native fixtures for downstream conformance tests; never enabled in production.
-test-fixtures = ["gents-loop/test-fixtures", "dep:gents-lean-vocab", "test-home-guard", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures", "gents-p2p/test-fixtures", "gents-pack/test-fixtures", "gents-session/test-fixtures", "gents-tools/test-fixtures", "gents-toolcalls/test-fixtures", "gents-automation/test-fixtures", "gents-observe/test-fixtures"]
+test-fixtures = ["gents-loop/test-fixtures", "dep:gents-lean-vocab", "test-home-guard", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures", "gents-p2p/test-fixtures", "gents-pack/test-fixtures", "gents-session/test-fixtures", "gents-tools/test-fixtures", "gents-plugin-exec/test-fixtures", "gents-toolcalls/test-fixtures", "gents-automation/test-fixtures", "gents-observe/test-fixtures"]
 
 [dependencies]
 # Decoder of Lean-generated cases; compiled in only for test-fixtures.
@@ -44,6 +44,7 @@ gents-p2p.workspace = true
 gents-pack.workspace = true
 gents-session.workspace = true
 gents-tools.workspace = true
+gents-plugin-exec.workspace = true
 gents-toolcalls.workspace = true
 gents-automation.workspace = true
 gents-observe.workspace = true
@@ -108,6 +109,7 @@ windows-sys = { version = "0.61.2", features = [
 
 [dev-dependencies]
 blockstore.workspace = true
+base64.workspace = true
 gents-workspace-hack = { workspace = true }
 # Integration tests link the library with its fixtures.
 gents = { path = ".", features = ["test-fixtures", "typescript"] }
@@ -118,6 +120,7 @@ gents-p2p = { workspace = true, features = ["test-fixtures"] }
 gents-pack = { workspace = true, features = ["test-fixtures"] }
 gents-session = { workspace = true, features = ["test-fixtures"] }
 gents-tools = { workspace = true, features = ["test-fixtures"] }
+gents-plugin-exec = { workspace = true, features = ["test-fixtures"] }
 gents-toolcalls = { workspace = true, features = ["test-fixtures"] }
 gents-automation = { workspace = true, features = ["test-fixtures"] }
 gents-observe = { workspace = true, features = ["test-fixtures"] }

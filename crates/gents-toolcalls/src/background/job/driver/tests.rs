@@ -19,11 +19,11 @@ use super::super::records::read_step_state;
 use super::super::records::write_step_state_in_txn;
 use super::settle::terminal;
 use super::step::{step_on, STEP_TRANSACTION_RUNS};
+use crate::background::job::job_calls::JobCaller;
 use crate::background::status::ProcessControlScope;
 use crate::call::lifecycle::ToolCallLifecycle;
-use crate::plugin::data::{DataCaller, StampContext};
-use crate::plugin::job_calls::JobCaller;
 use gents_pack::plugin::store::InstalledPlugin;
+use gents_plugin_exec::data::{DataCaller, StampContext};
 use std::path::Path;
 
 const HOST_REFUSALS: [Refusal; 6] = [
@@ -1026,7 +1026,7 @@ impl Stepper {
                 &self.installed,
                 serde_json::to_value(input).unwrap(),
                 Some(data),
-                jobs,
+                jobs.into_host(),
                 &gents_loop::tool::ToolCallEnvelope::default(),
             )
             .await
@@ -1047,7 +1047,7 @@ async fn job_step_runs_without_a_tool_dispatcher() {
     let step = stepper(json!({"result": "done"})).await;
     let live = || {
         Some(
-            Arc::new(crate::test_support::doubles::UnreachableToolEffects)
+            Arc::new(gents_plugin_exec::test_support::doubles::UnreachableToolEffects)
                 as Arc<dyn gents_loop::tool_effects::ToolEffectDispatcher>,
         )
     };
@@ -1063,7 +1063,7 @@ async fn job_step_runs_without_a_tool_dispatcher() {
         .call_data_bound_with_receipt(
             &step.installed,
             serde_json::to_value(&input).unwrap(),
-            crate::plugin::executor::ToolInvocation {
+            gents_plugin_exec::executor::ToolInvocation {
                 tool_root: None,
                 own_folder: None,
                 tool_calls: true,
@@ -1404,7 +1404,7 @@ async fn generated_plugin_job_wake_cases_keep_the_selected_agent() {
     let home = tempfile::tempdir().unwrap();
     let runtime = JobRuntime::new(
         node.clone(),
-        Arc::new(crate::plugin::executor::PluginExecutor::new(None)),
+        Arc::new(gents_plugin_exec::executor::PluginExecutor::new(None)),
         home.path().to_path_buf(),
         None,
     );

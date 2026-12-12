@@ -40,17 +40,16 @@ impl CompactionFixture {
             chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             AgentRequestAdmissionRecord::client(user.did()),
         );
-        let mut lifecycle =
-            gents_toolcalls::call::lifecycle::admission_fixture::pending_client_fixture_request(
-                &db.node,
-                &client,
-                db.node_identity.clone(),
-                &user,
-                agent.as_ref(),
-                create,
-            )
-            .await
-            .unwrap();
+        let mut lifecycle = gents_session::test_support::pending_client_fixture_request(
+            &db.node,
+            &client,
+            db.node_identity.clone(),
+            &user,
+            agent.as_ref(),
+            create,
+        )
+        .await
+        .unwrap();
         assert_eq!(
             lifecycle.claim_with_identity().await.unwrap(),
             gents_session::request::lifecycle::ClaimOutcome::Claimed

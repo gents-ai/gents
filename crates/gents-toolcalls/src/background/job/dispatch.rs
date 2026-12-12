@@ -36,21 +36,21 @@ use super::records::{
     HostProgressFacts,
 };
 use super::JobBinding;
+use crate::background::job::job_calls::JobCaller;
 use crate::background::status::ProcessControlScope;
 use crate::call::hook::persistence::count_live_backgrounded_rows_in;
 use crate::call::hook::DefraSessionHook;
-use crate::call::lifecycle::delivery::PluginToolWrites;
 use crate::call::lifecycle::plugin_receipt::decide;
 use crate::call::lifecycle::PluginJobTerminal;
 use crate::call::lifecycle::ToolCallLifecycle;
 use crate::call::lifecycle::{ReceiptDecision, ToolRowKind};
-use crate::plugin::data::DataCaller;
-use crate::plugin::data::StampContext;
-use crate::plugin::job_calls::JobCaller;
 use gents_loop::tool_call_lifecycle::FailureClass;
 use gents_pack::plugin::store::InstalledPlugin;
 use gents_pack::plugin::store::PluginData;
 use gents_pack::plugin::PluginVerdict;
+use gents_plugin_exec::data::DataCaller;
+use gents_plugin_exec::data::StampContext;
+use gents_plugin_exec::tool::PluginToolWrites;
 use gents_protocol::job_settings::effective_ceiling;
 use gents_protocol::request_lifecycle::SessionMessageCause;
 use gents_protocol::tool_call::{AwaitMode, ToolCallState};
@@ -146,14 +146,14 @@ pub async fn run_step0(
         .call_data_bound_jobs_with_receipt(
             &installed,
             serde_json::to_value(&input)?,
-            crate::plugin::executor::ToolInvocation {
+            gents_plugin_exec::executor::ToolInvocation {
                 tool_root: runtime.tool_root.as_deref(),
                 own_folder: None,
                 tool_calls: binding.plugin.tool_calls,
                 context,
             },
             Some(data),
-            Some(jobs),
+            Some(jobs.into_host()),
         )
         .await;
     lifecycle.stage_plugin_receipt(Some(receipt.clone()));
@@ -617,7 +617,7 @@ async fn refuse_unadoptable(
     // value; checking here keeps a refusal out of the transaction, where an
     // error would terminate the request instead of failing the call.
     if let Some(grant) = grant.as_ref().filter(|_| !writes.is_empty()) {
-        let stamps = crate::plugin::data::StampContext::JobStep {
+        let stamps = gents_plugin_exec::data::StampContext::JobStep {
             caller_did: caller.agent_did.clone(),
             session_id: caller.session_id.clone(),
             request_doc_id: caller.request_doc_id.clone(),
@@ -625,7 +625,7 @@ async fn refuse_unadoptable(
             job_row_doc_id: row_doc_id.clone(),
             chain_root_doc_id: row_doc_id.clone(),
         };
-        if crate::plugin::data::admit_write(grant, &stamps, writes.to_vec()).is_err() {
+        if gents_plugin_exec::data::admit_write(grant, &stamps, writes.to_vec()).is_err() {
             return refuse(
                 lifecycle,
                 FailureClass::PolicyDenied,

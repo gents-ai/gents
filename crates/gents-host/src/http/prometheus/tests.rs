@@ -411,7 +411,7 @@ fn background_completion_metrics_surface_pending_and_stranded_delivery() {
         &mut lines,
         "did:agent:amy",
         Some(
-            &gents_toolcalls::background::diagnostics::BackgroundCompletionDiagnostics {
+            &gents_session::background_diagnostics::BackgroundCompletionDiagnostics {
                 scanned_wakes: 1,
                 scanned_notifications: 10,
                 scan_truncated: false,
@@ -420,7 +420,7 @@ fn background_completion_metrics_surface_pending_and_stranded_delivery() {
                 stranded_notifications: 2,
                 oldest_pending_age_seconds: Some(41),
                 epochs: vec![
-                    gents_toolcalls::background::diagnostics::BackgroundCompletionEpochDiagnostic {
+                    gents_session::background_diagnostics::BackgroundCompletionEpochDiagnostic {
                         root_request_id: "wake-1".to_string(),
                         active_request_id: "wake-1".to_string(),
                         session_id: "session-1".to_string(),
