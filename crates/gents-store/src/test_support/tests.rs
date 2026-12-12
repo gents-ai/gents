@@ -122,3 +122,60 @@ async fn template_cloned_test_stores_stay_isolated_and_survive_crash_reopen() {
     second.node.shutdown().await.unwrap();
     third.node.shutdown().await.unwrap();
 }
+
+#[nuclei::test]
+async fn clone_template_home_skips_store_and_compiled_query_locks_and_keeps_regolith_lock() {
+    let src = tempfile::tempdir().unwrap();
+    let dst = tempfile::tempdir().unwrap();
+    let data = src.path().join("data");
+    let cache = db::compiled_queries::cache_dir_in(&data);
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(src.path().join("data.lock"), "1\n").unwrap();
+    std::fs::write(data.join("LOCK"), "").unwrap();
+    std::fs::write(data.join("MANIFEST"), "manifest").unwrap();
+    std::fs::write(cache.join(".sgax.lock"), "").unwrap();
+    std::fs::write(cache.join("segment.sgax"), "plan").unwrap();
+
+    super::template_pool::clone_template_home(src.path(), dst.path()).unwrap();
+
+    assert!(!dst.path().join("data.lock").exists());
+    assert!(dst.path().join("data/LOCK").is_file());
+    assert!(
+        !db::compiled_queries::cache_dir_in(&dst.path().join("data"))
+            .join(".sgax.lock")
+            .exists()
+    );
+    assert_eq!(
+        std::fs::read_to_string(dst.path().join("data/MANIFEST")).unwrap(),
+        "manifest"
+    );
+    assert_eq!(
+        std::fs::read_to_string(
+            db::compiled_queries::cache_dir_in(&dst.path().join("data")).join("segment.sgax")
+        )
+        .unwrap(),
+        "plan"
+    );
+}
+
+#[nuclei::test]
+async fn concurrent_template_stores_open_and_reopen_without_compiled_queries_lock_contention() {
+    use crate::node_extension::Extensions;
+
+    let mut tasks = Vec::new();
+    for index in 0..8 {
+        tasks.push(nuclei::spawn(async move {
+            let mut store = super::TestStore::start(
+                &format!("template-contention-{index}"),
+                Extensions::none(),
+            )
+            .await;
+            store.simulate_process_crash().await.unwrap();
+            store.node.shutdown().await.unwrap();
+            drop(store);
+        }));
+    }
+    for task in tasks {
+        task.join().await.unwrap();
+    }
+}
