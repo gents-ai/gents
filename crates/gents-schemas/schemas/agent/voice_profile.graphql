@@ -1,0 +1,17 @@
+# How a client holds a hands-free voice conversation: the speech services it
+# calls, when a turn ends, and what it says and understands around approvals.
+type VoiceProfile @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "voice_profile_id"], unique: true) {
+    voice_profile_id: String @index
+    node_did: String @index
+    display_name: String
+    description: String
+    agent_did: String @index
+    language: String
+    transcription: JSON
+    speech: JSON
+    turn: JSON
+    phrases: JSON
+    created_at: String
+    updated_at: DateTime @index(direction: DESC)
+    tags: [String]
+}

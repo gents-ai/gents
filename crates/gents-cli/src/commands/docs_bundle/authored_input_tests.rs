@@ -903,7 +903,9 @@ fn every_helper_member_carries_a_note() {
     fn patterned<'v>(value: &'v Value, at: String, out: &mut Vec<(String, &'v Value)>) {
         match value {
             Value::Object(object) => {
-                if object.contains_key("pattern") {
+                // A property named `pattern` is no `pattern` keyword: the
+                // member's own `pattern` has to be the schema string.
+                if object.get("pattern").is_some_and(Value::is_string) {
                     out.push((at.clone(), value));
                 }
                 for (key, child) in object {
