@@ -6,6 +6,7 @@ use gents_store::schema::catalog::is_runtime_collection;
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::runner::executor::{Capture, FixtureDocument, TrialSpec};
 
@@ -106,6 +107,11 @@ pub struct WaveAttempt {
     pub conflicts: ConflictSurface,
     pub core_packs: Vec<String>,
     pub enabled_core_packs: Vec<String>,
+    /// Server-level compatibility key covering shared server parameters beyond
+    /// `core_packs`/`enabled_core_packs` (such as canonical shared
+    /// `InferenceBackend` config). Attempts with different keys never share a
+    /// wave server generation.
+    pub compatibility_key: String,
 }
 
 /// One conflict-free wave of attempts eligible to share a single server generation.
@@ -119,6 +125,38 @@ pub struct Wave {
     pub core_packs: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub enabled_core_packs: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub compatibility_key: String,
+}
+
+/// Computes a deterministic, secret-free server compatibility key for a shared
+/// node-level `InferenceBackend` document (ignoring `node_did`, which the wave
+/// provisioner rebinds to the wave node's DID, and ignoring JSON key order).
+pub fn canonical_backend_compatibility_key(backend: &Value) -> String {
+    let mut normalized = backend.clone();
+    if let Some(obj) = normalized.as_object_mut() {
+        obj.remove("node_did");
+    }
+    let canonical = canonical_json(normalized);
+    let bytes = serde_json::to_vec(&canonical).unwrap_or_default();
+    format!("backend:sha256:{:x}", Sha256::digest(bytes))
+}
+
+fn canonical_json(value: Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut entries: Vec<(String, Value)> = map.into_iter().collect();
+            entries.sort_by(|(left, _), (right, _)| left.cmp(right));
+            Value::Object(
+                entries
+                    .into_iter()
+                    .map(|(key, value)| (key, canonical_json(value)))
+                    .collect(),
+            )
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(canonical_json).collect()),
+        other => other,
+    }
 }
 
 /// Normalizes `(core_packs, enabled_core_packs)` to canonical starter coordinates
@@ -162,22 +200,31 @@ pub fn allocate_waves(attempts: &[WaveAttempt]) -> WavePlan {
 /// attempts when `Some(cap)` is given (a cap of `0` is clamped to `1`).
 ///
 /// Attempts are partitioned deterministically by canonical
-/// `(core_packs, enabled_core_packs)` first so waves with different shared core
-/// packs never mix on the same server generation.
+/// `(core_packs, enabled_core_packs, compatibility_key)` first so waves with
+/// incompatible server-level profiles never mix on the same server generation.
 pub fn allocate_waves_with_cap(attempts: &[WaveAttempt], max_wave_size: Option<usize>) -> WavePlan {
     if attempts.is_empty() {
         return WavePlan::default();
     }
     let cap = max_wave_size.map(|limit| limit.max(1));
 
-    let mut groups: BTreeMap<(Vec<String>, Vec<String>), Vec<&WaveAttempt>> = BTreeMap::new();
+    type WaveProfileKey<'a> = (Vec<String>, Vec<String>, &'a str);
+    let mut groups: BTreeMap<WaveProfileKey<'_>, Vec<&WaveAttempt>> = BTreeMap::new();
     for attempt in attempts {
-        let profile = canonical_core_pack_profile(&attempt.core_packs, &attempt.enabled_core_packs);
-        groups.entry(profile).or_default().push(attempt);
+        let (core_packs, enabled_core_packs) =
+            canonical_core_pack_profile(&attempt.core_packs, &attempt.enabled_core_packs);
+        groups
+            .entry((
+                core_packs,
+                enabled_core_packs,
+                attempt.compatibility_key.as_str(),
+            ))
+            .or_default()
+            .push(attempt);
     }
 
     let mut waves: Vec<Wave> = Vec::new();
-    for ((core_packs, enabled_core_packs), group) in groups {
+    for ((core_packs, enabled_core_packs, compatibility_key), group) in groups {
         let attempt_keys: Vec<BTreeSet<ConflictKey>> = group
             .iter()
             .map(|attempt| attempt.conflicts.keys())
@@ -231,6 +278,7 @@ pub fn allocate_waves_with_cap(attempts: &[WaveAttempt], max_wave_size: Option<u
                     reserved_keys: keys.clone(),
                     core_packs: core_packs.clone(),
                     enabled_core_packs: enabled_core_packs.clone(),
+                    compatibility_key: compatibility_key.to_owned(),
                 });
             }
         }
@@ -801,6 +849,7 @@ mod tests {
             conflicts: ConflictSurface::default(),
             core_packs: core.iter().map(|s| (*s).to_owned()).collect(),
             enabled_core_packs: enabled.iter().map(|s| (*s).to_owned()).collect(),
+            compatibility_key: String::new(),
         };
 
         let attempts = vec![
@@ -842,5 +891,115 @@ mod tests {
             c1_wave.wave_id, c2_wave.wave_id,
             "identical core_packs with differing enabled_core_packs must separate into distinct waves"
         );
+    }
+
+    #[test]
+    fn cross_suite_packing_combines_compatible_suites_separates_incompatible_profiles_and_splits_repeats(
+    ) {
+        let backend_a_node1 = json!({
+            "node_did": "did:key:node-1",
+            "backend_id": "vllm",
+            "endpoint": "http://127.0.0.1:8000/v1",
+            "provider_kind": "OpenAiCompatible"
+        });
+        let backend_a_node2_reordered = json!({
+            "provider_kind": "OpenAiCompatible",
+            "endpoint": "http://127.0.0.1:8000/v1",
+            "backend_id": "vllm",
+            "node_did": "did:key:node-2"
+        });
+        let backend_b_same_id_diff_endpoint = json!({
+            "node_did": "did:key:node-1",
+            "backend_id": "vllm",
+            "endpoint": "http://127.0.0.1:9000/v1",
+            "provider_kind": "OpenAiCompatible"
+        });
+
+        let key_a1 = canonical_backend_compatibility_key(&backend_a_node1);
+        let key_a2 = canonical_backend_compatibility_key(&backend_a_node2_reordered);
+        let key_b = canonical_backend_compatibility_key(&backend_b_same_id_diff_endpoint);
+        assert_eq!(
+            key_a1, key_a2,
+            "node_did and JSON key ordering must not split compatible backends"
+        );
+        assert_ne!(
+            key_a1, key_b,
+            "distinct InferenceBackend configs with the same backend_id must have distinct keys"
+        );
+
+        let mut order_surface = ConflictSurface::default();
+        order_surface.record_app_collection("Order");
+        let mut invoice_surface = ConflictSurface::default();
+        invoice_surface.record_app_collection("Invoice");
+
+        let attempts = vec![
+            // Suite 1 repeat 0 and repeat 1 both touch Order -> must split into 2 waves.
+            WaveAttempt {
+                attempt_id: "suite1-order#0".to_owned(),
+                case_id: "order".to_owned(),
+                conflicts: order_surface.clone(),
+                compatibility_key: key_a1.clone(),
+                ..Default::default()
+            },
+            WaveAttempt {
+                attempt_id: "suite1-order#1".to_owned(),
+                case_id: "order".to_owned(),
+                conflicts: order_surface,
+                compatibility_key: key_a1.clone(),
+                ..Default::default()
+            },
+            // Suite 2 touches disjoint Invoice on compatible backend -> packs with suite1 wave!
+            WaveAttempt {
+                attempt_id: "suite2-invoice#0".to_owned(),
+                case_id: "invoice".to_owned(),
+                conflicts: invoice_surface,
+                compatibility_key: key_a2.clone(),
+                ..Default::default()
+            },
+            // Suite 3 is zero-collection on compatible backend -> packs with suite1 wave!
+            WaveAttempt {
+                attempt_id: "suite3-policy#0".to_owned(),
+                case_id: "policy".to_owned(),
+                conflicts: ConflictSurface::default(),
+                compatibility_key: key_a2,
+                ..Default::default()
+            },
+            // Suite 4 uses incompatible backend config -> must land in its own wave!
+            WaveAttempt {
+                attempt_id: "suite4-other-backend#0".to_owned(),
+                case_id: "other".to_owned(),
+                conflicts: ConflictSurface::default(),
+                compatibility_key: key_b.clone(),
+                ..Default::default()
+            },
+        ];
+
+        let plan = allocate_waves_with_cap(&attempts, Some(32));
+        assert_eq!(plan.wave_count, 3, "{plan:#?}");
+
+        let wave_of = |id: &str| {
+            plan.waves
+                .iter()
+                .find(|w| w.attempt_ids.iter().any(|a| a == id))
+                .unwrap()
+        };
+        assert_ne!(
+            wave_of("suite1-order#0").wave_id,
+            wave_of("suite1-order#1").wave_id,
+            "same-case repeats with conflicting app collection must separate"
+        );
+        assert_eq!(
+            wave_of("suite2-invoice#0").wave_id,
+            wave_of("suite1-order#0").wave_id,
+            "disjoint suites on compatible server profiles must pack into the same wave"
+        );
+        assert_eq!(
+            wave_of("suite3-policy#0").wave_id,
+            wave_of("suite1-order#0").wave_id,
+            "zero-collection suite must pack with other compatible suites"
+        );
+        let other_wave = wave_of("suite4-other-backend#0");
+        assert_eq!(other_wave.attempt_ids, vec!["suite4-other-backend#0"]);
+        assert_eq!(other_wave.compatibility_key, key_b);
     }
 }

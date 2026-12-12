@@ -30,6 +30,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-eval/src/optimization/job.rs", &["journal_conflict"]),
     ("crates/gents-eval/src/optimization/promote.rs", &["promote_refused"]),
     ("crates/gents-eval/src/report/mod.rs", &["report_refused"]),
+    ("crates/gents-eval/src/runner/cluster/mod.rs", &["tenant_provision_failure"]),
     ("crates/gents-eval/src/runner/freeze.rs", &["freeze_refused"]),
     ("crates/gents-eval/src/runner/mod.rs", &["provider_down"]),
     ("crates/gents-inference/src/backends/provider.rs", &["ModelDiscoveryHttpError::in_chain"]),
