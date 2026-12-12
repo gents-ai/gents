@@ -686,12 +686,6 @@ impl EventSource {
         snapshot: &ActiveRuntimeSnapshot,
     ) -> anyhow::Result<()> {
         gents_store::graphql::validate_collection_identifier(collection)?;
-        let trigger_ids = snapshot
-            .active_event_triggers()
-            .values()
-            .filter(|trigger| trigger.source_collection == collection)
-            .map(|trigger| trigger.trigger_id.clone())
-            .collect::<RapidHashSet<_>>();
         let mut correlation_probes: BTreeMap<(String, Option<String>, String), Vec<String>> =
             BTreeMap::new();
         let mut actors = std::collections::BTreeSet::new();
@@ -820,7 +814,6 @@ impl EventSource {
                 }
             }
         }
-        let _ = trigger_ids;
         let deferred = deferred_by_doc.len();
         if deferred > 0 {
             tracing::debug!(
@@ -1914,47 +1907,39 @@ impl EventSource {
             {
                 continue;
             }
-            // Snapshot auth_rev BEFORE probing so a concurrent ACP grant
-            // occurring during the probe bumps auth_rev > observed_auth_rev.
             let observed_auth_rev = gents_store::subscription_source::current_auth_rev(&self.node);
-            if let Ok(delivery) = Self::delivery(snapshot, &trigger) {
-                let tenant_active = gents_store::identity::agent_dispatch_tenant_active(
+            let tenant_active = match Self::delivery(snapshot, &trigger) {
+                Ok(delivery) => gents_store::identity::agent_dispatch_tenant_active(
                     &self.node,
                     delivery.owner(),
                     &actor_did,
                 )
                 .await
-                .unwrap_or(false);
-                if !tenant_active {
-                    let _ = decide_actor_probe(
-                        ProbeMode::BoundedAtAuthRev,
-                        false,
-                        true,
-                        false,
-                        false,
-                        ProbeOutcomeKind::VisibleMatch,
-                    );
-                    build.unsettled = true;
-                    continue;
-                }
-            }
-            if self.is_suppressed_at_rev(
+                .unwrap_or(false),
+                Err(_) => true,
+            };
+            let suppressed = self.is_suppressed_at_rev(
                 collection_name,
                 &trigger.trigger_id,
                 &actor_did,
                 source_doc_id,
                 observed_auth_rev,
+            );
+            match decide_actor_probe(
+                ProbeMode::BoundedAtAuthRev,
+                tenant_active,
+                true,
+                false,
+                suppressed,
+                ProbeOutcomeKind::VisibleMatch,
             ) {
-                let _ = decide_actor_probe(
-                    ProbeMode::BoundedAtAuthRev,
-                    true,
-                    true,
-                    false,
-                    true,
-                    ProbeOutcomeKind::NotVisibleToActor,
-                );
-                build.unsettled = true;
-                continue;
+                ActorProbeAction::SkipTenantSuspended
+                | ActorProbeAction::SkipAlreadySeen
+                | ActorProbeAction::SkipSuppressedAtCurrentAuthRev => {
+                    build.unsettled = true;
+                    continue;
+                }
+                _ => {}
             }
             let access = match self.agent_access(snapshot, &actor_did) {
                 Ok(access) => access,

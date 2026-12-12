@@ -249,6 +249,7 @@ pub(super) fn refuse_unadmitted_tools_save<F>(
     mut request: ApplyRequest<'static>,
     held: OperatorGrants,
     holds_catalog: bool,
+    is_node_admin: bool,
     allow_drop: BTreeSet<String>,
     qualify_tools_get: bool,
     installed: F,
@@ -265,7 +266,7 @@ where
         .collect::<Vec<_>>();
     request.admit = Box::new(move |stored, merged| {
         let admitted = tools_operation::admit_tenant_tools_save(
-            holds_catalog,
+            is_node_admin,
             &tools_operation::ToolsActor {
                 actor: OperationActor::Agent,
                 agent_held: held.clone(),

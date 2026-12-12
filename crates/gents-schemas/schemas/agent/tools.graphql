@@ -1,7 +1,7 @@
 type Tools @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "tenant_id", "tools_id"], unique: true) {
     tools_id: String
     node_did: String @index
-    tenant_id: String @index
+    tenant_id: String @index @immutable
     display_name: String
     host: JSON
     remote: JSON

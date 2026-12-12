@@ -21,31 +21,138 @@ use rapidhash::RapidHashMap;
 pub(crate) struct DocumentRecord<T> {
     pub(crate) version: Option<String>,
     pub(crate) doc_id: String,
+    pub(crate) tenant_id: String,
     pub(crate) value: T,
+}
+
+/// Configuration map keyed by `(tenant_id, logical_id)` so distinct tenants
+/// (and the hosting node `tenant_id = ""`) never collide when reusing the same
+/// logical IDs (`default`, `engineer`, etc.).
+#[derive(Debug, Clone)]
+pub(crate) struct TenantScopedMap<T>(RapidHashMap<(String, String), DocumentRecord<T>>);
+
+impl<T> Default for TenantScopedMap<T> {
+    fn default() -> Self {
+        Self(RapidHashMap::default())
+    }
+}
+
+impl<T> TenantScopedMap<T> {
+    pub(crate) fn new() -> Self {
+        Self(RapidHashMap::default())
+    }
+
+    pub(crate) fn get_for_tenant(&self, tenant_id: &str, id: &str) -> Option<&DocumentRecord<T>> {
+        self.0.get(&(tenant_id.to_owned(), id.to_owned()))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn get(&self, id: &str) -> Option<&DocumentRecord<T>> {
+        self.get_for_tenant(gents_store::identity::DEFAULT_TENANT_ID, id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn contains_key(&self, id: &str) -> bool {
+        self.get(id).is_some()
+    }
+
+    pub(crate) fn insert_scoped(
+        &mut self,
+        tenant_id: String,
+        id: String,
+        record: DocumentRecord<T>,
+    ) -> Option<DocumentRecord<T>> {
+        self.0.insert((tenant_id, id), record)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn insert(
+        &mut self,
+        id: String,
+        record: DocumentRecord<T>,
+    ) -> Option<DocumentRecord<T>> {
+        let tenant_id = record.tenant_id.clone();
+        self.0.insert((tenant_id, id), record)
+    }
+
+    pub(crate) fn remove_scoped(&mut self, tenant_id: &str, id: &str) -> Option<DocumentRecord<T>> {
+        self.0.remove(&(tenant_id.to_owned(), id.to_owned()))
+    }
+
+    pub(crate) fn values(&self) -> impl Iterator<Item = &DocumentRecord<T>> {
+        self.0.values()
+    }
+
+    pub(crate) fn values_for_tenant<'a>(
+        &'a self,
+        tenant_id: &'a str,
+    ) -> impl Iterator<Item = &'a DocumentRecord<T>> {
+        self.0
+            .iter()
+            .filter(move |((t, _), _)| t == tenant_id)
+            .map(|(_, record)| record)
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&(String, String), &DocumentRecord<T>)> {
+        self.0.iter()
+    }
+
+    pub(crate) fn retain<F>(&mut self, mut predicate: F)
+    where
+        F: FnMut(&str, &mut DocumentRecord<T>) -> bool,
+    {
+        self.0.retain(|(_, id), record| predicate(id, record));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl<T> std::ops::Index<&str> for TenantScopedMap<T> {
+    type Output = DocumentRecord<T>;
+
+    fn index(&self, id: &str) -> &Self::Output {
+        self.get_for_tenant(gents_store::identity::DEFAULT_TENANT_ID, id)
+            .expect("node-tier document present in TenantScopedMap")
+    }
+}
+
+impl<T> std::ops::Index<&String> for TenantScopedMap<T> {
+    type Output = DocumentRecord<T>;
+
+    fn index(&self, id: &String) -> &Self::Output {
+        &self[id.as_str()]
+    }
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct DocumentRuntimeView {
     pub(crate) node: DocumentRecord<Node>,
-    /// Absent selects no default.
+    /// Absent selects no default (node-tier `tenant_id = ""` only).
     pub(crate) default_selection: Option<DocumentRecord<DefaultAgentSelection>>,
     pub(crate) agents: RapidHashMap<String, DocumentRecord<Agent>>,
-    pub(crate) contexts: RapidHashMap<String, DocumentRecord<AgentContext>>,
-    pub(crate) compactions: RapidHashMap<String, DocumentRecord<CompactionConfig>>,
-    pub(crate) tools: RapidHashMap<String, DocumentRecord<Tools>>,
-    pub(crate) agent_targets: RapidHashMap<String, DocumentRecord<AgentTargetDocument>>,
-    pub(crate) skills: RapidHashMap<String, DocumentRecord<SkillDocument>>,
-    pub(crate) datastore_tool_surfaces:
-        RapidHashMap<String, DocumentRecord<DatastoreToolSurfaceDocument>>,
-    pub(crate) inference_profiles: RapidHashMap<String, DocumentRecord<InferenceProfile>>,
-    pub(crate) inference_sampling: RapidHashMap<String, DocumentRecord<InferenceSampling>>,
-    pub(crate) inference_execution: RapidHashMap<String, DocumentRecord<InferenceExecution>>,
-    pub(crate) inference_retry_policies: RapidHashMap<String, DocumentRecord<InferenceRetryPolicy>>,
+    pub(crate) contexts: TenantScopedMap<AgentContext>,
+    pub(crate) compactions: TenantScopedMap<CompactionConfig>,
+    pub(crate) tools: TenantScopedMap<Tools>,
+    pub(crate) agent_targets: TenantScopedMap<AgentTargetDocument>,
+    pub(crate) skills: TenantScopedMap<SkillDocument>,
+    pub(crate) datastore_tool_surfaces: TenantScopedMap<DatastoreToolSurfaceDocument>,
+    pub(crate) inference_profiles: TenantScopedMap<InferenceProfile>,
+    pub(crate) inference_sampling: TenantScopedMap<InferenceSampling>,
+    pub(crate) inference_execution: TenantScopedMap<InferenceExecution>,
+    pub(crate) inference_retry_policies: TenantScopedMap<InferenceRetryPolicy>,
     pub(crate) backends: RapidHashMap<String, DocumentRecord<InferenceBackend>>,
-    pub(crate) tasks: RapidHashMap<String, DocumentRecord<Task>>,
-    pub(crate) schedules: RapidHashMap<String, DocumentRecord<Schedule>>,
-    pub(crate) triggers: RapidHashMap<String, DocumentRecord<Trigger>>,
-    pub(crate) event_sources: RapidHashMap<String, DocumentRecord<EventSource>>,
+    pub(crate) tasks: TenantScopedMap<Task>,
+    pub(crate) schedules: TenantScopedMap<Schedule>,
+    pub(crate) triggers: TenantScopedMap<Trigger>,
+    pub(crate) event_sources: TenantScopedMap<EventSource>,
     pub(crate) tool_services: RapidHashMap<String, DocumentRecord<ToolServiceRegistry>>,
     pub(crate) backend_observations: RapidHashMap<String, InferenceBackendObservation>,
     pub(crate) unknown_kind_backends: RapidHashMap<String, String>,
@@ -118,7 +225,12 @@ impl DocumentRuntimeView {
             }
         }
         for record in self.agents.values() {
-            snapshot::collect_unresolved_behavior_references(self, &record.value, &mut details);
+            snapshot::collect_unresolved_behavior_references(
+                self,
+                &record.tenant_id,
+                &record.value,
+                &mut details,
+            );
         }
         details.sort();
         details
@@ -132,12 +244,13 @@ mod tests;
 
 pub(crate) fn merge_surface_tools(
     tools: &Tools,
+    tenant_id: &str,
     view: &DocumentRuntimeView,
 ) -> anyhow::Result<gents_documents::MergedSurfaceTools> {
     gents_documents::merge_datastore_tool_surfaces(
         tools,
         view.datastore_tool_surfaces
-            .values()
+            .values_for_tenant(tenant_id)
             .map(|record| &record.value),
     )
 }

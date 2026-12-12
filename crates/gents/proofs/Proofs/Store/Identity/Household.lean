@@ -344,7 +344,7 @@ def policy : List ResourceDefinition :=
       relations := [⟨"parent", ["nodes"], []⟩, ⟨"tenant_parent", ["tenants"], []⟩, ⟨"reader", ["actor"], []⟩,
         ⟨"workspace_selected_by", ["configuration->reader", "agents->executor"], []⟩,
         ⟨"session_writer", ["actor"], []⟩, ⟨"administrator", ["actor", "nodes->owner", "nodes->administrator", "tenants->tenant_owner"],
-          ["parent", "tenant_parent", "reader", "session_writer", "administrator", "executor", "config_writer",
+          ["reader", "session_writer", "administrator", "executor", "config_writer",
             "memory_reader", "memory_fact_reader"]⟩,
         ⟨"executor", ["actor"], ["memory_reader"]⟩, ⟨"config_writer", ["actor"], []⟩, ⟨"host", ["actor"], []⟩,
         ⟨"memory_reader", ["actor"], []⟩, ⟨"memory_fact_reader", ["actor"], []⟩]

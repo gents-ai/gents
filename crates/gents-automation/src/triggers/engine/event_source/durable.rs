@@ -550,21 +550,26 @@ impl EventSource {
                 }
                 let observed_auth_rev =
                     gents_store::subscription_source::current_auth_rev(&self.node);
-                if self.is_suppressed_at_rev(
+                let suppressed = self.is_suppressed_at_rev(
                     &trigger.source_collection,
                     &trigger.trigger_id,
                     &trigger.task.agent_did,
                     doc_id,
                     observed_auth_rev,
-                ) {
-                    let _ = decide_actor_probe(
+                );
+                if matches!(
+                    decide_actor_probe(
                         ProbeMode::BoundedAtAuthRev,
                         true,
                         true,
                         false,
-                        true,
-                        ProbeOutcomeKind::NotVisibleToActor,
-                    );
+                        suppressed,
+                        ProbeOutcomeKind::VisibleMatch,
+                    ),
+                    ActorProbeAction::SkipSuppressedAtCurrentAuthRev
+                        | ActorProbeAction::SkipAlreadySeen
+                        | ActorProbeAction::SkipTenantSuspended
+                ) {
                     blocked_checkpoint = true;
                     continue;
                 }

@@ -86,7 +86,6 @@ pub fn collection_supports_tenant_id(collection: Collection) -> bool {
             | Collection::CallbackBinding
             | Collection::CallbackModule
             | Collection::Page
-            | Collection::PluginSource
     )
 }
 
@@ -154,34 +153,6 @@ pub fn config_projection(
 ) -> Result<(&'static [&'static str], Option<Value>)> {
     use crate::*;
     match collection {
-<<<<<<< HEAD
-        Collection::Node => project::<Node>(value),
-        Collection::DefaultAgentSelection => project::<DefaultAgentSelection>(value),
-        Collection::Agent => project::<Agent>(value),
-        Collection::AgentContext => project::<AgentContext>(value),
-        Collection::Compaction => project::<CompactionConfig>(value),
-        Collection::Tools => project::<Tools>(value),
-        Collection::AgentTarget => project::<AgentTargetDocument>(value),
-        Collection::Skill => project::<SkillDocument>(value),
-        Collection::DatastoreToolSurface => project::<DatastoreToolSurfaceDocument>(value),
-        Collection::InferenceBackend => project::<InferenceBackend>(value),
-        Collection::InferenceProfile => project::<InferenceProfile>(value),
-        Collection::InferenceSampling => project::<InferenceSampling>(value),
-        Collection::InferenceExecution => project::<InferenceExecution>(value),
-        Collection::InferenceRetryPolicy => project::<InferenceRetryPolicy>(value),
-        Collection::ToolServiceRegistry => project::<ToolServiceRegistry>(value),
-        Collection::ProjectionAcpBinding => project::<ProjectionAcpBinding>(value),
-        Collection::Task => project::<Task>(value),
-        Collection::Trigger => project::<Trigger>(value),
-        Collection::Schedule => project::<Schedule>(value),
-        Collection::EventSource => project::<EventSource>(value),
-        Collection::Callback => project::<Callback>(value),
-        Collection::CallbackBinding => project::<CallbackBinding>(value),
-        Collection::CallbackModule => project::<CallbackModule>(value),
-        Collection::RepositoryPlacement => project::<RepositoryPlacement>(value),
-        Collection::EvalDefinition => project::<EvalDefinition>(value),
-        Collection::Page => project::<PageDocument>(value),
-=======
         Collection::Node => project::<Node>(collection, value),
         Collection::DefaultAgentSelection => project::<DefaultAgentSelection>(collection, value),
         Collection::Agent => project::<Agent>(collection, value),
@@ -210,8 +181,6 @@ pub fn config_projection(
         Collection::RepositoryPlacement => project::<RepositoryPlacement>(collection, value),
         Collection::EvalDefinition => project::<EvalDefinition>(collection, value),
         Collection::Page => project::<PageDocument>(collection, value),
-        Collection::PluginSource => project::<PluginSourceDocument>(collection, value),
->>>>>>> a0360d7515 (feat: implement multi-tenant ACP, TenantEngineer ceiling, mailbox routing, and per-actor probe)
     }
 }
 

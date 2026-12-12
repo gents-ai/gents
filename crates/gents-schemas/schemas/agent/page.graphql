@@ -4,7 +4,7 @@
 type Page @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "tenant_id", "page_id"], unique: true) {
     page_id: String @index
     node_did: String @index
-    tenant_id: String @index
+    tenant_id: String @index @immutable
     display_name: String
     description: String
     module: String

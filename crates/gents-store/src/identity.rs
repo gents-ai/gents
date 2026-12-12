@@ -80,14 +80,16 @@ pub use provision_client::{
 use registered::raw_identity_from_signing_config;
 pub use registered::RegisteredIdentity;
 pub use tenant::{
-    actor_tenant_active, agent_dispatch_tenant_active, create_tenant, decide_nac_suspension,
+    actor_holds_node_update, actor_holds_shared_backend_use, actor_tenant_active,
+    agent_dispatch_tenant_active, create_tenant, decide_nac_suspension,
     derived_tenant_enrollment_tuples, enroll_tenant_member, enroll_tenant_member_receipt,
     ensure_default_tenant, grant_shared_backend_to_actor, grant_shared_backend_to_tenant,
     is_node_tier_actor, is_tenant_active, observe_tenant_mailbox_candidates, reactivate_tenant,
-    resolve_actor_tenants, resolve_agent_tenant_binding, revoke_tenant_member,
-    revoke_tenant_member_receipt, suspend_tenant, CreatedTenant, NacSuspensionOutcome,
-    TenantDerivedRoleSummary, TenantEnrollmentReceipt, TenantError, TenantRole, UserEnrollmentRole,
-    DEFAULT_TENANT_ID, SUSPENSION_REVOKED_NAC_PERMISSIONS, TENANT_ENGINEER_NAC_PERMISSIONS,
+    resolve_actor_tenants, resolve_agent_tenant_binding, resolve_agent_tier, revoke_tenant_member,
+    revoke_tenant_member_receipt, suspend_tenant, AgentTenantTier, CreatedTenant,
+    NacSuspensionOutcome, TenantDerivedRoleSummary, TenantEnrollmentPlan, TenantEnrollmentReceipt,
+    TenantError, TenantRole, UserEnrollmentRole, DEFAULT_TENANT_ID,
+    SUSPENSION_REVOKED_NAC_PERMISSIONS, TENANT_ENGINEER_NAC_PERMISSIONS,
     TENANT_MEMBER_NAC_PERMISSIONS,
 };
 

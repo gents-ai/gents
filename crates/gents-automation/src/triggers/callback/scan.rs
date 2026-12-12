@@ -824,15 +824,21 @@ impl CallbackEngine {
                 let observed_auth_rev =
                     gents_store::subscription_source::current_auth_rev(&self.node);
                 let suppression_key = (binding.binding_id.clone(), doc_id.to_owned());
-                if self.suppressed_docs.get(&suppression_key) == Some(&observed_auth_rev) {
-                    let _ = decide_actor_probe(
+                let suppressed =
+                    self.suppressed_docs.get(&suppression_key) == Some(&observed_auth_rev);
+                if matches!(
+                    decide_actor_probe(
                         ProbeMode::BoundedAtAuthRev,
                         true,
                         true,
                         false,
-                        true,
-                        ProbeOutcomeKind::NotVisibleToActor,
-                    );
+                        suppressed,
+                        ProbeOutcomeKind::VisibleMatch,
+                    ),
+                    ActorProbeAction::SkipSuppressedAtCurrentAuthRev
+                        | ActorProbeAction::SkipAlreadySeen
+                        | ActorProbeAction::SkipTenantSuspended
+                ) {
                     unadmitted = true;
                     continue;
                 }

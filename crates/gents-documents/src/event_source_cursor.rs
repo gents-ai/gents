@@ -241,15 +241,19 @@ pub fn is_contiguous_from(mut expected: u64, journal: &[ArrivalSlot]) -> bool {
     true
 }
 
-/// Lean `EventDelivery.TenantProbe.advanceCursorPrefix`: advances `cursor` only
-/// across a contiguous journal starting at `1` where every slot's observation
-/// has `seen == true`; never skips past a suppressed or unseen slot and rejects
-/// partial slices.
-pub fn advance_cursor_prefix<F>(docs: F, mut cursor: u64, journal: &[ArrivalSlot]) -> u64
+/// Advance `cursor` across a contiguous slice starting at `start_pos` where
+/// every slot's observation has `seen == true`; never skips past a suppressed,
+/// unseen, or missing slot (Lean `EventDelivery.TenantProbe.advanceCursorPrefix`).
+pub fn advance_cursor_prefix_from<F>(
+    start_pos: u64,
+    docs: F,
+    mut cursor: u64,
+    journal: &[ArrivalSlot],
+) -> u64
 where
     F: Fn(&str) -> bool,
 {
-    if !is_contiguous_from(1, journal) {
+    if !is_contiguous_from(start_pos, journal) {
         return cursor;
     }
     for slot in journal {
@@ -263,6 +267,17 @@ where
         }
     }
     cursor
+}
+
+/// Lean `EventDelivery.TenantProbe.advanceCursorPrefix`: advances `cursor` only
+/// across a contiguous journal starting at `1` where every slot's observation
+/// has `seen == true`; never skips past a suppressed or unseen slot and rejects
+/// partial slices.
+pub fn advance_cursor_prefix<F>(docs: F, cursor: u64, journal: &[ArrivalSlot]) -> u64
+where
+    F: Fn(&str) -> bool,
+{
+    advance_cursor_prefix_from(1, docs, cursor, journal)
 }
 
 /// Outcome of probing a source document inside a read snapshot, carrying the
@@ -588,7 +603,8 @@ pub(crate) async fn checkpoint_prefix_for_binding(
         let entries = page["entries"]
             .as_array()
             .context("journal omitted entries")?;
-        let mut visible = 0u64;
+        let mut page_slots = Vec::with_capacity(entries.len());
+        let mut settled_docs = rapidhash::RapidHashSet::default();
         for entry in entries {
             let position: u64 = entry["cursor"]
                 .as_str()
@@ -601,11 +617,15 @@ pub(crate) async fn checkpoint_prefix_for_binding(
                 position > after && position <= next,
                 "arrival outside native page"
             );
-            visible += 1;
             let doc_id = entry["docID"]
                 .as_str()
                 .context("arrival omitted document ID")?;
+            page_slots.push(ArrivalSlot {
+                pos: position,
+                doc_id: doc_id.to_owned(),
+            });
             if admitted_arrival(txn, owner, consumer, collection, doc_id).await? {
+                settled_docs.insert(doc_id.to_owned());
                 continue;
             }
             if !enabled {
@@ -614,7 +634,17 @@ pub(crate) async fn checkpoint_prefix_for_binding(
             let outcome = probe_document_in_txn(txn, collection, doc_id, filter.as_deref())
                 .await?
                 .outcome();
-            if cursor_may_advance(true, outcome, false) {
+            let stepped = step_doc_observation(
+                ProbeMode::BoundedAtAuthRev,
+                true,
+                true,
+                DocObservation::default(),
+                0,
+                ProbeOutcomeKind::from_source_probe(outcome),
+                false,
+            );
+            if stepped.seen {
+                settled_docs.insert(doc_id.to_owned());
                 continue;
             }
             if outcome == SourceProbeOutcome::Matched
@@ -623,16 +653,26 @@ pub(crate) async fn checkpoint_prefix_for_binding(
                 && position == through_position
             {
                 excluded_busy = true;
+                settled_docs.insert(doc_id.to_owned());
                 continue;
             }
             return Ok(false);
         }
         let end = next.min(through_position);
-        let all_visible = visible == end - after;
-        if !cursor_may_advance(all_visible, SourceProbeOutcome::FilterMiss, false) {
+        let expected_len = usize::try_from(end.saturating_sub(after)).unwrap_or(usize::MAX);
+        if page_slots.len() != expected_len {
             return Ok(false);
         }
-        after = end;
+        let advanced = advance_cursor_prefix_from(
+            after.saturating_add(1),
+            |doc_id| settled_docs.contains(doc_id),
+            after,
+            &page_slots,
+        );
+        if advanced != end {
+            return Ok(false);
+        }
+        after = advanced;
     }
     persist_checkpoint(txn, owner, consumer, collection, through, agent_did).await?;
     Ok(true)

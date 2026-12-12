@@ -104,6 +104,12 @@ pub enum UserEnrollmentRole {
     Member,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TenantEnrollmentPlan {
+    pub acp_relation: &'static str,
+    pub nac_permissions: &'static [NodePermission],
+}
+
 impl UserEnrollmentRole {
     pub const fn to_tenant_role(self) -> TenantRole {
         match self {
@@ -114,6 +120,15 @@ impl UserEnrollmentRole {
 
     pub const fn acp_relation_name(self) -> &'static str {
         self.to_tenant_role().acp_relation_name()
+    }
+
+    /// Production enrollment plan consumed by [`enroll_tenant_member`] and
+    /// [`enroll_tenant_member_receipt`] (Lean `Identity.TenantEnrollment.derivedTuples`).
+    pub const fn enrollment_plan(self) -> TenantEnrollmentPlan {
+        TenantEnrollmentPlan {
+            acp_relation: self.acp_relation_name(),
+            nac_permissions: self.to_tenant_role().nac_permissions(),
+        }
     }
 }
 
@@ -126,18 +141,26 @@ pub struct TenantDerivedRoleSummary {
     pub nac_permissions: Vec<String>,
 }
 
-/// Derive the exact ACP relation and NAC permission bundle for a tenant user
-/// enrollment role (Lean `Identity.TenantEnrollment.derivedTuples`).
+/// Derive the summary directly from the production [`UserEnrollmentRole::enrollment_plan`].
 pub fn derived_tenant_enrollment_tuples(role: UserEnrollmentRole) -> TenantDerivedRoleSummary {
-    let nac_permissions = TENANT_MEMBER_NAC_PERMISSIONS
+    let plan = role.enrollment_plan();
+    let nac_permissions = plan
+        .nac_permissions
         .iter()
         .map(|permission| permission.as_str().to_owned())
         .collect::<Vec<_>>();
+    let grants_bypass_dac = plan.nac_permissions.contains(&NodePermission::DacBypass);
+    let grants_node_admin = plan
+        .nac_permissions
+        .contains(&NodePermission::NacRelationAdd)
+        || plan
+            .nac_permissions
+            .contains(&NodePermission::NacRelationDelete);
     TenantDerivedRoleSummary {
-        acp_relation: role.acp_relation_name(),
-        grants_node_admin: false,
-        grants_tenant_administrator: false,
-        grants_bypass_dac: false,
+        acp_relation: plan.acp_relation,
+        grants_node_admin,
+        grants_tenant_administrator: plan.acp_relation == "administrator",
+        grants_bypass_dac,
         nac_permissions,
     }
 }
@@ -242,11 +265,10 @@ async fn find_registration_doc_id(
 /// granting non-admin `TENANT_MEMBER_NAC_PERMISSIONS` to `owner_did` (never
 /// `nodes#administrator`, never `bypass-dac`).
 ///
-/// The `Tenant` document itself is created under a one-time ephemeral custodian
-/// DID (`Identity.Tenant` `custodian:<tenant_id>`) whose temporary NAC grants
-/// are immediately revoked and whose key is discarded, so `node_admin` holds
-/// ZERO ambient native DefraDB document ownership over any tenant's data while
-/// retaining full `TenantRegistration` control for suspension/reactivation.
+/// The `Tenant` document is created under the hosting runtime's custodian
+/// identity (`nac_access`) rather than `node_admin_access`, so `node_admin`
+/// holds no native document ownership over tenant data while retaining
+/// `TenantRegistration` control for suspension/reactivation.
 pub async fn create_tenant(
     node_admin_access: &ConfigAccess,
     nac_access: &ConfigAccess,
@@ -353,8 +375,10 @@ pub async fn create_tenant(
     })
 }
 
-/// Ensure a default `Tenant` (`tenant_id = "default"`) exists on a single-user
-/// home, returning its IDs if already present or creating it atomically.
+/// Ensure a default `Tenant` (`tenant_id = "default"`) and its active
+/// `TenantRegistration` exist on a single-user home, reconciling each stage
+/// idempotently across transaction boundaries so partial failure recovers
+/// cleanly on retry.
 pub async fn ensure_default_tenant(
     node_admin_access: &ConfigAccess,
     nac_access: &ConfigAccess,
@@ -362,26 +386,114 @@ pub async fn ensure_default_tenant(
     owner_did: &str,
 ) -> Result<CreatedTenant, TenantError> {
     const DEFAULT_TENANT_NAME: &str = "default";
-    if let (Some(tenant_doc_id), Some(registration_doc_id)) = (
-        find_tenant_doc_id(node_admin_access, node_did, DEFAULT_TENANT_NAME).await?,
-        find_registration_doc_id(node_admin_access, node_did, DEFAULT_TENANT_NAME).await?,
-    ) {
-        return Ok(CreatedTenant {
-            tenant_id: DEFAULT_TENANT_NAME.to_owned(),
-            tenant_doc_id,
-            registration_doc_id,
-        });
-    }
-    create_tenant(
+    let owner = parse_did(owner_did)?;
+    let node_doc_id = find_node_doc_id(node_admin_access, node_did)
+        .await?
+        .ok_or_else(|| TenantError::NodeNotFound {
+            node_did: node_did.to_owned(),
+        })?;
+    let now = chrono::Utc::now().to_rfc3339();
+    let tenant_doc_id = match find_tenant_doc_id(nac_access, node_did, DEFAULT_TENANT_NAME).await? {
+        Some(existing) => {
+            nac_access
+                .add_actor_relationship("Tenant", &existing, "tenant_owner", &owner)
+                .await?;
+            existing
+        }
+        None => {
+            let tenant_vars = serde_json::json!({
+                "input": {
+                    "tenant_id": DEFAULT_TENANT_NAME,
+                    "node_did": node_did,
+                    "display_name": "Default",
+                    "default_tenant": true,
+                    "created_at": now,
+                    "updated_at": now,
+                }
+            });
+            nac_access
+                .transact_write("tenant.ensure_default", |txn| {
+                    let vars = tenant_vars.clone();
+                    let node_doc = node_doc_id.clone();
+                    let owner = owner.clone();
+                    Box::pin(async move {
+                        let created = txn
+                            .execute_client_signed_create(
+                                "mutation($input: TenantMutationInputArg!) { create_Tenant(input: $input) { _docID } }",
+                                &vars,
+                                gents_protocol::schemas::TENANT,
+                            )
+                            .await?;
+                        let doc_id = crate::graphql::created_doc_id(&created, "Tenant")
+                            .map_err(|_| ConfigClientError::ClientConfigurationUpdateInvalid)?;
+                        txn.add_resource_relationship(
+                            "Tenant", &doc_id, "parent", "nodes", &node_doc,
+                        )
+                        .await?;
+                        txn.add_actor_relationship("Tenant", &doc_id, "tenant_owner", &owner)
+                            .await?;
+                        Ok::<_, ConfigClientError>(doc_id)
+                    })
+                })
+                .await?
+        }
+    };
+    let registration_doc_id = match find_registration_doc_id(
         node_admin_access,
-        nac_access,
         node_did,
         DEFAULT_TENANT_NAME,
-        "Default",
-        owner_did,
-        true,
     )
-    .await
+    .await?
+    {
+        Some(existing) => existing,
+        None => {
+            let reg_vars = serde_json::json!({
+                "input": {
+                    "tenant_id": DEFAULT_TENANT_NAME,
+                    "node_did": node_did,
+                    "tenant_doc_id": tenant_doc_id,
+                    "status": "active",
+                    "created_at": now,
+                    "updated_at": now,
+                }
+            });
+            node_admin_access
+                    .transact_write("tenant_registration.ensure_default", |txn| {
+                        let vars = reg_vars.clone();
+                        let node_doc = node_doc_id.clone();
+                        Box::pin(async move {
+                            let reg_created = txn
+                                .execute_client_signed_create(
+                                    "mutation($input: TenantRegistrationMutationInputArg!) { create_TenantRegistration(input: $input) { _docID } }",
+                                    &vars,
+                                    gents_protocol::schemas::TENANT_REGISTRATION,
+                                )
+                                .await?;
+                            let reg_id = crate::graphql::created_doc_id(
+                                &reg_created,
+                                "TenantRegistration",
+                            )
+                            .map_err(|_| ConfigClientError::ClientConfigurationUpdateInvalid)?;
+                            txn.add_resource_relationship(
+                                "TenantRegistration",
+                                &reg_id,
+                                "parent",
+                                "nodes",
+                                &node_doc,
+                            )
+                            .await?;
+                            Ok::<_, ConfigClientError>(reg_id)
+                        })
+                    })
+                    .await?
+        }
+    };
+    grant_nac_permissions(nac_access, &owner, TENANT_MEMBER_NAC_PERMISSIONS).await?;
+    Ok(CreatedTenant {
+        tenant_id: DEFAULT_TENANT_NAME.to_owned(),
+        tenant_doc_id,
+        registration_doc_id,
+    })
 }
 
 /// Whether `tenant_id` has a live `TenantRegistration` on `node_did`
@@ -452,54 +564,237 @@ pub async fn actor_tenant_active(
     }
 }
 
-/// Whether `actor_did` holds `Node#read` on `node_did`
-/// (Lean `Identity.Tenant.isNodeTierActor`).
+/// Whether `actor_did` holds ACP `nodes#read` on `node_did`
+/// (Lean `Identity.Tenant.isNodeTierActor`), evaluated as a pure named ACP
+/// capability check so it works even if `actor_did`'s NAC is suspended.
 pub async fn is_node_tier_actor(
     node: &Arc<EmbeddedNode>,
     node_did: &str,
     actor_did: &str,
 ) -> Result<bool, TenantError> {
+    let runtime = parse_did(node_did)?;
     let actor = parse_did(actor_did)?;
-    let actor_access = ConfigAccess::local_as(Arc::clone(node), actor);
-    Ok(find_node_doc_id(&actor_access, node_did).await?.is_some())
+    let runtime_access = ConfigAccess::local_as(Arc::clone(node), runtime.clone());
+    let Some(node_doc_id) = find_node_doc_id(&runtime_access, node_did).await? else {
+        return Ok(false);
+    };
+    ConfigAccess::transact_local_readonly(node, Some(runtime), "tenant.node_tier_check", |txn| {
+        let actor = actor.clone();
+        let node_doc_id = node_doc_id.clone();
+        Box::pin(async move {
+            txn.actor_holds_document_permission(
+                &actor,
+                "Node",
+                std::slice::from_ref(&node_doc_id),
+                defra_node::DocumentAccessMode::Named {
+                    permission: "read".to_owned(),
+                    node_permission: NodePermission::DocumentRead,
+                },
+            )
+            .await
+        })
+    })
+    .await
+    .map_err(TenantError::from)
 }
 
-/// Resolve an `Agent`'s stored `(tenant_id, provisioned_as_node_admin)` metadata
-/// from DefraDB under `actor_access` (or runtime access).
-pub async fn resolve_agent_tenant_binding(
+/// Whether `actor_did` holds ACP `nodes#update` on `node_did`
+/// (Lean `SelfConfig.TenantToolsCeiling` / `Identity.Tenant.isPinnedHostingNodeAdmin`).
+pub async fn actor_holds_node_update(
+    node: &Arc<EmbeddedNode>,
+    node_did: &str,
+    actor_did: &str,
+) -> Result<bool, TenantError> {
+    let runtime = parse_did(node_did)?;
+    let actor = parse_did(actor_did)?;
+    let runtime_access = ConfigAccess::local_as(Arc::clone(node), runtime.clone());
+    let Some(node_doc_id) = find_node_doc_id(&runtime_access, node_did).await? else {
+        return Ok(false);
+    };
+    ConfigAccess::transact_local_readonly(node, Some(runtime), "tenant.node_update_check", |txn| {
+        let actor = actor.clone();
+        let node_doc_id = node_doc_id.clone();
+        Box::pin(async move {
+            txn.actor_holds_document_permission(
+                &actor,
+                "Node",
+                std::slice::from_ref(&node_doc_id),
+                defra_node::DocumentAccessMode::Named {
+                    permission: "update".to_owned(),
+                    node_permission: NodePermission::DocumentUpdate,
+                },
+            )
+            .await
+        })
+    })
+    .await
+    .map_err(TenantError::from)
+}
+
+/// Whether `actor_did` holds ACP `shared_inference_backends#use` on
+/// `backend_doc_id` (`InferenceBackendMetadata`), checked via pure named ACP
+/// capability evaluation (never conflated with metadata `read`).
+pub async fn actor_holds_shared_backend_use(
+    node: &Arc<EmbeddedNode>,
+    node_did: &str,
+    backend_doc_id: &str,
+    actor_did: &str,
+) -> Result<bool, TenantError> {
+    let runtime = parse_did(node_did)?;
+    let actor = parse_did(actor_did)?;
+    let backend_doc = backend_doc_id.to_owned();
+    ConfigAccess::transact_local_readonly(
+        node,
+        Some(runtime),
+        "tenant.shared_backend_use_check",
+        |txn| {
+            let actor = actor.clone();
+            let backend_doc = backend_doc.clone();
+            Box::pin(async move {
+                txn.actor_holds_document_permission(
+                    &actor,
+                    "InferenceBackendMetadata",
+                    std::slice::from_ref(&backend_doc),
+                    defra_node::DocumentAccessMode::Named {
+                        permission: "use".to_owned(),
+                        node_permission: NodePermission::DocumentRead,
+                    },
+                )
+                .await
+            })
+        },
+    )
+    .await
+    .map_err(TenantError::from)
+}
+
+/// ACP-verified tier and tenant binding of an `Agent` on `node_did`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentTenantTier {
+    pub found: bool,
+    pub tenant_id: Option<String>,
+    pub stored_provisioned_as_node_admin: bool,
+    pub owner_holds_node_update: bool,
+    pub agent_holds_node_update: bool,
+}
+
+impl AgentTenantTier {
+    /// Fail-closed default when an agent row cannot be resolved or verified.
+    pub fn fail_closed() -> Self {
+        Self {
+            found: false,
+            tenant_id: None,
+            stored_provisioned_as_node_admin: false,
+            owner_holds_node_update: false,
+            agent_holds_node_update: false,
+        }
+    }
+
+    /// True only when the agent was created by an ACP `nodes#update` holder,
+    /// carries `provisioned_as_node_admin = true`, currently holds
+    /// `nodes#update`, and is not bound to a tenant.
+    pub fn effective_provisioned_as_node_admin(&self) -> bool {
+        self.found
+            && self.tenant_id.is_none()
+            && self.stored_provisioned_as_node_admin
+            && self.owner_holds_node_update
+            && self.agent_holds_node_update
+    }
+
+    /// Whether the agent MUST be clamped by `TenantToolsCeiling`:
+    /// fails CLOSED when the agent is missing, bound to any tenant, or owned
+    /// by a creator who does not hold ACP `nodes#update`.
+    pub fn is_tenant_bounded(&self) -> bool {
+        !self.found || self.tenant_id.is_some() || !self.owner_holds_node_update
+    }
+}
+
+/// Resolve an `Agent`'s ACP-verified tier and tenant binding as the hosting
+/// runtime (`node_did`), checking the cryptographic DefraDB document `owner`
+/// against ACP `nodes#update` so client-supplied `tenant_id: ""` or
+/// `provisioned_as_node_admin: true` cannot defeat `TenantToolsCeiling`.
+pub async fn resolve_agent_tier(
     node: &Arc<EmbeddedNode>,
     node_did: &str,
     agent_did: &str,
-) -> Result<(Option<String>, bool), TenantError> {
-    let actor = parse_did(agent_did)?;
-    let access = ConfigAccess::local_as(Arc::clone(node), actor);
+) -> Result<AgentTenantTier, TenantError> {
+    let runtime = parse_did(node_did)?;
+    let runtime_access = ConfigAccess::local_as(Arc::clone(node), runtime.clone());
     let query = format!(
-        r#"{{ Agent(filter: {{ node_did: {{ _eq: "{}" }}, agent_did: {{ _eq: "{}" }} }}, limit: 1) {{ tenant_id provisioned_as_node_admin }} }}"#,
+        r#"{{ Agent(filter: {{ node_did: {{ _eq: "{}" }}, agent_did: {{ _eq: "{}" }} }}, limit: 1) {{ _docID tenant_id provisioned_as_node_admin }} }}"#,
         escape_graphql_string(node_did),
         escape_graphql_string(agent_did),
     );
-    let response = access.execute(&query).await?;
+    let response = runtime_access.execute(&query).await?;
     let Some(row) = graphql_rows_from_response(&response, "Agent")
         .into_iter()
         .next()
     else {
-        return Ok((None, false));
+        return Ok(AgentTenantTier::fail_closed());
+    };
+    let Some(agent_doc_id) = row.get("_docID").and_then(serde_json::Value::as_str) else {
+        return Ok(AgentTenantTier::fail_closed());
     };
     let tenant_id = row
         .get("tenant_id")
         .and_then(serde_json::Value::as_str)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
-    let provisioned_as_node_admin = row
+    let stored_provisioned_as_node_admin = row
         .get("provisioned_as_node_admin")
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(false);
-    Ok((tenant_id, provisioned_as_node_admin))
+    let doc_id_for_txn = agent_doc_id.to_owned();
+    let doc_owner = ConfigAccess::transact_local_readonly(
+        node,
+        Some(runtime),
+        "tenant.agent_owner_check",
+        |txn| {
+            let doc_id = doc_id_for_txn.clone();
+            Box::pin(async move {
+                let owners = txn
+                    .document_owners("Agent", std::slice::from_ref(&doc_id))
+                    .await?;
+                Ok::<_, ConfigClientError>(
+                    owners
+                        .into_iter()
+                        .find(|observed| observed.doc_id == doc_id && observed.visible)
+                        .and_then(|observed| observed.owner),
+                )
+            })
+        },
+    )
+    .await?;
+    let owner_holds_node_update = match doc_owner {
+        Some(owner_did) => actor_holds_node_update(node, node_did, owner_did.as_str()).await?,
+        None => false,
+    };
+    let agent_holds_node_update = actor_holds_node_update(node, node_did, agent_did).await?;
+    Ok(AgentTenantTier {
+        found: true,
+        tenant_id,
+        stored_provisioned_as_node_admin,
+        owner_holds_node_update,
+        agent_holds_node_update,
+    })
+}
+
+/// Resolve an `Agent`'s ACP-verified `(tenant_id, effective_provisioned_as_node_admin)`.
+pub async fn resolve_agent_tenant_binding(
+    node: &Arc<EmbeddedNode>,
+    node_did: &str,
+    agent_did: &str,
+) -> Result<(Option<String>, bool), TenantError> {
+    let tier = resolve_agent_tier(node, node_did, agent_did).await?;
+    Ok((
+        tier.tenant_id.clone(),
+        tier.effective_provisioned_as_node_admin(),
+    ))
 }
 
 /// Check whether an `Agent` (or its bound tenant) is active for inference /
-/// automation dispatch on `node_did`. Agents with an explicit non-empty
-/// `tenant_id` MUST belong to an actively registered tenant.
+/// automation dispatch on `node_did`. Agents bound to a tenant or created by a
+/// non-Node-admin MUST belong to an actively registered tenant.
 pub async fn agent_dispatch_tenant_active(
     node: &Arc<EmbeddedNode>,
     node_did: &str,
@@ -510,18 +805,19 @@ pub async fn agent_dispatch_tenant_active(
     {
         return Ok(true);
     }
-    let (tenant_id, _) = resolve_agent_tenant_binding(node, node_did, agent_did).await?;
-    match tenant_id.as_deref() {
+    let tier = resolve_agent_tier(node, node_did, agent_did).await?;
+    match tier.tenant_id.as_deref() {
         Some(tid) => actor_tenant_active(node, node_did, agent_did, Some(tid)).await,
         None => {
+            if !tier.found || !tier.owner_holds_node_update {
+                return has_any_active_tenant(node, node_did, agent_did).await;
+            }
+            if has_any_active_tenant(node, node_did, agent_did).await? {
+                return Ok(true);
+            }
             let tenants = resolve_actor_tenants(node, node_did, agent_did).await?;
             if tenants.is_empty() {
                 return Ok(true);
-            }
-            for tid in &tenants {
-                if is_tenant_active(node, node_did, tid).await? {
-                    return Ok(true);
-                }
             }
             is_node_tier_actor(node, node_did, agent_did).await
         }
@@ -565,18 +861,19 @@ pub async fn enroll_tenant_member_receipt(
             node_did: node_did.to_owned(),
             tenant_id: tenant_id.to_owned(),
         })?;
+    let plan = role.enrollment_plan();
     let existing = approver_access
         .list_document_relationships("Tenant", &tenant_doc_id)
         .await?;
     let had_preexisting_relation = existing
         .iter()
-        .any(|edge| edge.relation == role.acp_relation_name() && edge.subject == member_did);
+        .any(|edge| edge.relation == plan.acp_relation && edge.subject == member_did);
     if !had_preexisting_relation {
         approver_access
-            .add_actor_relationship("Tenant", &tenant_doc_id, role.acp_relation_name(), &member)
+            .add_actor_relationship("Tenant", &tenant_doc_id, plan.acp_relation, &member)
             .await?;
     }
-    grant_nac_permissions(nac_access, &member, TENANT_MEMBER_NAC_PERMISSIONS).await?;
+    grant_nac_permissions(nac_access, &member, plan.nac_permissions).await?;
     Ok(TenantEnrollmentReceipt {
         tenant_id: tenant_id.to_owned(),
         member_did: member_did.to_owned(),
@@ -637,10 +934,11 @@ pub async fn enroll_tenant_member(
             node_did: node_did.to_owned(),
             tenant_id: tenant_id.to_owned(),
         })?;
+    let plan = role.enrollment_plan();
     approver_access
-        .add_actor_relationship("Tenant", &tenant_doc_id, role.acp_relation_name(), &member)
+        .add_actor_relationship("Tenant", &tenant_doc_id, plan.acp_relation, &member)
         .await?;
-    grant_nac_permissions(nac_access, &member, TENANT_MEMBER_NAC_PERMISSIONS).await?;
+    grant_nac_permissions(nac_access, &member, plan.nac_permissions).await?;
     Ok(())
 }
 
@@ -660,15 +958,40 @@ pub async fn revoke_tenant_member(
     role: TenantRole,
 ) -> Result<(), TenantError> {
     let member = parse_did(member_did)?;
-    let tenant_doc_id = find_tenant_doc_id(approver_access, node_did, tenant_id)
+    let tenant_doc_id = find_tenant_doc_id(nac_access, node_did, tenant_id)
         .await?
         .ok_or_else(|| TenantError::TenantNotFound {
             node_did: node_did.to_owned(),
             tenant_id: tenant_id.to_owned(),
         })?;
-    approver_access
-        .delete_actor_relationship("Tenant", &tenant_doc_id, role.acp_relation_name(), &member)
-        .await?;
+    if is_tenant_active(node, node_did, tenant_id).await? {
+        approver_access
+            .delete_actor_relationship("Tenant", &tenant_doc_id, role.acp_relation_name(), &member)
+            .await?;
+    } else {
+        // While a tenant is suspended its owner's NAC (`DacRelationDelete`,
+        // `DocumentDelete`) is revoked, yet `revoke_always_admissible` MUST
+        // still admit revoking a compromised member once the approver's live
+        // ACP standing (`tenants#tenant_owner` or `nodes#update`) is verified.
+        let approver_did = approver_access
+            .actor_did()
+            .ok_or_else(|| TenantError::Payload("revocation approver DID missing".into()))?;
+        let live_rels = nac_access
+            .list_document_relationships("Tenant", &tenant_doc_id)
+            .await?;
+        let is_tenant_owner = live_rels
+            .iter()
+            .any(|rel| rel.relation == "tenant_owner" && rel.subject == approver_did);
+        let is_node_admin = actor_holds_node_update(node, node_did, &approver_did).await?;
+        if !is_tenant_owner && !is_node_admin {
+            return Err(TenantError::Payload(
+                "approver lacks tenants#tenant_owner or nodes#administrator standing".into(),
+            ));
+        }
+        nac_access
+            .delete_actor_relationship("Tenant", &tenant_doc_id, role.acp_relation_name(), &member)
+            .await?;
+    }
     suspend_actor_nac_if_no_active_tenants(node, nac_access, node_did, member_did).await?;
     Ok(())
 }
@@ -704,8 +1027,26 @@ pub async fn suspend_tenant(
             })
             .await?;
     }
+    let mut actors = rapidhash::RapidHashSet::default();
     for member_did in member_dids {
-        suspend_actor_nac_if_no_active_tenants(node, nac_access, node_did, member_did).await?;
+        actors.insert((*member_did).to_owned());
+    }
+    if let Some(tenant_doc_id) = find_tenant_doc_id(nac_access, node_did, tenant_id).await? {
+        for rel in nac_access
+            .list_document_relationships("Tenant", &tenant_doc_id)
+            .await?
+        {
+            if matches!(
+                rel.relation.as_str(),
+                "tenant_owner" | "administrator" | "member" | "mailbox_recipient"
+            ) && rel.subject.starts_with("did:")
+            {
+                actors.insert(rel.subject);
+            }
+        }
+    }
+    for actor_did in &actors {
+        suspend_actor_nac_if_no_active_tenants(node, nac_access, node_did, actor_did).await?;
     }
     Ok(())
 }
@@ -716,7 +1057,7 @@ pub async fn suspend_tenant(
 ///    `Tenant` (never resurrecting a member revoked while suspended!), restores
 ///    ONLY that role's non-admin NAC permissions.
 pub async fn reactivate_tenant(
-    node: &Arc<EmbeddedNode>,
+    _node: &Arc<EmbeddedNode>,
     node_admin_access: &ConfigAccess,
     nac_access: &ConfigAccess,
     node_did: &str,
@@ -773,16 +1114,9 @@ pub async fn reactivate_tenant(
                 .await?
         }
     };
-    let custodian_context =
-        defra_core::RequestContext::default().with_identity(Some(node_did.to_owned()));
-    let live_rels = crate::node_scope::ContextCalls::list_dac_relationships_as(
-        node.as_ref(),
-        &custodian_context,
-        "Tenant",
-        tenant_doc_id,
-    )
-    .await
-    .map_err(|err| TenantError::Payload(err.to_string()))?;
+    let live_rels = nac_access
+        .list_document_relationships("Tenant", tenant_doc_id)
+        .await?;
     for (member_did, role) in candidate_members {
         let member = parse_did(member_did)?;
         // Only restore NAC if the member STILL holds a live ACP membership
@@ -854,13 +1188,53 @@ async fn has_any_active_tenant(
     node_did: &str,
     actor_did: &str,
 ) -> Result<bool, TenantError> {
-    let tenants = resolve_actor_tenants(node, node_did, actor_did).await?;
-    for tenant_id in tenants {
-        if is_tenant_active(node, node_did, &tenant_id).await? {
-            return Ok(true);
-        }
+    let runtime = parse_did(node_did)?;
+    let actor = parse_did(actor_did)?;
+    let runtime_access = ConfigAccess::local_as(Arc::clone(node), runtime.clone());
+    let query = format!(
+        r#"{{ TenantRegistration(filter: {{ node_did: {{ _eq: "{}" }} }}) {{ tenant_doc_id }} }}"#,
+        escape_graphql_string(node_did),
+    );
+    let response = runtime_access.execute(&query).await?;
+    let active_tenant_docs = graphql_rows_from_response(&response, "TenantRegistration")
+        .into_iter()
+        .filter_map(|row| {
+            row.get("tenant_doc_id")
+                .and_then(serde_json::Value::as_str)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned)
+        })
+        .collect::<Vec<_>>();
+    if active_tenant_docs.is_empty() {
+        return Ok(false);
     }
-    Ok(false)
+    ConfigAccess::transact_local_readonly(
+        node,
+        Some(runtime),
+        "tenant.actor_active_tenants_check",
+        |txn| {
+            let actor = actor.clone();
+            let docs = active_tenant_docs.clone();
+            Box::pin(async move {
+                let decisions = txn
+                    .observe_document_access(
+                        &actor,
+                        "Tenant",
+                        &docs,
+                        defra_node::DocumentAccessMode::Named {
+                            permission: "read".to_owned(),
+                            node_permission: NodePermission::DocumentRead,
+                        },
+                    )
+                    .await?;
+                Ok::<_, ConfigClientError>(decisions.into_iter().any(|decision| {
+                    matches!(decision, defra_node::DocumentAccessDecision::Visible)
+                }))
+            })
+        },
+    )
+    .await
+    .map_err(TenantError::from)
 }
 
 async fn suspend_actor_nac_if_no_active_tenants(
@@ -869,17 +1243,15 @@ async fn suspend_actor_nac_if_no_active_tenants(
     node_did: &str,
     actor_did: &str,
 ) -> Result<(), TenantError> {
-    let is_node_tier = is_node_tier_actor(node, node_did, actor_did)
-        .await
-        .unwrap_or(false);
-    let has_active = has_any_active_tenant(node, node_did, actor_did)
-        .await
-        .unwrap_or(false);
+    let is_node_tier = is_node_tier_actor(node, node_did, actor_did).await?;
+    let has_active = has_any_active_tenant(node, node_did, actor_did).await?;
     let decision = decide_nac_suspension(false, is_node_tier, has_active);
     if !decision.graphql_read {
         let actor = parse_did(actor_did)?;
         for permission in SUSPENSION_REVOKED_NAC_PERMISSIONS {
-            let _ = nac_access.revoke_node_permission(&actor, *permission).await;
+            nac_access
+                .revoke_node_permission(&actor, *permission)
+                .await?;
         }
     }
     Ok(())
@@ -900,48 +1272,16 @@ pub async fn observe_tenant_mailbox_candidates(
     let Some(tenant_doc_id) = find_tenant_doc_id(caller_access, node_did, tenant_id).await? else {
         return Ok((false, Vec::new(), Vec::new()));
     };
-    let doc_id_for_txn = tenant_doc_id.clone();
-    let caller_did = caller_access
-        .actor_did()
-        .as_deref()
-        .map(parse_did)
-        .transpose()?;
-    let owner =
-        ConfigAccess::transact_local_readonly(node, caller_did, "tenant.mailbox_owner", |txn| {
-            let doc_id = doc_id_for_txn.clone();
-            Box::pin(async move {
-                let owners = txn
-                    .document_owners("Tenant", std::slice::from_ref(&doc_id))
-                    .await?;
-                Ok::<_, ConfigClientError>(
-                    owners
-                        .into_iter()
-                        .find(|observed| observed.doc_id == doc_id && observed.visible)
-                        .and_then(|observed| observed.owner),
-                )
-            })
-        })
+    let runtime = parse_did(node_did)?;
+    let runtime_access = ConfigAccess::local_as(Arc::clone(node), runtime);
+    let rels = runtime_access
+        .list_document_relationships("Tenant", &tenant_doc_id)
         .await?;
-    let Some(owner_did) = owner else {
-        return Ok((false, Vec::new(), Vec::new()));
-    };
-    let context = defra_core::RequestContext::default().with_identity(Some(owner_did.to_string()));
-    let rels = crate::node_scope::ContextCalls::list_dac_relationships_as(
-        node.as_ref(),
-        &context,
-        "Tenant",
-        &tenant_doc_id,
-    )
-    .await
-    .map_err(|err| TenantError::Payload(err.to_string()))?;
     let mut designated = Vec::new();
     let mut owners = Vec::new();
     for rel in rels {
         if rel.relation == "mailbox_recipient" {
-            if actor_tenant_active(node, node_did, &rel.subject, Some(tenant_id))
-                .await
-                .unwrap_or(false)
-            {
+            if actor_tenant_active(node, node_did, &rel.subject, Some(tenant_id)).await? {
                 designated.push(rel.subject);
             }
         } else if rel.relation == "tenant_owner" {

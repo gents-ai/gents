@@ -344,7 +344,24 @@ async fn save_in_txn(
         .iter()
         .map(|(field, _)| field.clone())
         .collect::<Vec<_>>();
-    admit_tools_save(
+    let is_tenant_doc = candidate
+        .merged
+        .get("tenant_id")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|tid| !tid.is_empty());
+    let is_node_admin = if is_tenant_doc {
+        false
+    } else if let Some(allowed) = txn
+        .caller_holds_node_update(owner)
+        .await
+        .map_err(|err| OperationFailure::Other(err.into()))?
+    {
+        allowed
+    } else {
+        matches!(actor.actor, OperationActor::User) || actor.holds_catalog
+    };
+    admit_tenant_tools_save(
+        is_node_admin,
         actor,
         ToolsCandidate {
             groups: &groups,

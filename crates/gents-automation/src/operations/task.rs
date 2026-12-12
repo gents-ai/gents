@@ -125,6 +125,19 @@ pub async fn fire(
     if !options.args.is_object() {
         return Err(TaskOperationError::ArgsNotObject(options.args.clone()));
     }
+    if runnable.task.command.is_some() || !runnable.task.hooks.is_empty() {
+        if let Some(node) = access.local_node() {
+            let can_launch =
+                gents_store::identity::actor_holds_node_update(node, node_did, signer.did())
+                    .await
+                    .map_err(|error| passthrough(anyhow::Error::from(error)))?;
+            if !can_launch {
+                return Err(passthrough(anyhow::anyhow!(
+                    "command and hook Tasks require Node administrator standing (`nodes#update`)"
+                )));
+            }
+        }
+    }
     if runnable.task.command.is_some() {
         let has_args = options
             .args

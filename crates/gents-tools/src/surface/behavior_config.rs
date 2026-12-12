@@ -765,6 +765,11 @@ impl AgentToolSurfaceConfig {
     pub fn static_policy(&self) -> &ToolPolicySurface {
         &self.static_policy
     }
+
+    #[cfg(test)]
+    pub(super) fn self_config_config(&self) -> &super::SelfConfigToolConfig {
+        &self.self_config
+    }
 }
 
 impl Default for AgentToolSurfaceConfig {

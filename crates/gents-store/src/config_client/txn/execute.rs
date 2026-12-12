@@ -561,6 +561,8 @@ impl ConfigApplyTxn<'_> {
                 )
                 .await?
                 .map_err(native_relationship_error)?;
+                self.changed_relationships
+                    .store(true, std::sync::atomic::Ordering::Release);
                 Ok(())
             }
             TxnBackend::Http {
@@ -887,6 +889,8 @@ impl ConfigApplyTxn<'_> {
                 )
                 .await?
                 .map_err(native_relationship_error)?;
+                self.changed_relationships
+                    .store(true, std::sync::atomic::Ordering::Release);
                 if delete {
                     self.record_staged_revocation(
                         crate::config_client::relationship_fence::StagedRevocation {
@@ -947,6 +951,46 @@ impl ConfigApplyTxn<'_> {
             return Err(ConfigClientError::PermissionObservationMissing);
         }
         Ok(observed.into_iter().all(document_permission_granted))
+    }
+
+    /// Whether this transaction's actor holds ACP `nodes#update` on `node_did`
+    /// when backed by a local embedded node (`None` on remote HTTP transactions).
+    pub async fn caller_holds_node_update(&self, node_did: &str) -> Result<Option<bool>> {
+        if self.local_node().is_none() {
+            return Ok(None);
+        }
+        let Some(actor_did) = self.actor_did() else {
+            return Ok(Some(false));
+        };
+        let Ok(actor) = identity::Did::new(actor_did) else {
+            return Ok(Some(false));
+        };
+        let query = format!(
+            r#"{{ Node(filter: {{ node_did: {{ _eq: "{}" }} }}, limit: 1) {{ _docID }} }}"#,
+            crate::graphql::escape_graphql_string(node_did)
+        );
+        let response = self.execute(&query).await?;
+        let Some(node_doc_id) =
+            gents_protocol::graphql::graphql_rows_from_response(&response, "Node")
+                .first()
+                .and_then(|row| row.get("_docID"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        else {
+            return Ok(Some(false));
+        };
+        let allowed = self
+            .actor_holds_document_permission(
+                &actor,
+                "Node",
+                std::slice::from_ref(&node_doc_id),
+                defra_node::DocumentAccessMode::Named {
+                    permission: "update".to_owned(),
+                    node_permission: acp::nac::NodePermission::DocumentUpdate,
+                },
+            )
+            .await?;
+        Ok(Some(allowed))
     }
 
     /// Privileged access observation in this transaction's snapshot.

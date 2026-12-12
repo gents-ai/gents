@@ -41,7 +41,7 @@ pub use publication::{
     publication_guard_until, PLUGIN_PUBLICATION_WAIT_EVENT_TARGET, PUBLICATION_WAIT,
 };
 pub use tenant_ceiling::{
-    clamp_selection_to_tenant_ceiling, clamp_tools_to_tenant_ceiling, effective_tools_for_agent,
+    clamp_selection_to_tenant_ceiling, clamp_tools_to_tenant_ceiling,
     validate_tools_against_tenant_ceiling, ALLOWED_TENANT_SELF_CONFIG_CATEGORIES,
     NODE_ONLY_SELF_CONFIG_CATEGORIES,
 };

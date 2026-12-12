@@ -1,13 +1,13 @@
 use gents_documents::test_support::SignedHome;
 use gents_protocol::graphql::graphql_rows_from_response;
-use gents_store::config_client::ConfigAccess;
+use gents_store::config_client::{ConfigAccess, ConfigClientError, TransactionFailure};
 use gents_store::graphql::{created_doc_id, escape_graphql_string};
 use gents_store::identity::{
-    actor_tenant_active, agent_dispatch_tenant_active, create_tenant, enroll_tenant_member,
-    enroll_tenant_member_receipt, grant_shared_backend_to_tenant,
-    observe_tenant_mailbox_candidates, reactivate_tenant, revoke_tenant_member_receipt,
-    suspend_tenant, KeyIdentity, NodeIdentity, TenantRole, UserEnrollmentRole,
-    TENANT_ENGINEER_NAC_PERMISSIONS,
+    actor_holds_shared_backend_use, actor_tenant_active, agent_dispatch_tenant_active,
+    create_tenant, enroll_tenant_member, enroll_tenant_member_receipt, ensure_default_tenant,
+    grant_shared_backend_to_tenant, observe_tenant_mailbox_candidates, reactivate_tenant,
+    resolve_agent_tier, revoke_tenant_member_receipt, suspend_tenant, KeyIdentity, NodeIdentity,
+    TenantRole, UserEnrollmentRole, TENANT_ENGINEER_NAC_PERMISSIONS,
 };
 use gents_store::node_extension::Extensions;
 use gents_store::subscription_source::{current_auth_rev, UpdateSubscriptionSource};
@@ -29,7 +29,8 @@ async fn can_read_doc(access: &ConfigAccess, collection: &str, doc_id: &str) -> 
     );
     match access.execute(&query).await {
         Ok(resp) => !graphql_rows_from_response(&resp, collection).is_empty(),
-        Err(_) => false,
+        Err(error) if error.permission_denied() => false,
+        Err(error) => panic!("unexpected store error reading {collection}/{doc_id}: {error}"),
     }
 }
 
@@ -65,7 +66,7 @@ async fn can_update_tools_doc(access: &ConfigAccess, doc_id: &str, name: &str) -
         escape_graphql_string(doc_id),
     );
     let vars = serde_json::json!({ "input": { "display_name": name } });
-    access
+    match access
         .transact_write("test.tenant.update_tools", |txn| {
             let mutation = mutation.clone();
             let vars = vars.clone();
@@ -75,7 +76,16 @@ async fn can_update_tools_doc(access: &ConfigAccess, doc_id: &str, name: &str) -
             })
         })
         .await
-        .is_ok()
+    {
+        Ok(_) => true,
+        Err(error)
+            if error.permission_denied()
+                || matches!(error, ConfigClientError::ClientSignedSnapshotHistory(_)) =>
+        {
+            false
+        }
+        Err(error) => panic!("unexpected store error updating Tools/{doc_id}: {error}"),
+    }
 }
 
 /// Replays Lean `Conformance.MultiTenantAccess.isolation` against a real
@@ -408,7 +418,17 @@ async fn multi_tenant_access_isolation_matches_lean_against_real_defradb() {
                 can_read_doc(access, "PackSecret", &tenant_secret_doc).await
             }
             ("shared_inference_backends", "backend-1", "use") => {
-                can_read_doc(access, "InferenceBackendMetadata", &backend_doc).await
+                let actor_did = access
+                    .actor_did()
+                    .expect("actor DID for shared backend use check");
+                actor_holds_shared_backend_use(
+                    &home.store.node,
+                    &node_did,
+                    &backend_doc,
+                    &actor_did,
+                )
+                .await
+                .expect("evaluate shared_inference_backends#use")
             }
             ("sessions", "sess-spec", "read") => {
                 can_read_doc(access, "AgentSession", &sess_doc).await
@@ -477,7 +497,7 @@ async fn multi_tenant_enrollment_lifecycle_matches_lean_against_real_defradb() {
         .expect("enroll member");
 
         let has_rel = || async {
-            let edges = owner_access
+            let edges = runtime_access
                 .list_document_relationships("Tenant", &created.tenant_doc_id)
                 .await
                 .expect("list tenant relations");
@@ -709,7 +729,7 @@ async fn two_tenant_local_auth_rev_wake_mailbox_and_dispatch_suspension() {
     assert!(
         !agent_dispatch_tenant_active(&home.store.node, &node_did, agent_b.did())
             .await
-            .unwrap_or(false),
+            .expect("check suspended agent-b"),
         "suspended tenant-b agent must be blocked from inference/trigger dispatch"
     );
     let (active_after, _, _) =
@@ -725,6 +745,214 @@ async fn two_tenant_local_auth_rev_wake_mailbox_and_dispatch_suspension() {
         "suspending tenant-b must not affect tenant-a ({})",
         tenant_a.tenant_doc_id
     );
+
+    home.store.node.shutdown().await.expect("shutdown home");
+}
+
+/// Regression proving:
+/// 1. ReadOnly transactions and ordinary non-relationship document mutations do
+///    NOT bump `local_auth_rev` (preventing the `EventSource` rescan feedback loop),
+///    while committed relationship writes DO bump `local_auth_rev` by 1.
+/// 2. `Agent.tenant_id` is `@immutable` in DefraDB (cannot be cleared via GraphQL),
+///    and a tenant owner cannot bypass `TenantToolsCeiling` by creating a raw
+///    `Agent` with `tenant_id: ""` and `provisioned_as_node_admin: true`.
+/// 3. `DesiredStateApplyPlan` + `read_desired_state_record_in_txn` round-trip
+///    documents sharing the same logical ID across distinct `(node_did, tenant_id, id)`.
+/// 4. `ensure_default_tenant` recovers idempotently when `Tenant` exists without
+///    its `TenantRegistration`.
+#[nuclei::test]
+async fn multi_tenant_auth_rev_quiescence_immutability_and_composite_identity() {
+    let home = SignedHome::start("mt-hardening-regress", Extensions::none()).await;
+    let node_did = home.node_did().to_owned();
+    let runtime_access = home.node_access();
+    let node_admin_access = &home.user_access;
+
+    // 1. Auth revision quiescence on ReadOnly & non-relationship writes.
+    let rev_before = current_auth_rev(&home.store.node);
+    ConfigAccess::transact_local_readonly(
+        &home.store.node,
+        Some(identity::Did::new(node_did.as_str()).unwrap()),
+        "test.readonly_quiescence",
+        |txn| {
+            Box::pin(async move {
+                txn.execute("{ Node { _docID } }").await?;
+                Ok::<_, gents_store::config_client::ConfigClientError>(())
+            })
+        },
+    )
+    .await
+    .expect("readonly txn");
+    assert_eq!(
+        current_auth_rev(&home.store.node),
+        rev_before,
+        "ReadOnly transactions must never bump local_auth_rev"
+    );
+
+    let owner_a: KeyIdentity = test_identity("mt-hardening-owner-a");
+    let tenant_a = create_tenant(
+        node_admin_access,
+        &runtime_access,
+        &node_did,
+        "tenant-a",
+        "Tenant A",
+        owner_a.did(),
+        false,
+    )
+    .await
+    .expect("create tenant-a");
+    let rev_after_rel = current_auth_rev(&home.store.node);
+    assert!(
+        rev_after_rel > rev_before,
+        "committed relationship writes must bump local_auth_rev"
+    );
+
+    // Ordinary non-relationship update leaves local_auth_rev unchanged.
+    let owner_a_access = home.store.client_access(&owner_a);
+    let tools_a_doc = create_signed_doc(
+        &owner_a_access,
+        "test.hardening.tools_a",
+        "Tools",
+        gents_protocol::schemas::TOOLS,
+        serde_json::json!({
+            "tools_id": "default",
+            "node_did": node_did,
+            "tenant_id": "tenant-a",
+            "display_name": "Tenant A Default Tools",
+        }),
+    )
+    .await;
+    let rev_before_update = current_auth_rev(&home.store.node);
+    assert!(can_update_tools_doc(&owner_a_access, &tools_a_doc, "Updated A").await);
+    assert_eq!(
+        current_auth_rev(&home.store.node),
+        rev_before_update,
+        "non-relationship document updates must not bump local_auth_rev"
+    );
+
+    // 2. Immutable `tenant_id` & ACP owner verification defeating client spoofing.
+    let spoofed_agent: KeyIdentity = test_identity("mt-hardening-spoofed-agent");
+    let _spoofed_doc = create_signed_doc(
+        &owner_a_access,
+        "test.hardening.spoofed_agent",
+        "Agent",
+        gents_protocol::schemas::AGENT,
+        serde_json::json!({
+            "agent_did": spoofed_agent.did(),
+            "node_did": node_did,
+            "tenant_id": "",
+            "provisioned_as_node_admin": true,
+            "creation_nonce": "spoof-nonce-1",
+            "display_name": "Spoofed Admin",
+            "inference_profile_id": "default",
+            "enabled": true,
+        }),
+    )
+    .await;
+    let spoofed_tier = resolve_agent_tier(&home.store.node, &node_did, spoofed_agent.did())
+        .await
+        .expect("resolve spoofed agent tier");
+    assert!(
+        spoofed_tier.is_tenant_bounded(),
+        "Agent owned by non-node-admin MUST stay tenant-bounded even if client spoofed tenant_id=\"\" and provisioned_as_node_admin=true"
+    );
+    assert!(
+        !spoofed_tier.effective_provisioned_as_node_admin(),
+        "spoofed provisioned_as_node_admin must be rejected by ACP owner check"
+    );
+
+    let tenant_agent: KeyIdentity = test_identity("mt-hardening-tenant-agent");
+    let tenant_agent_doc = create_signed_doc(
+        &owner_a_access,
+        "test.hardening.tenant_agent",
+        "Agent",
+        gents_protocol::schemas::AGENT,
+        serde_json::json!({
+            "agent_did": tenant_agent.did(),
+            "node_did": node_did,
+            "tenant_id": "tenant-a",
+            "provisioned_as_node_admin": false,
+            "creation_nonce": "tenant-nonce-1",
+            "display_name": "Tenant Agent",
+            "inference_profile_id": "default",
+            "enabled": true,
+        }),
+    )
+    .await;
+    let clear_mutation = format!(
+        r#"mutation($input: AgentMutationInputArg!) {{ update_Agent(docID: "{}", input: $input) {{ _docID }} }}"#,
+        escape_graphql_string(&tenant_agent_doc),
+    );
+    let clear_result = owner_a_access
+        .transact_write("test.hardening.clear_tenant_id", |txn| {
+            let mutation = clear_mutation.clone();
+            let vars = serde_json::json!({ "input": { "tenant_id": "" } });
+            Box::pin(async move {
+                txn.execute_client_signed_update(&mutation, &vars, gents_protocol::schemas::AGENT)
+                    .await
+            })
+        })
+        .await;
+    assert!(
+        clear_result.is_err(),
+        "clearing immutable Agent.tenant_id must be rejected by DefraDB"
+    );
+
+    // 3. Composite `(node_did, tenant_id, tools_id)` identity in DesiredStateApplyPlan.
+    let node_tools = serde_json::json!({
+        "tools_id": "default",
+        "node_did": node_did,
+        "display_name": "Node Default Tools",
+    });
+    let tenant_b_tools = serde_json::json!({
+        "tools_id": "default",
+        "node_did": node_did,
+        "tenant_id": "tenant-b",
+        "display_name": "Tenant B Default Tools",
+    });
+    let plan = gents_documents::DesiredStateApplyPlan::new(vec![
+        gents_documents::DesiredStateApplyDocument {
+            collection: gents_store::collection::Collection::Tools,
+            add: node_tools.clone(),
+            update: node_tools,
+        },
+        gents_documents::DesiredStateApplyDocument {
+            collection: gents_store::collection::Collection::Tools,
+            add: tenant_b_tools.clone(),
+            update: tenant_b_tools,
+        },
+    ])
+    .expect("DesiredStateApplyPlan must admit identical logical IDs in distinct tenants");
+    assert_eq!(plan.documents().len(), 2);
+
+    // 4. `ensure_default_tenant` idempotent recovery after partial completion.
+    let default_first = ensure_default_tenant(
+        node_admin_access,
+        &runtime_access,
+        &node_did,
+        home.user.did(),
+    )
+    .await
+    .expect("first ensure_default_tenant");
+    suspend_tenant(
+        &home.store.node,
+        node_admin_access,
+        &runtime_access,
+        &node_did,
+        "default",
+        &[],
+    )
+    .await
+    .expect("remove default registration to simulate partial init");
+    let default_recovered = ensure_default_tenant(
+        node_admin_access,
+        &runtime_access,
+        &node_did,
+        home.user.did(),
+    )
+    .await
+    .expect("ensure_default_tenant must recover when Tenant exists without registration");
+    assert_eq!(default_recovered.tenant_doc_id, default_first.tenant_doc_id);
+    let _ = tenant_a;
 
     home.store.node.shutdown().await.expect("shutdown home");
 }

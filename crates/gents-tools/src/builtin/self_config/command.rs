@@ -712,6 +712,23 @@ impl ConfigCommandTool {
         self.categories.contains("node")
     }
 
+    pub(super) async fn caller_is_node_admin(&self) -> Result<bool> {
+        let Ok(access) = self.core.access() else {
+            return Ok(false);
+        };
+        let Some(node) = access.local_node() else {
+            return Ok(self.holds_catalog_grant());
+        };
+        let Some(actor_did) = access.actor_did() else {
+            return Ok(false);
+        };
+        Ok(
+            gents_store::identity::actor_holds_node_update(node, &self.node_did, &actor_did)
+                .await
+                .unwrap_or(false),
+        )
+    }
+
     /// The attempt the committing write carries, with the embedder a new
     /// problem needs. A preview stages nothing.
     pub(super) async fn experience_attempt(

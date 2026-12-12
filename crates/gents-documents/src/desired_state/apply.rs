@@ -75,18 +75,6 @@ pub async fn grant_selected_self_configuration(
     Ok(())
 }
 
-/// Lean `SelfConfig.provisionEngineer` (Tier-1 `AdminEngineer` `sudo` tier):
-/// grants self-configuration of its selected documents, `nodes#administrator`,
-/// and (when a default `Tenant` exists on `node_did`) `tenants#administrator`
-/// on that default tenant.
-pub async fn provision_engineer(
-    txn: &ConfigApplyTxn<'_>,
-    node_did: &str,
-    agent_did: &str,
-) -> Result<()> {
-    provision_admin_engineer(txn, node_did, agent_did).await
-}
-
 /// Tier-1 `AdminEngineer` (`sudo`) provisioning: grants selected self-config,
 /// `nodes#administrator`, and default-tenant `tenants#administrator` if present.
 pub async fn provision_admin_engineer(
@@ -300,7 +288,13 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
         .iter()
         .map(|document| {
             let (owner, id) = document_identity(document.collection, &document.add)?;
-            Ok((document.collection, owner.to_owned(), id.to_owned()))
+            let tenant_id = super::plan::document_tenant_id(document.collection, &document.add);
+            Ok((
+                document.collection,
+                owner.to_owned(),
+                tenant_id.to_owned(),
+                id.to_owned(),
+            ))
         })
         .collect::<Result<Vec<_>>>()?;
     let mut existing_documents = read_identity_records(txn, &document_identities).await?;
@@ -312,8 +306,13 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
     let mut created_callback_bindings = Vec::new();
     for document in plan.documents() {
         let (owner, id) = document_identity(document.collection, &document.add)?;
-        let existing =
-            existing_documents.remove(&(document.collection, owner.to_owned(), id.to_owned()));
+        let tenant_id = super::plan::document_tenant_id(document.collection, &document.add);
+        let existing = existing_documents.remove(&(
+            document.collection,
+            owner.to_owned(),
+            tenant_id.to_owned(),
+            id.to_owned(),
+        ));
         let changed = existing
             .as_ref()
             .is_none_or(|(_, current)| current != &document.update);
@@ -364,6 +363,33 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
                 ),
                 {
                     let mut add = document.add.clone();
+                    if document.collection == Collection::Agent {
+                        let requested_admin = add
+                            .get("provisioned_as_node_admin")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false);
+                        let is_tenant_bound = !tenant_id.is_empty();
+                        if requested_admin {
+                            anyhow::ensure!(
+                                !is_tenant_bound,
+                                "tenant-scoped Agent cannot set provisioned_as_node_admin = true"
+                            );
+                            if let Some(can_update) = txn.caller_holds_node_update(owner).await? {
+                                anyhow::ensure!(
+                                    can_update,
+                                    "provisioned_as_node_admin requires ACP nodes#update standing"
+                                );
+                            }
+                        }
+                        if is_tenant_bound {
+                            if let Some(object) = add.as_object_mut() {
+                                object.insert(
+                                    "provisioned_as_node_admin".to_owned(),
+                                    serde_json::Value::Bool(false),
+                                );
+                            }
+                        }
+                    }
                     if let Some(object) = add.as_object_mut() {
                         object.insert("updated_at".to_owned(), txn.pack_timestamp("document").await?.into());
                         if super::projection::collection_supports_tenant_id(document.collection)
@@ -687,13 +713,32 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
     let removal_identities = plan
         .removals()
         .iter()
-        .map(|(collection, owner, id)| (*collection, owner.clone(), id.clone()))
+        .map(|(collection, owner, id)| {
+            (
+                *collection,
+                owner.clone(),
+                gents_store::identity::DEFAULT_TENANT_ID.to_owned(),
+                id.clone(),
+            )
+        })
         .collect::<Vec<_>>();
     let mut existing_removals = read_identity_records(txn, &removal_identities).await?;
     for (collection, owner, id) in plan.removals() {
-        if let Some((doc_id, _)) =
-            existing_removals.remove(&(*collection, owner.clone(), id.clone()))
-        {
+        let removed = existing_removals
+            .remove(&(
+                *collection,
+                owner.clone(),
+                gents_store::identity::DEFAULT_TENANT_ID.to_owned(),
+                id.clone(),
+            ))
+            .or_else(|| {
+                let matching_key = existing_removals
+                    .keys()
+                    .find(|(c, o, _, i)| c == collection && o == owner && i == id)
+                    .cloned();
+                matching_key.and_then(|key| existing_removals.remove(&key))
+            });
+        if let Some((doc_id, _)) = removed {
             if *collection == Collection::InferenceBackend {
                 semantics
                     .remove_inference_backend(txn, &doc_id, owner, id)

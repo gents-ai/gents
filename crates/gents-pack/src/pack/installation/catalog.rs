@@ -53,28 +53,19 @@ pub async fn readable_pack_installations(
     let records = response["data"]["PackInstallation"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("reading pack installation records"))?;
-    let mut out = Vec::with_capacity(records.len());
+    let mut by_coordinate: BTreeMap<String, ReadablePackInstallation> = BTreeMap::new();
     for record in records {
         let coordinate = super::required_record_field_str(record, "coordinate")?;
         let version = super::required_record_field_str(record, "version")?;
         let digest = super::required_record_field_str(record, "digest")?;
         let plugin_store = super::is_plugin_store_row(record);
-        let plugins = record
-            .get("plugins")
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(|item| {
-                        item.as_str().map(str::to_owned).or_else(|| {
-                            item.get("plugin")
-                                .and_then(Value::as_str)
-                                .map(str::to_owned)
-                        })
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let (namespace, _) = crate::pack::registry::split_pack_coordinate(coordinate);
+        let installed_plugins: Vec<super::InstalledPackPlugin> =
+            super::decode_record_field(record, "plugins", owner, coordinate)?;
+        let plugins = installed_plugins
+            .into_iter()
+            .map(|plugin| format!("{namespace}/{}", plugin.name))
+            .collect::<Vec<_>>();
         let public_record = serde_json::json!({
             "coordinate": coordinate,
             "version": version,
@@ -83,16 +74,27 @@ pub async fn readable_pack_installations(
             "source": record["source"],
             "source_history": record["source_history"],
         });
-        out.push(ReadablePackInstallation {
-            coordinate: coordinate.to_owned(),
-            version: version.to_owned(),
-            digest: digest.to_owned(),
-            plugin_store,
-            plugins,
-            record: public_record,
-        });
+        if let Some(existing) = by_coordinate.get_mut(coordinate) {
+            for plugin in plugins {
+                if !existing.plugins.contains(&plugin) {
+                    existing.plugins.push(plugin);
+                }
+            }
+        } else {
+            by_coordinate.insert(
+                coordinate.to_owned(),
+                ReadablePackInstallation {
+                    coordinate: coordinate.to_owned(),
+                    version: version.to_owned(),
+                    digest: digest.to_owned(),
+                    plugin_store,
+                    plugins,
+                    record: public_record,
+                },
+            );
+        }
     }
-    Ok(out)
+    Ok(by_coordinate.into_values().collect())
 }
 
 /// The packs installed on `owner`, by coordinate. A document pack is read from

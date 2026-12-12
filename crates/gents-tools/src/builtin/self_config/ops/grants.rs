@@ -153,22 +153,27 @@ pub(crate) async fn guard_reselection_keeps_grants_in_txn(
             .get("tenant_id")
             .and_then(Value::as_str)
             .is_some_and(|tid| !tid.is_empty());
-        if is_tenant_scoped {
-            let mut normalized = Value::Object(after_map.clone());
-            if let Some(obj) = normalized.as_object_mut() {
-                obj.remove("tenant_id");
-                obj.remove("updated_at");
-            }
-            if let Ok(tools) = serde_json::from_value::<gents_documents::Tools>(normalized) {
-                if let Err(violations) =
-                    crate::surface::validate_tools_against_tenant_ceiling(&tools)
-                {
-                    anyhow::bail!(
-                        "{field} {:?} selects Tools exceeding the tenant tool ceiling: {}",
-                        after.as_deref().unwrap_or_default(),
-                        violations.join("; ")
-                    );
-                }
+        let caller_is_node_admin = txn
+            .caller_holds_node_update(owner)
+            .await
+            .unwrap_or(Some(false))
+            .unwrap_or(true);
+        if is_tenant_scoped || !caller_is_node_admin {
+            let normalized =
+                gents_documents::strip_tenant_metadata(&Value::Object(after_map.clone()));
+            let tools: gents_documents::Tools =
+                serde_json::from_value(normalized).with_context(|| {
+                    format!(
+                        "{field} {:?} selects Tools that failed tenant ceiling decode validation",
+                        after.as_deref().unwrap_or_default()
+                    )
+                })?;
+            if let Err(violations) = crate::surface::validate_tools_against_tenant_ceiling(&tools) {
+                anyhow::bail!(
+                    "{field} {:?} selects Tools exceeding the tenant tool ceiling: {}",
+                    after.as_deref().unwrap_or_default(),
+                    violations.join("; ")
+                );
             }
         }
     }

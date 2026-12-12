@@ -263,24 +263,6 @@ pub fn clamp_tools_to_tenant_ceiling(tools: &Tools) -> Tools {
     }
 }
 
-/// Effective `Tools` selection matching Lean
-/// `SelfConfig.TenantToolsCeiling.effectiveToolSurface`: returns unclamped
-/// `tools` ONLY when all three hold (`provisioned_as_node_admin`,
-/// `holds_node_update`, `tools_is_node_tier`); otherwise ALWAYS clamps through
-/// `clamp_tools_to_tenant_ceiling`.
-pub fn effective_tools_for_agent(
-    tools: &Tools,
-    provisioned_as_node_admin: bool,
-    holds_node_update: bool,
-    tools_is_node_tier: bool,
-) -> Tools {
-    if provisioned_as_node_admin && holds_node_update && tools_is_node_tier {
-        tools.clone()
-    } else {
-        clamp_tools_to_tenant_ceiling(tools)
-    }
-}
-
 /// Clamp an already-resolved `ResolvedToolSelection` to the pure-DB tenant
 /// ceiling (Consumer #2 in the live agent runtime snapshot builder).
 pub fn clamp_selection_to_tenant_ceiling(
@@ -381,15 +363,19 @@ pub fn clamp_selection_to_tenant_ceiling(
 
 #[cfg(test)]
 mod conformance {
+    use std::collections::BTreeSet;
+
     use gents_documents::{
         BashMode, BashTools, BuiltInTools, FileToolMode, FileTools, HostTools, SelfConfigTools,
-        Tools,
     };
+    use gents_protocol::operations::document::OperationActor;
     use gents_store::config_client::NodePermission;
-    use gents_store::local::tool_permission_projection::project_tenant_bounded_permissions;
-    use gents_store::local::ProjectedOperationSource;
+    use gents_store::local::tool_permission_projection::tenant_bounded_operation_allowed;
+    use gents_store::local::ToolSourcePolicy;
 
-    use super::{effective_tools_for_agent, validate_tools_against_tenant_ceiling};
+    use crate::builtin::self_config::tools_operation::{
+        admit_tenant_tools_save, ToolsActor, ToolsCandidate,
+    };
     use crate::surface::{AgentToolSurfaceConfig, ToolCeiling};
 
     #[test]
@@ -400,7 +386,8 @@ mod conformance {
         let ceiling = ToolCeiling::readwrite(temp_dir.path().to_path_buf());
 
         fam::replay(|case: &fam::CeilingCaseInput| {
-            let mut candidate = gents_documents::tenant_engineer_tools("did:key:node", "tools-a");
+            let stored = gents_documents::tenant_engineer_tools("did:key:node", "tools-a");
+            let mut candidate = stored.clone();
             candidate.host = Some(HostTools {
                 files: case.request_host_files.then_some(FileTools {
                     mode: FileToolMode::ReadWrite,
@@ -433,20 +420,46 @@ mod conformance {
                 enable_pack_authority: Some(false),
             });
 
-            // Consumer #1: ToolsSave admission check.
-            let save_admitted = if case.is_node_admin {
-                true
-            } else {
-                validate_tools_against_tenant_ceiling(&candidate).is_ok()
-            };
+            // Consumer #1: REAL `admit_tenant_tools_save` production owner.
+            let stored_map = serde_json::to_value(&stored)
+                .expect("serialize stored tools")
+                .as_object()
+                .cloned()
+                .expect("stored tools map");
+            let merged_value = serde_json::to_value(&candidate).expect("serialize candidate tools");
+            let merged_map = merged_value
+                .as_object()
+                .cloned()
+                .expect("candidate tools map");
+            let groups = vec![
+                "host".to_owned(),
+                "built_ins".to_owned(),
+                "self_config".to_owned(),
+            ];
+            let allow_drop = BTreeSet::new();
+            let save_admitted = admit_tenant_tools_save(
+                case.is_node_admin,
+                &ToolsActor {
+                    actor: OperationActor::User,
+                    agent_held: Default::default(),
+                    holds_catalog: case.is_node_admin,
+                    installed: None,
+                },
+                ToolsCandidate {
+                    groups: &groups,
+                    allow_drop: &allow_drop,
+                    shared_acknowledged: true,
+                    stored: Some(&stored_map),
+                    merged: &merged_map,
+                    agents: &[],
+                    own_control: Ok(()),
+                },
+            )
+            .expect("admit_tenant_tools_save")
+            .is_ok();
 
-            // Consumer #2: Runtime tool surface clamp (pure + AgentToolSurfaceConfig).
-            let effective: Tools = effective_tools_for_agent(
-                &candidate,
-                case.is_node_admin,
-                case.is_node_admin,
-                case.is_node_admin,
-            );
+            // Consumer #2: REAL `AgentToolSurfaceConfig::from_tools_documents_for_tier`
+            // production runtime surface + `explain_with_runtime` menu.
             let surface = AgentToolSurfaceConfig::from_tools_documents_for_tier(
                 "eng-a",
                 &candidate,
@@ -461,67 +474,43 @@ mod conformance {
                 .explain_with_runtime(false, "eng-a", &Default::default())
                 .tool_names;
 
-            // Consumer #3: Native DefraDB permission projection + stale grant revocation.
-            let mut wanted = Vec::new();
-            if case.request_schema_node_wide {
-                wanted.push(ProjectedOperationSource {
-                    purpose: "schema",
-                    permission: NodePermission::CollectionPatch,
-                });
-            }
-            let delta = project_tenant_bounded_permissions(
-                case.is_node_admin,
-                &wanted,
-                &[
-                    NodePermission::CollectionPatch,
-                    NodePermission::DocumentRead,
-                ],
-            );
+            let effective_host_bash = tool_names.iter().any(|name| name == "bash");
+            let effective_host_files = tool_names.iter().any(|name| name == "read");
+            let effective_p2p = surface.static_policy().p2p_read;
+            let effective_external_import = surface.static_policy().external_import;
+            let effective_pack_install = surface.self_config_config().enable_pack_install;
+            let effective_categories = case
+                .request_categories
+                .iter()
+                .filter(|cat| {
+                    surface
+                        .self_config_config()
+                        .categories
+                        .contains(cat.as_str())
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            let effective_provider_limits = if case.request_provider_limits {
+                tool_names.iter().any(|name| name == "provider_limits")
+            } else {
+                false
+            };
 
-            let effective_host_bash = effective
-                .host
-                .as_ref()
-                .and_then(|h| h.bash.as_ref())
-                .is_some_and(|b| b.mode != BashMode::Off);
-            let effective_host_files = effective
-                .host
-                .as_ref()
-                .and_then(|h| h.files.as_ref())
-                .is_some_and(|f| f.mode != FileToolMode::Off);
-            let effective_p2p = effective
-                .built_ins
-                .as_ref()
-                .and_then(|b| b.enable_p2p_tool)
-                .unwrap_or(false);
-            let effective_external_import = effective
-                .built_ins
-                .as_ref()
-                .and_then(|b| b.enable_external_import_tool)
-                .unwrap_or(false);
-            let effective_pack_install = effective
-                .self_config
-                .as_ref()
-                .and_then(|sc| sc.enable_pack_install)
-                .unwrap_or(false);
-            let effective_categories = effective
-                .self_config
-                .as_ref()
-                .and_then(|sc| sc.self_config_categories.clone())
-                .unwrap_or_default();
-            let effective_provider_limits = tool_names.iter().any(|name| name == "provider_limits");
-
-            assert_eq!(
-                effective_host_bash,
-                tool_names.iter().any(|name| name == "bash"),
-                "{}: bash tool menu disagrees with effective_tools_for_agent",
-                case.name
-            );
-            assert_eq!(
-                effective_host_files,
-                tool_names.iter().any(|name| name == "read"),
-                "{}: file tool menu disagrees with effective_tools_for_agent",
-                case.name
-            );
+            // Consumer #3: REAL `ToolCeiling::node_operation_sources` +
+            // `tenant_bounded_operation_allowed` (the exact production pair
+            // called inside `ToolPermissionProjection::build_evaluated_agent`).
+            let tenant_bounded = !case.is_node_admin;
+            let projected_sources = ceiling
+                .node_operation_sources(&merged_value, &[])
+                .expect("compute node operation sources");
+            let projects_schema_change = projected_sources.iter().any(|source| {
+                source.permission == NodePermission::CollectionPatch
+                    && (!tenant_bounded || tenant_bounded_operation_allowed(source))
+            });
+            // `ToolPermissionProjection::reconcile_tool_sources_full` revokes
+            // every previously-projected permission not in `desired` outside
+            // `AgentBaseline` (`CollectionPatch` is not in `AgentBaseline`).
+            let revokes_stale_schema_change = !projects_schema_change;
 
             fam::CeilingCaseOutcome {
                 save_admitted,
@@ -532,10 +521,8 @@ mod conformance {
                 effective_provider_limits,
                 effective_pack_install,
                 effective_categories,
-                projects_schema_change: delta.granted.contains(&NodePermission::CollectionPatch),
-                revokes_stale_schema_change: delta
-                    .revoked
-                    .contains(&NodePermission::CollectionPatch),
+                projects_schema_change,
+                revokes_stale_schema_change,
             }
         });
     }

@@ -129,7 +129,12 @@ impl ConfigApplyTxn<'_> {
                         definitely_not_committed: false,
                     }),
                     Ok(Ok(())) => {
-                        crate::subscription_source::bump_local_auth_rev(node);
+                        if self
+                            .changed_relationships
+                            .load(std::sync::atomic::Ordering::Acquire)
+                        {
+                            crate::subscription_source::bump_local_auth_rev(node);
+                        }
                         #[cfg(any(test, feature = "test-fixtures"))]
                         if post_commit_receipt_loss_for_test(self.operation) {
                             return Err(CommitFailure {

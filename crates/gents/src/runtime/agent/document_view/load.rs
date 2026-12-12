@@ -1,4 +1,4 @@
-use super::{DocumentRecord, DocumentRuntimeView};
+use super::{DocumentRecord, DocumentRuntimeView, TenantScopedMap};
 use anyhow::{Context, Result};
 use defra_node::Node as EmbeddedNode;
 use gents_documents::{config_projection, PlacementDocument, PlacementDocuments};
@@ -72,24 +72,26 @@ pub(crate) async fn load_document_runtime_view_as(
                 let mut view = DocumentRuntimeView {
                     node: principal,
                     default_selection: decode
-                        .records(Collection::DefaultAgentSelection)?
-                        .remove(&owner),
+                        .scoped_records(Collection::DefaultAgentSelection)?
+                        .remove_scoped(gents_store::identity::DEFAULT_TENANT_ID, &owner),
                     agents: decode.records(Collection::Agent)?,
-                    contexts: decode.records(Collection::AgentContext)?,
-                    compactions: decode.records(Collection::Compaction)?,
-                    tools: decode.records(Collection::Tools)?,
-                    agent_targets: decode.records(Collection::AgentTarget)?,
-                    skills: decode.records(Collection::Skill)?,
-                    datastore_tool_surfaces: decode.records(Collection::DatastoreToolSurface)?,
-                    inference_profiles: decode.records(Collection::InferenceProfile)?,
-                    inference_sampling: decode.records(Collection::InferenceSampling)?,
-                    inference_execution: decode.records(Collection::InferenceExecution)?,
-                    inference_retry_policies: decode.records(Collection::InferenceRetryPolicy)?,
+                    contexts: decode.scoped_records(Collection::AgentContext)?,
+                    compactions: decode.scoped_records(Collection::Compaction)?,
+                    tools: decode.scoped_records(Collection::Tools)?,
+                    agent_targets: decode.scoped_records(Collection::AgentTarget)?,
+                    skills: decode.scoped_records(Collection::Skill)?,
+                    datastore_tool_surfaces: decode
+                        .scoped_records(Collection::DatastoreToolSurface)?,
+                    inference_profiles: decode.scoped_records(Collection::InferenceProfile)?,
+                    inference_sampling: decode.scoped_records(Collection::InferenceSampling)?,
+                    inference_execution: decode.scoped_records(Collection::InferenceExecution)?,
+                    inference_retry_policies: decode
+                        .scoped_records(Collection::InferenceRetryPolicy)?,
                     backends: decode.records(Collection::InferenceBackend)?,
-                    tasks: decode.records(Collection::Task)?,
-                    schedules: decode.records(Collection::Schedule)?,
-                    triggers: decode.records(Collection::Trigger)?,
-                    event_sources: decode.records(Collection::EventSource)?,
+                    tasks: decode.scoped_records(Collection::Task)?,
+                    schedules: decode.scoped_records(Collection::Schedule)?,
+                    triggers: decode.scoped_records(Collection::Trigger)?,
+                    event_sources: decode.scoped_records(Collection::EventSource)?,
                     tool_services: decode.records(Collection::ToolServiceRegistry)?,
                     backend_observations: RapidHashMap::new(),
                     unknown_kind_backends: decode.unknown_kind_backends,
@@ -180,6 +182,29 @@ impl ViewDecoder<'_> {
     where
         T: DeserializeOwned,
     {
+        let scoped = decode_collection_records_with_bodies(
+            self.data,
+            self.owner,
+            collection,
+            &mut self.unknown_kind_backends,
+            Some(&mut self.bodies),
+        )?;
+        let mut out = RapidHashMap::new();
+        for ((_, id), record) in scoped.0 {
+            anyhow::ensure!(
+                out.insert(id.clone(), record).is_none(),
+                "ambiguous {} reference {id:?} for {:?}",
+                collection.graphql_type(),
+                self.owner
+            );
+        }
+        Ok(out)
+    }
+
+    fn scoped_records<T>(&mut self, collection: Collection) -> Result<TenantScopedMap<T>>
+    where
+        T: DeserializeOwned,
+    {
         decode_collection_records_with_bodies(
             self.data,
             self.owner,
@@ -197,8 +222,13 @@ fn collection_query_root(owner: &str, collection: Collection) -> Result<String> 
     } else {
         config_projection(collection, None)?.0
     };
+    let tenant_field = if gents_documents::collection_supports_tenant_id(collection) {
+        "tenant_id "
+    } else {
+        ""
+    };
     Ok(format!(
-        "{name}(filter: {{node_did: {{_eq: \"{}\"}}}}) {{ _docID _version {{ cid height fieldName }} {} }}",
+        "{name}(filter: {{node_did: {{_eq: \"{}\"}}}}) {{ _docID _version {{ cid height fieldName }} {tenant_field}{} }}",
         escape_graphql_string(owner),
         fields.join(" ")
     ))
@@ -209,7 +239,7 @@ pub(super) fn decode_collection_records<T>(
     owner: &str,
     collection: Collection,
     unknown_kinds: &mut RapidHashMap<String, String>,
-) -> Result<RapidHashMap<String, DocumentRecord<T>>>
+) -> Result<TenantScopedMap<T>>
 where
     T: DeserializeOwned,
 {
@@ -222,7 +252,7 @@ fn decode_collection_records_with_bodies<T>(
     collection: Collection,
     unknown_kinds: &mut RapidHashMap<String, String>,
     mut bodies: Option<&mut PlacementDocuments>,
-) -> Result<RapidHashMap<String, DocumentRecord<T>>>
+) -> Result<TenantScopedMap<T>>
 where
     T: DeserializeOwned,
 {
@@ -231,7 +261,7 @@ where
         .and_then(|data| data.get(name))
         .and_then(serde_json::Value::as_array)
         .with_context(|| format!("{name} query did not return rows"))?;
-    let mut result = RapidHashMap::new();
+    let mut result = TenantScopedMap::new();
     for row in rows {
         let version =
             gents_store::graphql::document_composite_version(row, "runtime configuration")?
@@ -248,6 +278,11 @@ where
             .and_then(|id| id.as_str().map(str::to_owned))
             .context("config row missing physical ID")?;
         anyhow::ensure!(!doc_id.is_empty(), "config row has empty physical ID");
+        let tenant_id = row
+            .as_object_mut()
+            .and_then(|obj| obj.remove("tenant_id"))
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_else(|| gents_store::identity::DEFAULT_TENANT_ID.to_owned());
         anyhow::ensure!(
             row.get("node_did").and_then(serde_json::Value::as_str) == Some(owner),
             "foreign {name} row escaped owner filter"
@@ -277,27 +312,31 @@ where
         let canonical = canonical.context("missing canonical config")?;
         let value = decode_record(name, &id, &canonical)?;
         if let Some(bodies) = bodies.as_deref_mut() {
-            bodies.insert(
-                (collection, id.clone()),
-                PlacementDocument {
-                    doc_id: doc_id.clone(),
-                    head: version.clone(),
-                    value: canonical,
-                },
-            );
+            if tenant_id.is_empty() {
+                bodies.insert(
+                    (collection, id.clone()),
+                    PlacementDocument {
+                        doc_id: doc_id.clone(),
+                        head: version.clone(),
+                        value: canonical,
+                    },
+                );
+            }
         }
         anyhow::ensure!(
             result
-                .insert(
+                .insert_scoped(
+                    tenant_id.clone(),
                     id.clone(),
                     DocumentRecord {
                         doc_id,
+                        tenant_id: tenant_id.clone(),
                         value,
                         version: Some(version)
                     }
                 )
                 .is_none(),
-            "ambiguous {name} reference {id:?} for {owner:?}"
+            "ambiguous {name} reference {id:?} for {owner:?} in tenant {tenant_id:?}"
         );
     }
     Ok(result)

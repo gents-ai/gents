@@ -5992,13 +5992,34 @@ def householdRefinementMatrix : List (String × String × List String) :=
   , ("source_files", "sfile", ["read", "update", "delete"])
   , ("source_receipts", "srcpt", ["read", "update", "delete"]) ]
 
-/-- Every single resource of `Household.policy` (all 31 legacy families plus
-the multi-tenant resources merged into `Household.policy`!) is covered either by
-`householdRefinementMatrix` or directly by `tenantPolicy`. -/
+/-- Multi-tenant resources introduced into `Household.policy` alongside the 31
+legacy single-tenant resources. Each has its own dedicated multi-tenant policy
+definition in `tenantPolicy` and is verified by `multi_tenant_isolation_holds`,
+`tenant_secret_runtime_custody_holds`, and `shared_inference_backend_acl_holds`
+rather than the legacy single-tenant Household refinement matrix. -/
+def multiTenantOnlyResources : List String :=
+  [ "tenant_registrations"
+  , "tenants"
+  , "tenant_default_agent_selections"
+  , "tenant_configuration"
+  , "tenant_pack_approvals"
+  , "tenant_workspace_roots"
+  , "tenant_source_workspaces"
+  , "tenant_secret_configuration"
+  , "tenant_agents"
+  , "shared_inference_backends" ]
+
+/-- `Household.policy` partitions cleanly into the 31 legacy resources verified
+by `single_tenant_refines_household` plus the 10 explicit multi-tenant resources
+verified by the multi-tenant isolation theorems (and every one of those 10 is
+present in `tenantPolicy` and disjoint from `householdRefinementMatrix`). -/
 theorem refinement_matrix_covers_all_household_resources :
     Identity.Household.policy.all (fun r =>
       householdRefinementMatrix.any (fun entry => entry.1 == r.name) ||
-      tenantPolicy.any (fun tr => tr.name == r.name)) = true := by
+      multiTenantOnlyResources.contains r.name) = true ∧
+    multiTenantOnlyResources.all (fun name =>
+      tenantPolicy.any (fun tr => tr.name == name) &&
+      !householdRefinementMatrix.any (fun entry => entry.1 == name)) = true := by
   decide
 
 /-- **Theorem 4 (`single_tenant_refines_household`):** Across ALL 31 resource

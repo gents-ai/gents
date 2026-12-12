@@ -257,7 +257,7 @@ pub(super) async fn install_with_runtime_workspace(
             let agent_did = &agent_did;
             Box::pin(async move {
                 if engineer {
-                    gents_documents::provision_engineer(txn, node_did, agent_did).await
+                    gents_documents::provision_admin_engineer(txn, node_did, agent_did).await
                 } else {
                     gents_documents::grant_selected_self_configuration(txn, node_did, agent_did)
                         .await

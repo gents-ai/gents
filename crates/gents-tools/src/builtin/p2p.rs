@@ -157,11 +157,13 @@ impl P2pTool {
         Ok(identity)
     }
 
-    async fn ensure_node_administrator(&self, actor: &dyn NodeIdentity) -> Result<()> {
+    async fn ensure_node_administrator(&self, node_actor: &dyn NodeIdentity) -> Result<()> {
         let standing_access = if let Some(approver) = self.approver.as_ref() {
             Some(approver.clone())
         } else if let Some(agent) = self.agent.as_ref() {
-            if agent.did() != actor.did() {
+            // `node_actor` is the hosting Node DID (checked by `self.actor()`).
+            // Any distinct calling Agent MUST hold ACP `nodes#administrator`.
+            if agent.did() != node_actor.did() {
                 Some(gents_store::config_client::ConfigAccess::local_as(
                     self.node.clone(),
                     identity::Did::new(agent.did())?,
@@ -175,7 +177,7 @@ impl P2pTool {
         if let Some(decider) = standing_access.as_ref() {
             let standing = gents_store::identity::EnrollmentStanding {
                 decider,
-                node: actor,
+                node: node_actor,
             };
             gents_store::identity::verify_node_administrator_standing(&standing)
                 .await

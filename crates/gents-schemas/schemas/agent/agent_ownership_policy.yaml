@@ -434,7 +434,7 @@ resources:
         types: [actor]
       - name: administrator
         types: [actor, nodes->owner, nodes->administrator, tenants->tenant_owner]
-        manages: [parent, tenant_parent, reader, session_writer, administrator, executor, config_writer, memory_reader, memory_fact_reader]
+        manages: [reader, session_writer, administrator, executor, config_writer, memory_reader, memory_fact_reader]
       - name: executor
         types: [actor]
         manages: [memory_reader]

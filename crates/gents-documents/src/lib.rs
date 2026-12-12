@@ -87,7 +87,8 @@ pub use desired_state::plan::{
 };
 pub use desired_state::projection::canonical_struct_fields;
 pub use desired_state::projection::{
-    config_projection, desired_state_document_digest, strip_tenant_metadata,
+    collection_supports_tenant_id, config_projection, desired_state_document_digest,
+    strip_tenant_metadata,
 };
 pub use desired_state::read::read_desired_state_document_in_txn;
 pub use desired_state::read::read_record as read_desired_state_record_in_txn;
@@ -98,8 +99,7 @@ pub use desired_state::validate::{
 };
 pub use desired_state::{
     apply_desired_state_plan, grant_node_administration, grant_selected_self_configuration,
-    provision_admin_engineer, provision_engineer, provision_tenant_engineer,
-    revoke_node_administration,
+    provision_admin_engineer, provision_tenant_engineer, revoke_node_administration,
 };
 pub use desired_state::{
     apply_desired_state_plan_with_node_binding, configuration_node_doc, ConfigurationNodeBinding,

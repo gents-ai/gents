@@ -21,6 +21,7 @@ pub(super) fn resolve_automation(
     let mut trigger_tasks: RapidHashMap<String, ResolvedTask> = RapidHashMap::new();
     for trigger_record in view.triggers.values() {
         let trigger = &trigger_record.value;
+        let trigger_tenant = trigger_record.tenant_id.as_str();
         let trigger_id = trigger.trigger_id.clone();
 
         if !trigger.enabled {
@@ -33,12 +34,16 @@ pub(super) fn resolve_automation(
             unavailable_triggers.insert(trigger_id.clone());
             continue;
         }
-        let Some(task_record) = view.tasks.get(task_id) else {
+        let Some(task_record) = view.tasks.get_for_tenant(trigger_tenant, task_id) else {
             unavailable_triggers.insert(trigger_id.clone());
             continue;
         };
         let task = &task_record.value;
         if !task.enabled {
+            unavailable_triggers.insert(trigger_id.clone());
+            continue;
+        }
+        if !trigger_tenant.is_empty() && (task.command.is_some() || !task.hooks.is_empty()) {
             unavailable_triggers.insert(trigger_id.clone());
             continue;
         }
@@ -57,6 +62,10 @@ pub(super) fn resolve_automation(
             unavailable_triggers.insert(trigger_id.clone());
             continue;
         };
+        if behavior_record.tenant_id != trigger_tenant {
+            unavailable_triggers.insert(trigger_id.clone());
+            continue;
+        }
         if !behavior_record.value.enabled {
             unavailable_triggers.insert(trigger_id.clone());
             continue;
@@ -70,6 +79,7 @@ pub(super) fn resolve_automation(
 
     for trigger_record in view.triggers.values() {
         let trigger = &trigger_record.value;
+        let trigger_tenant = trigger_record.tenant_id.as_str();
         let trigger_id = trigger.trigger_id.clone();
         if unavailable_triggers.contains(&trigger_id) {
             match &trigger.source {
@@ -92,6 +102,7 @@ pub(super) fn resolve_automation(
             gents_documents::TriggerSource::Schedule { schedule_id } => {
                 match resolve_schedule_trigger(
                     view,
+                    trigger_tenant,
                     schedule_id,
                     &trigger_record.doc_id,
                     &trigger_id,
@@ -109,6 +120,7 @@ pub(super) fn resolve_automation(
             gents_documents::TriggerSource::Event { event_source_id } => {
                 match resolve_event_trigger(
                     view,
+                    trigger_tenant,
                     event_source_id,
                     &trigger_record.doc_id,
                     &trigger_id,
@@ -153,10 +165,14 @@ fn resolve_tasks(
 ) -> RapidHashMap<String, ResolvedTask> {
     let mut active_tasks = RapidHashMap::new();
 
-    for (task_id, task_record) in &view.tasks {
+    for ((task_tenant, task_id), task_record) in view.tasks.iter() {
         let task = &task_record.value;
 
         if !task.enabled {
+            continue;
+        }
+
+        if !task_tenant.is_empty() && (task.command.is_some() || !task.hooks.is_empty()) {
             continue;
         }
 
@@ -173,6 +189,9 @@ fn resolve_tasks(
             Some(record) => record,
             None => continue,
         };
+        if behavior_record.tenant_id != *task_tenant {
+            continue;
+        }
         if !behavior_record.value.enabled {
             continue;
         }
@@ -188,13 +207,14 @@ fn resolve_tasks(
 
 fn resolve_schedule_trigger(
     view: &DocumentRuntimeView,
+    tenant_id: &str,
     schedule_id: &str,
     trigger_doc_id: &str,
     trigger_id: &str,
     concurrency: ConcurrencyMode,
     task: ResolvedTask,
 ) -> Option<ResolvedSchedule> {
-    let Some(schedule_record) = view.schedules.get(schedule_id) else {
+    let Some(schedule_record) = view.schedules.get_for_tenant(tenant_id, schedule_id) else {
         tracing::warn!(
             trigger_id = %trigger_id,
             schedule_id = %schedule_id,
@@ -239,13 +259,17 @@ fn resolve_schedule_trigger(
 
 fn resolve_event_trigger(
     view: &DocumentRuntimeView,
+    tenant_id: &str,
     event_source_id: &str,
     trigger_doc_id: &str,
     trigger_id: &str,
     concurrency: ConcurrencyMode,
     task: ResolvedTask,
 ) -> Option<ResolvedEventTrigger> {
-    let Some(source_record) = view.event_sources.get(event_source_id) else {
+    let Some(source_record) = view
+        .event_sources
+        .get_for_tenant(tenant_id, event_source_id)
+    else {
         tracing::warn!(
             trigger_id = %trigger_id,
             event_source_id = %event_source_id,
@@ -254,7 +278,7 @@ fn resolve_event_trigger(
         return None;
     };
     let source = &source_record.value;
-    let task_record = view.tasks.get(&task.task_id)?;
+    let task_record = view.tasks.get_for_tenant(tenant_id, &task.task_id)?;
 
     let source_collection = source.source_collection.clone();
     let event_kind = source

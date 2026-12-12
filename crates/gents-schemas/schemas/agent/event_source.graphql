@@ -1,7 +1,7 @@
 type EventSource @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "tenant_id", "event_source_id"], unique: true) {
     event_source_id: String
     node_did: String @index
-    tenant_id: String @index
+    tenant_id: String @index @immutable
     display_name: String
     source_collection: String @index
     event_kind: String

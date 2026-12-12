@@ -5,7 +5,7 @@
 type CallbackModule @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "tenant_id", "module_id"], unique: true) {
     module_id: String
     node_did: String @index
-    tenant_id: String @index
+    tenant_id: String @index @immutable
     abi_version: Int
     artifact_bytes: String
     canonical_args: String

@@ -239,6 +239,93 @@ impl AdmissionRegistry {
                 pending.agent_did
             )));
         }
+        if self
+            .inner
+            .node
+            .get_collection("Tenant")
+            .ok()
+            .flatten()
+            .is_some()
+            && self
+                .inner
+                .node
+                .get_collection("Agent")
+                .ok()
+                .flatten()
+                .is_some()
+        {
+            let tier = gents_store::identity::resolve_agent_tier(
+                &self.inner.node,
+                context.node_did(),
+                context.agent_did(),
+            )
+            .await
+            .map_err(|error| {
+                AdmissionError(format!(
+                    "failed to verify agent tier for {}: {error}",
+                    context.agent_did()
+                ))
+            })?;
+            if tier.is_tenant_bounded() {
+                let runtime_did = identity::Did::new(context.node_did()).map_err(|error| {
+                    AdmissionError(format!("invalid node DID {}: {error}", context.node_did()))
+                })?;
+                let runtime_access = gents_store::config_client::ConfigAccess::local_as(
+                    Arc::clone(&self.inner.node),
+                    runtime_did,
+                );
+                let backend_query = format!(
+                    r#"{{ InferenceBackendMetadata(filter: {{ node_did: {{ _eq: "{}" }}, backend_id: {{ _eq: "{}" }} }}, limit: 1) {{ _docID }} }}"#,
+                    gents_store::graphql::escape_graphql_string(context.node_did()),
+                    gents_store::graphql::escape_graphql_string(&pending.backend_id),
+                );
+                let backend_resp =
+                    runtime_access
+                        .execute(&backend_query)
+                        .await
+                        .map_err(|error| {
+                            AdmissionError(format!(
+                                "failed to resolve backend {} for shared use check: {error}",
+                                pending.backend_id
+                            ))
+                        })?;
+                let backend_doc_id = gents_protocol::graphql::graphql_rows_from_response(
+                    &backend_resp,
+                    "InferenceBackendMetadata",
+                )
+                .first()
+                .and_then(|row| row.get("_docID"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned);
+                let Some(backend_doc_id) = backend_doc_id else {
+                    return Err(AdmissionError(format!(
+                        "SharedBackendDenied: backend {} not found for tenant agent {}",
+                        pending.backend_id,
+                        context.agent_did()
+                    )));
+                };
+                let allowed = gents_store::identity::actor_holds_shared_backend_use(
+                    &self.inner.node,
+                    context.node_did(),
+                    &backend_doc_id,
+                    context.agent_did(),
+                )
+                .await
+                .map_err(|error| {
+                    AdmissionError(format!(
+                        "failed to verify shared backend use for {}: {error}",
+                        context.agent_did()
+                    ))
+                })?;
+                if !allowed {
+                    return Err(AdmissionError(format!(
+                        "SharedBackendDenied: tenant agent {} lacks ACP shared_inference_backends#use on backend {}",
+                        context.agent_did(),
+                        pending.backend_id
+                    )));
+                }
+            }
+        }
 
         let controller = self
             .backends()

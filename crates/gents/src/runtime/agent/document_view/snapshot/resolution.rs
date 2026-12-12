@@ -54,6 +54,7 @@ pub(super) async fn backend_admission_configs(
 
 pub(super) fn agent_context_documents(
     view: &DocumentRuntimeView,
+    tenant_id: &str,
     backend_admission_configs: &RapidHashMap<
         String,
         gents_inference::admission::BackendAdmissionConfig,
@@ -69,24 +70,26 @@ pub(super) fn agent_context_documents(
     let context = agent_config
         .context_id
         .as_deref()
-        .map(|id| owned_doc!(&view.contexts, id, scope))
+        .map(|id| owned_doc!(&view.contexts, tenant_id, id, scope))
         .transpose()?
         .cloned();
     if let Some(context) = &context {
         for id in &context.skill_ids {
-            owned_doc!(&view.skills, id.as_str(), scope)?;
+            owned_doc!(&view.skills, tenant_id, id.as_str(), scope)?;
         }
     }
     let compaction = context
         .as_ref()
         .and_then(|context| context.compaction_id.as_deref())
-        .map(|id| owned_doc!(&view.compactions, id, scope))
+        .map(|id| owned_doc!(&view.compactions, tenant_id, id, scope))
         .transpose()?
         .cloned();
     let summary = compaction
         .as_ref()
         .and_then(|config| config.inference_profile_id.as_deref())
-        .map(|id| resolve_inference(view, id).map_err(InferenceResolveError::into_detail))
+        .map(|id| {
+            resolve_inference(view, tenant_id, id).map_err(InferenceResolveError::into_detail)
+        })
         .transpose()?;
     if let Some(summary) = &summary {
         ensure_inference_available(view, summary, backend_admission_configs, measured_health)
@@ -95,7 +98,7 @@ pub(super) fn agent_context_documents(
     let tools = context
         .as_ref()
         .and_then(|context| context.tools_id.as_deref())
-        .map(|id| owned_doc!(&view.tools, id, scope))
+        .map(|id| owned_doc!(&view.tools, tenant_id, id, scope))
         .transpose()?;
     let (tool_selection, agents) = match tools {
         None => (ResolvedToolSelection::default(), AgentToolConfig::default()),
@@ -108,13 +111,15 @@ pub(super) fn agent_context_documents(
             }
 
             let mut selected = tool_selection_from_document(tools)?;
-            let merged = super::super::merge_surface_tools(tools, view)?;
+            let merged = super::super::merge_surface_tools(tools, tenant_id, view)?;
             selected.query_tools = merged.query_tools;
             selected.write_tools = merged.write_tools;
             selected.surface_of_tool = merged.surface_of_tool;
             let agents = AgentToolConfig::from_document_with_targets(
                 tools,
-                view.agent_targets.values().map(|record| &record.value),
+                view.agent_targets
+                    .values_for_tenant(tenant_id)
+                    .map(|record| &record.value),
             )?;
             for target in &agents.targets {
                 if target.target_node_did == scope {
@@ -144,14 +149,15 @@ pub(super) fn agent_configuration_documents(
             doc_id: behavior_record.doc_id.clone(),
             logical_id: None,
         }];
-    append_inference_selection(view, inference, &mut configuration_documents)?;
+    let tenant_id = behavior_record.tenant_id.as_str();
+    append_inference_selection(view, tenant_id, inference, &mut configuration_documents)?;
     if let Some(summary) = summary {
-        append_inference_selection(view, summary, &mut configuration_documents)?;
+        append_inference_selection(view, tenant_id, summary, &mut configuration_documents)?;
     }
     if let Some(context) = resolved_context {
         let context_record = view
             .contexts
-            .get(&context.context_id)
+            .get_for_tenant(tenant_id, &context.context_id)
             .ok_or_else(|| anyhow!("resolved AgentContext disappeared"))?;
         configuration_documents.push(gents_inference::resolved::SelectedConfigurationDocument {
             collection: gents_store::collection::Collection::AgentContext,
@@ -165,7 +171,7 @@ pub(super) fn agent_configuration_documents(
         for id in &context.skill_ids {
             let record = view
                 .skills
-                .get(id)
+                .get_for_tenant(tenant_id, id)
                 .ok_or_else(|| anyhow!("resolved Skill disappeared"))?;
             configuration_documents.push(
                 gents_inference::resolved::SelectedConfigurationDocument {
@@ -181,7 +187,7 @@ pub(super) fn agent_configuration_documents(
         if let Some(id) = &context.compaction_id {
             let record = view
                 .compactions
-                .get(id)
+                .get_for_tenant(tenant_id, id)
                 .ok_or_else(|| anyhow!("resolved CompactionConfig disappeared"))?;
             configuration_documents.push(
                 gents_inference::resolved::SelectedConfigurationDocument {
@@ -197,7 +203,7 @@ pub(super) fn agent_configuration_documents(
         if let Some(tools_id) = &context.tools_id {
             let tools_record = view
                 .tools
-                .get(tools_id)
+                .get_for_tenant(tenant_id, tools_id)
                 .ok_or_else(|| anyhow!("resolved Tools disappeared"))?;
             configuration_documents.push(
                 gents_inference::resolved::SelectedConfigurationDocument {

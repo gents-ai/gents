@@ -3,7 +3,7 @@ use gents_session::session::output_render::ordered;
 
 impl ConfigCommandTool {
     async fn caller_authorized_plugins(&self) -> Result<Option<rapidhash::RapidHashSet<String>>> {
-        if self.holds_catalog_grant() {
+        if self.caller_is_node_admin().await? {
             return Ok(None);
         }
         let access = self.core.access()?;
@@ -203,7 +203,7 @@ impl ConfigCommandTool {
                 parsed.reject_mutation_flags()?;
                 installer
                     .list(
-                        self.holds_catalog_grant(),
+                        self.caller_is_node_admin().await?,
                         parse_limit(&parsed)?,
                         parsed.one("cursor")?,
                     )

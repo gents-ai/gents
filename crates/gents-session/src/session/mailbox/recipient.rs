@@ -149,23 +149,24 @@ pub(crate) async fn observed_recipient(
     let lineage = lineage(access, &request.request_doc_id).await?;
     let owner = match lineage_root(&lineage) {
         LineageRoot::AutomatedTrigger => {
-            let (tenant_id, _) = gents_store::identity::resolve_agent_tenant_binding(
+            let tier = gents_store::identity::resolve_agent_tier(
                 node,
                 &request.node_did,
                 &request.agent_did,
             )
-            .await
-            .unwrap_or((None, false));
-            if let Some(tenant_id) = tenant_id {
+            .await?;
+            if let Some(tenant_id) = tier.tenant_id.as_deref() {
                 let (active, designated, owners) =
                     gents_store::identity::observe_tenant_mailbox_candidates(
                         node,
                         &request.node_did,
-                        &tenant_id,
+                        tenant_id,
                         access,
                     )
                     .await?;
                 resolve_tenant_mailbox_recipient(active, &designated, &owners, None)
+            } else if tier.is_tenant_bounded() {
+                None
             } else {
                 node_owner(node, &request.node_did).await?
             }

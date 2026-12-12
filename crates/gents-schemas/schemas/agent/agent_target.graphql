@@ -1,7 +1,7 @@
 type AgentTarget @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "tenant_id", "target_id"], unique: true) {
     target_id: String
     node_did: String @index
-    tenant_id: String @index
+    tenant_id: String @index @immutable
     target_node_did: String @index
     agent_did: String @index
     name: String

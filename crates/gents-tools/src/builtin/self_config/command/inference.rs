@@ -56,11 +56,13 @@ impl ConfigCommandTool {
                     "shared applies only to a Context or Tools; see [\"help\",\"tools\"]"
                 );
                 let patch = parse_patch(&rest, target)?;
+                let is_node_admin = self.caller_is_node_admin().await?;
                 let mut request = match target {
                     SelfConfigTarget::Tools => refuse_unadmitted_tools_save(
                         tools_request(&core, patch),
                         core.held_grants().clone(),
                         self.holds_catalog_grant(),
+                        is_node_admin,
                         allow_drop,
                         core.is_foreign_target(),
                         {
