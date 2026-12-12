@@ -49,7 +49,9 @@ impl ConfigCommandTool {
         use gents_inference::usage_observation::{read_usage_as, UsageReadParams, UsageTrigger};
         let node_did = self.node_did.as_str();
         let access = self.core.access()?;
-        let accounts = gents_inference::auth::credential::list_accounts(&access, node_did).await?;
+        let summary_access = self.account_summary_access().await?;
+        let accounts =
+            gents_inference::auth::credential::list_accounts(&summary_access, node_did).await?;
         let (backends, profiles) =
             gents_store::config_client::ConfigAccess::transact_local_readonly(
                 &self.node,
@@ -89,7 +91,7 @@ impl ConfigCommandTool {
         let reads = read_usage_as(
             &self.usage_cache,
             self.node.clone(),
-            &access,
+            &summary_access,
             node_did,
             UsageReadParams {
                 trigger: UsageTrigger::Open,
@@ -194,10 +196,11 @@ impl ConfigCommandTool {
         let refusals =
             gents_inference::usage_refusal::standing_refusals(&access, node_did, &profiles, now)
                 .await?;
+        let summary_access = self.account_summary_access().await?;
         let reads = read_usage_as(
             &self.usage_cache,
             self.node.clone(),
-            &access,
+            &summary_access,
             node_did,
             UsageReadParams {
                 trigger: UsageTrigger::Open,

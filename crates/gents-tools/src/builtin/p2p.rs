@@ -179,14 +179,30 @@ impl P2pTool {
                 decider,
                 node: node_actor,
             };
-            gents_store::identity::verify_node_administrator_standing(&standing)
+            if gents_store::identity::verify_node_administrator_standing(&standing)
                 .await
-                .map_err(|_| {
+                .is_err()
+            {
+                let is_node_tier_agent = match self.agent.as_ref() {
+                    Some(agent) if self.approver.is_none() => {
+                        gents_store::identity::resolve_agent_tier(
+                            &self.node,
+                            node_actor.did(),
+                            agent.did(),
+                        )
+                        .await
+                        .is_ok_and(|tier| !tier.is_tenant_bounded())
+                    }
+                    _ => false,
+                };
+                ensure!(
+                    is_node_tier_agent,
                     guided(
                         "p2p requires Node administrator standing; tenant-scoped agents cannot inspect or mutate node P2P state",
                         json!({"argv":["help","scope"]}),
                     )
-                })?;
+                );
+            }
         }
         Ok(())
     }

@@ -998,10 +998,20 @@ impl ConfigApplyTxn<'_> {
             )
             .await
         } else {
+            let owners = self
+                .document_owners("Node", std::slice::from_ref(&node_doc_id))
+                .await?;
+            if owners.into_iter().any(|obs| {
+                obs.visible
+                    && obs
+                        .owner
+                        .as_ref()
+                        .is_some_and(|did| did.as_str() == actor_did)
+            }) {
+                return Ok(true);
+            }
             let TxnBackend::Http {
-                endpoint,
-                id,
-                client,
+                endpoint, client, ..
             } = &self.backend
             else {
                 return Ok(false);
@@ -1011,36 +1021,28 @@ impl ConfigApplyTxn<'_> {
                 graphql_api_base(endpoint.url())?
             );
             let rel_response = endpoint
-                .authorize_in_transaction(
-                    client.get(&url).query(&[
+                .send_resolving(|endpoint| {
+                    endpoint.authorize(client.get(&url).query(&[
                         ("collection", "Node"),
                         ("docID", node_doc_id.as_str()),
                         ("relation", "administrator"),
                         ("targetActor", actor_did),
-                    ]),
-                    id,
-                )?
-                .send()
-                .await?;
+                    ]))
+                })
+                .await??;
             if rel_response.status().is_success() {
-                if rel_response.json::<bool>().await.unwrap_or(false) {
-                    return Ok(true);
-                }
-            } else if rel_response.status() != net::http::StatusCode::FORBIDDEN
-                && rel_response.status() != net::http::StatusCode::UNAUTHORIZED
-            {
-                rel_response.error_for_status()?;
+                return Ok(rel_response.json::<bool>().await.unwrap_or(false));
             }
-            let owners = self
-                .document_owners("Node", std::slice::from_ref(&node_doc_id))
-                .await?;
-            Ok(owners.into_iter().any(|obs| {
-                obs.visible
-                    && obs
-                        .owner
-                        .as_ref()
-                        .is_some_and(|did| did.as_str() == actor_did)
-            }))
+            if matches!(
+                rel_response.status(),
+                net::http::StatusCode::BAD_REQUEST
+                    | net::http::StatusCode::FORBIDDEN
+                    | net::http::StatusCode::UNAUTHORIZED
+            ) {
+                return Ok(false);
+            }
+            rel_response.error_for_status()?;
+            Ok(false)
         }
     }
 

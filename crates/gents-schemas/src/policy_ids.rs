@@ -82,7 +82,7 @@ impl HomePolicyIds {
     /// home holds the same IDs. gents-store checks them against the seeds.
     pub fn embedded_vera() -> &'static Self {
         const EMBEDDED_VERA: HomePolicyIds = HomePolicyIds {
-            household: "f553a1a535a2ea9e9b7c4bba3484629a5acd78d2fb2c9fd947122d7d15a49823",
+            household: "b3086e7ed6679ba751f66ae255fd3f83a0abe4aad69170b8187af4300d3a1274",
             mailbox: "5324b84ea41dc068f4d6d29428ace86915d450831862bbb25c3e322c09b603af",
             client_journal: "892a0e58078046d272f53661a1d1ec4091d13948122b4dc82a14eeddb3955618",
             tool_file_change: "da40747a0af6694036fad9782e338525e2ad60b41e1eebd234c22916c2beff53",
@@ -93,7 +93,7 @@ impl HomePolicyIds {
 
     pub fn embedded_vera_transport_v2() -> &'static Self {
         static V2: HomePolicyIds = HomePolicyIds {
-            household: "009f23f1f8d0ab1534d4dc1f06055fc02c1a6387328efbdaa36b949bf8b9ee26",
+            household: "b81f27e474b6009cae68a9d5c27b4c7d37b5d9ca3448d952a308de7227caa5a1",
             mailbox: "5324b84ea41dc068f4d6d29428ace86915d450831862bbb25c3e322c09b603af",
             client_journal: "892a0e58078046d272f53661a1d1ec4091d13948122b4dc82a14eeddb3955618",
             tool_file_change: "da40747a0af6694036fad9782e338525e2ad60b41e1eebd234c22916c2beff53",

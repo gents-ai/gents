@@ -841,6 +841,7 @@ async fn write_record_in_txn(
     }
     let input = json!({
         "node_did": owner,
+        "tenant_id": gents_store::identity::DEFAULT_TENANT_ID,
         "coordinate": pack.coordinate,
         "version": pack.version,
         "digest": pack.digest,
@@ -869,6 +870,7 @@ async fn write_record_in_txn(
             let mut update = input;
             if let Some(object) = update.as_object_mut() {
                 object.remove("node_did");
+                object.remove("tenant_id");
                 object.remove("coordinate");
             }
             txn.execute_client_signed_update(
