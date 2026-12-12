@@ -10,6 +10,7 @@ import {
   type Automation,
 } from "../src/ui/screens/automations/model";
 import { AutomationsScreen } from "../src/ui/screens/AutomationsScreen";
+import { TasksPanel } from "../src/ui/screens/agent/TasksPanel";
 import {
   collectionGroups,
   collectionInWords,
@@ -407,5 +408,49 @@ describe("the page's route and command", () => {
     expect(go.when!()).toBe(false);
     withFlags({ automations: true });
     expect(go.when!()).toBe(true);
+  });
+});
+
+function unnamedEnabledButtons(root: ParentNode = document): HTMLButtonElement[] {
+  return Array.from(root.querySelectorAll("button"))
+    .filter((button) => !button.disabled)
+    .filter((button) => {
+      const label =
+        button.getAttribute("aria-label") ??
+        button.getAttribute("title") ??
+        button.textContent ??
+        "";
+      return label.replace(/\s+/g, " ").trim().length === 0;
+    });
+}
+
+describe("new task dialog button accessible names", () => {
+  it("gives every enabled button an accessible name across all trigger kinds and options", async () => {
+    const app = testApp({
+      snapshot: { bootstrap, client: { deployments: [deployment] } },
+    });
+    renderIn(app, <TasksPanel deployment={deployment} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "New task" }));
+    const dialog = await screen.findByRole("dialog", { name: "New task" });
+    expect(unnamedEnabledButtons()).toEqual([]);
+
+    for (const kind of [
+      /When something happens/,
+      /On a schedule/,
+      /Only when I start it/,
+      /When something happens/,
+    ]) {
+      await user.click(within(dialog).getByRole("radio", { name: kind }));
+      expect(unnamedEnabledButtons()).toEqual([]);
+    }
+
+    await user.click(within(dialog).getByRole("button", { name: "More options" }));
+    expect(unnamedEnabledButtons()).toEqual([]);
+
+    const toggle = within(dialog).getByRole("button", { name: "Show collections" });
+    await user.click(toggle);
+    expect(await screen.findByRole("option", { name: /Mailbox items/ })).toBeVisible();
+    expect(unnamedEnabledButtons()).toEqual([]);
   });
 });
