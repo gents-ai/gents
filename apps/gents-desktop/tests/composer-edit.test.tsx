@@ -1,6 +1,14 @@
 import { acceptedChatReply } from "./chat-delivery-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { randomUUID, webcrypto } from "node:crypto";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -240,6 +248,38 @@ describe("editing a waiting message in the composer", () => {
     expect(composerText(composerBox())).toBe("corrected");
     await act(async () => resolve());
     await waitFor(() => expect(screen.queryByTestId("editing-message")).toBeNull());
+  });
+
+  it("adds files from the + menu to the message being edited, never to the draft", async () => {
+    vi.stubGlobal("crypto", { subtle: webcrypto.subtle, randomUUID });
+    URL.createObjectURL = vi.fn(() => "blob:preview");
+    URL.revokeObjectURL = vi.fn();
+    const user = userEvent.setup();
+    setup([entry("a")]);
+    await user.click(within(rowFor("a")).getByRole("button", { name: "Edit" }));
+    const chooser = screen.getByLabelText("Choose attachments");
+    const click = vi.spyOn(chooser, "click");
+    await user.click(screen.getByRole("button", { name: "Add to message" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Add files or photos" }),
+    );
+    /* the chooser the menu opens is the one that feeds the edit */
+    expect(click).toHaveBeenCalledOnce();
+    const pixel = new File([new Uint8Array([137, 80, 78, 71])], "pixel.png", {
+      type: "image/png",
+    });
+    fireEvent.change(chooser, { target: { files: [pixel] } });
+    await waitFor(() =>
+      expect(screen.getByTestId("attachment-tray")).toHaveTextContent("pixel.png"),
+    );
+    /* the menu gives the focus back to the + once it has closed */
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Add to message" })).toHaveFocus(),
+    );
+    await user.click(composerBox());
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("editing-message")).toBeNull());
+    expect(screen.queryByTestId("attachment-tray")).toBeNull();
   });
 });
 

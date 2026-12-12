@@ -8,6 +8,8 @@ import {
   useSelectedSessionGoal,
 } from "../../hooks/useSelectedSession";
 import { AttachmentTray, SentAttachments, useAttachmentDraft } from "./attachments";
+import { composerActions } from "./composerActions";
+import { ComposerActionsMenu } from "./ComposerActionsMenu";
 import {
   useCallback,
   useEffect,
@@ -29,6 +31,7 @@ import { focusDraft, useDraftField, writeAttachments } from "../../../hooks/draf
 import { agentOf } from "@/lib/agents";
 import { placeholderFor } from "@/lib/send-status";
 import { SelectedChatFolder } from "../ChatFolderPicker";
+import { canPickDirectory } from "../../../lib/nativeShell";
 import { LoadingStatus } from "../LoadingStatus";
 import { SelectedPendingTray, useSessionQueue } from "../PendingTray";
 import { ReplyingTo } from "../ReplyingTo";
@@ -50,6 +53,7 @@ import { useFollowUp } from "@/preferences";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { WorkflowStrip } from "../WorkflowsSurface";
 import { ChatDeliveryFeedback } from "./ChatDeliveryFeedback";
+import { ModelChip } from "./ModelChip";
 import { ActiveNodeLabel } from "@/app/ActiveNodeLabel";
 import { chipSkills, withSkillLines } from "@/lib/skillLines";
 
@@ -167,6 +171,7 @@ export function OpenSessionComposer({
   /* what nothing typed could get past stands in the input's place */
   const reason =
     blocked && !covered ? composerReason(deployment, agentDid, sendStatus) : null;
+  const inputHidden = covered || (!!reason && !editing);
   /* an open question takes the composer's place until it is answered, or
      until the person chooses to write instead; a new question asks again */
   const questionScope = useSelectedSessionFields((session) =>
@@ -177,6 +182,7 @@ export function OpenSessionComposer({
   const questions = useUnansweredQuestions(questionScope);
   const questionsKey = questions.map((q) => q.itemId).join(" ");
   const [typingFor, setTypingFor] = useState<string | null>(null);
+  const [folderOpen, setFolderOpen] = useState(false);
   /* a question that arrives while the person writes waits beside the
      composer, so it neither hides their draft nor reads their next key as a
      pick; the composer still holds the focus while this renders */
@@ -267,6 +273,13 @@ export function OpenSessionComposer({
     attachments.hasAttachments,
   );
   const queueing = status.kind === "queue";
+  const addActions = composerActions({
+    attach: {
+      run: activeAttachments.pick,
+      disabled: blocked || readOnly !== null || (!!editing && edit.saving),
+    },
+    folder: canPickDirectory() ? () => setFolderOpen(true) : null,
+  });
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (editing) {
@@ -384,17 +397,15 @@ export function OpenSessionComposer({
           aria-label="Choose attachments"
         />
         <div
-          inert={covered || (reason && !editing) ? true : undefined}
-          className={cn(
-            "[grid-area:1/1]",
-            (covered || (reason && !editing)) && "invisible",
-          )}
+          inert={inputHidden ? true : undefined}
+          className={cn("[grid-area:1/1]", inputHidden && "invisible")}
         >
           <RichComposer
             key={editing ? `edit ${editing.docId}` : draftKey}
             editorState={editing ? null : field}
             onEditorStateChange={editing ? undefined : setField}
-            className="text-foreground"
+            /* a size container, so a long name can't widen the row past the page */
+            className="@container/composer text-foreground"
             fieldProps={COMPOSER_FIELD}
             value={editing ? editing.text : draft}
             onChange={editing ? edit.setText : setDraft}
@@ -420,9 +431,13 @@ export function OpenSessionComposer({
                   : (text) => send(text, undefined, followUp, slash.prepare(text))
             }
             models={[]}
-            onAttach={activeAttachments.pick}
-            attachDisabled={
-              blocked || readOnly !== null || (editing && edit.saving) || false
+            leading={
+              <>
+                <ComposerActionsMenu actions={addActions} />
+                {!inputHidden && (
+                  <ModelChip deployment={deployment} agentDid={agentDid} />
+                )}
+              </>
             }
             /* what the field counts as something to send besides its text:
                a queued message's kept skills are, as core takes a message of
@@ -575,7 +590,7 @@ export function OpenSessionComposer({
         folder={
           <>
             <ActiveNodeLabel composer />
-            <SelectedChatFolder />
+            <SelectedChatFolder open={folderOpen} onOpenChange={setFolderOpen} />
           </>
         }
         status={

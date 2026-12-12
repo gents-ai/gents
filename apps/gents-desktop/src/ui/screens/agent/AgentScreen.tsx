@@ -70,7 +70,7 @@ function NodeSettings({
         readOnly && (
           <p
             role="status"
-            className="flex items-center gap-2 border-b border-border/60 bg-raised/95 px-6 py-2.5 text-sm text-foreground/85 backdrop-blur"
+            className="flex items-center gap-2 border-b border-border/60 bg-raised/95 px-page-gutter py-2.5 text-sm text-foreground/85 backdrop-blur"
           >
             <Lock aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
             {readOnly}

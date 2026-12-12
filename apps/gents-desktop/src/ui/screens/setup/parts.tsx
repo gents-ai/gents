@@ -43,7 +43,7 @@ export function Frame({
       className="viewport-frame bg-background text-foreground"
       data-testid="setup-screen"
     >
-      <div className="px-8">
+      <div className="px-4 sm:px-8">
         <div
           className={cn(
             "mx-auto w-full max-w-xl min-w-0 pt-[10vh] pb-8 transition-transform duration-300 ease-out motion-reduce:transition-none",

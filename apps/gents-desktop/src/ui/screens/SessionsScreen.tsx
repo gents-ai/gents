@@ -198,7 +198,7 @@ export function SessionsScreen({
     <ScrollArea ref={scrollRoot} className="h-full" data-testid="sessions-screen">
       {/* measured, so a row's toggle knows whether the margin has room */}
       <div className="@container">
-        <div className="mx-auto max-w-page px-6 py-6">
+        <div className="mx-auto max-w-page px-page-gutter py-6">
           <div className="flex h-10 items-center gap-2">
             {archived ? (
               <h1 className="flex items-center gap-1.5 font-heading text-lg font-medium text-heading">

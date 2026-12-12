@@ -26,7 +26,7 @@ function ErrorBanner() {
     <div
       role="alert"
       data-testid="error-banner"
-      className="absolute inset-x-6 top-3 z-30 flex items-center gap-3 rounded-2xl border border-destructive/30 bg-raised px-4 py-2.5 shadow-md"
+      className="absolute inset-x-4 top-3 sm:inset-x-6 z-30 flex items-center gap-3 rounded-2xl border border-destructive/30 bg-raised px-4 py-2.5 shadow-md"
     >
       <CircleAlert className="size-4 shrink-0 text-destructive" />
       <p className="min-w-0 flex-1 truncate text-sm">{error}</p>

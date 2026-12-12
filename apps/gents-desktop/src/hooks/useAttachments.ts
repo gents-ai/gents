@@ -204,7 +204,8 @@ export function useAttachmentDraft(
         if (!disposed)
           setLimitMessage({
             key,
-            message: "Drag and drop is unavailable; use Attach files.",
+            message:
+              "Drag and drop is unavailable; use Add files or photos in the + menu.",
           });
       });
     return () => {

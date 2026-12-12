@@ -232,7 +232,7 @@ export function AgentsScreen({ setUpLocal = false }: { setUpLocal?: boolean } = 
   ];
   return (
     <ScrollArea className="h-full" data-testid="agents-screen">
-      <div className="mx-auto max-w-page px-6 py-8">
+      <div className="mx-auto max-w-page px-page-gutter py-8">
         <div className="flex h-10 items-center justify-between">
           <h1 className="font-heading text-lg font-medium text-heading">Nodes</h1>
           <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>

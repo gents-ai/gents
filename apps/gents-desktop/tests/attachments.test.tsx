@@ -16,10 +16,14 @@ import { SentAttachments } from "../src/ui/screens/session/attachments";
 import { node, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 
+const drop = vi.hoisted(() => ({ fails: false }));
 vi.mock("../src/lib/nativeShell", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   inNativeShell: () => false,
-  listenFileDrop: async () => () => {},
+  listenFileDrop: async () => {
+    if (drop.fails) throw new Error("no file drop here");
+    return () => {};
+  },
 }));
 vi.mock("../src/ui/screens/Markdown", () => ({
   CopyButton: () => null,
@@ -69,6 +73,7 @@ function setup() {
   return { app, sendChatMessage };
 }
 beforeEach(() => {
+  drop.fails = false;
   vi.stubGlobal("localStorage", goalDeliveryStorage());
   vi.stubGlobal("crypto", { subtle: webcrypto.subtle, randomUUID });
   URL.createObjectURL = vi.fn(() => "blob:preview");
@@ -177,6 +182,16 @@ describe("desktop attachments", () => {
       expect(app.drafts.getState().attachments[key]?.[0]?.content).toEqual(attached),
     );
     expect(app.drafts.getState().attachments[app.project().draftKey] ?? []).toEqual([]);
+  });
+
+  it("points to the + menu where dropping files is unavailable", async () => {
+    drop.fails = true;
+    setup();
+    expect(
+      await screen.findByText(
+        "Drag and drop is unavailable; use Add files or photos in the + menu.",
+      ),
+    ).toBeVisible();
   });
 
   it("keeps rich clipboard text editable instead of attaching its image representation", () => {

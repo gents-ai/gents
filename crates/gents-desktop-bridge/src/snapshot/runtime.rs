@@ -565,6 +565,7 @@ fn resolve_agent_environments(
                 enabled: agent.enabled,
                 is_default: agent.is_default,
                 model_name: profile.map(|profile| profile.model_name.clone()),
+                reasoning_effort: profile.and_then(|profile| profile.reasoning_effort),
                 inference_profile_name: profile
                     .and_then(|profile| profile.display_name.clone())
                     .or_else(|| agent.inference_profile_id.clone()),
@@ -684,6 +685,7 @@ mod node_readiness_conformance_tests {
 #[cfg(test)]
 mod agent_environment_tests {
     use super::*;
+    use gents_documents::inference_defaults::ReasoningEffort;
 
     fn agent() -> AgentView {
         AgentView {
@@ -802,6 +804,37 @@ mod agent_environment_tests {
         assert_eq!(environment.skill_names, vec!["Host diagnostics"]);
         assert_eq!(environment.session_count, 3);
         assert_eq!(environment.active_session_count, 1);
+    }
+
+    #[test]
+    fn environment_carries_the_profile_reasoning_effort_beside_its_model() {
+        let mut effortful = profile();
+        effortful.reasoning_effort = Some(ReasoningEffort::High);
+        let environments = resolve_agent_environments(
+            &[agent()],
+            &[effortful],
+            &[context()],
+            &[tools()],
+            &[],
+            &[],
+            None,
+        );
+        assert_eq!(environments[0].model_name.as_deref(), Some("gpt-test"));
+        assert_eq!(
+            environments[0].reasoning_effort,
+            Some(ReasoningEffort::High)
+        );
+
+        let environments = resolve_agent_environments(
+            &[agent()],
+            &[profile()],
+            &[context()],
+            &[tools()],
+            &[],
+            &[],
+            None,
+        );
+        assert_eq!(environments[0].reasoning_effort, None);
     }
 
     #[test]
