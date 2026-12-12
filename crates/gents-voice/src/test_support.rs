@@ -12,11 +12,15 @@ pub(crate) fn services() -> Services {
 
 /// An agent that records what it is sent and answers each turn at once:
 /// with `reply`, a turn that stays open; `working`, one that stays open and
-/// silent; else an empty finished one. It records the turns it is told to stop
-/// and the approvals it is asked to decide.
+/// silent; else an empty finished one. It records each turn's words and the
+/// note it opened with apart, the turns it is told to stop and the approvals
+/// it is asked to decide.
 #[derive(Clone, Default)]
 pub(crate) struct Recorder {
+    /// Each turn's words, without the note it opened with.
     pub(crate) sent: Arc<Mutex<Vec<String>>>,
+    /// The note each turn opened with, if any.
+    pub(crate) notes: Arc<Mutex<Vec<Option<String>>>>,
     reply: Option<&'static str>,
     working: bool,
     /// Said before the turn asks the approval, then waits on it.
@@ -53,7 +57,11 @@ impl Recorder {
 
 impl Agent for Recorder {
     async fn send(&self, text: String) -> Result<Turn, VoiceError> {
-        self.sent.lock().unwrap().push(text);
+        let words = gents_protocol::voice_note::without_note(&text);
+        let note = (words.len() < text.len())
+            .then(|| text[..text.len() - words.len()].trim_end().to_owned());
+        self.notes.lock().unwrap().push(note);
+        self.sent.lock().unwrap().push(words.to_owned());
         let (events, received) = mpsc::channel(4);
         match (self.reply, self.asking) {
             (Some(reply), _) => {

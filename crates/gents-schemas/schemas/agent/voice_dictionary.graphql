@@ -1,6 +1,6 @@
-# The words, phrase lists, corrections and rewrites a hands-free voice
-# conversation speaks and understands, plus its chunk and listening numbers. A
-# profile names dictionaries in order and later ones win.
+# The words, phrase lists, corrections, rewrites and glossary a hands-free
+# voice conversation speaks and understands, plus its chunk and listening
+# numbers. A profile names dictionaries in order and later ones win.
 type VoiceDictionary @policy(id: "$household", resource: "configuration") @index(fields: ["node_did", "dictionary_id"], unique: true) {
     dictionary_id: String @index
     node_did: String @index
@@ -16,6 +16,7 @@ type VoiceDictionary @policy(id: "$household", resource: "configuration") @index
     sounds: [String!]
     corrections: JSON
     rewrites: JSON
+    glossary: JSON
     numbers: JSON
     created_at: String
     updated_at: DateTime @index(direction: DESC)

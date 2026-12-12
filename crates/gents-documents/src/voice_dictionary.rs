@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 ///   `sounds`) is replaced whole by the last dictionary that sets it, never
 ///   merged;
 /// - `corrections` and `rewrites` append in order, and later rewrites run
-///   after earlier ones.
+///   after earlier ones;
+/// - `glossary` appends, and a later term replaces an earlier one with the
+///   same name, so an overlay can correct a base's entry.
 ///
 /// After layering, an overlap between any two of `yes`, `no`, `rest` and
 /// `sounds` is refused, because the grammar reads any `no` word as a no, a
@@ -125,6 +127,18 @@ pub struct VoiceDictionary {
     pub rewrites: Vec<VoiceRewrite>,
     #[serde(
         default,
+        deserialize_with = "super::serde_helpers::deserialize_default_on_null",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<VoiceTerm>>", optional = nullable))]
+    #[schemars(transform = crate::accepts_null)]
+    /// The names the user speaks that transcription gets wrong, told to the
+    /// agent when a conversation opens so it reads a mishearing as the name.
+    /// Unlike a correction, nothing in the transcript is rewritten: the agent
+    /// judges from context, which a pattern cannot.
+    pub glossary: Vec<VoiceTerm>,
+    #[serde(
+        default,
         deserialize_with = "super::serde_helpers::deserialize_default_on_null"
     )]
     pub numbers: VoiceNumbers,
@@ -181,6 +195,78 @@ pub struct VoiceSayings {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub note_cut_off_early: Option<String>,
+    /// The note the first turn of a conversation opens with: that the user's
+    /// words are transcribed speech, and how to answer for the ear.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub note_voice: Option<String>,
+    /// Follows `note_voice` when the script has a glossary, with `{terms}`
+    /// where the terms go.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub note_glossary: Option<String>,
+}
+
+/// A name the user speaks, with what transcription may write for it, such as
+/// `sagax` heard as "Saga X". It is told to the agent, never applied to the
+/// transcript.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+pub struct VoiceTerm {
+    /// The name as it is written.
+    pub term: String,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_default_on_null",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
+    #[schemars(transform = crate::accepts_null)]
+    /// What transcription writes instead. Empty when the name only needs
+    /// introducing.
+    pub heard_as: Vec<String>,
+    /// What the name is, in a few words, so the agent can tell it from a
+    /// word that sounds the same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub about: Option<String>,
+}
+
+impl VoiceTerm {
+    /// The term as the agent reads it: `"Saga X" / "Sega X" = sagax (a
+    /// project)`. Quotes and punctuation, not words, so it reads the same in
+    /// every language.
+    fn render(&self) -> String {
+        let mut out = String::new();
+        for (index, heard) in self.heard_as.iter().enumerate() {
+            if index > 0 {
+                out.push_str(" / ");
+            }
+            out.push('"');
+            out.push_str(heard.trim());
+            out.push('"');
+        }
+        if !out.is_empty() {
+            out.push_str(" = ");
+        }
+        out.push_str(self.term.trim());
+        if let Some(about) = self
+            .about
+            .as_deref()
+            .map(str::trim)
+            .filter(|about| !about.is_empty())
+        {
+            out.push_str(" (");
+            out.push_str(about);
+            out.push(')');
+        }
+        out
+    }
+
+    fn key(&self) -> String {
+        self.term.trim().to_lowercase()
+    }
 }
 
 /// A case-insensitive pattern rewritten in transcribed speech, such as a
@@ -221,7 +307,7 @@ pub struct VoiceRewrite {
 pub use super::voice_listening::VoiceListening as VoiceNumbers;
 
 /// The required `say` keys, in the order a report names them.
-pub const SAY_KEYS: [&str; 8] = [
+pub const SAY_KEYS: [&str; 10] = [
     "approval",
     "approval_again",
     "approved",
@@ -230,6 +316,8 @@ pub const SAY_KEYS: [&str; 8] = [
     "more",
     "note_cut_off",
     "note_cut_off_early",
+    "note_voice",
+    "note_glossary",
 ];
 
 impl VoiceSayings {
@@ -244,6 +332,8 @@ impl VoiceSayings {
             "more" => &self.more,
             "note_cut_off" => &self.note_cut_off,
             "note_cut_off_early" => &self.note_cut_off_early,
+            "note_voice" => &self.note_voice,
+            "note_glossary" => &self.note_glossary,
             _ => return None,
         };
         value.as_deref()
@@ -259,6 +349,8 @@ impl VoiceSayings {
             "more" => &mut self.more,
             "note_cut_off" => &mut self.note_cut_off,
             "note_cut_off_early" => &mut self.note_cut_off_early,
+            "note_voice" => &mut self.note_voice,
+            "note_glossary" => &mut self.note_glossary,
             _ => return,
         };
         *slot = Some(value);
@@ -282,6 +374,15 @@ impl VoiceDictionary {
     pub const REGEX_SIZE_LIMIT: usize = 10 * (1 << 20);
     pub const APPROVAL_QUESTION: &'static str = "{question}";
     pub const HEARD_QUOTE: &'static str = "{heard}";
+    pub const GLOSSARY_TERMS: &'static str = "{terms}";
+    pub const MAX_GLOSSARY: usize = 256;
+    /// What transcription may write for one term.
+    pub const MAX_HEARD_AS: usize = 8;
+    /// A term's `about` names it in a few words; past this it is a paragraph.
+    pub const MAX_ABOUT_BYTES: usize = 160;
+    /// The rendered opening note, which every voice conversation's first turn
+    /// carries: the caps above alone would let a glossary reach about 200 KB.
+    pub const MAX_OPENING_NOTE_BYTES: usize = 16 * 1024;
 
     /// Every rule one dictionary satisfies on its own, reported together so a
     /// pack author fixes them in one pass.
@@ -325,6 +426,7 @@ impl VoiceDictionary {
             ));
         }
         violations.extend(rewrite_violations(id, &self.rewrites));
+        violations.extend(glossary_violations(id, &self.glossary));
         // A dictionary's numbers are judged with the defaults it inherits, so
         // an install refuses a typo instead of a start failing later.
         violations.extend(
@@ -349,9 +451,10 @@ impl VoiceDictionary {
 }
 
 /// The `say` strings' own rules: each is one line, the approval asks its
-/// question, and the cut-off notes open with the protocol marker and quote what
-/// was heard. A note with a line break in it would be read past by
-/// `voice_note::without_note`, which strips only up to the first one.
+/// question, the notes open with the protocol marker, the cut-off note quotes
+/// what was heard and the glossary note places its terms. A note with a line
+/// break in it would be read past by `voice_note::without_note`, which strips
+/// only up to the first one.
 fn sayings_violations(id: &str, say: &VoiceSayings) -> Vec<String> {
     let mut violations = Vec::new();
     for key in SAY_KEYS {
@@ -387,12 +490,85 @@ fn sayings_violations(id: &str, say: &VoiceSayings) -> Vec<String> {
             ));
         }
     }
-    if let Some(note) = say.note_cut_off_early.as_deref() {
-        if !note.starts_with(gents_protocol::voice_note::MARKER) {
+    for (key, note) in [
+        ("note_cut_off_early", &say.note_cut_off_early),
+        ("note_voice", &say.note_voice),
+    ] {
+        if note
+            .as_deref()
+            .is_some_and(|note| !note.starts_with(gents_protocol::voice_note::MARKER))
+        {
             violations.push(format!(
-                "voice dictionary {id} say note_cut_off_early must start with {}",
+                "voice dictionary {id} say {key} must start with {}",
                 gents_protocol::voice_note::MARKER
             ));
+        }
+    }
+    if let Some(note) = say.note_glossary.as_deref() {
+        if !note.contains(VoiceDictionary::GLOSSARY_TERMS) {
+            violations.push(format!(
+                "voice dictionary {id} say note_glossary must contain {}",
+                VoiceDictionary::GLOSSARY_TERMS
+            ));
+        }
+    }
+    violations
+}
+
+/// The glossary's bounds. Its terms are rendered into the opening note's one
+/// line, so none may break it, and a quote inside a heard form would close
+/// the quotes it is rendered in.
+fn glossary_violations(id: &str, glossary: &[VoiceTerm]) -> Vec<String> {
+    let mut violations = Vec::new();
+    if glossary.len() > VoiceDictionary::MAX_GLOSSARY {
+        violations.push(format!(
+            "voice dictionary {id} glossary has {} terms, at most {}",
+            glossary.len(),
+            VoiceDictionary::MAX_GLOSSARY
+        ));
+    }
+    let broken = |text: &str| text.contains(['\n', '\r']);
+    let mut seen = std::collections::BTreeSet::new();
+    for entry in glossary {
+        let term = entry.term.trim();
+        if term.is_empty() || term.len() > VoiceDictionary::MAX_PHRASE_BYTES || broken(term) {
+            violations.push(format!(
+                "voice dictionary {id} glossary term {term:?} must be one line of 1 to {} bytes",
+                VoiceDictionary::MAX_PHRASE_BYTES
+            ));
+        }
+        if !seen.insert(entry.key()) {
+            violations.push(format!(
+                "voice dictionary {id} glossary names term {term:?} twice; a later dictionary replaces a term, one dictionary names it once"
+            ));
+        }
+        if entry.heard_as.len() > VoiceDictionary::MAX_HEARD_AS {
+            violations.push(format!(
+                "voice dictionary {id} glossary term {term:?} has {} heard forms, at most {}",
+                entry.heard_as.len(),
+                VoiceDictionary::MAX_HEARD_AS
+            ));
+        }
+        for heard in &entry.heard_as {
+            let heard = heard.trim();
+            if heard.is_empty()
+                || heard.len() > VoiceDictionary::MAX_PHRASE_BYTES
+                || broken(heard)
+                || heard.contains('"')
+            {
+                violations.push(format!(
+                    "voice dictionary {id} glossary term {term:?} heard form {heard:?} must be one unquoted line of 1 to {} bytes",
+                    VoiceDictionary::MAX_PHRASE_BYTES
+                ));
+            }
+        }
+        if let Some(about) = entry.about.as_deref() {
+            if about.len() > VoiceDictionary::MAX_ABOUT_BYTES || broken(about) {
+                violations.push(format!(
+                    "voice dictionary {id} glossary term {term:?} about must be one line of at most {} bytes",
+                    VoiceDictionary::MAX_ABOUT_BYTES
+                ));
+            }
         }
     }
     violations
@@ -616,6 +792,8 @@ pub struct VoiceSay {
     pub more: String,
     pub note_cut_off: String,
     pub note_cut_off_early: String,
+    pub note_voice: String,
+    pub note_glossary: String,
 }
 
 impl VoiceSay {
@@ -663,7 +841,26 @@ pub struct VoiceScript {
     pub sounds: Vec<String>,
     pub corrections: Vec<VoiceCorrection>,
     pub rewrites: Vec<VoiceRewrite>,
+    /// The layered glossary, each term once, in the order first named.
+    pub glossary: Vec<VoiceTerm>,
     pub numbers: VoiceNumbers,
+}
+
+impl VoiceScript {
+    /// The note a conversation's first turn opens with: `note_voice`, then
+    /// `note_glossary` with the terms in `{terms}` when there are any. One
+    /// line, like every note, so the transcripts drop all of it.
+    pub fn opening_note(&self) -> String {
+        if self.glossary.is_empty() {
+            return self.say.note_voice.clone();
+        }
+        let terms: Vec<String> = self.glossary.iter().map(VoiceTerm::render).collect();
+        let glossary = self
+            .say
+            .note_glossary
+            .replace(VoiceDictionary::GLOSSARY_TERMS, &terms.join("; "));
+        format!("{} {glossary}", self.say.note_voice)
+    }
 }
 
 /// One rewrite with its patterns compiled.
@@ -702,6 +899,7 @@ impl VoiceScript {
         let mut lists: [Option<Vec<String>>; 7] = [None, None, None, None, None, None, None];
         let mut corrections = Vec::new();
         let mut rewrites = Vec::new();
+        let mut glossary: Vec<VoiceTerm> = Vec::new();
         let mut numbers = VoiceNumbers::default();
         for dictionary in dictionaries {
             for key in SAY_KEYS {
@@ -732,6 +930,13 @@ impl VoiceScript {
             }
             corrections.extend(dictionary.corrections.iter().cloned());
             rewrites.extend(dictionary.rewrites.iter().cloned());
+            for entry in &dictionary.glossary {
+                let key = entry.key();
+                match glossary.iter_mut().find(|known| known.key() == key) {
+                    Some(known) => *known = entry.clone(),
+                    None => glossary.push(entry.clone()),
+                }
+            }
             numbers = numbers.overlay(&dictionary.numbers);
         }
         let mut violations = Vec::new();
@@ -764,6 +969,8 @@ impl VoiceScript {
                 more: take("more"),
                 note_cut_off: take("note_cut_off"),
                 note_cut_off_early: take("note_cut_off_early"),
+                note_voice: take("note_voice"),
+                note_glossary: take("note_glossary"),
             },
             yes: lists[0].take().unwrap_or_default(),
             no: lists[1].take().unwrap_or_default(),
@@ -774,6 +981,7 @@ impl VoiceScript {
             sounds: lists[6].take().unwrap_or_default(),
             corrections,
             rewrites,
+            glossary,
             numbers: numbers.concrete(),
         };
         let violations = script.validation_violations();
@@ -844,6 +1052,14 @@ impl VoiceScript {
             violations.extend(phrase_list_violations("resolved", name, list));
         }
         violations.extend(rewrite_violations("resolved", &self.rewrites));
+        violations.extend(glossary_violations("resolved", &self.glossary));
+        let note = self.opening_note().len();
+        if note > VoiceDictionary::MAX_OPENING_NOTE_BYTES {
+            violations.push(format!(
+                "voice script opening note is {note} bytes, at most {}",
+                VoiceDictionary::MAX_OPENING_NOTE_BYTES
+            ));
+        }
         if self.corrections.len() > VoiceDictionary::MAX_CORRECTIONS {
             violations.push(format!(
                 "voice script has {} corrections, at most {}",
@@ -885,6 +1101,8 @@ impl VoiceScript {
             more: Some(self.say.more.clone()),
             note_cut_off: Some(self.say.note_cut_off.clone()),
             note_cut_off_early: Some(self.say.note_cut_off_early.clone()),
+            note_voice: Some(self.say.note_voice.clone()),
+            note_glossary: Some(self.say.note_glossary.clone()),
         }
     }
 
@@ -951,7 +1169,9 @@ mod tests {
                 "no_answer": "No answer.",
                 "more": "Want the rest?",
                 "note_cut_off": "[voice-note] cut off at {heard}",
-                "note_cut_off_early": "[voice-note] cut off early"
+                "note_cut_off_early": "[voice-note] cut off early",
+                "note_voice": "[voice-note] spoken",
+                "note_glossary": "Names: {terms}."
             },
             "yes": ["yes", "go ahead"],
             "no": ["no", "stop"],
@@ -1189,6 +1409,141 @@ mod tests {
         value["say"]["note_cut_off"] = json!("[voice-note] cut off at {heard}\nand then some");
         let error = dictionary(value).validate().unwrap_err();
         assert!(format!("{error:#}").contains("one line"), "{error:#}");
+    }
+
+    /// The opening note carries the layered glossary: an overlay's entry for a
+    /// term the base also names replaces it in place, and a new term follows.
+    #[test]
+    fn the_opening_note_names_each_term_once_with_the_later_entry_winning() {
+        let mut first = base();
+        first["glossary"] = json!([
+            {"term": "sagax", "heard_as": ["Saga X"]},
+            {"term": "defradb"}
+        ]);
+        let second = dictionary(json!({
+            "dictionary_id": "overlay",
+            "node_did": "did:key:n",
+            "glossary": [
+                {"term": "Sagax", "heard_as": ["Saga X", "Sega X"], "about": "a project"},
+                {"term": "Gents", "heard_as": ["Jans"]}
+            ]
+        }));
+        let script = VoiceScript::resolve(&[dictionary(first), second]).unwrap();
+        assert_eq!(
+            script.opening_note(),
+            "[voice-note] spoken Names: \"Saga X\" / \"Sega X\" = Sagax (a project); defradb; \"Jans\" = Gents."
+        );
+        assert_eq!(
+            gents_protocol::voice_note::without_note(&gents_protocol::voice_note::opening(
+                &script.opening_note(),
+                "Open sagax."
+            )),
+            "Open sagax.",
+            "the transcripts drop the whole note"
+        );
+    }
+
+    #[test]
+    fn with_no_glossary_the_opening_note_is_the_voice_note_alone() {
+        let script = VoiceScript::resolve(&[dictionary(base())]).unwrap();
+        assert_eq!(script.opening_note(), "[voice-note] spoken");
+    }
+
+    /// Each rule keeps the note a note: the marker opens it, the glossary has
+    /// a place, and no term can break its line or its quotes.
+    #[test]
+    fn a_voice_note_or_glossary_that_would_break_the_note_is_refused() {
+        let cases = [
+            (
+                "say",
+                json!({"note_voice": "spoken, no marker"}),
+                "note_voice must start with",
+            ),
+            (
+                "say",
+                json!({"note_glossary": "Names."}),
+                "note_glossary must contain {terms}",
+            ),
+            (
+                "glossary",
+                json!([{"term": "sagax", "heard_as": ["Saga \"X\""]}]),
+                "unquoted line",
+            ),
+            (
+                "glossary",
+                json!([{"term": "sagax\nand more"}]),
+                "must be one line",
+            ),
+            (
+                "glossary",
+                json!([{"term": "sagax", "about": "a\nproject"}]),
+                "about must be one line",
+            ),
+            (
+                "glossary",
+                json!([{"term": " "}]),
+                "must be one line of 1 to",
+            ),
+            (
+                "glossary",
+                json!([{"term": "sagax", "about": "a project"}, {"term": "Sagax"}]),
+                "names term \"Sagax\" twice",
+            ),
+        ];
+        for (field, value, expected) in cases {
+            let mut dictionary_value = base();
+            if field == "say" {
+                for (key, text) in value.as_object().unwrap() {
+                    dictionary_value["say"][key] = text.clone();
+                }
+            } else {
+                dictionary_value[field] = value;
+            }
+            let error = dictionary(dictionary_value).validate().unwrap_err();
+            assert!(
+                format!("{error:#}").contains(expected),
+                "{expected}: {error:#}"
+            );
+        }
+    }
+
+    /// Layering appends, so two legal glossaries can stack past the cap.
+    #[test]
+    fn the_glossary_cap_holds_after_layering() {
+        let terms = |prefix: &str| {
+            (0..VoiceDictionary::MAX_GLOSSARY / 2 + 1)
+                .map(|index| json!({"term": format!("{prefix}{index}")}))
+                .collect::<Vec<_>>()
+        };
+        let mut first = base();
+        first["glossary"] = json!(terms("a"));
+        let second = dictionary(json!({
+            "dictionary_id": "overlay",
+            "node_did": "did:key:n",
+            "glossary": terms("b")
+        }));
+        let error = VoiceScript::resolve(&[dictionary(first), second]).unwrap_err();
+        assert!(format!("{error:#}").contains("glossary has"), "{error:#}");
+    }
+
+    /// Within every per-term cap, enough heard forms still make a note too
+    /// long to send on each conversation's first turn.
+    #[test]
+    fn an_opening_note_past_its_cap_is_refused() {
+        let heard: Vec<String> = (0..VoiceDictionary::MAX_HEARD_AS)
+            .map(|index| format!("{index}{}", "x".repeat(59)))
+            .collect();
+        let mut value = base();
+        value["glossary"] = json!((0..40)
+            .map(|index| json!({"term": format!("term{index}"), "heard_as": heard}))
+            .collect::<Vec<_>>());
+        let dictionary = dictionary(value);
+        dictionary.validate().expect("each term is within its caps");
+        let error = VoiceScript::resolve(&[dictionary]).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("opening note is"),
+            "{error:#}"
+        );
     }
 
     /// Findings 1 and 2: the resolved script refuses what a single dictionary

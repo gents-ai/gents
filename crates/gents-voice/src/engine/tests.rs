@@ -330,6 +330,11 @@ fn a_pause_after_speech_sends_the_transcript() {
         reaches(&mut phase, Phase::Hearing).await;
         reaches(&mut phase, Phase::Listening).await;
         assert_eq!(*agent.sent.lock().unwrap(), ["What is two plus two?"]);
+        assert_eq!(
+            *agent.notes.lock().unwrap(),
+            [Some(script().script.opening_note())],
+            "the first turn tells the agent its input is speech"
+        );
     });
 }
 
@@ -535,6 +540,14 @@ fn words_over_the_agents_work_stop_it_and_are_sent() {
         two_seconds_after_the_interjection(&mut host).await;
         assert_eq!(*agent.interrupted.lock().unwrap(), ["turn"]);
         assert_eq!(agent.sent.lock().unwrap().len(), 2);
+        assert_eq!(
+            *agent.notes.lock().unwrap(),
+            [
+                Some(script().script.opening_note()),
+                Some(script().say().cut_off(&[]))
+            ],
+            "the voice note opens the conversation once; the next turn says it cut the work off"
+        );
     });
 }
 
@@ -602,11 +615,15 @@ fn words_over_a_reply_hush_it_stop_the_turn_and_are_sent() {
         assert_eq!(host.hushes.load(Ordering::SeqCst), 1);
         assert_eq!(host.resumes.load(Ordering::SeqCst), 0);
         assert_eq!(*agent.interrupted.lock().unwrap(), ["turn"]);
-        let sent = agent.sent.lock().unwrap();
-        assert_eq!(sent.len(), 2);
+        assert_eq!(agent.sent.lock().unwrap().len(), 2);
+        let notes = agent.notes.lock().unwrap();
+        let opening = script().script.opening_note();
+        assert_eq!(notes[0].as_deref(), Some(opening.as_str()));
         assert!(
-            sent[1].starts_with(gents_protocol::voice_note::MARKER),
-            "the pack's note starts with the marker: {sent:?}"
+            notes[1].as_deref().is_some_and(|note| {
+                note.starts_with(gents_protocol::voice_note::MARKER) && note != opening
+            }),
+            "the second turn opens with the pack's cut-off note: {notes:?}"
         );
     });
 }

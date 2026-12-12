@@ -3,6 +3,7 @@ import type { VoiceCorrection } from "./VoiceCorrection.js";
 import type { VoiceListening } from "./VoiceListening.js";
 import type { VoiceRewrite } from "./VoiceRewrite.js";
 import type { VoiceSayings } from "./VoiceSayings.js";
+import type { VoiceTerm } from "./VoiceTerm.js";
 
 /**
  * The words a hands-free voice conversation speaks and understands, with the
@@ -15,7 +16,9 @@ import type { VoiceSayings } from "./VoiceSayings.js";
  *   `sounds`) is replaced whole by the last dictionary that sets it, never
  *   merged;
  * - `corrections` and `rewrites` append in order, and later rewrites run
- *   after earlier ones.
+ *   after earlier ones;
+ * - `glossary` appends, and a later term replaces an earlier one with the
+ *   same name, so an overlay can correct a base's entry.
  *
  * After layering, an overlap between any two of `yes`, `no`, `rest` and
  * `sounds` is refused, because the grammar reads any `no` word as a no, a
@@ -51,4 +54,11 @@ trailing?: Array<string> | null,
  * request, so a transcript of nothing but these, repeated or not, is
  * never a turn. Tags such as `[sniff]` or `(coughs)` need no listing.
  */
-sounds?: Array<string> | null, corrections?: Array<VoiceCorrection> | null, rewrites?: Array<VoiceRewrite> | null, numbers: VoiceListening, created_at?: string | null, tags?: Array<string> | null, };
+sounds?: Array<string> | null, corrections?: Array<VoiceCorrection> | null, rewrites?: Array<VoiceRewrite> | null,
+/**
+ * The names the user speaks that transcription gets wrong, told to the
+ * agent when a conversation opens so it reads a mishearing as the name.
+ * Unlike a correction, nothing in the transcript is rewritten: the agent
+ * judges from context, which a pattern cannot.
+ */
+glossary?: Array<VoiceTerm> | null, numbers: VoiceListening, created_at?: string | null, tags?: Array<string> | null, };

@@ -81,7 +81,7 @@ def documentSpec : Collection → DocumentSpec
   | .page => ⟨"Page", "page_id", "tools", ["page_id", "node_did", "display_name", "description", "module", "css", "data", "enabled", "created_at", "tags"]⟩
   | .pluginSource => ⟨"PluginSource", "plugin_id", "tools", ["plugin_id", "node_did", "description", "language", "source", "input_schema", "data", "tests", "created_at", "tags"]⟩
   | .voiceProfile => ⟨"VoiceProfile", "voice_profile_id", "tools", ["voice_profile_id", "node_did", "display_name", "description", "agent_did", "language", "transcription", "speech", "turn", "dictionary_ids", "created_at", "tags"]⟩
-  | .voiceDictionary => ⟨"VoiceDictionary", "dictionary_id", "tools", ["dictionary_id", "node_did", "display_name", "description", "say", "yes", "no", "fillers", "rest", "phantoms", "trailing", "sounds", "corrections", "rewrites", "numbers", "created_at", "tags"]⟩
+  | .voiceDictionary => ⟨"VoiceDictionary", "dictionary_id", "tools", ["dictionary_id", "node_did", "display_name", "description", "say", "yes", "no", "fillers", "rest", "phantoms", "trailing", "sounds", "corrections", "rewrites", "glossary", "numbers", "created_at", "tags"]⟩
 
 abbrev Collection.collectionName (c : Collection) := (documentSpec c).collectionName
 abbrev Collection.uniqueField (c : Collection) := (documentSpec c).uniqueField
