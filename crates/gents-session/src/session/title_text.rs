@@ -92,7 +92,9 @@ pub fn generation_prompt(request: &str, recent: &[String]) -> String {
     format!("First user request:\n{excerpt}\n\nRecent session titles to avoid repeating:\n{titles}")
 }
 
-pub fn generation_input(prose: &str, contexts: &[CapturedContext]) -> String {
+/// Lean: `TitleText.inputText`.
+pub fn generation_input(content: &str, contexts: &[CapturedContext]) -> String {
+    let prose = gents_protocol::voice_note::without_note(content);
     if !prose.trim().is_empty() || contexts.is_empty() {
         return prose.to_owned();
     }
@@ -106,13 +108,6 @@ pub fn generation_input(prose: &str, contexts: &[CapturedContext]) -> String {
     } else {
         captured
     }
-}
-
-/// What a request's title is generated from: [`generation_input`] on its
-/// content without the note a voice turn opens with, which is for the agent
-/// and says nothing about what the user asked.
-pub fn request_generation_input(content: &str, contexts: &[CapturedContext]) -> String {
-    generation_input(gents_protocol::voice_note::without_note(content), contexts)
 }
 
 #[cfg(test)]
@@ -176,13 +171,5 @@ mod tests {
                 display,
             }
         });
-    }
-
-    #[test]
-    fn a_voice_turn_is_titled_from_its_words_not_its_note() {
-        let content =
-            gents_protocol::voice_note::opening("[voice-note] this is spoken", "Open sagax.");
-        assert_eq!(request_generation_input(&content, &[]), "Open sagax.");
-        assert_eq!(request_generation_input("Open sagax.", &[]), "Open sagax.");
     }
 }

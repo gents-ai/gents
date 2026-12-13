@@ -229,8 +229,35 @@ impl VoiceTerm {
         out
     }
 
+    fn rendered_len(&self) -> usize {
+        let mut len: usize = 0;
+        for (index, heard) in self.heard_as.iter().enumerate() {
+            if index > 0 {
+                len = len.saturating_add(" / ".len());
+            }
+            len = len.saturating_add(2).saturating_add(heard.trim().len());
+        }
+        if !self.heard_as.is_empty() {
+            len = len.saturating_add(" = ".len());
+        }
+        len = len.saturating_add(self.term.trim().len());
+        if let Some(about) = self
+            .about
+            .as_deref()
+            .map(str::trim)
+            .filter(|about| !about.is_empty())
+        {
+            len = len
+                .saturating_add(" (".len())
+                .saturating_add(about.len())
+                .saturating_add(1);
+        }
+        len
+    }
+
+    /// Lean: `VoiceDictionary.termKey`.
     fn key(&self) -> String {
-        self.term.trim().to_lowercase()
+        self.term.trim().to_ascii_lowercase()
     }
 }
 
@@ -848,19 +875,78 @@ pub struct VoiceScript {
 }
 
 impl VoiceScript {
+    fn rendered_glossary_len(&self) -> usize {
+        let mut len: usize = 0;
+        for (index, term) in self.glossary.iter().enumerate() {
+            if index > 0 {
+                len = len.saturating_add("; ".len());
+            }
+            len = len.saturating_add(term.rendered_len());
+        }
+        len
+    }
+
+    /// Exact byte length of [`opening_note`](Self::opening_note), computed
+    /// without allocating the expanded note.
+    pub fn opening_note_len(&self) -> usize {
+        if self.glossary.is_empty() {
+            return self.say.note_voice.len();
+        }
+        let placeholder = VoiceDictionary::GLOSSARY_TERMS;
+        let occurrences = self.say.note_glossary.matches(placeholder).count();
+        let template_without_placeholders = self
+            .say
+            .note_glossary
+            .len()
+            .saturating_sub(occurrences.saturating_mul(placeholder.len()));
+        let glossary_note_len = template_without_placeholders
+            .saturating_add(occurrences.saturating_mul(self.rendered_glossary_len()));
+        self.say
+            .note_voice
+            .len()
+            .saturating_add(1)
+            .saturating_add(glossary_note_len)
+    }
+
     /// The note a conversation's first turn opens with: `note_voice`, then
     /// `note_glossary` with the terms in `{terms}` when there are any. One
     /// line, like every note, so the transcripts drop all of it.
-    pub fn opening_note(&self) -> String {
+    ///
+    /// Rejects expansions above [`VoiceDictionary::MAX_OPENING_NOTE_BYTES`]
+    /// before allocating so repeated `{terms}` placeholders cannot allocate
+    /// an oversized string.
+    pub fn opening_note(&self) -> Result<String> {
+        let note_len = self.opening_note_len();
+        if note_len > VoiceDictionary::MAX_OPENING_NOTE_BYTES {
+            anyhow::bail!(
+                "voice script opening note is {note_len} bytes, at most {}",
+                VoiceDictionary::MAX_OPENING_NOTE_BYTES
+            );
+        }
         if self.glossary.is_empty() {
-            return self.say.note_voice.clone();
+            return Ok(self.say.note_voice.clone());
+        }
+        let placeholder = VoiceDictionary::GLOSSARY_TERMS;
+        if !self.say.note_glossary.contains(placeholder) {
+            return Ok(format!(
+                "{} {}",
+                self.say.note_voice, self.say.note_glossary
+            ));
         }
         let terms: Vec<String> = self.glossary.iter().map(VoiceTerm::render).collect();
-        let glossary = self
-            .say
-            .note_glossary
-            .replace(VoiceDictionary::GLOSSARY_TERMS, &terms.join("; "));
-        format!("{} {glossary}", self.say.note_voice)
+        let rendered_terms = terms.join("; ");
+        let mut out = String::with_capacity(note_len);
+        out.push_str(&self.say.note_voice);
+        out.push(' ');
+        let mut first = true;
+        for segment in self.say.note_glossary.split(placeholder) {
+            if !first {
+                out.push_str(&rendered_terms);
+            }
+            first = false;
+            out.push_str(segment);
+        }
+        Ok(out)
     }
 }
 
@@ -878,6 +964,7 @@ pub struct CompiledScript {
     pub script: VoiceScript,
     pub rewrites: Vec<CompiledRewrite>,
     pub corrections: Vec<(regex::Regex, String)>,
+    opening_note: String,
 }
 
 impl CompiledScript {
@@ -888,6 +975,11 @@ impl CompiledScript {
     /// The numbers a conversation runs with; `resolve` filled every one.
     pub fn numbers(&self) -> &VoiceNumbers {
         &self.script.numbers
+    }
+
+    /// The opening note validated and rendered when the script was compiled.
+    pub fn opening_note(&self) -> &str {
+        &self.opening_note
     }
 }
 
@@ -931,6 +1023,7 @@ impl VoiceScript {
             }
             corrections.extend(dictionary.corrections.iter().cloned());
             rewrites.extend(dictionary.rewrites.iter().cloned());
+            // Lean: `VoiceDictionary.layerGlossaries`.
             for entry in &dictionary.glossary {
                 let key = entry.key();
                 match glossary.iter_mut().find(|known| known.key() == key) {
@@ -1055,7 +1148,7 @@ impl VoiceScript {
         }
         violations.extend(rewrite_violations("resolved", &self.rewrites));
         violations.extend(glossary_violations("resolved", &self.glossary));
-        let note = self.opening_note().len();
+        let note = self.opening_note_len();
         if note > VoiceDictionary::MAX_OPENING_NOTE_BYTES {
             violations.push(format!(
                 "voice script opening note is {note} bytes, at most {}",
@@ -1140,10 +1233,12 @@ impl VoiceScript {
                 ))
             })
             .collect::<Result<Vec<_>, regex::Error>>()?;
+        let opening_note = self.opening_note()?;
         Ok(CompiledScript {
             script: self.clone(),
             rewrites,
             corrections,
+            opening_note,
         })
     }
 }
@@ -1413,31 +1508,59 @@ mod tests {
         assert!(format!("{error:#}").contains("one line"), "{error:#}");
     }
 
-    /// The opening note carries the layered glossary: an overlay's entry for a
-    /// term the base also names replaces it in place, and a new term follows.
     #[test]
-    fn the_opening_note_names_each_term_once_with_the_later_entry_winning() {
-        let mut first = base();
-        first["glossary"] = json!([
-            {"term": "sagax", "heard_as": ["Saga X"]},
-            {"term": "defradb"}
+    fn the_glossary_layering_decision_matches_the_lean_model() {
+        families::voice_dictionary_glossary_layering::replay(|input| {
+            let mut dictionaries = vec![dictionary(base())];
+            for (index, layer) in input.layers.iter().enumerate() {
+                let mut layer_dict = dictionary(json!({
+                    "dictionary_id": format!("layer-{index}"),
+                    "node_did": "did:key:n"
+                }));
+                layer_dict.glossary = layer
+                    .iter()
+                    .map(|term| VoiceTerm {
+                        term: term.term.clone(),
+                        heard_as: term.heard_as.clone(),
+                        about: term.about.clone(),
+                    })
+                    .collect();
+                dictionaries.push(layer_dict);
+            }
+            let script = VoiceScript::resolve(&dictionaries)
+                .unwrap_or_else(|err| panic!("case {} failed to resolve: {err:#}", input.name));
+            script
+                .glossary
+                .into_iter()
+                .map(
+                    |entry| families::voice_dictionary_glossary_layering::GlossaryTerm {
+                        term: entry.term,
+                        heard_as: entry.heard_as,
+                        about: entry.about,
+                    },
+                )
+                .collect()
+        });
+    }
+
+    #[test]
+    fn the_opening_note_formats_terms_and_strips_cleanly() {
+        let mut dict = base();
+        dict["glossary"] = json!([
+            {"term": "Sagax", "heard_as": ["Saga X", "Sega X"], "about": "a project"},
+            {"term": "defradb"},
+            {"term": "Gents", "heard_as": ["Jans"]}
         ]);
-        let second = dictionary(json!({
-            "dictionary_id": "overlay",
-            "node_did": "did:key:n",
-            "glossary": [
-                {"term": "Sagax", "heard_as": ["Saga X", "Sega X"], "about": "a project"},
-                {"term": "Gents", "heard_as": ["Jans"]}
-            ]
-        }));
-        let script = VoiceScript::resolve(&[dictionary(first), second]).unwrap();
+        let script = VoiceScript::resolve(&[dictionary(dict)]).unwrap();
+        let note = script.opening_note().unwrap();
+        assert_eq!(note.len(), script.opening_note_len());
         assert_eq!(
-            script.opening_note(),
+            note,
             "[voice-note] spoken Names: \"Saga X\" / \"Sega X\" = Sagax (a project); defradb; \"Jans\" = Gents."
         );
         assert_eq!(
             gents_protocol::voice_note::without_note(&gents_protocol::voice_note::opening(
-                &script.opening_note(),
+                &note,
                 "Open sagax."
             )),
             "Open sagax.",
@@ -1448,7 +1571,72 @@ mod tests {
     #[test]
     fn with_no_glossary_the_opening_note_is_the_voice_note_alone() {
         let script = VoiceScript::resolve(&[dictionary(base())]).unwrap();
-        assert_eq!(script.opening_note(), "[voice-note] spoken");
+        let note = script.opening_note().unwrap();
+        assert_eq!(note.len(), script.opening_note_len());
+        assert_eq!(note, "[voice-note] spoken");
+    }
+
+    #[test]
+    fn repeated_glossary_placeholders_are_rejected_before_allocation() {
+        let heard: Vec<String> = (0..VoiceDictionary::MAX_HEARD_AS)
+            .map(|index| format!("{index}{}", "x".repeat(59)))
+            .collect();
+        let glossary = json!((0..200)
+            .map(|index| json!({"term": format!("term{index}"), "heard_as": heard, "about": "a".repeat(150)}))
+            .collect::<Vec<_>>());
+        let repeated_template =
+            format!("Names: {}.", VoiceDictionary::GLOSSARY_TERMS.repeat(2_000));
+        let mut value = base();
+        value["say"]["note_glossary"] = json!(repeated_template);
+        value["glossary"] = glossary;
+        let dict = dictionary(value);
+        dict.validate().expect("single dictionary caps pass");
+        let error = VoiceScript::resolve(std::slice::from_ref(&dict)).unwrap_err();
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("opening note is")
+                && message.contains(&format!(
+                    "at most {}",
+                    VoiceDictionary::MAX_OPENING_NOTE_BYTES
+                )),
+            "{message}"
+        );
+
+        let unvalidated = VoiceScript {
+            say: VoiceSay {
+                approval: "{question}".into(),
+                approval_again: "again".into(),
+                approved: "ok".into(),
+                denied: "no".into(),
+                no_answer: "none".into(),
+                more: "more".into(),
+                note_cut_off: "[voice-note] {heard}".into(),
+                note_cut_off_early: "[voice-note] early".into(),
+                note_voice: "[voice-note] spoken".into(),
+                note_glossary: repeated_template,
+            },
+            yes: vec!["yes".into()],
+            no: vec!["no".into()],
+            fillers: Vec::new(),
+            rest: vec!["rest".into()],
+            phantoms: Vec::new(),
+            trailing: Vec::new(),
+            sounds: Vec::new(),
+            corrections: Vec::new(),
+            rewrites: Vec::new(),
+            glossary: dict.glossary,
+            numbers: VoiceNumbers::default().concrete(),
+        };
+        assert!(unvalidated.opening_note_len() > 100_000_000);
+        let direct_err = unvalidated.opening_note().unwrap_err();
+        assert!(
+            format!("{direct_err:#}").contains(&format!(
+                "opening note is {} bytes, at most {}",
+                unvalidated.opening_note_len(),
+                VoiceDictionary::MAX_OPENING_NOTE_BYTES
+            )),
+            "{direct_err:#}"
+        );
     }
 
     /// Each rule keeps the note a note: the marker opens it, the glossary has

@@ -608,7 +608,7 @@ async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
     );
     assert_eq!(layered.corrections.len(), 1, "corrections append");
     assert_eq!(
-        layered.opening_note(),
+        layered.opening_note().unwrap(),
         "[voice-note] spoken Names: \"Saga X\" = sagax."
     );
     let live = access

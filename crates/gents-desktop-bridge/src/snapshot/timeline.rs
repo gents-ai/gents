@@ -119,7 +119,11 @@ fn render_timeline_order(
                         item_key: format!("pending-{}", pending_turn.request_id),
                         started_goal_id: pending_turn.started_goal_id.clone(),
                         request_id: pending_turn.request_id.clone(),
-                        content: pending_turn.content.clone(),
+                        content: if pending_turn.origin.is_none() {
+                            without_note(&pending_turn.content).to_owned()
+                        } else {
+                            pending_turn.content.clone()
+                        },
                         captured_context: pending_turn.captured_context.clone(),
                         attachments: pending_turn.attachments.clone(),
                         selected_skill_ids: pending_turn.selected_skill_ids.clone(),
@@ -605,5 +609,67 @@ result_range: None, notification: false, tool_call_doc_id: None, tool_name: None
             ..visible
         };
         assert!(build_rendered_timeline(&[empty], &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn pending_voice_turns_hide_their_note_in_the_rendered_timeline() {
+        let pending =
+            |request_id: &str, content: &str, origin: Option<crate::types::RequestOriginView>| {
+                (
+                    super::PendingTurnView {
+                        question_reply: None,
+                        request_id: request_id.into(),
+                        started_goal_id: None,
+                        request_doc_id: Some(format!("doc-{request_id}")),
+                        content: content.into(),
+                        captured_context: None,
+                        attachments: None,
+                        selected_skill_ids: Vec::new(),
+                        lifecycle_state: None,
+                        folded_into_request_id: None,
+                        origin,
+                        created_at: None,
+                    },
+                    None,
+                )
+            };
+        let opening = gents_protocol::voice_note::opening(
+            "[voice-note] spoken Names: \"Saga X\" = sagax.",
+            "Open sagax.",
+        );
+        let automated = "[voice-note] automated\nRun report.";
+        let inline = "Explain [voice-note] handling";
+        let turns = [
+            pending("voice", &opening, None),
+            pending("inline", inline, None),
+            pending(
+                "automated",
+                automated,
+                Some(crate::types::RequestOriginView::Trigger {
+                    display_body: None,
+                    trigger_id: "trigger-1".into(),
+                    trigger_kind: None,
+                }),
+            ),
+        ];
+        let rendered: Vec<(String, String)> = build_rendered_timeline(&[], &[], &turns)
+            .into_iter()
+            .filter_map(|item| match item {
+                RenderedTimelineItem::PendingUserTurn {
+                    request_id,
+                    content,
+                    ..
+                } => Some((request_id, content)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            rendered,
+            [
+                ("voice".to_string(), "Open sagax.".to_string()),
+                ("inline".to_string(), inline.to_string()),
+                ("automated".to_string(), automated.to_string()),
+            ]
+        );
     }
 }

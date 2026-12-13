@@ -147,6 +147,7 @@ import Proofs.Tools.SelfConfig.Selection
 import Proofs.Tools.Identity
 import Proofs.Documents.Skills
 import Proofs.Documents.DocumentOperations
+import Proofs.Documents.VoiceDictionary
 import Proofs.Documents.VoiceProfile
 import Proofs.Tools.SelfConfig.ToolsSave
 import Proofs.Tools.EditMatch

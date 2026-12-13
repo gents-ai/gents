@@ -297,7 +297,7 @@ where
         said_order: Vec::new(),
         next_utterance: 0,
         echo_until: Instant::now(),
-        note: Some(script.script.opening_note()),
+        note: Some(script.opening_note().to_owned()),
         approval: None,
         prompt_utterance: None,
         asked: false,
