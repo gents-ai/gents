@@ -109,6 +109,61 @@ its worker. A request lends that worker only while it has none in flight. -/
 def inProcessCallsKeepTheWorker (inProcessCalls : Nat) : Bool :=
   decide (inProcessCalls = 0)
 
+/-- The internal id of a tool call: the call's identity while it runs. -/
+abbrev CallId := String
+
+/-- The calls of a request that work in its own process. A call's mark holds the
+request's worker from the call's keep to the call's end. -/
+structure Marks where
+  held : Finset CallId := ∅
+  deriving DecidableEq
+
+/-- How a call of a request settles: it returns a result, or the batch it ran in
+settles it void because a sibling failed. -/
+inductive Settlement where
+  | result
+  | void
+  deriving DecidableEq
+
+namespace Marks
+
+/-- A call begins to work in the request's own process and marks the worker. -/
+def keep (m : Marks) (call : CallId) : Marks := { held := insert call m.held }
+
+/-- The call ends and clears its mark. Every settlement goes through this one
+step, so no settlement leaves a mark behind. -/
+def finish (m : Marks) (call : CallId) : Marks := { held := m.held.erase call }
+
+def settle (m : Marks) (call : CallId) (_how : Settlement) : Marks := m.finish call
+
+theorem finish_releases (m : Marks) (call : CallId) :
+    (finish m call).held = m.held.erase call := rfl
+
+theorem keep_marks_the_call (m : Marks) (call : CallId) : call ∈ (keep m call).held := by
+  simp [keep]
+
+/-- A call that ends holds no mark, whether it returned a result or the batch
+settled it void: a voided call ends exactly as a returning one does. -/
+theorem finish_releases_the_mark (m : Marks) (call : CallId) : call ∉ (finish m call).held := by
+  simp [finish]
+
+/-- A void settlement is an end, so the voided call's mark is gone. -/
+theorem voided_call_ends_marked (m : Marks) (call : CallId) :
+    call ∉ (settle m call .void).held := by
+  simp [settle, finish]
+
+theorem settlement_is_the_finish (m : Marks) (call : CallId) (how : Settlement) :
+    m.settle call how = m.finish call := by
+  cases how <;> rfl
+
+end Marks
+
+/-- The marks a level's request holds are exactly the calls it has in its own
+process: the count reaches zero only when every marked call has ended. -/
+theorem inProcessCallsKeepTheWorker_iff_marks_empty (m : Marks) :
+    inProcessCallsKeepTheWorker m.held.card = true ↔ m.held = ∅ := by
+  simp [inProcessCallsKeepTheWorker, Finset.card_eq_zero]
+
 /-- Decision: a request's wait gives its worker back only while fewer than
 `waitCap` requests of its level already wait without one. A level that waits
 without bound starts a daemon and a process per waiting request, so at the cap a

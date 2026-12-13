@@ -1197,6 +1197,17 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
         internal_id: &str,
         interruption: Option<&gents_loop::tool_call_lifecycle::ToolOutcome>,
     ) -> Result<(), String> {
+        // Lean `WorkerCapacity.Marks.finish`: a call's end releases its mark whether
+        // it returns a result or is settled void. A parallel batch settles a
+        // voided group through this method alone, so the release belongs here
+        // and not only on the path that returns a result.
+        if let Some(worker) = self
+            .request_worker
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+        {
+            worker.releases_the_worker(internal_id);
+        }
         let Some(binding) = self
             .effect_lifecycles
             .lock()

@@ -2353,6 +2353,131 @@ async fn plugin_child_requires_durable_completion_even_when_hook_is_fail_open() 
     assert!(!hook.effect_lifecycles.lock().await.contains_key(&child));
 }
 
+/// Records the worker marks a hook takes and releases, as the request's lease
+/// would.
+#[derive(Default)]
+struct RecordingWorker {
+    kept: std::sync::Mutex<Vec<String>>,
+    released: std::sync::Mutex<Vec<String>>,
+}
+
+impl RecordingWorker {
+    fn kept(&self) -> Vec<String> {
+        self.kept
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
+    fn released(&self) -> Vec<String> {
+        self.released
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+}
+
+impl gents_loop::session_hook::RequestWorker for RecordingWorker {
+    fn keeps_the_worker(&self, internal_call_id: &str, _tool_name: &str, _arguments: &str) {
+        self.kept
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push(internal_call_id.to_owned());
+    }
+
+    fn releases_the_worker(&self, internal_call_id: &str) {
+        self.released
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push(internal_call_id.to_owned());
+    }
+
+    fn released_while<'a>(
+        self: Arc<Self>,
+        _tool_name: &'a str,
+        _arguments: &'a str,
+        work: gents_loop::session_hook::WorkerlessForeground<'a>,
+    ) -> gents_loop::session_hook::WorkerlessForeground<'a> {
+        work
+    }
+}
+
+/// Lean `WorkerCapacity.Marks.finish` / `voided_call_ends_marked`: a parallel batch
+/// whose reservation refuses a member settles that member void, without a
+/// result, so the worker mark the member's call kept must end on that path too.
+#[nuclei::test]
+async fn a_voided_effect_child_ends_the_worker_mark_it_kept() {
+    use gents_loop::SessionHook;
+
+    let node_db = gents_store::test_support::TestStore::start(
+        "voided-effect-child-ends-its-mark",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let node = node_db.node.clone();
+    let worker = Arc::new(RecordingWorker::default());
+    let hook = signed_hook(&node, FailurePolicy::FailClosed)
+        .await
+        .with_request_worker(Some(
+            worker.clone() as Arc<dyn gents_loop::session_hook::RequestWorker>
+        ));
+    hook.on_completion_call(&user_text_message("compose tools"), &[])
+        .await;
+    let session_id = hook.session_id().await.unwrap();
+    bind_interruptible_request(&hook, "voided-effect-request", &session_id).await;
+    accept_hook_tool_call(&hook, "voider-parent", "plugin", "{}", None).await;
+    assert!(matches!(
+        hook.on_tool_call(
+            "plugin",
+            None,
+            "voider-parent",
+            "{}",
+            &gents_loop::tool::ToolCallEnvelope::default()
+        )
+        .await,
+        ToolCallHookAction::Continue
+    ));
+    let child = hook
+        .admit_tool_effect(
+            "voider-parent",
+            1,
+            "query",
+            "{}",
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        hook.on_tool_call(
+            "query",
+            None,
+            &child,
+            "{}",
+            &gents_loop::tool::ToolCallEnvelope::default()
+        )
+        .await,
+        ToolCallHookAction::Continue
+    ));
+    assert!(
+        worker.kept().contains(&child),
+        "the child's call keeps its worker mark while it works"
+    );
+
+    hook.finish_tool_effect(
+        &child,
+        Some(&gents_loop::tool_call_lifecycle::ToolOutcome::Cancelled),
+    )
+    .await
+    .unwrap();
+    assert!(
+        worker.released().contains(&child),
+        "a voided child ends the worker mark it kept, got {:?}",
+        worker.released()
+    );
+
+    node.shutdown().await.expect("shut down test node");
+}
+
 #[nuclei::test]
 async fn plugin_child_timeout_is_child_terminal_and_parent_completes() {
     use gents_loop::SessionHook;
