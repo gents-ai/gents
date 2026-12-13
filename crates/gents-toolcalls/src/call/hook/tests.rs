@@ -12,6 +12,7 @@ use serde_json::json;
 
 use super::fixtures::*;
 use super::*;
+use crate::test_support::recording_worker::RecordingWorker;
 use nuclei::sync::CancellationToken;
 
 #[cfg(unix)]
@@ -2351,55 +2352,6 @@ async fn plugin_child_requires_durable_completion_even_when_hook_is_fail_open() 
     .await
     .unwrap();
     assert!(!hook.effect_lifecycles.lock().await.contains_key(&child));
-}
-
-/// Records the worker marks a hook takes and releases, as the request's lease
-/// would.
-#[derive(Default)]
-struct RecordingWorker {
-    kept: std::sync::Mutex<Vec<String>>,
-    released: std::sync::Mutex<Vec<String>>,
-}
-
-impl RecordingWorker {
-    fn kept(&self) -> Vec<String> {
-        self.kept
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone()
-    }
-
-    fn released(&self) -> Vec<String> {
-        self.released
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone()
-    }
-}
-
-impl gents_loop::session_hook::RequestWorker for RecordingWorker {
-    fn keeps_the_worker(&self, internal_call_id: &str, _tool_name: &str, _arguments: &str) {
-        self.kept
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .push(internal_call_id.to_owned());
-    }
-
-    fn releases_the_worker(&self, internal_call_id: &str) {
-        self.released
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .push(internal_call_id.to_owned());
-    }
-
-    fn released_while<'a>(
-        self: Arc<Self>,
-        _tool_name: &'a str,
-        _arguments: &'a str,
-        work: gents_loop::session_hook::WorkerlessForeground<'a>,
-    ) -> gents_loop::session_hook::WorkerlessForeground<'a> {
-        work
-    }
 }
 
 /// Lean `WorkerCapacity.Marks.finish` / `voided_call_ends_marked`: a parallel batch
