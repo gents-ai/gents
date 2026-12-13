@@ -2603,3 +2603,269 @@ async fn concurrent_exclusive_admissions_of_one_workspace_bind_one_writer() {
     assert_eq!(bindings.len(), 1, "{bindings:?}");
     assert_eq!(bindings[0]["request_id"], "writer-b");
 }
+
+#[nuclei::test]
+async fn co_tenant_same_logical_trigger_id_persists_logical_ids_without_collision() {
+    use gents_protocol::trigger_delivery::{
+        scoped_automation_key, verified_task_fire, FireIdentity,
+    };
+    use gents_store::identity::NodeIdentity;
+
+    let (db, user, client_access, agent_a) = signed_materializer_agent("co-tenant-trigger-a").await;
+    let binding_b = gents_store::identity::provision_agent_identity_authorized(
+        &db.node,
+        db.node_identity.as_ref(),
+        &identity::Did::new(user.did()).unwrap(),
+    )
+    .await
+    .unwrap();
+    let owner = db.node_identity.did().to_owned();
+    gents_inference::test_support::install_test_agent_binding_with_access(
+        &owner,
+        "co-tenant-trigger-b",
+        &binding_b,
+        &client_access,
+    )
+    .await;
+    let mut agent_b = (*agent_a).clone();
+    agent_b.agent_did = binding_b.agent_did.clone();
+    agent_b.agent_identity =
+        gents_store::identity::resolve_agent_identity(db.node_identity.as_ref(), &binding_b)
+            .unwrap();
+    let agent_b = Arc::new(agent_b);
+
+    let logical_trigger = "weekly-digest";
+    let key_a = scoped_automation_key("tenant-a", logical_trigger);
+    let key_b = scoped_automation_key("tenant-b", logical_trigger);
+
+    let mut task_a = resolved_task("digest-task");
+    task_a.task_id = "digest-task".into();
+    task_a.agent_did = agent_a.agent_did.clone();
+    task_a.prompt_template = "Digest for {{ event.trigger_id }}".into();
+    let mut task_b = resolved_task("digest-task");
+    task_b.task_id = "digest-task".into();
+    task_b.agent_did = agent_b.agent_did.clone();
+    task_b.prompt_template = "Digest for {{ event.trigger_id }}".into();
+
+    let mut schedule_a = resolved_schedule_with_concurrency(
+        "digest-schedule",
+        task_a.clone(),
+        ConcurrencyMode::Serial,
+    );
+    schedule_a.session_id_template = Some("tenant-a-digest-session".into());
+    schedule_a.create_session = true;
+    let mut schedule_b = resolved_schedule_with_concurrency(
+        "digest-schedule",
+        task_b.clone(),
+        ConcurrencyMode::Serial,
+    );
+    schedule_b.session_id_template = Some("tenant-b-digest-session".into());
+    schedule_b.create_session = true;
+
+    let schedules =
+        RapidHashMap::from_iter([(key_a.clone(), schedule_a), (key_b.clone(), schedule_b)]);
+    let snapshot = Arc::new(
+        ResolvedRuntimeSnapshot::from_parts_with_admission_configs(
+            agent_a.agent_did.clone(),
+            vec![
+                with_default_tools(agent_a.clone()),
+                with_default_tools(agent_b.clone()),
+            ],
+            RapidHashMap::new(),
+            RapidHashMap::new(),
+            RapidHashMap::new(),
+        )
+        .with_automation(gents_documents::automation::ResolvedAutomation {
+            schedules,
+            ..Default::default()
+        })
+        .with_node(agent_a.node.clone())
+        .with_local_did(owner.clone())
+        .activate(1, RapidHashMap::new()),
+    );
+    let (_tx, rx) = watch::channel(snapshot);
+    let materializer = Arc::new(ProductionMaterializer::new(db.node.clone(), rx.clone()));
+    let engine = TriggerEngine::new(rx, materializer.clone());
+
+    let occurrence_at = "2026-12-13T05:00:00Z";
+    let occ_a = gents_protocol::trigger_delivery::schedule_occurrence_key(&key_a, occurrence_at);
+    let occ_b = gents_protocol::trigger_delivery::schedule_occurrence_key(&key_b, occurrence_at);
+    let id_a = FireIdentity::schedule(&owner, &key_a, &occ_a);
+    let id_b = FireIdentity::schedule(&owner, &key_b, &occ_b);
+    assert_ne!(id_a.fire_key(), id_b.fire_key());
+    assert_ne!(id_a.request_id(), id_b.request_id());
+    assert_ne!(id_a.session_id(), id_b.session_id());
+
+    let make_intent =
+        |scoped_key: &str, task: gents_documents::automation::ResolvedTask, occ: &str| FireIntent {
+            trigger_id: Some(scoped_key.to_owned()),
+            trigger_kind: TriggerKind::Schedule,
+            task,
+            concurrency: ConcurrencyMode::Serial,
+            event_vars: serde_json::json!({
+                "fired_at": occurrence_at,
+                "trigger_id": logical_trigger,
+                "trigger_kind": "schedule",
+            }),
+            doc_vars: None,
+            correlation: None,
+            group_vars: None,
+            trigger_context: None,
+            args_vars: None,
+            durable_fire_key: occ.to_owned(),
+            pre_materialized_request_id: None,
+            event_source_generation: None,
+            manual_command_run: None,
+            on_result: Box::new(|_| {}),
+        };
+
+    let (res_a, res_b) = futures::future::join(
+        engine.dispatch(make_intent(&key_a, task_a, &occ_a)),
+        engine.dispatch(make_intent(&key_b, task_b, &occ_b)),
+    )
+    .await;
+    let req_a = match res_a {
+        FireResult::Fired { request_id } => request_id,
+        other => panic!("tenant-a fire should succeed, got {other:?}"),
+    };
+    let req_b = match res_b {
+        FireResult::Fired { request_id } => request_id,
+        other => panic!("tenant-b fire should succeed, got {other:?}"),
+    };
+    assert_eq!(req_a, id_a.request_id());
+    assert_eq!(req_b, id_b.request_id());
+    assert_ne!(req_a, req_b);
+
+    let access_a = agent_access(&db.node, &agent_a);
+    let access_b = agent_access(&db.node, &agent_b);
+
+    for (label, access, expected_req, expected_session, expected_key, other_req, other_key) in [
+        (
+            "tenant-a",
+            &access_a,
+            req_a.as_str(),
+            "tenant-a-digest-session",
+            id_a.fire_key(),
+            req_b.as_str(),
+            id_b.fire_key(),
+        ),
+        (
+            "tenant-b",
+            &access_b,
+            req_b.as_str(),
+            "tenant-b-digest-session",
+            id_b.fire_key(),
+            req_a.as_str(),
+            id_a.fire_key(),
+        ),
+    ] {
+        let query = r#"{
+            AgentRequest { request_id session_id caused_by_trigger_id caused_by_trigger_kind content }
+            TriggerFire { fire_key trigger_id task_id request_id session_id source_collection source_doc_id }
+        }"#;
+        let data = &access.execute(query).await.unwrap()["data"];
+        let requests = data["AgentRequest"].as_array().unwrap();
+        let fires = data["TriggerFire"].as_array().unwrap();
+        assert_eq!(
+            requests.len(),
+            1,
+            "{label} should see only its own request: {requests:?}"
+        );
+        assert_eq!(
+            fires.len(),
+            1,
+            "{label} should see only its own TriggerFire: {fires:?}"
+        );
+
+        let req = &requests[0];
+        assert_eq!(req["request_id"].as_str(), Some(expected_req));
+        assert_eq!(req["caused_by_trigger_id"].as_str(), Some(logical_trigger));
+        let content = req["content"].as_str().unwrap();
+        assert!(
+            content.starts_with("[scheduled trigger:weekly-digest · task:digest-task · "),
+            "{label} prompt header leaked scoped prefix: {content:?}"
+        );
+        assert!(
+            !content.contains("tenant-a::") && !content.contains("tenant-b::"),
+            "{label} prompt leaked tenant prefix: {content:?}"
+        );
+        let row: gents_protocol::row::AgentRequestRow =
+            serde_json::from_value(req.clone()).unwrap();
+        assert_eq!(
+            crate::triggers::engine::trigger_display_body(&row),
+            Some("Digest for weekly-digest")
+        );
+
+        let fire = &fires[0];
+        assert_eq!(fire["trigger_id"].as_str(), Some(logical_trigger));
+        assert_eq!(fire["fire_key"].as_str(), Some(expected_key.as_str()));
+        assert_eq!(fire["request_id"].as_str(), Some(expected_req));
+        assert_eq!(
+            verified_task_fire(
+                fire,
+                &owner,
+                expected_session,
+                expected_req,
+                logical_trigger
+            ),
+            Some((expected_key.as_str(), "digest-task")),
+            "{label} persisted TriggerFire must verify with logical trigger_id"
+        );
+
+        let cross_query = format!(
+            r#"{{
+                AgentRequest(filter: {{ request_id: {{ _eq: "{}" }} }}) {{ request_id }}
+                TriggerFire(filter: {{ fire_key: {{ _eq: "{}" }} }}) {{ fire_key }}
+            }}"#,
+            escape_graphql_string(other_req),
+            escape_graphql_string(&other_key),
+        );
+        let cross = &access.execute(&cross_query).await.unwrap()["data"];
+        assert!(
+            cross["AgentRequest"].as_array().unwrap().is_empty(),
+            "{label} must not see co-tenant AgentRequest: {cross:?}"
+        );
+        assert!(
+            cross["TriggerFire"].as_array().unwrap().is_empty(),
+            "{label} must not see co-tenant TriggerFire: {cross:?}"
+        );
+    }
+
+    // Tenant A's active request for "weekly-digest" gates Tenant A, NEVER Tenant B!
+    assert!(materializer
+        .has_active_runtime_request_for_trigger(&owner, &key_a, None)
+        .await
+        .unwrap());
+    assert!(
+        !materializer
+            .has_active_runtime_request_for_trigger(&owner, &key_b, Some(&req_b))
+            .await
+            .unwrap(),
+        "Tenant A's active request for weekly-digest must NOT block Tenant B"
+    );
+
+    // Superseding Tenant A affects ONLY Tenant A's request, leaving Tenant B pending.
+    let superseded = materializer
+        .supersede_active_runtime_requests_for_trigger(&owner, &key_a, None)
+        .await
+        .unwrap();
+    assert_eq!(superseded, 1);
+    assert!(!materializer
+        .has_active_runtime_request_for_trigger(&owner, &key_a, None)
+        .await
+        .unwrap());
+    assert!(
+        materializer
+            .has_active_runtime_request_for_trigger(&owner, &key_b, None)
+            .await
+            .unwrap(),
+        "Tenant B's active request must remain unaffected by Tenant A supersession"
+    );
+
+    let budget_reason =
+        crate::triggers::engine::durable::budget_stop_reason(id_a.logical_trigger_id(), 5);
+    assert!(
+        budget_reason.contains("Trigger weekly-digest") && !budget_reason.contains("tenant-a::"),
+        "budget stop reason leaked tenant prefix: {budget_reason}"
+    );
+}

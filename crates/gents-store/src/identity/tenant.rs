@@ -55,6 +55,8 @@ pub const SUSPENSION_REVOKED_NAC_PERMISSIONS: &[NodePermission] = &[
 pub enum TenantError {
     #[error("tenant identifier must not be empty")]
     EmptyTenantId,
+    #[error("tenant identifier {tenant_id:?} must not contain \"::\"")]
+    InvalidTenantId { tenant_id: String },
     #[error("tenant {tenant_id:?} is suspended or not registered on node {node_did:?}")]
     TenantSuspended { node_did: String, tenant_id: String },
     #[error("tenant {tenant_id:?} was not found on node {node_did:?}")]
@@ -260,6 +262,18 @@ async fn find_registration_doc_id(
         .map(str::to_owned))
 }
 
+pub fn validate_tenant_id(tenant_id: &str) -> Result<(), TenantError> {
+    if tenant_id.trim().is_empty() {
+        return Err(TenantError::EmptyTenantId);
+    }
+    if tenant_id.contains("::") {
+        return Err(TenantError::InvalidTenantId {
+            tenant_id: tenant_id.to_owned(),
+        });
+    }
+    Ok(())
+}
+
 /// Create a `Tenant` + active `TenantRegistration` on `node_did`, linking both
 /// to the hosting `Node`, granting `tenants#tenant_owner` to `owner_did`, and
 /// granting non-admin `TENANT_MEMBER_NAC_PERMISSIONS` to `owner_did` (never
@@ -278,9 +292,7 @@ pub async fn create_tenant(
     owner_did: &str,
     default_tenant: bool,
 ) -> Result<CreatedTenant, TenantError> {
-    if tenant_id.trim().is_empty() {
-        return Err(TenantError::EmptyTenantId);
-    }
+    validate_tenant_id(tenant_id)?;
     let owner = parse_did(owner_did)?;
     let node_doc_id = find_node_doc_id(node_admin_access, node_did)
         .await?
@@ -1433,5 +1445,24 @@ mod conformance {
                 nac_permissions: summary.nac_permissions,
             }
         });
+    }
+
+    #[test]
+    fn validate_tenant_id_rejects_empty_and_scoped_delimiter() {
+        use super::{validate_tenant_id, TenantError};
+
+        assert!(matches!(
+            validate_tenant_id(""),
+            Err(TenantError::EmptyTenantId)
+        ));
+        assert!(matches!(
+            validate_tenant_id("   "),
+            Err(TenantError::EmptyTenantId)
+        ));
+        assert!(matches!(
+            validate_tenant_id("tenant::nested"),
+            Err(TenantError::InvalidTenantId { .. })
+        ));
+        assert!(validate_tenant_id("tenant-a").is_ok());
     }
 }

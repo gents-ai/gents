@@ -1402,9 +1402,11 @@ impl EventSource {
                 }
             };
         let fired_at = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
+        let (_, logical_trigger_id) =
+            gents_protocol::trigger_delivery::split_scoped_automation_key(&trigger.trigger_id);
         let event_vars = serde_json::json!({
             "fired_at": fired_at,
-            "trigger_id": trigger.trigger_id,
+            "trigger_id": logical_trigger_id,
             "trigger_kind": TriggerKind::Event.as_str(),
             "source_collection": trigger.source_collection,
             "source_doc_id": source_doc_id,
@@ -1499,6 +1501,8 @@ impl EventSource {
         use gents_protocol::document_query::{
             fields::agent_request as fields, Filter, Query, Selection,
         };
+        let (_, logical_trigger_id) =
+            gents_protocol::trigger_delivery::split_scoped_automation_key(&trigger.trigger_id);
         let query = Query::select(
             Selection::new()
                 .field(fields::CAUSED_BY_CORRELATION)
@@ -1506,10 +1510,8 @@ impl EventSource {
                 .field(fields::RETRY_KEY),
         )
         .filter(Filter::eq(fields::NODE_DID, node_did))
-        .filter(Filter::eq(
-            fields::CAUSED_BY_TRIGGER_ID,
-            &trigger.trigger_id,
-        ))
+        .filter(Filter::eq(fields::AGENT_DID, &trigger.task.agent_did))
+        .filter(Filter::eq(fields::CAUSED_BY_TRIGGER_ID, logical_trigger_id))
         .filter(Filter::any_of(fields::CAUSED_BY_CORRELATION, correlations))
         .limit(GROUP_RECOVERY_PAGE_SIZE as u64)
         .render();
@@ -2194,9 +2196,11 @@ impl EventSource {
             };
 
             let fired_at = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
+            let (_, logical_trigger_id) =
+                gents_protocol::trigger_delivery::split_scoped_automation_key(&trigger.trigger_id);
             let event_vars = serde_json::json!({
                 "fired_at": fired_at,
-                "trigger_id": trigger.trigger_id,
+                "trigger_id": logical_trigger_id,
                 "trigger_kind": TriggerKind::Event.as_str(),
                 "source_collection": collection_name,
                 "source_doc_id": source_doc_id,

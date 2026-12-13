@@ -63,9 +63,13 @@ fn trigger_prompt_header(intent: &FireIntent) -> String {
         TriggerKind::Event => "event",
         _ => "scheduled",
     };
+    let logical_trigger_id = intent
+        .trigger_id
+        .as_deref()
+        .map(|id| gents_protocol::trigger_delivery::split_scoped_automation_key(id).1)
+        .unwrap_or_default();
     let mut header = format!(
-        "[{kind} trigger:{} · task:{} · at:{}",
-        intent.trigger_id.as_deref().unwrap_or_default(),
+        "[{kind} trigger:{logical_trigger_id} · task:{} · at:{}",
         intent.task.task_id,
         field("fired_at").unwrap_or_default(),
     );

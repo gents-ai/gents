@@ -904,3 +904,566 @@ async fn pooled_wave_tenant_tools_fixture_survives_bootstrap_close_and_reopen() 
 
     home.node.shutdown().await.unwrap();
 }
+
+fn write_pooled_automation_pack(dir: &Path, include_event_trigger: bool) {
+    let prompt_dir = dir.join("agents/worker");
+    std::fs::create_dir_all(&prompt_dir).unwrap();
+    std::fs::write(
+        prompt_dir.join("system_prompt.md"),
+        "You are a pooled automation worker.",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("README.md"),
+        "# Pooled Automation Trigger E2E Subject Pack\n",
+    )
+    .unwrap();
+    let mut assets = vec![
+        "README.md",
+        "agents/worker/system_prompt.md",
+        "pack_config.json",
+    ];
+    let mut schemas = Vec::new();
+    if include_event_trigger {
+        std::fs::create_dir_all(dir.join("schemas")).unwrap();
+        std::fs::write(
+            dir.join("schemas/alert_item.graphql"),
+            "type AlertItem {\n  label: String\n}\n",
+        )
+        .unwrap();
+        assets.push("schemas/alert_item.graphql");
+        schemas.push("schemas/alert_item.graphql");
+    }
+    std::fs::write(
+        dir.join("manifest.json"),
+        serde_json::to_vec_pretty(&json!({
+            "manifest_version": 1,
+            "name": "pooled_automation_e2e",
+            "version": "1.0.0",
+            "description": "Subject pack with schedule and event triggers for pooled logical trigger_id verification.",
+            "authors": ["gents-ai contributors"],
+            "tags": ["eval"],
+            "assets": assets,
+            "schemas": schemas,
+            "config": "pack_config.json",
+            "inference_slots": [
+                {
+                    "name": "primary",
+                    "description": "Runs the pooled automation worker.",
+                    "agents": ["worker"]
+                }
+            ]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let mut tasks = vec![json!({
+        "task_id": "digest-task",
+        "display_name": "Weekly Digest Task",
+        "agent_did": "gents:agent-slot:worker",
+        "prompt_template": "Run digest for {{ event.trigger_id }}"
+    })];
+    let mut triggers = vec![json!({
+        "trigger_id": "weekly-digest",
+        "display_name": "Weekly Digest",
+        "task_id": "digest-task",
+        "source": {
+            "kind": "schedule",
+            "schedule_id": "weekly-digest-schedule"
+        },
+        "concurrency": "serial"
+    })];
+    let mut event_sources = Vec::new();
+    if include_event_trigger {
+        tasks.push(json!({
+            "task_id": "alert-task",
+            "display_name": "Alert Task",
+            "agent_did": "gents:agent-slot:worker",
+            "prompt_template": "Handle alert {{ doc.label }} for {{ event.trigger_id }}"
+        }));
+        event_sources.push(json!({
+            "event_source_id": "alert-source",
+            "display_name": "Alert Source",
+            "source_collection": "AlertItem",
+            "event_kind": "created"
+        }));
+        triggers.push(json!({
+            "trigger_id": "on-alert",
+            "display_name": "On Alert",
+            "task_id": "alert-task",
+            "source": {
+                "kind": "event",
+                "event_source_id": "alert-source"
+            },
+            "concurrency": "serial"
+        }));
+    }
+    std::fs::write(
+        dir.join("pack_config.json"),
+        serde_json::to_vec_pretty(&json!({
+            "agents": [
+                {
+                    "display_name": "Pooled Worker",
+                    "context_id": "worker-context",
+                    "inference_profile_id": "gents:inference-slot:primary",
+                    "agent_slot": "worker"
+                }
+            ],
+            "contexts": [
+                {
+                    "context_id": "worker-context",
+                    "display_name": "Worker Context",
+                    "system_prompt": "./agents/worker/system_prompt.md",
+                    "tools_id": "worker-tools"
+                }
+            ],
+            "tools": [
+                {
+                    "tools_id": "worker-tools",
+                    "display_name": "Worker Tools",
+                    "datastore": {
+                        "enable_defra_query": true
+                    }
+                }
+            ],
+            "schedules": [
+                {
+                    "schedule_id": "weekly-digest-schedule",
+                    "cadence": {
+                        "kind": "cron",
+                        "expression": "0 7 * * *",
+                        "timezone": "UTC"
+                    }
+                }
+            ],
+            "event_sources": event_sources,
+            "tasks": tasks,
+            "triggers": triggers
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+}
+
+/// Regression for the live `ws2` multi-tenant `scoped_automation_key` leak:
+/// two co-tenants in ONE shared pooled wave fire the exact same logical
+/// schedule trigger (`weekly-digest`) via `$fire_schedule`, and a pooled
+/// tenant fires an event trigger (`on-alert`) via a seeded `AlertItem`,
+/// verifying `fired_since`, `fired_request`, `capture_runs`, and
+/// `AfterWaveIsolationOracle` all succeed with logical `trigger_id`s and 0
+/// cross-tenant leaks.
+#[nuclei::test]
+async fn pooled_wave_schedule_and_event_triggers_preserve_logical_trigger_id() {
+    support::init_test_tracing();
+
+    let backend = ScriptedBackend::start_with_plans(
+        MODEL,
+        vec![
+            StreamPlan::new(
+                "Run digest for weekly-digest",
+                (0..4)
+                    .map(|_| StreamResponse::text("digest-complete"))
+                    .collect(),
+            ),
+            StreamPlan::new(
+                "Handle alert alert-one for on-alert",
+                vec![StreamResponse::text("alert-complete")],
+            ),
+        ],
+    )
+    .unwrap();
+
+    let mut home = EmbeddedHome::create_temp("eval-pooled-triggers")
+        .await
+        .unwrap();
+    let dirs = tempfile::tempdir().unwrap();
+    let schedule_pack_dir = dirs.path().join("schedule_pack");
+    write_pooled_automation_pack(&schedule_pack_dir, false);
+    let event_pack_dir = dirs.path().join("event_pack");
+    write_pooled_automation_pack(&event_pack_dir, true);
+
+    let evaluator_path = dirs.path().join("evaluator.key");
+    let evaluator = Arc::new(
+        nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(evaluator_path, None))
+            .await
+            .unwrap(),
+    );
+    let evaluator_did = evaluator.did().to_owned();
+    let capability = evaluator.client_signing_capability().unwrap();
+    home.set_evaluator(evaluator.clone(), capability.clone());
+
+    let admin =
+        ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
+    GrantSet::OperatorUser
+        .grant(&admin, &::identity::Did::new(&evaluator_did).unwrap())
+        .await
+        .unwrap();
+    let access = home.client_access(&evaluator_did).unwrap();
+    let owner = home.did().to_owned();
+
+    let schedule_stage = || {
+        json!({
+            "stage_id": "fire-digest",
+            "seed": {
+                "collection": "$fire_schedule",
+                "document": { "schedule_id": "weekly-digest-schedule" }
+            },
+            "capture": [
+                {
+                    "kind": "runs",
+                    "name": "schedule_runs",
+                    "trigger_id": "weekly-digest"
+                }
+            ],
+            "checks": [
+                {
+                    "check": "captured_rows_count",
+                    "params": { "name": "schedule_runs", "min": 1, "max": 1 },
+                    "tier": "acceptance"
+                },
+                {
+                    "check": "captured_fields_match",
+                    "params": {
+                        "name": "schedule_runs",
+                        "expect": [
+                            { "field": "trigger_id", "equals": "weekly-digest" }
+                        ]
+                    },
+                    "tier": "acceptance"
+                }
+            ]
+        })
+    };
+
+    let schedule_definition = json!({
+        "definition_id": "pooled-schedule-e2e",
+        "node_did": owner,
+        "comparability_version": 1,
+        "title": "Pooled Co-Tenant Schedule Trigger E2E",
+        "subject": {
+            "kind": "agent",
+            "inference_slots": ["primary"]
+        },
+        "cases": [
+            {
+                "case_id": "tenant-a",
+                "split": "validation",
+                "stages": [schedule_stage()]
+            },
+            {
+                "case_id": "tenant-b",
+                "split": "validation",
+                "stages": [schedule_stage()]
+            }
+        ]
+    });
+
+    let event_definition = json!({
+        "definition_id": "pooled-event-e2e",
+        "node_did": owner,
+        "comparability_version": 1,
+        "title": "Pooled Event Trigger E2E",
+        "subject": {
+            "kind": "agent",
+            "inference_slots": ["primary"]
+        },
+        "cases": [
+            {
+                "case_id": "tenant-event",
+                "split": "validation",
+                "stages": [
+                    {
+                        "stage_id": "fire-alert",
+                        "seed": {
+                            "collection": "AlertItem",
+                            "document": { "label": "alert-one" }
+                        },
+                        "capture": [
+                            {
+                                "kind": "runs",
+                                "name": "event_runs",
+                                "trigger_id": "on-alert",
+                                "source_collection": "AlertItem",
+                                "of_seed": true
+                            }
+                        ],
+                        "checks": [
+                            {
+                                "check": "captured_rows_count",
+                                "params": { "name": "event_runs", "min": 1, "max": 1 },
+                                "tier": "acceptance"
+                            },
+                            {
+                                "check": "captured_fields_match",
+                                "params": {
+                                    "name": "event_runs",
+                                    "expect": [
+                                        { "field": "trigger_id", "equals": "on-alert" },
+                                        { "field": "source_collection", "equals": "AlertItem" }
+                                    ]
+                                },
+                                "tier": "acceptance"
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    });
+
+    let seed_plan = DesiredStateApplyPlan::new(
+        vec![
+            (Collection::Node, json!({"node_did": owner})),
+            (Collection::EvalDefinition, schedule_definition),
+            (Collection::EvalDefinition, event_definition),
+            (
+                Collection::InferenceBackend,
+                json!({
+                    "node_did": owner,
+                    "backend_id": "pooled-trig-backend",
+                    "name": "Scripted",
+                    "provider_kind": "OpenAiCompatible",
+                    "endpoint": backend.endpoint(),
+                    "auth": { "kind": "unauthenticated" },
+                    "max_concurrent": 4,
+                    "max_queue_depth": 16,
+                }),
+            ),
+            (
+                Collection::InferenceSampling,
+                json!({
+                    "node_did": owner,
+                    "sampling_id": "pooled-trig-sampling",
+                    "temperature": 0.2,
+                }),
+            ),
+            (
+                Collection::InferenceProfile,
+                json!({
+                    "node_did": owner,
+                    "profile_id": "pooled-trig",
+                    "backend_id": "pooled-trig-backend",
+                    "model_name": MODEL,
+                    "sampling_id": "pooled-trig-sampling",
+                }),
+            ),
+        ]
+        .into_iter()
+        .map(|(collection, value)| DesiredStateApplyDocument {
+            collection,
+            add: value.clone(),
+            update: value,
+        })
+        .collect(),
+    )
+    .unwrap();
+    access
+        .transact_write("test.pooled_triggers.seed", |txn| {
+            let plan = &seed_plan;
+            Box::pin(async move {
+                apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+
+    let runs_dir = dirs.path().join("runs");
+    let executor = HostDrivenExecutor::in_process(
+        DocumentRuntimeOptions::default(),
+        Placement::pooled_single(),
+        runs_dir.clone(),
+        gents_store::test_support::test_edge(),
+    )
+    .unwrap()
+    .with_evaluator_identity(evaluator, capability);
+    let options = RunOptions {
+        scope: ScopeSelection::Pooled,
+        ..RunOptions::default()
+    };
+
+    // 1. Two co-tenants sharing ONE pooled wave firing identical logical `weekly-digest`.
+    let schedule_request = RunRequest {
+        run_id: "run-pooled-schedule".into(),
+        evaluator_did: evaluator_did.clone(),
+        owner: owner.clone(),
+        definition_id: "pooled-schedule-e2e".into(),
+        split: EvalSplit::Validation,
+        case_ids: None,
+        cells: vec![CellRequest {
+            cell_id: "baseline".into(),
+            label: "baseline".into(),
+            source: CellSource::Directory(schedule_pack_dir),
+            agent_slot: "worker".into(),
+            inference_profile_id: "pooled-trig".into(),
+        }],
+        trials_per_case: 1,
+        seed_base: 2000,
+        deadline_secs: None,
+        concurrency: 2,
+        max_infra_retries: 0,
+        breaker_threshold: 10,
+        purpose: "eval".into(),
+        source_commit: "pooled-triggers-e2e".into(),
+        source_dirty: false,
+        captures: Vec::new(),
+        runs_dir: runs_dir.clone(),
+        divergences: None,
+    };
+    let schedule_outcome = run(
+        &access,
+        &schedule_request,
+        &executor,
+        &CheckRegistry::builtin(),
+        CancellationToken::new(),
+        &options,
+    )
+    .await
+    .unwrap();
+    let schedule_trials = load_trials(&access, &owner, &schedule_request.run_id)
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            schedule_outcome.completed,
+            schedule_outcome.not_evidence,
+            schedule_outcome.breaker_tripped
+        ),
+        (2, 0, false),
+        "both co-tenants firing weekly-digest must pass: {schedule_trials:#?}"
+    );
+    let schedule_waves: Vec<String> = schedule_trials
+        .iter()
+        .map(|trial| {
+            let trial_dir = runs_dir
+                .join(&schedule_request.run_id)
+                .join("trials")
+                .join(&trial.identity.trial_id);
+            read_evidence_record(&trial_dir)
+                .unwrap()
+                .pooled
+                .unwrap()
+                .wave_id
+        })
+        .collect();
+    assert_eq!(
+        schedule_waves[0], schedule_waves[1],
+        "both co-tenants must share one pooled wave: {schedule_waves:?}"
+    );
+    let schedule_verdicts = load_verdicts(&access, &owner, &schedule_request.run_id)
+        .await
+        .unwrap();
+    let schedule_evidence: Vec<_> = schedule_trials
+        .iter()
+        .map(|trial| {
+            let trial_dir = runs_dir
+                .join(&schedule_request.run_id)
+                .join("trials")
+                .join(&trial.identity.trial_id);
+            read_evidence_record(&trial_dir).unwrap()
+        })
+        .collect();
+    assert_eq!(schedule_verdicts.len(), 4, "{schedule_verdicts:#?}");
+    assert!(
+        schedule_verdicts
+            .iter()
+            .all(|v| v.kind == OutcomeKind::Passed),
+        "both co-tenant schedule trigger verdicts must pass: verdicts={schedule_verdicts:#?}, evidence={schedule_evidence:#?}"
+    );
+
+    // 2. Pooled event trigger firing `on-alert` via seeded `AlertItem`.
+    let event_request = RunRequest {
+        run_id: "run-pooled-event".into(),
+        evaluator_did,
+        owner: owner.clone(),
+        definition_id: "pooled-event-e2e".into(),
+        split: EvalSplit::Validation,
+        case_ids: None,
+        cells: vec![CellRequest {
+            cell_id: "baseline".into(),
+            label: "baseline".into(),
+            source: CellSource::Directory(event_pack_dir),
+            agent_slot: "worker".into(),
+            inference_profile_id: "pooled-trig".into(),
+        }],
+        trials_per_case: 1,
+        seed_base: 3000,
+        deadline_secs: None,
+        concurrency: 1,
+        max_infra_retries: 0,
+        breaker_threshold: 10,
+        purpose: "eval".into(),
+        source_commit: "pooled-triggers-e2e".into(),
+        source_dirty: false,
+        captures: Vec::new(),
+        runs_dir: runs_dir.clone(),
+        divergences: None,
+    };
+    let event_outcome = run(
+        &access,
+        &event_request,
+        &executor,
+        &CheckRegistry::builtin(),
+        CancellationToken::new(),
+        &options,
+    )
+    .await
+    .unwrap();
+    let event_trials = load_trials(&access, &owner, &event_request.run_id)
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            event_outcome.completed,
+            event_outcome.not_evidence,
+            event_outcome.breaker_tripped
+        ),
+        (1, 0, false),
+        "pooled event trigger on-alert must pass: {event_trials:#?}"
+    );
+    let event_verdicts = load_verdicts(&access, &owner, &event_request.run_id)
+        .await
+        .unwrap();
+    let event_evidence: Vec<_> = event_trials
+        .iter()
+        .map(|trial| {
+            let trial_dir = runs_dir
+                .join(&event_request.run_id)
+                .join("trials")
+                .join(&trial.identity.trial_id);
+            read_evidence_record(&trial_dir).unwrap()
+        })
+        .collect();
+    assert_eq!(event_verdicts.len(), 2, "{event_verdicts:#?}");
+    assert!(
+        event_verdicts.iter().all(|v| v.kind == OutcomeKind::Passed),
+        "pooled event trigger verdicts must pass: verdicts={event_verdicts:#?}, evidence={event_evidence:#?}"
+    );
+
+    // Verify no prompt message sent to the model ever leaked a raw `tenant-...::`
+    // prefix (while the OpenAI `user` field intentionally carries the tenant-scoped
+    // `session_id` for collision-free routing).
+    let mut prompt_requests = 0usize;
+    for req in backend.recorded_requests() {
+        let Ok(body) = serde_json::from_str::<Value>(&req.body) else {
+            continue;
+        };
+        let Some(messages) = body.get("messages") else {
+            continue;
+        };
+        prompt_requests += 1;
+        let rendered = messages.to_string();
+        assert!(
+            !rendered.contains("::weekly-digest") && !rendered.contains("::on-alert"),
+            "prompt messages sent to model leaked scoped automation key: {rendered}"
+        );
+    }
+    assert!(
+        prompt_requests >= 3,
+        "expected at least 3 model prompt requests (2 schedule + 1 event), observed {prompt_requests}"
+    );
+}
