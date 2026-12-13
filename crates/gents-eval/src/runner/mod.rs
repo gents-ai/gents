@@ -800,7 +800,7 @@ async fn run_single_pooled_wave(
         co_tenants = wave_spec.co_tenants.len(),
         "eval pooled wave started on shared server generation"
     );
-    let completed_in_wave = AtomicBool::new(false);
+    let evidence_in_wave = AtomicBool::new(false);
     run_planned_group(
         ctx.trial_context,
         wave_slots,
@@ -808,12 +808,12 @@ async fn run_single_pooled_wave(
         ctx.options,
         ctx.heartbeat_gap,
         ctx.pass_state,
-        Some(&completed_in_wave),
+        Some(&evidence_in_wave),
     )
     .await;
 
     let run_oracle =
-        completed_in_wave.load(Ordering::Acquire) || ctx.pass_state.can_run_oracle(cancel);
+        evidence_in_wave.load(Ordering::Acquire) || ctx.pass_state.can_run_oracle(cancel);
     let finish_result = match nuclei::time::timeout(
         Duration::from_secs(120),
         with_heartbeat(
@@ -1134,7 +1134,7 @@ async fn run_planned_group(
     options: &RunOptions,
     heartbeat_gap: Duration,
     state: &PassState,
-    completed_in_wave: Option<&AtomicBool>,
+    evidence_in_wave: Option<&AtomicBool>,
 ) {
     let run_id = trial_context.frozen.record.run_id.as_str();
     let mut running = futures::stream::iter(
@@ -1200,8 +1200,10 @@ async fn run_planned_group(
                 provider_answers,
                 timed_out,
             } => {
-                if let Some(flag) = completed_in_wave {
-                    flag.store(true, Ordering::Release);
+                if !retryable {
+                    if let Some(flag) = evidence_in_wave {
+                        flag.store(true, Ordering::Release);
+                    }
                 }
                 let mut guard = state.lock();
                 guard.outcome.completed += 1;

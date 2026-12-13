@@ -918,15 +918,15 @@ async fn run_batch_wave(ctx: &RoundContext<'_>, mut wave: BatchWave) {
         "eval cross-suite pooled wave started on shared server generation"
     );
 
-    let completed_in_wave = AtomicBool::new(false);
+    let evidence_in_wave = AtomicBool::new(false);
     let wave_window = wave.slots.len().max(1);
     futures::stream::iter(wave.slots)
-        .map(|(run_idx, slot)| run_batch_slot(ctx, run_idx, slot, Some(&completed_in_wave)))
+        .map(|(run_idx, slot)| run_batch_slot(ctx, run_idx, slot, Some(&evidence_in_wave)))
         .buffer_unordered(wave_window)
         .collect::<Vec<()>>()
         .await;
 
-    let run_oracle = completed_in_wave.load(Ordering::Acquire)
+    let run_oracle = evidence_in_wave.load(Ordering::Acquire)
         || (!ctx.batch_cancel.is_cancelled()
             && wave
                 .participating_runs
@@ -1083,7 +1083,7 @@ async fn run_batch_slot(
     ctx: &RoundContext<'_>,
     run_idx: usize,
     slot: PlannedTrial,
-    completed_in_wave: Option<&AtomicBool>,
+    evidence_in_wave: Option<&AtomicBool>,
 ) {
     let state = &ctx.runs[run_idx];
     let admission_stopped = state.admission_token();
@@ -1146,8 +1146,10 @@ async fn run_batch_slot(
             provider_answers,
             timed_out,
         }) => {
-            if let Some(flag) = completed_in_wave {
-                flag.store(true, Ordering::Release);
+            if !retryable {
+                if let Some(flag) = evidence_in_wave {
+                    flag.store(true, Ordering::Release);
+                }
             }
             let mut guard = state.round_guard();
             guard.outcome.completed += 1;
