@@ -19,7 +19,8 @@ pub fn execution_settings(document: Option<&Value>) -> Result<Value> {
     if let Some(object) = document.as_object_mut() {
         object.remove("_docID");
     }
-    let execution: gents_documents::InferenceExecution = serde_json::from_value(document)?;
+    let execution: gents_documents::InferenceExecution =
+        serde_json::from_value(gents_documents::strip_tenant_metadata(&document))?;
     execution.validate()?;
     Ok(json!({
         "max_turns": execution.max_turns.unwrap_or(DEFAULT_MAX_TURNS as i64),
@@ -158,13 +159,14 @@ impl SelfConfigCore {
                     {
                         doc.insert("auth".into(), json!({"kind":"api_key", "key":"[redacted]"}));
                     }
-                    documents.insert(target.collection_name().into(), Value::Object(doc));
+                    let doc = gents_documents::strip_tenant_metadata(&Value::Object(doc));
+                    documents.insert(target.collection_name().into(), doc);
                 }
             }
         }
         let tools = documents.get(SelfConfigTarget::Tools.collection_name());
         let mut canonical_tools = tools
-            .cloned()
+            .map(gents_documents::strip_tenant_metadata)
             .map(serde_json::from_value::<gents_documents::Tools>)
             .transpose()?;
         let selection = canonical_tools
@@ -277,7 +279,7 @@ impl SelfConfigCore {
                 )
                 .await?
                 {
-                    skills.push(skill);
+                    skills.push(gents_documents::strip_tenant_metadata(&skill));
                 }
             }
         }
@@ -294,9 +296,12 @@ impl SelfConfigCore {
             "Schedule": inventory.schedules,
             "EventSource": inventory.event_sources,
         });
+        let agent_doc = gents_documents::strip_tenant_metadata(&Value::Object(anchor.doc));
+        let context_doc = gents_documents::strip_tenant_metadata(&Value::Object(anchor.context));
+        let profile_doc = gents_documents::strip_tenant_metadata(&Value::Object(anchor.profile));
         let effective = json!({
             "node_did": self.node_did(), "agent_did": self.agent_did(),
-            "agent": anchor.doc, "context": anchor.context, "inference_profile": anchor.profile,
+            "agent": agent_doc, "context": context_doc, "inference_profile": profile_doc,
             "documents": documents, "skills": skills, "automation": automation,
             "execution_settings": execution_settings(documents.get("InferenceExecution"))?,
             "self_config": {"categories": categories, "no_lockout": no_lockout, "preview": preview},

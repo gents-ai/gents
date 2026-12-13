@@ -22,13 +22,13 @@ pub(super) struct Page {
 
 impl ConfigCommandTool {
     pub(super) fn help(&self, resource: Option<&str>, command: Vec<&str>) -> Result<String> {
-        let enabled = model_resources(&self.categories, self.core.held_grants().pack_install);
+        let enabled = self.enabled_resources();
         let renders = super::ux_preview::renders(self.ux_preview_assets.as_deref());
         let Some(requested) = resource else {
             return Ok(self.help_index(&enabled, renders));
         };
         let held = self.core.held_grants();
-        let has_node = self.categories.contains("node");
+        let has_catalog = self.holds_catalog_grant();
         let has_tools = self.categories.contains("tools");
         let file_mode = self.process_ceiling.file_mode;
         if matches!(requested, "documents" | "document" | "docs" | "doc") {
@@ -98,7 +98,7 @@ impl ConfigCommandTool {
             bail!("{resource} preview is not granted for this agent");
         }
         if resource == "agent" {
-            if !has_node
+            if !has_catalog
                 && command.first().is_some_and(|w| {
                     matches!(*w, "create" | "clone" | "disable" | "default" | "delete")
                 })
@@ -108,7 +108,7 @@ impl ConfigCommandTool {
                     command[0]
                 );
             }
-            if !has_node && command.is_empty() {
+            if !has_catalog && command.is_empty() {
                 return self.render_own_agent_page();
             }
         }
@@ -135,7 +135,7 @@ impl ConfigCommandTool {
         }
         if resource == "agent" && command.first() == Some(&"context") {
             let ctx_cmd = &command[1..];
-            if !has_node
+            if !has_catalog
                 && ctx_cmd
                     .first()
                     .is_some_and(|w| matches!(*w, "list" | "create" | "delete"))
@@ -290,13 +290,13 @@ impl ConfigCommandTool {
     }
 
     fn help_grammar(&self, enabled: &[&str]) -> String {
-        let has_node = self.categories.contains("node");
+        let has_catalog = self.holds_catalog_grant();
         let pack = self.core.held_grants().pack_install;
         let has_any = !enabled.is_empty();
         let mut out = String::from(
             "Config resources: list, get, create, update, delete. target_id names the resource; set writes fields, clear removes optional fields. list takes options.limit/cursor. create requires a new ID; update requires an existing ID.",
         );
-        if has_node {
+        if has_catalog {
             out.push_str(
                 " agent create takes options (including required options.profile) instead of set and allocates its ID and Context/Tools.",
             );
@@ -415,7 +415,11 @@ impl ConfigCommandTool {
             .copied()
             .filter(|name| {
                 super::cleanup::cleanup_target(name).is_ok_and(|target| {
-                    super::cleanup::cleanup_target_granted(&self.categories, target)
+                    super::cleanup::cleanup_target_granted_with_catalog(
+                        &self.categories,
+                        target,
+                        self.holds_catalog_grant(),
+                    )
                 })
             })
             .collect();

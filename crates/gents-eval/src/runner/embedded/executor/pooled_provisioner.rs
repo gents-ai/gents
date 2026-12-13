@@ -998,6 +998,7 @@ fn plugin_safe_for_tenant_engineer(
     let ceiling = installed.ceiling();
     !installed.declaration.job.0
         && installed.declaration.service.is_none()
+        && installed.declaration.bind_dir.is_none()
         && !ceiling.child_process
         && ceiling.fs == sealed.fs
         && ceiling.env == sealed.env
@@ -1426,5 +1427,57 @@ mod tests {
         let err = attach_core_packs_to_tenant_config(&mut config, "did:key:eng", &core_packs)
             .expect_err("missing tools_id must fail instead of silently dropping plugins");
         assert!(err.to_string().contains("no tools_id"), "{err:#}");
+    }
+
+    #[test]
+    fn plugin_safe_for_tenant_engineer_rejects_bind_dir_plugins_even_when_fs_sealed() {
+        let sealed = Manifold::sealed();
+        let bind_dir_plugin: gents_pack::plugin::store::InstalledPlugin =
+            serde_json::from_value(json!({
+                "namespace": "gents",
+                "name": "data_tables",
+                "version": "1.0.0",
+                "digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "language": "rust",
+                "declaration": {
+                    "name": "data_tables",
+                    "description": "Read host CSV/TSV files",
+                    "artifact": "plugins/data_tables.afb",
+                    "language": "rust",
+                    "input_schema": { "type": "object" },
+                    "bind_dir": {
+                        "input_field": "path",
+                        "description": "Directory to read",
+                        "access": "read"
+                    }
+                }
+            }))
+            .expect("deserialize bind_dir InstalledPlugin");
+        assert_eq!(bind_dir_plugin.ceiling().fs, sealed.fs);
+        assert!(
+            !plugin_safe_for_tenant_engineer(&bind_dir_plugin, &sealed),
+            "call-bound host directory plugins (`bind_dir`) must never be wired onto TenantEngineer"
+        );
+
+        let sealed_db_plugin: gents_pack::plugin::store::InstalledPlugin =
+            serde_json::from_value(json!({
+                "namespace": "gents",
+                "name": "script",
+                "version": "1.0.0",
+                "digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "language": "rust",
+                "declaration": {
+                    "name": "script",
+                    "description": "Pure sandbox script plugin",
+                    "artifact": "plugins/script.afb",
+                    "language": "rust",
+                    "input_schema": { "type": "object" }
+                }
+            }))
+            .expect("deserialize sealed InstalledPlugin");
+        assert!(
+            plugin_safe_for_tenant_engineer(&sealed_db_plugin, &sealed),
+            "sealed plugins without bind_dir/job/service/fs/env remain safe for TenantEngineer"
+        );
     }
 }

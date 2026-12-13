@@ -514,8 +514,9 @@ impl PackGrantsGuard {
                             task.task_id
                         )
                     })?;
-                let tools: gents_documents::Tools =
-                    serde_json::from_value(Value::Object(effective_tools))?;
+                let tools: gents_documents::Tools = serde_json::from_value(
+                    gents_documents::strip_tenant_metadata(&Value::Object(effective_tools)),
+                )?;
                 let target_allows_bash_write =
                     crate::surface::ResolvedToolSelection::from_document(&tools)
                         .is_ok_and(|selection| selection.permits_host_bash_write());

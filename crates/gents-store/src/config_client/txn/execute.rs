@@ -1068,13 +1068,15 @@ impl ConfigApplyTxn<'_> {
             return Ok(None);
         };
         if let Some(node) = self.local_node() {
-            return Ok(
-                crate::identity::resolve_agent_tier(node, node_did, actor_did)
-                    .await
-                    .ok()
-                    .and_then(|tier| tier.tenant_id)
-                    .filter(|tid| !tid.is_empty()),
-            );
+            let tier = crate::identity::resolve_agent_tier(node, node_did, actor_did)
+                .await
+                .map_err(|error| match error {
+                    crate::identity::TenantError::Store(store_err) => store_err,
+                    other => ConfigClientError::Node(Box::new(defra_node::Error::Io(
+                        std::io::Error::other(other.to_string()),
+                    ))),
+                })?;
+            return Ok(tier.tenant_id.filter(|tid| !tid.is_empty()));
         }
         let query = format!(
             r#"{{ Agent(filter: {{ node_did: {{ _eq: "{}" }}, agent_did: {{ _eq: "{}" }} }}, limit: 1) {{ tenant_id }} }}"#,
@@ -1817,6 +1819,52 @@ impl ConfigApplyTxn<'_> {
         }
         Ok(response)
     }
+
+    /// Reconcile durably deferred tenant tool projections inside this
+    /// runtime-owned embedded transaction via DefraDB's trusted host source
+    /// change hook (no-op edge -> `project_host_source_change`).
+    pub(crate) async fn reconcile_deferred_tool_permissions(&self) -> Result<()> {
+        let TxnBackend::Embedded {
+            node,
+            handle,
+            identity,
+            native_operations,
+            ..
+        } = &self.backend
+        else {
+            return Err(ConfigClientError::EmbeddedAccessRequired);
+        };
+        let actor = identity
+            .as_ref()
+            .ok_or(ConfigClientError::RelationshipActorRequired)?;
+        let node_did = node
+            .node_identity_did()
+            .ok_or(ConfigClientError::LocalAccessRequired)?;
+        if actor.as_str() != node_did {
+            return Err(ConfigClientError::LocalAccessRequired);
+        }
+        let context = self.request_context(Some(actor.clone()));
+        let noop_edge = query::txn::SourcePermission {
+            permission: acp::NodePermission::DocumentDelete.as_str().to_owned(),
+            parent_source: None,
+            subject_kind: "source".into(),
+            subject: format!("gents:tool-permission:{node_did}:reconcile-noop"),
+            delete: true,
+        };
+        let node = std::sync::Arc::clone(node);
+        let handle = handle.clone();
+        execute_owned_native(
+            async move {
+                node.change_nac_source_permission_for_in_txn(&handle, &context, &noop_edge)
+                    .await?;
+                Ok::<_, defra_node::Error>(())
+            },
+            std::sync::Arc::clone(native_operations),
+            self.operation,
+        )
+        .await?
+        .map_err(|error| ConfigClientError::Node(Box::new(error)))
+    }
 }
 
 fn is_mutation(document: &str, variables: Option<&Value>) -> Result<bool> {
@@ -1909,6 +1957,50 @@ impl HttpOwnerObservation {
 
 fn document_permission_granted(observation: defra_node::DocumentAccessDecision) -> bool {
     matches!(observation, defra_node::DocumentAccessDecision::Visible)
+}
+
+/// Reconcile durably deferred tenant tool permission projections under the
+/// hosting runtime node's own identity (`Identity.KeyedProjection.agentProjectionDispatch`).
+///
+/// Fast-paths in O(1) when `Systemstore` has no deferred tenant projection
+/// markers. When work is pending, runs through [`ConfigAccess::transact_write`]
+/// so the single canonical transaction, gate, conflict-retry, and
+/// `TransactionConflict` error owner applies.
+pub async fn reconcile_tool_permissions_as_node(
+    node: &std::sync::Arc<defra_node::Node>,
+    runtime: &dyn crate::identity::NodeIdentity,
+) -> Result<()> {
+    if node.node_identity_did() != Some(runtime.did()) {
+        return Err(ConfigClientError::LocalAccessRequired);
+    }
+    let index = crate::local::tool_projection_index::ToolProjectionIndex::new(runtime.did());
+    let ro_txn = node
+        .database()
+        .new_txn(true)
+        .await
+        .map_err(|error| ConfigClientError::ToolPermissionReconciliation(Box::new(error)))?;
+    let pending = async {
+        let system = ro_txn
+            .datastore()?
+            .sibling(storage::namespace::Namespace::Systemstore);
+        index.has_any_deferred(&system).await
+    }
+    .await;
+    let _ = ro_txn.discard();
+    let pending = pending
+        .map_err(|error| ConfigClientError::ToolPermissionReconciliation(Box::new(error)))?;
+    if !pending {
+        return Ok(());
+    }
+    let runtime_did =
+        identity::Did::new(runtime.did()).map_err(ConfigClientError::NodePermissionIdentity)?;
+    let access =
+        crate::config_client::ConfigAccess::local_as(std::sync::Arc::clone(node), runtime_did);
+    access
+        .transact_write("runtime.reconcile_tool_permissions", |txn| {
+            Box::pin(async move { txn.reconcile_deferred_tool_permissions().await })
+        })
+        .await
 }
 
 #[cfg(test)]

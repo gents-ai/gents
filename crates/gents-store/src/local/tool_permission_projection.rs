@@ -66,6 +66,29 @@ pub(crate) enum ProjectionMode {
     KeyedDatastoreToolSurface,
 }
 
+/// Whether a single Agent's NAC source-edge mutations apply inline inside the
+/// mutating actor's transaction or defer to hosting runtime-node reconciliation
+/// (Lean `Identity.KeyedProjection.AgentProjectionDispatch`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum AgentProjectionDispatch {
+    ApplyInline,
+    DeferToRuntimeNode,
+}
+
+/// Choose inline vs runtime-node-deferred NAC projection for one Agent (Lean
+/// `Identity.KeyedProjection.agentProjectionDispatch`).
+pub(crate) fn agent_projection_dispatch(
+    tenant_scoped: bool,
+    actor_can_project_nac: bool,
+) -> AgentProjectionDispatch {
+    if tenant_scoped && !actor_can_project_nac {
+        AgentProjectionDispatch::DeferToRuntimeNode
+    } else {
+        AgentProjectionDispatch::ApplyInline
+    }
+}
+
 /// Choose whether `project(collection, doc_id)` skips, runs full reconciliation,
 /// or updates only the Agents reachable from `doc_id` (Lean
 /// `Identity.KeyedProjection.projectionMode`).
@@ -329,6 +352,7 @@ struct EvaluatedAgent {
     context_id: Option<String>,
     tool_sources: BTreeSet<(String, String)>,
     plugin_members: BTreeSet<(String, String)>,
+    tenant_scoped: bool,
 }
 
 #[derive(Default)]
@@ -392,6 +416,10 @@ pub fn tenant_bounded_operation_allowed(
         "schema"
             | "pack-install"
             | "p2p-pairing"
+            | "self-config:node"
+            | "self-config:backend"
+            | "self-config:profile"
+            | "self-config:mcp-service"
             | "self-config-node"
             | "self-config-backend"
             | "self-config-profile"
@@ -591,6 +619,7 @@ impl ToolPermissionProjection {
             context_id,
             tool_sources,
             plugin_members,
+            tenant_scoped: is_tenant_bounded_agent_row(value),
         })
     }
 
@@ -1035,6 +1064,64 @@ impl ToolPermissionProjection {
         Ok(surfaces)
     }
 
+    async fn actor_can_project_nac(
+        &self,
+        ctx: &db::DocumentMutationContext<'_>,
+        store: &acp::zanzibar::store::TransactionZanzibarStore,
+    ) -> Result<bool> {
+        let Some(actor_str) = ctx.view.projection_actor() else {
+            // Identity-less projections (startup `reconcile()` and P2P merges)
+            // run as the hosting runtime node (`transport_publication.rs`).
+            return Ok(true);
+        };
+        if actor_str == self.node.as_str() {
+            return Ok(true);
+        }
+        let Ok(actor_did) = identity::Did::new(actor_str) else {
+            return Ok(false);
+        };
+        let subject = Subject::Entity(actor_did);
+        for relation in [acp::nac::OWNER_RELATION, acp::nac::ADMIN_RELATION] {
+            if store
+                .has_relationship(
+                    acp::NODE_POLICY_ID,
+                    acp::NODE_RESOURCE_NAME,
+                    acp::NODE_OBJECT_ID,
+                    relation,
+                    &subject,
+                )
+                .await
+                .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?
+            {
+                return Ok(true);
+            }
+        }
+        let has_add = store
+            .has_relationship(
+                acp::NODE_POLICY_ID,
+                acp::NODE_RESOURCE_NAME,
+                acp::NODE_OBJECT_ID,
+                NodePermission::NacRelationAdd.as_str(),
+                &subject,
+            )
+            .await
+            .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?;
+        if !has_add {
+            return Ok(false);
+        }
+        let has_delete = store
+            .has_relationship(
+                acp::NODE_POLICY_ID,
+                acp::NODE_RESOURCE_NAME,
+                acp::NODE_OBJECT_ID,
+                NodePermission::NacRelationDelete.as_str(),
+                &subject,
+            )
+            .await
+            .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?;
+        Ok(has_delete)
+    }
+
     async fn evaluate_agent_keyed(
         &self,
         view: &db::DocumentMutationView,
@@ -1042,17 +1129,21 @@ impl ToolPermissionProjection {
         store: &acp::zanzibar::store::TransactionZanzibarStore,
         cache: &mut KeyedDocCache,
         agent_doc: &str,
-    ) -> Result<Option<EvaluatedAgent>> {
+    ) -> Result<(Option<EvaluatedAgent>, Option<bool>)> {
         let Some((_, value)) = load_document(view, system, "Agent", agent_doc).await? else {
-            return Ok(None);
+            return Ok((None, None));
         };
-        let node = self.node.as_str();
-        if !is_live_agent_on_node(&value, node) {
-            return Ok(self.build_evaluated_agent(agent_doc, &value, true, None));
-        }
+        let tenant_scoped = is_tenant_bounded_agent_row(&value);
         let tenant_bounded = self
             .agent_is_tenant_bounded_acp(view, system, store, agent_doc, &value)
             .await?;
+        let node = self.node.as_str();
+        if !is_live_agent_on_node(&value, node) {
+            return Ok((
+                self.build_evaluated_agent(agent_doc, &value, tenant_bounded, None),
+                Some(tenant_scoped),
+            ));
+        }
         let agent_tenant = tenant_key(&value);
         let resolved_ids = match field(&value, "context_id") {
             Some(context_id) => {
@@ -1110,7 +1201,10 @@ impl ToolPermissionProjection {
                 .and_then(Option::as_ref)
                 .map(|evaluated| (context_doc.as_str(), tools_doc.as_str(), evaluated))
         });
-        Ok(self.build_evaluated_agent(agent_doc, &value, tenant_bounded, resolved))
+        Ok((
+            self.build_evaluated_agent(agent_doc, &value, tenant_bounded, resolved),
+            Some(tenant_scoped),
+        ))
     }
 
     async fn reconcile_affected_agents(
@@ -1130,6 +1224,7 @@ impl ToolPermissionProjection {
         let store = Arc::new(acp::zanzibar::store::TransactionZanzibarStore::new(
             ctx.view.sibling(Namespace::Acpstore),
         ));
+        let actor_can_project = self.actor_can_project_nac(ctx, &store).await?;
         let mut verifier = PointSubjectCache::new(
             &store,
             self.node.as_str(),
@@ -1140,9 +1235,22 @@ impl ToolPermissionProjection {
         let mut changes = KeyedChanges::default();
         for agent_doc in affected_agents {
             let prior = self.index.read_agent(system, agent_doc).await?;
-            let next_eval = self
+            let (next_eval, doc_tenant_bounded) = self
                 .evaluate_agent_keyed(ctx.view, system, &store, &mut docs, agent_doc)
                 .await?;
+            let tenant_scoped = doc_tenant_bounded
+                .unwrap_or_else(|| prior.as_ref().is_some_and(|entry| entry.tenant_scoped));
+            if agent_projection_dispatch(tenant_scoped, actor_can_project)
+                == AgentProjectionDispatch::DeferToRuntimeNode
+            {
+                // Tenant-scoped actors hold zero NAC relation-mutation authority
+                // (`Identity.Tenant.tenantMemberNacPermissions` /
+                // `tenantEngineerNacPermissions`); durably record the deferred
+                // agent in Systemstore while keeping the index reflecting actual
+                // NAC state so runtime-node reconciliation converges cleanly.
+                self.index.mark_deferred_agent(system, agent_doc).await?;
+                continue;
+            }
             let next_indexed = match next_eval {
                 Some(evaluated) => {
                     let mut active_plugins = Vec::new();
@@ -1156,6 +1264,7 @@ impl ToolPermissionProjection {
                         context_id: evaluated.context_id,
                         tool_sources: evaluated.tool_sources.into_iter().collect(),
                         plugin_members: active_plugins,
+                        tenant_scoped: evaluated.tenant_scoped,
                     })
                 }
                 None => None,
@@ -1164,8 +1273,83 @@ impl ToolPermissionProjection {
             self.index
                 .replace_agent(system, agent_doc, prior.as_ref(), next_indexed.as_ref())
                 .await?;
+            self.index.clear_deferred_agent(system, agent_doc).await?;
         }
         apply_keyed_changes(ctx, &mut verifier, changes).await
+    }
+
+    /// Reconcile a host source change (plugin delete root update or runtime-node
+    /// deferred tenant projection). When the index is ready, no full rebuild was
+    /// deferred, and active plugin delete roots are unchanged, reconciles ONLY
+    /// the durably recorded deferred tenant agents in O(k) instead of scanning
+    /// every tenant on the node.
+    pub(super) async fn reconcile_source_change(
+        &self,
+        ctx: &db::DocumentMutationContext<'_>,
+    ) -> Result<()> {
+        let system = ctx.view.sibling(Namespace::Systemstore);
+        if self.index.is_ready(&system).await? && !self.index.has_deferred_full(&system).await? {
+            let deferred_agents = self.index.deferred_agents(&system).await?;
+            if !deferred_agents.is_empty() {
+                if let Some(indexed_roots) = self.index.read_plugin_roots(&system).await? {
+                    let store = Arc::new(acp::zanzibar::store::TransactionZanzibarStore::new(
+                        ctx.view.sibling(Namespace::Acpstore),
+                    ));
+                    let mut cache = SubjectCache::new(
+                        &store,
+                        #[cfg(any(test, feature = "test-fixtures"))]
+                        &self.zanzibar_node_reads,
+                        #[cfg(any(test, feature = "test-fixtures"))]
+                        &self.zanzibar_total_reads,
+                    );
+                    let live_roots = self.read_active_plugin_roots(&mut cache).await?;
+                    if live_roots == indexed_roots {
+                        return self
+                            .reconcile_affected_agents(ctx, &system, &deferred_agents)
+                            .await;
+                    }
+                }
+            }
+        }
+        self.update(ctx).await
+    }
+
+    async fn read_active_plugin_roots(
+        &self,
+        cache: &mut SubjectCache<'_>,
+    ) -> Result<BTreeSet<String>> {
+        let node = self.node.as_str();
+        let relation = NodePermission::DocumentDelete.as_str();
+        let index = super::plugin_delete_source::object(&super::plugin_delete_source::index(node));
+        let roots = cache.subjects(&index, relation).await?.clone();
+        let mut active_roots = BTreeSet::new();
+        for subject in roots {
+            let Subject::EntitySet {
+                resource,
+                object_id,
+                relation: subject_relation,
+            } = subject
+            else {
+                continue;
+            };
+            if resource != acp::NODE_RESOURCE_NAME || subject_relation != relation {
+                continue;
+            }
+            let Some(root) = decode_source(&object_id)
+                .filter(|s| s.starts_with(&super::plugin_delete_source::root_prefix(node)))
+            else {
+                continue;
+            };
+            let root_subject = Subject::entity_set(acp::NODE_RESOURCE_NAME, object_id, relation);
+            if cache
+                .subjects(acp::NODE_OBJECT_ID, relation)
+                .await?
+                .contains(&root_subject)
+            {
+                active_roots.insert(root);
+            }
+        }
+        Ok(active_roots)
     }
 
     pub(super) async fn update(&self, ctx: &db::DocumentMutationContext<'_>) -> Result<()> {
@@ -1243,17 +1427,26 @@ impl ToolPermissionProjection {
         let store = Arc::new(acp::zanzibar::store::TransactionZanzibarStore::new(
             view.sibling(Namespace::Acpstore),
         ));
+        let actor_can_project = self.actor_can_project_nac(ctx, &store).await?;
         let mut desired: BTreeMap<&'static str, BTreeMap<String, String>> = BTreeMap::new();
         let mut plugin_desired: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
         let mut evaluated_agents = Vec::new();
+        let mut deferred_any_tenant_agent = false;
         // Agent rows are read by field: the projection serves Agents whose rows
         // omit inference_profile_id, which the typed reference owner rejects.
         for doc in agents {
             let (agent_doc, value) = row(doc)?;
             let agent_tenant = tenant_key(&value);
+            let tenant_scoped = is_tenant_bounded_agent_row(&value);
             let tenant_bounded = self
                 .agent_is_tenant_bounded_acp(view, &system, &store, &agent_doc, &value)
                 .await?;
+            if agent_projection_dispatch(tenant_scoped, actor_can_project)
+                == AgentProjectionDispatch::DeferToRuntimeNode
+            {
+                deferred_any_tenant_agent = true;
+                continue;
+            }
             let empty_surfaces = Vec::new();
             let resolved_ids = field(&value, "context_id")
                 .and_then(|cid| context_by_id.get(&(agent_tenant.clone(), cid.to_owned())))
@@ -1304,18 +1497,22 @@ impl ToolPermissionProjection {
             #[cfg(any(test, feature = "test-fixtures"))]
             &self.zanzibar_total_reads,
         );
-        self.reconcile_tool_sources_full(ctx, &mut cache, desired)
+        self.reconcile_tool_sources_full(ctx, &mut cache, desired, !deferred_any_tenant_agent)
             .await?;
         let active_roots = self.update_plugins(ctx, &mut cache, plugin_desired).await?;
-        self.rebuild_index(
-            &system,
-            &indexed_surfaces,
-            &indexed_tools,
-            &indexed_contexts,
-            evaluated_agents,
-            &active_roots,
-        )
-        .await?;
+        if deferred_any_tenant_agent {
+            self.index.mark_deferred_full(&system).await?;
+        } else {
+            self.rebuild_index(
+                &system,
+                &indexed_surfaces,
+                &indexed_tools,
+                &indexed_contexts,
+                evaluated_agents,
+                &active_roots,
+            )
+            .await?;
+        }
         Ok(())
     }
 
@@ -1324,6 +1521,7 @@ impl ToolPermissionProjection {
         ctx: &db::DocumentMutationContext<'_>,
         cache: &mut SubjectCache<'_>,
         mut desired: BTreeMap<&'static str, BTreeMap<String, String>>,
+        sweep_unwanted: bool,
     ) -> Result<()> {
         let prefix = self.prefix();
         for permission in PERMISSIONS {
@@ -1378,20 +1576,22 @@ impl ToolPermissionProjection {
                     )
                     .await?;
             }
-            for source in &installed {
-                if !wanted.contains_key(source) {
-                    cache
-                        .apply_change(
-                            ctx,
-                            SourceChange {
-                                permission: *permission,
-                                parent: None,
-                                subject_kind: "source",
-                                subject: source,
-                                delete: true,
-                            },
-                        )
-                        .await?;
+            if sweep_unwanted {
+                for source in &installed {
+                    if !wanted.contains_key(source) {
+                        cache
+                            .apply_change(
+                                ctx,
+                                SourceChange {
+                                    permission: *permission,
+                                    parent: None,
+                                    subject_kind: "source",
+                                    subject: source,
+                                    delete: true,
+                                },
+                            )
+                            .await?;
+                    }
                 }
             }
         }
@@ -1433,11 +1633,14 @@ impl ToolPermissionProjection {
                     .into_iter()
                     .filter(|(root, _)| active_roots.contains(root))
                     .collect(),
+                tenant_scoped: evaluated.tenant_scoped,
             };
             self.index
                 .replace_agent(system, &doc_id, None, Some(&entry))
                 .await?;
         }
+        let sorted_roots: BTreeSet<String> = active_roots.iter().cloned().collect();
+        self.index.write_plugin_roots(system, &sorted_roots).await?;
         self.index.mark_ready(system).await
     }
 
@@ -1817,15 +2020,26 @@ mod tests {
     use std::sync::Arc;
 
     use acp::{NodePermission, Subject};
+    use gents_lean_vocab::families::identity_keyed_projection_agent_projection_dispatch as dispatch_family;
     use gents_lean_vocab::families::identity_keyed_projection_projection_mode as keyed_family;
     use storage::namespace::Namespace;
 
-    use super::{projection_mode, MutationCollection, ProjectionMode, SubjectCache};
+    use super::{
+        agent_projection_dispatch, projection_mode, AgentProjectionDispatch, MutationCollection,
+        ProjectionMode, SubjectCache,
+    };
 
     #[test]
     fn projection_mode_matches_the_lean_model() {
         keyed_family::replay::<MutationCollection, ProjectionMode>(|input| {
             projection_mode(input.collection, input.has_doc_id, input.index_ready)
+        });
+    }
+
+    #[test]
+    fn agent_projection_dispatch_matches_the_lean_model() {
+        dispatch_family::replay::<AgentProjectionDispatch>(|input| {
+            agent_projection_dispatch(input.tenant_scoped, input.actor_can_project_nac)
         });
     }
 

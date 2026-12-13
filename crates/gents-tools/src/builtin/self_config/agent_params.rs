@@ -79,7 +79,8 @@ pub(crate) fn put_params(
     };
     match find(gents_store::collection::Collection::Agent, &agent.agent_did) {
         Some(stored) => {
-            let stored: Agent = serde_json::from_value(stored)?;
+            let stored: Agent =
+                serde_json::from_value(gents_documents::strip_tenant_metadata(&stored))?;
             params.action = AgentOperationKind::Edit.as_str().to_owned();
             params.agent_did = Some(agent.agent_did.clone());
             params.display_name = update(

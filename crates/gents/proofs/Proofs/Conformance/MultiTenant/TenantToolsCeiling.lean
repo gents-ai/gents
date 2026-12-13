@@ -116,4 +116,6 @@ def enforcement : Family CeilingCaseInput CeilingCaseOutcome where
     , projectsSchemaChange := delta.granted.contains "patch-collection"
     , revokesStaleSchemaChange := delta.revoked.contains "patch-collection" }
 
+attribute [conformance_function] SelfConfig.TenantToolsCeiling.effectiveAgentCatalogExposure
+
 end Conformance.MultiTenantToolsCeiling
