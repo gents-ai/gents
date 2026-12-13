@@ -477,6 +477,12 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     } else {
         0
     };
+    if !app.voice_heard.is_empty() {
+        let heard = clip_start(&app.voice_heard, usize::from(room));
+        let style = theme::tone(Tone::Plain).add_modifier(Modifier::ITALIC);
+        buf.set_stringn(text_x, y, heard, room as usize, style);
+        return;
+    }
     let placeholder = app.placeholder(usize::from(room).saturating_sub(hint));
     buf.set_stringn(text_x, y, placeholder, room as usize, label);
     if app.no_agent().is_some() {
@@ -487,6 +493,31 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
         buf.set_string(x, y, "enter", theme::tone(Tone::Plain));
         buf.set_string(x + "enter ".len() as u16, y, "send", label);
     }
+}
+
+/// The end of `text` that fits in `room` cells, after `…` when it is cut: the newest words of
+/// a long spoken turn.
+fn clip_start(text: &str, room: usize) -> String {
+    if Span::raw(text).width() <= room {
+        return text.to_string();
+    }
+    let span = Span::raw(text);
+    let graphemes: Vec<&str> = span
+        .styled_graphemes(Style::new())
+        .map(|grapheme| grapheme.symbol)
+        .collect();
+    let mut kept = Vec::new();
+    let mut used = 1;
+    for symbol in graphemes.into_iter().rev() {
+        let cell = Span::raw(symbol).width();
+        if used + cell > room {
+            break;
+        }
+        kept.push(symbol);
+        used += cell;
+    }
+    kept.reverse();
+    format!("…{}", kept.concat())
 }
 
 /// Writes a count with the desktop's `compactTokens` cut-offs, rounding decimal ties half up
@@ -620,6 +651,55 @@ mod tests {
         let s = screen(&app);
         let (y, x) = find(&s, "[Pasted text #1 +6 lines]").expect("the badge");
         assert_eq!(buffer(&app)[(x, y)].fg, theme::SUBTLE);
+    }
+
+    #[test]
+    fn the_empty_message_box_shows_what_the_user_is_saying() {
+        let mut app = with_right_pane(App::new(Regular, 132, 36));
+        let placeholder = find(&screen(&app), "What should we work on?").expect("the placeholder");
+        let (row, column) = placeholder;
+        app.apply(Update::VoiceHeard("What is two plus two".to_string()));
+        let s = screen(&app);
+        assert_eq!(find(&s, "What is two plus two"), Some(placeholder));
+        assert_eq!(find(&s, "What should we work on?"), None);
+        assert!(buffer(&app)[(column, row)]
+            .modifier
+            .contains(Modifier::ITALIC));
+
+        let long = format!("{} the newest words", "and then ".repeat(30));
+        app.apply(Update::VoiceHeard(long));
+        let shown = &screen(&app)[usize::from(row)];
+        assert!(
+            shown.contains("…") && shown.contains("the newest words"),
+            "{shown}"
+        );
+
+        app.apply(Update::VoiceHeard(String::new()));
+        assert_eq!(
+            find(&screen(&app), "What should we work on?"),
+            Some(placeholder)
+        );
+
+        app.apply(Update::VoiceHeard("still talking".to_string()));
+        app.apply(Update::Voice(None));
+        assert_eq!(find(&screen(&app), "still talking"), None);
+
+        app.apply(Update::VoiceHeard("spoken words".to_string()));
+        type_text(&mut app, "typed");
+        let s = screen(&app);
+        assert!(find(&s, "typed").is_some());
+        assert_eq!(
+            find(&s, "spoken words"),
+            None,
+            "a typed draft is never covered"
+        );
+    }
+
+    #[test]
+    fn clip_start_keeps_the_end() {
+        assert_eq!(clip_start("short", 10), "short");
+        assert_eq!(clip_start("one two three", 6), "…three");
+        assert_eq!(clip_start("界界界", 4), "…界");
     }
 
     fn chat_app() -> App {
