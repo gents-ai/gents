@@ -471,7 +471,10 @@ impl ConfigCommandTool {
             target,
             SelfConfigTarget::AgentContext | SelfConfigTarget::Tools
         ) {
-            anyhow::ensure!(self.categories.contains("node"), "exact-ID context/tools operations require the agent catalog grant; use options.agent to edit your selected configuration");
+            anyhow::ensure!(
+                self.holds_catalog_grant(),
+                "exact-ID context/tools operations require the agent catalog grant; use options.agent to edit your selected configuration"
+            );
         }
         if target == SelfConfigTarget::AgentContext {
             return Ok(());

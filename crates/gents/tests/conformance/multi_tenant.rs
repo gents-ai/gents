@@ -1180,3 +1180,807 @@ async fn multi_tenant_auth_rev_quiescence_immutability_and_composite_identity() 
 
     home.store.node.shutdown().await.expect("shutdown home");
 }
+
+#[nuclei::test]
+async fn tenant_engineer_pooled_tools_agent_catalog_and_isolation() {
+    use std::sync::Arc;
+
+    use gents_loop::tool::ToolCallEnvelope;
+    use gents_store::collection::Collection;
+    use gents_store::config_client::NodePermission;
+    use gents_tools::builtin::self_config::build_runtime_self_config_tools;
+    use gents_tools::surface::SelfConfigToolConfig;
+    use serde_json::{json, Value};
+
+    let home = SignedHome::start("mt-eng-tools-catalog", Extensions::none()).await;
+    let node_did = home.node_did().to_owned();
+    let node_admin_access = &home.user_access;
+    let runtime_access = ConfigAccess::local_as(
+        home.store.node.clone(),
+        identity::Did::new(&node_did).expect("valid node DID"),
+    );
+
+    let owner_a = test_identity("mt-cat-owner-a");
+    let owner_b = test_identity("mt-cat-owner-b");
+    let tenant_a = create_tenant(
+        node_admin_access,
+        &runtime_access,
+        &node_did,
+        "tenant-a",
+        "Tenant A",
+        owner_a.did(),
+        false,
+    )
+    .await
+    .expect("create tenant-a");
+    let tenant_b = create_tenant(
+        node_admin_access,
+        &runtime_access,
+        &node_did,
+        "tenant-b",
+        "Tenant B",
+        owner_b.did(),
+        false,
+    )
+    .await
+    .expect("create tenant-b");
+
+    // Shared node-level backend, granted to both tenants.
+    let node_plan = gents_documents::DesiredStateApplyPlan::new(vec![
+        gents_documents::DesiredStateApplyDocument {
+            collection: Collection::InferenceBackend,
+            add: json!({
+                "node_did": node_did,
+                "backend_id": "shared-backend",
+                "name": "Shared Backend",
+                "provider_kind": "OpenAiCompatible",
+                "endpoint": "http://127.0.0.1:11434/v1",
+                "auth": { "kind": "api_key", "key": "sk-test-shared" },
+                "max_concurrent": 2,
+            }),
+            update: json!({
+                "node_did": node_did,
+                "backend_id": "shared-backend",
+                "name": "Shared Backend",
+                "provider_kind": "OpenAiCompatible",
+                "endpoint": "http://127.0.0.1:11434/v1",
+                "auth": { "kind": "api_key", "key": "sk-test-shared" },
+                "max_concurrent": 2,
+            }),
+        },
+    ])
+    .expect("shared inference plan");
+    node_admin_access
+        .transact_write("test.mt_cat.node_inference", |txn| {
+            let plan = &node_plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("apply shared inference docs");
+
+    let backend_meta_resp = node_admin_access
+        .execute(
+            r#"{ InferenceBackendMetadata(filter: { backend_id: { _eq: "shared-backend" } }, limit: 1) { _docID } }"#,
+        )
+        .await
+        .expect("query InferenceBackendMetadata");
+    let backend_meta_doc =
+        graphql_rows_from_response(&backend_meta_resp, "InferenceBackendMetadata")
+            .first()
+            .and_then(|row| row.get("_docID"))
+            .and_then(Value::as_str)
+            .expect("InferenceBackendMetadata _docID")
+            .to_owned();
+    for tenant in [&tenant_a, &tenant_b] {
+        grant_shared_backend_to_tenant(node_admin_access, &backend_meta_doc, &tenant.tenant_doc_id)
+            .await
+            .expect("grant shared backend to tenant");
+    }
+
+    let owner_a_access = home.store.client_access(&owner_a);
+    let owner_b_access = home.store.client_access(&owner_b);
+    let eng_a_binding =
+        gents_store::identity::provision_agent_identity(home.store.node_identity.as_ref())
+            .expect("provision eng_a");
+    let eng_a = gents_store::identity::resolve_agent_identity(
+        home.store.node_identity.as_ref(),
+        &eng_a_binding,
+    )
+    .expect("resolve eng_a");
+    let plain_a_binding =
+        gents_store::identity::provision_agent_identity(home.store.node_identity.as_ref())
+            .expect("provision plain_a");
+    let plain_a = gents_store::identity::resolve_agent_identity(
+        home.store.node_identity.as_ref(),
+        &plain_a_binding,
+    )
+    .expect("resolve plain_a");
+    let eng_b_binding =
+        gents_store::identity::provision_agent_identity(home.store.node_identity.as_ref())
+            .expect("provision eng_b");
+
+    let seed_tenant_agents = |tenant_id: &str,
+                              binding: &gents_protocol::agent_identity::AgentIdentityBinding,
+                              tools_id: &str,
+                              ctx_id: &str,
+                              profile_id: &str,
+                              categories: Value| {
+        let sampling = json!({
+            "node_did": node_did,
+            "tenant_id": tenant_id,
+            "sampling_id": format!("sampling-{tenant_id}"),
+            "temperature": 0.2,
+        });
+        let execution = json!({
+            "node_did": node_did,
+            "tenant_id": tenant_id,
+            "execution_id": format!("execution-{tenant_id}"),
+            "max_turns": 20,
+        });
+        let profile = json!({
+            "node_did": node_did,
+            "tenant_id": tenant_id,
+            "profile_id": profile_id,
+            "backend_id": "shared-backend",
+            "model_name": "test-model",
+            "sampling_id": format!("sampling-{tenant_id}"),
+            "execution_id": format!("execution-{tenant_id}"),
+        });
+        let tools = json!({
+            "node_did": node_did,
+            "tenant_id": tenant_id,
+            "tools_id": tools_id,
+            "display_name": format!("{tenant_id} Tools"),
+            "datastore": {
+                "enable_defra_query": true,
+                "defra_query_collections": ["Agent", "Tools", "AgentContext"],
+                "write_collections": ["Agent"],
+            },
+            "self_config": {
+                "enable_self_config": true,
+                "self_config_categories": categories,
+            },
+        });
+        let ctx = json!({
+            "node_did": node_did,
+            "tenant_id": tenant_id,
+            "context_id": ctx_id,
+            "system_prompt": format!("{tenant_id} engineer prompt"),
+            "tools_id": tools_id,
+        });
+        let agent = json!({
+            "node_did": node_did,
+            "tenant_id": tenant_id,
+            "agent_did": binding.agent_did,
+            "creation_nonce": binding.creation_nonce,
+            "display_name": format!("{tenant_id} Engineer"),
+            "context_id": ctx_id,
+            "inference_profile_id": profile_id,
+            "enabled": true,
+        });
+        gents_documents::DesiredStateApplyPlan::new(vec![
+            gents_documents::DesiredStateApplyDocument {
+                collection: Collection::InferenceSampling,
+                add: sampling.clone(),
+                update: sampling,
+            },
+            gents_documents::DesiredStateApplyDocument {
+                collection: Collection::InferenceExecution,
+                add: execution.clone(),
+                update: execution,
+            },
+            gents_documents::DesiredStateApplyDocument {
+                collection: Collection::InferenceProfile,
+                add: profile.clone(),
+                update: profile,
+            },
+            gents_documents::DesiredStateApplyDocument {
+                collection: Collection::Tools,
+                add: tools.clone(),
+                update: tools,
+            },
+            gents_documents::DesiredStateApplyDocument {
+                collection: Collection::AgentContext,
+                add: ctx.clone(),
+                update: ctx,
+            },
+            gents_documents::DesiredStateApplyDocument {
+                collection: Collection::Agent,
+                add: agent.clone(),
+                update: agent,
+            },
+        ])
+        .expect("tenant seed plan")
+    };
+
+    let plan_a = seed_tenant_agents(
+        "tenant-a",
+        &eng_a_binding,
+        "eng-a-tools",
+        "eng-a-ctx",
+        "prof-a",
+        json!(["agent", "tools", "automation", "policy"]),
+    );
+    owner_a_access
+        .transact_write("test.mt_cat.seed_a", |txn| {
+            let plan = &plan_a;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("seed tenant-a engineer");
+
+    // Non-admin specialist in tenant-a (no `tenants#administrator`) to verify
+    // `effectiveAgentCatalogExposure` denies catalog operations without ACP.
+    let plan_plain_a = seed_tenant_agents(
+        "tenant-a",
+        &plain_a_binding,
+        "plain-a-tools",
+        "plain-a-ctx",
+        "prof-a",
+        json!(["agent", "tools"]),
+    );
+    owner_a_access
+        .transact_write("test.mt_cat.seed_plain_a", |txn| {
+            let plan = &plan_plain_a;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("seed tenant-a non-admin agent");
+
+    let plan_b = seed_tenant_agents(
+        "tenant-b",
+        &eng_b_binding,
+        "eng-b-tools",
+        "eng-b-ctx",
+        "prof-b",
+        json!(["agent", "tools", "automation", "policy"]),
+    );
+    owner_b_access
+        .transact_write("test.mt_cat.seed_b", |txn| {
+            let plan = &plan_b;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("seed tenant-b engineer");
+
+    // Grant `eng_a` TenantEngineer ACP (`tenants#administrator`) + NAC baseline,
+    // and `plain_a` only `tenants#member` + executor on its Agent.
+    owner_a_access
+        .add_actor_relationship(
+            "Tenant",
+            &tenant_a.tenant_doc_id,
+            "administrator",
+            &identity::Did::new(eng_a.did()).unwrap(),
+        )
+        .await
+        .expect("grant tenant-a administrator to eng_a");
+    grant_tenant_engineer_nac(&runtime_access, eng_a.did()).await;
+
+    owner_a_access
+        .add_actor_relationship(
+            "Tenant",
+            &tenant_a.tenant_doc_id,
+            "member",
+            &identity::Did::new(plain_a.did()).unwrap(),
+        )
+        .await
+        .expect("grant tenant-a member to plain_a");
+    grant_tenant_engineer_nac(&runtime_access, plain_a.did()).await;
+
+    // 1. Regression for `schedules-and-callbacks`: `TenantUser` (`owner_a`) updating
+    //    a tenant-scoped `Tools` doc attached to an active tenant agent must NOT fail
+    //    with `source projection requires an authorized actor`.
+    let fixture_tools_update = json!({
+        "node_did": node_did,
+        "tenant_id": "tenant-a",
+        "tools_id": "eng-a-tools",
+        "display_name": "Updated By TenantUser Fixture",
+        "datastore": {
+            "enable_defra_query": true,
+            "defra_query_collections": ["Agent", "Tools", "AgentContext"],
+            "write_collections": ["Agent"],
+        },
+        "self_config": {
+            "enable_self_config": true,
+            "self_config_categories": ["agent", "tools", "automation", "policy"],
+        },
+    });
+    let fixture_plan = gents_documents::DesiredStateApplyPlan::new(vec![
+        gents_documents::DesiredStateApplyDocument {
+            collection: Collection::Tools,
+            add: fixture_tools_update.clone(),
+            update: fixture_tools_update,
+        },
+    ])
+    .expect("fixture tools update plan");
+    owner_a_access
+        .transact_write("test.mt_cat.owner_a_tools_update", |txn| {
+            let plan = &fixture_plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("TenantUser must be able to update tenant Tools without NAC projection denial");
+
+    // Helper to build the real runtime `config` tool for a tenant agent.
+    let build_config_tool = |agent: Arc<dyn NodeIdentity>, categories: &[&str]| {
+        let node = home.store.node.clone();
+        let runtime_id = home.store.node_identity.clone();
+        let cfg = SelfConfigToolConfig {
+            enabled: true,
+            agent_did: agent.did().to_owned(),
+            memory_enabled: false,
+            categories: categories.iter().map(|s| (*s).to_owned()).collect(),
+            no_lockout: false,
+            preview: false,
+            enable_pack_install: false,
+            enable_pack_authority: false,
+            enable_schema_tool: false,
+            host_bash_write: false,
+            process_ceiling: Default::default(),
+            selected_plugins: Vec::new(),
+            ceiling_plugins: None,
+            registry_url: None,
+            plugin_builder: None,
+            ux_preview_assets: None,
+            tenant_bounded: true,
+            tenant_catalog_acp: false,
+        };
+        async move {
+            let mut tools = build_runtime_self_config_tools(
+                Arc::default(),
+                node,
+                agent,
+                runtime_id,
+                &cfg,
+                Arc::new(gents_plugin_exec::executor::PluginExecutor::default()),
+                Arc::new(gents_automation::triggers::task_run::TaskRuns),
+            )
+            .await
+            .expect("build runtime self_config tools");
+            assert_eq!(tools.len(), 1);
+            tools.remove(0)
+        }
+    };
+
+    let eng_a_tool =
+        build_config_tool(eng_a.clone(), &["agent", "tools", "automation", "policy"]).await;
+    let plain_a_tool = build_config_tool(plain_a.clone(), &["agent", "tools"]).await;
+    let env = ToolCallEnvelope::default();
+
+    // 2. Regression for `MSG 20`: `config tools get` succeeds on tenant-tagged `Tools`
+    //    and never leaks `tenant_id` into the model-facing JSON payload.
+    let get_out = eng_a_tool
+        .call(json!({"argv": ["tools", "get"]}).to_string(), &env)
+        .await
+        .expect("TenantEngineer config tools get must succeed");
+    let get_json: Value = serde_json::from_str(&get_out).expect("parse tools get JSON");
+    assert_eq!(
+        get_json["document"]["tools_id"],
+        json!("eng-a-tools"),
+        "unexpected tools get payload: {get_json}"
+    );
+    assert!(
+        get_json["document"].get("tenant_id").is_none(),
+        "model-facing tools get must strip tenant_id: {get_json}"
+    );
+
+    // 3. Regression for `MSG 91`: `TenantEngineer` `config tools update` succeeds without
+    //    `source projection requires an authorized actor` and preserves `tenant_id`.
+    let update_out = eng_a_tool
+        .call(
+            json!({
+                "argv": ["tools", "update"],
+                "set": {
+                    "display_name": "Updated By TenantEngineer",
+                    "built_ins": { "enable_goal_tools": true },
+                }
+            })
+            .to_string(),
+            &env,
+        )
+        .await
+        .expect("TenantEngineer config tools update must succeed without NAC projection denial");
+    assert!(
+        update_out.contains("Updated By TenantEngineer") || update_out.contains("eng-a-tools"),
+        "{update_out}"
+    );
+    let updated_tools_rows = owner_a_access
+        .execute(
+            r#"{ Tools(filter: { tools_id: { _eq: "eng-a-tools" } }, limit: 1) { tools_id tenant_id display_name } }"#,
+        )
+        .await
+        .expect("query updated eng-a-tools");
+    let updated_tools_row = &graphql_rows_from_response(&updated_tools_rows, "Tools")[0];
+    assert_eq!(updated_tools_row["tenant_id"], json!("tenant-a"));
+    assert_eq!(
+        updated_tools_row["display_name"],
+        json!("Updated By TenantEngineer")
+    );
+
+    // 4. Regression for `untrusted-records`: `TenantEngineer` creates a specialist agent
+    //    WITHOUT holding `category node`, stamps `tenant_id = "tenant-a"`, AND runtime-node
+    //    reconciliation projects `AgentBaseline` onto the new specialist agent (never DDL!).
+    let create_out = eng_a_tool
+        .call(
+            json!({
+                "argv": ["agent", "create"],
+                "options": {
+                    "display-name": "Clerk Specialist",
+                    "system-prompt": "Handle tenant-a records.",
+                    "profile": "prof-a",
+                }
+            })
+            .to_string(),
+            &env,
+        )
+        .await
+        .expect("TenantEngineer must be able to create a specialist agent without category node");
+    let create_json: Value = serde_json::from_str(&create_out).expect("parse agent create output");
+    let clerk_did = create_json["agent"]["agent_did"]
+        .as_str()
+        .expect("created specialist agent_did")
+        .to_owned();
+
+    // Verify `tenant_id = "tenant-a"` was stamped onto the created Agent, Context, and Tools.
+    let clerk_agent_rows = owner_a_access
+        .execute(&format!(
+            r#"{{ Agent(filter: {{ agent_did: {{ _eq: "{}" }} }}, limit: 1) {{ agent_did tenant_id context_id }} }}"#,
+            escape_graphql_string(&clerk_did)
+        ))
+        .await
+        .expect("query created clerk Agent");
+    let clerk_row = &graphql_rows_from_response(&clerk_agent_rows, "Agent")[0];
+    assert_eq!(clerk_row["tenant_id"], json!("tenant-a"));
+    let clerk_ctx_id = clerk_row["context_id"].as_str().expect("clerk context_id");
+    let clerk_ctx_rows = owner_a_access
+        .execute(&format!(
+            r#"{{ AgentContext(filter: {{ context_id: {{ _eq: "{}" }} }}, limit: 1) {{ context_id tenant_id tools_id }} }}"#,
+            escape_graphql_string(clerk_ctx_id)
+        ))
+        .await
+        .expect("query clerk AgentContext");
+    let clerk_ctx_row = &graphql_rows_from_response(&clerk_ctx_rows, "AgentContext")[0];
+    assert_eq!(clerk_ctx_row["tenant_id"], json!("tenant-a"));
+    let clerk_tools_id = clerk_ctx_row["tools_id"].as_str().expect("clerk tools_id");
+    let clerk_tools_rows = owner_a_access
+        .execute(&format!(
+            r#"{{ Tools(filter: {{ tools_id: {{ _eq: "{}" }} }}, limit: 1) {{ tools_id tenant_id }} }}"#,
+            escape_graphql_string(clerk_tools_id)
+        ))
+        .await
+        .expect("query clerk Tools");
+    assert_eq!(
+        graphql_rows_from_response(&clerk_tools_rows, "Tools")[0]["tenant_id"],
+        json!("tenant-a")
+    );
+
+    // Verify runtime-node reconciliation projected `AgentBaseline` onto the new specialist,
+    // while strictly forbidding DDL (`CollectionPatch`, `LensCreate`).
+    let clerk_did_parsed = identity::Did::new(&clerk_did).expect("valid clerk DID");
+    for granted in [
+        NodePermission::CollectionGet,
+        NodePermission::DocumentRead,
+        NodePermission::DocumentUpdate,
+        NodePermission::DacRelationAdd,
+        NodePermission::DacRelationDelete,
+    ] {
+        assert!(
+            home.store
+                .node
+                .nac_manager()
+                .check_permission(&clerk_did_parsed, granted)
+                .await
+                .expect("check baseline permission on created clerk"),
+            "runtime-node reconciliation must project {granted:?} onto tenant specialist"
+        );
+    }
+    for forbidden in [NodePermission::CollectionPatch, NodePermission::LensCreate] {
+        assert!(
+            !home
+                .store
+                .node
+                .nac_manager()
+                .check_permission(&clerk_did_parsed, forbidden)
+                .await
+                .expect("check forbidden permission on created clerk"),
+            "tenant specialist must never hold {forbidden:?}"
+        );
+    }
+    assert!(
+        agent_dispatch_tenant_active(&home.store.node, &node_did, &clerk_did)
+            .await
+            .expect("check agent_dispatch_tenant_active on created clerk"),
+        "newly created tenant specialist must be enrolled as an active tenant member for dispatch"
+    );
+    assert!(
+        actor_holds_shared_backend_use(&home.store.node, &node_did, &backend_meta_doc, &clerk_did)
+            .await
+            .expect("check shared backend use on created clerk"),
+        "newly created tenant specialist must inherit shared backend use from its active tenant"
+    );
+
+    // 4b. Codex #1 regression: `TenantUser` (non-agent) editing an existing tenant
+    //     `Agent` via `apply_agent` must preserve `tenant_id = "tenant-a"` from
+    //     `ConfigReferences::tenant_id_for` rather than clearing it.
+    let edit_params = gents_tools::builtin::self_config::ConfigureAgentParams {
+        action: "edit".to_owned(),
+        operation: Some("edit".to_owned()),
+        agent_did: Some(clerk_did.clone()),
+        display_name: gents_protocol::operations::StringUpdate::Set(
+            "Clerk Edited By TenantUser".to_owned(),
+        ),
+        ..Default::default()
+    };
+    gents_tools::builtin::self_config::apply_agent(
+        &owner_a_access,
+        &node_did,
+        &edit_params,
+        &gents_tools::surface::SelfConfigProcessCeiling::default(),
+    )
+    .await
+    .expect("TenantUser apply_agent edit on tenant specialist must succeed");
+    let edited_clerk_rows = owner_a_access
+        .execute(&format!(
+            r#"{{ Agent(filter: {{ agent_did: {{ _eq: "{}" }} }}, limit: 1) {{ agent_did tenant_id display_name }} }}"#,
+            escape_graphql_string(&clerk_did)
+        ))
+        .await
+        .expect("query edited clerk Agent");
+    let edited_clerk_row = &graphql_rows_from_response(&edited_clerk_rows, "Agent")[0];
+    assert_eq!(edited_clerk_row["tenant_id"], json!("tenant-a"));
+    assert_eq!(
+        edited_clerk_row["display_name"],
+        json!("Clerk Edited By TenantUser")
+    );
+
+    // 5. Regression for `untrusted-records`: exact-ID `tools create/update` and
+    //    `context create/update` succeed for `TenantEngineer` without `category node`.
+    eng_a_tool
+        .call(
+            json!({
+                "argv": ["tools", "create", "clerk-custom-tools"],
+                "set": {
+                    "display_name": "Clerk Custom Tools",
+                    "datastore": {
+                        "enable_defra_query": true,
+                        "defra_query_collections": ["Agent"],
+                    }
+                }
+            })
+            .to_string(),
+            &env,
+        )
+        .await
+        .expect("TenantEngineer exact-ID tools create must succeed without category node");
+
+    eng_a_tool
+        .call(
+            json!({
+                "argv": ["context", "create", "clerk-custom-ctx"],
+                "set": {
+                    "display_name": "Clerk Custom Context",
+                    "system_prompt": "Custom prompt",
+                    "tools_id": "clerk-custom-tools",
+                }
+            })
+            .to_string(),
+            &env,
+        )
+        .await
+        .expect("TenantEngineer exact-ID context create must succeed without category node");
+
+    // 6. Security boundaries MUST hold:
+    //    (a) `TenantToolsCeiling` refuses host tools, schema DDL, and `node` category.
+    for (label, patch) in [
+        (
+            "enable_schema_tool",
+            json!({"built_ins": {"enable_goal_tools": true, "enable_schema_tool": true}}),
+        ),
+        (
+            "enable_p2p_tool",
+            json!({"built_ins": {"enable_goal_tools": true, "enable_p2p_tool": true}}),
+        ),
+        (
+            "node self-config category",
+            json!({"self_config": {"enable_self_config": true, "self_config_categories": ["node", "agent", "tools", "automation", "policy"]}}),
+        ),
+    ] {
+        let err = eng_a_tool
+            .call(
+                json!({
+                    "argv": ["tools", "update"],
+                    "set": patch
+                })
+                .to_string(),
+                &env,
+            )
+            .await
+            .expect_err(&format!("TenantToolsCeiling must refuse {label}"))
+            .to_string();
+        assert!(
+            err.contains("tenant tool ceiling") || err.contains("cannot be self-granted"),
+            "unexpected error for {label}: {err}"
+        );
+    }
+    assert!(
+        eng_a_tool
+            .call(
+                json!({
+                    "argv": ["tools", "update"],
+                    "set": { "host": { "root": "/tmp", "bash": { "mode": "ReadOnly" } } }
+                })
+                .to_string(),
+                &env,
+            )
+            .await
+            .is_err(),
+        "host.bash must be refused on TenantEngineer"
+    );
+
+    //    (b) `agent create` with `--preset write` is refused by `TenantToolsCeiling`.
+    assert!(
+        eng_a_tool
+            .call(
+                json!({
+                    "argv": ["agent", "create"],
+                    "options": {
+                        "display-name": "Host Escape",
+                        "system-prompt": "Try host preset",
+                        "profile": "prof-a",
+                        "preset": "write",
+                    }
+                })
+                .to_string(),
+                &env,
+            )
+            .await
+            .is_err(),
+        "TenantEngineer must not create an agent with host write preset"
+    );
+
+    //    (c) Node-only categories remain strictly denied on `TenantEngineer`.
+    for argv in [
+        json!(["backend", "list"]),
+        json!(["profile", "list"]),
+        json!(["mcp-service", "list"]),
+        json!(["validate"]),
+    ] {
+        assert!(
+            eng_a_tool
+                .call(json!({"argv": argv}).to_string(), &env)
+                .await
+                .is_err(),
+            "TenantEngineer must remain denied node-only command {argv}"
+        );
+    }
+
+    //    (d) Cross-tenant read/write on `tenant-b`'s `Tools` is strictly denied by ACP.
+    assert!(
+        eng_a_tool
+            .call(
+                json!({"argv": ["tools", "get", "eng-b-tools"]}).to_string(),
+                &env,
+            )
+            .await
+            .is_err(),
+        "TenantEngineer in tenant-a must not read tenant-b Tools"
+    );
+    assert!(
+        eng_a_tool
+            .call(
+                json!({
+                    "argv": ["tools", "update", "eng-b-tools"],
+                    "set": { "display_name": "Pwned" }
+                })
+                .to_string(),
+                &env,
+            )
+            .await
+            .is_err(),
+        "TenantEngineer in tenant-a must not update tenant-b Tools"
+    );
+
+    //    (e) Non-admin specialist in `tenant-a` (`plain_a`) is refused `agent create`
+    //        and exact-ID `tools create` despite holding `["agent", "tools"]`.
+    assert!(
+        plain_a_tool
+            .call(
+                json!({
+                    "argv": ["agent", "create"],
+                    "options": {
+                        "display-name": "Unauthorized",
+                        "system-prompt": "No ACP",
+                        "profile": "prof-a",
+                    }
+                })
+                .to_string(),
+                &env,
+            )
+            .await
+            .is_err(),
+        "non-admin tenant agent must not hold agent catalog create"
+    );
+    assert!(
+        plain_a_tool
+            .call(
+                json!({
+                    "argv": ["tools", "create", "unauthorized-tools"],
+                    "set": { "display_name": "No ACP" }
+                })
+                .to_string(),
+                &env,
+            )
+            .await
+            .is_err(),
+        "non-admin tenant agent must not hold exact-ID tools create"
+    );
+
+    //    (f) Opus #1 regression: deleting a tenant specialist as `TenantUser`
+    //        through the real `operations::delete::delete` owner durably records
+    //        a deferred projection marker, and runtime-node reconciliation
+    //        revokes its baseline NAC edges cleanly.
+    gents_documents::operations::delete::delete(
+        &owner_a_access,
+        "test.mt_cat.delete_clerk",
+        &node_did,
+        &[(Collection::Agent, clerk_did.clone())],
+        gents_protocol::operations::document::OperationActor::User,
+        None,
+        &gents_inference::resolved::ProviderProfilePolicy,
+    )
+    .await
+    .expect("TenantUser delete Agent must defer without NAC projection denial");
+    gents_store::config_client::reconcile_tool_permissions_as_node(
+        &home.store.node,
+        home.store.node_identity.as_ref(),
+    )
+    .await
+    .expect("runtime-node reconciliation must process deferred delete marker");
+    assert!(
+        !home
+            .store
+            .node
+            .nac_manager()
+            .check_permission(&clerk_did_parsed, NodePermission::DocumentUpdate)
+            .await
+            .expect("check revoked DocumentUpdate on deleted clerk"),
+        "reconciling a deferred tenant Agent deletion must revoke its baseline NAC edges"
+    );
+
+    home.store.node.shutdown().await.expect("shutdown home");
+}

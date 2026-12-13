@@ -351,3 +351,71 @@ async fn db_help_routes_schema_root_topics_and_collection_get_hints_target() {
     );
     node.shutdown().await.expect("shut down test node");
 }
+
+#[nuclei::test]
+async fn db_tenant_bounded_refusals_never_suggest_schema_or_p2p_self_grants() {
+    let env = ToolCallEnvelope::default();
+
+    let no_query = DbTool::new()
+        .with_tools_category(true)
+        .with_tenant_bounded(true);
+    let schema_err = no_query
+        .call(
+            serde_json::from_value(json!({"argv": ["schema", "collection", "list"]})).unwrap(),
+            &env,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        !schema_err.contains("enable_schema_tool"),
+        "tenant-bounded schema refusal must not suggest enabling Tools.built_ins.enable_schema_tool: {schema_err}"
+    );
+    assert!(
+        schema_err.contains("tenant bounds"),
+        "expected tenant bounds explanation, got: {schema_err}"
+    );
+
+    let p2p_err = no_query
+        .call(
+            serde_json::from_value(json!({"argv": ["p2p", "status"]})).unwrap(),
+            &env,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        !p2p_err.contains("enable_p2p_tool"),
+        "tenant-bounded p2p refusal must not suggest enabling Tools.built_ins.enable_p2p_tool: {p2p_err}"
+    );
+    assert!(
+        p2p_err.contains("tenant bounds"),
+        "expected tenant bounds explanation, got: {p2p_err}"
+    );
+
+    let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let with_query = DbTool::for_query(crate::builtin::defra_query::DefraQueryTool::new(
+        node.clone(),
+        crate::builtin::defra_query::CollectionScope::all(),
+    ))
+    .with_tools_category(true)
+    .with_tenant_bounded(true);
+    let guided_err = with_query
+        .call(
+            serde_json::from_value(json!({"argv": ["schema", "collection", "list"]})).unwrap(),
+            &env,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        !guided_err.contains("enable_schema_tool"),
+        "tenant-bounded schema refusal must not suggest Tools.built_ins.enable_schema_tool: {guided_err}"
+    );
+    assert!(
+        guided_err.contains("db query fields"),
+        "tenant-bounded agent with db query must be guided to `db query fields`, got: {guided_err}"
+    );
+
+    node.shutdown().await.expect("shut down test node");
+}

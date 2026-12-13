@@ -42,6 +42,7 @@ pub struct PluginTool {
     tool_calls: bool,
     data_caller: Option<DataCaller>,
     model_actor: Option<identity::Did>,
+    bind_dir_tenant_check: Option<(Arc<EmbeddedNode>, String, String)>,
 }
 
 impl PluginTool {
@@ -86,6 +87,7 @@ impl PluginTool {
             tool_calls: plugin.tool_calls,
             data_caller: None,
             model_actor: None,
+            bind_dir_tenant_check: None,
         })
     }
 
@@ -107,6 +109,10 @@ impl PluginTool {
                     agent_did != node_did && node.node_identity_did() != Some(agent_did),
                     "plugin model requires a distinct selected Agent"
                 );
+            }
+            if self.record.declaration.bind_dir.is_some() {
+                self.bind_dir_tenant_check =
+                    Some((Arc::clone(&node), node_did.to_owned(), agent_did.to_owned()));
             }
             self.model_actor = Some(identity::Did::new(agent_did)?);
         }
@@ -220,6 +226,21 @@ struct Invoked {
 
 impl PluginTool {
     async fn invoke(&self, mut input: serde_json::Value, context: &ToolCallEnvelope) -> Invoked {
+        if let Some((node, node_did, agent_did)) = &self.bind_dir_tenant_check {
+            let tier = gents_store::identity::resolve_agent_tier(node, node_did, agent_did)
+                .await
+                .unwrap_or_else(|_| gents_store::identity::AgentTenantTier::fail_closed());
+            if tier.is_tenant_bounded() {
+                return Invoked {
+                    result: Err(tool_error(format!(
+                        "plugin {}/{} declares host directory binding (bind_dir), which is forbidden under tenant tool ceiling",
+                        self.record.namespace, self.record.name
+                    ))),
+                    receipt: super::executor::initial_receipt(&self.record, &input),
+                    deferred_writes: None,
+                };
+            }
+        }
         if let Err(error) = fill_inputs(context, &mut input, &self.input_fields) {
             return Invoked {
                 result: Err(tool_error(format!("{error:#}"))),

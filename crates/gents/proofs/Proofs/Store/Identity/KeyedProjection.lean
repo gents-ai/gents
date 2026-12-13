@@ -88,6 +88,44 @@ theorem ready_document_mutation_is_keyed (c : MutationCollection) (relevant : c 
     projectionMode c true true ≠ .skip ∧ projectionMode c true true ≠ .fullReconcile := by
   cases c <;> simp_all [projectionMode]
 
+/-- Whether `ToolPermissionProjection` stages NAC source-edge mutations inline
+inside the mutating actor's transaction (`applyInline`) or defers projection of
+an explicitly tenant-scoped agent (`tenant_id != ""` and not
+`provisioned_as_node_admin`) to hosting runtime-node reconciliation
+(`deferToRuntimeNode`).
+
+Decision:
+- Un-tenanted / node-tier agents (`tenantScoped = false`, including any
+  un-tenanted agent created by an unprivileged user) ALWAYS project inline
+  under the mutating actor's NAC authority, preserving `GrantSets.admits`,
+  `household_managed_tool_identity`, and `household_own_tool_edit`.
+- Explicitly tenant-scoped agents (`tenantScoped = true`) project inline when
+  the mutating actor holds NAC relation administration (such as the hosting
+  runtime node key, an identity-less runtime reconciliation, or a node admin),
+  and defer to durable runtime-node reconciliation when the mutating actor is
+  a tenant-scoped actor holding zero `add-nac-relation` / `delete-nac-relation`
+  (`Identity.Tenant.tenantMemberNacPermissions` and
+  `Identity.Tenant.tenantEngineerNacPermissions`). -/
+inductive AgentProjectionDispatch where
+  | applyInline
+  | deferToRuntimeNode
+  deriving BEq, DecidableEq, Repr
+
+def agentProjectionDispatch (tenantScoped actorCanProjectNac : Bool) :
+    AgentProjectionDispatch :=
+  if tenantScoped && !actorCanProjectNac then .deferToRuntimeNode else .applyInline
+
+theorem node_tier_always_projects_inline (actorCanProjectNac : Bool) :
+    agentProjectionDispatch false actorCanProjectNac = .applyInline := by
+  simp [agentProjectionDispatch]
+
+theorem nac_authorized_actor_always_projects_inline (tenantScoped : Bool) :
+    agentProjectionDispatch tenantScoped true = .applyInline := by
+  simp [agentProjectionDispatch]
+
+theorem tenant_actor_defers_tenant_agent_projection :
+    agentProjectionDispatch true false = .deferToRuntimeNode := rfl
+
 /-! ### Keyed vs. full projection equivalence -/
 
 structure AgentRow where

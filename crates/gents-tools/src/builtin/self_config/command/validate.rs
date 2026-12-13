@@ -7,7 +7,7 @@ use gents_store::config_client::ConfigAccess;
 
 impl ConfigCommandTool {
     pub(super) async fn validate_saved(&self, argv: &[String]) -> Result<String> {
-        self.ensure_agent_catalog("validate", None)?;
+        self.ensure_resource("node")?;
         anyhow::ensure!(argv.is_empty(), "validate takes no parameters; it checks saved configuration for your authenticated node");
         let identity = self.core.identity()?;
         let (counts, mut errors, selected_surfaces) = ConfigAccess::transact_local_readonly(
@@ -54,12 +54,12 @@ impl ConfigCommandTool {
                 }
                 let selected: std::collections::BTreeSet<String> = references.documents()
                     .filter(|((collection, _), _)| *collection == gents_store::collection::Collection::Tools)
-                    .filter_map(|(_, value)| serde_json::from_value::<gents_documents::Tools>(value.clone()).ok())
+                    .filter_map(|(_, value)| serde_json::from_value::<gents_documents::Tools>(gents_documents::strip_tenant_metadata(value)).ok())
                     .flat_map(|tools| tools.datastore.and_then(|d| d.datastore_tool_surface_ids).unwrap_or_default())
                     .collect();
                 let surfaces = references.documents()
                     .filter(|((collection, id), _)| *collection == gents_store::collection::Collection::DatastoreToolSurface && selected.contains(id))
-                    .filter_map(|(_, value)| serde_json::from_value::<gents_documents::DatastoreToolSurfaceDocument>(value.clone()).ok())
+                    .filter_map(|(_, value)| serde_json::from_value::<gents_documents::DatastoreToolSurfaceDocument>(gents_documents::strip_tenant_metadata(value)).ok())
                     .collect::<Vec<_>>();
                 Ok((counts, errors, surfaces))
             }),

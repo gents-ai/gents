@@ -42,7 +42,7 @@ pub(super) use change_fault::before_relationship_change_for_test;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use change_fault::{RelationshipChange, RelationshipChangeKind, RelationshipMatch};
 pub use cursor::ConfigCursor;
-pub use execute::ResourceRelationship;
+pub use execute::{reconcile_tool_permissions_as_node, ResourceRelationship};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub(super) use fault_injection::record_statement;
 #[cfg(any(test, feature = "test-fixtures"))]

@@ -68,6 +68,23 @@ impl ConfigReferences {
         self.documents.iter()
     }
 
+    /// Returns the non-empty `tenant_id` for `(collection, id)` from the
+    /// scoped document table (before tenant metadata was stripped from the
+    /// canonical document body), or `None` for node-tier / absent records.
+    pub fn tenant_id_for(&self, collection: Collection, id: &str) -> Option<&str> {
+        let mut found: Option<&str> = None;
+        for (col, tenant_id, doc_id) in self.scoped_documents.keys() {
+            if *col == collection && doc_id == id {
+                if !tenant_id.is_empty() {
+                    found = Some(tenant_id.as_str());
+                } else if found.is_none() {
+                    found = Some("");
+                }
+            }
+        }
+        found.filter(|tid| !tid.is_empty())
+    }
+
     pub fn from_documents(
         node_did: &str,
         documents: impl IntoIterator<Item = (Collection, Value)>,

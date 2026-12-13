@@ -202,6 +202,42 @@ theorem tenant_and_node_categories_exhaustively_partition_self_config :
     simp only [allowedTenantSelfConfigCategories, List.mem_cons, List.not_mem_nil, or_false] at hc
     rcases hc with rfl | rfl | rfl | rfl <;> decide
 
+/-- Whether the `config` tool exposes agent-catalog operations (`agent create` /
+`clone` / `disable` / `default`, exact-ID `context`/`tools`, and foreign-agent
+edits within the caller's ACP scope).
+
+Decision:
+- Node-tier actors (`tenantBounded = false`) require the explicit `"node"`
+  catalog category (`SelfConfig.Scope`).
+- Tenant-bounded actors (`TenantEngineer`) never hold `"node"`
+  (`nodeOnlySelfConfigCategories`), so they receive tenant-scoped agent-catalog
+  exposure iff their `Tools` grants the `"agent"` category AND native DefraDB
+  ACP confirms `tenants#manage_agents` (`holdsTenantCatalogAcp = true`).
+Node-only categories (`node`, `backend`, `profile`, `mcp_service`) remain
+strictly excluded from `allowedTenantSelfConfigCategories` and are never
+unlocked by tenant catalog exposure. -/
+def effectiveAgentCatalogExposure
+    (hasNodeCategory hasAgentCategory tenantBounded holdsTenantCatalogAcp : Bool) : Bool :=
+  hasNodeCategory || (tenantBounded && hasAgentCategory && holdsTenantCatalogAcp)
+
+theorem node_tier_catalog_requires_node_category
+    (hasNode hasAgent holdsTenantAcp : Bool) :
+    effectiveAgentCatalogExposure hasNode hasAgent false holdsTenantAcp = hasNode := by
+  simp [effectiveAgentCatalogExposure]
+
+theorem tenant_agent_without_acp_catalog_never_gets_catalog
+    (hasAgent : Bool) :
+    effectiveAgentCatalogExposure false hasAgent true false = false := by
+  simp [effectiveAgentCatalogExposure]
+
+theorem tenant_engineer_with_acp_catalog_gets_catalog_without_node_category :
+    effectiveAgentCatalogExposure false true true true = true := rfl
+
+theorem tenant_catalog_exposure_requires_agent_category
+    (holdsTenantAcp : Bool) :
+    effectiveAgentCatalogExposure false false true holdsTenantAcp = false := by
+  simp [effectiveAgentCatalogExposure]
+
 def adminEngineerTools : ToolsProfile :=
   { hostFiles := true
   , hostBash := true

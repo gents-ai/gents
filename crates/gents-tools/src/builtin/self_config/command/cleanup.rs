@@ -150,7 +150,11 @@ impl ConfigCommandTool {
             } else {
                 id.to_owned()
             };
-            if !cleanup_target_granted(&self.categories, target) {
+            if !cleanup_target_granted_with_catalog(
+                &self.categories,
+                target,
+                self.holds_catalog_grant(),
+            ) {
                 match target {
                     CleanupTarget::Document(
                         SelfConfigTarget::Agent | SelfConfigTarget::AgentContext,
@@ -242,7 +246,7 @@ impl ConfigCommandTool {
                 }
             }
         } else {
-            delete::delete(
+            let receipt = delete::delete(
                 &access,
                 "self_config.cleanup_remove",
                 &owner,
@@ -252,7 +256,32 @@ impl ConfigCommandTool {
                 &policy,
             )
             .await
-            .map_err(|error| delete_failure(error, targets))?
+            .map_err(|error| delete_failure(error, targets))?;
+            if targets.iter().any(|(_, target, _)| {
+                matches!(
+                    target,
+                    SelfConfigTarget::Agent
+                        | SelfConfigTarget::AgentContext
+                        | SelfConfigTarget::Tools
+                        | SelfConfigTarget::DatastoreToolSurface
+                )
+            }) {
+                if let Ok(runtime) = self.core.runtime_identity() {
+                    if let Err(error) =
+                        gents_store::config_client::reconcile_tool_permissions_as_node(
+                            &self.core.node_handle(),
+                            runtime,
+                        )
+                        .await
+                    {
+                        tracing::warn!(
+                            error = %gents_protocol::error_chain::ErrorChain(&error),
+                            "post-commit cleanup deferred tool-permission reconciliation failed; durable Systemstore marker remains pending"
+                        );
+                    }
+                }
+            }
+            receipt
         };
         let receipt_targets = receipt
             .targets
@@ -498,6 +527,29 @@ impl ConfigCommandTool {
             }
             planned_sources.push(source);
         }
+        if doc_targets.iter().any(|(_, target, _)| {
+            matches!(
+                target,
+                SelfConfigTarget::Agent
+                    | SelfConfigTarget::AgentContext
+                    | SelfConfigTarget::Tools
+                    | SelfConfigTarget::DatastoreToolSurface
+            )
+        }) {
+            if let Ok(runtime) = self.core.runtime_identity() {
+                if let Err(error) = gents_store::config_client::reconcile_tool_permissions_as_node(
+                    &self.core.node_handle(),
+                    runtime,
+                )
+                .await
+                {
+                    tracing::warn!(
+                        error = %gents_protocol::error_chain::ErrorChain(&error),
+                        "post-commit mixed cleanup deferred tool-permission reconciliation failed; durable Systemstore marker remains pending"
+                    );
+                }
+            }
+        }
         let receipt_targets = build_receipt_targets(
             committed.doc_receipt.as_ref(),
             doc_targets,
@@ -674,10 +726,14 @@ pub(super) const CLEANUP_TARGET_NAMES: &[&str] = &[
     "source",
 ];
 
-pub(super) fn cleanup_target_granted(categories: &BTreeSet<String>, target: CleanupTarget) -> bool {
+pub(super) fn cleanup_target_granted_with_catalog(
+    categories: &BTreeSet<String>,
+    target: CleanupTarget,
+    has_catalog: bool,
+) -> bool {
     match target {
         CleanupTarget::Document(SelfConfigTarget::Agent | SelfConfigTarget::AgentContext) => {
-            categories.contains("node")
+            has_catalog
         }
         CleanupTarget::Document(doc) => categories.contains(doc.category()),
         CleanupTarget::Source => categories.contains("tools"),

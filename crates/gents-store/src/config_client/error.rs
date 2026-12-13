@@ -212,6 +212,8 @@ pub enum ConfigClientError {
     },
     #[error("native node permission could not be observed")]
     NativePermissionObservation(#[source] Box<db::Error>),
+    #[error("reconciling native tool permission projections")]
+    ToolPermissionReconciliation(#[source] Box<db::Error>),
     #[error("node permission grant failed ({status}): {body}")]
     NodePermissionStatus {
         status: net::http::StatusCode,
