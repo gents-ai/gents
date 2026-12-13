@@ -16,6 +16,19 @@ const QUEUED_PIECES: usize = 16;
 /// host's queue; a piece it refuses as too much is offered again this often,
 /// as what was queued plays.
 const QUEUE_RETRY: Duration = Duration::from_millis(200);
+/// Speech services pad every sentence with silence (Kokoro: about 300ms before
+/// and 450ms after), which played back to back leaves most of a second between
+/// sentences. Only this much of it is kept before a sentence's first sound...
+const KEPT_BEFORE: Duration = Duration::from_millis(40);
+/// ...and after its last.
+const KEPT_AFTER: Duration = Duration::from_millis(160);
+/// A sample no louder than this (about -40 dBFS) is silence at a sentence's
+/// edge.
+const QUIET: u16 = 328;
+/// Quiet inside a sentence is let through once this much of it is held: a
+/// pause that long is the speech's own, and holding more would hand the media
+/// host one oversized piece.
+const HELD_AT_MOST: Duration = Duration::from_secs(2);
 
 struct Say {
     generation: u64,
@@ -85,6 +98,8 @@ impl Speaker {
                     nuclei::spawn(async move { services.synthesize(&speech, &text, &pieces).await })
                 };
                 let mut samples = 0u64;
+                let mut first = true;
+                let mut edges = Edges::new(speech.sample_rate);
                 let mut outcome = Handoff::Taken;
                 loop {
                     let piece = nuclei::select! {
@@ -97,12 +112,22 @@ impl Speaker {
                             break;
                         }
                     };
-                    if samples == 0 {
+                    if first {
+                        first = false;
                         log.line(format_args!(
                             "speech {}: first audio synthesized after {}ms",
                             say.utterance,
                             asked.elapsed().as_millis()
                         ));
+                    }
+                    let piece = edges.piece(piece);
+                    if piece.is_empty() {
+                        // Nothing to hand over, so a hush is checked here.
+                        if *generation.lock().await != say.generation {
+                            outcome = Handoff::Hushed;
+                            break;
+                        }
+                        continue;
                     }
                     outcome =
                         hand_off(&media, &generation, &mut hushed_rx, &say, &piece, &log).await;
@@ -115,7 +140,28 @@ impl Speaker {
                         samples,
                     });
                 }
-                let synthesized = synthesis.cancel().await;
+                // Pieces ran out, so synthesis has returned: its result is
+                // joined, never cancelled away mid-completion.
+                let synthesized = match outcome {
+                    Handoff::Taken => synthesis.join().await.ok(),
+                    _ => synthesis.cancel().await,
+                };
+                // A sentence synthesized whole ends on its kept quiet.
+                let tail = match (&outcome, &synthesized) {
+                    (Handoff::Taken, Some(Ok(()))) => edges.end(),
+                    _ => Vec::new(),
+                };
+                if !tail.is_empty() {
+                    outcome =
+                        hand_off(&media, &generation, &mut hushed_rx, &say, &tail, &log).await;
+                    if matches!(outcome, Handoff::Taken) {
+                        samples += tail.len() as u64;
+                        let _ = said.send(Said::Progress {
+                            utterance: say.utterance.clone(),
+                            samples,
+                        });
+                    }
+                }
                 let refused = match outcome {
                     Handoff::Hushed => continue,
                     Handoff::Refused(error) => Some(error),
@@ -202,6 +248,81 @@ impl Speaker {
     }
 }
 
+/// Trims one sentence's silent edges as its audio streams in. Quiet before
+/// the first sound is dropped but for `before` samples; quiet after the latest
+/// sound is held back until more sound follows it, which keeps every pause
+/// inside the sentence, or the sentence ends, which lets `after` samples of
+/// it through.
+struct Edges {
+    before: usize,
+    after: usize,
+    held_at_most: usize,
+    sounded: bool,
+    held: Vec<i16>,
+}
+
+impl Edges {
+    fn new(sample_rate: u32) -> Self {
+        let samples = |kept: Duration| (u128::from(sample_rate) * kept.as_millis() / 1000) as usize;
+        Self {
+            before: samples(KEPT_BEFORE),
+            after: samples(KEPT_AFTER),
+            held_at_most: samples(HELD_AT_MOST),
+            sounded: false,
+            held: Vec::new(),
+        }
+    }
+
+    /// What of the sentence can play now that `piece` has come in.
+    fn piece(&mut self, mut piece: Vec<i16>) -> Vec<i16> {
+        let loud = |sample: &i16| sample.unsigned_abs() > QUIET;
+        let Some(last) = piece.iter().rposition(loud) else {
+            if self.sounded {
+                if self.held.is_empty() {
+                    self.held = piece;
+                } else {
+                    self.held.append(&mut piece);
+                }
+                if self.held.len() > self.held_at_most {
+                    return std::mem::take(&mut self.held);
+                }
+            } else {
+                // Only the last `before` samples of the quiet so far stay.
+                let kept = piece.len().min(self.before);
+                let dropped = (self.held.len() + kept).saturating_sub(self.before);
+                self.held.drain(..dropped);
+                self.held.extend_from_slice(&piece[piece.len() - kept..]);
+            }
+            return Vec::new();
+        };
+        let quiet = piece.split_off(last + 1);
+        let mut ready = std::mem::replace(&mut self.held, quiet);
+        if !self.sounded {
+            self.sounded = true;
+            let first = piece.iter().position(loud).unwrap_or(last);
+            if first >= self.before {
+                piece.drain(..first - self.before);
+                return piece;
+            }
+            let wanted = self.before - first;
+            ready.drain(..ready.len().saturating_sub(wanted));
+        }
+        if ready.is_empty() {
+            return piece;
+        }
+        ready.append(&mut piece);
+        ready
+    }
+
+    /// The sentence's last audio once it is synthesized whole.
+    fn end(mut self) -> Vec<i16> {
+        if self.sounded {
+            self.held.truncate(self.after);
+        }
+        self.held
+    }
+}
+
 /// Hands `piece` to the media host, waiting while its queue is full; the lock
 /// is let go between tries, so a hush is never held up.
 async fn hand_off(
@@ -268,13 +389,22 @@ mod tests {
 
     use super::*;
 
-    /// A speech service answering every request with `bytes` of PCM.
+    /// A speech service answering every request with `bytes` of PCM of a
+    /// steady sound.
     async fn speech_service(bytes: usize) -> String {
+        speech_service_with(vec![0x40; bytes], false).await
+    }
+
+    /// A speech service answering every request with `pcm`; if `cut`, it
+    /// promises more and hangs up after `pcm`.
+    async fn speech_service_with(pcm: Vec<u8>, cut: bool) -> String {
+        let pcm = Arc::new(pcm);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         nuclei::spawn(async move {
             loop {
                 let (mut socket, _) = listener.accept().await.unwrap();
+                let pcm = pcm.clone();
                 nuclei::spawn(async move {
                     let mut buffer = Vec::new();
                     loop {
@@ -303,9 +433,11 @@ mod tests {
                             }
                         }
                         buffer.drain(..head_end + length);
+                        let bytes = pcm.len() + if cut { 4_800 } else { 0 };
                         let reply = format!("HTTP/1.1 200 OK\r\ncontent-length: {bytes}\r\n\r\n");
                         if socket.write_all(reply.as_bytes()).await.is_err()
-                            || socket.write_all(&vec![1; bytes]).await.is_err()
+                            || socket.write_all(&pcm).await.is_err()
+                            || cut
                         {
                             return;
                         }
@@ -593,7 +725,7 @@ mod tests {
                             // Send response headers + first chunk and stall before the rest.
                             let reply = "HTTP/1.1 200 OK\r\ncontent-length: 96000\r\n\r\n";
                             if socket.write_all(reply.as_bytes()).await.is_err()
-                                || socket.write_all(&vec![1u8; 9600]).await.is_err()
+                                || socket.write_all(&vec![0x40u8; 9600]).await.is_err()
                                 || socket.flush().await.is_err()
                             {
                                 return;
@@ -605,7 +737,7 @@ mod tests {
                         }
                         let reply = "HTTP/1.1 200 OK\r\ncontent-length: 9600\r\n\r\n";
                         if socket.write_all(reply.as_bytes()).await.is_err()
-                            || socket.write_all(&vec![2u8; 9600]).await.is_err()
+                            || socket.write_all(&vec![0x40u8; 9600]).await.is_err()
                         {
                             return;
                         }
@@ -659,5 +791,123 @@ mod tests {
         )
         .await
         .expect("stalled synthesis blocked the next reply after hush");
+    }
+
+    /// A sentence as Kokoro sends it, 300ms of quiet, a word, a 250ms pause,
+    /// a word and 450ms of quiet, in pieces that split it anywhere: it plays
+    /// with 40ms before, 160ms after and its pause whole.
+    #[test]
+    fn a_sentences_silent_edges_are_trimmed_and_its_pauses_kept() {
+        let ms = |count: usize| count * 24;
+        let mut sentence = vec![3i16; ms(300)];
+        sentence.extend(vec![9_000i16; ms(200)]);
+        sentence.extend(vec![-5i16; ms(250)]);
+        sentence.extend(vec![-9_000i16; ms(200)]);
+        sentence.extend(vec![0i16; ms(450)]);
+        let mut expected = vec![3i16; ms(40)];
+        expected.extend_from_slice(&sentence[ms(300)..ms(950)]);
+        expected.extend(vec![0i16; ms(160)]);
+        for size in [500, 1_000, 4_800, 7_201, sentence.len()] {
+            let mut edges = Edges::new(24_000);
+            let mut played: Vec<i16> = sentence
+                .chunks(size)
+                .flat_map(|piece| edges.piece(piece.to_vec()))
+                .collect();
+            played.extend(edges.end());
+            assert_eq!(played, expected, "pieces of {size}");
+        }
+    }
+
+    /// A pause too long to hold is let through, whole, as it comes.
+    #[test]
+    fn a_long_pause_plays_whole_without_waiting_for_the_next_sound() {
+        let mut edges = Edges::new(24_000);
+        assert_eq!(edges.piece(vec![9_000; 4_800]), vec![9_000; 4_800]);
+        let mut played = Vec::new();
+        for _ in 0..11 {
+            played.extend(edges.piece(vec![0; 4_800]));
+        }
+        assert_eq!(played, vec![0; 52_800], "2.2s of pause, past the 2s held");
+        assert_eq!(edges.piece(vec![9_000; 10]), vec![9_000; 10]);
+    }
+
+    /// A sentence that is all quiet still plays its little quiet, so it is
+    /// not reported as having no audio.
+    #[test]
+    fn a_silent_sentence_keeps_its_kept_quiet() {
+        let mut edges = Edges::new(24_000);
+        assert!(edges.piece(vec![0; 4_800]).is_empty());
+        assert_eq!(edges.end(), vec![0; 960]);
+    }
+
+    /// What reaches the media host, and what the conversation is told was
+    /// handed over, is the trimmed sentence: 40ms, the word, 160ms.
+    #[nuclei::test]
+    async fn the_media_host_gets_each_sentence_without_its_padding() {
+        let ms = |count: usize| count * 24;
+        let mut pcm = vec![0u8; ms(300) * 2];
+        pcm.extend(9_000i16.to_le_bytes().repeat(ms(200)));
+        pcm.extend(vec![0u8; ms(450) * 2]);
+        let url = speech_service_with(pcm, false).await;
+        let (media, calls) = media_host(0, None);
+        let (speaker, mut said) = Speaker::start(
+            media,
+            crate::test_support::services(),
+            speech(url),
+            VoiceLog::off(),
+        );
+        speaker
+            .say("u1".into(), "One sentence.".into())
+            .await
+            .unwrap();
+        calls
+            .waits_for(|| calls.calls.lock().unwrap().iter().any(|(_, _, end)| *end))
+            .await;
+        let played: usize = calls.calls().iter().map(|(_, samples, _)| samples).sum();
+        assert_eq!(played, ms(40 + 200 + 160));
+        let mut reported = 0;
+        while let Ok(report) = said.try_recv() {
+            match report {
+                Said::Progress { samples, .. } | Said::Complete { samples, .. } => {
+                    reported = samples;
+                }
+                Said::Failed { error, .. } => panic!("not a failure: {error}"),
+            }
+        }
+        assert_eq!(reported, ms(40 + 200 + 160) as u64);
+    }
+
+    /// A sentence whose synthesis breaks off is reported failed, and the
+    /// quiet held after its last sound is not played as its ending.
+    #[nuclei::test]
+    async fn a_broken_off_sentence_fails_without_its_held_quiet() {
+        let ms = |count: usize| count * 24;
+        let mut pcm = 9_000i16.to_le_bytes().repeat(ms(200));
+        pcm.extend(vec![0u8; ms(300) * 2]);
+        let url = speech_service_with(pcm, true).await;
+        let (media, calls) = media_host(0, None);
+        let (speaker, mut said) = Speaker::start(
+            media,
+            crate::test_support::services(),
+            speech(url),
+            VoiceLog::off(),
+        );
+        speaker
+            .say("u1".into(), "One sentence.".into())
+            .await
+            .unwrap();
+        calls
+            .waits_for(|| calls.calls.lock().unwrap().iter().any(|(_, _, end)| *end))
+            .await;
+        let played: usize = calls.calls().iter().map(|(_, samples, _)| samples).sum();
+        assert_eq!(played, ms(200));
+        let failed = loop {
+            match said.recv().await.unwrap() {
+                Said::Failed { error, .. } => break error,
+                Said::Progress { .. } => {}
+                Said::Complete { .. } => panic!("a broken off sentence must not complete"),
+            }
+        };
+        assert!(matches!(failed, VoiceError::Speech(_)), "{failed}");
     }
 }

@@ -145,7 +145,7 @@ async fn speech_service_with(read: Reading, mode: Arc<SpeechMode>) -> (String, A
                         .and_then(|v| v["input"].as_str().map(|s| s == "Okay."))
                         .unwrap_or(false);
                     if is_warmup {
-                        let body = vec![0u8; 9600];
+                        let body = vec![0x40u8; 9600];
                         let reply =
                             format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", body.len());
                         if socket.write_all(reply.as_bytes()).await.is_err()
@@ -157,7 +157,7 @@ async fn speech_service_with(read: Reading, mode: Arc<SpeechMode>) -> (String, A
                     }
                     match mode.as_ref() {
                         SpeechMode::Complete => {
-                            let body = vec![0u8; 9600];
+                            let body = vec![0x40u8; 9600];
                             let reply = format!(
                                 "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
                                 body.len()
@@ -173,7 +173,7 @@ async fn speech_service_with(read: Reading, mode: Arc<SpeechMode>) -> (String, A
                             if n == 0 {
                                 let reply = "HTTP/1.1 200 OK\r\ncontent-length: 96000\r\n\r\n";
                                 if socket.write_all(reply.as_bytes()).await.is_err()
-                                    || socket.write_all(&vec![0u8; 9600]).await.is_err()
+                                    || socket.write_all(&vec![0x40u8; 9600]).await.is_err()
                                     || socket.flush().await.is_err()
                                 {
                                     return;
@@ -184,7 +184,7 @@ async fn speech_service_with(read: Reading, mode: Arc<SpeechMode>) -> (String, A
                                 }
                                 return;
                             }
-                            let body = vec![0u8; 9600];
+                            let body = vec![0x40u8; 9600];
                             let reply = format!(
                                 "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
                                 body.len()
@@ -200,11 +200,11 @@ async fn speech_service_with(read: Reading, mode: Arc<SpeechMode>) -> (String, A
                             if n == 0 {
                                 let reply = "HTTP/1.1 200 OK\r\ncontent-length: 30000\r\n\r\n";
                                 let _ = socket.write_all(reply.as_bytes()).await;
-                                let _ = socket.write_all(&vec![0u8; 9600]).await;
+                                let _ = socket.write_all(&vec![0x40u8; 9600]).await;
                                 let _ = socket.flush().await;
                                 return;
                             }
-                            let body = vec![0u8; 9600];
+                            let body = vec![0x40u8; 9600];
                             let reply = format!(
                                 "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
                                 body.len()
