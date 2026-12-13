@@ -61,6 +61,27 @@ pub fn strip_tenant_metadata(value: &Value) -> Value {
     cleaned
 }
 
+/// Strip transport/schema-only tenant metadata fields (`tenant_id`,
+/// `provisioned_as_node_admin`) and decode a strict desired-state document
+/// struct.
+pub fn decode_desired_state_document<T>(value: &Value) -> std::result::Result<T, serde_json::Error>
+where
+    T: DeserializeOwned,
+{
+    serde_json::from_value(strip_tenant_metadata(value))
+}
+
+/// Stamp a non-empty `tenant_id` onto a serialized desired-state JSON document
+/// before writing it back through `DesiredStateApplyPlan`.
+pub fn stamp_tenant_metadata(mut value: Value, tenant_id: Option<&str>) -> Value {
+    if let Some(tenant_id) = tenant_id.filter(|id| !id.is_empty()) {
+        if let Some(obj) = value.as_object_mut() {
+            obj.insert("tenant_id".to_owned(), Value::String(tenant_id.to_owned()));
+        }
+    }
+    value
+}
+
 /// Collections whose composite unique index includes `tenant_id` (`["node_did", "tenant_id", ...]`)
 /// and whose documents may be parented to a `Tenant`.
 pub fn collection_supports_tenant_id(collection: Collection) -> bool {

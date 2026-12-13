@@ -120,11 +120,7 @@ pub(super) async fn validate_trigger_document_fields(
     let triggers = references
         .documents()
         .filter(|((collection, _), _)| *collection == Collection::Trigger)
-        .map(|(_, value)| {
-            serde_json::from_value::<crate::Trigger>(super::projection::strip_tenant_metadata(
-                value,
-            ))
-        })
+        .map(|(_, value)| super::projection::decode_desired_state_document::<crate::Trigger>(value))
         .collect::<std::result::Result<Vec<_>, _>>()?;
     for trigger in triggers {
         let crate::TriggerSource::Event { event_source_id } = &trigger.source else {
@@ -142,10 +138,8 @@ pub(super) async fn validate_trigger_document_fields(
         ) else {
             continue;
         };
-        let task: crate::Task =
-            serde_json::from_value(super::projection::strip_tenant_metadata(&task))?;
-        let source: crate::EventSource =
-            serde_json::from_value(super::projection::strip_tenant_metadata(&source))?;
+        let task: crate::Task = super::projection::decode_desired_state_document(&task)?;
+        let source: crate::EventSource = super::projection::decode_desired_state_document(&source)?;
         let Some(fields) = declared_fields(txn, &source.source_collection, introspected).await?
         else {
             continue;

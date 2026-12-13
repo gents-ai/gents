@@ -4,9 +4,9 @@ use gents_documents::patch::{
 };
 use gents_documents::{
     apply_desired_state_plan_with_node_binding, load_inference_backend_in_txn,
-    read_desired_state_record_in_txn, validate_desired_state_plan, BackendAuth,
-    ConfigurationNodeBinding, DesiredStateApplyDocument, DesiredStateApplyPlan, InferenceBackend,
-    InferenceProfile,
+    read_desired_state_record_in_txn, read_desired_state_record_scoped_in_txn,
+    validate_desired_state_plan, BackendAuth, ConfigurationNodeBinding, DesiredStateApplyDocument,
+    DesiredStateApplyPlan, InferenceBackend, InferenceProfile,
 };
 use gents_protocol::operations::inference::{
     DocumentWrite, InferenceDocument, InferenceOperationError, RemoveReceipt, WriteMode,
@@ -144,10 +144,11 @@ impl MergedWrite {
                 candidate.validate().map_err(invalid)?;
             }
             InferenceDocument::Profile => {
-                let candidate: InferenceProfile =
-                    serde_json::from_value(Value::Object(self.candidate.clone()))
-                        .context("InferenceProfile document is not valid")
-                        .map_err(invalid)?;
+                let candidate: InferenceProfile = gents_documents::decode_desired_state_document(
+                    &Value::Object(self.candidate.clone()),
+                )
+                .context("InferenceProfile document is not valid")
+                .map_err(invalid)?;
                 candidate.validate().map_err(invalid)?;
                 let current_id = self
                     .stored
@@ -246,10 +247,17 @@ impl PlannedWrite {
             &ProviderProfilePolicy,
         )
         .await?;
-        let doc_id = read_desired_state_record_in_txn(
+        let tenant_id = self
+            .0
+            .candidate
+            .get("tenant_id")
+            .and_then(Value::as_str)
+            .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID);
+        let doc_id = read_desired_state_record_scoped_in_txn(
             txn,
             target(self.0.document).collection(),
             &self.0.node_did,
+            tenant_id,
             &self.0.id,
         )
         .await?
@@ -381,7 +389,25 @@ pub async fn write_in_txn(
     node_did: &str,
     write: &DocumentWrite,
 ) -> Result<WriteReceipt, OperationFailure> {
-    plan_in_txn(txn, node_did, write)
+    write_in_txn_for_tenant(txn, node_did, write, None).await
+}
+
+pub async fn write_in_txn_for_tenant(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    write: &DocumentWrite,
+    tenant_id: Option<&str>,
+) -> Result<WriteReceipt, OperationFailure> {
+    let mut merged = merge_in_txn(txn, node_did, write).await?;
+    if write.document == InferenceDocument::Profile {
+        if let Some(tenant_id) = tenant_id.filter(|id| !id.is_empty()) {
+            merged
+                .candidate
+                .insert("tenant_id".to_owned(), Value::String(tenant_id.to_owned()));
+        }
+    }
+    merged
+        .admit_in_txn(txn)
         .await?
         .commit_in_txn(txn, None)
         .await

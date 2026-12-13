@@ -90,12 +90,17 @@ pub use desired_state::plan::{
 };
 pub use desired_state::projection::canonical_struct_fields;
 pub use desired_state::projection::{
-    collection_supports_tenant_id, config_projection, desired_state_document_digest,
-    strip_tenant_metadata,
+    collection_supports_tenant_id, config_projection, decode_desired_state_document,
+    desired_state_document_digest, stamp_tenant_metadata, strip_tenant_metadata,
 };
-pub use desired_state::read::read_desired_state_document_in_txn;
-pub use desired_state::read::read_record as read_desired_state_record_in_txn;
-pub use desired_state::read::read_records as read_desired_state_records_in_txn;
+pub use desired_state::read::{
+    read_desired_state_document_in_txn, read_desired_state_documents_in_txn,
+    read_desired_state_typed_in_txn, read_desired_state_typed_record_in_txn,
+    read_desired_state_typed_records_in_txn, read_desired_state_typed_scoped_in_txn,
+    read_record as read_desired_state_record_in_txn,
+    read_record_scoped as read_desired_state_record_scoped_in_txn,
+    read_records as read_desired_state_records_in_txn,
+};
 pub use desired_state::schema_fields::collection_is_installed;
 pub use desired_state::validate::{
     event_trigger_document_field_names, validate_event_trigger_document_fields,
@@ -147,8 +152,9 @@ pub use inference_sampling::InferenceSampling;
 
 pub use inference_profile::{
     default_inference_profile_id_for_agent, default_inference_profile_id_for_node,
-    list_inference_profile_records, list_inference_profiles_in_txn, load_inference_profile,
-    write_inference_profile_document, InferenceProfile,
+    list_inference_profile_records, list_inference_profiles_for_tenant_in_txn,
+    list_inference_profiles_in_txn, load_inference_profile, write_inference_profile_document,
+    InferenceProfile,
 };
 
 pub use serde_helpers::deserialize_dual_shape;
@@ -165,7 +171,10 @@ pub use surface_tool::{validate_datastore_surface, DatastoreSurfaceScope, Datast
 pub use tools::{
     load_agent_context_and_tools_in_txn, load_agent_tools_in_txn, tenant_engineer_tools,
 };
-pub use tools::{write_tools_document, write_tools_document_in_txn, ToolsWriteError};
+pub use tools::{
+    write_tools_document, write_tools_document_for_tenant_in_txn, write_tools_document_in_txn,
+    ToolsWriteError,
+};
 pub use tools::{
     AgentTools, BashTools, BuiltInTools, CliTool, DatastoreTools, FileTools, HostTools,
     IntegrationTools, LspTools, MemoryRecall, PluginToolRef, RemoteServiceTools, RemoteToolStyle,

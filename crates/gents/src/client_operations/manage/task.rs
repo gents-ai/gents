@@ -1,7 +1,7 @@
 use anyhow::Result;
 use gents_documents::apply_desired_state_plan;
 use gents_documents::patch::SelfConfigTarget;
-use gents_documents::read_desired_state_record_in_txn;
+use gents_documents::{read_desired_state_record_in_txn, read_desired_state_typed_in_txn};
 use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_documents::{EventSource, Schedule, Task, Trigger};
 use gents_store::collection::Collection;
@@ -54,9 +54,11 @@ pub async fn prepare_access_review_task_on(
                 read_desired_state_record_in_txn(txn, Collection::Agent, node, agent).await?.is_some(),
                 "Choose an existing agent before setting workspace permissions."
             );
-            let existing = read_desired_state_record_in_txn(txn, Collection::Task, node, task_id).await?;
+            let existing =
+                read_desired_state_typed_in_txn::<Task>(txn, Collection::Task, node, task_id)
+                    .await?;
             let task = match existing {
-                Some((_, value)) => serde_json::from_value::<Task>(value)?,
+                Some(task) => task,
                 None if preferred.is_none() => {
                     let value = serde_json::to_value(default)?;
                     let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
@@ -325,6 +327,146 @@ mod tests {
         assert_eq!(delete_task_on(&access, owner, "task").await?, 1);
         assert_eq!(delete_schedule_on(&access, owner, "schedule").await?, 1);
         runtime.shutdown().await;
+        Ok(())
+    }
+
+    #[nuclei::test]
+    async fn prepare_access_review_task_on_decodes_tenant_tagged_task() -> Result<()> {
+        use gents_documents::test_support::SignedHome;
+
+        let home = SignedHome::start(
+            "tenant-access-review-task",
+            gents_store::node_extension::Extensions::none(),
+        )
+        .await;
+        let owner = home.node_did().to_owned();
+        let (_owner_a, owner_a_access, _tenant) = home
+            .create_tenant_with_shared_backend(
+                "tenant-a",
+                "backend",
+                &gents_inference::resolved::ProviderProfilePolicy,
+            )
+            .await?;
+
+        let binding = home.provision_agent().await;
+        let agent = binding.agent_did.as_str();
+        let default_task =
+            gents_tools::plugin::approval::workspace::default_review_task(&owner, agent);
+        let mut tenant_task = serde_json::to_value(&default_task)?;
+        tenant_task
+            .as_object_mut()
+            .unwrap()
+            .insert("tenant_id".into(), json!("tenant-a"));
+        let docs = vec![
+            (
+                Collection::InferenceProfile,
+                json!({
+                    "node_did": owner,
+                    "tenant_id": "tenant-a",
+                    "profile_id": "profile",
+                    "backend_id": "backend",
+                    "model_name": "model"
+                }),
+            ),
+            (
+                Collection::Agent,
+                json!({
+                    "node_did": owner,
+                    "tenant_id": "tenant-a",
+                    "agent_did": agent,
+                    "creation_nonce": binding.creation_nonce,
+                    "inference_profile_id": "profile"
+                }),
+            ),
+            (Collection::Task, tenant_task),
+        ];
+        let tenant_plan = DesiredStateApplyPlan::new(
+            docs.into_iter()
+                .map(|(collection, value)| DesiredStateApplyDocument {
+                    collection,
+                    add: value.clone(),
+                    update: value,
+                })
+                .collect(),
+        )?;
+        home.node_access()
+            .transact_write("test.tenant_review.seed", |txn| {
+                let plan = &tenant_plan;
+                Box::pin(async move {
+                    apply_desired_state_plan(
+                        txn,
+                        plan,
+                        &gents_inference::resolved::ProviderProfilePolicy,
+                    )
+                    .await
+                })
+            })
+            .await?;
+        let before_doc_id = owner_a_access
+            .transact_readonly("test.tenant_review.before_doc", |txn| {
+                let owner = owner.as_str();
+                let task_id = default_task.task_id.as_str();
+                Box::pin(async move {
+                    Ok::<_, anyhow::Error>(
+                        gents_documents::read_desired_state_record_scoped_in_txn(
+                            txn,
+                            Collection::Task,
+                            owner,
+                            "tenant-a",
+                            task_id,
+                        )
+                        .await?
+                        .expect("tenant review task before")
+                        .0,
+                    )
+                })
+            })
+            .await?;
+
+        let selection = prepare_access_review_task_on(
+            &owner_a_access,
+            &owner,
+            agent,
+            Some(&default_task.task_id),
+        )
+        .await?;
+        assert_eq!(selection.task_id, default_task.task_id);
+
+        home.node_access()
+            .transact_readonly("test.tenant_review.after_check", |txn| {
+                let owner = owner.as_str();
+                let task_id = default_task.task_id.as_str();
+                let before_doc_id = before_doc_id.as_str();
+                Box::pin(async move {
+                    let (after_doc_id, _) =
+                        gents_documents::read_desired_state_record_scoped_in_txn(
+                            txn,
+                            Collection::Task,
+                            owner,
+                            "tenant-a",
+                            task_id,
+                        )
+                        .await?
+                        .expect("tenant review task retained");
+                    assert_eq!(after_doc_id, before_doc_id);
+                    assert!(
+                        gents_documents::read_desired_state_record_scoped_in_txn(
+                            txn,
+                            Collection::Task,
+                            owner,
+                            gents_store::identity::DEFAULT_TENANT_ID,
+                            task_id,
+                        )
+                        .await?
+                        .is_none(),
+                        "no node-tier copy created"
+                    );
+                    Ok::<_, anyhow::Error>(())
+                })
+            })
+            .await?;
+
+        home.store.node.shutdown().await?;
         Ok(())
     }
 }

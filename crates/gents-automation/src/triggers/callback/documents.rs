@@ -177,14 +177,8 @@ where
         "callback.read_config",
         |txn| {
             Box::pin(async move {
-                gents_documents::read_desired_state_record_in_txn(txn, collection, owner, id)
-                    .await?
-                    .map(|(doc, value)| {
-                        serde_json::from_value(value)
-                            .map(|value| (doc, value))
-                            .map_err(Into::into)
-                    })
-                    .transpose()
+                gents_documents::read_desired_state_typed_record_in_txn(txn, collection, owner, id)
+                    .await
             })
         },
     )
@@ -267,19 +261,13 @@ pub(super) async fn load_callback_module_as(
     access
         .transact_readonly("callback.read_module_as_agent", |txn| {
             Box::pin(async move {
-                gents_documents::read_desired_state_record_in_txn(
+                gents_documents::read_desired_state_typed_record_in_txn(
                     txn,
                     gents_store::collection::Collection::CallbackModule,
                     owner,
                     module_id,
                 )
-                .await?
-                .map(|(doc, value)| {
-                    serde_json::from_value(value)
-                        .map(|value| (doc, value))
-                        .map_err(Into::into)
-                })
-                .transpose()
+                .await
             })
         })
         .await
@@ -1302,4 +1290,154 @@ pub(crate) async fn load_workspace_placement(
         "callback workspace actor mismatch"
     );
     read_workspace_placement_doc(access, workspace_id, owner).await
+}
+
+#[cfg(test)]
+mod tenant_decode_tests {
+    use super::*;
+    use gents_documents::test_support::{AdmitAllProfiles, SignedHome};
+    use gents_documents::{
+        apply_desired_state_plan, DesiredStateApplyDocument, DesiredStateApplyPlan,
+    };
+    use gents_store::collection::Collection;
+    use serde_json::json;
+
+    #[nuclei::test]
+    async fn tenant_tagged_callback_documents_decode_cleanly() -> Result<()> {
+        let home = SignedHome::start(
+            "tenant-callback-documents-decode",
+            gents_store::node_extension::Extensions::none(),
+        )
+        .await;
+        let node_did = home.node_did().to_owned();
+        let (_owner_a, owner_a_access, _tenant) = home
+            .create_tenant_with_shared_backend("tenant-a", "backend", &AdmitAllProfiles)
+            .await?;
+
+        home.node_access()
+            .add_collection("type TenantEvent { kind: String }")
+            .await?;
+
+        let agent = home.provision_agent().await;
+        let docs = vec![
+            (
+                Collection::InferenceProfile,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": "tenant-a",
+                    "profile_id": "profile",
+                    "backend_id": "backend",
+                    "model_name": "model"
+                }),
+            ),
+            (
+                Collection::Agent,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": "tenant-a",
+                    "agent_did": agent.agent_did,
+                    "creation_nonce": agent.creation_nonce,
+                    "inference_profile_id": "profile"
+                }),
+            ),
+            (
+                Collection::EventSource,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": "tenant-a",
+                    "event_source_id": "tenant-source",
+                    "source_collection": "TenantEvent"
+                }),
+            ),
+            (
+                Collection::CallbackModule,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": "tenant-a",
+                    "module_id": "tenant-module",
+                    "abi_version": 1,
+                    "artifact_bytes": "AA=="
+                }),
+            ),
+            (
+                Collection::Callback,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": "tenant-a",
+                    "callback_id": "tenant-callback",
+                    "handler": {
+                        "kind": "module",
+                        "module_id": "tenant-module"
+                    }
+                }),
+            ),
+            (
+                Collection::CallbackBinding,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": "tenant-a",
+                    "binding_id": "tenant-binding",
+                    "agent_did": agent.agent_did,
+                    "event_source_id": "tenant-source",
+                    "callback_id": "tenant-callback",
+                    "input_fields": ["kind"]
+                }),
+            ),
+        ];
+        let plan = DesiredStateApplyPlan::new(
+            docs.into_iter()
+                .map(|(collection, value)| DesiredStateApplyDocument {
+                    collection,
+                    add: value.clone(),
+                    update: value,
+                })
+                .collect(),
+        )?;
+        home.node_access()
+            .transact_write("test.callback_tenant.seed", |txn| {
+                let plan = &plan;
+                Box::pin(
+                    async move { apply_desired_state_plan(txn, plan, &AdmitAllProfiles).await },
+                )
+            })
+            .await?;
+
+        let (_, callback) = load_config_record::<gents_documents::Callback>(
+            &home.store.node,
+            Collection::Callback,
+            &node_did,
+            "tenant-callback",
+        )
+        .await?
+        .expect("tenant Callback loaded");
+        assert_eq!(callback.callback_id, "tenant-callback");
+
+        let (_, binding) = load_config_record::<gents_documents::CallbackBinding>(
+            &home.store.node,
+            Collection::CallbackBinding,
+            &node_did,
+            "tenant-binding",
+        )
+        .await?
+        .expect("tenant CallbackBinding loaded");
+        assert_eq!(binding.binding_id, "tenant-binding");
+
+        let (_, source) = load_config_record::<gents_documents::EventSource>(
+            &home.store.node,
+            Collection::EventSource,
+            &node_did,
+            "tenant-source",
+        )
+        .await?
+        .expect("tenant EventSource loaded");
+        assert_eq!(source.event_source_id, "tenant-source");
+
+        let (_, module) = load_callback_module_as(&owner_a_access, "tenant-module", &node_did)
+            .await?
+            .expect("tenant CallbackModule loaded");
+        assert_eq!(module.module_id, "tenant-module");
+
+        home.store.node.shutdown().await?;
+        Ok(())
+    }
 }

@@ -557,9 +557,8 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
                             .filter(|s| !s.is_empty())
                             .map(str::to_owned);
                         if document.collection == Collection::CallbackBinding {
-                            let binding: crate::CallbackBinding = serde_json::from_value(
-                                super::projection::strip_tenant_metadata(&document.update),
-                            )?;
+                            let binding: crate::CallbackBinding =
+                                super::projection::decode_desired_state_document(&document.update)?;
                             created_callback_bindings.push((
                                 owner.to_owned(),
                                 doc_id.clone(),

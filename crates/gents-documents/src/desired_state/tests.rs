@@ -2480,3 +2480,367 @@ async fn projection_binding_publication_follows_modeled_native_ownership() -> Re
     restarted.shutdown().await?;
     Ok(())
 }
+
+#[nuclei::test]
+async fn tenant_tagged_desired_state_readers_decode_strict_structs_and_preserve_raw_metadata(
+) -> Result<()> {
+    use crate::surface_tool::{DatastoreSurfaceScope, QueryToolDecl, SurfaceToolDecl};
+    use crate::test_support::{AdmitAllProfiles, SignedHome};
+    use crate::{WriteToolDecl, WriteToolField};
+
+    let home = SignedHome::start(
+        "tenant-desired-state-readers",
+        gents_store::node_extension::Extensions::none(),
+    )
+    .await;
+    let node_did = home.node_did().to_owned();
+    let (_owner_a, owner_a_access, _tenant_a) = home
+        .create_tenant_with_shared_backend("tenant-a", "shared-backend", &AdmitAllProfiles)
+        .await?;
+    let (_owner_b, _owner_b_access, _tenant_b) = home
+        .create_tenant_with_shared_backend("tenant-b", "shared-backend", &AdmitAllProfiles)
+        .await?;
+
+    home.node_access()
+        .add_collection("type TenantNote { title: String }")
+        .await?;
+
+    let agent_binding = home.provision_agent().await;
+    let create_decl = WriteToolDecl {
+        tool_name: "create_tenant_note".into(),
+        description: "Create a note".into(),
+        collection: "TenantNote".into(),
+        fields: vec![WriteToolField {
+            name: "title".into(),
+            required: true,
+            fill: None,
+        }],
+        key_fields: None,
+        notification: None,
+        output_obligation: None,
+    };
+    let query_decl = QueryToolDecl {
+        tool_name: "query_tenant_note".into(),
+        description: "Query notes".into(),
+        collection: "TenantNote".into(),
+        fields: vec!["title".into()],
+        filter_fields: Vec::new(),
+    };
+    let create_entry = SurfaceToolDecl::Create(create_decl.clone());
+    let query_entry = SurfaceToolDecl::Query(query_decl.clone());
+
+    let tenant_docs = vec![
+        (
+            Collection::InferenceProfile,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "profile_id": "shared-id",
+                "backend_id": "shared-backend",
+                "model_name": "gpt-tenant-a"
+            }),
+        ),
+        (
+            Collection::InferenceProfile,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-b",
+                "profile_id": "shared-id",
+                "backend_id": "shared-backend",
+                "model_name": "gpt-tenant-b"
+            }),
+        ),
+        (
+            Collection::InferenceProfile,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "profile_id": "tenant-profile",
+                "backend_id": "shared-backend",
+                "model_name": "gpt-tenant"
+            }),
+        ),
+        (
+            Collection::DatastoreToolSurface,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "surface_id": "notes-surface",
+                "enabled": true,
+                "entries": [create_entry, query_entry]
+            }),
+        ),
+        (
+            Collection::Tools,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "tools_id": "tenant-tools",
+                "datastore": {
+                    "datastore_tool_surface_ids": ["notes-surface"]
+                }
+            }),
+        ),
+        (
+            Collection::AgentContext,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "context_id": "tenant-context",
+                "tools_id": "tenant-tools"
+            }),
+        ),
+        (
+            Collection::Agent,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "agent_did": agent_binding.agent_did,
+                "creation_nonce": agent_binding.creation_nonce,
+                "context_id": "tenant-context",
+                "inference_profile_id": "tenant-profile"
+            }),
+        ),
+        (
+            Collection::EventSource,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "event_source_id": "note-events",
+                "source_collection": "TenantNote"
+            }),
+        ),
+        (
+            Collection::Task,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "task_id": "tenant-task",
+                "agent_did": agent_binding.agent_did,
+                "prompt_template": "Handle note"
+            }),
+        ),
+        (
+            Collection::Trigger,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "trigger_id": "tenant-trigger",
+                "task_id": "tenant-task",
+                "source": {"kind": "event", "event_source_id": "note-events"}
+            }),
+        ),
+    ];
+    let tenant_plan = DesiredStateApplyPlan::new(
+        tenant_docs
+            .into_iter()
+            .map(|(collection, value)| DesiredStateApplyDocument {
+                collection,
+                add: value.clone(),
+                update: value,
+            })
+            .collect(),
+    )?;
+    home.node_access()
+        .transact_write("test.tenant_readers.seed", |txn| {
+            let plan = &tenant_plan;
+            Box::pin(async move { apply_desired_state_plan(txn, plan, &AdmitAllProfiles).await })
+        })
+        .await?;
+
+    let decoded_admin_agent: crate::Agent = crate::decode_desired_state_document(&json!({
+        "node_did": node_did,
+        "agent_did": agent_binding.agent_did,
+        "creation_nonce": agent_binding.creation_nonce,
+        "inference_profile_id": "tenant-profile",
+        "tenant_id": "tenant-a",
+        "provisioned_as_node_admin": true
+    }))?;
+    assert_eq!(decoded_admin_agent.agent_did, agent_binding.agent_did);
+    assert!(
+        crate::decode_desired_state_document::<crate::Agent>(&json!({
+            "node_did": node_did,
+            "agent_did": agent_binding.agent_did,
+            "creation_nonce": agent_binding.creation_nonce,
+            "inference_profile_id": "tenant-profile",
+            "tenant_id": "tenant-a",
+            "unexpected_field": 1
+        }))
+        .is_err(),
+        "unrelated unknown fields must still be rejected"
+    );
+
+    owner_a_access
+        .transact_readonly("test.tenant_readers.verify_helpers", |txn| {
+            let node_did = node_did.as_str();
+            Box::pin(async move {
+                let (_, raw_surface) = read_record(
+                    txn,
+                    Collection::DatastoreToolSurface,
+                    node_did,
+                    "notes-surface",
+                )
+                .await?
+                .expect("raw surface record");
+                assert_eq!(raw_surface["tenant_id"], json!("tenant-a"));
+                assert!(
+                    serde_json::from_value::<crate::DatastoreToolSurfaceDocument>(
+                        raw_surface.clone()
+                    )
+                    .is_err(),
+                    "strict struct rejects raw tenant_id"
+                );
+                let decoded_via_helper: crate::DatastoreToolSurfaceDocument =
+                    crate::decode_desired_state_document(&raw_surface)?;
+                assert_eq!(decoded_via_helper.surface_id, "notes-surface");
+
+                let raw_batch = read_records(
+                    txn,
+                    Collection::DatastoreToolSurface,
+                    node_did,
+                    &["notes-surface"],
+                )
+                .await?;
+                assert_eq!(raw_batch["notes-surface"].1["tenant_id"], json!("tenant-a"));
+
+                let stripped_batch = crate::read_desired_state_documents_in_txn(
+                    txn,
+                    Collection::DatastoreToolSurface,
+                    node_did,
+                    &["notes-surface"],
+                )
+                .await?;
+                assert!(stripped_batch["notes-surface"].get("tenant_id").is_none());
+
+                let typed: crate::DatastoreToolSurfaceDocument =
+                    crate::read_desired_state_typed_in_txn(
+                        txn,
+                        Collection::DatastoreToolSurface,
+                        node_did,
+                        "notes-surface",
+                    )
+                    .await?
+                    .expect("typed surface");
+                assert_eq!(typed.surface_id, "notes-surface");
+
+                let (doc_id, typed_record) =
+                    crate::read_desired_state_typed_record_in_txn::<crate::InferenceProfile>(
+                        txn,
+                        Collection::InferenceProfile,
+                        node_did,
+                        "tenant-profile",
+                    )
+                    .await?
+                    .expect("typed profile record");
+                assert!(!doc_id.is_empty());
+                assert_eq!(typed_record.model_name, "gpt-tenant");
+
+                let typed_batch = crate::read_desired_state_typed_records_in_txn::<
+                    crate::DatastoreToolSurfaceDocument,
+                >(
+                    txn,
+                    Collection::DatastoreToolSurface,
+                    node_did,
+                    &["notes-surface"],
+                )
+                .await?;
+                assert_eq!(typed_batch["notes-surface"].1.surface_id, "notes-surface");
+
+                let explanation = crate::trigger_explain::explain_trigger_in_txn(
+                    txn,
+                    node_did,
+                    "tenant-trigger",
+                    None,
+                )
+                .await?;
+                assert_eq!(explanation.metadata["trigger_id"], json!("tenant-trigger"));
+                assert_eq!(explanation.metadata["task_id"], json!("tenant-task"));
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await?;
+
+    home.node_access()
+        .transact_readonly("test.tenant_readers.scoped_disambiguation", |txn| {
+            let node_did = node_did.as_str();
+            Box::pin(async move {
+                let profile_a: crate::InferenceProfile =
+                    crate::read_desired_state_typed_scoped_in_txn(
+                        txn,
+                        Collection::InferenceProfile,
+                        node_did,
+                        "tenant-a",
+                        "shared-id",
+                    )
+                    .await?
+                    .expect("tenant-a shared-id profile");
+                let profile_b: crate::InferenceProfile =
+                    crate::read_desired_state_typed_scoped_in_txn(
+                        txn,
+                        Collection::InferenceProfile,
+                        node_did,
+                        "tenant-b",
+                        "shared-id",
+                    )
+                    .await?
+                    .expect("tenant-b shared-id profile");
+                assert_eq!(profile_a.model_name, "gpt-tenant-a");
+                assert_eq!(profile_b.model_name, "gpt-tenant-b");
+                assert!(
+                    crate::read_desired_state_typed_scoped_in_txn::<crate::InferenceProfile>(
+                        txn,
+                        Collection::InferenceProfile,
+                        node_did,
+                        gents_store::identity::DEFAULT_TENANT_ID,
+                        "shared-id",
+                    )
+                    .await?
+                    .is_none()
+                );
+                let explanation = crate::trigger_explain::explain_trigger_in_txn(
+                    txn,
+                    node_did,
+                    "tenant-trigger",
+                    None,
+                )
+                .await?;
+                assert!(
+                    explanation.metadata["cursor"].is_object(),
+                    "tenant trigger explanation must locate its tenant-scoped cursor: {}",
+                    explanation.metadata
+                );
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await?;
+
+    let agent_access = home.agent_access(&agent_binding);
+    agent_access
+        .transact_readonly("test.tenant_readers.revalidate_surface", |txn| {
+            let node_did = node_did.as_str();
+            let create_entry = &create_entry;
+            let query_entry = &query_entry;
+            Box::pin(async move {
+                DatastoreSurfaceScope::SelectedAgent(node_did.to_owned())
+                    .revalidate(txn, "notes-surface", create_entry)
+                    .await?;
+                DatastoreSurfaceScope::SelectedAgent(node_did.to_owned())
+                    .revalidate(txn, "notes-surface", query_entry)
+                    .await?;
+                DatastoreSurfaceScope::VisibleCaller(node_did.to_owned())
+                    .revalidate(txn, "notes-surface", create_entry)
+                    .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await?;
+
+    let loaded_profile =
+        crate::load_inference_profile(&home.store.node, &node_did, "tenant-profile")
+            .await?
+            .expect("tenant InferenceProfile loaded");
+    assert_eq!(loaded_profile.model_name, "gpt-tenant");
+
+    home.store.node.shutdown().await?;
+    Ok(())
+}

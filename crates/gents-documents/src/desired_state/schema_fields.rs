@@ -59,17 +59,17 @@ fn event_source_filter(source: &crate::EventSource) -> Option<&str> {
 
 fn schema_targets(collection: Collection, candidate: &Value) -> Vec<String> {
     match collection {
-        Collection::EventSource => serde_json::from_value::<crate::EventSource>(
-            super::projection::strip_tenant_metadata(candidate),
-        )
-        .ok()
-        .filter(|source| {
-            event_source_schema_fields(source) != (None, None)
-                || event_source_filter(source).is_some()
-        })
-        .map(|source| source.source_collection)
-        .into_iter()
-        .collect(),
+        Collection::EventSource => {
+            super::projection::decode_desired_state_document::<crate::EventSource>(candidate)
+                .ok()
+                .filter(|source| {
+                    event_source_schema_fields(source) != (None, None)
+                        || event_source_filter(source).is_some()
+                })
+                .map(|source| source.source_collection)
+                .into_iter()
+                .collect()
+        }
         Collection::DatastoreToolSurface => obligation_count_fields(candidate)
             .map(|fields| {
                 fields
@@ -192,9 +192,8 @@ pub(super) async fn validate_event_source_live_fields(
     candidate: &Value,
     introspected: &mut IntrospectedFields,
 ) -> Result<()> {
-    let source: crate::EventSource =
-        serde_json::from_value(super::projection::strip_tenant_metadata(candidate))
-            .context("decoding EventSource for live-field validation")?;
+    let source: crate::EventSource = super::projection::decode_desired_state_document(candidate)
+        .context("decoding EventSource for live-field validation")?;
     let (correlation, count_field) = event_source_schema_fields(&source);
     let filter = event_source_filter(&source);
     if correlation.is_none() && count_field.is_none() && filter.is_none() {

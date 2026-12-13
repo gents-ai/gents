@@ -16,8 +16,9 @@ use super::{
 };
 use gents_documents::{
     apply_desired_state_plan, load_agent_context_and_tools_in_txn,
-    read_desired_state_records_in_txn, validate_desired_state_plan, AgentContext,
-    DesiredStateApplyDocument, DesiredStateApplyPlan, Tools,
+    read_desired_state_documents_in_txn, read_desired_state_record_in_txn, stamp_tenant_metadata,
+    validate_desired_state_plan, AgentContext, DesiredStateApplyDocument, DesiredStateApplyPlan,
+    Tools,
 };
 use gents_store::collection::Collection;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
@@ -259,7 +260,7 @@ impl PluginWiring {
             return Ok(Vec::new());
         };
         let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
-        let mut documents = read_desired_state_records_in_txn(
+        let mut documents = read_desired_state_documents_in_txn(
             txn,
             Collection::DatastoreToolSurface,
             &self.owner,
@@ -268,7 +269,7 @@ impl PluginWiring {
         .await?;
         let mut names = Vec::new();
         for id in ids {
-            let Some((_, value)) = documents.remove(id.as_str()) else {
+            let Some(value) = documents.remove(id.as_str()) else {
                 continue;
             };
             let surface: gents_documents::DatastoreToolSurfaceDocument =
@@ -296,9 +297,9 @@ impl PluginWiring {
         let coordinate = self.coordinate();
         let ids: Vec<&str> = self.tools_ids.iter().map(String::as_str).collect();
         let mut documents =
-            read_desired_state_records_in_txn(txn, Collection::Tools, &self.owner, &ids).await?;
+            read_desired_state_documents_in_txn(txn, Collection::Tools, &self.owner, &ids).await?;
         for id in &ids {
-            let Some((_, value)) = documents.remove(*id) else {
+            let Some(value) = documents.remove(*id) else {
                 continue;
             };
             let tools: Tools = serde_json::from_value(value)
@@ -353,12 +354,22 @@ pub async fn apply_batch(
     write: BatchWrite<'_>,
     profile_policy: &'static dyn gents_documents::inference_backend::AdvertisedProfilePolicy,
 ) -> Result<Vec<WireReport>> {
-    let mut tools_by_id = BTreeMap::<String, Tools>::new();
-    let mut contexts_by_id = BTreeMap::<String, AgentContext>::new();
+    let mut tools_by_id = BTreeMap::<(Option<String>, String), Tools>::new();
+    let mut contexts_by_id = BTreeMap::<(Option<String>, String), AgentContext>::new();
     let mut reports = Vec::with_capacity(plans.len());
     for plan in plans {
         let agent_did = &plan.agent;
         let missing = |link: &str| format!("{link}. Next: {}", plan.next_step);
+        let agent_tenant =
+            read_desired_state_record_in_txn(txn, Collection::Agent, &plan.owner, agent_did)
+                .await?
+                .and_then(|(_, value)| {
+                    value
+                        .get("tenant_id")
+                        .and_then(Value::as_str)
+                        .filter(|id| !id.is_empty())
+                        .map(str::to_owned)
+                });
         let (context, tools) = load_agent_context_and_tools_in_txn(txn, &plan.owner, agent_did)
             .await
             .with_context(|| missing(&format!("cannot read the Tools of {agent_did}")))?;
@@ -366,14 +377,13 @@ pub async fn apply_batch(
             context.with_context(|| missing(&format!("{agent_did} has no Context document")))?;
         let tools =
             tools.with_context(|| missing(&format!("{agent_did} has no Tools document")))?;
-        let context = contexts_by_id
-            .get(&context.context_id)
-            .cloned()
-            .unwrap_or(context);
-        let tools = tools_by_id.get(&tools.tools_id).cloned().unwrap_or(tools);
+        let context_key = (agent_tenant.clone(), context.context_id.clone());
+        let tools_key = (agent_tenant, tools.tools_id.clone());
+        let context = contexts_by_id.get(&context_key).cloned().unwrap_or(context);
+        let tools = tools_by_id.get(&tools_key).cloned().unwrap_or(tools);
         let (tools, context, report) = plan.wired(txn, &tools, &context).await?;
-        tools_by_id.insert(tools.tools_id.clone(), tools);
-        contexts_by_id.insert(context.context_id.clone(), context);
+        tools_by_id.insert(tools_key, tools);
+        contexts_by_id.insert(context_key, context);
         reports.push(report);
     }
     if plans.is_empty() {
@@ -391,23 +401,26 @@ pub async fn apply_batch(
             let mut config = config.clone();
             config
                 .tools
-                .retain(|tools| !tools_by_id.contains_key(&tools.tools_id));
-            config
-                .contexts
-                .retain(|context| !contexts_by_id.contains_key(&context.context_id));
+                .retain(|tools| !tools_by_id.contains_key(&(None, tools.tools_id.clone())));
+            config.contexts.retain(|context| {
+                !contexts_by_id.contains_key(&(None, context.context_id.clone()))
+            });
             DesiredStateApplyPlan::from_pack_config(&config)?
                 .documents()
                 .to_vec()
         }
         _ => Vec::with_capacity(tools_by_id.len() + contexts_by_id.len()),
     };
-    for tools in tools_by_id.values() {
-        documents.push(document(Collection::Tools, serde_json::to_value(tools)?));
+    for ((tenant_id, _), tools) in &tools_by_id {
+        documents.push(document(
+            Collection::Tools,
+            stamp_tenant_metadata(serde_json::to_value(tools)?, tenant_id.as_deref()),
+        ));
     }
-    for context in contexts_by_id.values() {
+    for ((tenant_id, _), context) in &contexts_by_id {
         documents.push(document(
             Collection::AgentContext,
-            serde_json::to_value(context)?,
+            stamp_tenant_metadata(serde_json::to_value(context)?, tenant_id.as_deref()),
         ));
     }
     let desired = DesiredStateApplyPlan::new(documents)?;

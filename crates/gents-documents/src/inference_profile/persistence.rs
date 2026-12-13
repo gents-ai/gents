@@ -24,6 +24,35 @@ pub async fn list_inference_profiles_in_txn(
         .collect()
 }
 
+pub async fn list_inference_profiles_for_tenant_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    tenant_id: &str,
+) -> Result<Vec<InferenceProfile>> {
+    let fields = crate::config_projection(Collection::InferenceProfile, None)?
+        .0
+        .join(" ");
+    let response = txn
+        .execute(&format!(
+            r#"{{ InferenceProfile(filter: {{ node_did: {{ _eq: "{}" }} }}) {{ tenant_id {fields} }} }}"#,
+            gents_store::graphql::escape_graphql_string(node_did)
+        ))
+        .await?;
+    gents_protocol::graphql::graphql_rows_from_response(&response, "InferenceProfile")
+        .into_iter()
+        .filter(|row| {
+            row.get("tenant_id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID)
+                == tenant_id
+        })
+        .map(|row| {
+            crate::decode_desired_state_document(&row)
+                .context("decoding tenant-scoped InferenceProfile")
+        })
+        .collect()
+}
+
 pub async fn write_inference_profile_document(
     access: &ConfigAccess,
     profile: &InferenceProfile,
