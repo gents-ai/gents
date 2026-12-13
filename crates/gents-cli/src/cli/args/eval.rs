@@ -98,6 +98,17 @@ pub(crate) struct EvalHostBashArgs {
         value_parser = parse_optional_positive_secs
     )]
     pub(crate) trial_timeout: Option<OptionalPositiveSecs>,
+
+    /// Optional explicit co-tenant cap per pooled wave server
+    /// (`1..=MAX_POOLED_WAVE_TENANTS`), overriding `DEFAULT_POOLED_WAVE_CAP`
+    /// and scaling the per-wave agent budget proportionally.
+    #[arg(
+        long = "max-wave-size",
+        value_name = "N",
+        value_parser = clap::value_parser!(u32)
+            .range(1..=(gents_eval::runner::MAX_POOLED_WAVE_TENANTS as i64))
+    )]
+    pub(crate) max_wave_size: Option<u32>,
 }
 
 /// An empty value leaves the timeout unset, as an unset environment variable does.
@@ -206,60 +217,51 @@ pub(crate) enum EvalCommand {
 }
 
 impl EvalCommand {
-    pub(crate) fn allows_host_bash(&self) -> bool {
+    fn host_bash(&self) -> Option<&EvalHostBashArgs> {
         match self {
-            Self::Run(args) => args.host_bash.allow_host_bash,
-            Self::Batch(args) => args.host_bash.allow_host_bash,
-            Self::Resume(args) => args.host_bash.allow_host_bash,
-            _ => false,
+            Self::Run(args) => Some(&args.host_bash),
+            Self::Batch(args) => Some(&args.host_bash),
+            Self::Resume(args) => Some(&args.host_bash),
+            _ => None,
         }
+    }
+
+    pub(crate) fn allows_host_bash(&self) -> bool {
+        self.host_bash().is_some_and(|args| args.allow_host_bash)
     }
 
     pub(crate) fn trial_workspace(&self) -> Option<&std::path::Path> {
-        let configured = match self {
-            Self::Run(args) => args.host_bash.trial_workspace.as_deref(),
-            Self::Batch(args) => args.host_bash.trial_workspace.as_deref(),
-            Self::Resume(args) => args.host_bash.trial_workspace.as_deref(),
-            _ => None,
-        };
-        configured.filter(|path| !path.as_os_str().is_empty())
+        self.host_bash()
+            .and_then(|args| args.trial_workspace.as_deref())
+            .filter(|path| !path.as_os_str().is_empty())
     }
 
     pub(crate) fn container_spec(&self) -> Option<&std::path::Path> {
-        let configured = match self {
-            Self::Run(args) => args.host_bash.container_spec.as_deref(),
-            Self::Batch(args) => args.host_bash.container_spec.as_deref(),
-            Self::Resume(args) => args.host_bash.container_spec.as_deref(),
-            _ => None,
-        };
-        configured.filter(|path| !path.as_os_str().is_empty())
+        self.host_bash()
+            .and_then(|args| args.container_spec.as_deref())
+            .filter(|path| !path.as_os_str().is_empty())
     }
 
     pub(crate) fn executor_mode(&self) -> EvalExecutorArg {
-        match self {
-            Self::Run(args) => args.host_bash.executor,
-            Self::Batch(args) => args.host_bash.executor,
-            Self::Resume(args) => args.host_bash.executor,
-            _ => EvalExecutorArg::ChildProcess,
-        }
+        self.host_bash()
+            .map_or(EvalExecutorArg::ChildProcess, |args| args.executor)
     }
 
     pub(crate) fn placement_scope(&self) -> EvalScopeModeArg {
-        match self {
-            Self::Run(args) => args.host_bash.placement_scope,
-            Self::Batch(args) => args.host_bash.placement_scope,
-            Self::Resume(args) => args.host_bash.placement_scope,
-            _ => EvalScopeModeArg::Auto,
-        }
+        self.host_bash()
+            .map_or(EvalScopeModeArg::Auto, |args| args.placement_scope)
     }
 
     pub(crate) fn trial_timeout_secs(&self) -> Option<u64> {
-        match self {
-            Self::Run(args) => args.host_bash.trial_timeout.and_then(|value| value.0),
-            Self::Batch(args) => args.host_bash.trial_timeout.and_then(|value| value.0),
-            Self::Resume(args) => args.host_bash.trial_timeout.and_then(|value| value.0),
-            _ => None,
-        }
+        self.host_bash()
+            .and_then(|args| args.trial_timeout)
+            .and_then(|value| value.0)
+    }
+
+    pub(crate) fn max_wave_size(&self) -> Option<usize> {
+        self.host_bash()
+            .and_then(|args| args.max_wave_size)
+            .map(|n| n as usize)
     }
 
     pub(crate) fn scope(&self) -> &EvalScopeArgs {

@@ -221,6 +221,7 @@ pub(crate) async fn dispatch(command: EvalCommand, runtime: edge::Edge) -> Resul
         cancel,
         options: RunOptions {
             scope: command.placement_scope().into_scope_selection(),
+            max_wave_size: command.max_wave_size(),
             trial_timeout_secs: command.trial_timeout_secs(),
             ..RunOptions::default()
         },

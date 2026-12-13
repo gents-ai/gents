@@ -43,7 +43,7 @@ const NODE_SECRET_ISOLATION_COLLECTIONS: &[&str] =
 /// Maximum number of sibling tenants whose documents are probed for write denial
 /// per probing tenant (caps O(N^2) HTTP mutations on huge waves while probing
 /// every pair for waves up to 16 tenants).
-const MAX_WRITE_PROBE_SIBLINGS: usize = 16;
+pub const MAX_WRITE_PROBE_SIBLINGS: usize = 16;
 
 /// After-wave cross-tenant ACP isolation oracle (`Tenant.lean`).
 ///

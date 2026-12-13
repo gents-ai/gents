@@ -23,7 +23,8 @@ pub mod view;
 
 pub use batch::{execute_frozen_batch, run_batch, BatchRunResult};
 pub use cluster::{
-    allocate_waves, allocate_waves_with_cap, canonical_backend_compatibility_key, classify_case,
+    allocate_waves, allocate_waves_with_budget, allocate_waves_with_cap,
+    canonical_backend_compatibility_key, classify_case, estimate_case_agent_weight,
     extract_conflict_surface, extract_conflict_surface_from_spec, prepare_home_for_server,
     read_stage_bindings, resolve_scope, trial_ceiling_for_nodes, AfterWaveIsolationOracle,
     ChildBashMode, ChildProcessConfig, ChildProcessNodeControl, ClusterError, ConflictKey,
@@ -32,8 +33,8 @@ pub use cluster::{
     NodeTarget, NodeTopology, Placement, PooledProvenance, PooledServerGeneration,
     PooledTenantProvisioner, PooledWaveSpec, PooledWorkload, ResolvedScope, Scope, ScopeSelection,
     SharedWaveServer, StageBindingEntry, StageBindingRecord, StageBindingStore, TenantHandle, Wave,
-    WaveAttempt, WaveBootstrapContext, WaveIsolationOracle, WaveOracleReport, WavePlan,
-    STAGE_BINDINGS_FILE,
+    WaveAttempt, WaveBootstrapContext, WaveDensityBudget, WaveIsolationOracle, WaveOracleReport,
+    WavePlan, STAGE_BINDINGS_FILE,
 };
 pub use executor::{
     Capture, CaptureResult, FileRef, FixtureDocument, FixtureFile, InferenceBinding, Isolation,
@@ -174,15 +175,88 @@ impl PartialEq for TrialBudget {
 }
 impl Eq for TrialBudget {}
 
-/// Default per-wave tenant cap for cross-suite batch packing so waves pack
-/// densely (16 co-tenants per shared server -> ~8 servers for C=128) while
-/// staying within the 16-sibling complete pairwise write-probe coverage of
-/// `AfterWaveIsolationOracle`.
-pub const DEFAULT_POOLED_WAVE_CAP: usize = 16;
+/// Default per-wave co-tenant cap for pooled wave packing (`8` co-tenants per
+/// shared server -> ~`16` servers for `C=128`, well within the 16-sibling
+/// complete pairwise write-probe coverage of `AfterWaveIsolationOracle`).
+pub const DEFAULT_POOLED_WAVE_CAP: usize = 8;
+
+/// Default per-wave summed `agent_weight` cap across co-tenants sharing one
+/// pooled server generation so heavy 3–4-agent suites pack 4–5 co-tenants
+/// (`<= 16` agents/server) without saturating per-server CPU or DefraDB.
+pub const DEFAULT_POOLED_WAVE_MAX_AGENTS: usize = 16;
 
 /// Hard cap on the number of tenants pre-provisioned in a single pooled server
 /// generation so large conflict-free runs stay bounded in startup time and RSS.
 pub const MAX_POOLED_WAVE_TENANTS: usize = 128;
+
+/// Resolves the per-wave `(max_tenants, max_agents)` budget from an optional
+/// explicit `--max-wave-size` override.
+///
+/// When unset, uses `(DEFAULT_POOLED_WAVE_CAP, DEFAULT_POOLED_WAVE_MAX_AGENTS)`
+/// (`8` co-tenants, `16` summed agents). When explicitly set, clamps
+/// `max_tenants` to `1..=MAX_POOLED_WAVE_TENANTS` and scales `max_agents`
+/// proportionally (`ceil(max_tenants * DEFAULT_POOLED_WAVE_MAX_AGENTS / DEFAULT_POOLED_WAVE_CAP)`).
+pub(crate) fn pooled_wave_density_budget(max_wave_size: Option<usize>) -> WaveDensityBudget {
+    match max_wave_size {
+        Some(requested) => {
+            let max_tenants = requested.clamp(1, MAX_POOLED_WAVE_TENANTS);
+            let max_agents = max_tenants
+                .saturating_mul(DEFAULT_POOLED_WAVE_MAX_AGENTS)
+                .div_ceil(DEFAULT_POOLED_WAVE_CAP.max(1))
+                .max(1);
+            WaveDensityBudget {
+                max_tenants: Some(max_tenants),
+                max_agents: Some(max_agents),
+            }
+        }
+        None => WaveDensityBudget {
+            max_tenants: Some(DEFAULT_POOLED_WAVE_CAP.clamp(1, MAX_POOLED_WAVE_TENANTS)),
+            max_agents: Some(DEFAULT_POOLED_WAVE_MAX_AGENTS.max(1)),
+        },
+    }
+}
+
+pub(crate) fn warn_if_wave_exceeds_pairwise_write_probes(max_wave_size: Option<usize>) {
+    let full_pairwise_limit = cluster::oracle::MAX_WRITE_PROBE_SIBLINGS + 1;
+    if let Some(requested) = max_wave_size.filter(|&size| size > full_pairwise_limit) {
+        tracing::warn!(
+            requested_max_wave_size = requested,
+            full_pairwise_write_probe_limit = full_pairwise_limit,
+            "pooled waves larger than {} co-tenants use sampled write probes in AfterWaveIsolationOracle (read probes remain complete)",
+            full_pairwise_limit
+        );
+    }
+}
+
+/// Bounds concurrently booted pooled wave servers so total provisioned
+/// co-tenants across active waves never exceeds `effective_concurrency` (a
+/// single wave larger than `effective_concurrency` acquires all permits and
+/// runs alone so no wave can ever deadlock).
+pub(crate) struct WaveSlotBudget {
+    capacity: usize,
+    permits: Arc<nuclei::sync::Semaphore>,
+}
+
+impl WaveSlotBudget {
+    pub(crate) fn new(effective_concurrency: usize) -> Self {
+        let capacity = effective_concurrency.clamp(1, u32::MAX as usize);
+        Self {
+            capacity,
+            permits: Arc::new(nuclei::sync::Semaphore::new(capacity)),
+        }
+    }
+
+    pub(crate) async fn acquire(
+        &self,
+        wave_tenants: usize,
+    ) -> Result<nuclei::sync::OwnedSemaphorePermit> {
+        let needed = wave_tenants.clamp(1, self.capacity) as u32;
+        Arc::clone(&self.permits)
+            .acquire_many_owned(needed)
+            .await
+            .map_err(|_| anyhow::anyhow!("pooled wave slot budget semaphore closed"))
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunOptions {
@@ -192,6 +266,10 @@ pub struct RunOptions {
     /// so acquiring a wave permit before trial permits can never deadlock).
     pub wave_budget: Option<TrialBudget>,
     pub scope: ScopeSelection,
+    /// Optional explicit per-wave co-tenant cap (`--max-wave-size`), overriding
+    /// [`DEFAULT_POOLED_WAVE_CAP`] (clamped to `1..=MAX_POOLED_WAVE_TENANTS`)
+    /// and scaling the per-wave agent budget proportionally.
+    pub max_wave_size: Option<usize>,
     pub poll_backoff_base: Duration,
     pub poll_backoff_cap: Duration,
     /// How long a run starts no trial while the provider does not answer
@@ -209,6 +287,7 @@ impl Default for RunOptions {
             trial_budget: None,
             wave_budget: None,
             scope: ScopeSelection::Auto,
+            max_wave_size: None,
             poll_backoff_base: Duration::from_secs(5),
             poll_backoff_cap: Duration::from_secs(60),
             provider_wait_limit: Duration::from_secs(15 * 60),
@@ -311,6 +390,12 @@ pub(crate) async fn execute_frozen(
     let views = ViewWriter::default();
     views.refresh(frozen, recorder).await;
     let provider = ProviderGate::new(options);
+    warn_if_wave_exceeds_pairwise_write_probes(options.max_wave_size);
+    let wave_density = pooled_wave_density_budget(options.max_wave_size);
+    let run_trial_budget = match &options.trial_budget {
+        Some(budget) => budget.clone(),
+        None => TrialBudget::new(concurrency)?,
+    };
 
     loop {
         progress.heartbeat(heartbeat_gap);
@@ -324,23 +409,16 @@ pub(crate) async fn execute_frozen(
             break;
         }
 
-        let mut retried: Vec<u32> = Vec::new();
-        let mut tripped: Option<u32> = None;
-        let mut unanswered = false;
-        let mut failed: Option<anyhow::Error> = None;
-        let wave_cap = concurrency
-            .max(1)
-            .saturating_mul(4)
-            .clamp(1, MAX_POOLED_WAVE_TENANTS);
         let partitioned = partition_for_scope(
             frozen,
             &planned,
             options.scope,
             executor.supports_pooled(),
             executor.wants_script_key(),
-            wave_cap,
+            wave_density,
             concurrency,
         )?;
+        let pass_state = PassState::new(std::mem::take(&mut outcome), consecutive);
         {
             let trial_context = TrialContext {
                 frozen,
@@ -348,185 +426,36 @@ pub(crate) async fn execute_frozen(
                 executor,
                 registry,
                 cancel: &cancel,
-                trial_budget: options.trial_budget.as_ref(),
+                trial_budget: Some(&run_trial_budget),
                 trial_timeout: options.trial_timeout_secs.map(Duration::from_secs),
                 provider: &provider,
                 progress: &progress,
                 views: &views,
             };
-            let mut pass_state = PassState {
-                outcome: &mut outcome,
-                consecutive: &mut consecutive,
-                retried: &mut retried,
-                tripped: &mut tripped,
-                unanswered: &mut unanswered,
-                failed: &mut failed,
-            };
 
-            for (wave_spec, wave_slots) in &partitioned.pooled_waves {
-                if pass_state.halted(&frozen.run_dir, &cancel) {
-                    break;
-                }
-                let _wave_permit =
-                    match &options.wave_budget {
-                        Some(budget) => match with_heartbeat_and_cancel(
-                            &progress,
-                            &frozen.run_dir,
-                            &cancel,
-                            heartbeat_gap,
-                            marker_poll(options),
-                            budget.0.acquire(),
-                        )
-                        .await
-                        {
-                            Some(permit) => Some(permit.map_err(|_| {
-                                anyhow::anyhow!("pooled wave budget semaphore closed")
-                            })?),
-                            None => break,
-                        },
-                        None => None,
-                    };
-                let mut wave_guard = ActiveWaveGuard::new(executor, wave_spec.wave_id.clone());
-                let begin_future = with_heartbeat_and_cancel(
-                    &progress,
-                    &frozen.run_dir,
-                    &cancel,
-                    heartbeat_gap,
-                    marker_poll(options),
-                    executor.begin_pooled_wave(wave_spec),
-                );
-                let server_id = match options.trial_timeout_secs {
-                    Some(secs) => {
-                        let timeout = Duration::from_secs(secs);
-                        match nuclei::time::timeout(timeout, begin_future).await {
-                            Ok(Some(Ok(server_id))) => server_id,
-                            Ok(Some(Err(error))) => return Err(error),
-                            Ok(None) => break,
-                            Err(_) => {
-                                tracing::warn!(
-                                    run_id,
-                                    wave_id = %wave_spec.wave_id,
-                                    timeout_secs = secs,
-                                    "pooled wave exceeded bootstrap timeout; recording wave slots as timeout not_evidence and continuing"
-                                );
-                                drop(wave_guard);
-                                for planned_slot in wave_slots {
-                                    if pass_state.halted(&frozen.run_dir, &cancel) {
-                                        break;
-                                    }
-                                    match crate::runner::trial::record_bootstrap_timeout(
-                                        &trial_context,
-                                        planned_slot,
-                                        timeout,
-                                    )
-                                    .await
-                                    {
-                                        Ok(Slot::Completed {
-                                            attempt, retryable, ..
-                                        }) => {
-                                            pass_state.outcome.completed += 1;
-                                            if retryable {
-                                                pass_state.outcome.not_evidence += 1;
-                                                pass_state.retried.push(attempt);
-                                            }
-                                        }
-                                        Ok(_) => {}
-                                        Err(error) => {
-                                            *pass_state.failed = Some(error);
-                                            break;
-                                        }
-                                    }
-                                }
-                                continue;
-                            }
-                        }
-                    }
-                    None => match begin_future.await {
-                        Some(Ok(server_id)) => server_id,
-                        Some(Err(error)) => return Err(error),
-                        None => break,
-                    },
-                };
-                tracing::info!(
-                    run_id,
-                    wave_id = %wave_spec.wave_id,
-                    server_id = %server_id,
-                    co_tenants = wave_spec.co_tenants.len(),
-                    "eval pooled wave started on shared server generation"
-                );
-                run_planned_group(
-                    &trial_context,
-                    wave_slots,
-                    concurrency,
+            if !partitioned.pooled_waves.is_empty() {
+                let wave_sizes: Vec<usize> = partitioned
+                    .pooled_waves
+                    .iter()
+                    .map(|(spec, _)| spec.co_tenants.len())
+                    .collect();
+                let wave_limit =
+                    batch::concurrent_wave_limit(&wave_sizes, concurrency, executor.isolation());
+                let wave_slot_budget = WaveSlotBudget::new(concurrency);
+                let wave_ctx = SingleWaveContext {
+                    trial_context: &trial_context,
                     options,
                     heartbeat_gap,
-                    &mut pass_state,
-                )
-                .await;
-                let run_oracle = pass_state.failed.is_none()
-                    && pass_state.tripped.is_none()
-                    && !*pass_state.unanswered
-                    && !cancel.is_cancelled();
-                let finish_result = match nuclei::time::timeout(
-                    Duration::from_secs(120),
-                    with_heartbeat(
-                        &progress,
-                        heartbeat_gap,
-                        marker_poll(options),
-                        executor.finish_pooled_wave(&wave_spec.wave_id, run_oracle),
-                    ),
-                )
-                .await
-                {
-                    Ok(result) => {
-                        wave_guard.disarm();
-                        result
-                    }
-                    Err(_) => {
-                        drop(wave_guard);
-                        Err(anyhow::anyhow!(
-                            "pooled wave {} exceeded finalization timeout of 120s",
-                            wave_spec.wave_id
-                        ))
-                    }
+                    wave_slot_budget: &wave_slot_budget,
+                    pass_state: &pass_state,
                 };
-                match finish_result {
-                    Ok(report) => {
-                        tracing::info!(
-                            run_id,
-                            wave_id = %wave_spec.wave_id,
-                            server_id = %server_id,
-                            probes_run = report.probes_run,
-                            "eval pooled wave finished cleanly"
-                        );
-                    }
-                    Err(error) => {
-                        let invalidation_reason = format!(
-                            "pooled wave {} failed finalization/isolation: {error:#}",
-                            wave_spec.wave_id
-                        );
-                        if let Err(inv_err) = recorder
-                            .invalidate_run(
-                                owner,
-                                run_id,
-                                &frozen.record.evaluator_did,
-                                &invalidation_reason,
-                            )
-                            .await
-                        {
-                            tracing::error!(
-                                run_id,
-                                wave_id = %wave_spec.wave_id,
-                                error = %format!("{inv_err:#}"),
-                                "failed to invalidate run after pooled wave finalization failure"
-                            );
-                        } else {
-                            views.refresh(frozen, recorder).await;
-                        }
-                        pass_state.failed.get_or_insert(error);
-                        break;
-                    }
-                }
+                futures::stream::iter(&partitioned.pooled_waves)
+                    .map(|(wave_spec, wave_slots)| {
+                        run_single_pooled_wave(&wave_ctx, wave_spec, wave_slots)
+                    })
+                    .buffer_unordered(wave_limit)
+                    .collect::<Vec<()>>()
+                    .await;
             }
 
             if !partitioned.dedicated_slots.is_empty()
@@ -538,11 +467,20 @@ pub(crate) async fn execute_frozen(
                     concurrency,
                     options,
                     heartbeat_gap,
-                    &mut pass_state,
+                    &pass_state,
+                    None,
                 )
                 .await;
             }
         }
+
+        let counters = pass_state.into_counters();
+        outcome = counters.outcome;
+        consecutive = counters.consecutive;
+        let retried = counters.retried;
+        let tripped = counters.tripped;
+        let unanswered = counters.unanswered;
+        let failed = counters.failed;
 
         if let Some(error) = failed {
             return Err(error);
@@ -626,21 +564,323 @@ pub(crate) async fn execute_frozen(
     Ok(outcome)
 }
 
-struct PassState<'a> {
-    outcome: &'a mut RunOutcome,
-    consecutive: &'a mut u32,
-    retried: &'a mut Vec<u32>,
-    tripped: &'a mut Option<u32>,
-    unanswered: &'a mut bool,
-    failed: &'a mut Option<anyhow::Error>,
+struct PassCounters {
+    outcome: RunOutcome,
+    consecutive: u32,
+    retried: Vec<u32>,
+    tripped: Option<u32>,
+    unanswered: bool,
+    failed: Option<anyhow::Error>,
 }
 
-impl PassState<'_> {
+struct PassState {
+    counters: std::sync::Mutex<PassCounters>,
+    stop: AtomicBool,
+    admission_stopped: CancellationToken,
+}
+
+impl PassState {
+    fn new(outcome: RunOutcome, consecutive: u32) -> Self {
+        Self {
+            counters: std::sync::Mutex::new(PassCounters {
+                outcome,
+                consecutive,
+                retried: Vec::new(),
+                tripped: None,
+                unanswered: false,
+                failed: None,
+            }),
+            stop: AtomicBool::new(false),
+            admission_stopped: CancellationToken::new(),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, PassCounters> {
+        self.counters
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn halt(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+        self.admission_stopped.cancel();
+    }
+
+    fn record_error(&self, error: anyhow::Error, cancel: &CancellationToken) {
+        self.lock().failed.get_or_insert(error);
+        self.halt();
+        cancel.cancel();
+    }
+
     fn halted(&self, run_dir: &Path, cancel: &CancellationToken) -> bool {
-        self.failed.is_some()
-            || self.tripped.is_some()
-            || *self.unanswered
+        if self.stop.load(Ordering::Relaxed)
+            || self.admission_stopped.is_cancelled()
             || cancel_requested(run_dir, cancel)
+        {
+            return true;
+        }
+        let guard = self.lock();
+        guard.failed.is_some() || guard.tripped.is_some() || guard.unanswered
+    }
+
+    fn can_run_oracle(&self, cancel: &CancellationToken) -> bool {
+        if cancel.is_cancelled() {
+            return false;
+        }
+        let guard = self.lock();
+        guard.failed.is_none() && guard.tripped.is_none() && !guard.unanswered
+    }
+
+    fn into_counters(self) -> PassCounters {
+        self.counters
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+struct SingleWaveContext<'a> {
+    trial_context: &'a TrialContext<'a>,
+    options: &'a RunOptions,
+    heartbeat_gap: Duration,
+    wave_slot_budget: &'a WaveSlotBudget,
+    pass_state: &'a PassState,
+}
+
+async fn run_single_pooled_wave(
+    ctx: &SingleWaveContext<'_>,
+    wave_spec: &PooledWaveSpec,
+    wave_slots: &[PlannedTrial],
+) {
+    let frozen = ctx.trial_context.frozen;
+    let cancel = ctx.trial_context.cancel;
+    let owner = frozen.record.owner.as_str();
+    let run_id = frozen.record.run_id.as_str();
+    let poll_gap = marker_poll(ctx.options);
+
+    if ctx.pass_state.halted(&frozen.run_dir, cancel) {
+        return;
+    }
+
+    let _wave_slot_permit = {
+        let acquired = with_heartbeat_and_cancel(
+            ctx.trial_context.progress,
+            &frozen.run_dir,
+            cancel,
+            ctx.heartbeat_gap,
+            poll_gap,
+            async {
+                nuclei::select! {
+                    biased;
+                    () = ctx.pass_state.admission_stopped.cancelled() => None,
+                    permit = ctx.wave_slot_budget.acquire(wave_slots.len()) => Some(permit),
+                }
+            },
+        )
+        .await;
+        match acquired {
+            Some(Some(Ok(permit))) => permit,
+            Some(Some(Err(error))) => {
+                ctx.pass_state.record_error(error, cancel);
+                return;
+            }
+            Some(None) | None => return,
+        }
+    };
+
+    let _wave_permit = match &ctx.options.wave_budget {
+        Some(budget) => {
+            let acquired = with_heartbeat_and_cancel(
+                ctx.trial_context.progress,
+                &frozen.run_dir,
+                cancel,
+                ctx.heartbeat_gap,
+                poll_gap,
+                async {
+                    nuclei::select! {
+                        biased;
+                        () = ctx.pass_state.admission_stopped.cancelled() => None,
+                        permit = budget.0.acquire() => Some(permit),
+                    }
+                },
+            )
+            .await;
+            match acquired {
+                Some(Some(Ok(permit))) => Some(permit),
+                Some(Some(Err(_))) => {
+                    ctx.pass_state.record_error(
+                        anyhow::anyhow!("pooled wave budget semaphore closed"),
+                        cancel,
+                    );
+                    return;
+                }
+                Some(None) | None => return,
+            }
+        }
+        None => None,
+    };
+
+    if ctx.pass_state.halted(&frozen.run_dir, cancel) {
+        return;
+    }
+
+    let mut wave_guard =
+        ActiveWaveGuard::new(ctx.trial_context.executor, wave_spec.wave_id.clone());
+    let begin_future = with_heartbeat_and_cancel(
+        ctx.trial_context.progress,
+        &frozen.run_dir,
+        cancel,
+        ctx.heartbeat_gap,
+        poll_gap,
+        ctx.trial_context.executor.begin_pooled_wave(wave_spec),
+    );
+    let server_id = match ctx.options.trial_timeout_secs {
+        Some(secs) => {
+            let timeout = Duration::from_secs(secs);
+            match nuclei::time::timeout(timeout, begin_future).await {
+                Ok(Some(Ok(server_id))) => server_id,
+                Ok(Some(Err(error))) => {
+                    ctx.pass_state.record_error(error, cancel);
+                    return;
+                }
+                Ok(None) => return,
+                Err(_) => {
+                    tracing::warn!(
+                        run_id,
+                        wave_id = %wave_spec.wave_id,
+                        timeout_secs = secs,
+                        "pooled wave exceeded bootstrap timeout; recording wave slots as timeout not_evidence and continuing"
+                    );
+                    drop(wave_guard);
+                    for planned_slot in wave_slots {
+                        if ctx.pass_state.halted(&frozen.run_dir, cancel) {
+                            break;
+                        }
+                        match crate::runner::trial::record_bootstrap_timeout(
+                            ctx.trial_context,
+                            planned_slot,
+                            timeout,
+                        )
+                        .await
+                        {
+                            Ok(Slot::Completed {
+                                attempt, retryable, ..
+                            }) => {
+                                let mut guard = ctx.pass_state.lock();
+                                guard.outcome.completed += 1;
+                                if retryable {
+                                    guard.outcome.not_evidence += 1;
+                                    guard.retried.push(attempt);
+                                }
+                            }
+                            Ok(_) => {}
+                            Err(error) => {
+                                ctx.pass_state.record_error(error, cancel);
+                                break;
+                            }
+                        }
+                    }
+                    return;
+                }
+            }
+        }
+        None => match begin_future.await {
+            Some(Ok(server_id)) => server_id,
+            Some(Err(error)) => {
+                ctx.pass_state.record_error(error, cancel);
+                return;
+            }
+            None => return,
+        },
+    };
+
+    tracing::info!(
+        run_id,
+        wave_id = %wave_spec.wave_id,
+        server_id = %server_id,
+        co_tenants = wave_spec.co_tenants.len(),
+        "eval pooled wave started on shared server generation"
+    );
+    let evidence_in_wave = AtomicBool::new(false);
+    run_planned_group(
+        ctx.trial_context,
+        wave_slots,
+        wave_spec.effective_concurrency(),
+        ctx.options,
+        ctx.heartbeat_gap,
+        ctx.pass_state,
+        Some(&evidence_in_wave),
+    )
+    .await;
+
+    let run_oracle =
+        evidence_in_wave.load(Ordering::Acquire) || ctx.pass_state.can_run_oracle(cancel);
+    let finish_result = match nuclei::time::timeout(
+        Duration::from_secs(120),
+        with_heartbeat(
+            ctx.trial_context.progress,
+            ctx.heartbeat_gap,
+            poll_gap,
+            ctx.trial_context
+                .executor
+                .finish_pooled_wave(&wave_spec.wave_id, run_oracle),
+        ),
+    )
+    .await
+    {
+        Ok(result) => {
+            wave_guard.disarm();
+            result
+        }
+        Err(_) => {
+            drop(wave_guard);
+            Err(anyhow::anyhow!(
+                "pooled wave {} exceeded finalization timeout of 120s",
+                wave_spec.wave_id
+            ))
+        }
+    };
+    match finish_result {
+        Ok(report) => {
+            tracing::info!(
+                run_id,
+                wave_id = %wave_spec.wave_id,
+                server_id = %server_id,
+                probes_run = report.probes_run,
+                "eval pooled wave finished cleanly"
+            );
+        }
+        Err(error) => {
+            ctx.pass_state.halt();
+            cancel.cancel();
+            let invalidation_reason = format!(
+                "pooled wave {} failed finalization/isolation: {error:#}",
+                wave_spec.wave_id
+            );
+            if let Err(inv_err) = ctx
+                .trial_context
+                .recorder
+                .invalidate_run(
+                    owner,
+                    run_id,
+                    &frozen.record.evaluator_did,
+                    &invalidation_reason,
+                )
+                .await
+            {
+                tracing::error!(
+                    run_id,
+                    wave_id = %wave_spec.wave_id,
+                    error = %format!("{inv_err:#}"),
+                    "failed to invalidate run after pooled wave finalization failure"
+                );
+            } else {
+                ctx.trial_context
+                    .views
+                    .refresh(frozen, ctx.trial_context.recorder)
+                    .await;
+            }
+            ctx.pass_state.record_error(error, cancel);
+        }
     }
 }
 
@@ -735,7 +975,7 @@ fn partition_for_scope(
     scope: ScopeSelection,
     supports_pooled: bool,
     wants_script_key: bool,
-    max_wave_size: usize,
+    wave_budget: WaveDensityBudget,
     trial_concurrency: usize,
 ) -> Result<PartitionedPass> {
     if scope == ScopeSelection::Pooled && !supports_pooled {
@@ -803,6 +1043,12 @@ fn partition_for_scope(
                     core_packs: frozen.definition.subject.core_packs.clone(),
                     enabled_core_packs: frozen.definition.subject.enabled_core_packs.clone(),
                     compatibility_key: canonical_backend_compatibility_key(&cell.inference.backend),
+                    agent_weight: estimate_case_agent_weight(
+                        &frozen.definition,
+                        case,
+                        ctx.subject_agent_count,
+                        &frozen.captures,
+                    ),
                 });
                 pooled_by_id.insert(slot.trial_id.clone(), (slot.clone(), workload));
             }
@@ -819,7 +1065,7 @@ fn partition_for_scope(
         }
     }
 
-    let wave_plan = allocate_waves_with_cap(&pooled_attempts, Some(max_wave_size.max(1)));
+    let wave_plan = allocate_waves_with_budget(&pooled_attempts, wave_budget);
     let mut pooled_waves = Vec::with_capacity(wave_plan.waves.len());
     for wave in wave_plan.waves {
         let mut wave_slots = Vec::with_capacity(wave.attempt_ids.len());
@@ -887,15 +1133,14 @@ async fn run_planned_group(
     concurrency: usize,
     options: &RunOptions,
     heartbeat_gap: Duration,
-    state: &mut PassState<'_>,
+    state: &PassState,
+    evidence_in_wave: Option<&AtomicBool>,
 ) {
     let run_id = trial_context.frozen.record.run_id.as_str();
-    let stop = AtomicBool::new(false);
-    let admission_stopped = CancellationToken::new();
     let mut running = futures::stream::iter(
         slots
             .iter()
-            .map(|slot| execute_trial(trial_context, slot, &stop, &admission_stopped)),
+            .map(|slot| execute_trial(trial_context, slot, &state.stop, &state.admission_stopped)),
     )
     .buffer_unordered(concurrency);
 
@@ -916,8 +1161,7 @@ async fn run_planned_group(
                 biased;
                 _ = trial_context.cancel.cancelled() => {
                     observed_cancel = true;
-                    stop.store(true, Ordering::Relaxed);
-                    admission_stopped.cancel();
+                    state.halt();
                     continue;
                 }
                 _ = watch.tick() => {
@@ -937,20 +1181,18 @@ async fn run_planned_group(
                     error = %format!("{error:#}"),
                     "eval trial failed; draining in-flight trials"
                 );
-                state.failed.get_or_insert(error);
-                stop.store(true, Ordering::Relaxed);
-                admission_stopped.cancel();
-                trial_context.cancel.cancel();
+                state.record_error(error, trial_context.cancel);
                 continue;
             }
         };
         match slot {
             Slot::Skipped => {}
-            Slot::Abandoned => state.outcome.abandoned += 1,
+            Slot::Abandoned => {
+                state.lock().outcome.abandoned += 1;
+            }
             Slot::ProviderDown => {
-                *state.unanswered = true;
-                stop.store(true, Ordering::Relaxed);
-                admission_stopped.cancel();
+                state.lock().unanswered = true;
+                state.halt();
             }
             Slot::Completed {
                 attempt,
@@ -958,21 +1200,28 @@ async fn run_planned_group(
                 provider_answers,
                 timed_out,
             } => {
-                state.outcome.completed += 1;
-                *state.consecutive =
-                    breaker_step(*state.consecutive, retryable, provider_answers, timed_out);
+                if !retryable {
+                    if let Some(flag) = evidence_in_wave {
+                        flag.store(true, Ordering::Release);
+                    }
+                }
+                let mut guard = state.lock();
+                guard.outcome.completed += 1;
+                guard.consecutive =
+                    breaker_step(guard.consecutive, retryable, provider_answers, timed_out);
                 if !retryable {
                     continue;
                 }
-                state.retried.push(attempt);
+                guard.retried.push(attempt);
                 if !timed_out
                     && provider_answers
-                    && *state.consecutive >= trial_context.frozen.breaker_threshold
+                    && guard.consecutive >= trial_context.frozen.breaker_threshold
                 {
-                    state.outcome.breaker_tripped = true;
-                    state.tripped.get_or_insert(*state.consecutive);
-                    stop.store(true, Ordering::Relaxed);
-                    admission_stopped.cancel();
+                    guard.outcome.breaker_tripped = true;
+                    let tripped = guard.consecutive;
+                    guard.tripped.get_or_insert(tripped);
+                    drop(guard);
+                    state.halt();
                 }
             }
         }

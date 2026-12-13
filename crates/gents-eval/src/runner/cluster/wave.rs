@@ -100,7 +100,7 @@ impl ConflictSurface {
 }
 
 /// One attempt scheduled by the deterministic conflict-graph wave allocator.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WaveAttempt {
     pub attempt_id: String,
     pub case_id: String,
@@ -112,6 +112,36 @@ pub struct WaveAttempt {
     /// `InferenceBackend` config). Attempts with different keys never share a
     /// wave server generation.
     pub compatibility_key: String,
+    /// Estimated number of concurrent agents this trial activates on its shared
+    /// wave server (subject pack agents + static fixture `Agent` documents).
+    /// Values of `0` are normalized to `1` by the wave allocator.
+    pub agent_weight: usize,
+}
+
+impl Default for WaveAttempt {
+    fn default() -> Self {
+        Self {
+            attempt_id: String::new(),
+            case_id: String::new(),
+            conflicts: ConflictSurface::default(),
+            core_packs: Vec::new(),
+            enabled_core_packs: Vec::new(),
+            compatibility_key: String::new(),
+            agent_weight: 1,
+        }
+    }
+}
+
+/// Per-wave packing density caps combining co-tenant count and total static
+/// agent weight across co-tenants sharing one server generation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WaveDensityBudget {
+    /// Optional cap on co-tenant count per wave (values of `0` clamp to `1`).
+    pub max_tenants: Option<usize>,
+    /// Optional cap on total `agent_weight` summed across co-tenants in a wave
+    /// (values of `0` clamp to `1`). A single attempt whose `agent_weight`
+    /// exceeds `max_agents` is still scheduled alone in its own 1-tenant wave.
+    pub max_agents: Option<usize>,
 }
 
 /// One conflict-free wave of attempts eligible to share a single server generation.
@@ -190,23 +220,39 @@ pub struct WavePlan {
 }
 
 /// Partition `attempts` into deterministic conflict-free waves using
-/// largest-degree-first greedy graph coloring (ties broken by canonical
-/// `attempt_id`).
+/// largest-degree-first greedy graph coloring (ties broken by heavier
+/// `agent_weight`, then canonical `attempt_id`).
 pub fn allocate_waves(attempts: &[WaveAttempt]) -> WavePlan {
-    allocate_waves_with_cap(attempts, None)
+    allocate_waves_with_budget(attempts, WaveDensityBudget::default())
 }
 
 /// Variant of [`allocate_waves`] that also caps each wave at `max_wave_size`
 /// attempts when `Some(cap)` is given (a cap of `0` is clamped to `1`).
+pub fn allocate_waves_with_cap(attempts: &[WaveAttempt], max_wave_size: Option<usize>) -> WavePlan {
+    allocate_waves_with_budget(
+        attempts,
+        WaveDensityBudget {
+            max_tenants: max_wave_size,
+            max_agents: None,
+        },
+    )
+}
+
+/// Variant of [`allocate_waves`] enforcing both an optional co-tenant count cap
+/// (`budget.max_tenants`) and an optional per-wave summed `agent_weight` cap
+/// (`budget.max_agents`).
 ///
 /// Attempts are partitioned deterministically by canonical
 /// `(core_packs, enabled_core_packs, compatibility_key)` first so waves with
 /// incompatible server-level profiles never mix on the same server generation.
-pub fn allocate_waves_with_cap(attempts: &[WaveAttempt], max_wave_size: Option<usize>) -> WavePlan {
+/// A single attempt whose `agent_weight` exceeds `budget.max_agents` is still
+/// scheduled alone in its own 1-tenant wave so no attempt is ever unschedulable.
+pub fn allocate_waves_with_budget(attempts: &[WaveAttempt], budget: WaveDensityBudget) -> WavePlan {
     if attempts.is_empty() {
         return WavePlan::default();
     }
-    let cap = max_wave_size.map(|limit| limit.max(1));
+    let tenant_cap = budget.max_tenants.map(|limit| limit.max(1));
+    let agent_cap = budget.max_agents.map(|limit| limit.max(1));
 
     type WaveProfileKey<'a> = (Vec<String>, Vec<String>, &'a str);
     let mut groups: BTreeMap<WaveProfileKey<'_>, Vec<&WaveAttempt>> = BTreeMap::new();
@@ -224,10 +270,15 @@ pub fn allocate_waves_with_cap(attempts: &[WaveAttempt], max_wave_size: Option<u
     }
 
     let mut waves: Vec<Wave> = Vec::new();
+    let mut wave_agents: Vec<usize> = Vec::new();
     for ((core_packs, enabled_core_packs, compatibility_key), group) in groups {
         let attempt_keys: Vec<BTreeSet<ConflictKey>> = group
             .iter()
             .map(|attempt| attempt.conflicts.keys())
+            .collect();
+        let weights: Vec<usize> = group
+            .iter()
+            .map(|attempt| attempt.agent_weight.max(1))
             .collect();
 
         let mut inverted: RapidHashMap<&ConflictKey, Vec<usize>> = RapidHashMap::new();
@@ -254,21 +305,39 @@ pub fn allocate_waves_with_cap(attempts: &[WaveAttempt], max_wave_size: Option<u
 
         let mut order: Vec<usize> = (0..group.len()).collect();
         order.sort_by(|&left, &right| {
-            (Reverse(degrees[left]), group[left].attempt_id.as_str())
-                .cmp(&(Reverse(degrees[right]), group[right].attempt_id.as_str()))
+            (
+                Reverse(degrees[left]),
+                Reverse(weights[left]),
+                group[left].attempt_id.as_str(),
+            )
+                .cmp(&(
+                    Reverse(degrees[right]),
+                    Reverse(weights[right]),
+                    group[right].attempt_id.as_str(),
+                ))
         });
 
         let group_start = waves.len();
         for index in order {
             let keys = &attempt_keys[index];
+            let weight = weights[index];
             let attempt_id = &group[index].attempt_id;
-            let chosen = waves[group_start..].iter_mut().find(|wave| {
-                cap.is_none_or(|limit| wave.attempt_ids.len() < limit)
-                    && wave.reserved_keys.is_disjoint(keys)
-            });
-            if let Some(wave) = chosen {
+            let chosen = waves[group_start..]
+                .iter_mut()
+                .zip(wave_agents[group_start..].iter_mut())
+                .find(|(wave, used_agents)| {
+                    tenant_cap.is_none_or(|limit| wave.attempt_ids.len() < limit)
+                        && agent_cap.is_none_or(|limit| {
+                            used_agents
+                                .checked_add(weight)
+                                .is_some_and(|total| total <= limit)
+                        })
+                        && wave.reserved_keys.is_disjoint(keys)
+                });
+            if let Some((wave, used_agents)) = chosen {
                 wave.attempt_ids.push(attempt_id.clone());
                 wave.reserved_keys.extend(keys.iter().cloned());
+                *used_agents = used_agents.saturating_add(weight);
             } else {
                 let wave_index = waves.len();
                 waves.push(Wave {
@@ -280,6 +349,7 @@ pub fn allocate_waves_with_cap(attempts: &[WaveAttempt], max_wave_size: Option<u
                     enabled_core_packs: enabled_core_packs.clone(),
                     compatibility_key: compatibility_key.to_owned(),
                 });
+                wave_agents.push(weight);
             }
         }
     }
@@ -289,6 +359,66 @@ pub fn allocate_waves_with_cap(attempts: &[WaveAttempt], max_wave_size: Option<u
     }
     let wave_count = waves.len();
     WavePlan { waves, wave_count }
+}
+
+/// Computes the static agent weight for a case:
+/// - `subject_agent_count` is the total number of agents declared by the
+///   subject pack (including its base Engineer; `0` defaults to `1`).
+/// - Distinct fixture `Agent` documents declared on the definition, case, or
+///   stage seeds are added on top (excluding `gents:agent-slot:` references to
+///   already-counted subject pack agents).
+/// - The result is at least the highest `Agent` row minimum reported by
+///   [`crate::runner::goal::case_goal`] (assumed to include the base agent).
+pub fn estimate_case_agent_weight(
+    definition: &EvalDefinition,
+    case: &EvalCase,
+    subject_agent_count: usize,
+    fallback_captures: &[Capture],
+) -> usize {
+    let base_agents = subject_agent_count.max(1);
+    let mut named_fixture_agents: RapidHashSet<(&str, &str)> = RapidHashSet::new();
+    let mut unnamed_fixture_agents = 0usize;
+
+    let docs = [definition.fixtures.as_ref(), case.fixtures.as_ref()]
+        .into_iter()
+        .flatten()
+        .flat_map(|fixtures| fixtures.documents.iter())
+        .chain(case.stages.iter().filter_map(|stage| stage.seed.as_ref()));
+
+    for doc in docs {
+        if doc.collection != "Agent" {
+            continue;
+        }
+        let key = ["agent_did", "id"].into_iter().find_map(|field| {
+            doc.document
+                .get(field)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(|id| (field, id))
+        });
+        match key {
+            Some(("agent_did", id))
+                if id.starts_with(gents_pack::pack::AGENT_SLOT_REFERENCE_PREFIX) => {}
+            Some(key) => {
+                named_fixture_agents.insert(key);
+            }
+            None => {
+                unnamed_fixture_agents = unnamed_fixture_agents.saturating_add(1);
+            }
+        }
+    }
+
+    let static_agents = base_agents
+        .saturating_add(named_fixture_agents.len())
+        .saturating_add(unnamed_fixture_agents);
+    let goal_agents = crate::runner::goal::case_goal(case, fallback_captures)
+        .into_iter()
+        .filter(|entry| entry.collection == "Agent")
+        .filter_map(|entry| usize::try_from(entry.min).ok())
+        .max()
+        .unwrap_or(0);
+    static_agents.max(goal_agents).max(1)
 }
 
 /// Extracts static app collections, views (with source dependencies),
@@ -850,6 +980,7 @@ mod tests {
             core_packs: core.iter().map(|s| (*s).to_owned()).collect(),
             enabled_core_packs: enabled.iter().map(|s| (*s).to_owned()).collect(),
             compatibility_key: String::new(),
+            agent_weight: 1,
         };
 
         let attempts = vec![
@@ -1001,5 +1132,221 @@ mod tests {
         let other_wave = wave_of("suite4-other-backend#0");
         assert_eq!(other_wave.attempt_ids, vec!["suite4-other-backend#0"]);
         assert_eq!(other_wave.compatibility_key, key_b);
+    }
+
+    #[test]
+    fn agent_weighted_budget_caps_single_and_multi_agent_waves_and_isolates_oversized_attempts() {
+        let budget = WaveDensityBudget {
+            max_tenants: Some(8),
+            max_agents: Some(16),
+        };
+
+        let single_agent: Vec<WaveAttempt> = (0..17)
+            .map(|i| WaveAttempt {
+                attempt_id: format!("single-{i:02}"),
+                case_id: format!("single-{i:02}"),
+                agent_weight: if i == 0 { 0 } else { 1 },
+                ..Default::default()
+            })
+            .collect();
+        let single_plan = allocate_waves_with_budget(&single_agent, budget);
+        assert_eq!(single_plan.wave_count, 3, "{single_plan:#?}");
+        let single_sizes: Vec<usize> = single_plan
+            .waves
+            .iter()
+            .map(|wave| wave.attempt_ids.len())
+            .collect();
+        assert_eq!(single_sizes, vec![8, 8, 1]);
+
+        let heavy: Vec<WaveAttempt> = (0..10)
+            .map(|i| WaveAttempt {
+                attempt_id: format!("heavy-{i:02}"),
+                case_id: format!("heavy-{i:02}"),
+                agent_weight: 4,
+                ..Default::default()
+            })
+            .collect();
+        let heavy_plan = allocate_waves_with_budget(&heavy, budget);
+        assert_eq!(heavy_plan.wave_count, 3, "{heavy_plan:#?}");
+        let heavy_sizes: Vec<usize> = heavy_plan
+            .waves
+            .iter()
+            .map(|wave| wave.attempt_ids.len())
+            .collect();
+        assert_eq!(heavy_sizes, vec![4, 4, 2]);
+        for wave in &heavy_plan.waves {
+            let summed_agents: usize = wave
+                .attempt_ids
+                .iter()
+                .map(|id| {
+                    heavy
+                        .iter()
+                        .find(|attempt| &attempt.attempt_id == id)
+                        .unwrap()
+                        .agent_weight
+                })
+                .sum();
+            assert!(
+                summed_agents <= 16,
+                "wave {} exceeded agent budget: {summed_agents}",
+                wave.wave_id
+            );
+        }
+
+        let mixed = vec![
+            WaveAttempt {
+                attempt_id: "mega-20".to_owned(),
+                case_id: "mega".to_owned(),
+                agent_weight: 20,
+                ..Default::default()
+            },
+            WaveAttempt {
+                attempt_id: "light-a".to_owned(),
+                case_id: "light-a".to_owned(),
+                agent_weight: 1,
+                ..Default::default()
+            },
+            WaveAttempt {
+                attempt_id: "light-b".to_owned(),
+                case_id: "light-b".to_owned(),
+                agent_weight: 1,
+                ..Default::default()
+            },
+            WaveAttempt {
+                attempt_id: "tri-a".to_owned(),
+                case_id: "tri-a".to_owned(),
+                agent_weight: 3,
+                ..Default::default()
+            },
+            WaveAttempt {
+                attempt_id: "tri-b".to_owned(),
+                case_id: "tri-b".to_owned(),
+                agent_weight: 3,
+                ..Default::default()
+            },
+        ];
+        let mut reversed = mixed.clone();
+        reversed.reverse();
+        let rotated = vec![
+            mixed[2].clone(),
+            mixed[4].clone(),
+            mixed[0].clone(),
+            mixed[3].clone(),
+            mixed[1].clone(),
+        ];
+
+        let plan_fwd = allocate_waves_with_budget(&mixed, budget);
+        let plan_rev = allocate_waves_with_budget(&reversed, budget);
+        let plan_rot = allocate_waves_with_budget(&rotated, budget);
+        assert_eq!(plan_fwd, plan_rev);
+        assert_eq!(plan_fwd, plan_rot);
+        assert_eq!(plan_fwd.wave_count, 2, "{plan_fwd:#?}");
+        let mega_wave = plan_fwd
+            .waves
+            .iter()
+            .find(|wave| wave.attempt_ids.contains(&"mega-20".to_owned()))
+            .unwrap();
+        assert_eq!(mega_wave.attempt_ids, vec!["mega-20"]);
+        let sibling_wave = plan_fwd
+            .waves
+            .iter()
+            .find(|wave| wave.attempt_ids.contains(&"light-a".to_owned()))
+            .unwrap();
+        assert_eq!(
+            sibling_wave.attempt_ids,
+            vec!["light-a", "light-b", "tri-a", "tri-b"]
+        );
+
+        let overflow_guard = allocate_waves_with_budget(
+            &[
+                WaveAttempt {
+                    attempt_id: "max-a".to_owned(),
+                    case_id: "max-a".to_owned(),
+                    agent_weight: usize::MAX,
+                    ..Default::default()
+                },
+                WaveAttempt {
+                    attempt_id: "max-b".to_owned(),
+                    case_id: "max-b".to_owned(),
+                    agent_weight: 1,
+                    ..Default::default()
+                },
+            ],
+            WaveDensityBudget {
+                max_tenants: Some(8),
+                max_agents: Some(usize::MAX),
+            },
+        );
+        assert_eq!(overflow_guard.wave_count, 2);
+    }
+
+    #[test]
+    fn estimate_case_agent_weight_counts_subject_fixture_and_goal_agents() {
+        let mut def = definition_with_cases(vec![
+            simple_case("plain", None, json!([]), json!([])),
+            json!({
+                "case_id": "multi-fixture",
+                "split": "train",
+                "fixtures": {
+                    "documents": [
+                        {"collection": "Agent", "document": {"agent_did": "did:key:worker-a"}},
+                        {"collection": "Agent", "document": {"agent_did": "did:key:worker-b"}},
+                        {"collection": "Agent", "document": {"agent_did": "did:key:worker-a"}},
+                        {"collection": "Agent", "document": {"agent_did": "gents:agent-slot:engineer"}},
+                        {"collection": "Agent", "document": {"agent_did": null, "id": "fallback-worker"}},
+                        {"collection": "Agent", "document": {"agent_did": null, "id": "fallback-worker"}},
+                        {"collection": "Agent", "document": {"name": "unnamed-worker"}},
+                        {"collection": "Trigger", "document": {"trigger_id": "t1"}}
+                    ]
+                },
+                "stages": [{
+                    "stage_id": "s1",
+                    "prompt": "triage",
+                    "capture": [],
+                    "checks": []
+                }]
+            }),
+            json!({
+                "case_id": "goal-multi",
+                "split": "train",
+                "goal": {"Agent": 4},
+                "stages": [{
+                    "stage_id": "s1",
+                    "prompt": "create agents",
+                    "capture": [],
+                    "checks": []
+                }]
+            }),
+            simple_case(
+                "captured-rows-multi",
+                None,
+                json!([{
+                    "kind": "documents",
+                    "name": "agents",
+                    "collection": "Agent",
+                    "filter": {},
+                    "fields": ["agent_did"]
+                }]),
+                json!([{
+                    "check": "captured_rows_count",
+                    "tier": "acceptance",
+                    "params": { "name": "agents", "min": 5 }
+                }]),
+            ),
+        ]);
+        def.fixtures = Some(
+            serde_json::from_value(json!({
+                "documents": [
+                    {"collection": "Agent", "document": {"agent_did": "did:key:worker-a"}}
+                ]
+            }))
+            .unwrap(),
+        );
+
+        assert_eq!(estimate_case_agent_weight(&def, &def.cases[0], 0, &[]), 2);
+        assert_eq!(estimate_case_agent_weight(&def, &def.cases[0], 3, &[]), 4);
+        assert_eq!(estimate_case_agent_weight(&def, &def.cases[1], 1, &[]), 5);
+        assert_eq!(estimate_case_agent_weight(&def, &def.cases[2], 1, &[]), 4);
+        assert_eq!(estimate_case_agent_weight(&def, &def.cases[3], 1, &[]), 5);
     }
 }

@@ -457,4 +457,106 @@ mod tests {
         };
         assert_eq!(args.cases, ["one", "two", "three"]);
     }
+
+    #[test]
+    fn max_wave_size_is_pure_cli_arg_requiring_positive_integer() {
+        use clap::{CommandFactory, Parser};
+
+        let cli = crate::cli::Cli::command();
+        let eval = cli
+            .find_subcommand("utils")
+            .and_then(|utils| utils.find_subcommand("eval"))
+            .unwrap();
+        for command in ["run", "batch", "resume"] {
+            let arg = eval
+                .find_subcommand(command)
+                .unwrap()
+                .get_arguments()
+                .find(|arg| arg.get_id() == "max_wave_size")
+                .unwrap_or_else(|| panic!("{command} missing --max-wave-size"));
+            assert_eq!(
+                arg.get_env(),
+                None,
+                "--max-wave-size on {command} must be a pure CLI arg with no env var"
+            );
+        }
+
+        assert_eq!(
+            eval_command(&["run", "d", "--cell", "a=/p"]).max_wave_size(),
+            None
+        );
+        assert_eq!(
+            eval_command(&["batch", "--plan", "p", "--concurrency", "4"]).max_wave_size(),
+            None
+        );
+        assert_eq!(eval_command(&["resume", "r"]).max_wave_size(), None);
+        assert_eq!(
+            eval_command(&["run", "d", "--cell", "a=/p", "--max-wave-size", "6"]).max_wave_size(),
+            Some(6)
+        );
+        assert_eq!(
+            eval_command(&[
+                "batch",
+                "--plan",
+                "p",
+                "--concurrency",
+                "16",
+                "--max-wave-size",
+                "12",
+            ])
+            .max_wave_size(),
+            Some(12)
+        );
+        assert_eq!(
+            eval_command(&["resume", "r", "--max-wave-size", "4"]).max_wave_size(),
+            Some(4)
+        );
+
+        for bad in ["0", "-1", "129", "abc", ""] {
+            assert!(
+                crate::cli::Cli::try_parse_from([
+                    "gents",
+                    "utils",
+                    "eval",
+                    "batch",
+                    "--plan",
+                    "p",
+                    "--concurrency",
+                    "4",
+                    "--max-wave-size",
+                    bad,
+                ])
+                .is_err(),
+                "expected --max-wave-size {bad:?} to be rejected"
+            );
+            assert!(
+                crate::cli::Cli::try_parse_from([
+                    "gents",
+                    "utils",
+                    "eval",
+                    "run",
+                    "d",
+                    "--cell",
+                    "a=/p",
+                    "--max-wave-size",
+                    bad,
+                ])
+                .is_err(),
+                "expected --max-wave-size {bad:?} to be rejected on run"
+            );
+            assert!(
+                crate::cli::Cli::try_parse_from([
+                    "gents",
+                    "utils",
+                    "eval",
+                    "resume",
+                    "r",
+                    "--max-wave-size",
+                    bad,
+                ])
+                .is_err(),
+                "expected --max-wave-size {bad:?} to be rejected on resume"
+            );
+        }
+    }
 }
