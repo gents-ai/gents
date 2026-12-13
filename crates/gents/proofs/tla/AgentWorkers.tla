@@ -39,6 +39,16 @@
 \* the request's end gives the worker back, so a hook clone a background owner
 \* keeps past that end holds no worker (Lean `WorkerCapacity.release`).
 \*
+\* Backgrounding leaves the cap and the worker where they are: a call a request
+\* hands to the background is no wait of the request, so the request neither
+\* takes a wait slot nor gives its worker back for it. Nothing here bounds
+\* backgrounded work, and nothing here needs to: the background budget bounds
+\* it (`Background.maxBackgroundedPerParent`, which `Background.admitBackground`
+\* checks against the parent's live backgrounded rows), and the handoff
+\* reserves a slot before it commits (`reserve_background_slot_in_txn`), so a
+\* parent starts no backgrounded call without one. This spec's wait cap is the
+\* bound for foreground waits alone (Lean `WorkerCapacity.mayWaitWorkerless`).
+\*
 \* A root turn makes a model call whose tool call starts its delegate at hop
 \* one (`agent_new`), then waits in its turn for the delegate's result: the
 \* model keeps the turn open with tool calls that poll or sleep. The delegate

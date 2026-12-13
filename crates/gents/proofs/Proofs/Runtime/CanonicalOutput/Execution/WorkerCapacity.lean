@@ -15,6 +15,14 @@ resumes as itself. Every other tool call does its work in the request's own
 process, so the request keeps its worker for it. The request's end gives the
 worker back, so a handle to the lease that another owner keeps past that end
 holds nothing.
+
+Backgrounding leaves this cap untouched: a call a parent hands to the
+background is no wait of the parent, so it neither takes a wait slot nor lends
+the parent's worker. What bounds backgrounded work is the background budget
+`Background.maxBackgroundedPerParent`, which `Background.admitBackground` checks
+against the parent's live backgrounded rows and the handoff reserves before it
+commits (`reserve_background_slot_in_txn`). A level therefore never waits
+workerless without bound, and never starts backgrounded work without a slot.
 -/
 namespace CanonicalOutput.Execution.WorkerCapacity
 
