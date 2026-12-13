@@ -418,7 +418,7 @@ pub(super) async fn profile_effort_warning(
     let mut row = row.clone();
     row.as_object_mut()?.remove("_docID");
     row.as_object_mut()?.remove("account");
-    let profile: InferenceProfile = serde_json::from_value(row).ok()?;
+    let profile: InferenceProfile = gents_documents::decode_desired_state_document(&row).ok()?;
     profile.reasoning_effort?;
     let backend = super::crud::load_one(
         access,

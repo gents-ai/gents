@@ -1409,17 +1409,13 @@ pub async fn invocation_is_final_with_access(
         access
             .transact_readonly("callback.invocation_is_final", |txn| {
                 Box::pin(async move {
-                    let Some((_, value)) = gents_documents::read_desired_state_record_in_txn(
+                    gents_documents::read_desired_state_typed_in_txn(
                         txn,
                         gents_store::collection::Collection::Callback,
                         owner_node_did,
                         callback_id,
                     )
-                    .await?
-                    else {
-                        return Ok::<_, anyhow::Error>(None);
-                    };
-                    Ok(Some(serde_json::from_value(value)?))
+                    .await
                 })
             })
             .await

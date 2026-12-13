@@ -6,7 +6,10 @@ use gents_store::graphql::{escape_graphql_string, graphql_with_transaction_retry
 
 mod persistence;
 
-pub use persistence::{list_inference_profiles_in_txn, write_inference_profile_document};
+pub use persistence::{
+    list_inference_profiles_for_tenant_in_txn, list_inference_profiles_in_txn,
+    write_inference_profile_document,
+};
 
 /// Complete selectable inference preset; multiple profiles may select different
 /// models or efforts through the same backend without duplicating credentials.
@@ -121,15 +124,13 @@ pub(crate) async fn load_inference_profile_record(
         "document_config.inference_profile.read",
         |txn| {
             Box::pin(async move {
-                crate::read_desired_state_record_in_txn(
+                crate::read_desired_state_typed_record_in_txn(
                     txn,
                     gents_store::collection::Collection::InferenceProfile,
                     node_did,
                     profile_id,
                 )
-                .await?
-                .map(|(doc_id, value)| Ok((doc_id, serde_json::from_value(value)?)))
-                .transpose()
+                .await
             })
         },
     )

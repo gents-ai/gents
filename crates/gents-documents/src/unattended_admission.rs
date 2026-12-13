@@ -33,7 +33,7 @@ pub async fn observe_unattended_agent_in_txn(
     .await
     .map_err(Error::Observation)?
     .ok_or(Error::AgentUnavailable)?;
-    let agent: super::Agent = serde_json::from_value(crate::strip_tenant_metadata(&value))
+    let agent: super::Agent = crate::decode_desired_state_document(&value)
         .map_err(|error| Error::Observation(error.into()))?;
     if !agent.enabled {
         return Err(Error::AgentDisabled);

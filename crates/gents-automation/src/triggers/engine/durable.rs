@@ -503,18 +503,17 @@ async fn declared_outcome_readers(
     owner: &str,
     task_id: &str,
 ) -> Result<Vec<String>> {
-    let Some((_, task)) = gents_documents::read_desired_state_record_in_txn(
+    let Some(task) = gents_documents::read_desired_state_typed_in_txn::<gents_documents::Task>(
         txn,
         gents_store::collection::Collection::Task,
         owner,
         task_id,
     )
-    .await?
+    .await
+    .context("decoding the outcome's Task")?
     else {
         return Ok(Vec::new());
     };
-    let task: gents_documents::Task =
-        serde_json::from_value(task).context("decoding the outcome's Task")?;
     Ok(task
         .outcome_readers
         .into_iter()

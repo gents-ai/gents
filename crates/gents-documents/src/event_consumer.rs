@@ -35,9 +35,7 @@ async fn trigger_binding_with_ids(
     )
     .await?
     .context("cursor trigger disappeared")?;
-    let trigger: Trigger = serde_json::from_value(
-        crate::desired_state::projection::strip_tenant_metadata(&value),
-    )?;
+    let trigger: Trigger = crate::decode_desired_state_document(&value)?;
     let TriggerSource::Event { event_source_id } = &trigger.source else {
         anyhow::bail!("arrival cursor requires an event trigger")
     };
@@ -61,9 +59,7 @@ async fn trigger_binding_with_ids(
         trigger_doc,
         trigger,
         source_doc,
-        serde_json::from_value(crate::desired_state::projection::strip_tenant_metadata(
-            &source,
-        ))?,
+        crate::decode_desired_state_document(&source)?,
     ))
 }
 
@@ -111,12 +107,7 @@ async fn trigger_task_with_id(
     )
     .await?
     .context("trigger Task is unavailable")?;
-    Ok((
-        doc,
-        serde_json::from_value(crate::desired_state::projection::strip_tenant_metadata(
-            &task,
-        ))?,
-    ))
+    Ok((doc, crate::decode_desired_state_document(&task)?))
 }
 
 async fn callback_binding(
@@ -203,9 +194,7 @@ async fn consumer_agent(
             )
             .await?
             .context("cursor Trigger is unavailable")?;
-            let trigger: Trigger = serde_json::from_value(
-                crate::desired_state::projection::strip_tenant_metadata(&trigger),
-            )?;
+            let trigger: Trigger = crate::decode_desired_state_document(&trigger)?;
             trigger_agent(txn, owner, tenant_id, &trigger).await
         }
         EventConsumer::CallbackBinding { binding_id } => {
@@ -363,9 +352,7 @@ pub(crate) async fn seed_planned_consumers(
                     document.collection,
                     &document.add,
                 );
-                let trigger: Trigger = serde_json::from_value(
-                    crate::desired_state::projection::strip_tenant_metadata(&document.update),
-                )?;
+                let trigger: Trigger = crate::decode_desired_state_document(&document.update)?;
                 if matches!(trigger.source, TriggerSource::Event { .. }) {
                     let consumer = EventConsumer::Trigger {
                         trigger_id: crate::automation::scoped_automation_key(tenant_id, id),

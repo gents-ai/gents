@@ -14,7 +14,10 @@ use gents_loop::tool_policy::{CommandExecutionMode, CommandNetworkMode};
 
 mod persistence;
 
-pub use persistence::{write_tools_document, write_tools_document_in_txn, ToolsWriteError};
+pub use persistence::{
+    write_tools_document, write_tools_document_for_tenant_in_txn, write_tools_document_in_txn,
+    ToolsWriteError,
+};
 
 /// Tool capabilities, execution policies, and dependencies referenced by a context.
 /// Groups are embedded in this document and share its ownership. Missing groups

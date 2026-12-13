@@ -2374,3 +2374,198 @@ async fn deferred_tenant_tool_projection_survives_crash_reopen_and_converges() {
 
     home.store.node.shutdown().await.expect("shutdown home");
 }
+
+#[nuclei::test]
+async fn tenant_datastore_tool_surface_executes_create_and_query_tools_end_to_end() {
+    use gents_documents::{
+        apply_desired_state_plan, DesiredStateApplyDocument, DesiredStateApplyPlan, QueryToolDecl,
+        SurfaceToolDecl, WriteToolDecl, WriteToolField,
+    };
+    use gents_loop::tool::Tool as _;
+    use gents_store::collection::Collection;
+    use gents_tools::builtin::defra_query::BoundedQueryTool;
+    use gents_tools::builtin::defra_write::BoundedWriteTool;
+    use serde_json::json;
+
+    let home = SignedHome::start("mt-datastore-surface-e2e", Extensions::none()).await;
+    let node_did = home.node_did().to_owned();
+    let (_owner_a, owner_a_access, _tenant_a) = home
+        .create_tenant_with_shared_backend(
+            "tenant-a",
+            "shared-backend",
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await
+        .expect("create tenant-a with shared backend");
+
+    home.node_access()
+        .add_collection("type PooledNote { title: String }")
+        .await
+        .expect("add PooledNote schema");
+
+    let agent_binding = home.provision_agent().await;
+    let agent_did = ::identity::Did::new(&agent_binding.agent_did).expect("valid agent DID");
+    let write_decl = WriteToolDecl {
+        tool_name: "create_pooled_note".into(),
+        description: "Create a pooled note".into(),
+        collection: "PooledNote".into(),
+        fields: vec![WriteToolField {
+            name: "title".into(),
+            required: true,
+            fill: None,
+        }],
+        key_fields: None,
+        notification: None,
+        output_obligation: None,
+    };
+    let query_decl = QueryToolDecl {
+        tool_name: "query_pooled_note".into(),
+        description: "Query pooled notes".into(),
+        collection: "PooledNote".into(),
+        fields: vec!["title".into()],
+        filter_fields: Vec::new(),
+    };
+
+    let tenant_docs = vec![
+        (
+            Collection::InferenceProfile,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "profile_id": "tenant-profile",
+                "backend_id": "shared-backend",
+                "model_name": "gpt-tenant"
+            }),
+        ),
+        (
+            Collection::DatastoreToolSurface,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "surface_id": "tenant-notes-surface",
+                "enabled": true,
+                "entries": [
+                    SurfaceToolDecl::Create(write_decl.clone()),
+                    SurfaceToolDecl::Query(query_decl.clone()),
+                ]
+            }),
+        ),
+        (
+            Collection::Tools,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "tools_id": "tenant-tools",
+                "datastore": {
+                    "datastore_tool_surface_ids": ["tenant-notes-surface"]
+                }
+            }),
+        ),
+        (
+            Collection::AgentContext,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "context_id": "tenant-context",
+                "tools_id": "tenant-tools"
+            }),
+        ),
+        (
+            Collection::Agent,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "agent_did": agent_binding.agent_did,
+                "creation_nonce": agent_binding.creation_nonce,
+                "context_id": "tenant-context",
+                "inference_profile_id": "tenant-profile"
+            }),
+        ),
+    ];
+    let tenant_plan = DesiredStateApplyPlan::new(
+        tenant_docs
+            .into_iter()
+            .map(|(collection, value)| DesiredStateApplyDocument {
+                collection,
+                add: value.clone(),
+                update: value,
+            })
+            .collect(),
+    )
+    .expect("tenant plan");
+    home.node_access()
+        .transact_write("test.mt_surface_e2e.seed", |txn| {
+            let plan = &tenant_plan;
+            Box::pin(async move {
+                apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("seed tenant agent and DatastoreToolSurface");
+
+    gents_store::config_client::reconcile_tool_permissions_as_node(
+        &home.store.node,
+        home.store.node_identity.as_ref(),
+    )
+    .await
+    .expect("reconcile tenant tool permissions");
+
+    let surface = owner_a_access
+        .transact_readonly("test.mt_surface_e2e.read_surface", |txn| {
+            let node_did = node_did.as_str();
+            Box::pin(async move {
+                gents_documents::read_desired_state_typed_in_txn::<
+                    gents_documents::DatastoreToolSurfaceDocument,
+                >(
+                    txn,
+                    Collection::DatastoreToolSurface,
+                    node_did,
+                    "tenant-notes-surface",
+                )
+                .await
+            })
+        })
+        .await
+        .expect("read tenant surface as owner_a")
+        .expect("tenant surface present");
+    assert_eq!(surface.surface_id, "tenant-notes-surface");
+
+    let agent_access = home.agent_access(&agent_binding);
+    let write_tool = BoundedWriteTool::new(agent_access.clone(), write_decl)
+        .declared_by(Some("tenant-notes-surface".into()))
+        .with_surface_owner(node_did.clone());
+    let written = write_tool
+        .call(
+            serde_json::from_value(json!({"title": "pooled-note-ok"})).expect("write args"),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("tenant DatastoreToolSurface create tool must execute cleanly");
+    assert!(
+        written.contains("pooled-note-ok"),
+        "create tool output should include written title: {written}"
+    );
+
+    let query_tool = BoundedQueryTool::new(agent_access, query_decl)
+        .with_actor(agent_did)
+        .declared_by(Some("tenant-notes-surface".into()))
+        .with_surface_owner(node_did);
+    let queried = query_tool
+        .call(
+            serde_json::from_value(json!({})).expect("query args"),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("tenant DatastoreToolSurface query tool must execute cleanly");
+    assert!(
+        queried.contains("pooled-note-ok"),
+        "query tool output should return created record: {queried}"
+    );
+
+    home.store.node.shutdown().await.expect("shutdown home");
+}

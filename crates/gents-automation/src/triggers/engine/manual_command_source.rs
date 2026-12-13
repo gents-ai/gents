@@ -22,7 +22,7 @@ use crate::triggers::runtime_snapshot::ActiveRuntimeSnapshot;
 use gents_documents::automation::resolved_task_from;
 use gents_documents::task_delivery::TriggerKind;
 use gents_documents::{
-    ensure_single_updated_command_task_run, read_desired_state_record_in_txn, ConcurrencyMode, Task,
+    ensure_single_updated_command_task_run, read_desired_state_typed_in_txn, ConcurrencyMode, Task,
 };
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
@@ -483,12 +483,11 @@ async fn load_task_state_in_txn(
     node_did: &str,
     task_id: &str,
 ) -> anyhow::Result<LoadedTask> {
-    let Some((_, value)) =
-        read_desired_state_record_in_txn(txn, Collection::Task, node_did, task_id).await?
+    let Some(task) =
+        read_desired_state_typed_in_txn::<Task>(txn, Collection::Task, node_did, task_id).await?
     else {
         return Ok(LoadedTask::Missing);
     };
-    let task: Task = serde_json::from_value(value)?;
     if !task.enabled {
         return Ok(LoadedTask::Disabled);
     }
@@ -627,5 +626,80 @@ impl TriggerSource for ManualCommandSource {
                 }
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tenant_decode_tests {
+    use super::*;
+    use gents_documents::test_support::{AdmitAllProfiles, SignedHome};
+    use gents_documents::{
+        apply_desired_state_plan, DesiredStateApplyDocument, DesiredStateApplyPlan,
+    };
+    use gents_store::identity::{create_tenant, KeyIdentity, NodeIdentity};
+    use serde_json::json;
+
+    #[nuclei::test]
+    async fn load_task_state_in_txn_decodes_tenant_tagged_command_task() -> anyhow::Result<()> {
+        let home = SignedHome::start(
+            "tenant-manual-command-task-decode",
+            gents_store::node_extension::Extensions::none(),
+        )
+        .await;
+        let node_did = home.node_did().to_owned();
+        let owner_a = KeyIdentity::generate()?;
+        let _tenant = create_tenant(
+            &home.user_access,
+            &home.node_access(),
+            &node_did,
+            "tenant-a",
+            "Tenant A",
+            owner_a.did(),
+            false,
+        )
+        .await?;
+        let owner_a_access = home.store.client_access(&owner_a);
+
+        let task = json!({
+            "node_did": node_did,
+            "tenant_id": "tenant-a",
+            "task_id": "tenant-cmd",
+            "agent_did": "",
+            "prompt_template": "",
+            "command": {"argv": ["echo", "ok"]}
+        });
+        let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
+            collection: Collection::Task,
+            add: task.clone(),
+            update: task,
+        }])?;
+        home.node_access()
+            .transact_write("test.manual_cmd_tenant.seed", |txn| {
+                let plan = &plan;
+                Box::pin(
+                    async move { apply_desired_state_plan(txn, plan, &AdmitAllProfiles).await },
+                )
+            })
+            .await?;
+
+        let loaded = owner_a_access
+            .transact_readonly("test.manual_cmd_tenant.read", |txn| {
+                let node_did = node_did.as_str();
+                Box::pin(async move { load_task_state_in_txn(txn, node_did, "tenant-cmd").await })
+            })
+            .await?;
+        match loaded {
+            LoadedTask::EnabledCommand(task) => {
+                assert_eq!(task.task_id, "tenant-cmd");
+                assert_eq!(
+                    task.command.as_ref().map(|cmd| cmd.argv.as_slice()),
+                    Some(&["echo".to_owned(), "ok".to_owned()][..])
+                );
+            }
+            _ => panic!("expected tenant-tagged command Task to decode as EnabledCommand"),
+        }
+
+        home.store.node.shutdown().await?;
+        Ok(())
     }
 }

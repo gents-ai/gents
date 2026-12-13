@@ -10,8 +10,9 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use super::{
-    event_source_cursor, read_desired_state_document_in_txn, Agent, EventSource, Task, Trigger,
-    TriggerSource, BUDGET_EXHAUSTED_STATUS,
+    decode_desired_state_document, event_source_cursor, read_desired_state_record_in_txn,
+    read_desired_state_typed_scoped_in_txn, Agent, EventSource, Task, Trigger, TriggerSource,
+    BUDGET_EXHAUSTED_STATUS,
 };
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigApplyTxn;
@@ -95,22 +96,6 @@ fn text(value: &Value, field: &str) -> Option<String> {
     value[field].as_str().map(str::to_owned)
 }
 
-async fn decoded<T>(
-    txn: &ConfigApplyTxn<'_>,
-    collection: Collection,
-    owner: &str,
-    id: &str,
-) -> Result<Option<T>>
-where
-    T: serde::de::DeserializeOwned,
-{
-    read_desired_state_document_in_txn(txn, collection, owner, id)
-        .await?
-        .map(serde_json::from_value)
-        .transpose()
-        .map_err(Into::into)
-}
-
 async fn source_matches(
     txn: &ConfigApplyTxn<'_>,
     collection: &str,
@@ -191,16 +176,28 @@ struct Observation {
 async fn load_observation(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
+    tenant_id: &str,
     trigger_id: &str,
 ) -> Result<Observation> {
     let response = txn
         .execute(&format!(
-            "{{ Trigger(filter: {{node_did: {{_eq: \"{}\"}}, trigger_id: {{_eq: \"{}\"}}}}, limit: 1) {{ last_status last_error last_fired_source_doc_id fire_count }} }}",
+            "{{ Trigger(filter: {{node_did: {{_eq: \"{}\"}}, trigger_id: {{_eq: \"{}\"}}}}) {{ tenant_id last_status last_error last_fired_source_doc_id fire_count }} }}",
             escape_graphql_string(owner),
             escape_graphql_string(trigger_id),
         ))
         .await?;
-    let row = first_row(&response, "Trigger")?.unwrap_or(Value::Null);
+    let row = response["data"]["Trigger"]
+        .as_array()
+        .context("Trigger query omitted rows")?
+        .iter()
+        .find(|row| {
+            row.get("tenant_id")
+                .and_then(Value::as_str)
+                .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID)
+                == tenant_id
+        })
+        .cloned()
+        .unwrap_or(Value::Null);
     Ok(Observation {
         last_status: text(&row, "last_status"),
         last_error: text(&row, "last_error"),
@@ -219,7 +216,8 @@ pub async fn explain_trigger_in_txn(
     requested_doc: Option<&str>,
 ) -> Result<TriggerExplanation> {
     let mut trace = Trace::default();
-    let Some(trigger) = decoded::<Trigger>(txn, Collection::Trigger, owner, trigger_id).await?
+    let Some((_, raw_trigger)) =
+        read_desired_state_record_in_txn(txn, Collection::Trigger, owner, trigger_id).await?
     else {
         trace.failed(
             "trigger",
@@ -228,7 +226,14 @@ pub async fn explain_trigger_in_txn(
         );
         return Ok(trace.finish(String::new(), "", json!({"trigger_id": trigger_id})));
     };
-    let observation = load_observation(txn, owner, trigger_id).await?;
+    let trigger_tenant = raw_trigger
+        .get("tenant_id")
+        .and_then(Value::as_str)
+        .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID);
+    let trigger: Trigger = decode_desired_state_document(&raw_trigger)
+        .with_context(|| format!("decoding Trigger {trigger_id:?}"))?;
+    let scoped_trigger_id = crate::automation::scoped_automation_key(trigger_tenant, trigger_id);
+    let observation = load_observation(txn, owner, trigger_tenant, trigger_id).await?;
     if trigger.enabled {
         trace.passed("trigger", "enabled");
     } else if observation.last_status.as_deref() == Some(BUDGET_EXHAUSTED_STATUS) {
@@ -247,7 +252,15 @@ pub async fn explain_trigger_in_txn(
             "Update the Trigger with enabled: true when it should run again.",
         );
     }
-    match decoded::<Task>(txn, Collection::Task, owner, &trigger.task_id).await? {
+    match read_desired_state_typed_scoped_in_txn::<Task>(
+        txn,
+        Collection::Task,
+        owner,
+        trigger_tenant,
+        &trigger.task_id,
+    )
+    .await?
+    {
         None => trace.failed(
             "task",
             format!("Task {} does not exist", trigger.task_id),
@@ -266,7 +279,15 @@ pub async fn explain_trigger_in_txn(
             ),
         ),
         Some(task) => {
-            match decoded::<Agent>(txn, Collection::Agent, owner, &task.agent_did).await? {
+            match read_desired_state_typed_scoped_in_txn::<Agent>(
+                txn,
+                Collection::Agent,
+                owner,
+                trigger_tenant,
+                &task.agent_did,
+            )
+            .await?
+            {
                 None => trace.failed(
                     "task",
                     format!("Task agent {} does not exist", task.agent_did),
@@ -296,8 +317,14 @@ pub async fn explain_trigger_in_txn(
             (None, None)
         }
         TriggerSource::Event { event_source_id } => {
-            match decoded::<EventSource>(txn, Collection::EventSource, owner, event_source_id)
-                .await?
+            match read_desired_state_typed_scoped_in_txn::<EventSource>(
+                txn,
+                Collection::EventSource,
+                owner,
+                trigger_tenant,
+                event_source_id,
+            )
+            .await?
             {
                 Some(source) => {
                     validate_collection_identifier(&source.source_collection)?;
@@ -321,7 +348,14 @@ pub async fn explain_trigger_in_txn(
         .or_else(|| observation.last_doc.clone());
     let cursor = match &collection {
         Some(collection) => {
-            cursor_facts(txn, owner, trigger_id, collection, doc_id.as_deref()).await?
+            cursor_facts(
+                txn,
+                owner,
+                &scoped_trigger_id,
+                collection,
+                doc_id.as_deref(),
+            )
+            .await?
         }
         None => None,
     };
@@ -403,7 +437,7 @@ pub async fn explain_trigger_in_txn(
     let fire_scope = match (&collection, &doc_id, grouped) {
         (Some(collection), Some(id), false) => Some(FireIdentity {
             owner_did: owner.to_owned(),
-            trigger_id: trigger_id.to_owned(),
+            trigger_id: scoped_trigger_id,
             source_collection: collection.clone(),
             source_doc_id: id.clone(),
         }),

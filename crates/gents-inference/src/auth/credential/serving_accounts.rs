@@ -90,12 +90,9 @@ async fn read<T>(
 where
     T: serde::de::DeserializeOwned,
 {
-    gents_documents::read_desired_state_record_in_txn(txn, collection, node_did, id)
-        .await?
-        .map(|(_, value)| {
-            serde_json::from_value(value).with_context(|| format!("decoding scoped {collection:?}"))
-        })
-        .transpose()
+    gents_documents::read_desired_state_typed_in_txn(txn, collection, node_did, id)
+        .await
+        .with_context(|| format!("decoding scoped {collection:?}"))
 }
 
 #[cfg(test)]

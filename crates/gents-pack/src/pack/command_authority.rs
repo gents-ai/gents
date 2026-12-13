@@ -75,15 +75,14 @@ async fn unapproved_command_tasks(
             Box::pin(async move {
                 let mut unapproved = Vec::new();
                 for task in shipped {
-                    let stored = gents_documents::read_desired_state_record_in_txn(
+                    let stored = gents_documents::read_desired_state_typed_scoped_in_txn::<Task>(
                         txn,
                         Collection::Task,
                         owner,
+                        gents_store::identity::DEFAULT_TENANT_ID,
                         &task.task_id,
                     )
-                    .await?
-                    .map(|(_, value)| serde_json::from_value::<Task>(value))
-                    .transpose()?;
+                    .await?;
                     if stored.and_then(|stored| stored.command) != task.command {
                         unapproved.push(task.task_id.clone());
                     }
@@ -92,4 +91,64 @@ async fn unapproved_command_tasks(
             })
         })
         .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gents_documents::test_support::{AdmitAllProfiles, SignedHome};
+    use gents_documents::{
+        apply_desired_state_plan, DesiredStateApplyDocument, DesiredStateApplyPlan,
+    };
+    use serde_json::json;
+
+    #[nuclei::test]
+    async fn tenant_command_task_does_not_approve_node_tier_pack_command() -> Result<()> {
+        let home = SignedHome::start(
+            "pack-command-authority-tenant-scope",
+            gents_store::node_extension::Extensions::none(),
+        )
+        .await;
+        let owner = home.node_did().to_owned();
+        let (_owner_a, _owner_a_access, _tenant) = home
+            .create_tenant_with_shared_backend("tenant-a", "backend", &AdmitAllProfiles)
+            .await?;
+        let tenant_task = json!({
+            "node_did": owner,
+            "tenant_id": "tenant-a",
+            "task_id": "shipped-cmd",
+            "agent_did": "",
+            "prompt_template": "",
+            "command": {"argv": ["echo", "hi"]}
+        });
+        let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
+            collection: Collection::Task,
+            add: tenant_task.clone(),
+            update: tenant_task,
+        }])?;
+        home.node_access()
+            .transact_write("test.command_authority.seed_tenant_task", |txn| {
+                let plan = &plan;
+                Box::pin(
+                    async move { apply_desired_state_plan(txn, plan, &AdmitAllProfiles).await },
+                )
+            })
+            .await?;
+
+        let shipped: Task = serde_json::from_value(json!({
+            "node_did": owner,
+            "task_id": "shipped-cmd",
+            "agent_did": "",
+            "prompt_template": "",
+            "command": {"argv": ["echo", "hi"]}
+        }))?;
+        let mut config = PackConfig::default();
+        config.tasks.push(shipped);
+
+        let unapproved = unapproved_command_tasks(&home.node_access(), &owner, &[&config]).await?;
+        assert_eq!(unapproved, vec!["shipped-cmd".to_owned()]);
+
+        home.store.node.shutdown().await?;
+        Ok(())
+    }
 }
