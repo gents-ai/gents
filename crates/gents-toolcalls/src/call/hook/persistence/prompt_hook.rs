@@ -94,6 +94,24 @@ impl DefraSessionHook {
         args: &str,
         context: &gents_loop::tool::ToolCallEnvelope,
     ) -> ToolCallHookAction {
+        self.keep_the_worker(internal_call_id, tool_name, args);
+        let action = self
+            .persist_tool_call(tool_name, tool_call_id, internal_call_id, args, context)
+            .await;
+        if !matches!(action, ToolCallHookAction::Continue) {
+            self.release_the_worker(internal_call_id);
+        }
+        action
+    }
+
+    async fn persist_tool_call(
+        &self,
+        tool_name: &str,
+        tool_call_id: Option<String>,
+        internal_call_id: &str,
+        args: &str,
+        context: &gents_loop::tool::ToolCallEnvelope,
+    ) -> ToolCallHookAction {
         let accepted = self
             .accepted_tool_calls
             .lock()
@@ -400,6 +418,7 @@ impl DefraSessionHook {
         _args: &str,
         outcome: &gents_loop::tool_call_lifecycle::ToolOutcome,
     ) -> ToolResultHookAction {
+        self.release_the_worker(internal_call_id);
         use gents_loop::tool_call_lifecycle::ToolOutcome;
 
         let is_plugin_effect = self

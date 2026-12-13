@@ -1080,6 +1080,29 @@ impl DefraSessionHook {
 }
 
 impl DefraSessionHook {
+    /// Lean `WorkerCapacity.Marks.keep`: the call works in the request's own
+    /// process until it ends, so it marks the worker from admission on.
+    fn keep_the_worker(&self, internal_call_id: &str, tool_name: &str, args: &str) {
+        if let Some(worker) = self
+            .request_worker
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+        {
+            worker.keeps_the_worker(internal_call_id, tool_name, args);
+        }
+    }
+
+    /// Lean `WorkerCapacity.Marks.finish`: the call ends, so its mark goes.
+    fn release_the_worker(&self, internal_call_id: &str) {
+        if let Some(worker) = self
+            .request_worker
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+        {
+            worker.releases_the_worker(internal_call_id);
+        }
+    }
+
     async fn ensure_steering_before_deadline(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             gents_session::request::lifecycle::RequestLifecycle::input_publication_before_deadline(
@@ -1197,17 +1220,9 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
         internal_id: &str,
         interruption: Option<&gents_loop::tool_call_lifecycle::ToolOutcome>,
     ) -> Result<(), String> {
-        // Lean `WorkerCapacity.Marks.finish`: a call's end releases its mark whether
-        // it returns a result or is settled void. A parallel batch settles a
-        // voided group through this method alone, so the release belongs here
-        // and not only on the path that returns a result.
-        if let Some(worker) = self
-            .request_worker
-            .as_ref()
-            .and_then(std::sync::Weak::upgrade)
-        {
-            worker.releases_the_worker(internal_id);
-        }
+        // A batch settles a voided group through this method alone, so the
+        // release belongs here and not only on the path that returns a result.
+        self.release_the_worker(internal_id);
         let Some(binding) = self
             .effect_lifecycles
             .lock()
@@ -1357,14 +1372,7 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
         args: &str,
         context: &gents_loop::tool::ToolCallEnvelope,
     ) -> ToolCallHookAction {
-        let worker = self
-            .request_worker
-            .as_ref()
-            .and_then(std::sync::Weak::upgrade);
-        if let Some(worker) = worker.as_ref() {
-            worker.keeps_the_worker(internal_call_id, tool_name, args);
-        }
-        let action = DefraSessionHook::on_tool_call(
+        DefraSessionHook::on_tool_call(
             self,
             tool_name,
             tool_call_id,
@@ -1372,11 +1380,7 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
             args,
             context,
         )
-        .await;
-        if let (Some(worker), false) = (worker, matches!(action, ToolCallHookAction::Continue)) {
-            worker.releases_the_worker(internal_call_id);
-        }
-        action
+        .await
     }
 
     async fn on_tool_admission_rejected(
@@ -1406,7 +1410,7 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
         args: &str,
         outcome: &gents_loop::tool_call_lifecycle::ToolOutcome,
     ) -> ToolResultHookAction {
-        let action = DefraSessionHook::on_tool_result(
+        DefraSessionHook::on_tool_result(
             self,
             tool_name,
             tool_call_id,
@@ -1414,15 +1418,7 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
             args,
             outcome,
         )
-        .await;
-        if let Some(worker) = self
-            .request_worker
-            .as_ref()
-            .and_then(std::sync::Weak::upgrade)
-        {
-            worker.releases_the_worker(internal_call_id);
-        }
-        action
+        .await
     }
 
     async fn foreground_live_output_writer(
