@@ -350,11 +350,11 @@ mod tests {
 
     #[test]
     fn a_voice_turn_shows_without_its_cut_off_note() {
-        let cut = "[voice: you were cut off; the user heard up to \"Sure.\"]\nWhat about Rust?";
+        let cut = "[voice-note] you were cut off; the user heard up to \"Sure.\"\nWhat about Rust?";
         let mut reply = user_message(
             "reply",
             2,
-            "[voice: you were cut off; the user heard \"x\"]\nok",
+            "[voice-note] you were cut off; the user heard \"x\"\nok",
         );
         reply.role = Some("assistant".into());
         reply.display_role = Some("assistant".into());
@@ -364,7 +364,7 @@ mod tests {
             user_message(
                 "only",
                 3,
-                "[voice: you were cut off before the user heard any of your reply]",
+                "[voice-note] you were cut off before the user heard any of your reply",
             ),
             user_message("plain", 4, "[voice: on] is just text"),
         ];
@@ -386,7 +386,7 @@ mod tests {
                 ("said".to_string(), Some("What about Rust?".to_string())),
                 (
                     "reply".to_string(),
-                    Some("[voice: you were cut off; the user heard \"x\"]\nok".to_string())
+                    Some("[voice-note] you were cut off; the user heard \"x\"\nok".to_string())
                 ),
                 (
                     "plain".to_string(),

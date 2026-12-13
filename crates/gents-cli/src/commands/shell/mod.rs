@@ -1,3 +1,4 @@
+mod approvals;
 mod forms;
 mod git;
 mod image;

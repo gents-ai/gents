@@ -67,6 +67,8 @@ pub use tool_modes::{BashMode, FileToolMode};
 mod trigger;
 mod unattended_admission;
 pub mod views;
+mod voice_dictionary;
+mod voice_listening;
 mod voice_profile;
 mod write_tool;
 
@@ -186,10 +188,12 @@ pub use page::{
     MAX_UX_DATA_SURFACE_ID_LEN, PAGE_AREAS,
 };
 pub use skill::{SkillDocument, SKILL_FIELDS};
-pub use voice_profile::{
-    VoiceCorrection, VoicePhrases, VoiceProfile, VoiceSay, VoiceSpeech, VoiceTranscription,
-    VoiceTurn,
+pub use voice_dictionary::{
+    mentions, words, CompiledRewrite, CompiledScript, VoiceCorrection, VoiceDictionary,
+    VoiceNumbers, VoiceRewrite, VoiceSay, VoiceSayings, VoiceScript, SAY_KEYS,
 };
+pub use voice_listening::VoiceListening;
+pub use voice_profile::{VoiceProfile, VoiceSpeech, VoiceTranscription, VoiceTurn};
 
 mod command_task_run;
 pub use command_task_run::{

@@ -434,21 +434,26 @@ fn voice_profile_pack_schema_and_loader_accept_null_defaults() {
                 .is_some_and(|branches| branches.iter().any(|branch| branch["type"] == "null"))
     };
     let voice_profile = &schema.as_value()["$defs"]["VoiceProfile"]["properties"];
-    let voice_phrases = &schema.as_value()["$defs"]["VoicePhrases"]["properties"];
+    let voice_dictionary = &schema.as_value()["$defs"]["VoiceDictionary"]["properties"];
     assert!(
         allows_null(&voice_profile["turn"]),
         "authored pack schema must allow null for VoiceProfile.turn: {}",
         voice_profile["turn"]
     );
     assert!(
-        allows_null(&voice_phrases["fillers"]),
-        "authored pack schema must allow null for VoicePhrases.fillers: {}",
-        voice_phrases["fillers"]
+        allows_null(&voice_profile["dictionary_ids"]),
+        "authored pack schema must allow null for VoiceProfile.dictionary_ids: {}",
+        voice_profile["dictionary_ids"]
     );
     assert!(
-        allows_null(&voice_phrases["corrections"]),
-        "authored pack schema must allow null for VoicePhrases.corrections: {}",
-        voice_phrases["corrections"]
+        allows_null(&voice_dictionary["fillers"]),
+        "authored pack schema must allow null for VoiceDictionary.fillers: {}",
+        voice_dictionary["fillers"]
+    );
+    assert!(
+        allows_null(&voice_dictionary["corrections"]),
+        "authored pack schema must allow null for VoiceDictionary.corrections: {}",
+        voice_dictionary["corrections"]
     );
 
     let config = load(json!({
@@ -465,19 +470,12 @@ fn voice_profile_pack_schema_and_loader_accept_null_defaults() {
                 "sample_rate": 24000
             },
             "turn": null,
-            "phrases": {
-                "say": {
-                    "approval": "{question}?",
-                    "approval_again": "{question}?",
-                    "approved": "Approved.",
-                    "denied": "Denied.",
-                    "no_answer": "No answer."
-                },
-                "yes": ["yes"],
-                "no": ["no"],
-                "fillers": null,
-                "corrections": null
-            }
+            "dictionary_ids": null
+        }],
+        "voice_dictionaries": [{
+            "dictionary_id": "base",
+            "fillers": null,
+            "corrections": null
         }]
     }))
     .unwrap();
@@ -485,7 +483,12 @@ fn voice_profile_pack_schema_and_loader_accept_null_defaults() {
     let profile = &config.voice_profiles[0];
     assert_eq!(profile.node_did, "did:key:owner");
     assert_eq!(profile.turn, gents_documents::VoiceTurn::default());
-    assert!(profile.phrases.fillers.is_empty());
-    assert!(profile.phrases.corrections.is_empty());
+    assert!(profile.dictionary_ids.is_empty());
     profile.validate().unwrap();
+    assert_eq!(config.voice_dictionaries.len(), 1);
+    let dictionary = &config.voice_dictionaries[0];
+    assert_eq!(dictionary.node_did, "did:key:owner");
+    assert!(dictionary.fillers.is_none());
+    assert!(dictionary.corrections.is_empty());
+    dictionary.validate().unwrap();
 }

@@ -162,31 +162,16 @@ fn every_canonical_reference_field_reaches_reference_consumers() {
                 "outcome_readers":[{"agent_did":"reader"}]}),
         ),
         (
+            Collection::VoiceProfile,
+            json!({"node_did":"owner", "voice_profile_id":"desk", "language":"en",
+                "agent_did":"agent", "dictionary_ids":["gents-voice"],
+                "transcription":{"url":"http://h/v1/audio/transcriptions", "model":"m"},
+                "speech":{"url":"http://h/v1/audio/speech", "model":"m", "sample_rate":16000}}),
+        ),
+        (
             Collection::RepositoryPlacement,
             json!({"node_did":"owner", "repository_id":"repository", "host_path":"/repo",
                 "readers":[{"agent_did":"reader"}]}),
-        ),
-        (
-            Collection::VoiceProfile,
-            json!({
-                "node_did": "owner",
-                "voice_profile_id": "desk",
-                "agent_did": "agent",
-                "language": "en",
-                "transcription": {"url": "http://127.0.0.1:8080/v1/audio/transcriptions", "model": "whisper-1"},
-                "speech": {"url": "http://127.0.0.1:8081/v1/audio/speech", "model": "tts-1", "sample_rate": 24000},
-                "phrases": {
-                    "say": {
-                        "approval": "{question}?",
-                        "approval_again": "{question}?",
-                        "approved": "ok",
-                        "denied": "no",
-                        "no_answer": "hmm"
-                    },
-                    "yes": ["yes"],
-                    "no": ["no"]
-                }
-            }),
         ),
     ];
     let mut reported = BTreeSet::new();

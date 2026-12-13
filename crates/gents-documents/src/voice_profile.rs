@@ -33,7 +33,16 @@ pub struct VoiceProfile {
     )]
     #[schemars(transform = crate::accepts_null)]
     pub turn: VoiceTurn,
-    pub phrases: VoicePhrases,
+    /// The dictionaries this conversation's words come from, in order: later
+    /// ones win, per `VoiceDictionary`.
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_default_on_null",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
+    #[schemars(transform = crate::accepts_null)]
+    pub dictionary_ids: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub created_at: Option<String>,
@@ -98,50 +107,6 @@ impl Default for VoiceTurn {
     }
 }
 
-/// What the client says and understands around approvals.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
-pub struct VoicePhrases {
-    pub say: VoiceSay,
-    pub yes: Vec<String>,
-    pub no: Vec<String>,
-    #[serde(
-        default,
-        deserialize_with = "super::serde_helpers::deserialize_default_on_null"
-    )]
-    #[schemars(transform = crate::accepts_null)]
-    pub fillers: Vec<String>,
-    #[serde(
-        default,
-        deserialize_with = "super::serde_helpers::deserialize_default_on_null"
-    )]
-    #[schemars(transform = crate::accepts_null)]
-    pub corrections: Vec<VoiceCorrection>,
-}
-
-/// The sentences the client speaks; `approval` contains `{question}`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
-pub struct VoiceSay {
-    pub approval: String,
-    pub approval_again: String,
-    pub approved: String,
-    pub denied: String,
-    pub no_answer: String,
-}
-
-/// A case-insensitive pattern the client rewrites in transcribed speech (a
-/// misheard name or a homophone).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
-pub struct VoiceCorrection {
-    pub pattern: String,
-    pub replacement: String,
-}
-
 /// Typed validation violations matching `VoiceProfile.Violation` in Lean.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -158,18 +123,8 @@ pub enum VoiceProfileViolation {
     PauseMillisOutOfRange,
     QuickPauseMillisOutOfRange,
     EchoGuardMillisOutOfRange,
-    ApprovalMissingQuestionSlot,
-    EmptySayApproval,
-    EmptySayApprovalAgain,
-    EmptySayApproved,
-    EmptySayDenied,
-    EmptySayNoAnswer,
-    EmptyYesList,
-    BlankYesWord,
-    EmptyNoList,
-    BlankNoWord,
-    OverlappingYesNoWord,
-    InvalidCorrectionPattern,
+    EmptyDictionaryId,
+    DuplicateDictionaryId,
 }
 
 impl VoiceProfile {
@@ -179,7 +134,6 @@ impl VoiceProfile {
     pub const MAX_PAUSE_MILLIS: u32 = 5_000;
     pub const MIN_QUICK_PAUSE_MILLIS: u32 = 100;
     pub const MAX_ECHO_GUARD_MILLIS: u32 = 2_000;
-    pub const APPROVAL_QUESTION: &'static str = "{question}";
 
     /// Every rule a stored or pack-authored profile satisfies, reported
     /// together so a caller can fix them in one pass.
@@ -207,9 +161,7 @@ impl VoiceProfile {
         self.check_identity(id, &mut violations);
         self.check_endpoints(id, &mut violations);
         self.check_turn(id, &mut violations);
-        self.check_say(id, &mut violations);
-        self.check_phrase_words(id, &mut violations);
-        self.check_corrections(id, &mut violations);
+        self.check_dictionaries(id, &mut violations);
         violations
     }
 
@@ -325,112 +277,24 @@ impl VoiceProfile {
         }
     }
 
-    fn check_say(&self, id: &str, violations: &mut Vec<(VoiceProfileViolation, String)>) {
-        let say = &self.phrases.say;
-        if !say.approval.contains(Self::APPROVAL_QUESTION) {
-            violations.push((
-                VoiceProfileViolation::ApprovalMissingQuestionSlot,
-                format!(
-                    "voice profile {id} phrases say approval must contain {}",
-                    Self::APPROVAL_QUESTION
-                ),
-            ));
-        }
-        for (kind, name, value) in [
-            (
-                VoiceProfileViolation::EmptySayApproval,
-                "approval",
-                say.approval.as_str(),
-            ),
-            (
-                VoiceProfileViolation::EmptySayApprovalAgain,
-                "approval_again",
-                say.approval_again.as_str(),
-            ),
-            (
-                VoiceProfileViolation::EmptySayApproved,
-                "approved",
-                say.approved.as_str(),
-            ),
-            (
-                VoiceProfileViolation::EmptySayDenied,
-                "denied",
-                say.denied.as_str(),
-            ),
-            (
-                VoiceProfileViolation::EmptySayNoAnswer,
-                "no_answer",
-                say.no_answer.as_str(),
-            ),
-        ] {
-            if value.trim().is_empty() {
-                violations.push((
-                    kind,
-                    format!("voice profile {id} phrases say {name} must not be empty"),
-                ));
-            }
-        }
-    }
-
-    fn check_phrase_words(&self, id: &str, violations: &mut Vec<(VoiceProfileViolation, String)>) {
-        for (empty_kind, blank_kind, name, words) in [
-            (
-                VoiceProfileViolation::EmptyYesList,
-                VoiceProfileViolation::BlankYesWord,
-                "yes",
-                &self.phrases.yes,
-            ),
-            (
-                VoiceProfileViolation::EmptyNoList,
-                VoiceProfileViolation::BlankNoWord,
-                "no",
-                &self.phrases.no,
-            ),
-        ] {
-            if words.is_empty() {
-                violations.push((
-                    empty_kind,
-                    format!("voice profile {id} phrases {name} must name at least one word"),
-                ));
-            }
-            if words.iter().any(|word| word.trim().is_empty()) {
-                violations.push((
-                    blank_kind,
-                    format!("voice profile {id} phrases {name} must not carry an empty word"),
-                ));
-            }
-        }
-        let yes_words: BTreeSet<String> = self
-            .phrases
-            .yes
+    fn check_dictionaries(&self, id: &str, violations: &mut Vec<(VoiceProfileViolation, String)>) {
+        if self
+            .dictionary_ids
             .iter()
-            .map(|word| word.trim().to_lowercase())
-            .filter(|word| !word.is_empty())
-            .collect();
-        if self.phrases.no.iter().any(|word| {
-            let normalized = word.trim().to_lowercase();
-            !normalized.is_empty() && yes_words.contains(&normalized)
-        }) {
+            .any(|dict| dict.trim().is_empty())
+        {
             violations.push((
-                VoiceProfileViolation::OverlappingYesNoWord,
-                format!("voice profile {id} phrases yes and no must not share a word"),
+                VoiceProfileViolation::EmptyDictionaryId,
+                format!("voice profile {id} dictionary_ids must not carry an empty id"),
             ));
         }
-    }
-
-    fn check_corrections(&self, id: &str, violations: &mut Vec<(VoiceProfileViolation, String)>) {
-        for correction in &self.phrases.corrections {
-            if regex::RegexBuilder::new(&correction.pattern)
-                .case_insensitive(true)
-                .build()
-                .is_err()
-            {
+        let mut seen = BTreeSet::new();
+        for dictionary in &self.dictionary_ids {
+            let trimmed = dictionary.trim();
+            if !trimmed.is_empty() && !seen.insert(trimmed) {
                 violations.push((
-                    VoiceProfileViolation::InvalidCorrectionPattern,
-                    format!(
-                        "voice profile {id} phrases correction pattern {:?} must be a valid regex",
-                        correction.pattern
-                    ),
+                    VoiceProfileViolation::DuplicateDictionaryId,
+                    format!("voice profile {id} dictionary_ids names {dictionary:?} twice"),
                 ));
             }
         }
@@ -462,19 +326,7 @@ mod tests {
                 "sample_rate": 24000
             },
             "turn": {"pause_millis": 700, "quick_pause_millis": 250, "echo_guard_millis": 250},
-            "phrases": {
-                "say": {
-                    "approval": "The agent asks: {question}. Say yes or no.",
-                    "approval_again": "Still waiting: {question}. Yes or no?",
-                    "approved": "Approved.",
-                    "denied": "Denied.",
-                    "no_answer": "No answer, so I will not do it."
-                },
-                "yes": ["yes", "yeah"],
-                "no": ["no", "nope"],
-                "fillers": ["um", "uh"],
-                "corrections": [{"pattern": "defra db", "replacement": "DefraDB"}]
-            },
+            "dictionary_ids": ["gents-voice", "fred-voice"],
             "tags": ["home"]
         })
     }
@@ -511,26 +363,7 @@ mod tests {
                     echo_guard_millis: u32::try_from(input.echo_guard_millis)
                         .expect("echo_guard_millis fits u32"),
                 },
-                phrases: VoicePhrases {
-                    say: VoiceSay {
-                        approval: input.say_approval.clone(),
-                        approval_again: input.say_approval_again.clone(),
-                        approved: input.say_approved.clone(),
-                        denied: input.say_denied.clone(),
-                        no_answer: input.say_no_answer.clone(),
-                    },
-                    yes: input.yes.clone(),
-                    no: input.no.clone(),
-                    fillers: Vec::new(),
-                    corrections: input
-                        .correction_patterns
-                        .iter()
-                        .map(|pattern| VoiceCorrection {
-                            pattern: pattern.clone(),
-                            replacement: "x".to_owned(),
-                        })
-                        .collect(),
-                },
+                dictionary_ids: input.dictionary_ids.clone(),
                 created_at: None,
                 tags: Vec::new(),
             };
@@ -556,15 +389,7 @@ mod tests {
             "transcription": {"url": "http://h/v1/audio/transcriptions", "model": "m"},
             "speech": {"url": "https://h/v1/audio/speech", "model": "m", "sample_rate": 8000},
             "turn": null,
-            "phrases": {
-                "say": {
-                    "approval": "{question}?", "approval_again": "{question}?",
-                    "approved": "ok", "denied": "no", "no_answer": "hmm"
-                },
-                "yes": ["yes"], "no": ["no"],
-                "fillers": null,
-                "corrections": null
-            }
+            "dictionary_ids": null
         });
         let document = profile(minimal_with_nulls);
         document.validate().unwrap();
@@ -576,18 +401,16 @@ mod tests {
                 echo_guard_millis: 250
             }
         );
-        assert!(document.phrases.fillers.is_empty());
-        assert!(document.phrases.corrections.is_empty());
+        assert!(document.dictionary_ids.is_empty());
     }
 
     #[test]
-    fn shared_yes_and_no_word_is_rejected_with_clear_message() {
+    fn duplicate_dictionary_id_is_rejected_with_clear_message() {
         let mut value = valid();
-        value["phrases"]["yes"] = json!(["yes"]);
-        value["phrases"]["no"] = json!(["yes"]);
+        value["dictionary_ids"] = json!(["gents-voice", "gents-voice"]);
         let error = format!("{:#}", profile(value).validate().unwrap_err());
         assert!(
-            error.contains("phrases yes and no must not share a word"),
+            error.contains("dictionary_ids names \"gents-voice\" twice"),
             "{error}"
         );
     }

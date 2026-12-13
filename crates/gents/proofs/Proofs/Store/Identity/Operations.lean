@@ -316,6 +316,7 @@ def networkProtocolResource : String → Option String
   | "DatastoreToolSurface" => some "configuration"
   | "Page" => some "configuration"
   | "VoiceProfile" => some "configuration"
+  | "VoiceDictionary" => some "configuration"
   | "PackInstallation" => some "configuration"
   | "Schedule" => some "configuration"
   | "FileInventoryRequest" => some "configuration"

@@ -7,7 +7,7 @@ use schemars::{schema_for, JsonSchema, Schema};
 use serde_json::{json, Map, Value};
 
 use crate::pack::interpolate::SUBSTITUTION_PATTERN;
-use gents_documents::{noted, widen_schema, PageDocument, VoiceProfile};
+use gents_documents::{noted, widen_schema, PageDocument, VoiceDictionary, VoiceProfile};
 use gents_documents::{
     Agent, AgentContext, AgentTargetDocument, Callback, CallbackBinding, CallbackModule,
     CompactionConfig, DatastoreToolSurfaceDocument, DefaultAgentSelection, EvalDefinition,
@@ -150,6 +150,7 @@ pub fn authored_document_schema(collection: Collection) -> Schema {
         Collection::EvalDefinition => schema_for!(EvalDefinition),
         Collection::Page => schema_for!(PageDocument),
         Collection::VoiceProfile => schema_for!(VoiceProfile),
+        Collection::VoiceDictionary => schema_for!(VoiceDictionary),
     };
     let document = schema.ensure_object();
     omit_owner(document);

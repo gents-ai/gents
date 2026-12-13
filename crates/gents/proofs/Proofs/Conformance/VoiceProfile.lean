@@ -2,8 +2,8 @@ import Proofs.Documents.VoiceProfile
 import Proofs.Conformance.Family
 
 /-! Hand-chosen conformance family for `VoiceProfile.violations`: every rule,
-both boundaries of every numeric range, URL and regex external premises,
-`yes`/`no` shared-word overlap, and multi-violation accumulation. -/
+both boundaries of every numeric range, URL external premises, dictionary ID
+blanks and duplicates, and multi-violation accumulation. -/
 
 namespace Conformance.VoiceProfile
 
@@ -25,25 +25,13 @@ structure ValidationInput where
   pauseMillis : Nat
   quickPauseMillis : Nat
   echoGuardMillis : Nat
-  sayApproval : String
-  sayApprovalAgain : String
-  sayApproved : String
-  sayDenied : String
-  sayNoAnswer : String
-  yes : List String
-  no : List String
-  correctionPatterns : List String
+  dictionaryIds : List String
   deriving ToJson
 
 /-- External premise (`url::Url::parse` with `http`/`https` scheme) evaluated
 on the concrete URL strings exercised by this family. -/
 private def fixtureUrlValid (url : String) : Bool :=
   url.startsWith "http://" || url.startsWith "https://"
-
-/-- External premise (`regex::RegexBuilder` case-insensitive compilation)
-evaluated on the concrete pattern strings exercised by this family. -/
-private def fixtureRegexValid (pattern : String) : Bool :=
-  pattern != "(" && pattern != "[unclosed"
 
 private def toFacts (i : ValidationInput) : ProfileFacts :=
   { voiceProfileId := i.voiceProfileId
@@ -59,15 +47,7 @@ private def toFacts (i : ValidationInput) : ProfileFacts :=
       { pauseMillis := i.pauseMillis
         quickPauseMillis := i.quickPauseMillis
         echoGuardMillis := i.echoGuardMillis }
-    say :=
-      { approval := i.sayApproval
-        approvalAgain := i.sayApprovalAgain
-        approved := i.sayApproved
-        denied := i.sayDenied
-        noAnswer := i.sayNoAnswer }
-    yes := i.yes
-    no := i.no
-    correctionPatternsValid := i.correctionPatterns.map fixtureRegexValid }
+    dictionaryIds := i.dictionaryIds }
 
 private def base (name : String) : ValidationInput :=
   { name := name
@@ -83,14 +63,7 @@ private def base (name : String) : ValidationInput :=
     pauseMillis := defaultTurn.pauseMillis
     quickPauseMillis := defaultTurn.quickPauseMillis
     echoGuardMillis := defaultTurn.echoGuardMillis
-    sayApproval := "The agent asks: {question}. Say yes or no."
-    sayApprovalAgain := "Still waiting: {question}. Yes or no?"
-    sayApproved := "Approved."
-    sayDenied := "Denied."
-    sayNoAnswer := "No answer, so I will not do it."
-    yes := ["yes", "yeah"]
-    no := ["no", "nope"]
-    correctionPatterns := ["defra db"] }
+    dictionaryIds := ["gents-voice", "fred-voice"] }
 
 def validationCases : List ValidationInput :=
   [ base "valid_full"
@@ -100,7 +73,7 @@ def validationCases : List ValidationInput :=
       pauseMillis := minPauseMillis
       quickPauseMillis := minQuickPauseMillis
       echoGuardMillis := 0
-      correctionPatterns := [] }
+      dictionaryIds := [] }
   , { base "valid_boundary_high" with
       sampleRate := maxSampleRate
       pauseMillis := maxPauseMillis
@@ -123,30 +96,16 @@ def validationCases : List ValidationInput :=
   , { base "quick_pause_below_min" with quickPauseMillis := 99 }
   , { base "quick_pause_above_pause" with pauseMillis := 700, quickPauseMillis := 701 }
   , { base "echo_guard_above_max" with echoGuardMillis := 2001 }
-  , { base "approval_missing_question_slot" with sayApproval := "The agent asks a question." }
-  , { base "blank_say_approval" with sayApproval := " " }
-  , { base "blank_say_approval_again" with sayApprovalAgain := "" }
-  , { base "blank_say_approved" with sayApproved := " " }
-  , { base "blank_say_denied" with sayDenied := "" }
-  , { base "blank_say_no_answer" with sayNoAnswer := " " }
-  , { base "empty_yes_list" with yes := [] }
-  , { base "blank_yes_word" with yes := ["yes", " "] }
-  , { base "unicode_whitespace_blank_yes_word" with yes := ["yes", "\u00a0"] }
-  , { base "empty_no_list" with no := [] }
-  , { base "blank_no_word" with no := ["no", ""] }
-  , { base "shared_yes_no_exact" with yes := ["yes"], no := ["yes"] }
-  , { base "shared_yes_no_case_and_whitespace" with yes := ["Yes", "yeah"], no := ["no", " yes "] }
-  , { base "shared_yes_no_unicode_whitespace" with yes := ["yes"], no := ["\u00a0yes\u00a0"] }
-  , { base "blank_words_do_not_overlap" with yes := ["yes", ""], no := ["no", " "] }
-  , { base "invalid_correction_pattern" with correctionPatterns := ["("] }
-  , { base "multiple_invalid_correction_patterns" with
-      correctionPatterns := ["(", "defra db", "[unclosed"] }
+  , { base "blank_dictionary_id" with dictionaryIds := ["gents-voice", " "] }
+  , { base "unicode_whitespace_blank_dictionary_id" with dictionaryIds := ["gents-voice", "\u00a0"] }
+  , { base "duplicate_dictionary_id_exact" with dictionaryIds := ["gents-voice", "gents-voice"] }
+  , { base "duplicate_dictionary_id_whitespace" with dictionaryIds := ["gents-voice", "\u00a0gents-voice "] }
+  , { base "blank_dictionary_ids_do_not_duplicate" with dictionaryIds := ["", " "] }
   , { base "multiple_violations_reported_together" with
       language := ""
       sampleRate := 123
       echoGuardMillis := 9000
-      yes := ["yes"]
-      no := ["yes"] }
+      dictionaryIds := ["a", "a", ""] }
   ]
 
 @[conformance_family]
