@@ -92,7 +92,9 @@ pub fn generation_prompt(request: &str, recent: &[String]) -> String {
     format!("First user request:\n{excerpt}\n\nRecent session titles to avoid repeating:\n{titles}")
 }
 
-pub fn generation_input(prose: &str, contexts: &[CapturedContext]) -> String {
+/// Lean: `TitleText.inputText`.
+pub fn generation_input(content: &str, contexts: &[CapturedContext]) -> String {
+    let prose = gents_protocol::voice_note::without_note(content);
     if !prose.trim().is_empty() || contexts.is_empty() {
         return prose.to_owned();
     }

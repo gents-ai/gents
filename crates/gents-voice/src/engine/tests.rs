@@ -598,6 +598,11 @@ fn a_pause_after_speech_sends_the_transcript() {
         host.silence(1_600).await;
         reaches(&mut phase, Phase::Listening).await;
         assert_eq!(*agent.sent.lock().unwrap(), ["What is two plus two?"]);
+        assert_eq!(
+            *agent.notes.lock().unwrap(),
+            [Some(script().opening_note().to_owned())],
+            "the first turn tells the agent its input is speech"
+        );
     });
 }
 
@@ -788,6 +793,14 @@ fn words_over_the_agents_work_stop_it_and_are_sent() {
         waits_for_interrupts(&agent, 1).await;
         assert_eq!(*agent.interrupted.lock().unwrap(), ["turn"]);
         assert_eq!(agent.sent.lock().unwrap().len(), 2);
+        assert_eq!(
+            *agent.notes.lock().unwrap(),
+            [
+                Some(script().opening_note().to_owned()),
+                Some(script().say().cut_off(&[]))
+            ],
+            "the voice note opens the conversation once; the next turn says it cut the work off"
+        );
     });
 }
 
@@ -861,11 +874,15 @@ fn words_over_a_reply_hush_it_stop_the_turn_and_are_sent() {
         assert_eq!(host.hushes.load(Ordering::SeqCst), 1);
         assert_eq!(*host.resumes.borrow(), 0);
         assert_eq!(*agent.interrupted.lock().unwrap(), ["turn"]);
-        let sent = agent.sent.lock().unwrap();
-        assert_eq!(sent.len(), 2);
+        assert_eq!(agent.sent.lock().unwrap().len(), 2);
+        let notes = agent.notes.lock().unwrap();
+        let opening = script().opening_note().to_owned();
+        assert_eq!(notes[0].as_deref(), Some(opening.as_str()));
         assert!(
-            sent[1].starts_with(gents_protocol::voice_note::MARKER),
-            "the pack's note starts with the marker: {sent:?}"
+            notes[1].as_deref().is_some_and(|note| {
+                note.starts_with(gents_protocol::voice_note::MARKER) && note != opening
+            }),
+            "the second turn opens with the pack's cut-off note: {notes:?}"
         );
     });
 }
@@ -1480,12 +1497,14 @@ fn hush_during_partial_synthesis_does_not_overstate_heard_words() {
         host.silence(1_600).await;
         reaches(&mut phase, Phase::Speaking).await;
 
-        let sent = agent.sent.lock().unwrap();
-        assert_eq!(sent.len(), 2);
+        let notes = agent.notes.lock().unwrap();
+        assert_eq!(notes.len(), 2);
         assert!(
-            sent[1].contains("before the user heard any of your reply"),
+            notes[1]
+                .as_deref()
+                .is_some_and(|note| note.contains("before the user heard any of your reply")),
             "partial synthesis must not claim the whole sentence was heard: {:?}",
-            sent[1]
+            notes[1]
         );
     });
 }
@@ -1543,12 +1562,14 @@ fn synthesis_failure_after_partial_audio_does_not_mark_sentence_spoken() {
         host.silence(1_600).await;
         reaches(&mut phase, Phase::Speaking).await;
 
-        let sent = agent.sent.lock().unwrap();
-        assert_eq!(sent.len(), 2);
+        let notes = agent.notes.lock().unwrap();
+        assert_eq!(notes.len(), 2);
         assert!(
-            !sent[1].contains("Failed partial sentence"),
+            notes[1]
+                .as_deref()
+                .is_some_and(|note| !note.contains("Failed partial sentence")),
             "a failed synthesis must not be reported as heard: {:?}",
-            sent[1]
+            notes[1]
         );
     });
 }
@@ -1594,17 +1615,21 @@ fn hush_includes_sentence_completed_just_before_hush_reply() {
         host.silence(1_600).await;
         reaches(&mut phase, Phase::Speaking).await;
 
-        let sent = agent.sent.lock().unwrap();
-        assert_eq!(sent.len(), 2);
+        let notes = agent.notes.lock().unwrap();
+        assert_eq!(notes.len(), 2);
         assert!(
-            sent[1].contains("sentence that the user heard."),
+            notes[1]
+                .as_deref()
+                .is_some_and(|note| note.contains("sentence that the user heard.")),
             "sentence completed before hush reply must appear in the cut-off note: {:?}",
-            sent[1]
+            notes[1]
         );
         assert!(
-            !sent[1].contains("gets cut off."),
+            notes[1]
+                .as_deref()
+                .is_some_and(|note| !note.contains("gets cut off.")),
             "unplayed second sentence must not appear in the cut-off note: {:?}",
-            sent[1]
+            notes[1]
         );
     });
 }
