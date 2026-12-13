@@ -709,6 +709,8 @@ async fn admitted_arrival(
             .await;
         }
     };
+    let (_, logical_trigger_id) =
+        gents_protocol::trigger_delivery::split_scoped_automation_key(trigger_id);
     let identity = gents_protocol::trigger_delivery::FireIdentity {
         owner_did: owner.into(),
         trigger_id: trigger_id.into(),
@@ -730,7 +732,7 @@ async fn admitted_arrival(
         receipts.len() == 1
             && receipts[0]["request_id"] == request_id
             && receipts[0]["owner_did"] == owner
-            && receipts[0]["trigger_id"] == trigger_id
+            && receipts[0]["trigger_id"] == logical_trigger_id
             && receipts[0]["source_collection"] == source_collection
             && receipts[0]["source_doc_id"] == source_doc_id,
         "arrival receipt disagrees with canonical identity"

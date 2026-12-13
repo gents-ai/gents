@@ -1,10 +1,11 @@
 use super::DocumentRuntimeView;
 use gents_automation::triggers::runtime_snapshot::UnavailableAgent;
 use gents_documents::automation::{
-    resolved_task_from, scoped_automation_key, EventTriggerFireMode, ResolvedAutomation,
-    ResolvedEventTrigger, ResolvedSchedule, ResolvedTask,
+    resolved_task_from, EventTriggerFireMode, ResolvedAutomation, ResolvedEventTrigger,
+    ResolvedSchedule, ResolvedTask,
 };
 use gents_documents::ConcurrencyMode;
+use gents_protocol::trigger_delivery::scoped_automation_key;
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 
 pub(super) fn resolve_automation(

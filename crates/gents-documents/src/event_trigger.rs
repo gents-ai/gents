@@ -46,7 +46,8 @@ fn scoped_trigger_filter(
     trigger_id: &str,
 ) -> gents_protocol::document_query::Filter<gents_protocol::document_query::fields::trigger::Doc> {
     use gents_protocol::document_query::{fields::trigger as fields, Filter};
-    let (tenant_id, raw_trigger_id) = crate::automation::split_scoped_automation_key(trigger_id);
+    let (tenant_id, raw_trigger_id) =
+        gents_protocol::trigger_delivery::split_scoped_automation_key(trigger_id);
     let base =
         Filter::eq(fields::NODE_DID, node_did).and(Filter::eq(fields::TRIGGER_ID, raw_trigger_id));
     if tenant_id.is_empty() {
@@ -130,7 +131,7 @@ pub async fn load_trigger_next_run_at_batch(
             }
             let alias = format!("trigger_{index}");
             let (tenant_id, raw_trigger_id) =
-                crate::automation::split_scoped_automation_key(trigger_id);
+                gents_protocol::trigger_delivery::split_scoped_automation_key(trigger_id);
             let tenant_filter = if tenant_id.is_empty() {
                 r#", _or: [{ tenant_id: { _eq: "" } }, { tenant_id: { _eq: null } }]"#.to_owned()
             } else {
@@ -282,7 +283,8 @@ pub async fn update_trigger_runtime_fields(
         return Ok(());
     }
 
-    let (tenant_id, raw_trigger_id) = crate::automation::split_scoped_automation_key(trigger_id);
+    let (tenant_id, raw_trigger_id) =
+        gents_protocol::trigger_delivery::split_scoped_automation_key(trigger_id);
     let scoped_filter = move || {
         let base = Filter::eq(fields::NODE_DID, node_did)
             .and(Filter::eq(fields::TRIGGER_ID, raw_trigger_id));
@@ -335,7 +337,7 @@ pub async fn update_trigger_runtime_fields(
                 anyhow::ensure!(rows.len() <= 1, "ambiguous scoped trigger observation");
                 let Some(row) = rows.first() else {
                     tracing::info!(
-                        trigger_id,
+                        trigger_id = raw_trigger_id,
                         "Trigger doc missing during runtime update; skipping"
                     );
                     return Ok(());

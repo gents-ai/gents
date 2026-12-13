@@ -25,7 +25,8 @@ async fn trigger_binding_with_ids(
     owner: &str,
     trigger_id: &str,
 ) -> Result<(String, Trigger, String, EventSource)> {
-    let (tenant_id, raw_trigger_id) = crate::automation::split_scoped_automation_key(trigger_id);
+    let (tenant_id, raw_trigger_id) =
+        gents_protocol::trigger_delivery::split_scoped_automation_key(trigger_id);
     let (trigger_doc, value) = crate::desired_state::read_record_scoped(
         txn,
         Collection::Trigger,
@@ -49,7 +50,7 @@ async fn trigger_binding_with_ids(
     .await?
     .ok_or_else(|| MissingReference {
         collection: Collection::Trigger,
-        id: trigger_id.to_owned(),
+        id: raw_trigger_id.to_owned(),
         field: "source.event_source_id".into(),
         target: Collection::EventSource,
         target_id: event_source_id.clone(),
@@ -145,7 +146,8 @@ async fn event_binding(
 ) -> Result<ResolvedConsumer> {
     match consumer {
         EventConsumer::Trigger { trigger_id } => {
-            let (tenant_id, _) = crate::automation::split_scoped_automation_key(trigger_id);
+            let (tenant_id, _) =
+                gents_protocol::trigger_delivery::split_scoped_automation_key(trigger_id);
             let (trigger, source) = trigger_binding(txn, owner, trigger_id).await?;
             let agent_did = trigger_agent(txn, owner, tenant_id, &trigger).await?;
             Ok(ResolvedConsumer {
@@ -184,7 +186,7 @@ async fn consumer_agent(
     match consumer {
         EventConsumer::Trigger { trigger_id } => {
             let (tenant_id, raw_trigger_id) =
-                crate::automation::split_scoped_automation_key(trigger_id);
+                gents_protocol::trigger_delivery::split_scoped_automation_key(trigger_id);
             let (_, trigger) = crate::desired_state::read_record_scoped(
                 txn,
                 Collection::Trigger,
@@ -311,7 +313,9 @@ pub(crate) async fn seed_referencing_consumers(
             }
             let tenant_id = row["tenant_id"].as_str().unwrap_or("");
             let consumer = EventConsumer::Trigger {
-                trigger_id: crate::automation::scoped_automation_key(tenant_id, trigger_id),
+                trigger_id: gents_protocol::trigger_delivery::scoped_automation_key(
+                    tenant_id, trigger_id,
+                ),
             };
             load_or_seed_with_node_binding(txn, owner, &consumer, node_binding).await?;
         }
@@ -355,7 +359,9 @@ pub(crate) async fn seed_planned_consumers(
                 let trigger: Trigger = crate::decode_desired_state_document(&document.update)?;
                 if matches!(trigger.source, TriggerSource::Event { .. }) {
                     let consumer = EventConsumer::Trigger {
-                        trigger_id: crate::automation::scoped_automation_key(tenant_id, id),
+                        trigger_id: gents_protocol::trigger_delivery::scoped_automation_key(
+                            tenant_id, id,
+                        ),
                     };
                     load_or_seed_with_node_binding(txn, owner, &consumer, node_binding).await?;
                 }
@@ -379,7 +385,8 @@ pub async fn validate_event_admission(
     fire: &gents_protocol::trigger_delivery::TriggerFire,
     expected_generation: &serde_json::Value,
 ) -> Result<()> {
-    let (tenant_id, _) = crate::automation::split_scoped_automation_key(&fire.identity.trigger_id);
+    let (tenant_id, _) =
+        gents_protocol::trigger_delivery::split_scoped_automation_key(&fire.identity.trigger_id);
     let (trigger_doc, trigger, source_doc, source) =
         trigger_binding_with_ids(txn, &fire.identity.owner_did, &fire.identity.trigger_id).await?;
     let (task_doc, task) =

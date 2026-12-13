@@ -232,7 +232,8 @@ pub async fn explain_trigger_in_txn(
         .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID);
     let trigger: Trigger = decode_desired_state_document(&raw_trigger)
         .with_context(|| format!("decoding Trigger {trigger_id:?}"))?;
-    let scoped_trigger_id = crate::automation::scoped_automation_key(trigger_tenant, trigger_id);
+    let scoped_trigger_id =
+        gents_protocol::trigger_delivery::scoped_automation_key(trigger_tenant, trigger_id);
     let observation = load_observation(txn, owner, trigger_tenant, trigger_id).await?;
     if trigger.enabled {
         trace.passed("trigger", "enabled");

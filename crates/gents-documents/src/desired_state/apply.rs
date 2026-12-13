@@ -561,6 +561,7 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
                                 super::projection::decode_desired_state_document(&document.update)?;
                             created_callback_bindings.push((
                                 owner.to_owned(),
+                                tenant_id.clone(),
                                 doc_id.clone(),
                                 binding,
                             ));
@@ -613,12 +614,17 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
         )
         .await?;
     }
-    for (node_did, binding_doc, binding) in created_callback_bindings {
+    for (node_did, tenant_id, binding_doc, binding) in created_callback_bindings {
         let agent = identity::Did::new(&binding.agent_did)?;
-        let (callback_doc, _) =
-            read::read_record(txn, Collection::Callback, &node_did, &binding.callback_id)
-                .await?
-                .context("selected Callback is unavailable")?;
+        let (callback_doc, _) = read::read_record_scoped(
+            txn,
+            Collection::Callback,
+            &node_did,
+            tenant_id.as_deref().unwrap_or(""),
+            &binding.callback_id,
+        )
+        .await?
+        .context("selected Callback is unavailable")?;
         txn.add_actor_relationship("CallbackBinding", &binding_doc, "reader", &agent)
             .await?;
         txn.change_configuration_reader(

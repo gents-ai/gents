@@ -548,8 +548,12 @@ impl TriggerEngine {
             if let Some(schedule) = &schedule {
                 if super::durable::fire_budget_exhausted(schedule.max_fires_per_hour, admitted) {
                     drop(runs);
-                    let reason =
-                        super::durable::budget_stop_reason(&key, schedule.max_fires_per_hour);
+                    let (_, logical_trigger_id) =
+                        gents_protocol::trigger_delivery::split_scoped_automation_key(&key);
+                    let reason = super::durable::budget_stop_reason(
+                        logical_trigger_id,
+                        schedule.max_fires_per_hour,
+                    );
                     if let Err(error) = host.stop_for_budget(&node_did, &key, &reason).await {
                         return reject(
                             intent,
