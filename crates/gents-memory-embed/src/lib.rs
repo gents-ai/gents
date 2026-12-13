@@ -87,9 +87,9 @@ fn resolve_debug_assets_dir() -> Result<std::path::PathBuf, EmbedError> {
 
 #[derive(Debug, thiserror::Error)]
 pub enum EmbedError {
-    #[error("the bundled embedding model could not be loaded")]
+    #[error("the bundled embedding model could not be loaded: {0}")]
     Load(String),
-    #[error("the embedding worker did not finish")]
+    #[error("the embedding worker did not finish: {0}")]
     Join(String),
 }
 
@@ -157,6 +157,24 @@ impl StaticEmbedder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The message an agent and the log show says why, not only that, the
+    /// model is missing: a development build run outside the checkout names
+    /// the folder it looked for and the fix.
+    #[test]
+    fn a_model_that_cannot_load_says_why() {
+        let error = EmbedError::Load(
+            "could not locate crates/gents-memory-embed/assets/blink-multilingual-64M-int8; run from the repository checkout or build in release mode".into(),
+        );
+        let shown = error.to_string();
+        assert!(
+            shown.starts_with("the bundled embedding model could not be loaded: "),
+            "{shown}"
+        );
+        assert!(shown.contains("build in release mode"), "{shown}");
+        let join = EmbedError::Join("the task panicked".into()).to_string();
+        assert!(join.ends_with(": the task panicked"), "{join}");
+    }
 
     fn norm(vector: &[f32]) -> f32 {
         vector.iter().map(|value| value * value).sum::<f32>().sqrt()
