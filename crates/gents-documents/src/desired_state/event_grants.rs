@@ -476,11 +476,14 @@ pub(crate) async fn grant_changes(txn: &ConfigApplyTxn<'_>, captured: Capture) -
         }
     }
     for ((owner, tenant_id, id), prior) in captured.callbacks {
+        let scoped_binding_id = scoped_automation_key(&tenant_id, &id);
         let Some(selected) = observe_callback(txn, &owner, &tenant_id, &id).await? else {
             rebind_cursor(
                 txn,
                 &owner,
-                &gents_protocol::event_delivery::EventConsumer::CallbackBinding { binding_id: id },
+                &gents_protocol::event_delivery::EventConsumer::CallbackBinding {
+                    binding_id: scoped_binding_id,
+                },
                 prior.as_ref(),
                 None,
             )
@@ -491,7 +494,7 @@ pub(crate) async fn grant_changes(txn: &ConfigApplyTxn<'_>, captured: Capture) -
             txn,
             &owner,
             &gents_protocol::event_delivery::EventConsumer::CallbackBinding {
-                binding_id: id.clone(),
+                binding_id: scoped_binding_id,
             },
             prior.as_ref(),
             Some(&selected),

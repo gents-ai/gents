@@ -157,7 +157,7 @@ async fn find_tenant_doc_id_in_txn(
     )
 }
 
-async fn resolve_parent_resource_in_txn(
+pub(crate) async fn resolve_parent_resource_in_txn(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
     tenant_id: Option<&str>,
@@ -620,7 +620,9 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
             txn,
             Collection::Callback,
             &node_did,
-            tenant_id.as_deref().unwrap_or(""),
+            tenant_id
+                .as_deref()
+                .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID),
             &binding.callback_id,
         )
         .await?

@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use serde_json::Value;
 
-use super::{read::read_record, selection::Change};
+use super::{plan::document_tenant_id, read::read_record_scoped, selection::Change};
 use crate::references_of;
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigApplyTxn;
@@ -30,11 +30,13 @@ pub async fn apply_task_selections(txn: &ConfigApplyTxn<'_>, changes: &[Change])
         if old == new {
             continue;
         }
+        let tenant_id = document_tenant_id(Collection::Task, &change.after);
         for (agent, add) in [(old, false), (new, true)] {
             let Some(agent) = agent else { continue };
-            let (agent_doc, _) = read_record(txn, Collection::Agent, &change.node_did, &agent)
-                .await?
-                .context("Task target Agent is unavailable")?;
+            let (agent_doc, _) =
+                read_record_scoped(txn, Collection::Agent, &change.node_did, tenant_id, &agent)
+                    .await?
+                    .context("Task target Agent is unavailable")?;
             if add {
                 txn.add_entity_set_relationship(
                     "Task",

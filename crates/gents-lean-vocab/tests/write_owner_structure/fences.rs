@@ -64,11 +64,6 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "Idempotent(walks the selected inference configuration graph and adds ACP selection_manager relationships by document id)",
     ),
     (
-        "crates/gents-documents/src/desired_state/task_selection.rs::apply_task_selections",
-        1,
-        "PointRead(Agent(node_did, agent_did)): reads the unique target Agent document and adds or removes the idempotent selected_by relationship on the Task by document id",
-    ),
-    (
         "crates/gents-documents/src/event_trigger.rs::update_trigger_runtime_fields::transact_local_write",
         1,
         "CommonWrite(Trigger): reads the Trigger document under (node_did, trigger_id) and writes its runtime observation fields by document id",
