@@ -342,6 +342,14 @@ impl EndpointMemory {
         std::time::Duration::from_secs(u64::from(self.0.bearer_lifetime_secs))
     }
 
+    fn forget_bearer(&self) {
+        self.0
+            .bearer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+    }
+
     fn reuse_or_mint(&self, mint: impl FnOnce() -> Result<String>) -> Result<String> {
         self.reuse_or_mint_at(
             std::time::Instant::now(),
@@ -654,6 +662,13 @@ impl GraphqlEndpoint {
     }
 
     pub fn authorization(&self) -> Result<Option<String>> {
+        self.authorization_for(&self.delegation_audience.record())
+    }
+
+    fn authorization_for(
+        &self,
+        record: &gents_protocol::delegation_audience::HeldRecord,
+    ) -> Result<Option<String>> {
         if let Some(value) = &self.delegated_authorization {
             return Ok(Some(value.to_str()?.to_owned()));
         }
@@ -663,7 +678,6 @@ impl GraphqlEndpoint {
         let Some(capability) = &self.client_signing_capability else {
             return Err(ConfigClientError::ClientAgentSignerRequired);
         };
-        let record = self.delegation_audience.record();
         let authorization = match &record.audience {
             Some(node) => format!(
                 "Bearer {}",

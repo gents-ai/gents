@@ -62,6 +62,37 @@ theorem requestLookup_found_iff (found : Matches) :
     requestLookup found = .found ↔ found = .one := by
   cases found <;> decide
 
+/-- An observation after a confirmed send. Only a terminal request whose
+selected output is available supplies an outcome. -/
+inductive WaitRead where
+  | pending
+  | terminal
+  | queryTimeout
+  | unavailable
+  deriving DecidableEq, Repr
+
+inductive WaitDisposition where
+  | poll
+  | finish
+  | follow
+  deriving DecidableEq, Repr
+
+/-- A timeout while reading the request or its output gives no evidence of
+progress or termination. Poll again within the existing idle budget. Once
+observation stops, follow the receipt issued by the original send. -/
+def waitDisposition (observed : WaitRead) (idleBudgetLeft : Bool) : WaitDisposition :=
+  match observed with
+  | .terminal => .finish
+  | .unavailable => .follow
+  | .pending | .queryTimeout => if idleBudgetLeft then .poll else .follow
+
+theorem only_a_terminal_observation_answers_the_sender (observed : WaitRead) (left : Bool) :
+    waitDisposition observed left = .finish ↔ observed = .terminal := by
+  cases observed <;> cases left <;> decide
+
+theorem a_timed_out_read_cannot_extend_a_wait :
+    waitDisposition .queryTimeout false = .follow := rfl
+
 /-- `retry` runs a failed turn again in its own session; `resend` sends a
 stale-dead request again in a fresh session. -/
 inductive ReissueKind where

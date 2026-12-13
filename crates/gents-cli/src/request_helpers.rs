@@ -45,9 +45,10 @@ where
         timeout_secs,
         poll_secs,
     };
-    let (row, output) = gents_session::operations::request::wait(access, input, progress)
-        .await
-        .map_err(OperationFailure::from)?;
+    let (row, output) =
+        gents_session::operations::request::wait(access, input, &mut None, progress)
+            .await
+            .map_err(OperationFailure::from)?;
     request_output_envelope(&row, output)
 }
 

@@ -8,7 +8,7 @@ namespace Identity.HeldAudience
 deriving instance Lean.ToJson for Held, Change, Refusal, Answer, Told, UnitStage, Recovery,
   Advertised, Reconciled
 
-attribute [conformance_function] change resend refusalOf told resendUnit rereadBeforeRequestBound
+attribute [conformance_function] change resend refusalOf remintQuery told resendUnit rereadBeforeRequestBound
   recovery reconcile recordChange
 
 end Identity.HeldAudience

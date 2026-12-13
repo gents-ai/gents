@@ -656,6 +656,11 @@ lean_map!(LeanRequestError => RequestOperationError {
         request_id: "r-1".into(),
         reason: "cycle",
     },
+    ReceiptUnavailable => RequestOperationError::ReceiptUnavailable {
+        request_id: "r-1".into(),
+        session_id: "s-1".into(),
+        source: boxed_error(),
+    },
     ReceiptMismatch => RequestOperationError::ReceiptMismatch {
         request_id: "r-1".into(),
         reason: "digest",

@@ -23,6 +23,10 @@ fn main() {
     let gents_server::CliExit { stderr, result } =
         gents_server::run_cli(gents_store::local::crdt_extension::CrdtExtensions::none());
     if let Err(error) = &result {
+        if let Some(code) = gents_server::wait_stopped_exit_code(error.as_ref()) {
+            stderr.write(&error.to_string());
+            std::process::exit(code);
+        }
         tracing::error!(error = %format!("{error:#}"), "gents exited with an error");
         if let Some(code) = gents_server::refused_exit_code(error.as_ref()) {
             stderr.write(&format!("Error: {error:#}"));
