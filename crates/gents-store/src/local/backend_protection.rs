@@ -117,6 +117,8 @@ pub enum BackendProtectionError {
     DeviceGroup(#[source] Box<crate::config_client::DeviceGroupReadError>),
     #[error(transparent)]
     DocumentAcp(#[from] DocumentAcpError),
+    #[error("reconciling deferred tool permissions during startup failed")]
+    ToolPermissionReconciliation(#[source] Box<crate::config_client::ConfigClientError>),
 }
 
 impl From<crate::config_client::DeviceGroupReadError> for BackendProtectionError {
@@ -1166,11 +1168,20 @@ impl PreflightProtectedBackendStore<'_> {
         }
         let data = self.store.data.clone();
         let started = self
-            .start_node_with_plugins(key, runtime, configure, policy, plugins)
+            .start_node_with_plugins(key, runtime.clone(), configure, policy, plugins)
             .await?;
         if let Err(error) = crate::node_extension::attach_all(&started.0, &extensions) {
             let _ = close_temporary_node(started.0, &data).await;
             return Err(error.into());
+        }
+        if let Err(error) =
+            crate::config_client::reconcile_tool_permissions_as_node(&started.0, runtime.as_ref())
+                .await
+        {
+            let _ = close_temporary_node(started.0, &data).await;
+            return Err(BackendProtectionError::ToolPermissionReconciliation(
+                Box::new(error),
+            ));
         }
         Ok(started)
     }

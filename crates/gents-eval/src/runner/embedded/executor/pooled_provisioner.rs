@@ -181,6 +181,18 @@ impl PooledTenantProvisioner for MultiTenantProvisioner {
             wave_prepared.push((spec.trial_id.clone(), prepared));
         }
 
+        gents_store::config_client::reconcile_tool_permissions_as_node(
+            &ctx.home.node,
+            ctx.home.node_identity.as_ref(),
+        )
+        .await
+        .with_context(|| {
+            format!(
+                "reconciling deferred tenant tool permissions for wave {}",
+                ctx.wave_id
+            )
+        })?;
+
         let mut map = self.prepared_guard();
         for (trial_id, prepared) in wave_prepared {
             map.insert((ctx.wave_id.to_owned(), trial_id), prepared);
