@@ -179,6 +179,12 @@ fn wrapped(wrapper: &str, failure: AccessFailure, erasure: Erasure) -> AccessCla
         "tenant_error_store" => {
             classify_erased(erasure, crate::identity::TenantError::Store(access))
         }
+        "backend_protection_error_tool_permission_reconciliation" => classify_erased(
+            erasure,
+            crate::local::backend_protection::BackendProtectionError::ToolPermissionReconciliation(
+                boxed(),
+            ),
+        ),
         other => panic!(
             "store owner variant {other} has no constructor here; add it with its \
              `AccessClassification.StoreWrapper` constructor"

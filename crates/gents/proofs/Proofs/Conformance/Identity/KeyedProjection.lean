@@ -3,9 +3,9 @@ import Proofs.Conformance.Family
 
 namespace Identity.KeyedProjection
 
-deriving instance Lean.ToJson for MutationCollection, ProjectionMode, AgentProjectionDispatch
+deriving instance Lean.ToJson for MutationCollection, ProjectionMode, ProjectionActorAuthority, AgentProjectionDispatch
 
-attribute [conformance_function] projectionMode agentProjectionDispatch
+attribute [conformance_function] projectionMode agentProjectionDispatch fullReconcileDefers
 
 /-- One Agent fixture row in an `affectedAgents` conformance scenario. -/
 structure AgentFixture where

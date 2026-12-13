@@ -1984,3 +1984,393 @@ async fn tenant_engineer_pooled_tools_agent_catalog_and_isolation() {
 
     home.store.node.shutdown().await.expect("shutdown home");
 }
+
+/// Regression for crash-recovery / reopen with deferred tenant tool-permission
+/// projections (`Identity.KeyedProjection.agentProjectionDispatch` and
+/// `Identity.KeyedProjection.fullReconcileDefers`):
+/// 1. When a `TenantUser` updates a tenant-scoped `Tools` document adding new
+///    NAC-projected capabilities (`DocumentDelete`) and the store closes and
+///    reopens WITHOUT calling `reconcile_tool_permissions_as_node` first,
+///    actorless `open_database` `reconcile()` MUST NOT fail with
+///    `source projection requires an authorized actor`, and post-open runtime
+///    reconciliation converges the tenant agent's NAC permissions cleanly while
+///    preserving `TenantToolsCeiling` (zero DDL).
+/// 2. When a `TenantUser` deletes the sole tenant agent on the node and the
+///    store closes and reopens WITHOUT calling `reconcile_tool_permissions_as_node`
+///    first, actorless `open_database` `reconcile()` MUST NOT attempt to sweep
+///    and fail, and post-open runtime reconciliation revokes its NAC grants.
+#[nuclei::test]
+async fn deferred_tenant_tool_projection_survives_crash_reopen_and_converges() {
+    use std::sync::Arc;
+
+    use gents_store::collection::Collection;
+    use gents_store::config_client::NodePermission;
+    use gents_store::test_support::TestStore;
+    use serde_json::json;
+
+    let store = TestStore::start_with_tool_policy(
+        "mt-reopen-recovery",
+        Extensions::none(),
+        Arc::new(gents_tools::surface::ToolCeiling::meta_only()),
+    )
+    .await;
+    let mut home = SignedHome::enroll(store, "mt-reopen-recovery-operator").await;
+    let node_did = home.node_did().to_owned();
+    let runtime_access = ConfigAccess::local_as(
+        home.store.node.clone(),
+        identity::Did::new(&node_did).expect("valid node DID"),
+    );
+
+    let owner_a = test_identity("mt-reopen-owner-a");
+    let tenant_a = create_tenant(
+        &home.user_access,
+        &runtime_access,
+        &node_did,
+        "tenant-a",
+        "Tenant A",
+        owner_a.did(),
+        false,
+    )
+    .await
+    .expect("create tenant-a");
+
+    let node_plan = gents_documents::DesiredStateApplyPlan::new(vec![
+        gents_documents::DesiredStateApplyDocument {
+            collection: Collection::InferenceBackend,
+            add: json!({
+                "node_did": node_did,
+                "backend_id": "shared-backend",
+                "name": "Shared Backend",
+                "provider_kind": "OpenAiCompatible",
+                "endpoint": "http://127.0.0.1:11434/v1",
+                "auth": { "kind": "api_key", "key": "sk-test-reopen" },
+                "max_concurrent": 2,
+            }),
+            update: json!({
+                "node_did": node_did,
+                "backend_id": "shared-backend",
+                "name": "Shared Backend",
+                "provider_kind": "OpenAiCompatible",
+                "endpoint": "http://127.0.0.1:11434/v1",
+                "auth": { "kind": "api_key", "key": "sk-test-reopen" },
+                "max_concurrent": 2,
+            }),
+        },
+    ])
+    .expect("shared backend plan");
+    home.user_access
+        .transact_write("test.mt_reopen.backend", |txn| {
+            let plan = &node_plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("install shared backend");
+    let backend_meta_resp = home
+        .user_access
+        .execute(
+            r#"{ InferenceBackendMetadata(filter: { backend_id: { _eq: "shared-backend" } }, limit: 1) { _docID } }"#,
+        )
+        .await
+        .expect("query InferenceBackendMetadata");
+    let backend_meta_doc =
+        graphql_rows_from_response(&backend_meta_resp, "InferenceBackendMetadata")[0]["_docID"]
+            .as_str()
+            .expect("backend metadata _docID")
+            .to_owned();
+    grant_shared_backend_to_tenant(
+        &home.user_access,
+        &backend_meta_doc,
+        &tenant_a.tenant_doc_id,
+    )
+    .await
+    .expect("grant shared backend to tenant-a");
+
+    let clerk_binding =
+        gents_store::identity::provision_agent_identity(home.store.node_identity.as_ref())
+            .expect("provision clerk");
+    let clerk_did = identity::Did::new(&clerk_binding.agent_did).expect("valid clerk DID");
+
+    // Seed clerk under runtime_access so baseline NAC is converged, with NO
+    // DocumentDelete-granting tools selected yet.
+    let initial_plan = gents_documents::DesiredStateApplyPlan::new(
+        vec![
+            (
+                Collection::InferenceSampling,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": "tenant-a",
+                    "sampling_id": "sampling-a",
+                    "temperature": 0.2,
+                }),
+            ),
+            (
+                Collection::InferenceExecution,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": "tenant-a",
+                    "execution_id": "execution-a",
+                    "max_turns": 10,
+                }),
+            ),
+            (
+                Collection::InferenceProfile,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": "tenant-a",
+                    "profile_id": "prof-a",
+                    "backend_id": "shared-backend",
+                    "model_name": "test-model",
+                    "sampling_id": "sampling-a",
+                    "execution_id": "execution-a",
+                }),
+            ),
+            (
+                Collection::Tools,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": "tenant-a",
+                    "tools_id": "clerk-tools",
+                    "display_name": "Clerk Initial Tools",
+                    "datastore": { "enable_defra_query": true },
+                }),
+            ),
+            (
+                Collection::AgentContext,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": "tenant-a",
+                    "context_id": "clerk-ctx",
+                    "system_prompt": "Tenant A clerk",
+                    "tools_id": "clerk-tools",
+                }),
+            ),
+            (
+                Collection::Agent,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": "tenant-a",
+                    "agent_did": clerk_binding.agent_did,
+                    "creation_nonce": clerk_binding.creation_nonce,
+                    "display_name": "Clerk",
+                    "context_id": "clerk-ctx",
+                    "inference_profile_id": "prof-a",
+                    "enabled": true,
+                }),
+            ),
+        ]
+        .into_iter()
+        .map(
+            |(collection, doc)| gents_documents::DesiredStateApplyDocument {
+                collection,
+                add: doc.clone(),
+                update: doc,
+            },
+        )
+        .collect(),
+    )
+    .expect("initial clerk plan");
+    runtime_access
+        .transact_write("test.mt_reopen.seed_clerk", |txn| {
+            let plan = &initial_plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("seed tenant-a clerk");
+
+    assert!(
+        home.store
+            .node
+            .nac_manager()
+            .check_permission(&clerk_did, NodePermission::DocumentUpdate)
+            .await
+            .expect("check baseline DocumentUpdate"),
+        "seeded tenant clerk must hold baseline DocumentUpdate"
+    );
+    assert!(
+        !home
+            .store
+            .node
+            .nac_manager()
+            .check_permission(&clerk_did, NodePermission::DocumentDelete)
+            .await
+            .expect("check absent DocumentDelete before Tools update"),
+        "clerk must not hold DocumentDelete before Tools update"
+    );
+
+    // 1. TenantUser updates `clerk-tools` to enable `self_config` (`tools` +
+    //    `automation`) AND attempts `enable_schema_tool: true` (must be clamped
+    //    by `TenantToolsCeiling` during post-reopen reconciliation). Deliberately
+    //    do NOT call `reconcile_tool_permissions_as_node` before crashing!
+    let owner_a_access = home.store.client_access(&owner_a);
+    let tools_update = json!({
+        "node_did": node_did,
+        "tenant_id": "tenant-a",
+        "tools_id": "clerk-tools",
+        "display_name": "Clerk Updated Tools",
+        "datastore": { "enable_defra_query": true },
+        "built_ins": { "enable_schema_tool": true },
+        "self_config": {
+            "enable_self_config": true,
+            "self_config_categories": ["agent", "tools", "automation"],
+        },
+    });
+    let tools_update_plan = gents_documents::DesiredStateApplyPlan::new(vec![
+        gents_documents::DesiredStateApplyDocument {
+            collection: Collection::Tools,
+            add: tools_update.clone(),
+            update: tools_update,
+        },
+    ])
+    .expect("tools update plan");
+    owner_a_access
+        .transact_write("test.mt_reopen.deferred_tools_update", |txn| {
+            let plan = &tools_update_plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("TenantUser Tools update must defer cleanly");
+
+    assert!(
+        !home
+            .store
+            .node
+            .nac_manager()
+            .check_permission(&clerk_did, NodePermission::DocumentDelete)
+            .await
+            .expect("check deferred DocumentDelete prior to crash"),
+        "DocumentDelete must remain deferred until runtime-node reconciliation"
+    );
+
+    // Actorless `reconcile_document_projector()` (the exact hook `open_database`
+    // runs) MUST succeed without failing or minting unauthorized NAC edges.
+    home.store
+        .node
+        .database()
+        .reconcile_document_projector()
+        .await
+        .expect("actorless reconcile must defer pending tenant projection without error");
+    assert!(
+        !home
+            .store
+            .node
+            .nac_manager()
+            .check_permission(&clerk_did, NodePermission::DocumentDelete)
+            .await
+            .expect("check DocumentDelete after actorless reconcile"),
+        "actorless reconcile must never mint unauthorized NAC edges"
+    );
+
+    // Drop every external Arc<Node> clone before crash-reopen.
+    drop(runtime_access);
+    drop(owner_a_access);
+
+    // Simulate hard crash & reopen WITHOUT calling reconcile_tool_permissions_as_node first.
+    home.store
+        .simulate_process_crash()
+        .await
+        .expect("reopening a store with deferred tenant Tools update must succeed");
+
+    // Post-open startup reconciliation must have converged DocumentDelete while
+    // keeping every `TENANT_FORBIDDEN_SCHEMA_PERMISSIONS` entry strictly denied
+    // even though `enable_schema_tool: true` was stored in `clerk-tools`.
+    assert!(
+        home.store
+            .node
+            .nac_manager()
+            .check_permission(&clerk_did, NodePermission::DocumentDelete)
+            .await
+            .expect("check converged DocumentDelete after reopen"),
+        "post-open runtime reconciliation must converge deferred DocumentDelete"
+    );
+    for &forbidden in
+        gents_store::local::tool_permission_projection::TENANT_FORBIDDEN_SCHEMA_PERMISSIONS
+    {
+        assert!(
+            !home
+                .store
+                .node
+                .nac_manager()
+                .check_permission(&clerk_did, forbidden)
+                .await
+                .expect("check forbidden DDL after reopen"),
+            "tenant clerk must never hold {forbidden:?} after reopen"
+        );
+    }
+
+    // 2. TenantUser deletes the SOLE tenant agent on the node and crashes BEFORE
+    //    `reconcile_tool_permissions_as_node` runs. Reopen must succeed (must NOT
+    //    try to sweep inside actorless `open_database`) and post-open reconciliation
+    //    must revoke every NAC grant of the deleted tenant agent.
+    let owner_a_access = home.store.client_access(&owner_a);
+    gents_documents::operations::delete::delete(
+        &owner_a_access,
+        "test.mt_reopen.deferred_delete",
+        &node_did,
+        &[(Collection::Agent, clerk_binding.agent_did.clone())],
+        gents_protocol::operations::document::OperationActor::User,
+        None,
+        &gents_inference::resolved::ProviderProfilePolicy,
+    )
+    .await
+    .expect("TenantUser delete Agent must defer cleanly");
+    assert!(
+        home.store
+            .node
+            .nac_manager()
+            .check_permission(&clerk_did, NodePermission::DocumentUpdate)
+            .await
+            .expect("check DocumentUpdate still present before crash-reopen"),
+        "revocation must remain deferred until runtime-node reconciliation"
+    );
+    home.store
+        .node
+        .database()
+        .reconcile_document_projector()
+        .await
+        .expect("actorless reconcile with 0 live tenant agents and prior deferred marker must not sweep");
+    drop(owner_a_access);
+
+    home.store
+        .simulate_process_crash()
+        .await
+        .expect("reopening a store with deferred tenant Agent deletion must succeed");
+
+    for revoked in [
+        NodePermission::DocumentUpdate,
+        NodePermission::DocumentDelete,
+    ] {
+        assert!(
+            !home
+                .store
+                .node
+                .nac_manager()
+                .check_permission(&clerk_did, revoked)
+                .await
+                .expect("check revoked permission after crash-reopen"),
+            "post-open reconciliation must revoke {revoked:?} for deleted tenant agent"
+        );
+    }
+
+    home.store.node.shutdown().await.expect("shutdown home");
+}

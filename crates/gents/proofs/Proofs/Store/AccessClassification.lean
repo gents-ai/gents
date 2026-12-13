@@ -309,11 +309,12 @@ inductive StoreWrapper where
   | ownGrantErrorUnanswered
   | hostAdmissionErrorConfig
   | tenantErrorStore
+  | backendProtectionErrorToolPermissionReconciliation
   deriving DecidableEq, Repr
 
 def StoreWrapper.holding : StoreWrapper → Holding
   | .packEvidenceErrorConfig | .grantSetErrorGrant | .grantSetErrorRollback
-  | .grantSetErrorRevoke => .boxed
+  | .grantSetErrorRevoke | .backendProtectionErrorToolPermissionReconciliation => .boxed
   | _ => .sourced
 
 def StoreWrapper.wrap (wrapper : StoreWrapper) (failure : Failure) : Error :=

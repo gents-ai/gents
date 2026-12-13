@@ -88,6 +88,34 @@ theorem ready_document_mutation_is_keyed (c : MutationCollection) (relevant : c 
     projectionMode c true true ≠ .skip ∧ projectionMode c true true ≠ .fullReconcile := by
   cases c <;> simp_all [projectionMode]
 
+/-- The NAC source-projection authority of the transaction running
+`ToolPermissionProjection`.
+
+External premise (`defradb.rs` `db/src/document_projection.rs`,
+`DocumentMutationContext::change_source_permission`):
+- Actorless transactions (`projection_actor() == None`, including startup
+  `reconcile()` during `open_database` and P2P merges) CANNOT mint or revoke
+  NAC source edges; DefraDB refuses any changing edge with
+  `storage::corekv::Error::ProjectionPermissionDenied`
+  (`"source projection requires an authorized actor; use an explicit owner-authorized repair"`).
+- Authenticated actors without NAC relation administration (such as a
+  `TenantUser`, `TenantEngineer`, or unprivileged user) are likewise refused on
+  any changing source edge.
+- Only an authenticated actor holding NAC relation administration (the hosting
+  runtime node key, node owner/admin, or an actor holding both
+  `add-nac-relation` and `delete-nac-relation`) can stage NAC source edges
+  inline. -/
+inductive ProjectionActorAuthority where
+  | actorless
+  | unauthorizedActor
+  | nacAuthorizedActor
+  deriving BEq, DecidableEq, Repr
+
+def ProjectionActorAuthority.canProjectNac : ProjectionActorAuthority → Bool
+  | .actorless => false
+  | .unauthorizedActor => false
+  | .nacAuthorizedActor => true
+
 /-- Whether `ToolPermissionProjection` stages NAC source-edge mutations inline
 inside the mutating actor's transaction (`applyInline`) or defers projection of
 an explicitly tenant-scoped agent (`tenant_id != ""` and not
@@ -97,34 +125,73 @@ an explicitly tenant-scoped agent (`tenant_id != ""` and not
 Decision:
 - Un-tenanted / node-tier agents (`tenantScoped = false`, including any
   un-tenanted agent created by an unprivileged user) ALWAYS project inline
-  under the mutating actor's NAC authority, preserving `GrantSets.admits`,
-  `household_managed_tool_identity`, and `household_own_tool_edit`.
-- Explicitly tenant-scoped agents (`tenantScoped = true`) project inline when
-  the mutating actor holds NAC relation administration (such as the hosting
-  runtime node key, an identity-less runtime reconciliation, or a node admin),
-  and defer to durable runtime-node reconciliation when the mutating actor is
-  a tenant-scoped actor holding zero `add-nac-relation` / `delete-nac-relation`
-  (`Identity.Tenant.tenantMemberNacPermissions` and
-  `Identity.Tenant.tenantEngineerNacPermissions`). -/
+  under the transaction's NAC authority, preserving `GrantSets.admits`,
+  `household_managed_tool_identity`, `household_own_tool_edit`, and refusing
+  actorless restoration of missing node-tier sources.
+- Explicitly tenant-scoped agents (`tenantScoped = true`) project inline only
+  when the transaction runs under an authenticated NAC-authorized actor
+  (`nacAuthorizedActor`, such as the hosting runtime node key or a node admin).
+  Both unprivileged tenant actors (`unauthorizedActor`, holding zero
+  `add-nac-relation` / `delete-nac-relation` per
+  `Identity.Tenant.tenantMemberNacPermissions` and
+  `Identity.Tenant.tenantEngineerNacPermissions`) and identity-less transactions
+  (`actorless`, such as startup `reconcile()` during `open_database` or P2P
+  merges) defer to durable runtime-node reconciliation so `open_database` never
+  attempts an unauthorized NAC source-edge mutation. -/
 inductive AgentProjectionDispatch where
   | applyInline
   | deferToRuntimeNode
   deriving BEq, DecidableEq, Repr
 
-def agentProjectionDispatch (tenantScoped actorCanProjectNac : Bool) :
+def agentProjectionDispatch (tenantScoped : Bool) (actor : ProjectionActorAuthority) :
     AgentProjectionDispatch :=
-  if tenantScoped && !actorCanProjectNac then .deferToRuntimeNode else .applyInline
+  if tenantScoped && !actor.canProjectNac then .deferToRuntimeNode else .applyInline
 
-theorem node_tier_always_projects_inline (actorCanProjectNac : Bool) :
-    agentProjectionDispatch false actorCanProjectNac = .applyInline := by
+theorem node_tier_always_projects_inline (actor : ProjectionActorAuthority) :
+    agentProjectionDispatch false actor = .applyInline := by
   simp [agentProjectionDispatch]
 
 theorem nac_authorized_actor_always_projects_inline (tenantScoped : Bool) :
-    agentProjectionDispatch tenantScoped true = .applyInline := by
-  simp [agentProjectionDispatch]
+    agentProjectionDispatch tenantScoped .nacAuthorizedActor = .applyInline := by
+  simp [agentProjectionDispatch, ProjectionActorAuthority.canProjectNac]
 
 theorem tenant_actor_defers_tenant_agent_projection :
-    agentProjectionDispatch true false = .deferToRuntimeNode := rfl
+    agentProjectionDispatch true .unauthorizedActor = .deferToRuntimeNode := rfl
+
+theorem actorless_reconcile_defers_tenant_agent_projection :
+    agentProjectionDispatch true .actorless = .deferToRuntimeNode := rfl
+
+/-- Whether full reconciliation (`ToolPermissionProjection::update`) must defer
+sweeping unwanted NAC sources and rebuilding the projection index, recording
+`deferred/full` for post-open hosting runtime-node reconciliation instead.
+
+When `actor.canProjectNac = false` (including actorless startup `reconcile()`
+during `open_database`), any live tenant-scoped agent OR any pre-existing
+deferred marker (such as a deleted tenant agent whose revocation did not run
+before a crash) means Acpstore may not match the desired tenant state yet;
+sweeping unwanted sources would attempt an unauthorized NAC deletion and fail
+`open_database`, and rebuilding the index would erase pending deferred markers.
+Un-tenanted homes with no prior deferred markers do not defer, preserving
+strict actorless verification of node-tier sources. -/
+def fullReconcileDefers (actor : ProjectionActorAuthority)
+    (hasTenantAgent hasPriorDeferred : Bool) : Bool :=
+  !actor.canProjectNac && (hasTenantAgent || hasPriorDeferred)
+
+theorem nac_authorized_full_reconcile_never_defers
+    (hasTenantAgent hasPriorDeferred : Bool) :
+    fullReconcileDefers .nacAuthorizedActor hasTenantAgent hasPriorDeferred = false := by
+  simp [fullReconcileDefers, ProjectionActorAuthority.canProjectNac]
+
+theorem actorless_reconcile_defers_with_tenant_agent (hasPriorDeferred : Bool) :
+    fullReconcileDefers .actorless true hasPriorDeferred = true := by
+  simp [fullReconcileDefers, ProjectionActorAuthority.canProjectNac]
+
+theorem actorless_reconcile_defers_with_prior_deferred (hasTenantAgent : Bool) :
+    fullReconcileDefers .actorless hasTenantAgent true = true := by
+  simp [fullReconcileDefers, ProjectionActorAuthority.canProjectNac]
+
+theorem actorless_node_tier_only_reconcile_does_not_defer :
+    fullReconcileDefers .actorless false false = false := rfl
 
 /-! ### Keyed vs. full projection equivalence -/
 

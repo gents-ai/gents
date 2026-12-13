@@ -66,6 +66,23 @@ pub(crate) enum ProjectionMode {
     KeyedDatastoreToolSurface,
 }
 
+/// NAC source-projection authority of the transaction running
+/// `ToolPermissionProjection` (Lean
+/// `Identity.KeyedProjection.ProjectionActorAuthority`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ProjectionActorAuthority {
+    Actorless,
+    UnauthorizedActor,
+    NacAuthorizedActor,
+}
+
+impl ProjectionActorAuthority {
+    pub(crate) fn can_project_nac(self) -> bool {
+        matches!(self, Self::NacAuthorizedActor)
+    }
+}
+
 /// Whether a single Agent's NAC source-edge mutations apply inline inside the
 /// mutating actor's transaction or defer to hosting runtime-node reconciliation
 /// (Lean `Identity.KeyedProjection.AgentProjectionDispatch`).
@@ -80,13 +97,25 @@ pub(crate) enum AgentProjectionDispatch {
 /// `Identity.KeyedProjection.agentProjectionDispatch`).
 pub(crate) fn agent_projection_dispatch(
     tenant_scoped: bool,
-    actor_can_project_nac: bool,
+    actor: ProjectionActorAuthority,
 ) -> AgentProjectionDispatch {
-    if tenant_scoped && !actor_can_project_nac {
+    if tenant_scoped && !actor.can_project_nac() {
         AgentProjectionDispatch::DeferToRuntimeNode
     } else {
         AgentProjectionDispatch::ApplyInline
     }
+}
+
+/// Choose whether full reconciliation defers sweeping unwanted NAC sources and
+/// rebuilding the projection index, recording `deferred/full` for hosting
+/// runtime-node reconciliation instead (Lean
+/// `Identity.KeyedProjection.fullReconcileDefers`).
+pub(crate) fn full_reconcile_defers(
+    actor: ProjectionActorAuthority,
+    has_tenant_agent: bool,
+    has_prior_deferred: bool,
+) -> bool {
+    !actor.can_project_nac() && (has_tenant_agent || has_prior_deferred)
 }
 
 /// Choose whether `project(collection, doc_id)` skips, runs full reconciliation,
@@ -1064,21 +1093,19 @@ impl ToolPermissionProjection {
         Ok(surfaces)
     }
 
-    async fn actor_can_project_nac(
+    async fn projection_actor_authority(
         &self,
         ctx: &db::DocumentMutationContext<'_>,
         store: &acp::zanzibar::store::TransactionZanzibarStore,
-    ) -> Result<bool> {
+    ) -> Result<ProjectionActorAuthority> {
         let Some(actor_str) = ctx.view.projection_actor() else {
-            // Identity-less projections (startup `reconcile()` and P2P merges)
-            // run as the hosting runtime node (`transport_publication.rs`).
-            return Ok(true);
+            return Ok(ProjectionActorAuthority::Actorless);
         };
         if actor_str == self.node.as_str() {
-            return Ok(true);
+            return Ok(ProjectionActorAuthority::NacAuthorizedActor);
         }
         let Ok(actor_did) = identity::Did::new(actor_str) else {
-            return Ok(false);
+            return Ok(ProjectionActorAuthority::UnauthorizedActor);
         };
         let subject = Subject::Entity(actor_did);
         for relation in [acp::nac::OWNER_RELATION, acp::nac::ADMIN_RELATION] {
@@ -1093,7 +1120,7 @@ impl ToolPermissionProjection {
                 .await
                 .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?
             {
-                return Ok(true);
+                return Ok(ProjectionActorAuthority::NacAuthorizedActor);
             }
         }
         let has_add = store
@@ -1107,7 +1134,7 @@ impl ToolPermissionProjection {
             .await
             .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?;
         if !has_add {
-            return Ok(false);
+            return Ok(ProjectionActorAuthority::UnauthorizedActor);
         }
         let has_delete = store
             .has_relationship(
@@ -1119,7 +1146,11 @@ impl ToolPermissionProjection {
             )
             .await
             .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?;
-        Ok(has_delete)
+        Ok(if has_delete {
+            ProjectionActorAuthority::NacAuthorizedActor
+        } else {
+            ProjectionActorAuthority::UnauthorizedActor
+        })
     }
 
     async fn evaluate_agent_keyed(
@@ -1224,7 +1255,7 @@ impl ToolPermissionProjection {
         let store = Arc::new(acp::zanzibar::store::TransactionZanzibarStore::new(
             ctx.view.sibling(Namespace::Acpstore),
         ));
-        let actor_can_project = self.actor_can_project_nac(ctx, &store).await?;
+        let actor_authority = self.projection_actor_authority(ctx, &store).await?;
         let mut verifier = PointSubjectCache::new(
             &store,
             self.node.as_str(),
@@ -1240,12 +1271,11 @@ impl ToolPermissionProjection {
                 .await?;
             let tenant_scoped = doc_tenant_bounded
                 .unwrap_or_else(|| prior.as_ref().is_some_and(|entry| entry.tenant_scoped));
-            if agent_projection_dispatch(tenant_scoped, actor_can_project)
+            if agent_projection_dispatch(tenant_scoped, actor_authority)
                 == AgentProjectionDispatch::DeferToRuntimeNode
             {
-                // Tenant-scoped actors hold zero NAC relation-mutation authority
-                // (`Identity.Tenant.tenantMemberNacPermissions` /
-                // `tenantEngineerNacPermissions`); durably record the deferred
+                // Tenant-scoped actors and actorless projections hold no NAC
+                // relation-mutation authority; durably record the deferred
                 // agent in Systemstore while keeping the index reflecting actual
                 // NAC state so runtime-node reconciliation converges cleanly.
                 self.index.mark_deferred_agent(system, agent_doc).await?;
@@ -1427,26 +1457,33 @@ impl ToolPermissionProjection {
         let store = Arc::new(acp::zanzibar::store::TransactionZanzibarStore::new(
             view.sibling(Namespace::Acpstore),
         ));
-        let actor_can_project = self.actor_can_project_nac(ctx, &store).await?;
+        let actor_authority = self.projection_actor_authority(ctx, &store).await?;
+        let has_prior_deferred =
+            !actor_authority.can_project_nac() && self.index.has_any_deferred(&system).await?;
         let mut desired: BTreeMap<&'static str, BTreeMap<String, String>> = BTreeMap::new();
         let mut plugin_desired: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
         let mut evaluated_agents = Vec::new();
-        let mut deferred_any_tenant_agent = false;
+        let mut has_tenant_agent = false;
         // Agent rows are read by field: the projection serves Agents whose rows
         // omit inference_profile_id, which the typed reference owner rejects.
         for doc in agents {
             let (agent_doc, value) = row(doc)?;
+            if field(&value, "node_did") != Some(node) {
+                continue;
+            }
             let agent_tenant = tenant_key(&value);
             let tenant_scoped = is_tenant_bounded_agent_row(&value);
+            if tenant_scoped {
+                has_tenant_agent = true;
+            }
+            if agent_projection_dispatch(tenant_scoped, actor_authority)
+                == AgentProjectionDispatch::DeferToRuntimeNode
+            {
+                continue;
+            }
             let tenant_bounded = self
                 .agent_is_tenant_bounded_acp(view, &system, &store, &agent_doc, &value)
                 .await?;
-            if agent_projection_dispatch(tenant_scoped, actor_can_project)
-                == AgentProjectionDispatch::DeferToRuntimeNode
-            {
-                deferred_any_tenant_agent = true;
-                continue;
-            }
             let empty_surfaces = Vec::new();
             let resolved_ids = field(&value, "context_id")
                 .and_then(|cid| context_by_id.get(&(agent_tenant.clone(), cid.to_owned())))
@@ -1490,6 +1527,8 @@ impl ToolPermissionProjection {
             }
             evaluated_agents.push((agent_doc, evaluated));
         }
+        let defer_full =
+            full_reconcile_defers(actor_authority, has_tenant_agent, has_prior_deferred);
         let mut cache = SubjectCache::new(
             &store,
             #[cfg(any(test, feature = "test-fixtures"))]
@@ -1497,10 +1536,10 @@ impl ToolPermissionProjection {
             #[cfg(any(test, feature = "test-fixtures"))]
             &self.zanzibar_total_reads,
         );
-        self.reconcile_tool_sources_full(ctx, &mut cache, desired, !deferred_any_tenant_agent)
+        self.reconcile_tool_sources_full(ctx, &mut cache, desired, !defer_full)
             .await?;
         let active_roots = self.update_plugins(ctx, &mut cache, plugin_desired).await?;
-        if deferred_any_tenant_agent {
+        if defer_full {
             self.index.mark_deferred_full(&system).await?;
         } else {
             self.rebuild_index(
@@ -2021,12 +2060,13 @@ mod tests {
 
     use acp::{NodePermission, Subject};
     use gents_lean_vocab::families::identity_keyed_projection_agent_projection_dispatch as dispatch_family;
+    use gents_lean_vocab::families::identity_keyed_projection_full_reconcile_defers as full_defer_family;
     use gents_lean_vocab::families::identity_keyed_projection_projection_mode as keyed_family;
     use storage::namespace::Namespace;
 
     use super::{
-        agent_projection_dispatch, projection_mode, AgentProjectionDispatch, MutationCollection,
-        ProjectionMode, SubjectCache,
+        agent_projection_dispatch, full_reconcile_defers, projection_mode, AgentProjectionDispatch,
+        MutationCollection, ProjectionActorAuthority, ProjectionMode, SubjectCache,
     };
 
     #[test]
@@ -2038,8 +2078,19 @@ mod tests {
 
     #[test]
     fn agent_projection_dispatch_matches_the_lean_model() {
-        dispatch_family::replay::<AgentProjectionDispatch>(|input| {
-            agent_projection_dispatch(input.tenant_scoped, input.actor_can_project_nac)
+        dispatch_family::replay::<AgentProjectionDispatch, ProjectionActorAuthority>(|input| {
+            agent_projection_dispatch(input.tenant_scoped, input.actor)
+        });
+    }
+
+    #[test]
+    fn full_reconcile_defers_matches_the_lean_model() {
+        full_defer_family::replay::<ProjectionActorAuthority>(|input| {
+            full_reconcile_defers(
+                input.actor,
+                input.has_tenant_agent,
+                input.has_prior_deferred,
+            )
         });
     }
 

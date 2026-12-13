@@ -94,7 +94,7 @@ fn write_tenant_engineer_pack(dir: &Path) {
                     },
                     "self_config": {
                         "enable_self_config": true,
-                        "self_config_categories": ["agent", "tools", "automation", "policy"]
+                        "self_config_categories": ["agent", "tools"]
                     }
                 }
             ]
@@ -139,7 +139,10 @@ async fn pooled_wave_tenant_engineer_fixtures_self_config_and_oracle_pass() {
                             "argv": ["tools", "update"],
                             "set": {
                                 "display_name": "Tenant A Updated Tools",
-                                "built_ins": { "enable_goal_tools": true }
+                                "built_ins": {
+                                    "enable_goal_tools": true,
+                                    "enable_goal_creation": true
+                                }
                             }
                         })
                         .to_string(),
@@ -217,7 +220,10 @@ async fn pooled_wave_tenant_engineer_fixtures_self_config_and_oracle_pass() {
                             "argv": ["tools", "update"],
                             "set": {
                                 "display_name": "Tenant B Updated Tools",
-                                "built_ins": { "enable_goal_tools": true }
+                                "built_ins": {
+                                    "enable_goal_tools": true,
+                                    "enable_goal_creation": true
+                                }
                             }
                         })
                         .to_string(),
@@ -278,6 +284,10 @@ async fn pooled_wave_tenant_engineer_fixtures_self_config_and_oracle_pass() {
                         "display_name": "Fixture-Updated Tenant Engineer Tools",
                         "datastore": {
                             "enable_defra_query": true
+                        },
+                        "built_ins": {
+                            "enable_goal_tools": true,
+                            "enable_goal_creation": true
                         },
                         "self_config": {
                             "enable_self_config": true,
@@ -564,4 +574,333 @@ async fn pooled_wave_tenant_engineer_fixtures_self_config_and_oracle_pass() {
             .any(|v| v.to_string().contains("Tenant B Updated Tools")),
         "expected Tenant B Tools update receipt in tool transcript"
     );
+}
+
+/// Regression for pooled wave bootstrap close-and-reopen when a tenant fixture
+/// updates `Tools` with new NAC-projected capabilities (`schedules-and-callbacks`
+/// `clerk-tools` pattern): `prepare_wave_home` converges the new `DocumentDelete`
+/// permission BEFORE closing the bootstrap home, AND reopening the wave DB
+/// preserves converged permissions with zero DDL permissions.
+#[nuclei::test]
+async fn pooled_wave_tenant_tools_fixture_survives_bootstrap_close_and_reopen() {
+    use gents_eval::runner::cluster::{
+        PooledTenantProvisioner, PooledWaveSpec, WaveBootstrapContext,
+    };
+    use gents_eval::runner::embedded::executor::MultiTenantProvisioner;
+    use gents_eval::runner::executor::{
+        FixtureDocument, InferenceBinding, TrialFixtures, TrialSpec,
+    };
+    use gents_pack::pack::{declared_paths, digest_declared_assets, PackManifest};
+    use gents_store::local::tool_permission_projection::TENANT_FORBIDDEN_SCHEMA_PERMISSIONS;
+
+    support::init_test_tracing();
+
+    let dirs = tempfile::tempdir().unwrap();
+    let pack_dir = dirs.path().join("pack");
+    // Base pack grants NO `DocumentDelete` (`datastore` read-only, no `self_config`
+    // or `enable_goal_creation`), so only the tenant `Tools` fixture can grant it.
+    let prompt_dir = pack_dir.join("agents/clerk");
+    std::fs::create_dir_all(&prompt_dir).unwrap();
+    std::fs::write(
+        prompt_dir.join("system_prompt.md"),
+        "You are a tenant clerk.",
+    )
+    .unwrap();
+    std::fs::write(pack_dir.join("README.md"), "# Pooled Clerk Pack\n").unwrap();
+    std::fs::write(
+        pack_dir.join("manifest.json"),
+        serde_json::to_vec_pretty(&json!({
+            "manifest_version": 1,
+            "name": "pooled_clerk_reopen",
+            "version": "1.0.0",
+            "description": "Base pack without DocumentDelete for reopen convergence test.",
+            "authors": ["gents-ai contributors"],
+            "tags": ["eval"],
+            "assets": [
+                "README.md",
+                "agents/clerk/system_prompt.md",
+                "pack_config.json"
+            ],
+            "config": "pack_config.json",
+            "inference_slots": [
+                {
+                    "name": "primary",
+                    "description": "Runs the clerk.",
+                    "agents": ["clerk"]
+                }
+            ]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        pack_dir.join("pack_config.json"),
+        serde_json::to_vec_pretty(&json!({
+            "agents": [
+                {
+                    "display_name": "Clerk",
+                    "context_id": "clerk-context",
+                    "inference_profile_id": "gents:inference-slot:primary",
+                    "agent_slot": "clerk"
+                }
+            ],
+            "contexts": [
+                {
+                    "context_id": "clerk-context",
+                    "display_name": "Clerk Context",
+                    "system_prompt": "./agents/clerk/system_prompt.md",
+                    "tools_id": "clerk-tools"
+                }
+            ],
+            "tools": [
+                {
+                    "tools_id": "clerk-tools",
+                    "display_name": "Clerk Initial Tools",
+                    "datastore": { "enable_defra_query": true }
+                }
+            ]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let manifest: PackManifest =
+        serde_json::from_slice(&std::fs::read(pack_dir.join("manifest.json")).unwrap()).unwrap();
+    let mut assets: rapidhash::RapidHashMap<String, Vec<u8>> = rapidhash::RapidHashMap::default();
+    for path in declared_paths(&manifest) {
+        assets.insert(path.clone(), std::fs::read(pack_dir.join(&path)).unwrap());
+    }
+    let pack_digest = digest_declared_assets(&manifest, |path| {
+        assets
+            .get(path)
+            .map(Vec::as_slice)
+            .ok_or_else(|| anyhow::anyhow!("missing asset {path}"))
+    })
+    .unwrap();
+
+    let mut home = EmbeddedHome::create_temp("eval-pooled-reopen")
+        .await
+        .unwrap();
+    let operator_path = dirs.path().join("operator.key");
+    let operator: Arc<dyn NodeIdentity> = Arc::new(
+        nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(operator_path, None))
+            .await
+            .unwrap(),
+    );
+    let operator_cap = operator.client_signing_capability().unwrap();
+    home.set_evaluator(operator.clone(), operator_cap.clone());
+    let admin =
+        ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
+    GrantSet::OperatorUser
+        .grant(&admin, &::identity::Did::new(operator.did()).unwrap())
+        .await
+        .unwrap();
+    let operator_access = home.client_access(operator.did()).unwrap();
+    let node_plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
+        collection: Collection::Node,
+        add: json!({ "node_did": home.did() }),
+        update: json!({ "node_did": home.did() }),
+    }])
+    .unwrap();
+    operator_access
+        .transact_write("test.pooled_reopen.node", |txn| {
+            let plan = &node_plan;
+            Box::pin(async move {
+                apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+    drop(admin);
+    drop(operator_access);
+
+    let make_trial = |trial_id: &str| TrialSpec {
+        trial_id: trial_id.to_owned(),
+        pack_dir: pack_dir.clone(),
+        pack_digest: pack_digest.clone(),
+        agent_slot: "clerk".to_owned(),
+        evaluator_did: operator.did().to_owned(),
+        inference: InferenceBinding {
+            profile: json!({
+                "profile_id": "pooled-reopen-prof",
+                "node_did": "$trial",
+                "backend_id": "pooled-reopen-backend",
+                "model_name": MODEL,
+                "sampling_id": "pooled-reopen-sampling",
+            }),
+            backend: json!({
+                "backend_id": "pooled-reopen-backend",
+                "node_did": "$trial",
+                "name": "Scripted",
+                "provider_kind": "OpenAiCompatible",
+                "endpoint": "http://127.0.0.1:1/v1",
+                "auth": { "kind": "unauthenticated" },
+                "max_concurrent": 2,
+                "max_queue_depth": 8,
+            }),
+            sampling: Some(json!({
+                "sampling_id": "pooled-reopen-sampling",
+                "node_did": "$trial",
+                "temperature": 0.2,
+            })),
+            execution: None,
+            retry_policy: None,
+            seed: 1,
+        },
+        fixtures: TrialFixtures {
+            schemas: Vec::new(),
+            seed_schemas: Vec::new(),
+            documents: vec![FixtureDocument {
+                collection: "Tools".to_owned(),
+                document: json!({
+                    "tools_id": "clerk-tools",
+                    "node_did": "$trial",
+                    "display_name": "Fixture Adding Goal Creation",
+                    "datastore": { "enable_defra_query": true },
+                    "built_ins": {
+                        "enable_goal_tools": true,
+                        "enable_goal_creation": true
+                    },
+                    "self_config": {
+                        "enable_self_config": true,
+                        "self_config_categories": ["agent", "tools", "automation"]
+                    }
+                }),
+                session_readers: Vec::new(),
+                session_agent_owned: false,
+                expired_client_request: false,
+            }],
+            files: Vec::new(),
+        },
+        host_bash: false,
+        core_packs: Vec::new(),
+        enabled_core_packs: Vec::new(),
+        inference_slots: vec!["primary".to_owned()],
+        stages: Vec::new(),
+        trial_dir: dirs.path().join(trial_id),
+        script_key: None,
+        progress: Default::default(),
+        review: Default::default(),
+        partial_evidence: Default::default(),
+    };
+
+    let spec = PooledWaveSpec {
+        wave_id: "wave-reopen-0".to_owned(),
+        co_tenants: vec!["trial-a".to_owned(), "trial-b".to_owned()],
+        trials: vec![make_trial("trial-a"), make_trial("trial-b")],
+        workloads: Default::default(),
+        core_packs: Vec::new(),
+        enabled_core_packs: Vec::new(),
+        trial_concurrency: 2,
+    };
+
+    let provisioner = MultiTenantProvisioner::new();
+    let node_did = home.did().to_owned();
+    provisioner
+        .prepare_wave_home(&WaveBootstrapContext {
+            server_id: "srv-reopen",
+            wave_id: &spec.wave_id,
+            home: &home,
+            node_did: &node_did,
+            operator_identity: &operator,
+            operator_capability: &operator_cap,
+            spec: &spec,
+            core_pack_archives: gents_core_packs::archives(),
+        })
+        .await
+        .expect("prepare_wave_home with tenant Tools fixtures must succeed");
+
+    // Verify `prepare_wave_home` ALREADY converged the newly added `DocumentDelete`
+    // permission BEFORE closing the bootstrap home, while forbidding all DDL.
+    let pre_reopen_runtime =
+        ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
+    let pre_rows = pre_reopen_runtime
+        .execute(r#"{ Agent { agent_did tenant_id } }"#)
+        .await
+        .expect("query provisioned tenant agents before reopen");
+    let pre_agents = pre_rows["data"]["Agent"].as_array().expect("Agent rows");
+    assert_eq!(
+        pre_agents.len(),
+        2,
+        "expected 2 pooled tenant agents: {pre_rows}"
+    );
+    for agent in pre_agents {
+        let did = ::identity::Did::new(agent["agent_did"].as_str().unwrap()).unwrap();
+        assert!(
+            home.node
+                .nac_manager()
+                .check_permission(&did, gents_store::config_client::NodePermission::DocumentDelete)
+                .await
+                .unwrap(),
+            "prepare_wave_home must converge DocumentDelete for {did} before closing bootstrap home"
+        );
+        for &forbidden in TENANT_FORBIDDEN_SCHEMA_PERMISSIONS {
+            assert!(
+                !home
+                    .node
+                    .nac_manager()
+                    .check_permission(&did, forbidden)
+                    .await
+                    .unwrap(),
+                "pooled tenant agent {did} must never hold {forbidden:?}"
+            );
+        }
+    }
+    drop(pre_reopen_runtime);
+
+    // Closing and reopening the wave home (as `ChildProcessNodeControl` does
+    // before spawning `gents runtime server`) must succeed cleanly.
+    home.reopen()
+        .await
+        .expect("reopening pooled wave home after prepare_wave_home must succeed");
+
+    let node_admin = home.client_access(operator.did()).unwrap();
+    let operator_rows = node_admin
+        .execute(r#"{ Agent { agent_did tenant_id } }"#)
+        .await
+        .expect("query Agent as operator");
+    assert_eq!(
+        operator_rows["data"]["Agent"].as_array().unwrap().len(),
+        0,
+        "operator must not read tenant-scoped Agent rows: {operator_rows}"
+    );
+    let runtime_access =
+        ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
+    let rows = runtime_access
+        .execute(r#"{ Agent { agent_did tenant_id } }"#)
+        .await
+        .expect("query provisioned tenant agents after reopen");
+    let agents = rows["data"]["Agent"].as_array().expect("Agent rows");
+    assert_eq!(agents.len(), 2, "expected 2 pooled tenant agents: {rows}");
+    for agent in agents {
+        let did = ::identity::Did::new(agent["agent_did"].as_str().unwrap()).unwrap();
+        assert!(
+            home.node
+                .nac_manager()
+                .check_permission(
+                    &did,
+                    gents_store::config_client::NodePermission::DocumentDelete
+                )
+                .await
+                .unwrap(),
+            "pooled tenant agent {did} must hold converged DocumentDelete after reopen"
+        );
+        for &forbidden in TENANT_FORBIDDEN_SCHEMA_PERMISSIONS {
+            assert!(
+                !home
+                    .node
+                    .nac_manager()
+                    .check_permission(&did, forbidden)
+                    .await
+                    .unwrap(),
+                "pooled tenant agent {did} must never hold {forbidden:?} after reopen"
+            );
+        }
+    }
+
+    home.node.shutdown().await.unwrap();
 }
