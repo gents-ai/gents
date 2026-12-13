@@ -17,8 +17,8 @@ use super::settle::{
     extend_with_later_requests, remaining_of, settle_trial, settle_trial_with_quiet, SETTLE_QUIET,
 };
 use super::submit::{
-    await_session_goal_observation_ready, seed_and_await_fire, submit_stage, Seeded,
-    StageSubmission,
+    await_event_sources, await_session_goal_observation_ready, seed_and_await_fire_ready,
+    submit_stage, StageSubmission,
 };
 use crate::runner::cluster::{EvalCluster, NodeHandle, StageBindingStore, TenantHandle};
 use crate::runner::embedded::observe::{
@@ -84,7 +84,7 @@ pub(super) async fn run_stages(spec: &TrialSpec, env: &StageEnv<'_>) -> Vec<Stag
             fixture.enter_stage(&stage.stage_id);
         }
         spec.progress.stage_started(&stage.stage_id);
-        let mut evidence = run_stage(spec, env, stage).await;
+        let mut evidence = run_stage(spec, env, stage, stage_seen_prompt).await;
         if let Some((kind, detail)) = spec.review.seed_drift(
             stage_seen_prompt,
             stage.seed.as_ref().map(|seed| seed.collection.as_str()),
@@ -151,19 +151,54 @@ impl<'a> StageEnv<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct StageRunOptions {
+    quiet_for: Duration,
+    seen_prompt_stage: bool,
+}
+
 pub(super) async fn run_stage(
     spec: &TrialSpec,
     env: &StageEnv<'_>,
     stage: &StageSpec,
+    seen_prompt_stage: bool,
 ) -> StageEvidence {
-    run_stage_with_quiet(spec, env, stage, SETTLE_QUIET).await
+    run_stage_with_options(
+        spec,
+        env,
+        stage,
+        StageRunOptions {
+            quiet_for: SETTLE_QUIET,
+            seen_prompt_stage,
+        },
+    )
+    .await
 }
 
+#[cfg(test)]
 pub(super) async fn run_stage_with_quiet(
     spec: &TrialSpec,
     env: &StageEnv<'_>,
     stage: &StageSpec,
     quiet_for: Duration,
+) -> StageEvidence {
+    run_stage_with_options(
+        spec,
+        env,
+        stage,
+        StageRunOptions {
+            quiet_for,
+            seen_prompt_stage: false,
+        },
+    )
+    .await
+}
+
+async fn run_stage_with_options(
+    spec: &TrialSpec,
+    env: &StageEnv<'_>,
+    stage: &StageSpec,
+    options: StageRunOptions,
 ) -> StageEvidence {
     let node_index = match env.cluster.resolve_index(stage.node) {
         Ok(index) => index,
@@ -211,7 +246,7 @@ pub(super) async fn run_stage_with_quiet(
             prods: 0,
         };
     };
-    let observed = submit_and_observe(spec, env, stage, node_index, node, access, quiet_for).await;
+    let observed = submit_and_observe(spec, env, stage, node_index, node, access, options).await;
     let stated = stated_provider_reason_of_calls(&observed.stage_inference.inference_calls);
     let ended_by_backend =
         observed.parked_for_backend || stated.is_some_and(|stated| stated.ended_by_backend);
@@ -432,8 +467,12 @@ async fn submit_and_observe(
     node_index: usize,
     node: &NodeHandle,
     access: &gents_store::config_client::ConfigAccess,
-    quiet_for: Duration,
+    options: StageRunOptions,
 ) -> ObservedStage {
+    let StageRunOptions {
+        quiet_for,
+        seen_prompt_stage,
+    } = options;
     let StageEnv {
         cancel, locator, ..
     } = *env;
@@ -467,6 +506,7 @@ async fn submit_and_observe(
         node,
         access,
         stage,
+        seen_prompt_stage,
         deadline,
         started,
     });
@@ -725,6 +765,7 @@ struct StageSubmitArgs<'a> {
     node: &'a NodeHandle,
     access: &'a gents_store::config_client::ConfigAccess,
     stage: &'a StageSpec,
+    seen_prompt_stage: bool,
     deadline: Option<Duration>,
     started: Instant,
 }
@@ -737,6 +778,7 @@ async fn submit(args: StageSubmitArgs<'_>) -> Result<(Option<String>, StageSubmi
         node,
         access,
         stage,
+        seen_prompt_stage,
         deadline,
         started,
     } = args;
@@ -782,20 +824,43 @@ async fn submit(args: StageSubmitArgs<'_>) -> Result<(Option<String>, StageSubmi
         ));
     };
     if let Some(action) = StageAction::of_seed(&seed.collection, &seed.document)? {
-        return super::action::run(spec, env, node, access, stage, &action).await;
+        return super::action::run(spec, env, node, access, stage, &action, seen_prompt_stage)
+            .await;
     }
-    let schema =
-        super::install::resolve_seed_signing_schema(spec, access, &seed.collection).await?;
-    let Seeded { doc_id, submission } = seed_and_await_fire(
+    await_event_sources(node).await?;
+    let bound_document =
+        super::install::bind_fixture_actors(&seed.document, node.did(), &spec.evaluator_did);
+    let schema = match super::install::resolve_seed_signing_schema(
+        spec,
+        access,
+        &seed.collection,
+        &bound_document,
+        seen_prompt_stage,
+    )
+    .await?
+    {
+        super::install::SeedSigningSchema::Target(schema) => schema,
+        super::install::SeedSigningSchema::Incompatible(detail) => {
+            return Ok((
+                None,
+                StageSubmission::Failed {
+                    kind: super::install::seed_schema_incompatible_outcome(seen_prompt_stage),
+                    detail: Some(detail),
+                },
+            ));
+        }
+        super::install::SeedSigningSchema::Unauthored(detail) => anyhow::bail!("{detail}"),
+    };
+    seed_and_await_fire_ready(
         node,
         access,
         &spec.evaluator_did,
         env.scope,
         stage,
         Some(&schema),
+        seen_prompt_stage,
     )
-    .await?;
-    Ok((Some(doc_id), submission))
+    .await
 }
 
 /// The trigger fires that failed since the stage began, with each Trigger's

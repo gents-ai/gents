@@ -41,7 +41,7 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
         "crates/gents-automation/src/triggers/engine/durable.rs::stage_fire_receipt",
         1,
-        "UniqueIndex(TriggerFire(owner_did, trigger_id, fire_sequence)): each receipt takes the sequence one past the receipts its admission counted",
+        "UniqueIndex(TriggerFire(owner_did, trigger_id, actor_did, fire_sequence)): each receipt takes the sequence one past the admitting actor's receipts its admission counted",
     ),
     (
         "crates/gents-automation/src/triggers/engine/durable.rs::supersede_trigger_requests_in_txn",

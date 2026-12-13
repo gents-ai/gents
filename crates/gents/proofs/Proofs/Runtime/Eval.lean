@@ -761,6 +761,22 @@ theorem seed_drift_is_not_evidence (i : SeedDriftInput) (kind : OutcomeKind)
     rfl
   · simp at drifted
 
+/-- Outcome when a seed stage's live collection schema is incompatible with the
+trial's authored fixture contract (missing collection after a prompt, missing
+or incompatible required field, changed policy, or unsupported derived/signing
+shape). Before any prompt stage has run (`seenPromptStage = false`), the
+subject could not have altered the schema, so the defect is `.infrastructure`
+(`.notEvidence`). After a prompt stage (`seenPromptStage = true`), the subject
+broke or omitted the expected schema, so it is `.modelAcceptance` (`.fail`). -/
+def seedSchemaIncompatibleOutcome (seenPromptStage : Bool) : OutcomeKind :=
+  if seenPromptStage then .modelAcceptance else .infrastructure
+
+theorem pre_prompt_schema_incompatibility_is_not_evidence :
+    classify (seedSchemaIncompatibleOutcome false) none = .notEvidence := by decide
+
+theorem post_prompt_schema_incompatibility_is_subject_failure :
+    classify (seedSchemaIncompatibleOutcome true) none = .fail := by decide
+
 /-- How an unrun (or post-drift) stage is graded when no evidence was recorded
 for it. When no stage of the trial ran (`observedNothing`), every stage is
 `.infrastructure`. When an earlier stage without scored acceptance checks

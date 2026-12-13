@@ -55,7 +55,7 @@ pub use client_signed_agent::prepare_request_evidence;
 pub use client_signed_agent::ClientSigningCapability;
 pub use client_signed_agent::{
     configuration_replacement_patch, prepare_goal_delete_evidence, verify_goal_delete_evidence,
-    verify_request_evidence,
+    verify_request_evidence, AuthoredSchemaIncompatibility, ValidatedSigningVersion,
 };
 pub use pack_difference::{
     PackMutationDifference, PackMutationKind, ValueShape, MAX_REPORTED_DIFFERENCES,
@@ -143,6 +143,13 @@ where
     E: TransactionFailure + ?Sized,
 {
     retry::classified_transaction_conflict(error).is_some()
+}
+
+/// Whether `error` carries a permanent database write rejection (unique-index
+/// violation, invalid GraphQL request, or document constraint failure) rather
+/// than a transport, credential, or storage failure.
+pub fn is_permanent_write_rejection_error(error: &(dyn std::error::Error + 'static)) -> bool {
+    access_error(error).is_some_and(ConfigClientError::is_permanent_write_rejection)
 }
 
 /// The store's account of the race a conflict lost; it names the access and the winning

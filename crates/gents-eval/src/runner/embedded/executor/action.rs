@@ -9,7 +9,10 @@ use gents_store::graphql::escape_graphql_string;
 use serde_json::{json, Value};
 
 use super::capture::runs::{fired_since, prior_runs};
-use super::install::{bind_fixture_actors, create_document, resolve_seed_signing_schema};
+use super::install::{
+    bind_fixture_actors, create_document_with_signing, resolve_seed_signing_schema,
+    seed_schema_incompatible_outcome, SeedSigningSchema,
+};
 use super::outcome::{failed_fires_of_trigger, FailedFires, FireFailure};
 use super::scope::{resolve_trial_triggers, TrialScope};
 use super::stage::StageEnv;
@@ -29,6 +32,7 @@ pub(super) async fn run(
     access: &ConfigAccess,
     stage: &StageSpec,
     action: &StageAction,
+    seen_prompt_stage: bool,
 ) -> Result<(Option<String>, StageSubmission)> {
     await_event_sources(node).await?;
     let since = Utc::now().to_rfc3339_opts(SecondsFormat::Nanos, true);
@@ -51,9 +55,19 @@ pub(super) async fn run(
             Ok((None, submission))
         }
         StageAction::DeliverCallback(delivery) => {
-            let sent = match Delivery::send(spec, node, access, delivery).await? {
-                Ok(sent) => sent,
-                Err(detail) => return Ok((None, unconfigured(detail))),
+            let sent = match Delivery::send(spec, node, access, delivery, seen_prompt_stage).await?
+            {
+                DeliveryOutcome::Sent(sent) => sent,
+                DeliveryOutcome::Unconfigured(detail) => return Ok((None, unconfigured(detail))),
+                DeliveryOutcome::IncompatibleSchema(detail) => {
+                    return Ok((
+                        None,
+                        StageSubmission::Failed {
+                            kind: seed_schema_incompatible_outcome(seen_prompt_stage),
+                            detail: Some(detail),
+                        },
+                    ));
+                }
             };
             let doc_id = sent.doc_id.clone();
             env.scope.record_seed_doc(&doc_id);
@@ -222,46 +236,77 @@ pub(super) struct Delivery {
     idempotency_key: String,
 }
 
+pub(super) enum DeliveryOutcome {
+    Sent(Delivery),
+    Unconfigured(String),
+    IncompatibleSchema(String),
+}
+
 impl Delivery {
     /// Writes the document where `delivery`'s binding listens, or says why
-    /// the binding cannot be delivered to.
+    /// the binding cannot be delivered to. Operational/transport errors
+    /// propagate via the outer `Result` (`Infrastructure` / `not_evidence`).
     pub(super) async fn send(
         spec: &TrialSpec,
         node: &NodeHandle,
         access: &ConfigAccess,
         delivery: &CallbackDelivery,
-    ) -> Result<Result<Self, String>> {
+        seen_prompt_stage: bool,
+    ) -> Result<DeliveryOutcome> {
         let node_did = node.did();
         let binding_id = &delivery.binding_id;
         let collection = match source_collection(access, node_did, binding_id).await? {
             Ok(collection) => collection,
-            Err(detail) => return Ok(Err(detail)),
+            Err(detail) => return Ok(DeliveryOutcome::Unconfigured(detail)),
         };
-        let schema = match resolve_seed_signing_schema(spec, access, &collection).await {
-            Ok(schema) => schema,
-            Err(error) => {
-                return Ok(Err(format!(
-                    "callback binding {binding_id} targets collection {collection}: {error}"
+        let bound_document = bind_fixture_actors(&delivery.document, node_did, &spec.evaluator_did);
+        let schema = match resolve_seed_signing_schema(
+            spec,
+            access,
+            &collection,
+            &bound_document,
+            seen_prompt_stage,
+        )
+        .await?
+        {
+            SeedSigningSchema::Target(schema) => schema,
+            SeedSigningSchema::Incompatible(detail) => {
+                return Ok(DeliveryOutcome::IncompatibleSchema(format!(
+                    "callback binding {binding_id} targets collection {collection}: {detail}"
+                )));
+            }
+            SeedSigningSchema::Unauthored(detail) => {
+                return Ok(DeliveryOutcome::Unconfigured(format!(
+                    "callback binding {binding_id} targets collection {collection}: {detail}"
                 )));
             }
         };
-        let doc_id = match create_document(
+        let doc_id = match create_document_with_signing(
             access,
             "eval.trial.deliver_callback",
             &collection,
-            &bind_fixture_actors(&delivery.document, node_did, &spec.evaluator_did),
+            &bound_document,
             Some(&schema),
         )
         .await
         {
             Ok(doc_id) => doc_id,
+            Err(error)
+                if gents_store::config_client::is_permanent_write_rejection_error(
+                    error.as_ref(),
+                ) =>
+            {
+                return Ok(DeliveryOutcome::IncompatibleSchema(format!(
+                    "delivering to callback binding {binding_id} collection {collection}: {error:#}"
+                )));
+            }
             Err(error) => {
-                return Ok(Err(format!(
-                    "delivering to callback binding {binding_id} collection {collection} failed: {error}"
+                return Err(error.context(format!(
+                    "delivering to callback binding {binding_id} collection {collection}"
                 )));
             }
         };
-        Ok(Ok(Self {
+        Ok(DeliveryOutcome::Sent(Self {
             idempotency_key: gents_protocol::trigger_delivery::idempotency_key(
                 binding_id,
                 &collection,
