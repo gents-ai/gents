@@ -59,11 +59,6 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "PointRead(Agent(node_did, agent_did)): reads the unique Agent document and adds idempotent ACP config_writer and selected configuration relationships",
     ),
     (
-        "crates/gents-documents/src/desired_state/event_grants.rs::grant_changes",
-        1,
-        "Idempotent(each selected EventSource, Callback and CallbackModule receives the idempotent ACP reader relationship for the trigger or binding agent)",
-    ),
-    (
         "crates/gents-documents/src/desired_state/self_config_inference.rs::grant_selected_inference",
         1,
         "Idempotent(walks the selected inference configuration graph and adds ACP selection_manager relationships by document id)",
