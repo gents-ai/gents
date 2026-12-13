@@ -67,6 +67,12 @@ cargo +nightly --config ./cranelift.toml build --locked
 
 `--locked` makes cargo stop with an error instead of rewriting `Cargo.lock`, so a nightly build cannot slip lock-file changes into a commit.
 
+Building tests on nightly also needs the WASI target, because a test fixture compiles to wasm:
+
+```bash
+rustup target add wasm32-wasip1 --toolchain nightly
+```
+
 Tests stay on LLVM by default; to run them with Cranelift too:
 
 ```bash
@@ -74,6 +80,8 @@ cargo +nightly --config ./cranelift.toml --config 'profile.test.codegen-backend=
 ```
 
 `oxc_ecmascript` is kept on LLVM in this config.
+
+Cranelift builds print many `mixing target features may cause an ABI mismatch` warnings (for example `fp-armv8`). They are expected with this config.
 
 ## Start a Vera home with device enrollment
 

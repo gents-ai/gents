@@ -11,6 +11,13 @@
 # Cranelift as well:
 #   cargo +nightly --config ./cranelift.toml \
 #     --config 'profile.test.codegen-backend="cranelift"' test --locked
+#
+# Building tests on nightly also needs the WASI target (a test fixture builds
+# to wasm):
+#   rustup target add wasm32-wasip1 --toolchain nightly
+#
+# Cranelift builds print many "mixing target features may cause an ABI
+# mismatch" warnings (e.g. fp-armv8). They are expected with this config.
 
 [unstable]
 codegen-backend = true
