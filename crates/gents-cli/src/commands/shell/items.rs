@@ -1519,15 +1519,19 @@ mod tests {
     #[test]
     fn a_voice_turn_shows_without_its_cut_off_note() {
         let mut page = Page::default();
-        let cut = "[voice: you were cut off; the user heard up to \"Sure.\"]\nWhat about Rust?";
+        let cut = "[voice-note] you were cut off; the user heard up to \"Sure.\"\nWhat about Rust?";
         page.text(0, MessageRole::User, cut);
         page.text(1, MessageRole::Assistant, "It's a rewrite.");
         page.text(
             2,
             MessageRole::User,
-            "[voice: you were cut off before the user heard any of your reply]",
+            "[voice-note] you were cut off before the user heard any of your reply",
         );
-        page.text(3, MessageRole::User, "[voice: on] is just text");
+        page.text(
+            3,
+            MessageRole::User,
+            "[voice: on] is just text\nand this line is not a note",
+        );
         let read = page.read(&[], &Edits::new());
         let said: Vec<&str> = read
             .lines
@@ -1535,7 +1539,13 @@ mod tests {
             .filter(|shown| shown.tone == Tone::You)
             .map(|shown| shown.text.as_str())
             .collect();
-        assert_eq!(said, ["What about Rust?", "[voice: on] is just text"]);
+        assert_eq!(
+            said,
+            [
+                "What about Rust?",
+                "[voice: on] is just text\nand this line is not a note"
+            ]
+        );
     }
 
     #[test]

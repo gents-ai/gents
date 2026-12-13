@@ -4,15 +4,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use edge::Edge;
-use gents_documents::VoiceProfile;
+use gents_documents::{CompiledScript, VoiceNumbers, VoiceProfile};
 use nuclei::sync::{mpsc, oneshot, watch};
 use nuclei::task::Task;
 use nuclei::time::Instant;
 use rapidhash::RapidHashMap;
-use regex::{Regex, RegexBuilder};
 
-use crate::decide::{self, Action, Answer, Ending, Event, Pause, Phase, Playback, Run};
-use crate::listen::{speech_span, Listener, Observation, RATE};
+use crate::decide::{
+    self, Action, Answer, Ask, Ending, Event, Outcome, Pause, Phase, Playback, Run,
+};
+use crate::listen::{speech_span, Levels, Listener, Observation, RATE};
 use crate::log::VoiceLog;
 use crate::media::{Heard, HeardQueue, Media};
 use crate::sentences::Sentences;
@@ -21,89 +22,61 @@ use crate::speech::Services;
 use crate::VoiceError;
 use gents_protocol::voice_note as note;
 
-/// A voiced run over playing speech counts as the user once it lasts this
-/// long; residual echo the media host leaves arrives in shorter runs.
-const CONFIRM_MILLIS: u32 = 240;
-/// A turn voiced for less than this is noise: a breath, a click or a blip of
-/// echo, which transcription turns into words nobody said.
-const MIN_SPEECH_MILLIS: u32 = 200;
-/// Bluetooth headphones play audio this long after the device takes it, so
-/// echo outlasts the reported end of playback by as much.
-const OUTPUT_DELAY_MILLIS: u64 = 400;
-/// A turn longer than this ends as if the user paused.
-const MAX_TURN_SAMPLES: usize = RATE as usize * 60;
-/// While the user speaks, what they said so far is transcribed again this
-/// often, so it shows as they talk. One such transcription runs at a time.
-const LIVE_EVERY: Duration = Duration::from_millis(1000);
-/// What transcription makes of a cough, a click or silence ("Thank you." from
-/// pure silence, every time), and backchannel that is no request. Said alone,
-/// it never stops a reply or the agent's work, and a turn that voiced it for
-/// less than `PHANTOM_VOICED_MILLIS` is dropped; said deliberately, it is sent.
-const PHANTOMS: &[&str] = &[
-    "thank you",
-    "thank you very much",
-    "thank you for watching",
-    "thanks",
-    "thanks for watching",
-    "you",
-    "bye",
-    "okay",
-    "ok",
-    "oh",
-    "uh",
-    "um",
-    "hmm",
-    "mm",
-    "mhm",
-];
-/// Saying "thank you" voices about half a second; a phantom comes from less.
-const PHANTOM_VOICED_MILLIS: u32 = 400;
-/// What transcription writes for a sound that was no speech: a sniff heard
-/// over a reply came back as "sigh". Unlike a phantom, nobody says one of
-/// these as a request, so a transcript of nothing else is never a turn.
-const SOUNDS: &[&str] = &[
-    "sigh",
-    "sighs",
-    "sniff",
-    "sniffs",
-    "sniffle",
-    "sniffles",
-    "cough",
-    "coughs",
-    "breath",
-    "breathing",
-    "inhale",
-    "exhale",
-    "laugh",
-    "laughs",
-    "laughter",
-    "heh",
-    "ha",
-    "haha",
-    "hah",
-    "ahem",
-    "clears throat",
-];
-
-/// Whether `text` is nothing but a phrase transcription invents from noise.
-fn phantom(text: &str) -> bool {
-    let heard = decide::words(text).join(" ");
-    PHANTOMS.contains(&heard.as_str())
+/// What a transcript ends like for `decide::turn_ends`: a closed sentence, one
+/// that trails off on the pack's own trailing words, or silence.
+fn ending_of(text: &str, trailing: &[String]) -> Ending {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        Ending::Closed
+    } else if trails_off(trimmed, trailing) {
+        Ending::Open
+    } else {
+        match trimmed.chars().last() {
+            Some('.' | '?' | '!') => Ending::Closed,
+            _ => Ending::Open,
+        }
+    }
 }
 
-/// Whether `text` is nothing but sounds: tags transcription writes for them
-/// ("[sniff]", "(coughs)", "*sighs*"), or one of `SOUNDS`, repeated or not
-/// ("heh heh heh").
-fn sound(text: &str) -> bool {
+/// Whether `text` stops mid-thought: on a trailing word, an ellipsis, a comma
+/// or a dash.
+fn trails_off(text: &str, trailing: &[String]) -> bool {
+    let text = text.trim_end();
+    if text.ends_with("...") || text.ends_with(['\u{2026}', ',', '-', '\u{2014}']) {
+        return true;
+    }
+    decide::words(text)
+        .last()
+        .is_some_and(|word| trailing.contains(word))
+}
+
+/// Whether `text` is nothing but a phrase transcription invents from noise, as
+/// the pack lists them.
+fn phantom(text: &str, phantoms: &[String]) -> bool {
+    let heard = decide::words(text).join(" ");
+    phantoms
+        .iter()
+        .any(|phrase| decide::words(phrase).join(" ") == heard)
+}
+
+/// Whether `text` is nothing but sounds: the pack's sound words, repeated or
+/// not ("heh heh heh"), or tags transcription writes for them in any language
+/// ("[sniff]", "(coughs)", "*sighs*").
+fn sound(text: &str, sounds: &[String]) -> bool {
     if sound_tags_only(text) {
         return true;
     }
     let words = decide::words(text);
-    let heard = words.join(" ");
-    SOUNDS.contains(&heard.as_str())
-        || words.len() > 1
-            && words.iter().all(|word| *word == words[0])
-            && SOUNDS.contains(&words[0].as_str())
+    let Some(first) = words.first() else {
+        return false;
+    };
+    let is_sound = |heard: &str| {
+        sounds
+            .iter()
+            .any(|phrase| decide::words(phrase).join(" ") == heard)
+    };
+    is_sound(&words.join(" "))
+        || words.len() > 1 && words.iter().all(|word| word == first) && is_sound(first)
 }
 
 /// Whether `text` holds tags in brackets, parentheses or asterisks and
@@ -223,30 +196,19 @@ impl Drop for Voice {
 pub async fn start<A>(
     agent: A,
     profile: VoiceProfile,
+    script: CompiledScript,
     media_host: &Path,
     edge: Edge,
 ) -> Result<Voice, VoiceError>
 where
     A: Agent,
 {
-    let corrections = profile
-        .phrases
-        .corrections
-        .iter()
-        .map(|correction| {
-            RegexBuilder::new(&correction.pattern)
-                .case_insensitive(true)
-                .build()
-                .map(|pattern| (pattern, correction.replacement.clone()))
-                .map_err(|error| VoiceError::Profile(error.to_string()))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
     let services = Services::new(edge)?;
     let (media, heard) = Media::spawn(media_host).await?;
     converse(
         agent,
         profile,
-        corrections,
+        script,
         services,
         media,
         heard,
@@ -258,7 +220,7 @@ where
 async fn converse<A>(
     agent: A,
     profile: VoiceProfile,
-    corrections: Vec<(Regex, String)>,
+    script: CompiledScript,
     services: Services,
     media: Media,
     heard: HeardQueue,
@@ -281,7 +243,8 @@ where
         turn.echo_guard_millis
     ));
     let (notices, noticed) = mpsc::unbounded_channel();
-    warm(&services, &profile, &notices);
+    let reply = Sentences::new(script.clone());
+    warm(&services, &profile, &script.say().approved, &notices);
     let (speaker, said) = Speaker::start(
         media.clone(),
         services.clone(),
@@ -293,10 +256,15 @@ where
     #[cfg(test)]
     let (frames_heard_sender, frames_heard) = watch::channel(0u64);
     let (stop, stopped) = oneshot::channel();
+    let levels = Levels {
+        voiced: script.numbers().voiced(),
+        loud_rms: script.numbers().loud_rms(),
+        silent_rms: script.numbers().silent_rms(),
+    };
     let conversation = Conversation {
         agent: Arc::new(agent),
         profile,
-        corrections,
+        script: script.clone(),
         media,
         media_heard: heard,
         said,
@@ -315,7 +283,7 @@ where
             shown: 0,
             results: mpsc::channel(4),
         },
-        listener: Listener::default(),
+        listener: Listener::new(levels),
         pending_words: None,
         pending_sentence: None,
         held: Vec::new(),
@@ -323,7 +291,7 @@ where
         transcript: None,
         transcripts: mpsc::channel(4),
         turn: None,
-        reply: Sentences::default(),
+        reply,
         turn_done: false,
         utterances: RapidHashMap::default(),
         said_order: Vec::new(),
@@ -331,8 +299,11 @@ where
         echo_until: Instant::now(),
         note: None,
         approval: None,
-        approval_utterance: None,
+        prompt_utterance: None,
         asked: false,
+        asking: None,
+        chunk: 0,
+        deferred: Vec::new(),
         notices,
         log,
         timing: Timing::default(),
@@ -351,7 +322,13 @@ where
 
 /// A local model server loads a model on its first request, seconds the first
 /// turn would otherwise wait.
-fn warm(services: &Services, profile: &VoiceProfile, notices: &mpsc::UnboundedSender<String>) {
+fn warm(
+    services: &Services,
+    profile: &VoiceProfile,
+    approved: &str,
+    notices: &mpsc::UnboundedSender<String>,
+) {
+    let approved = approved.to_owned();
     let (services, transcription, speech) = (
         services.clone(),
         profile.transcription.clone(),
@@ -364,7 +341,7 @@ fn warm(services: &Services, profile: &VoiceProfile, notices: &mpsc::UnboundedSe
         let (pieces, _) = mpsc::channel(1);
         let (heard, said) = nuclei::join!(
             services.transcribe(&transcription, &language, &silence),
-            services.synthesize(&speech, "Okay.", &pieces),
+            services.synthesize(&speech, &approved, &pieces),
         );
         for error in [heard.err(), said.err()].into_iter().flatten() {
             let _ = notices.send(error.to_string());
@@ -438,7 +415,7 @@ impl Timing {
 struct Conversation<A> {
     agent: Arc<A>,
     profile: VoiceProfile,
-    corrections: Vec<(Regex, String)>,
+    script: CompiledScript,
     media: Arc<Media>,
     media_heard: HeardQueue,
     said: mpsc::UnboundedReceiver<Said>,
@@ -472,8 +449,16 @@ struct Conversation<A> {
     /// The cut-off note the next turn starts with.
     note: Option<String>,
     approval: Option<(String, String)>,
-    approval_utterance: Option<String>,
+    /// The active approval question or rest-offer utterance; the conversation
+    /// enters `Asking` only once its audio reaches the speaker (`Event::Question`).
+    prompt_utterance: Option<String>,
     asked: bool,
+    /// What the last question asked, whose answer the user's next words are.
+    asking: Option<Ask>,
+    /// Characters of the reply said since the last chunk was offered.
+    chunk: u64,
+    /// The reply's sentences kept for the rest offer: said only once asked.
+    deferred: Vec<String>,
     notices: mpsc::UnboundedSender<String>,
     log: VoiceLog,
     timing: Timing,
@@ -508,10 +493,15 @@ where
         outcome
     }
 
+    fn numbers(&self) -> &VoiceNumbers {
+        self.script.numbers()
+    }
+
     fn echo_end(&self) -> Instant {
         Instant::now()
             + Duration::from_millis(
-                u64::from(self.profile.turn.echo_guard_millis) + OUTPUT_DELAY_MILLIS,
+                u64::from(self.profile.turn.echo_guard_millis)
+                    + self.numbers().output_delay_millis(),
             )
     }
 
@@ -544,9 +534,11 @@ where
     }
 
     fn turn_full(&self) -> bool {
+        let max_turn_samples =
+            (RATE as usize).saturating_mul(self.numbers().max_turn_millis() as usize) / 1000;
         self.listener
             .turn()
-            .is_some_and(|turn| turn.len() >= MAX_TURN_SAMPLES)
+            .is_some_and(|turn| turn.len() >= max_turn_samples)
     }
 
     fn pause(&self, observation: Observation) -> Pause {
@@ -574,7 +566,7 @@ where
         }
         if observation.run_millis > 0 {
             if listening && observation.loud {
-                let run = if observation.run_millis >= CONFIRM_MILLIS {
+                let run = if observation.run_millis >= self.numbers().confirm_millis() {
                     Run::Confirmed
                 } else {
                     Run::Brief
@@ -605,7 +597,7 @@ where
         if pause == Pause::Short {
             return Ok(());
         }
-        if self.listener.voiced_millis() < MIN_SPEECH_MILLIS {
+        if self.listener.voiced_millis() < self.numbers().min_speech_millis() {
             if pause == Pause::Full {
                 self.log.line(format_args!(
                     "dropped a turn of {}ms voiced, too short to be speech",
@@ -640,7 +632,7 @@ where
         let Some(turn) = self.listener.turn() else {
             return;
         };
-        let audio = speech_span(turn).map(<[i16]>::to_vec);
+        let audio = speech_span(turn, self.numbers().silent_rms()).map(<[i16]>::to_vec);
         let runs = self.listener.runs();
         self.transcribing = Some(runs);
         let services = self.services.clone();
@@ -657,28 +649,34 @@ where
         .detach();
     }
 
-    /// Transcribes the open turn so far to show it, once `LIVE_EVERY` passed
-    /// since the last time and the user said more, unless a transcription is
-    /// already running.
+    /// Transcribes the open turn so far to show it, once the script's
+    /// `live_every_millis` passed since the last time and the user said more,
+    /// unless a transcription is already running.
     fn transcribe_live(&mut self) {
         if self.live.running.is_some() || self.transcribing.is_some() {
             return;
         }
-        if self.listener.voiced_millis() < MIN_SPEECH_MILLIS
-            || Instant::now() < self.live.at + LIVE_EVERY
+        let millis = self.numbers().live_every_millis();
+        // Zero means the pack asked for no live transcript at all.
+        if millis == 0 {
+            return;
+        }
+        let every = Duration::from_millis(millis);
+        if self.listener.voiced_millis() < self.numbers().min_speech_millis()
+            || Instant::now() < self.live.at + every
         {
             return;
         }
         let Some(turn) = self.listener.turn() else {
             return;
         };
-        let Some(speech) = speech_span(turn) else {
+        let silent = self.numbers().silent_rms();
+        let Some(audio) = speech_span(turn, silent).map(<[i16]>::to_vec) else {
             return;
         };
-        if speech.len() == self.live.len {
+        if audio.len() == self.live.len {
             return;
         }
-        let audio = speech.to_vec();
         self.live.at = Instant::now();
         self.live.len = audio.len();
         self.live.issued += 1;
@@ -724,9 +722,15 @@ where
         }
     }
 
-    /// Shows what the user said in the open turn, corrected as it is sent.
+    /// Shows what the user said in the open turn, corrected as it is sent. An
+    /// answer is shown as it was heard, since a correction never edits one.
     fn show(&self, text: String) {
-        let mut text = Some(self.correct(text));
+        let text = if self.asking.is_some() {
+            text
+        } else {
+            self.correct(text)
+        };
+        let mut text = Some(text);
         self.heard.send_if_modified(|shown| match text.take() {
             Some(text) if *shown != text => {
                 *shown = text;
@@ -737,7 +741,8 @@ where
     }
 
     fn correct(&self, text: String) -> String {
-        self.corrections
+        self.script
+            .corrections
             .iter()
             .fold(text, |text, (pattern, replacement)| {
                 pattern
@@ -771,7 +776,7 @@ where
         };
         let observation = self.listener.observation();
         let pause = self.pause(observation);
-        let ending = decide::ending_of(&text);
+        let ending = ending_of(&text, &self.script.script.trailing);
         let ends = decide::turn_ends(pause, ending);
         self.log.line(format_args!(
             "transcribed {:?} ({}ms voiced) after a {}ms pause: {ending:?}, {}",
@@ -803,24 +808,39 @@ where
             .take()
             .map(|(_, text, _)| text)
             .unwrap_or_default();
+        let heard = text.trim().to_owned();
         let voiced = self.listener.voiced_millis();
         self.listener.close_turn();
         self.transcribing = None;
         self.show(String::new());
-        let text = self.correct(text);
+        // Silence is silence before any correction runs: a correction that
+        // matches the empty string would otherwise speak for the user.
+        if heard.is_empty() {
+            return self.apply(Event::Noise).await;
+        }
+        // A pack's corrections are for what transcription misheard. They may
+        // not answer a question the user was asked, so an answer is read as
+        // it was heard.
+        let text = if self.phase() == Phase::Answering {
+            heard
+        } else {
+            self.correct(heard)
+        };
         if text.trim().is_empty() {
             return self.apply(Event::Noise).await;
         }
-        if sound(&text) {
+        if sound(&text, &self.script.script.sounds) {
             self.log.line(format_args!(
                 "dropped {text:?} ({voiced}ms voiced): a sound, not speech"
             ));
             return self.apply(Event::Noise).await;
         }
-        if phantom(&text) {
+        let phantoms = &self.script.script.phantoms;
+        if phantom(&text, phantoms) {
             let phase = self.phase();
             let over_the_agent = phase == Phase::Interjecting;
-            if over_the_agent || (phase == Phase::Hearing && voiced < PHANTOM_VOICED_MILLIS) {
+            let threshold = self.numbers().phantom_voiced_millis();
+            if over_the_agent || (phase == Phase::Hearing && voiced < threshold) {
                 self.log.line(format_args!(
                     "dropped {text:?} ({voiced}ms voiced) {}: likely a transcription phantom",
                     if over_the_agent {
@@ -841,6 +861,13 @@ where
         while let Some(event) = next.take() {
             let before = self.phase();
             let transition = decide::step(before, event);
+            // A Done only clears the turn where it ends one: reaching it from
+            // Asking or Answering is the turn waiting to be settled, not over.
+            if event == Event::Done && transition.phase == Phase::Listening {
+                self.turn_done = false;
+                self.utterances.clear();
+                self.said_order.clear();
+            }
             if transition.phase != before || !transition.actions.is_empty() {
                 self.log.line(format_args!(
                     "{before:?} --{event:?}--> {:?} {:?}",
@@ -865,8 +892,21 @@ where
                         None
                     }
                     Action::Release => self.release().await,
+                    Action::Offer => self.offer().await.map(|()| None)?,
                 };
                 next = next.or(follows);
+            }
+            // Only a turn's end finishes it: in Asking or Answering the end is
+            // still to be taken, so a Done there would clear the flag early and
+            // leave the conversation waiting on a turn that is over.
+            if next.is_none()
+                && self.turn_done
+                && self.deferred.is_empty()
+                && self.approval.is_none()
+                && matches!(self.phase(), Phase::Thinking | Phase::Speaking)
+                && !self.any_playing()
+            {
+                next = Some(Event::Done);
             }
         }
         Ok(())
@@ -911,12 +951,12 @@ where
                 }
             }
         }
-        if self.utterances.values().any(|utterance| utterance.reply) {
-            self.note = Some(note::cut_off(&heard));
+        if self.asking.is_none() && self.utterances.values().any(|utterance| utterance.reply) {
+            self.note = Some(self.script.say().cut_off(&heard));
         }
         self.utterances.clear();
         self.said_order.clear();
-        self.approval_utterance = None;
+        self.prompt_utterance = None;
         self.echo_until = self.echo_end();
         Ok(())
     }
@@ -924,7 +964,7 @@ where
     fn interrupt(&mut self) {
         if let Some(turn) = self.turn.take() {
             if self.note.is_none() {
-                self.note = Some(note::cut_off(&[]));
+                self.note = Some(self.script.say().cut_off(&[]));
             }
             let (agent, notices) = (self.agent.clone(), self.notices.clone());
             nuclei::spawn(async move {
@@ -934,12 +974,15 @@ where
             })
             .detach();
         }
-        self.reply = Sentences::default();
+        self.reply.reset();
         self.turn_done = false;
         self.held.clear();
         self.approval = None;
-        self.approval_utterance = None;
+        self.prompt_utterance = None;
         self.asked = false;
+        self.deferred.clear();
+        self.chunk = 0;
+        self.asking = None;
     }
 
     /// The turn goes on after noise: the paused reply plays on and what it
@@ -952,14 +995,17 @@ where
         if self.reply_playing() || !self.held.is_empty() {
             return Some(Event::Sentence);
         }
-        if self.approval.is_some() {
-            if let Some(id) = &self.approval_utterance {
-                if self.utterances.get(id).is_some_and(|u| u.samples > 0) {
-                    return Some(Event::Question);
-                }
-                return None;
+        if let Some(id) = &self.prompt_utterance {
+            if self.utterances.get(id).is_some_and(|u| u.samples > 0) {
+                return Some(Event::Question);
             }
+            return None;
+        }
+        if self.approval.is_some() {
             return (!self.asked).then_some(Event::Approval);
+        }
+        if !self.deferred.is_empty() && self.asking.is_none() {
+            return Some(Event::Rest);
         }
         (self.turn_done && !self.any_playing()).then(|| {
             self.turn_done = false;
@@ -975,13 +1021,15 @@ where
             Some(note) => note::opening(&note, &words),
             None => words,
         };
-        self.reply = Sentences::default();
+        self.reply.reset();
         self.turn_done = false;
         self.log.line(format_args!("sent {text:?}"));
         self.timing = Timing {
             sent: Some(Instant::now()),
             ..Timing::default()
         };
+        self.deferred.clear();
+        self.chunk = 0;
         match self.agent.send(text).await {
             Ok(turn) => {
                 self.turn = Some(turn);
@@ -994,51 +1042,113 @@ where
         }
     }
 
+    /// The user's words answer what was last asked. An approval takes a yes or
+    /// no; the rest offer takes a yes as "say the rest" and anything else as a
+    /// new turn, which drops the kept rest.
     async fn answer(&mut self) -> Option<Event> {
         let words = self.pending_words.take().unwrap_or_default();
-        let phrases = &self.profile.phrases;
-        let verdict = decide::understand(&words, &phrases.yes, &phrases.no, &phrases.fillers);
-        let (approval, _) = self.approval.clone()?;
-        match verdict {
-            Answer::Other => Some(Event::Misheard),
-            Answer::Yes | Answer::No => {
-                match self.agent.decide(approval, verdict == Answer::Yes).await {
-                    Ok(()) => {
-                        self.approval = None;
-                        self.approval_utterance = None;
-                        self.asked = false;
-                        Some(Event::Understood)
-                    }
-                    Err(error) => {
-                        self.notice(error);
-                        Some(Event::Misheard)
-                    }
-                }
+        // The offer or approval this answered may already be gone; then the
+        // words are a new turn and the conversation cannot stay in Answering.
+        let Some(asked) = self.asking else {
+            self.pending_words = Some(words);
+            return Some(Event::NewTurn);
+        };
+        let script = &self.script.script;
+        let verdict = decide::asked(
+            asked,
+            &words,
+            &script.yes,
+            &script.no,
+            &script.fillers,
+            &script.rest,
+        );
+        let outcome = decide::answered(asked, verdict);
+        if asked == Ask::Approval && verdict != Answer::Other {
+            // The approval may have settled while the answer was being heard;
+            // the words are then a new turn, not an answer to nothing.
+            let Some((approval, _)) = self.approval.clone() else {
+                self.asking = None;
+                self.prompt_utterance = None;
+                self.pending_words = Some(words);
+                return Some(Event::NewTurn);
+            };
+            if let Err(error) = self.agent.decide(approval, verdict == Answer::Yes).await {
+                self.notice(error);
+                return Some(Event::Misheard);
+            }
+            self.approval = None;
+            self.prompt_utterance = None;
+            self.asked = false;
+        }
+        match outcome {
+            Outcome::Answered if !self.deferred.is_empty() => {
+                // An approval asked after the rest did supersedes that offer;
+                // answering it offers the kept rest again rather than playing
+                // it, which the user never asked for.
+                self.asking = None;
+                Some(Event::Rest)
+            }
+            Outcome::Answered => {
+                self.asking = None;
+                Some(Event::Understood)
+            }
+            Outcome::Reask => Some(Event::Misheard),
+            Outcome::Rest => {
+                self.asking = None;
+                self.prompt_utterance = None;
+                self.held = std::mem::take(&mut self.deferred);
+                Some(Event::Resume)
+            }
+            Outcome::Send => {
+                self.asking = None;
+                self.prompt_utterance = None;
+                self.deferred.clear();
+                self.chunk = 0;
+                self.pending_words = Some(words);
+                Some(Event::NewTurn)
             }
         }
+    }
+
+    /// The reply's chunk reached its bound: its rest waits for the user's word.
+    async fn offer(&mut self) -> Result<(), VoiceError> {
+        self.asking = Some(Ask::Rest);
+        self.chunk = 0;
+        let more = self.script.say().more.clone();
+        let id = self.say(more, false).await?;
+        self.prompt_utterance = Some(id);
+        Ok(())
     }
 
     async fn say_reply(&mut self) -> Result<(), VoiceError> {
         let held = std::mem::take(&mut self.held);
         for text in held.into_iter().chain(self.pending_sentence.take()) {
-            self.say(text, true).await?;
+            self.chunk = self.chunk.saturating_add(text.chars().count() as u64);
+            self.say(text, true).await.map(drop)?;
         }
         Ok(())
     }
 
     async fn ask(&mut self) -> Result<(), VoiceError> {
+        let say = self.script.say().clone();
         let Some((_, question)) = &self.approval else {
+            if self.asking == Some(Ask::Rest) {
+                let more = say.more;
+                let id = self.say(more, false).await?;
+                self.prompt_utterance = Some(id);
+                return Ok(());
+            }
             return Ok(());
         };
-        let say = &self.profile.phrases.say;
+        self.asking = Some(Ask::Approval);
         let text = if self.asked {
-            say.approval_again.clone()
+            say.approval_again
         } else {
-            say.approval.replace("{question}", question)
+            say.ask(question)
         };
         self.asked = true;
         let id = self.say(text, false).await?;
-        self.approval_utterance = Some(id);
+        self.prompt_utterance = Some(id);
         Ok(())
     }
 
@@ -1108,8 +1218,8 @@ where
                         said.done = true;
                     }
                 }
-                if self.approval_utterance.as_deref() == Some(utterance.as_str()) {
-                    self.approval_utterance = None;
+                if self.prompt_utterance.as_deref() == Some(utterance.as_str()) {
+                    self.prompt_utterance = None;
                 }
                 None
             }
@@ -1120,7 +1230,7 @@ where
         let is_failed = matches!(report, Said::Failed { .. });
         let progressed = self.record_said(report);
         if let Some(utterance) = progressed {
-            if self.approval_utterance.as_deref() == Some(utterance.as_str())
+            if self.prompt_utterance.as_deref() == Some(utterance.as_str())
                 && matches!(self.phase(), Phase::Thinking | Phase::Speaking)
             {
                 self.apply(Event::Question).await?;
@@ -1132,14 +1242,17 @@ where
         Ok(())
     }
 
-    async fn maybe_ask_approval(&mut self) -> Result<(), VoiceError> {
-        if self.approval.is_some()
-            && !self.asked
-            && self.approval_utterance.is_none()
-            && !self.reply_playing()
-            && matches!(self.phase(), Phase::Thinking | Phase::Speaking)
+    async fn maybe_ask_pending(&mut self) -> Result<(), VoiceError> {
+        if self.prompt_utterance.is_some()
+            || self.reply_playing()
+            || !matches!(self.phase(), Phase::Thinking | Phase::Speaking)
         {
+            return Ok(());
+        }
+        if self.approval.is_some() && !self.asked {
             self.apply(Event::Approval).await?;
+        } else if !self.deferred.is_empty() && self.asking.is_none() {
+            self.apply(Event::Rest).await?;
         }
         Ok(())
     }
@@ -1153,15 +1266,25 @@ where
                     ));
                 }
                 for sentence in self.reply.push(&delta) {
-                    self.pending_sentence = Some(sentence);
-                    self.apply(Event::Sentence).await?;
+                    self.next_sentence(sentence).await?;
                 }
             }
             TurnEvent::Approval { id, question } => {
+                let had_prompt = self.prompt_utterance.take().is_some();
                 self.approval = Some((id, question));
-                self.approval_utterance = None;
                 self.asked = false;
-                self.maybe_ask_approval().await?;
+                if matches!(self.phase(), Phase::Asking | Phase::Answering) {
+                    if self.asking != Some(Ask::Approval) {
+                        self.asking = None;
+                    }
+                    self.apply(Event::Approval).await?;
+                } else {
+                    if had_prompt && !self.reply_playing() {
+                        self.asking = None;
+                        self.hush().await?;
+                    }
+                    self.maybe_ask_pending().await?;
+                }
             }
             TurnEvent::Settled { id } => {
                 if self
@@ -1171,12 +1294,19 @@ where
                 {
                     self.approval = None;
                     self.asked = false;
+                    if self.asking == Some(Ask::Approval) {
+                        self.asking = None;
+                    }
                     if matches!(self.phase(), Phase::Asking | Phase::Answering) {
-                        self.approval_utterance = None;
+                        self.prompt_utterance = None;
                         self.apply(Event::Settled).await?;
-                    } else if self.approval_utterance.take().is_some() && !self.reply_playing() {
+                    } else if self.prompt_utterance.take().is_some() && !self.reply_playing() {
                         self.hush().await?;
                     }
+                    // A rest offer the approval superseded is offered again,
+                    // never played: the user asked for the approval's answer,
+                    // not for sentences they have not asked to hear.
+                    self.maybe_ask_pending().await?;
                 }
             }
             TurnEvent::Done => {
@@ -1192,29 +1322,73 @@ where
         Ok(())
     }
 
-    async fn finish_turn(&mut self) -> Result<(), VoiceError> {
-        {
-            if let Some(sentence) = self.reply.finish() {
-                self.pending_sentence = Some(sentence);
-                self.apply(Event::Sentence).await?;
-            }
-            self.turn = None;
-            self.turn_done = true;
-            self.check_done().await?;
+    /// Says the next sentence, or keeps it for the rest offer once the chunk
+    /// reached its bound. The turn then waits for the user's answer even after
+    /// it ended.
+    async fn next_sentence(&mut self, sentence: String) -> Result<(), VoiceError> {
+        if self.asking == Some(Ask::Rest) || !self.deferred.is_empty() {
+            self.deferred.push(sentence);
+            return Ok(());
         }
+        // The rest is offered on the sentence after the bound was reached, and
+        // that sentence is kept: offering on the one that reached it would
+        // offer what is still if anything at all.
+        let bound = u64::from(self.numbers().chunk_chars());
+        if self.phase() == Phase::Speaking && decide::rest_pending(self.chunk, bound, true) {
+            self.deferred.push(sentence);
+            self.maybe_ask_pending().await?;
+            return Ok(());
+        }
+        self.pending_sentence = Some(sentence);
+        self.apply(Event::Sentence).await?;
         Ok(())
     }
 
+    async fn finish_turn(&mut self) -> Result<(), VoiceError> {
+        if let Some(sentence) = self.reply.finish() {
+            self.next_sentence(sentence).await?;
+        }
+        self.turn = None;
+        self.turn_done = true;
+        if !self.deferred.is_empty() {
+            if self.approval.is_some() {
+                self.approval = None;
+                self.asked = false;
+                if self.asking == Some(Ask::Approval) {
+                    self.asking = None;
+                    self.prompt_utterance = None;
+                }
+            }
+            self.maybe_ask_pending().await?;
+            return Ok(());
+        }
+        // Nothing was kept: an offer asked nothing, and an approval the
+        // finished turn waited on can no longer be answered, so both are
+        // settled here and the turn ends once what it said has played.
+        if self.asking.is_some() || self.approval.is_some() {
+            self.asking = None;
+            self.approval = None;
+            self.prompt_utterance = None;
+            self.asked = false;
+        }
+        match self.phase() {
+            Phase::Asking => self.apply(Event::Done).await?,
+            Phase::Answering => self.apply(Event::Settled).await?,
+            _ => {}
+        }
+        self.check_done().await?;
+        Ok(())
+    }
+
+    /// Ends the turn once it finished and everything it said has played.
     async fn check_done(&mut self) -> Result<(), VoiceError> {
-        self.maybe_ask_approval().await?;
+        self.maybe_ask_pending().await?;
         if self.turn_done
+            && self.deferred.is_empty()
             && !self.any_playing()
             && self.approval.is_none()
             && matches!(self.phase(), Phase::Thinking | Phase::Speaking)
         {
-            self.turn_done = false;
-            self.utterances.clear();
-            self.said_order.clear();
             self.apply(Event::Done).await?;
         }
         Ok(())

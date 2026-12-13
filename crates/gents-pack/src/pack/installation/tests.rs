@@ -507,12 +507,33 @@ async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
             "language": "en",
             "transcription": {"url": "http://127.0.0.1:8080/v1/audio/transcriptions", "model": "whisper-1"},
             "speech": {"url": "http://127.0.0.1:8081/v1/audio/speech", "model": "tts-1", "sample_rate": 24000},
-            "phrases": {
-                "say": {"approval": "{question}?", "approval_again": "{question}?", "approved": "Approved.",
-                    "denied": "Denied.", "no_answer": "No answer."},
-                "yes": ["yes"], "no": ["no"]
+            "dictionary_ids": ["gents-voice", "fred-voice"]
+        }],
+        "voice_dictionaries": [
+            {
+                "dictionary_id": "gents-voice",
+                "say": {
+                    "approval": "{question} Say yes or no.",
+                    "approval_again": "Yes or no?",
+                    "approved": "Okay.",
+                    "denied": "Okay, I won't.",
+                    "no_answer": "No answer.",
+                    "more": "Want the rest?",
+                    "note_cut_off": "[voice-note] cut off at {heard}",
+                    "note_cut_off_early": "[voice-note] cut off early"
+                },
+                "yes": ["yes"],
+                "no": ["no"],
+                "rest": ["the rest"],
+                "phantoms": ["thank you"]
+            },
+            {
+                "dictionary_id": "fred-voice",
+                "say": {"approved": "Right."},
+                "phantoms": [],
+                "corrections": [{"pattern": r"\bherder\b", "replacement": "herdr"}]
             }
-        }]
+        ]
     });
     let loaded = crate::pack::load_pack_config(
         &manifest,
@@ -535,10 +556,15 @@ async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
         .unwrap();
     assert_eq!(
         report.created,
-        vec!["Tools/voice-tools", "VoiceProfile/desk"]
+        vec![
+            "Tools/voice-tools",
+            "VoiceProfile/desk",
+            "VoiceDictionary/fred-voice",
+            "VoiceDictionary/gents-voice"
+        ]
     );
     let live = access
-        .execute("{ VoiceProfile { voice_profile_id language tags } }")
+        .execute("{ VoiceProfile { voice_profile_id language dictionary_ids tags } }")
         .await
         .unwrap();
     assert_eq!(
@@ -546,9 +572,38 @@ async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
         json!([{
             "voice_profile_id": "desk",
             "language": "en",
+            "dictionary_ids": ["gents-voice", "fred-voice"],
             "tags": ["gents:pack:acme/demo"]
         }])
     );
+    let stored_dicts = access
+        .read_view(&gents_documents::views::config::VoiceDictionaryList::new(
+            OWNER,
+        ))
+        .await
+        .unwrap();
+    let ordered: Vec<_> = ["gents-voice", "fred-voice"]
+        .into_iter()
+        .map(|id| {
+            stored_dicts
+                .iter()
+                .find(|row| row.document.dictionary_id == id)
+                .map(|row| row.document.clone())
+                .expect("installed dictionary must be readable")
+        })
+        .collect();
+    let layered = gents_documents::VoiceScript::resolve(&ordered)
+        .expect("the shipped dictionary_ids layer into one script");
+    assert_eq!(
+        layered.say.approved, "Right.",
+        "the later dictionary wins per key"
+    );
+    assert_eq!(layered.yes, ["yes"], "an earlier list stays whole");
+    assert!(
+        layered.phantoms.is_empty(),
+        "an explicit empty overlay list survives storage and clears inherited entries"
+    );
+    assert_eq!(layered.corrections.len(), 1, "corrections append");
 
     let removed = remove_pack(
         &access,
@@ -561,13 +616,25 @@ async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
     .unwrap();
     assert_eq!(
         removed.documents.removed,
-        vec!["Tools/voice-tools", "VoiceProfile/desk"]
+        vec![
+            "Tools/voice-tools",
+            "VoiceDictionary/fred-voice",
+            "VoiceDictionary/gents-voice",
+            "VoiceProfile/desk"
+        ]
     );
     assert_eq!(
         access
             .execute("{ VoiceProfile { voice_profile_id } }")
             .await
             .unwrap()["data"]["VoiceProfile"],
+        json!([])
+    );
+    assert_eq!(
+        access
+            .execute("{ VoiceDictionary { dictionary_id } }")
+            .await
+            .unwrap()["data"]["VoiceDictionary"],
         json!([])
     );
 }

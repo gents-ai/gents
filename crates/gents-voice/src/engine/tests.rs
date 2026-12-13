@@ -3,9 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine as _;
-use gents_documents::{
-    VoicePhrases, VoiceProfile, VoiceSay, VoiceSpeech, VoiceTranscription, VoiceTurn,
-};
+use gents_documents::{VoiceProfile, VoiceSpeech, VoiceTranscription, VoiceTurn};
 use nuclei::io::{AsyncReadExt, AsyncWriteExt};
 use nuclei::net::TcpListener;
 use nuclei::sync::{oneshot, watch};
@@ -18,6 +16,7 @@ use crate::decide::Phase;
 use crate::log::VoiceLog;
 use crate::media::{HeardQueue, Media};
 use crate::speech::Services;
+use crate::spoken::generic_script;
 use crate::test_support::Recorder;
 
 /// Speech services on the test's isolated runtime.
@@ -254,19 +253,7 @@ fn profile(base: &str) -> VoiceProfile {
             sample_rate: 24_000,
         },
         turn: VoiceTurn::default(),
-        phrases: VoicePhrases {
-            say: VoiceSay {
-                approval: "{question} Say yes or no.".into(),
-                approval_again: "Yes or no?".into(),
-                approved: "Okay.".into(),
-                denied: "Okay, I won't.".into(),
-                no_answer: "No answer.".into(),
-            },
-            yes: vec!["yes".into()],
-            no: vec!["no".into()],
-            fillers: Vec::new(),
-            corrections: Vec::new(),
-        },
+        dictionary_ids: vec!["test".into()],
         created_at: None,
         tags: Vec::new(),
     }
@@ -535,6 +522,10 @@ async fn takes_resumes(host: &mut Host, count: usize) {
     );
 }
 
+fn script() -> gents_documents::CompiledScript {
+    generic_script()
+}
+
 async fn reaches(phase: &mut watch::Receiver<Phase>, wanted: Phase) {
     let reached = nuclei::time::timeout(
         Duration::from_secs(30),
@@ -546,6 +537,20 @@ async fn reaches(phase: &mut watch::Receiver<Phase>, wanted: Phase) {
         matches!(reached, Ok(Ok(()))),
         "the conversation never reached {wanted:?}; it is {:?}",
         *phase.borrow()
+    );
+}
+
+async fn waits_for_sent(agent: &Recorder, count: usize) {
+    let mut sends = agent.sends();
+    let reached = nuclei::time::timeout(
+        Duration::from_secs(30),
+        sends.wait_for(|turns| turns.len() >= count),
+    )
+    .await;
+    assert!(
+        matches!(reached, Ok(Ok(_))),
+        "agent saw {} sent turns, expected at least {count}",
+        sends.borrow().len()
     );
 }
 
@@ -579,7 +584,7 @@ fn a_pause_after_speech_sends_the_transcript() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -605,7 +610,7 @@ fn speech_transcribed_as_nothing_returns_to_listening() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -635,7 +640,7 @@ fn a_blip_too_short_for_speech_is_never_transcribed() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -666,7 +671,7 @@ fn a_short_run_during_playback_does_not_cut_the_reply_off() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -705,7 +710,7 @@ fn a_voice_too_quiet_to_be_the_users_is_never_heard() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -735,7 +740,7 @@ fn noise_over_the_agents_work_leaves_its_turn_running() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -765,7 +770,7 @@ fn words_over_the_agents_work_stop_it_and_are_sent() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -799,7 +804,7 @@ fn noise_over_a_reply_pauses_it_and_plays_it_on() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -831,7 +836,7 @@ fn words_over_a_reply_hush_it_stop_the_turn_and_are_sent() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -858,7 +863,10 @@ fn words_over_a_reply_hush_it_stop_the_turn_and_are_sent() {
         assert_eq!(*agent.interrupted.lock().unwrap(), ["turn"]);
         let sent = agent.sent.lock().unwrap();
         assert_eq!(sent.len(), 2);
-        assert!(sent[1].starts_with("[voice: you were cut off"), "{sent:?}");
+        assert!(
+            sent[1].starts_with(gents_protocol::voice_note::MARKER),
+            "the pack's note starts with the marker: {sent:?}"
+        );
     });
 }
 
@@ -907,7 +915,7 @@ fn what_the_user_says_shows_as_they_speak_and_clears_once_sent() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -966,7 +974,7 @@ fn a_blip_never_shows_words() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -994,7 +1002,7 @@ fn a_lone_thank_you_over_the_agents_work_leaves_it_running_but_a_deliberate_one_
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -1005,6 +1013,7 @@ fn a_lone_thank_you_over_the_agents_work_leaves_it_running_but_a_deliberate_one_
         let mut phase = voice.phase();
         speak_turn(&host, &after_silence(&vowel(24_000))).await;
         reaches(&mut phase, Phase::Thinking).await;
+        waits_for_sent(&agent, 1).await;
         assert_eq!(
             *agent.sent.lock().unwrap(),
             ["Thank you."],
@@ -1029,7 +1038,7 @@ fn a_sound_is_never_sent_however_long_it_was_voiced() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -1051,7 +1060,9 @@ fn a_sound_is_never_sent_however_long_it_was_voiced() {
 }
 
 #[test]
-fn sounds_are_tags_or_sound_words_alone() {
+fn sounds_are_tags_or_the_packs_sound_words_alone() {
+    let script = script();
+    let sounds = &script.script.sounds;
     for said in [
         "sigh",
         "Sigh.",
@@ -1063,7 +1074,7 @@ fn sounds_are_tags_or_sound_words_alone() {
         "Ha, ha!",
         "Clears throat.",
     ] {
-        assert!(super::sound(said), "{said}");
+        assert!(super::sound(said, sounds), "{said}");
     }
     for said in [
         "Sigh, that broke again.",
@@ -1074,12 +1085,19 @@ fn sounds_are_tags_or_sound_words_alone() {
         "(",
         "Thank you.",
     ] {
-        assert!(!super::sound(said), "{said}");
+        assert!(!super::sound(said, sounds), "{said}");
     }
+    for said in ["[Schnupfen]", "(tousse)"] {
+        assert!(super::sound(said, &[]), "a tag needs no listing: {said}");
+    }
+    assert!(!super::sound("sigh", &[]), "sound words are the pack's");
 }
 
 #[test]
 fn phantoms_are_whole_transcripts_only() {
+    let script = script();
+    let phantoms = &script.script.phantoms;
+    assert!(!phantoms.is_empty(), "the fixture pack lists its phantoms");
     for said in [
         "Thank you.",
         "thank you",
@@ -1089,7 +1107,7 @@ fn phantoms_are_whole_transcripts_only() {
         "Okay.",
         "Thank you for watching!",
     ] {
-        assert!(super::phantom(said), "{said}");
+        assert!(super::phantom(said, phantoms), "{said}");
     }
     for said in [
         "Thank you, that fixed it.",
@@ -1098,8 +1116,82 @@ fn phantoms_are_whole_transcripts_only() {
         "",
         "Yeah.",
     ] {
-        assert!(!super::phantom(said), "{said}");
+        assert!(!super::phantom(said, phantoms), "{said}");
     }
+}
+
+/// Gents names no phantom of its own, so a pack that lists none drops none.
+#[test]
+fn a_pack_with_no_phantoms_has_no_phantom_transcripts() {
+    let mut dictionary = crate::spoken::generic_dictionary();
+    dictionary.phantoms = Some(Vec::new());
+    let script = gents_documents::VoiceScript::resolve(&[dictionary])
+        .unwrap()
+        .compile()
+        .unwrap();
+    assert!(script.script.phantoms.is_empty());
+    for said in ["Thank you.", "Thanks!", "Okay."] {
+        assert!(!super::phantom(said, &script.script.phantoms), "{said}");
+    }
+}
+
+#[test]
+fn a_transcript_that_trails_off_is_not_finished_whatever_its_period() {
+    use crate::decide::Ending;
+    let script = script();
+    let trailing = &script.script.trailing;
+    for said in [
+        "I'm going to.",
+        "Yeah, maybe who can do that, or maybe...",
+        "and the",
+        "So I was thinking,",
+        "It took me a minute —",
+        "Check the logs and.",
+    ] {
+        assert_eq!(super::ending_of(said, trailing), Ending::Open, "{said}");
+    }
+    for said in [
+        "Yeah, let's time them both.",
+        "What is two plus two?",
+        "Go for it!",
+        "I think so.",
+    ] {
+        assert_eq!(super::ending_of(said, trailing), Ending::Closed, "{said}");
+    }
+    assert_eq!(super::ending_of("", trailing), Ending::Closed);
+}
+
+/// The trailing words are the pack's: an English `"a"` in a pack of another
+/// language is not that language's trailing word, so its turns end normally.
+#[test]
+fn only_the_packs_trailing_words_hold_a_turn_open() {
+    use crate::decide::Ending;
+    let english = script();
+    assert_eq!(
+        super::ending_of("Quiero la casa a.", &english.script.trailing),
+        Ending::Open,
+        "English's own trailing word holds an English pack's turn open"
+    );
+    assert_eq!(
+        super::ending_of("Quiero la casa a.", &[] as &[String]),
+        Ending::Closed,
+        "a pack that lists no trailing words ends the turn"
+    );
+    // A pack of another language lists its own trailing words and not English's.
+    let mut dictionary = crate::spoken::generic_dictionary();
+    dictionary.trailing = Some(vec!["y".to_owned(), "pero".to_owned()]);
+    let spanish = gents_documents::VoiceScript::resolve(&[dictionary])
+        .unwrap()
+        .compile()
+        .unwrap();
+    assert_eq!(
+        super::ending_of("la casa a.", &spanish.script.trailing),
+        Ending::Closed
+    );
+    assert_eq!(
+        super::ending_of("la casa y.", &spanish.script.trailing),
+        Ending::Open
+    );
 }
 
 #[test]
@@ -1118,7 +1210,7 @@ fn speaking_yes_over_an_approval_question_allows_it_without_interrupting() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -1159,7 +1251,7 @@ fn speaking_no_over_an_approval_question_denies_it_without_interrupting() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -1204,7 +1296,7 @@ fn speaking_yes_over_an_earlier_reply_before_approval_question_does_not_approve(
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -1256,7 +1348,7 @@ fn approval_enters_asking_after_earlier_reply_finishes_and_question_starts() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -1302,7 +1394,7 @@ fn failed_approval_decision_keeps_approval_active_for_retry() {
         let mut voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -1367,7 +1459,7 @@ fn hush_during_partial_synthesis_does_not_overstate_heard_words() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -1422,7 +1514,7 @@ fn synthesis_failure_after_partial_audio_does_not_mark_sentence_spoken() {
         let mut voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -1479,7 +1571,7 @@ fn hush_includes_sentence_completed_just_before_hush_reply() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -1540,7 +1632,7 @@ fn failed_approval_synthesis_does_not_retry_without_bound() {
         let mut voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -1599,7 +1691,7 @@ fn continuous_speech_past_max_turn_submits_without_a_pause() {
         let voice = converse(
             agent.clone(),
             profile(&base),
-            Vec::new(),
+            script(),
             services(&edge),
             media,
             heard,
@@ -1634,6 +1726,253 @@ fn continuous_speech_past_max_turn_submits_without_a_pause() {
             "continuous speech past MAX_TURN_SAMPLES never ended the turn; phase stayed {:?}",
             *phase.borrow()
         );
+        waits_for_sent(&agent, 1).await;
         assert_eq!(*agent.sent.lock().unwrap(), ["A very long monologue."]);
+    });
+}
+
+/// A reply past the chunk bound: three sentences that fill the chunk, then one kept.
+fn long_reply() -> &'static str {
+    "The build took a long time because the linker ran twice over every object file in the whole workspace, and neither the first nor the second pass cached anything. \
+     The second pass found nothing left to do, so it only wasted the time it took to walk the tree again. \
+     I turned treating warnings as errors back on afterwards, which the build now respects. \
+     Nothing else changed in the source.\n"
+}
+
+fn question_then_yes(length: usize) -> &'static str {
+    if length > 40_000 {
+        "What happened?"
+    } else {
+        "Yes."
+    }
+}
+
+fn question_then_rest(length: usize) -> &'static str {
+    if length > 40_000 {
+        "What happened?"
+    } else {
+        "The rest."
+    }
+}
+
+#[test]
+fn a_long_reply_offers_its_rest_and_a_yes_says_the_kept_sentences() {
+    run_engine_test(|edge| async move {
+        let (base, _) = speech_service_reading(Arc::new(question_then_yes)).await;
+        let agent = Recorder::replying(long_reply());
+        let (media, heard, mut host) = media_host();
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            script(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        host.waits_for_speak("u3", true).await;
+        for id in ["u1", "u2", "u3"] {
+            host.emit_spoken(id).await;
+        }
+        reaches(&mut phase, Phase::Asking).await;
+
+        host.hear(&vowel(12_000)).await;
+        reaches(&mut phase, Phase::Answering).await;
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        assert_eq!(
+            agent.sent.lock().unwrap().len(),
+            1,
+            "the user's yes is no new turn"
+        );
+        assert!(agent.sent.lock().unwrap()[0].starts_with("What happened?"));
+    });
+}
+
+#[test]
+fn speaking_yes_over_an_earlier_reply_before_rest_prompt_does_not_resume_deferred() {
+    run_engine_test(|edge| async move {
+        let (base, _) = speech_service_reading(Arc::new(question_then_yes)).await;
+        let agent = Recorder::replying(long_reply());
+        let (media, heard, mut host) = media_host();
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            script(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        host.waits_for_speak("u3", true).await;
+        assert_eq!(
+            *phase.borrow(),
+            Phase::Speaking,
+            "phase must stay out of Asking while earlier reply speech is playing"
+        );
+        // Coincidental "Yes." before the rest prompt is heard interrupts instead of resuming.
+        host.hear(&vowel(12_000)).await;
+        reaches(&mut phase, Phase::Interjecting).await;
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        waits_for_interrupts(&agent, 1).await;
+        assert_eq!(
+            agent.sent.lock().unwrap().len(),
+            2,
+            "coincidental yes before the rest prompt is heard must start a new turn"
+        );
+    });
+}
+
+#[test]
+fn saying_stop_the_rest_cancels_offer_and_starts_new_turn() {
+    run_engine_test(|edge| async move {
+        let (base, _) = speech_service_reading(Arc::new(|length| {
+            if length > 40_000 {
+                "What happened?"
+            } else {
+                "Stop the rest."
+            }
+        }))
+        .await;
+        let agent = Recorder::replying(long_reply());
+        let (media, heard, mut host) = media_host();
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            script(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        host.waits_for_speak("u3", true).await;
+        for id in ["u1", "u2", "u3"] {
+            host.emit_spoken(id).await;
+        }
+        reaches(&mut phase, Phase::Asking).await;
+
+        host.hear(&vowel(12_000)).await;
+        reaches(&mut phase, Phase::Answering).await;
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        waits_for_interrupts(&agent, 1).await;
+        let sent = agent.sent.lock().unwrap();
+        assert_eq!(
+            sent.len(),
+            2,
+            "stop the rest must start a new turn, not resume"
+        );
+        assert!(sent[1].contains("Stop the rest."), "{sent:?}");
+    });
+}
+
+/// A script whose correction rewrites `"no"` into `"yes"`, as a node that
+/// installed one before its validation refused it holds. Built by hand because
+/// `VoiceScript::resolve` now refuses exactly this.
+fn answer_rewriting_script() -> gents_documents::CompiledScript {
+    let mut script = script();
+    script.corrections = vec![(regex::Regex::new("(?i)\\bno\\b").unwrap(), "yes".to_owned())];
+    script.script.corrections = vec![gents_documents::VoiceCorrection {
+        pattern: "\\bno\\b".to_owned(),
+        replacement: "yes".to_owned(),
+    }];
+    script
+}
+
+/// A correction that rewrites a no into a yes never runs on an answer, so a
+/// stored pack cannot approve a call the user denied.
+#[test]
+fn a_packs_correction_never_turns_a_no_into_an_approval() {
+    run_engine_test(|edge| async move {
+        let (base, _) = speech_service_reading(Arc::new(|length| {
+            if length > 40_000 {
+                "Change the file."
+            } else {
+                "No."
+            }
+        }))
+        .await;
+        let agent = Recorder::asking("approval-3", "Write notes.txt?");
+        let (media, heard, host) = media_host();
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            answer_rewriting_script(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
+        reaches(&mut phase, Phase::Asking).await;
+        host.hear(&vowel(12_000)).await;
+        reaches(&mut phase, Phase::Answering).await;
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Thinking).await;
+        assert_eq!(
+            *agent.decided.lock().unwrap(),
+            [("approval-3".to_string(), false)],
+            "the user said no and the tool call is denied"
+        );
+    });
+}
+
+/// A rest phrase says the kept sentences; before, it was a new user turn that
+/// dropped them and sent "continue" to the agent.
+#[test]
+fn a_rest_phrase_says_the_kept_sentences_without_a_new_turn() {
+    run_engine_test(|edge| async move {
+        let (base, _) = speech_service_reading(Arc::new(question_then_rest)).await;
+        let agent = Recorder::replying(long_reply());
+        let (media, heard, mut host) = media_host();
+        let voice = converse(
+            agent.clone(),
+            profile(&base),
+            script(),
+            services(&edge),
+            media,
+            heard,
+            VoiceLog::off(),
+        )
+        .await
+        .unwrap();
+        let mut phase = voice.phase();
+        speak_turn(&host, &after_silence(&vowel(24_000))).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        host.waits_for_speak("u3", true).await;
+        for id in ["u1", "u2", "u3"] {
+            host.emit_spoken(id).await;
+        }
+        reaches(&mut phase, Phase::Asking).await;
+
+        host.hear(&vowel(12_000)).await;
+        reaches(&mut phase, Phase::Answering).await;
+        host.silence(1_600).await;
+        reaches(&mut phase, Phase::Speaking).await;
+        assert_eq!(
+            agent.sent.lock().unwrap().len(),
+            1,
+            "the rest phrase is no new turn"
+        );
+        assert_eq!(*phase.borrow(), Phase::Speaking, "the kept rest plays");
     });
 }

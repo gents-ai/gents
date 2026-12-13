@@ -19,6 +19,7 @@ pub(crate) fn services() -> Services {
 #[derive(Clone)]
 pub(crate) struct Recorder {
     pub(crate) sent: Arc<Mutex<Vec<String>>>,
+    sent_watch: watch::Sender<Vec<String>>,
     reply: Option<&'static str>,
     working: bool,
     approval: Option<(&'static str, &'static str)>,
@@ -31,9 +32,11 @@ pub(crate) struct Recorder {
 
 impl Default for Recorder {
     fn default() -> Self {
+        let (sent_watch, _) = watch::channel(Vec::new());
         let (interrupted_watch, _) = watch::channel(Vec::new());
         Self {
             sent: Arc::default(),
+            sent_watch,
             reply: None,
             working: false,
             approval: None,
@@ -47,6 +50,10 @@ impl Default for Recorder {
 }
 
 impl Recorder {
+    pub(crate) fn sends(&self) -> watch::Receiver<Vec<String>> {
+        self.sent_watch.subscribe()
+    }
+
     pub(crate) fn interrupts(&self) -> watch::Receiver<Vec<String>> {
         self.interrupted_watch.subscribe()
     }
@@ -108,7 +115,10 @@ impl Recorder {
 
 impl Agent for Recorder {
     async fn send(&self, text: String) -> Result<Turn, VoiceError> {
-        self.sent.lock().unwrap().push(text);
+        self.sent.lock().unwrap().push(text.clone());
+        let mut text = Some(text);
+        self.sent_watch
+            .send_modify(|turns| turns.extend(text.take()));
         let (events, received) = mpsc::channel(8);
         let mut keep_open = self.working;
         if let Some(reply) = self.reply {

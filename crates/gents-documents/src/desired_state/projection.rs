@@ -182,6 +182,7 @@ pub fn config_projection(
         Collection::EvalDefinition => project::<EvalDefinition>(collection, value),
         Collection::Page => project::<PageDocument>(collection, value),
         Collection::VoiceProfile => project::<VoiceProfile>(collection, value),
+        Collection::VoiceDictionary => project::<VoiceDictionary>(collection, value),
     }
 }
 

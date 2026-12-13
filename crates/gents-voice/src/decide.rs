@@ -111,6 +111,13 @@ pub enum Event {
     Understood,
     Misheard,
     Settled,
+    /// The reply's chunk reached its bound and more of it is still coming.
+    Rest,
+    /// The user asked for the kept rest of the reply.
+    Resume,
+    /// The answer was not about the offer: it is a new user turn.
+    #[serde(rename = "new_turn")]
+    NewTurn,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,6 +132,8 @@ pub enum Action {
     Ask,
     Hold,
     Release,
+    /// Say the chunk was long and ask whether to hear the rest; the rest is kept.
+    Offer,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -145,17 +154,25 @@ pub fn step(phase: Phase, event: Event) -> Transition {
         (P::Thinking, E::Sentence) => (P::Speaking, &[Say]),
         (P::Thinking, E::Done) => (P::Listening, &[]),
         (P::Thinking, E::Approval) => (P::Thinking, &[Ask]),
+        (P::Thinking, E::Rest) => (P::Thinking, &[Offer]),
         (P::Thinking, E::Question) => (P::Asking, &[]),
         (P::Speaking, E::Speech) => (P::Interjecting, &[Pause]),
         (P::Speaking, E::Sentence) => (P::Speaking, &[Say]),
         (P::Speaking, E::Done) => (P::Listening, &[]),
         (P::Speaking, E::Approval) => (P::Speaking, &[Ask]),
+        (P::Speaking, E::Rest) => (P::Speaking, &[Offer]),
         (P::Speaking, E::Question) => (P::Asking, &[]),
+        (P::Asking, E::Approval) => (P::Thinking, &[Hush, Ask]),
         (P::Asking, E::Speech) => (P::Answering, &[Hush]),
         (P::Asking, E::Settled) => (P::Thinking, &[Hush]),
+        (P::Asking, E::Done) => (P::Thinking, &[]),
         (P::Answering, E::Words) => (P::Answering, &[Answer]),
         (P::Answering, E::Noise) => (P::Asking, &[Ask]),
         (P::Answering, E::Understood) => (P::Thinking, &[]),
+        (P::Answering, E::Resume) => (P::Speaking, &[Say]),
+        (P::Answering, E::NewTurn) => (P::Thinking, &[Interrupt, Send]),
+        (P::Answering, E::Approval) => (P::Thinking, &[Hush, Ask]),
+        (P::Answering, E::Rest) => (P::Thinking, &[Offer]),
         (P::Answering, E::Misheard) => (P::Asking, &[Ask]),
         (P::Answering, E::Settled) => (P::Thinking, &[]),
         (P::Interjecting, E::Words) => (P::Thinking, &[Hush, Interrupt, Send]),
@@ -174,67 +191,10 @@ pub enum Answer {
     Other,
 }
 
-/// Non-ASCII whitespace and Unicode/CJK punctuation that split words without
-/// becoming part of them. Lean: `Voice.nonAsciiSeparator`.
-fn non_ascii_separator(c: char) -> bool {
-    c.is_whitespace()
-        || matches!(
-            c,
-            '。' | '、'
-                | '！'
-                | '？'
-                | '．'
-                | '，'
-                | '；'
-                | '：'
-                | '・'
-                | '「'
-                | '」'
-                | '『'
-                | '』'
-                | '（'
-                | '）'
-                | '…'
-                | '—'
-                | '–'
-                | '“'
-                | '”'
-                | '‘'
-                | '¡'
-                | '¿'
-                | '«'
-                | '»'
-        )
-}
+/// The words a transcript is matched by, as the dictionary's phrase keys are.
+pub use gents_documents::words;
 
-/// ASCII letters lowered, `’` read as `'`, and anything but letters, digits,
-/// `'` and non-ASCII word characters splitting words.
-pub fn words(text: &str) -> Vec<String> {
-    let kept: String = text
-        .chars()
-        .map(|c| {
-            let c = if c == '’' {
-                '\''
-            } else {
-                c.to_ascii_lowercase()
-            };
-            if c.is_ascii_alphanumeric() || c == '\'' || (!c.is_ascii() && !non_ascii_separator(c))
-            {
-                c
-            } else {
-                ' '
-            }
-        })
-        .collect();
-    kept.split(' ')
-        .filter(|word| !word.is_empty())
-        .map(str::to_owned)
-        .collect()
-}
-
-fn mentions(words: &[String], phrase: &[String]) -> bool {
-    !phrase.is_empty() && words.windows(phrase.len()).any(|window| window == phrase)
-}
+pub use gents_documents::mentions;
 
 fn longest<'a>(
     phrases: &'a [(Vec<String>, bool)],
@@ -284,6 +244,74 @@ pub fn understand(text: &str, yes: &[String], no: &[String], fillers: &[String])
     }
 }
 
+/// What a spoken reply answers, by what was asked. Only a rest phrase asks for
+/// the kept sentences, and only at the rest offer; at an approval the same
+/// words are not an answer the grammar knows, so the approval is asked again
+/// rather than approved on words the user never meant as consent. Lean
+/// `Voice.asked`.
+pub fn asked(
+    ask: Ask,
+    text: &str,
+    yes: &[String],
+    no: &[String],
+    fillers: &[String],
+    rest: &[String],
+) -> Answer {
+    match ask {
+        Ask::Approval => understand(text, yes, no, fillers),
+        Ask::Rest => {
+            let heard = words(text);
+            if no.iter().any(|phrase| mentions(&heard, &words(phrase))) {
+                Answer::No
+            } else if rest.iter().any(|phrase| mentions(&heard, &words(phrase))) {
+                Answer::Yes
+            } else {
+                understand(text, yes, no, fillers)
+            }
+        }
+    }
+}
+
+/// What the conversation last asked the user, which their next words answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ask {
+    /// A tool approval: yes allows it once, no denies it.
+    Approval,
+    /// Whether to hear the rest of a chunk that reached its bound.
+    Rest,
+}
+
+/// What an understood answer does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// The verdict answers the tool approval; the reply carries on.
+    Answered,
+    /// The answer was neither yes nor no: ask the approval again.
+    Reask,
+    /// The user asked for the rest: say what was kept.
+    Rest,
+    /// Anything else is a new user turn; the kept rest is dropped.
+    Send,
+}
+
+/// What an answer does, by what was asked. Lean `Voice.answered`.
+pub fn answered(asked: Ask, verdict: Answer) -> Outcome {
+    match (asked, verdict) {
+        (Ask::Approval, Answer::Yes | Answer::No) => Outcome::Answered,
+        (Ask::Approval, Answer::Other) => Outcome::Reask,
+        (Ask::Rest, Answer::Yes) => Outcome::Rest,
+        (Ask::Rest, Answer::No | Answer::Other) => Outcome::Send,
+    }
+}
+
+/// Whether a chunk long enough to offer the rest still has more to say. A
+/// bound of zero never offers, so it keeps nothing. Lean `Voice.restPending`.
+pub fn rest_pending(spoken: u64, bound: u64, more: bool) -> bool {
+    more && bound > 0 && spoken >= bound
+}
+
 #[cfg(test)]
 mod tests {
     use gents_lean_vocab::families;
@@ -312,6 +340,46 @@ mod tests {
                 phase: transition.phase,
                 actions: transition.actions.to_vec(),
             }
+        });
+    }
+
+    #[test]
+    fn answers_at_an_ask_follow_the_lean_model() {
+        families::voice_answered::replay(|input| answered(input.ask, input.answer));
+    }
+
+    #[test]
+    fn the_rest_offer_follows_the_lean_model() {
+        families::voice_contracts_rest::replay(|input| {
+            rest_pending(input.spoken, input.bound, input.more)
+        });
+    }
+
+    #[test]
+    fn a_rest_phrase_asks_for_the_kept_rest_at_the_offer_only() {
+        families::voice_contracts_asked_rests::replay::<Answer>(|reply| {
+            asked(
+                Ask::Rest,
+                &reply.text,
+                &reply.yes,
+                &reply.no,
+                &reply.fillers,
+                &reply.rest,
+            )
+        });
+    }
+
+    #[test]
+    fn a_rest_phrase_is_no_answer_to_a_tool_approval() {
+        families::voice_contracts_asked_approvals::replay::<Answer>(|reply| {
+            asked(
+                Ask::Approval,
+                &reply.text,
+                &reply.yes,
+                &reply.no,
+                &reply.fillers,
+                &reply.rest,
+            )
         });
     }
 
