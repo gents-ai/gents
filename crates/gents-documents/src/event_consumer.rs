@@ -3,7 +3,7 @@ use gents_protocol::canonical::is_retired_reserved_id;
 use gents_protocol::event_delivery::EventConsumer;
 
 use crate::event_source_cursor::{self, CursorRecord, ResolvedConsumerBinding};
-use crate::{read_desired_state_document_in_txn, ConfigurationNodeBinding};
+use crate::ConfigurationNodeBinding;
 use crate::{
     Callback, CallbackBinding, ConcurrencyMode, EventSource, MissingReference, Task, Trigger,
     TriggerSource,
@@ -116,27 +116,35 @@ async fn callback_binding(
     owner: &str,
     binding_id: &str,
 ) -> Result<(CallbackBinding, EventSource)> {
-    let value =
-        read_desired_state_document_in_txn(txn, Collection::CallbackBinding, owner, binding_id)
-            .await?
-            .context("cursor callback binding disappeared")?;
-    let binding: CallbackBinding = serde_json::from_value(value)?;
-    let source = read_desired_state_document_in_txn(
+    let (tenant_id, raw_binding_id) =
+        gents_protocol::trigger_delivery::split_scoped_automation_key(binding_id);
+    let (_, value) = crate::desired_state::read_record_scoped(
+        txn,
+        Collection::CallbackBinding,
+        owner,
+        tenant_id,
+        raw_binding_id,
+    )
+    .await?
+    .context("cursor callback binding disappeared")?;
+    let binding: CallbackBinding = crate::decode_desired_state_document(&value)?;
+    let (_, source) = crate::desired_state::read_record_scoped(
         txn,
         Collection::EventSource,
         owner,
+        tenant_id,
         &binding.event_source_id,
     )
     .await?
     .ok_or_else(|| MissingReference {
         collection: Collection::CallbackBinding,
-        id: binding_id.to_owned(),
+        id: raw_binding_id.to_owned(),
         field: "event_source_id".into(),
         target: Collection::EventSource,
         target_id: binding.event_source_id.clone(),
         node_did: owner.to_owned(),
     })?;
-    Ok((binding, serde_json::from_value(source)?))
+    Ok((binding, crate::decode_desired_state_document(&source)?))
 }
 
 async fn event_binding(
@@ -158,15 +166,18 @@ async fn event_binding(
             })
         }
         EventConsumer::CallbackBinding { binding_id } => {
+            let (tenant_id, _) =
+                gents_protocol::trigger_delivery::split_scoped_automation_key(binding_id);
             let (binding, source) = callback_binding(txn, owner, binding_id).await?;
-            let callback = read_desired_state_document_in_txn(
+            let callback = crate::desired_state::read_record_scoped(
                 txn,
                 Collection::Callback,
                 owner,
+                tenant_id,
                 &binding.callback_id,
             )
             .await?
-            .map(serde_json::from_value::<Callback>)
+            .map(|(_, value)| crate::decode_desired_state_document::<Callback>(&value))
             .transpose()?;
             Ok(ResolvedConsumer {
                 enabled: binding.enabled && callback.is_some_and(|callback| callback.enabled),
@@ -200,15 +211,18 @@ async fn consumer_agent(
             trigger_agent(txn, owner, tenant_id, &trigger).await
         }
         EventConsumer::CallbackBinding { binding_id } => {
-            let binding = read_desired_state_document_in_txn(
+            let (tenant_id, raw_binding_id) =
+                gents_protocol::trigger_delivery::split_scoped_automation_key(binding_id);
+            let (_, binding) = crate::desired_state::read_record_scoped(
                 txn,
                 Collection::CallbackBinding,
                 owner,
-                binding_id,
+                tenant_id,
+                raw_binding_id,
             )
             .await?
             .context("cursor CallbackBinding is unavailable")?;
-            Ok(serde_json::from_value::<CallbackBinding>(binding)?.agent_did)
+            Ok(crate::decode_desired_state_document::<CallbackBinding>(&binding)?.agent_did)
         }
     }
 }
@@ -273,6 +287,7 @@ pub(crate) async fn load_or_seed_for_source_with_node_binding(
 pub(crate) async fn seed_referencing_consumers(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
+    event_source_tenant_id: &str,
     event_source_id: &str,
     node_binding: Option<&ConfigurationNodeBinding>,
 ) -> Result<()> {
@@ -287,11 +302,15 @@ pub(crate) async fn seed_referencing_consumers(
             .field(trigger_fields::SOURCE),
     )
     .filter(Filter::eq(trigger_fields::NODE_DID, owner));
-    let callback_bindings = Query::select(Selection::new().field(callback_fields::BINDING_ID))
-        .filter(Filter::eq(callback_fields::NODE_DID, owner).and(Filter::eq(
-            callback_fields::EVENT_SOURCE_ID,
-            event_source_id,
-        )));
+    let callback_bindings = Query::select(
+        Selection::new()
+            .field(callback_fields::BINDING_ID)
+            .field(callback_fields::TENANT_ID),
+    )
+    .filter(Filter::eq(callback_fields::NODE_DID, owner).and(Filter::eq(
+        callback_fields::EVENT_SOURCE_ID,
+        event_source_id,
+    )));
     let response = txn
         .run(
             &QuerySet::new()
@@ -312,6 +331,9 @@ pub(crate) async fn seed_referencing_consumers(
                 continue;
             }
             let tenant_id = row["tenant_id"].as_str().unwrap_or("");
+            if tenant_id != event_source_tenant_id {
+                continue;
+            }
             let consumer = EventConsumer::Trigger {
                 trigger_id: gents_protocol::trigger_delivery::scoped_automation_key(
                     tenant_id, trigger_id,
@@ -330,8 +352,14 @@ pub(crate) async fn seed_referencing_consumers(
         if is_retired_reserved_id(binding_id) {
             continue;
         }
+        let tenant_id = row["tenant_id"].as_str().unwrap_or("");
+        if tenant_id != event_source_tenant_id {
+            continue;
+        }
         let consumer = EventConsumer::CallbackBinding {
-            binding_id: binding_id.to_owned(),
+            binding_id: gents_protocol::trigger_delivery::scoped_automation_key(
+                tenant_id, binding_id,
+            ),
         };
         load_or_seed_with_node_binding(txn, owner, &consumer, node_binding).await?;
     }
@@ -347,15 +375,13 @@ pub(crate) async fn seed_planned_consumers(
 ) -> Result<()> {
     for document in plan.documents() {
         let (owner, id) = crate::document_identity(document.collection, &document.add)?;
+        let tenant_id =
+            crate::desired_state::plan::document_tenant_id(document.collection, &document.add);
         match document.collection {
             Collection::EventSource => {
-                seed_referencing_consumers(txn, owner, id, node_binding).await?;
+                seed_referencing_consumers(txn, owner, tenant_id, id, node_binding).await?;
             }
             Collection::Trigger => {
-                let tenant_id = crate::desired_state::plan::document_tenant_id(
-                    document.collection,
-                    &document.add,
-                );
                 let trigger: Trigger = crate::decode_desired_state_document(&document.update)?;
                 if matches!(trigger.source, TriggerSource::Event { .. }) {
                     let consumer = EventConsumer::Trigger {
@@ -368,7 +394,9 @@ pub(crate) async fn seed_planned_consumers(
             }
             Collection::CallbackBinding => {
                 let consumer = EventConsumer::CallbackBinding {
-                    binding_id: id.to_owned(),
+                    binding_id: gents_protocol::trigger_delivery::scoped_automation_key(
+                        tenant_id, id,
+                    ),
                 };
                 load_or_seed_with_node_binding(txn, owner, &consumer, node_binding).await?;
             }

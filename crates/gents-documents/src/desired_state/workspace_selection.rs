@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
-pub(super) struct Capture(BTreeMap<(String, String), BTreeSet<(String, String)>>);
+pub(super) struct Capture(BTreeMap<(String, String, String), BTreeSet<(String, String)>>);
 
 pub(crate) fn selected_agents(owner: &str, callback: &Value) -> Result<BTreeSet<String>> {
     Ok(references_of(Collection::Callback, callback, owner)?
@@ -22,11 +22,12 @@ pub(crate) fn selected_agents(owner: &str, callback: &Value) -> Result<BTreeSet<
 async fn links(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
+    tenant_id: &str,
     id: &str,
     require_targets: bool,
 ) -> Result<BTreeSet<(String, String)>> {
     let Some((callback_doc, value)) =
-        read::read_record(txn, Collection::Callback, owner, id).await?
+        read::read_record_scoped(txn, Collection::Callback, owner, tenant_id, id).await?
     else {
         return Ok(BTreeSet::new());
     };
@@ -41,7 +42,7 @@ async fn links(
             did != owner,
             "workspace selection cannot name the routing Node as an Agent"
         );
-        match read::read_record(txn, Collection::Agent, owner, &did).await? {
+        match read::read_record_scoped(txn, Collection::Agent, owner, tenant_id, &did).await? {
             Some((doc, value)) => {
                 anyhow::ensure!(
                     value["agent_did"] == did && value["node_did"] == owner,
@@ -69,9 +70,10 @@ pub(super) async fn capture(
         .filter(|document| document.collection == Collection::Callback)
     {
         let (owner, id) = document_identity(document.collection, &document.add)?;
+        let tenant_id = super::plan::document_tenant_id(document.collection, &document.add);
         before.insert(
-            (owner.to_owned(), id.to_owned()),
-            links(txn, owner, id, false).await?,
+            (owner.to_owned(), tenant_id.to_owned(), id.to_owned()),
+            links(txn, owner, tenant_id, id, false).await?,
         );
     }
     Ok(Capture(before))
@@ -80,8 +82,8 @@ pub(super) async fn capture(
 /// Entity-set edges are keyed by physical Callback, so two callbacks sharing an
 /// Agent do not erase each other's grants. Unchanged selections do not regrant.
 pub(super) async fn apply(txn: &ConfigApplyTxn<'_>, before: Capture) -> Result<()> {
-    for ((owner, id), old) in before.0 {
-        let new = links(txn, &owner, &id, true).await?;
+    for ((owner, tenant_id, id), old) in before.0 {
+        let new = links(txn, &owner, &tenant_id, &id, true).await?;
         for (agent, callback) in old.difference(&new) {
             txn.request_owner_staged(
                 &gents_protocol::owner_staged::OwnerStagedChange::WorkspaceSelection {

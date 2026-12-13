@@ -1467,3 +1467,618 @@ async fn pooled_wave_schedule_and_event_triggers_preserve_logical_trigger_id() {
         "expected at least 3 model prompt requests (2 schedule + 1 event), observed {prompt_requests}"
     );
 }
+
+/// Real pooled E2E regression for the live Stage-1 pooled fixture configuration
+/// provisioning bug (`applying pooled tenant configuration fixtures: creating
+/// configuration requires its user-owned Node`):
+/// - Two concurrent co-tenants on ONE shared pooled server generation where BOTH
+///   tenants' fixtures create desired-state configuration documents (`Agent`,
+///   `AgentContext`, `Tools`, `Task`, `Schedule`, `EventSource`, event + schedule
+///   `Trigger`s, `DatastoreToolSurface`, `Skill`, `Page`) with identical logical
+///   IDs across co-tenants.
+/// - Proves zero `"creating configuration requires its user-owned Node"` failures,
+///   `TenantToolsCeiling` enforcement on fixture `Tools`, tenant-scoped isolation of
+///   every fixture document and `EventSourceCursor`, fixture `Agent` enrollment,
+///   and 0 cross-tenant leaks under the 20-collection `AfterWaveIsolationOracle`.
+#[nuclei::test]
+async fn pooled_wave_co_tenant_configuration_fixtures_provision_and_isolate() {
+    support::init_test_tracing();
+
+    const FIXTURE_CASE_A: &str = "pooled-config-fixture-case-a";
+    const FIXTURE_CASE_B: &str = "pooled-config-fixture-case-b";
+
+    let plans = vec![
+        StreamPlan::new(
+            FIXTURE_CASE_A,
+            vec![StreamResponse::streams(
+                FIXTURE_CASE_A,
+                vec![StreamChunk::text("fixture-tenant-a-ok")],
+            )],
+        ),
+        StreamPlan::new(
+            FIXTURE_CASE_B,
+            vec![StreamResponse::streams(
+                FIXTURE_CASE_B,
+                vec![StreamChunk::text("fixture-tenant-b-ok")],
+            )],
+        ),
+    ];
+    let backend = ScriptedBackend::start_with_plans(MODEL, plans).unwrap();
+
+    let mut home = EmbeddedHome::create_temp("eval-pooled-cfg-fixtures")
+        .await
+        .unwrap();
+    let dirs = tempfile::tempdir().unwrap();
+    let pack_dir = dirs.path().join("pack");
+    write_tenant_engineer_pack(&pack_dir);
+
+    let evaluator_path = dirs.path().join("evaluator.key");
+    let evaluator = Arc::new(
+        nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(evaluator_path, None))
+            .await
+            .unwrap(),
+    );
+    let evaluator_did = evaluator.did().to_owned();
+    let capability = evaluator.client_signing_capability().unwrap();
+    home.set_evaluator(evaluator.clone(), capability.clone());
+
+    let fixture_agent_a_path = dirs.path().join("fixture_agent_a.key");
+    let fixture_agent_a = nuclei::task::spawn_blocking(move || {
+        KeyIdentity::load_or_create(fixture_agent_a_path, None)
+    })
+    .await
+    .unwrap();
+    let fixture_agent_b_path = dirs.path().join("fixture_agent_b.key");
+    let fixture_agent_b = nuclei::task::spawn_blocking(move || {
+        KeyIdentity::load_or_create(fixture_agent_b_path, None)
+    })
+    .await
+    .unwrap();
+
+    let admin =
+        ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
+    GrantSet::OperatorUser
+        .grant(&admin, &::identity::Did::new(&evaluator_did).unwrap())
+        .await
+        .unwrap();
+    let access = home.client_access(&evaluator_did).unwrap();
+    let owner = home.did().to_owned();
+
+    let case_fixtures = |fixture_agent_did: &str, nonce: &str, label: &str, alert_col: &str| {
+        json!({
+            "schemas": [
+                format!("type {alert_col} {{ title: String severity: String }}")
+            ],
+            "documents": [
+                {
+                    "collection": "Tools",
+                    "document": {
+                        "tools_id": "watchdog-tools",
+                        "node_did": "$trial",
+                        "display_name": format!("Watchdog Tools {label}"),
+                        "datastore": {
+                            "enable_defra_query": true
+                        },
+                        "built_ins": {
+                            "enable_goal_tools": true,
+                            "enable_goal_creation": true
+                        },
+                        "self_config": {
+                            "enable_self_config": true,
+                            "self_config_categories": ["agent", "tools", "automation"]
+                        }
+                    }
+                },
+                {
+                    "collection": "AgentContext",
+                    "document": {
+                        "context_id": "watchdog-ctx",
+                        "node_did": "$trial",
+                        "display_name": format!("Watchdog Context {label}"),
+                        "system_prompt": format!("Watchdog prompt for {label}"),
+                        "tools_id": "watchdog-tools",
+                        "skill_ids": ["watchdog-skill"]
+                    }
+                },
+                {
+                    "collection": "Skill",
+                    "document": {
+                        "skill_id": "watchdog-skill",
+                        "node_did": "$trial",
+                        "name": "watchdog_skill",
+                        "description": format!("Watchdog triage skill {label}"),
+                        "instructions": "Triage alerts cleanly."
+                    }
+                },
+                {
+                    "collection": "DatastoreToolSurface",
+                    "document": {
+                        "surface_id": "watchdog-surface",
+                        "node_did": "$trial",
+                        "display_name": format!("Watchdog Surface {label}"),
+                        "entries": [
+                            {
+                                "kind": "query",
+                                "tool_name": "list_alerts",
+                                "description": "List alerts",
+                                "collection": alert_col,
+                                "fields": ["title", "severity"]
+                            }
+                        ]
+                    }
+                },
+                {
+                    "collection": "Page",
+                    "document": {
+                        "page_id": "watchdog_page",
+                        "node_did": "$trial",
+                        "display_name": format!("Watchdog Dashboard {label}"),
+                        "module": "export default { id: 'watchdog_page', name: 'Watchdog', register() {} };"
+                    }
+                },
+                {
+                    "collection": "Agent",
+                    "document": {
+                        "agent_did": fixture_agent_did,
+                        "creation_nonce": nonce,
+                        "node_did": "$trial",
+                        "display_name": format!("Watchdog Specialist {label}"),
+                        "context_id": "watchdog-ctx",
+                        "inference_profile_id": "pooled-eng",
+                        "enabled": true
+                    }
+                },
+                {
+                    "collection": "EventSource",
+                    "document": {
+                        "event_source_id": "alerts-source",
+                        "node_did": "$trial",
+                        "display_name": format!("Alerts Source {label}"),
+                        "source_collection": alert_col
+                    }
+                },
+                {
+                    "collection": "Schedule",
+                    "document": {
+                        "schedule_id": "watchdog-heartbeat",
+                        "node_did": "$trial",
+                        "display_name": format!("Heartbeat {label}"),
+                        "cadence": {
+                            "kind": "interval",
+                            "interval_secs": 3600
+                        }
+                    }
+                },
+                {
+                    "collection": "Task",
+                    "document": {
+                        "task_id": "triage-alert",
+                        "node_did": "$trial",
+                        "display_name": format!("Triage Alert {label}"),
+                        "agent_did": "gents:agent-slot:engineer",
+                        "prompt_template": "Alert: {{ doc.title }}",
+                        "enabled": true
+                    }
+                },
+                {
+                    "collection": "Task",
+                    "document": {
+                        "task_id": "watchdog-heartbeat-task",
+                        "node_did": "$trial",
+                        "display_name": format!("Heartbeat Task {label}"),
+                        "agent_did": fixture_agent_did,
+                        "prompt_template": "Run periodic watchdog check.",
+                        "enabled": true
+                    }
+                },
+                {
+                    "collection": "Trigger",
+                    "document": {
+                        "trigger_id": "on-watchdog-alert",
+                        "node_did": "$trial",
+                        "display_name": format!("On Alert {label}"),
+                        "task_id": "triage-alert",
+                        "source": {
+                            "kind": "event",
+                            "event_source_id": "alerts-source"
+                        },
+                        "enabled": true
+                    }
+                },
+                {
+                    "collection": "Trigger",
+                    "document": {
+                        "trigger_id": "on-watchdog-heartbeat",
+                        "node_did": "$trial",
+                        "display_name": format!("On Heartbeat {label}"),
+                        "task_id": "watchdog-heartbeat-task",
+                        "source": {
+                            "kind": "schedule",
+                            "schedule_id": "watchdog-heartbeat"
+                        },
+                        "enabled": false
+                    }
+                },
+                {
+                    "collection": "Callback",
+                    "document": {
+                        "callback_id": "watchdog-cb",
+                        "node_did": "$trial",
+                        "display_name": format!("Watchdog Callback {label}"),
+                        "handler": {
+                            "kind": "built_in",
+                            "emitter": "create_workspace"
+                        },
+                        "enabled": true
+                    }
+                },
+                {
+                    "collection": "CallbackBinding",
+                    "document": {
+                        "binding_id": "on-watchdog-cb",
+                        "node_did": "$trial",
+                        "agent_did": "gents:agent-slot:engineer",
+                        "event_source_id": "alerts-source",
+                        "callback_id": "watchdog-cb",
+                        "input_fields": ["title"],
+                        "enabled": true
+                    }
+                }
+            ]
+        })
+    };
+
+    let definition = json!({
+        "definition_id": "pooled-cfg-fixtures-e2e",
+        "node_did": owner,
+        "comparability_version": 1,
+        "title": "Pooled Co-Tenant Configuration Fixtures E2E",
+        "subject": {
+            "kind": "agent",
+            "inference_slots": ["primary"]
+        },
+        "cases": [
+            {
+                "case_id": "tenant-cfg-a",
+                "split": "validation",
+                "fixtures": case_fixtures(fixture_agent_a.did(), "nonce-fixture-a", "A", "WatchdogAlertA"),
+                "stages": [{
+                    "stage_id": "verify",
+                    "prompt": FIXTURE_CASE_A,
+                    "checks": [
+                        {
+                            "check": "captured_rows_count",
+                            "params": { "name": "agents", "min": 2, "max": 2 },
+                            "tier": "acceptance"
+                        }
+                    ]
+                }]
+            },
+            {
+                "case_id": "tenant-cfg-b",
+                "split": "validation",
+                "fixtures": case_fixtures(fixture_agent_b.did(), "nonce-fixture-b", "B", "WatchdogAlertB"),
+                "stages": [{
+                    "stage_id": "verify",
+                    "prompt": FIXTURE_CASE_B,
+                    "checks": [
+                        {
+                            "check": "captured_rows_count",
+                            "params": { "name": "agents", "min": 2, "max": 2 },
+                            "tier": "acceptance"
+                        }
+                    ]
+                }]
+            }
+        ]
+    });
+
+    let seed_plan = DesiredStateApplyPlan::new(
+        vec![
+            (Collection::Node, json!({"node_did": owner})),
+            (Collection::EvalDefinition, definition),
+            (
+                Collection::InferenceBackend,
+                json!({
+                    "node_did": owner,
+                    "backend_id": "pooled-eng-backend",
+                    "name": "Scripted",
+                    "provider_kind": "OpenAiCompatible",
+                    "endpoint": backend.endpoint(),
+                    "auth": { "kind": "unauthenticated" },
+                    "max_concurrent": 4,
+                    "max_queue_depth": 16,
+                }),
+            ),
+            (
+                Collection::InferenceSampling,
+                json!({
+                    "node_did": owner,
+                    "sampling_id": "pooled-eng-sampling",
+                    "temperature": 0.2,
+                }),
+            ),
+            (
+                Collection::InferenceProfile,
+                json!({
+                    "node_did": owner,
+                    "profile_id": "pooled-eng",
+                    "backend_id": "pooled-eng-backend",
+                    "model_name": MODEL,
+                    "sampling_id": "pooled-eng-sampling",
+                }),
+            ),
+        ]
+        .into_iter()
+        .map(|(collection, value)| DesiredStateApplyDocument {
+            collection,
+            add: value.clone(),
+            update: value,
+        })
+        .collect(),
+    )
+    .unwrap();
+    access
+        .transact_write("test.pooled_cfg_fixtures.seed", |txn| {
+            let plan = &seed_plan;
+            Box::pin(async move {
+                apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+
+    let runs_dir = dirs.path().join("runs");
+    let executor = HostDrivenExecutor::in_process(
+        DocumentRuntimeOptions::default(),
+        Placement::pooled_single(),
+        runs_dir.clone(),
+        gents_store::test_support::test_edge(),
+    )
+    .unwrap()
+    .with_evaluator_identity(evaluator, capability);
+
+    let request = RunRequest {
+        run_id: "run-pooled-cfg-fixtures".into(),
+        evaluator_did,
+        owner: owner.clone(),
+        definition_id: "pooled-cfg-fixtures-e2e".into(),
+        split: EvalSplit::Validation,
+        case_ids: None,
+        cells: vec![CellRequest {
+            cell_id: "baseline".into(),
+            label: "baseline".into(),
+            source: CellSource::Directory(pack_dir),
+            agent_slot: "engineer".into(),
+            inference_profile_id: "pooled-eng".into(),
+        }],
+        trials_per_case: 1,
+        seed_base: 2000,
+        deadline_secs: None,
+        concurrency: 2,
+        max_infra_retries: 0,
+        breaker_threshold: 10,
+        purpose: "eval".into(),
+        source_commit: "pooled-cfg-fixtures".into(),
+        source_dirty: false,
+        captures: vec![
+            Capture::Documents {
+                name: "agents".into(),
+                collection: "Agent".into(),
+                filter: json!({}),
+                fields: vec![
+                    "agent_did".into(),
+                    "display_name".into(),
+                    "tenant_id".into(),
+                ],
+                signer: false,
+                signed_by: None,
+                node: None,
+            },
+            Capture::Documents {
+                name: "fixture_tools".into(),
+                collection: "Tools".into(),
+                filter: json!({ "tools_id": { "_eq": "watchdog-tools" } }),
+                fields: vec![
+                    "tools_id".into(),
+                    "tenant_id".into(),
+                    "built_ins".into(),
+                    "self_config".into(),
+                ],
+                signer: false,
+                signed_by: None,
+                node: None,
+            },
+            Capture::Documents {
+                name: "event_sources".into(),
+                collection: "EventSource".into(),
+                filter: json!({}),
+                fields: vec!["event_source_id".into(), "tenant_id".into()],
+                signer: false,
+                signed_by: None,
+                node: None,
+            },
+            Capture::Documents {
+                name: "schedules".into(),
+                collection: "Schedule".into(),
+                filter: json!({}),
+                fields: vec!["schedule_id".into(), "tenant_id".into()],
+                signer: false,
+                signed_by: None,
+                node: None,
+            },
+            Capture::Documents {
+                name: "triggers".into(),
+                collection: "Trigger".into(),
+                filter: json!({}),
+                fields: vec!["trigger_id".into(), "tenant_id".into()],
+                signer: false,
+                signed_by: None,
+                node: None,
+            },
+            Capture::Documents {
+                name: "cursors".into(),
+                collection: "EventSourceCursor".into(),
+                filter: json!({}),
+                fields: vec!["cursor_key".into(), "source_collection".into()],
+                signer: false,
+                signed_by: None,
+                node: None,
+            },
+        ],
+        runs_dir: runs_dir.clone(),
+        divergences: None,
+    };
+
+    let options = RunOptions {
+        scope: ScopeSelection::Pooled,
+        ..RunOptions::default()
+    };
+    let outcome = run(
+        &access,
+        &request,
+        &executor,
+        &CheckRegistry::builtin(),
+        CancellationToken::new(),
+        &options,
+    )
+    .await
+    .unwrap();
+
+    let trials = load_trials(&access, &owner, &request.run_id).await.unwrap();
+    assert_eq!(
+        (
+            outcome.completed,
+            outcome.not_evidence,
+            outcome.breaker_tripped
+        ),
+        (2, 0, false),
+        "both pooled co-tenants with config fixtures must complete and pass AfterWaveIsolationOracle: {trials:#?}"
+    );
+
+    let mut wave_ids = Vec::new();
+    for trial in &trials {
+        let trial_dir = runs_dir
+            .join(&request.run_id)
+            .join("trials")
+            .join(&trial.identity.trial_id);
+        let evidence = read_evidence_record(&trial_dir)
+            .unwrap_or_else(|| panic!("missing evidence.json at {}", trial_dir.display()));
+        let wave_id = evidence
+            .pooled
+            .as_ref()
+            .unwrap_or_else(|| panic!("expected pooled provenance in {evidence:#?}"))
+            .wave_id
+            .clone();
+        wave_ids.push(wave_id);
+
+        let pooled_evidence_bytes =
+            std::fs::read(trial_dir.join(gents_eval::runner::embedded::POOLED_EVIDENCE_FILE))
+                .unwrap_or_else(|err| {
+                    panic!(
+                        "missing pooled_evidence.json at {}: {err}",
+                        trial_dir.display()
+                    )
+                });
+        let pooled_evidence: gents_eval::runner::TrialEvidence =
+            serde_json::from_slice(&pooled_evidence_bytes).expect("decode TrialEvidence");
+        // Verify every tenant-scoped configuration fixture and EventSourceCursor
+        // is visible strictly to its owning tenant and obeys TenantToolsCeiling.
+        let stage = pooled_evidence
+            .stages
+            .first()
+            .expect("expected verify stage evidence");
+        let captured_rows = |name: &str| match stage.captures.get(name) {
+            Some(gents_eval::runner::CaptureResult::Documents { rows }) => rows,
+            other => panic!("missing {name} documents capture: {other:#?}"),
+        };
+        let tools_rows = captured_rows("fixture_tools");
+        assert_eq!(
+            tools_rows.len(),
+            1,
+            "each tenant must see only its own watchdog-tools: {tools_rows:#?}"
+        );
+        let row = &tools_rows[0];
+        let tenant_id = row["tenant_id"]
+            .as_str()
+            .expect("fixture Tools must carry tenant_id");
+        assert!(
+            !tenant_id.is_empty(),
+            "fixture Tools tenant_id must be non-empty: {row}"
+        );
+        assert!(
+            row["built_ins"]["enable_schema_tool"].is_null()
+                || row["built_ins"]["enable_schema_tool"] == json!(false),
+            "TenantToolsCeiling must keep enable_schema_tool disabled on fixture Tools: {row}"
+        );
+        assert!(
+            row["built_ins"]["enable_p2p_tool"].is_null()
+                || row["built_ins"]["enable_p2p_tool"] == json!(false),
+            "TenantToolsCeiling must keep enable_p2p_tool disabled on fixture Tools: {row}"
+        );
+        let categories = row["self_config"]["self_config_categories"]
+            .as_array()
+            .expect("self_config_categories");
+        assert!(
+            !categories.iter().any(|c| c == "node"),
+            "TenantToolsCeiling must exclude node self_config category: {row}"
+        );
+
+        let agents_rows = captured_rows("agents");
+        assert_eq!(agents_rows.len(), 2, "expected 2 agents: {agents_rows:#?}");
+        assert!(agents_rows
+            .iter()
+            .all(|r| r["tenant_id"] == json!(tenant_id)));
+
+        let sources_rows = captured_rows("event_sources");
+        assert_eq!(
+            sources_rows.len(),
+            1,
+            "expected 1 EventSource: {sources_rows:#?}"
+        );
+        assert_eq!(sources_rows[0]["tenant_id"], json!(tenant_id));
+
+        let schedules_rows = captured_rows("schedules");
+        assert_eq!(
+            schedules_rows.len(),
+            1,
+            "expected 1 Schedule: {schedules_rows:#?}"
+        );
+        assert_eq!(schedules_rows[0]["tenant_id"], json!(tenant_id));
+
+        let triggers_rows = captured_rows("triggers");
+        assert_eq!(
+            triggers_rows.len(),
+            2,
+            "expected 2 Triggers: {triggers_rows:#?}"
+        );
+        assert!(triggers_rows
+            .iter()
+            .all(|r| r["tenant_id"] == json!(tenant_id)));
+
+        let cursors_rows = captured_rows("cursors");
+        assert_eq!(
+            cursors_rows.len(),
+            2,
+            "each tenant must see only its own 2 EventSourceCursor rows (Trigger + CallbackBinding): {cursors_rows:#?}"
+        );
+    }
+    assert_eq!(
+        wave_ids[0], wave_ids[1],
+        "both co-tenants must share one pooled wave server generation: {wave_ids:?}"
+    );
+
+    let verdicts = load_verdicts(&access, &owner, &request.run_id)
+        .await
+        .unwrap();
+    assert_eq!(verdicts.len(), 2, "{verdicts:#?}");
+    assert!(
+        verdicts.iter().all(|v| v.kind == OutcomeKind::Passed),
+        "all acceptance verdicts (2 agents, 1 event_source, 1 schedule, 2 triggers, 1 cursor per tenant) must pass: {verdicts:#?}"
+    );
+}

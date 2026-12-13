@@ -171,14 +171,41 @@ pub(super) async fn load_config_record<T>(
 where
     T: serde::de::DeserializeOwned + Send,
 {
+    load_config_record_scoped(
+        node,
+        collection,
+        owner,
+        gents_store::identity::DEFAULT_TENANT_ID,
+        id,
+    )
+    .await
+}
+
+pub(super) async fn load_config_record_scoped<T>(
+    node: &std::sync::Arc<EmbeddedNode>,
+    collection: gents_store::collection::Collection,
+    owner: &str,
+    tenant_id: &str,
+    id: &str,
+) -> Result<Option<(String, T)>>
+where
+    T: serde::de::DeserializeOwned + Send,
+{
     gents_store::config_client::ConfigAccess::transact_local_readonly(
         node,
         None,
         "callback.read_config",
         |txn| {
             Box::pin(async move {
-                gents_documents::read_desired_state_typed_record_in_txn(txn, collection, owner, id)
-                    .await
+                let record = gents_documents::read_desired_state_record_scoped_in_txn(
+                    txn, collection, owner, tenant_id, id,
+                )
+                .await?
+                .map(|(doc, value)| {
+                    gents_documents::decode_desired_state_document(&value).map(|value| (doc, value))
+                })
+                .transpose()?;
+                Ok::<_, anyhow::Error>(record)
             })
         },
     )
@@ -188,13 +215,13 @@ where
 pub(super) async fn load_enabled_binding_records(
     node: &EmbeddedNode,
     owner: &str,
-) -> Result<Vec<(String, CallbackBindingDoc)>> {
+) -> Result<Vec<(String, String, CallbackBindingDoc)>> {
     let (fields, _) = gents_documents::config_projection(
         gents_store::collection::Collection::CallbackBinding,
         None,
     )?;
     let query = format!(
-        "{{ CallbackBinding(filter: {{ node_did: {{ _eq: \"{}\" }} }}) {{ _docID {} }} }}",
+        "{{ CallbackBinding(filter: {{ node_did: {{ _eq: \"{}\" }} }}) {{ _docID tenant_id {} }} }}",
         escape_graphql_string(owner),
         fields.join(" ")
     );
@@ -203,26 +230,36 @@ pub(super) async fn load_enabled_binding_records(
     let mut records = Vec::with_capacity(raw_rows.len());
     let mut ids = RapidHashSet::new();
     for mut row in raw_rows {
-        let doc_id = row
+        let obj = row
             .as_object_mut()
-            .context("CallbackBinding row is not an object")?
+            .context("CallbackBinding row is not an object")?;
+        let doc_id = obj
             .remove("_docID")
             .and_then(|v| v.as_str().map(str::to_owned))
             .filter(|id| !id.is_empty())
             .context("CallbackBinding row missing _docID")?;
+        let tenant_id = obj
+            .remove("tenant_id")
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_default();
         let binding: CallbackBindingDoc = serde_json::from_value(row)?;
         anyhow::ensure!(
-            binding.node_did == owner && ids.insert(binding.binding_id.clone()),
+            binding.node_did == owner
+                && ids.insert((tenant_id.clone(), binding.binding_id.clone())),
             "ambiguous or foreign CallbackBinding"
         );
         validate_callback_binding(&binding)?;
         if binding.enabled
             && !gents_protocol::canonical::is_retired_reserved_id(&binding.binding_id)
         {
-            records.push((doc_id, binding));
+            records.push((doc_id, tenant_id, binding));
         }
     }
-    records.sort_by(|(_, a), (_, b)| a.binding_id.cmp(&b.binding_id));
+    records.sort_by(|(_, tenant_a, a), (_, tenant_b, b)| {
+        tenant_a
+            .cmp(tenant_b)
+            .then_with(|| a.binding_id.cmp(&b.binding_id))
+    });
     Ok(records)
 }
 
@@ -234,7 +271,7 @@ pub async fn list_enabled_bindings(
     Ok(load_enabled_binding_records(node, owner)
         .await?
         .into_iter()
-        .map(|(_, binding)| binding)
+        .map(|(_, _, binding)| binding)
         .collect())
 }
 
@@ -1402,30 +1439,66 @@ mod tenant_decode_tests {
             })
             .await?;
 
-        let (_, callback) = load_config_record::<gents_documents::Callback>(
+        assert!(
+            load_config_record::<gents_documents::Callback>(
+                &home.store.node,
+                Collection::Callback,
+                &node_did,
+                "tenant-callback",
+            )
+            .await?
+            .is_none(),
+            "default-tenant Callback lookup must not cross into tenant-a"
+        );
+        let (_, callback) = load_config_record_scoped::<gents_documents::Callback>(
             &home.store.node,
             Collection::Callback,
             &node_did,
+            "tenant-a",
             "tenant-callback",
         )
         .await?
         .expect("tenant Callback loaded");
         assert_eq!(callback.callback_id, "tenant-callback");
 
-        let (_, binding) = load_config_record::<gents_documents::CallbackBinding>(
+        assert!(
+            load_config_record::<gents_documents::CallbackBinding>(
+                &home.store.node,
+                Collection::CallbackBinding,
+                &node_did,
+                "tenant-binding",
+            )
+            .await?
+            .is_none(),
+            "default-tenant CallbackBinding lookup must not cross into tenant-a"
+        );
+        let (_, binding) = load_config_record_scoped::<gents_documents::CallbackBinding>(
             &home.store.node,
             Collection::CallbackBinding,
             &node_did,
+            "tenant-a",
             "tenant-binding",
         )
         .await?
         .expect("tenant CallbackBinding loaded");
         assert_eq!(binding.binding_id, "tenant-binding");
 
-        let (_, source) = load_config_record::<gents_documents::EventSource>(
+        assert!(
+            load_config_record::<gents_documents::EventSource>(
+                &home.store.node,
+                Collection::EventSource,
+                &node_did,
+                "tenant-source",
+            )
+            .await?
+            .is_none(),
+            "default-tenant EventSource lookup must not cross into tenant-a"
+        );
+        let (_, source) = load_config_record_scoped::<gents_documents::EventSource>(
             &home.store.node,
             Collection::EventSource,
             &node_did,
+            "tenant-a",
             "tenant-source",
         )
         .await?
