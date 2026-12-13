@@ -35,6 +35,7 @@ const BATCH_OWNED_ARGS: &[&str] = &[
     "executor",
     "placement_scope",
     "trial_timeout",
+    "max_wave_size",
 ];
 
 fn run_parser_command() -> clap::Command {
@@ -80,6 +81,14 @@ fn parse_plan(bytes: &[u8]) -> Result<Vec<EvalRunArgs>> {
                     .iter()
                     .any(|arg| arg.split('=').next() == Some("--trial-timeout")),
                 "batch run {} must use the batch's --trial-timeout",
+                index + 1
+            );
+            anyhow::ensure!(
+                !entry
+                    .args
+                    .iter()
+                    .any(|arg| arg.split('=').next() == Some("--max-wave-size")),
+                "batch run {} must use the batch's --max-wave-size",
                 index + 1
             );
             let matches = run_parser_command()
@@ -272,6 +281,8 @@ mod tests {
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--scope=dedicated"]}]}),
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--trial-timeout","60"]}]}),
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--trial-timeout=60"]}]}),
+            json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--max-wave-size","4"]}]}),
+            json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--max-wave-size=4"]}]}),
             json!({"runs":[{"args":["d","--cell","a=/p","--run-id","x","--unknown"]}]}),
         ] {
             assert!(

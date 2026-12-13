@@ -802,10 +802,27 @@ pub(crate) struct GatedPooledExecutor {
     pub(crate) dedicated_trials: Mutex<Vec<String>>,
     pub(crate) active: AtomicUsize,
     pub(crate) peak: AtomicUsize,
+    pub(crate) peak_provisioned_tenants: AtomicUsize,
     pub(crate) active_wave_by_trial:
         Mutex<rapidhash::RapidHashMap<String, (String, crate::runner::PooledWaveSpec)>>,
     pub(crate) started:
         nuclei::sync::mpsc::UnboundedSender<(String, nuclei::sync::oneshot::Sender<()>)>,
+}
+
+impl GatedPooledExecutor {
+    pub(crate) fn new(
+        started: nuclei::sync::mpsc::UnboundedSender<(String, nuclei::sync::oneshot::Sender<()>)>,
+    ) -> Self {
+        Self {
+            waves_started: Mutex::new(Vec::new()),
+            dedicated_trials: Mutex::new(Vec::new()),
+            active: AtomicUsize::new(0),
+            peak: AtomicUsize::new(0),
+            peak_provisioned_tenants: AtomicUsize::new(0),
+            active_wave_by_trial: Mutex::new(rapidhash::HashMapExt::new()),
+            started,
+        }
+    }
 }
 
 #[async_trait::async_trait]
@@ -825,6 +842,8 @@ impl TrialExecutor for GatedPooledExecutor {
         for trial_id in &spec.co_tenants {
             active.insert(trial_id.clone(), (server_id.clone(), spec.clone()));
         }
+        self.peak_provisioned_tenants
+            .fetch_max(active.len(), Ordering::SeqCst);
         Ok(server_id)
     }
 

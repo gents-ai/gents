@@ -9,9 +9,10 @@ use nuclei::sync::{CancellationToken, Semaphore};
 
 use crate::checks::CheckRegistry;
 use crate::runner::cluster::{
-    allocate_waves_with_cap, canonical_backend_compatibility_key, classify_case, resolve_scope,
-    tenant_provision_failure, trial_ceiling_for_nodes, ClusterError, EligibilityContext,
-    PooledWaveSpec, PooledWorkload, ResolvedScope, ScopeSelection, WaveAttempt,
+    allocate_waves_with_budget, canonical_backend_compatibility_key, classify_case,
+    estimate_case_agent_weight, resolve_scope, tenant_provision_failure, trial_ceiling_for_nodes,
+    ClusterError, EligibilityContext, PooledWaveSpec, PooledWorkload, ResolvedScope,
+    ScopeSelection, WaveAttempt, WaveDensityBudget,
 };
 use crate::runner::freeze::freeze_with_archives;
 use crate::runner::liveness::{
@@ -23,10 +24,10 @@ use crate::runner::trial::{
     execute_trial, record_bootstrap_timeout, Slot, TrialContext, ViewWriter,
 };
 use crate::runner::{
-    backoff_for, plan, settled, ActiveWaveGuard, DocumentRecorder, FrozenRun, Isolation,
-    PlannedTrial, ProviderDown, ProviderDownCause, Recorder, RunOptions, RunOutcome, RunRequest,
-    TrialBudget, TrialExecutor, TrialSpec, DEFAULT_POOLED_WAVE_CAP, EMBEDDED_TRIAL_CEILING,
-    MAX_POOLED_WAVE_TENANTS,
+    backoff_for, plan, pooled_wave_density_budget, settled,
+    warn_if_wave_exceeds_pairwise_write_probes, ActiveWaveGuard, DocumentRecorder, FrozenRun,
+    Isolation, PlannedTrial, ProviderDown, ProviderDownCause, Recorder, RunOptions, RunOutcome,
+    RunRequest, TrialBudget, TrialExecutor, TrialSpec, WaveSlotBudget, EMBEDDED_TRIAL_CEILING,
 };
 use gents_store::config_client::ConfigAccess;
 
@@ -292,6 +293,7 @@ struct RoundContext<'a> {
     registry: &'a CheckRegistry,
     batch_cancel: &'a CancellationToken,
     trial_budget: &'a TrialBudget,
+    wave_slot_budget: &'a WaveSlotBudget,
     wave_budget: Option<&'a TrialBudget>,
     trial_timeout: Option<Duration>,
 }
@@ -338,6 +340,8 @@ pub async fn execute_frozen_batch(
     let poll_gap = marker_poll(options);
     let heartbeat_gap = poll_gap.max(Duration::from_millis(250));
     let batch_id = uuid::Uuid::new_v4().simple().to_string()[..8].to_owned();
+    warn_if_wave_exceeds_pairwise_write_probes(options.max_wave_size);
+    let wave_density = pooled_wave_density_budget(options.max_wave_size);
 
     let mut states = Vec::with_capacity(runs.len());
     for frozen in runs {
@@ -414,14 +418,16 @@ pub async fn execute_frozen_batch(
             round_index,
             &all_pooled_attempts,
             &mut pooled_by_id,
+            wave_density,
             effective_concurrency,
         );
-        let round_wave_limit = concurrent_wave_limit(
-            all_pooled_attempts.len(),
-            pooled_waves.len(),
-            effective_concurrency,
-            executor.isolation(),
-        );
+        let wave_sizes: Vec<usize> = pooled_waves
+            .iter()
+            .map(|wave| wave.spec.co_tenants.len())
+            .collect();
+        let round_wave_limit =
+            concurrent_wave_limit(&wave_sizes, effective_concurrency, executor.isolation());
+        let wave_slot_budget = WaveSlotBudget::new(effective_concurrency);
 
         let round_done = CancellationToken::new();
         let dedicated_slots = interleave_slots_by_run(dedicated_slots);
@@ -438,6 +444,7 @@ pub async fn execute_frozen_batch(
                 registry,
                 batch_cancel: &batch_cancel,
                 trial_budget: &trial_budget,
+                wave_slot_budget: &wave_slot_budget,
                 wave_budget: options.wave_budget.as_ref(),
                 trial_timeout: options.trial_timeout_secs.map(Duration::from_secs),
             };
@@ -660,6 +667,12 @@ fn classify_run_slots(
                     core_packs: frozen.definition.subject.core_packs.clone(),
                     enabled_core_packs: frozen.definition.subject.enabled_core_packs.clone(),
                     compatibility_key: canonical_backend_compatibility_key(&cell.inference.backend),
+                    agent_weight: estimate_case_agent_weight(
+                        &frozen.definition,
+                        case,
+                        ctx.subject_agent_count,
+                        &frozen.captures,
+                    ),
                 });
                 run_pooled_entries.push((
                     slot.trial_id.clone(),
@@ -700,13 +713,13 @@ fn build_batch_waves(
     round_index: u32,
     all_pooled_attempts: &[WaveAttempt],
     pooled_by_id: &mut BTreeMap<String, PooledSlotEntry>,
+    wave_density: WaveDensityBudget,
     effective_concurrency: usize,
 ) -> Vec<BatchWave> {
     if all_pooled_attempts.is_empty() {
         return Vec::new();
     }
-    let wave_cap = DEFAULT_POOLED_WAVE_CAP.clamp(1, MAX_POOLED_WAVE_TENANTS);
-    let wave_plan = allocate_waves_with_cap(all_pooled_attempts, Some(wave_cap));
+    let wave_plan = allocate_waves_with_budget(all_pooled_attempts, wave_density);
     let mut batch_waves = Vec::with_capacity(wave_plan.waves.len());
 
     for wave in wave_plan.waves {
@@ -742,18 +755,26 @@ fn build_batch_waves(
 }
 
 pub(crate) fn concurrent_wave_limit(
-    total_pooled_trials: usize,
-    wave_count: usize,
+    wave_sizes: &[usize],
     effective_concurrency: usize,
     isolation: Isolation,
 ) -> usize {
-    if wave_count == 0 {
+    if wave_sizes.is_empty() {
         return 1;
     }
-    let avg_wave = total_pooled_trials.div_ceil(wave_count).max(1);
-    let mut limit = effective_concurrency
-        .div_ceil(avg_wave)
-        .clamp(1, effective_concurrency.max(1));
+    let target = effective_concurrency.max(1);
+    let mut sorted: Vec<usize> = wave_sizes.iter().map(|&size| size.max(1)).collect();
+    sorted.sort_unstable();
+    let mut covered = 0usize;
+    let mut needed = 0usize;
+    for size in sorted {
+        covered = covered.saturating_add(size);
+        needed += 1;
+        if covered >= target {
+            break;
+        }
+    }
+    let mut limit = needed.clamp(1, target);
     if isolation != Isolation::Process {
         limit = limit.min(EMBEDDED_TRIAL_CEILING);
     }
@@ -765,6 +786,25 @@ async fn run_batch_wave(ctx: &RoundContext<'_>, mut wave: BatchWave) {
     if wave.slots.is_empty() {
         return;
     }
+    let _wave_slot_permit = {
+        let all_cancelled = futures::future::join_all(
+            wave.participating_runs
+                .iter()
+                .map(|&idx| ctx.runs[idx].cancel.cancelled()),
+        );
+        nuclei::select! {
+            biased;
+            () = ctx.batch_cancel.cancelled() => return,
+            _ = all_cancelled => return,
+            permit = ctx.wave_slot_budget.acquire(wave.slots.len()) => match permit {
+                Ok(permit) => permit,
+                Err(error) => {
+                    fail_participating_runs(ctx.runs, &wave.participating_runs, error);
+                    return;
+                }
+            },
+        }
+    };
     let _wave_permit = match ctx.wave_budget {
         Some(budget) => {
             let all_cancelled = futures::future::join_all(

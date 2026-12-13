@@ -35,9 +35,10 @@ pub use self::pooled::{
     WaveIsolationOracle, WaveOracleReport,
 };
 pub use self::wave::{
-    allocate_waves, allocate_waves_with_cap, canonical_backend_compatibility_key,
-    extract_conflict_surface, extract_conflict_surface_from_spec, ConflictKey, ConflictSurface,
-    Wave, WaveAttempt, WavePlan,
+    allocate_waves, allocate_waves_with_budget, allocate_waves_with_cap,
+    canonical_backend_compatibility_key, estimate_case_agent_weight, extract_conflict_surface,
+    extract_conflict_surface_from_spec, ConflictKey, ConflictSurface, Wave, WaveAttempt,
+    WaveDensityBudget, WavePlan,
 };
 
 pub const STAGE_BINDINGS_FILE: &str = "stage_bindings.json";

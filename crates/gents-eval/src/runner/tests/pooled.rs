@@ -1,5 +1,3 @@
-use std::sync::atomic::AtomicUsize;
-
 use super::*;
 use crate::test_support::doubles::{GatedPooledExecutor, PooledScriptedExecutor};
 
@@ -272,14 +270,419 @@ fn single_pooled_definition(
 #[test]
 fn concurrent_wave_limit_saturates_high_concurrency_and_caps_embedded() {
     use crate::runner::batch::concurrent_wave_limit;
-    assert_eq!(concurrent_wave_limit(128, 4, 128, Isolation::Process), 4);
-    assert_eq!(concurrent_wave_limit(320, 10, 128, Isolation::Process), 4);
-    assert_eq!(concurrent_wave_limit(8, 4, 8, Isolation::Process), 4);
-    assert_eq!(concurrent_wave_limit(16, 1, 4, Isolation::Process), 1);
+    assert_eq!(concurrent_wave_limit(&[32; 4], 128, Isolation::Process), 4);
+    assert_eq!(concurrent_wave_limit(&[32; 10], 128, Isolation::Process), 4);
+    assert_eq!(concurrent_wave_limit(&[2; 4], 8, Isolation::Process), 4);
+    assert_eq!(concurrent_wave_limit(&[16], 4, Isolation::Process), 1);
     assert_eq!(
-        concurrent_wave_limit(16, 8, 8, Isolation::Embedded),
+        concurrent_wave_limit(&[2; 8], 8, Isolation::Embedded),
         EMBEDDED_TRIAL_CEILING
     );
+
+    assert_eq!(concurrent_wave_limit(&[8; 40], 128, Isolation::Process), 16);
+    assert_eq!(concurrent_wave_limit(&[4; 80], 128, Isolation::Process), 32);
+    let mut mixed = vec![8; 8];
+    mixed.extend(std::iter::repeat_n(4, 32));
+    assert_eq!(concurrent_wave_limit(&mixed, 128, Isolation::Process), 32);
+    let mut with_tail = vec![8; 20];
+    with_tail.push(1);
+    assert_eq!(
+        concurrent_wave_limit(&with_tail, 128, Isolation::Process),
+        17
+    );
+    assert_eq!(concurrent_wave_limit(&[4; 5], 128, Isolation::Process), 5);
+}
+
+#[test]
+fn pooled_wave_density_budget_uses_defaults_and_scales_explicit_override() {
+    assert_eq!(
+        pooled_wave_density_budget(None),
+        WaveDensityBudget {
+            max_tenants: Some(8),
+            max_agents: Some(16),
+        }
+    );
+    assert_eq!(
+        pooled_wave_density_budget(Some(4)),
+        WaveDensityBudget {
+            max_tenants: Some(4),
+            max_agents: Some(8),
+        }
+    );
+    assert_eq!(
+        pooled_wave_density_budget(Some(16)),
+        WaveDensityBudget {
+            max_tenants: Some(16),
+            max_agents: Some(32),
+        }
+    );
+    assert_eq!(
+        pooled_wave_density_budget(Some(999)),
+        WaveDensityBudget {
+            max_tenants: Some(MAX_POOLED_WAVE_TENANTS),
+            max_agents: Some(MAX_POOLED_WAVE_TENANTS * 2),
+        }
+    );
+}
+
+#[nuclei::test]
+async fn single_run_runs_multiple_pooled_waves_concurrently_up_to_concurrency() {
+    let launching = Launching::new().await;
+    let cases: Vec<Value> = (0..4)
+        .map(|i| {
+            json!({
+                "case_id": format!("c-{i}"),
+                "split": "validation",
+                "stages": [{
+                    "stage_id": "check",
+                    "prompt": format!("Execute {i}."),
+                    "deadline_secs": 600,
+                    "checks": [{
+                        "check": "captured_rows_count",
+                        "params": {"name": "findings", "min": 1},
+                        "tier": "acceptance",
+                    }],
+                }],
+            })
+        })
+        .collect();
+    launching
+        .install(vec![(
+            Collection::EvalDefinition,
+            json!({
+                "definition_id": "single-run-parallel-waves",
+                "node_did": launching.owner(),
+                "comparability_version": 1,
+                "subject": {"kind": "agent", "inference_slots": ["primary"]},
+                "cases": cases,
+            }),
+        )])
+        .await;
+    let pack = launching.pack("pack", "Off");
+
+    let mut req = request(&launching, &pack, "run-parallel-waves");
+    req.definition_id = "single-run-parallel-waves".into();
+    req.cells.truncate(1);
+    req.trials_per_case = 1;
+    req.concurrency = 4;
+
+    let (tx, mut rx) = nuclei::sync::mpsc::unbounded_channel();
+    let executor = GatedPooledExecutor::new(tx);
+    let mut opts = options();
+    opts.scope = ScopeSelection::Auto;
+    opts.max_wave_size = Some(2);
+
+    let done = CancellationToken::new();
+    let run_fut = async {
+        let outcome = run(
+            &launching.access,
+            &req,
+            &executor,
+            &CheckRegistry::builtin(),
+            CancellationToken::new(),
+            &opts,
+        )
+        .await;
+        done.cancel();
+        outcome
+    };
+
+    let driver = async {
+        let mut held = Vec::new();
+        loop {
+            nuclei::select! {
+                biased;
+                () = done.cancelled() => break,
+                item = nuclei::time::timeout(gents_store::test_support::STALL_CEILING, rx.recv()) => match item {
+                    Ok(Some((_trial_id, release))) => {
+                        held.push(release);
+                        if held.len() == 4 {
+                            for tx in held.drain(..) {
+                                let _ = tx.send(());
+                            }
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(_) => panic!(
+                        "single_run_runs_multiple_pooled_waves_concurrently_up_to_concurrency stalled: held={}, peak={}, waves_started={}",
+                        held.len(),
+                        executor.peak.load(Ordering::SeqCst),
+                        executor.waves_started.lock().unwrap().len(),
+                    ),
+                }
+            }
+        }
+    };
+
+    let (outcome, ()) = nuclei::join!(run_fut, driver);
+    let outcome = outcome.unwrap();
+    assert_eq!(outcome.completed, 4);
+    assert_eq!(executor.waves_started.lock().unwrap().len(), 2);
+    assert_eq!(
+        executor.peak.load(Ordering::SeqCst),
+        4,
+        "single run must execute multiple pooled waves concurrently up to its configured concurrency"
+    );
+    assert_eq!(executor.peak_provisioned_tenants.load(Ordering::SeqCst), 4);
+}
+
+#[nuclei::test]
+async fn skewed_batch_waves_bound_provisioned_tenants_while_saturating_concurrency() {
+    let launching = Launching::new().await;
+    let dense_cases: Vec<Value> = (0..8)
+        .map(|i| {
+            json!({
+                "case_id": format!("dense-{i}"),
+                "split": "validation",
+                "stages": [{
+                    "stage_id": "check",
+                    "prompt": format!("Dense {i}."),
+                    "deadline_secs": 600,
+                    "checks": [{
+                        "check": "captured_rows_count",
+                        "params": {"name": "findings", "min": 1},
+                        "tier": "acceptance",
+                    }],
+                }],
+            })
+        })
+        .collect();
+    let singleton_case = json!({
+        "case_id": "heavy-singleton",
+        "split": "validation",
+        "goal": {"Agent": 4},
+        "stages": [{
+            "stage_id": "check",
+            "prompt": "Singleton.",
+            "deadline_secs": 600,
+            "checks": [{
+                "check": "captured_rows_count",
+                "params": {"name": "findings", "min": 1},
+                "tier": "acceptance",
+            }],
+        }],
+    });
+    launching
+        .install(vec![
+            (
+                Collection::EvalDefinition,
+                json!({
+                    "definition_id": "skew-dense-def",
+                    "node_did": launching.owner(),
+                    "comparability_version": 1,
+                    "subject": {"kind": "agent", "inference_slots": ["primary"]},
+                    "cases": dense_cases,
+                }),
+            ),
+            (
+                Collection::EvalDefinition,
+                json!({
+                    "definition_id": "skew-singleton-def",
+                    "node_did": launching.owner(),
+                    "comparability_version": 1,
+                    "subject": {"kind": "agent", "inference_slots": ["primary"]},
+                    "cases": [singleton_case],
+                }),
+            ),
+        ])
+        .await;
+    let pack = launching.pack("pack", "Off");
+
+    let mut req_dense = request(&launching, &pack, "run-skew-dense");
+    req_dense.definition_id = "skew-dense-def".into();
+    req_dense.cells.truncate(1);
+    req_dense.trials_per_case = 1;
+    req_dense.concurrency = 4;
+
+    let mut req_single = request(&launching, &pack, "run-skew-single");
+    req_single.definition_id = "skew-singleton-def".into();
+    req_single.cells.truncate(1);
+    req_single.trials_per_case = 4;
+    req_single.concurrency = 4;
+
+    let (tx, mut rx) = nuclei::sync::mpsc::unbounded_channel();
+    let executor = GatedPooledExecutor::new(tx);
+    let mut opts = options();
+    opts.scope = ScopeSelection::Auto;
+    opts.max_wave_size = Some(2);
+
+    let done = CancellationToken::new();
+    let batch_fut = async {
+        let results = run_batch(
+            &launching.access,
+            &[req_dense, req_single],
+            &executor,
+            &CheckRegistry::builtin(),
+            CancellationToken::new(),
+            4,
+            &opts,
+        )
+        .await;
+        done.cancel();
+        results
+    };
+
+    let driver = async {
+        let mut held = Vec::new();
+        loop {
+            nuclei::select! {
+                biased;
+                () = done.cancelled() => break,
+                item = nuclei::time::timeout(gents_store::test_support::STALL_CEILING, rx.recv()) => match item {
+                    Ok(Some((_trial_id, release))) => {
+                        held.push(release);
+                        if held.len() == 4 {
+                            for tx in held.drain(..) {
+                                let _ = tx.send(());
+                            }
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(_) => panic!(
+                        "skewed_batch_waves_bound_provisioned_tenants_while_saturating_concurrency stalled: held={}, peak={}, peak_provisioned_tenants={}, waves_started={}",
+                        held.len(),
+                        executor.peak.load(Ordering::SeqCst),
+                        executor.peak_provisioned_tenants.load(Ordering::SeqCst),
+                        executor.waves_started.lock().unwrap().len(),
+                    ),
+                }
+            }
+        }
+    };
+
+    let (results, ()) = nuclei::join!(batch_fut, driver);
+    let results = results.unwrap();
+    assert_eq!(results[0].outcome.as_ref().unwrap().completed, 8);
+    assert_eq!(results[1].outcome.as_ref().unwrap().completed, 4);
+    let mut wave_sizes: Vec<usize> = executor
+        .waves_started
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|wave| wave.co_tenants.len())
+        .collect();
+    wave_sizes.sort_unstable();
+    assert_eq!(
+        wave_sizes,
+        vec![1, 1, 1, 1, 2, 2, 2, 2],
+        "expected genuinely skewed waves (four 1-tenant + four 2-tenant)"
+    );
+    assert_eq!(
+        executor.peak.load(Ordering::SeqCst),
+        4,
+        "skewed batch must saturate all 4 concurrency slots"
+    );
+    assert!(
+        executor.peak_provisioned_tenants.load(Ordering::SeqCst) <= 4,
+        "wave slot budget must never over-provision beyond concurrency=4, observed peak provisioned tenants {}",
+        executor.peak_provisioned_tenants.load(Ordering::SeqCst)
+    );
+}
+
+#[nuclei::test]
+async fn batch_respects_agent_weight_budget_and_max_wave_size_override() {
+    let launching = Launching::new().await;
+    let heavy_cases: Vec<Value> = (0..6)
+        .map(|i| {
+            json!({
+                "case_id": format!("heavy-{i}"),
+                "split": "validation",
+                "fixtures": {
+                    "documents": [
+                        {"collection": "Agent", "document": {"agent_did": format!("did:key:w-{i}-a")}},
+                        {"collection": "Agent", "document": {"agent_did": format!("did:key:w-{i}-b")}},
+                        {"collection": "Agent", "document": {"agent_did": format!("did:key:w-{i}-c")}}
+                    ]
+                },
+                "stages": [{
+                    "stage_id": "check",
+                    "prompt": format!("Triage {i}."),
+                    "deadline_secs": 600,
+                    "checks": [{
+                        "check": "captured_rows_count",
+                        "params": {"name": "findings", "min": 1},
+                        "tier": "acceptance",
+                    }],
+                }],
+            })
+        })
+        .collect();
+    launching
+        .install(vec![(
+            Collection::EvalDefinition,
+            json!({
+                "definition_id": "heavy-multi-agent-def",
+                "node_did": launching.owner(),
+                "comparability_version": 1,
+                "subject": {"kind": "agent", "inference_slots": ["primary"]},
+                "cases": heavy_cases,
+            }),
+        )])
+        .await;
+    let pack = launching.pack("pack", "Off");
+
+    let mut req_default = request(&launching, &pack, "run-heavy-default");
+    req_default.definition_id = "heavy-multi-agent-def".into();
+    req_default.cells.truncate(1);
+    req_default.trials_per_case = 1;
+    req_default.concurrency = 6;
+
+    let executor_default = PooledScriptedExecutor::new();
+    let mut opts_default = options();
+    opts_default.scope = ScopeSelection::Auto;
+
+    let res = run_batch(
+        &launching.access,
+        &[req_default],
+        &executor_default,
+        &CheckRegistry::builtin(),
+        CancellationToken::new(),
+        6,
+        &opts_default,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res[0].outcome.as_ref().unwrap().completed, 6);
+    let default_waves = executor_default.waves_started.lock().unwrap().clone();
+    assert_eq!(
+        default_waves.len(),
+        2,
+        "6 heavy 4-agent trials must split into 4+2 waves under default 16-agent budget: {default_waves:#?}"
+    );
+    let mut default_sizes: Vec<usize> = default_waves.iter().map(|w| w.co_tenants.len()).collect();
+    default_sizes.sort_unstable();
+    assert_eq!(default_sizes, vec![2, 4]);
+
+    let mut req_override = request(&launching, &pack, "run-heavy-override");
+    req_override.definition_id = "heavy-multi-agent-def".into();
+    req_override.cells.truncate(1);
+    req_override.trials_per_case = 1;
+    req_override.concurrency = 6;
+
+    let executor_override = PooledScriptedExecutor::new();
+    let mut opts_override = options();
+    opts_override.scope = ScopeSelection::Auto;
+    opts_override.max_wave_size = Some(4);
+
+    let res_override = run_batch(
+        &launching.access,
+        &[req_override],
+        &executor_override,
+        &CheckRegistry::builtin(),
+        CancellationToken::new(),
+        6,
+        &opts_override,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res_override[0].outcome.as_ref().unwrap().completed, 6);
+    let override_waves = executor_override.waves_started.lock().unwrap().clone();
+    assert_eq!(
+        override_waves.len(),
+        3,
+        "max_wave_size=4 (max_agents=8) must split 6 heavy 4-agent trials into 2+2+2 waves: {override_waves:#?}"
+    );
+    assert!(override_waves.iter().all(|w| w.co_tenants.len() == 2));
 }
 
 #[nuclei::test]
@@ -506,14 +909,7 @@ async fn cross_suite_batch_isolates_per_run_cancel_marker_and_enforces_mixed_tri
     req_b.concurrency = 2;
 
     let (tx, mut rx) = nuclei::sync::mpsc::unbounded_channel();
-    let executor = GatedPooledExecutor {
-        waves_started: Mutex::new(Vec::new()),
-        dedicated_trials: Mutex::new(Vec::new()),
-        active: AtomicUsize::new(0),
-        peak: AtomicUsize::new(0),
-        active_wave_by_trial: Mutex::new(rapidhash::HashMapExt::new()),
-        started: tx,
-    };
+    let executor = GatedPooledExecutor::new(tx);
 
     let concurrency_limit = 2;
     let mut opts = options();
