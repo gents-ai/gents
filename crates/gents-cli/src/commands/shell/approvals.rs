@@ -303,7 +303,7 @@ mod tests {
     #[test]
     fn another_sessions_question_is_never_read_and_an_unscoped_one_is() {
         let home = tempfile::tempdir().unwrap();
-        write_question_for(home.path(), "other1", Some("tab-b"));
+        write_question_for(home.path(), "other1", Some("tab-b"), 1_000);
         assert_eq!(
             queue::read(home.path(), Some("tab-a"), false),
             None,
@@ -318,7 +318,7 @@ mod tests {
             queue::read(home.path(), Some("tab-b"), false).map(|waiting| waiting.id),
             Some("other1".to_owned())
         );
-        write_question_for(home.path(), "mine1", None);
+        write_question_for(home.path(), "mine1", None, 0);
         assert_eq!(
             queue::read(home.path(), Some("tab-b"), false).map(|waiting| waiting.id),
             Some("other1".to_owned()),
@@ -350,8 +350,8 @@ mod tests {
     #[nuclei::test]
     async fn watcher_rescopes_once_the_tabs_session_is_known() {
         let home = tempfile::tempdir().unwrap();
-        write_question_for(home.path(), "foreign1", Some("other-session"));
-        write_question_for(home.path(), "mine1", Some("new-tab-session"));
+        write_question_for(home.path(), "foreign1", Some("other-session"), 1_000);
+        write_question_for(home.path(), "mine1", Some("new-tab-session"), 0);
         let approvals = follow(home.path(), None);
         let mut watching = approvals.watch();
         // With session = None, neither session-scoped question is reported.
@@ -476,7 +476,7 @@ mod tests {
         assert!(queue::decide(home.path(), "ghi789", true, Some("session-1")).is_err());
     }
 
-    fn write_question_for(home: &Path, id: &str, session: Option<&str>) {
+    fn write_question_for(home: &Path, id: &str, session: Option<&str>, age_ms: u64) {
         let folder = home.join("docs");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("notes.txt"), "notes").unwrap();
@@ -492,6 +492,10 @@ mod tests {
         );
         let mut value = serde_json::to_value(&request).unwrap();
         value["id"] = id.into();
+        if age_ms > 0 {
+            let created = value["created_at_ms"].as_u64().unwrap();
+            value["created_at_ms"] = created.saturating_sub(age_ms).into();
+        }
         let queue = approval::queue_dir(home);
         std::fs::create_dir_all(&queue).unwrap();
         std::fs::write(
