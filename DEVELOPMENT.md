@@ -49,6 +49,32 @@ without touching your own node.
 `AGENTS.md` holds the working rules for changes; the
 [proof map](crates/gents/proofs/AGENTS.md) identifies the modeled surfaces.
 
+## Faster dev builds with Cranelift
+
+`cranelift.toml` at the repo root is an opt-in Cargo config that compiles dev builds with the Cranelift codegen backend on nightly Rust, for faster local builds. CI and release builds do not use it.
+
+One-time setup:
+
+```bash
+rustup component add rustc-codegen-cranelift-preview --toolchain nightly
+```
+
+Build:
+
+```bash
+cargo +nightly --config ./cranelift.toml build --locked
+```
+
+`--locked` makes cargo stop with an error instead of rewriting `Cargo.lock`, so a nightly build cannot slip lock-file changes into a commit.
+
+Tests stay on LLVM by default; to run them with Cranelift too:
+
+```bash
+cargo +nightly --config ./cranelift.toml --config 'profile.test.codegen-backend="cranelift"' test --locked
+```
+
+`oxc_ecmascript` is kept on LLVM in this config.
+
 ## Start a Vera home with device enrollment
 
 Build the CLI with `cargo build -p gents-cli --features vera`; release builds

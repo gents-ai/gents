@@ -1,0 +1,25 @@
+# Opt-in Cranelift codegen backend for faster local dev builds.
+# Not used by CI or release builds; it only applies when passed with --config.
+#
+# One-time setup:
+#   rustup component add rustc-codegen-cranelift-preview --toolchain nightly
+#
+# Build:
+#   cargo +nightly --config ./cranelift.toml build --locked
+#
+# Tests stay on LLVM by default (see [profile.test] below). To run tests with
+# Cranelift as well:
+#   cargo +nightly --config ./cranelift.toml \
+#     --config 'profile.test.codegen-backend="cranelift"' test --locked
+
+[unstable]
+codegen-backend = true
+
+[profile.dev]
+codegen-backend = "cranelift"
+
+[profile.dev.package.oxc_ecmascript]
+codegen-backend = "llvm"
+
+[profile.test]
+codegen-backend = "llvm"
