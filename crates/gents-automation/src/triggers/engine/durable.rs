@@ -513,15 +513,16 @@ async fn declared_outcome_readers(
     tenant_id: &str,
     task_id: &str,
 ) -> Result<Vec<String>> {
-    let Some(task) = gents_documents::read_desired_state_typed_scoped_in_txn::<gents_documents::Task>(
-        txn,
-        gents_store::collection::Collection::Task,
-        owner,
-        tenant_id,
-        task_id,
-    )
-    .await
-    .context("decoding the outcome's Task")?
+    let Some(task) =
+        gents_documents::read_desired_state_typed_scoped_in_txn::<gents_documents::Task>(
+            txn,
+            gents_store::collection::Collection::Task,
+            owner,
+            tenant_id,
+            task_id,
+        )
+        .await
+        .context("decoding the outcome's Task")?
     else {
         return Ok(Vec::new());
     };
