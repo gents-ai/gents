@@ -13,9 +13,9 @@ use gents_store::graphql::escape_graphql_string;
 const MAX_REQUESTS: usize = 1_000;
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
-pub(super) const POOLED_REQUESTS_FILE: &str = "pooled_requests.json";
-pub(super) const POOLED_TRANSCRIPT_FILE: &str = "pooled_transcript.json";
-pub(crate) const POOLED_EVIDENCE_FILE: &str = "pooled_evidence.json";
+pub const POOLED_REQUESTS_FILE: &str = "pooled_requests.json";
+pub const POOLED_TRANSCRIPT_FILE: &str = "pooled_transcript.json";
+pub const POOLED_EVIDENCE_FILE: &str = "pooled_evidence.json";
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct RetainedRequest {

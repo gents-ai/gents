@@ -98,6 +98,7 @@ impl WaveIsolationOracle for AfterWaveIsolationOracle {
             probe_writes_for_tenant(
                 access,
                 prober,
+                prober_idx,
                 &siblings,
                 &write_targets,
                 server,
@@ -446,16 +447,27 @@ async fn collect_tenant_write_targets(
     Ok(out)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn probe_writes_for_tenant(
     access: &ConfigAccess,
     prober: &LeasedTenant,
+    prober_idx: usize,
     siblings: &[&LeasedTenant],
     write_targets: &BTreeMap<String, Vec<(&'static str, String)>>,
     server: &SharedWaveServer<'_>,
     co_tenants: &[String],
     report: &mut WaveOracleReport,
 ) -> Result<()> {
-    for sibling in siblings.iter().take(MAX_WRITE_PROBE_SIBLINGS) {
+    let sibling_count = siblings.len();
+    if sibling_count == 0 {
+        return Ok(());
+    }
+    let start = prober_idx % sibling_count;
+    let rotated = siblings[start..]
+        .iter()
+        .chain(&siblings[..start])
+        .take(MAX_WRITE_PROBE_SIBLINGS);
+    for sibling in rotated {
         if !sibling.tenant_doc_id.is_empty() {
             report.probes_run += 1;
             let mutation = format!(

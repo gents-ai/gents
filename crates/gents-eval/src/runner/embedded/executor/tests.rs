@@ -200,6 +200,47 @@ fn a_trial_ceiling_grants_bash_only_when_the_definition_asks_for_it() {
     );
 }
 
+#[test]
+fn wave_denied_read_paths_unions_all_participating_run_dirs_without_blocking_wave_dir() {
+    let runs_dir = Path::new("/eval/home/eval/runs");
+    let home_dir = Path::new("/eval/home/eval/runs/_pooled_waves/homes/batch-1-r00-wave-000-abcd");
+    let workspace_dir =
+        Path::new("/eval/home/eval/runs/_pooled_waves/workspaces/batch-1-r00-wave-000-abcd");
+    let mut trial_a = TrialSpec::empty_for_tests("trial-a");
+    trial_a.trial_dir = PathBuf::from("/eval/home/eval/runs/run-a/trials/trial-a");
+    let mut trial_b = TrialSpec::empty_for_tests("trial-b");
+    trial_b.trial_dir = PathBuf::from("/eval/home/eval/runs/run-b/trials/trial-b");
+    let mut trial_a2 = TrialSpec::empty_for_tests("trial-a2");
+    trial_a2.trial_dir = PathBuf::from("/eval/home/eval/runs/run-a/trials/trial-a2");
+
+    let denied = wave_denied_read_paths(
+        runs_dir,
+        home_dir,
+        workspace_dir,
+        &[trial_a, trial_b, trial_a2],
+    );
+    for expected in [
+        Path::new("/opt/gents/src"),
+        Path::new("/eval/home/definitions"),
+        Path::new("/eval/home/data"),
+        Path::new("/eval/home/keys"),
+        Path::new("/eval/home/eval/runs/_pooled_waves/homes"),
+        home_dir,
+        Path::new("/eval/home/eval/runs/run-a"),
+        Path::new("/eval/home/eval/runs/run-b"),
+    ] {
+        assert!(
+            denied.iter().any(|path| path == expected),
+            "missing denied path {} in {denied:?}",
+            expected.display()
+        );
+    }
+    assert!(
+        !denied.iter().any(|path| workspace_dir.starts_with(path)),
+        "wave workspace_dir must never be blocked by denied_read_paths: {denied:?}"
+    );
+}
+
 #[nuclei::test]
 async fn only_a_contained_trial_runs_the_bash_its_definition_asks_for_unsandboxed() {
     let runs_dir = Path::new("/runs");

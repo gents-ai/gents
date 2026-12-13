@@ -33,7 +33,7 @@ use super::install::{
 };
 use crate::runner::cluster::wave::canonical_core_pack_profile;
 use crate::runner::cluster::{
-    authenticated_graphql_access, extract_conflict_surface_from_spec, LeasedTenant,
+    authenticated_graphql_access, extract_conflict_surface_from_spec, ClusterError, LeasedTenant,
     PooledTenantProvisioner, PooledWorkload, SharedWaveServer, TenantHandle, WaveBootstrapContext,
 };
 use crate::runner::executor::{InferenceBinding, TrialSpec};
@@ -149,6 +149,16 @@ impl PooledTenantProvisioner for MultiTenantProvisioner {
             Vec::with_capacity(ctx.spec.trials.len());
 
         for spec in &ctx.spec.trials {
+            if spec.host_bash {
+                return Err(ClusterError::TenantProvisionFailed {
+                    trial_id: spec.trial_id.clone(),
+                    detail: format!(
+                        "pooled wave {} refuses trial {} with host_bash enabled",
+                        ctx.wave_id, spec.trial_id
+                    ),
+                }
+                .into());
+            }
             let tenant_id = format!("tenant-{}", spec.trial_id);
             let prepared = provision_one_tenant(
                 ctx,
@@ -161,11 +171,12 @@ impl PooledTenantProvisioner for MultiTenantProvisioner {
                 &mut installed_backends,
             )
             .await
-            .with_context(|| {
-                format!(
-                    "provisioning pooled tenant {tenant_id} for trial {} in wave {}",
-                    spec.trial_id, ctx.wave_id
-                )
+            .map_err(|error| ClusterError::TenantProvisionFailed {
+                trial_id: spec.trial_id.clone(),
+                detail: format!(
+                    "provisioning pooled tenant {tenant_id} in wave {}: {error:#}",
+                    ctx.wave_id
+                ),
             })?;
             wave_prepared.push((spec.trial_id.clone(), prepared));
         }

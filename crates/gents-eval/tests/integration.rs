@@ -1,3 +1,5 @@
+#[path = "cross_suite_pooled_batch.rs"]
+mod cross_suite_pooled_batch;
 #[path = "eval_runner_canary.rs"]
 mod eval_runner_canary;
 #[path = "grader_scenarios.rs"]

@@ -22,6 +22,7 @@ use super::{
     authenticated_graphql_access, ClusterError, EvalCluster, NodeControl, NodeHandle, Scope,
     TenantHandle,
 };
+use crate::runner::embedded::executor::wave_denied_read_paths;
 use crate::runner::embedded::home::{boot_runtime, EmbeddedHome};
 use crate::runner::executor::TrialSpec;
 
@@ -191,8 +192,8 @@ pub struct PooledServerGeneration {
     wave_id: String,
     co_tenants: Vec<String>,
     workloads: BTreeMap<String, PooledWorkload>,
-    wave_dir: PathBuf,
     home_dir: PathBuf,
+    workspace_dir: PathBuf,
     cluster: EvalCluster,
     operator_access: ConfigAccess,
     operator_identity: Arc<dyn NodeIdentity>,
@@ -203,13 +204,26 @@ pub struct PooledServerGeneration {
 
 struct WaveBootParams<'a> {
     server_id: &'a str,
-    wave_dir: &'a Path,
+    runs_dir: &'a Path,
+    home_dir: &'a Path,
+    workspace_dir: &'a Path,
     spec: &'a PooledWaveSpec,
     operator_identity: Arc<dyn NodeIdentity>,
     operator_capability: ClientSigningCapability,
     provisioner: &'a dyn PooledTenantProvisioner,
     core_pack_archives: gents::core_packs::Archives<'a>,
     edge: &'a edge::Edge,
+}
+
+fn runs_dir_from_waves_root(waves_root: &Path) -> &Path {
+    if waves_root
+        .file_name()
+        .is_some_and(|name| name == "_pooled_waves")
+    {
+        waves_root.parent().unwrap_or(waves_root)
+    } else {
+        waves_root
+    }
 }
 
 impl PooledServerGeneration {
@@ -231,12 +245,16 @@ impl PooledServerGeneration {
             spec.wave_id,
             &uuid::Uuid::new_v4().simple().to_string()[..8]
         );
-        let wave_dir = waves_root.join(&server_id);
+        let home_dir = waves_root.join("homes").join(&server_id);
+        let workspace_dir = waves_root.join("workspaces").join(&server_id);
+        let runs_dir = runs_dir_from_waves_root(waves_root);
         let result = Self::boot_child_process_inner(
             binary,
             WaveBootParams {
                 server_id: &server_id,
-                wave_dir: &wave_dir,
+                runs_dir,
+                home_dir: &home_dir,
+                workspace_dir: &workspace_dir,
                 spec,
                 operator_identity,
                 operator_capability,
@@ -248,9 +266,8 @@ impl PooledServerGeneration {
         .await;
         if result.is_err() {
             provisioner.cleanup_wave(&spec.wave_id).await;
-            let dir = wave_dir.clone();
             nuclei::task::spawn_blocking(move || {
-                let _ = std::fs::remove_dir_all(&dir);
+                cleanup_wave_dirs(&home_dir, &workspace_dir);
             })
             .await;
         }
@@ -260,7 +277,9 @@ impl PooledServerGeneration {
     async fn boot_child_process_inner(binary: &Path, params: WaveBootParams<'_>) -> Result<Self> {
         let WaveBootParams {
             server_id,
-            wave_dir,
+            runs_dir,
+            home_dir,
+            workspace_dir,
             spec,
             operator_identity,
             operator_capability,
@@ -268,9 +287,11 @@ impl PooledServerGeneration {
             core_pack_archives,
             edge,
         } = params;
-        let home_dir = wave_dir.join("home");
-        let workspace_dir = wave_dir.join("workspace");
-        std::fs::create_dir_all(&workspace_dir)
+        let home_dir = home_dir.to_path_buf();
+        let workspace_dir = workspace_dir.to_path_buf();
+        let create_ws = workspace_dir.clone();
+        nuclei::task::spawn_blocking(move || std::fs::create_dir_all(&create_ws))
+            .await
             .with_context(|| format!("creating {}", workspace_dir.display()))?;
 
         let (home, node_did) = bootstrap_wave_home(
@@ -315,13 +336,15 @@ impl PooledServerGeneration {
         })
         .await?;
 
-        let config = ChildProcessConfig::new(
+        let mut config = ChildProcessConfig::new(
             binary.to_path_buf(),
             home_dir.clone(),
-            workspace_dir,
+            workspace_dir.clone(),
             node_did.clone(),
             ChildBashMode::Off,
         );
+        config.denied_read_paths =
+            wave_denied_read_paths(runs_dir, &home_dir, &workspace_dir, &spec.trials);
         let control = ChildProcessNodeControl::spawn(config).await?;
         let graphql_url = control.graphql_url();
         let endpoint = GraphqlEndpoint::anonymous(graphql_url.clone());
@@ -340,8 +363,8 @@ impl PooledServerGeneration {
             wave_id: spec.wave_id.clone(),
             co_tenants: spec.co_tenants.clone(),
             workloads: spec.workloads.clone(),
-            wave_dir: wave_dir.to_path_buf(),
             home_dir,
+            workspace_dir,
             cluster,
             operator_access,
             operator_identity,
@@ -368,12 +391,16 @@ impl PooledServerGeneration {
             spec.wave_id,
             &uuid::Uuid::new_v4().simple().to_string()[..8]
         );
-        let wave_dir = waves_root.join(&server_id);
+        let home_dir = waves_root.join("homes").join(&server_id);
+        let workspace_dir = waves_root.join("workspaces").join(&server_id);
+        let runs_dir = runs_dir_from_waves_root(waves_root);
         let result = Self::boot_in_process_inner(
             runtime_options,
             WaveBootParams {
                 server_id: &server_id,
-                wave_dir: &wave_dir,
+                runs_dir,
+                home_dir: &home_dir,
+                workspace_dir: &workspace_dir,
                 spec,
                 operator_identity,
                 operator_capability,
@@ -385,9 +412,8 @@ impl PooledServerGeneration {
         .await;
         if result.is_err() {
             provisioner.cleanup_wave(&spec.wave_id).await;
-            let dir = wave_dir.clone();
             nuclei::task::spawn_blocking(move || {
-                let _ = std::fs::remove_dir_all(&dir);
+                cleanup_wave_dirs(&home_dir, &workspace_dir);
             })
             .await;
         }
@@ -400,7 +426,9 @@ impl PooledServerGeneration {
     ) -> Result<Self> {
         let WaveBootParams {
             server_id,
-            wave_dir,
+            runs_dir,
+            home_dir,
+            workspace_dir,
             spec,
             operator_identity,
             operator_capability,
@@ -408,9 +436,11 @@ impl PooledServerGeneration {
             core_pack_archives,
             edge,
         } = params;
-        let home_dir = wave_dir.join("home");
-        let workspace_dir = wave_dir.join("workspace");
-        std::fs::create_dir_all(&workspace_dir)
+        let home_dir = home_dir.to_path_buf();
+        let workspace_dir = workspace_dir.to_path_buf();
+        let create_ws = workspace_dir.clone();
+        nuclei::task::spawn_blocking(move || std::fs::create_dir_all(&create_ws))
+            .await
             .with_context(|| format!("creating {}", workspace_dir.display()))?;
 
         let (home, node_did) = bootstrap_wave_home(
@@ -448,7 +478,13 @@ impl PooledServerGeneration {
                     gents_documents::FileToolMode::Off,
                     gents_documents::BashMode::Off,
                 ),
-            );
+            )
+            .with_denied_read_paths(wave_denied_read_paths(
+                runs_dir,
+                &home_dir,
+                &workspace_dir,
+                &spec.trials,
+            ));
         let restart_spec = InProcessNodeSpec {
             home_dir: home.path().to_path_buf(),
             runtime_options: options.clone(),
@@ -479,8 +515,8 @@ impl PooledServerGeneration {
             wave_id: spec.wave_id.clone(),
             co_tenants: spec.co_tenants.clone(),
             workloads: spec.workloads.clone(),
-            wave_dir: wave_dir.to_path_buf(),
             home_dir,
+            workspace_dir,
             cluster,
             operator_access,
             operator_identity,
@@ -592,17 +628,35 @@ impl PooledServerGeneration {
                 );
             }
         }
-        let oracle_result = if run_oracle && self.cluster.primary().is_running() {
-            oracle
-                .verify_wave(&server, &tenants, &self.co_tenants)
-                .await
-        } else {
+        let oracle_result = if !run_oracle {
             Ok(WaveOracleReport {
                 server_id: self.server_id.clone(),
                 wave_id: self.wave_id.clone(),
                 probes_run: 0,
                 leaks: Vec::new(),
             })
+        } else if self.cluster.primary().is_running() {
+            oracle
+                .verify_wave(&server, &tenants, &self.co_tenants)
+                .await
+        } else if tenants.is_empty() {
+            Ok(WaveOracleReport {
+                server_id: self.server_id.clone(),
+                wave_id: self.wave_id.clone(),
+                probes_run: 0,
+                leaks: Vec::new(),
+            })
+        } else {
+            Err(ClusterError::Control {
+                node_did: self.cluster.primary().did().to_owned(),
+                detail: format!(
+                    "shared pooled server {} for wave {} stopped before the after-wave isolation oracle could verify {} leased tenant(s)",
+                    self.server_id,
+                    self.wave_id,
+                    tenants.len()
+                ),
+            }
+            .into())
         };
 
         if nuclei::time::timeout(std::time::Duration::from_secs(30), self.cluster.shutdown())
@@ -616,17 +670,10 @@ impl PooledServerGeneration {
             );
         }
         provisioner.cleanup_wave(&self.wave_id).await;
-        let wave_dir = self.wave_dir.clone();
+        let home_dir = self.home_dir.clone();
+        let workspace_dir = self.workspace_dir.clone();
         nuclei::task::spawn_blocking(move || {
-            if wave_dir.exists() {
-                if let Err(error) = std::fs::remove_dir_all(&wave_dir) {
-                    tracing::warn!(
-                        path = %wave_dir.display(),
-                        error = %error,
-                        "pooled wave store cleanup reported an error"
-                    );
-                }
-            }
+            cleanup_wave_dirs(&home_dir, &workspace_dir);
         })
         .await;
 
@@ -667,10 +714,24 @@ impl Drop for PooledServerGeneration {
                 wave_id = %self.wave_id,
                 "PooledServerGeneration dropped without finish(); cluster Drop will terminate server and best-effort cleanup will remove wave dir"
             );
-            let wave_dir = self.wave_dir.clone();
-            if wave_dir.exists() {
-                let _ = std::fs::remove_dir_all(&wave_dir);
+            cleanup_wave_dirs(&self.home_dir, &self.workspace_dir);
+        }
+    }
+}
+
+fn cleanup_wave_dirs(home_dir: &Path, workspace_dir: &Path) {
+    for dir in [home_dir, workspace_dir] {
+        if dir.exists() {
+            if let Err(error) = std::fs::remove_dir_all(dir) {
+                tracing::warn!(
+                    path = %dir.display(),
+                    error = %error,
+                    "pooled wave store cleanup reported an error"
+                );
             }
+        }
+        if let Some(parent) = dir.parent() {
+            let _ = std::fs::remove_dir(parent);
         }
     }
 }

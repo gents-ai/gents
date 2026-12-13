@@ -792,36 +792,24 @@ impl Recorder for GatingRecorder<'_> {
     }
 }
 
-/// Test double for pooled wave lifecycle, provenance recording, mixed Auto
-/// routing, and after-wave oracle leak failures.
-pub(crate) struct PooledScriptedExecutor {
+pub(crate) use super::pooled_double::PooledScriptedExecutor;
+
+/// Deterministic barrier-based pooled executor double for proving:
+/// - pooled + dedicated mixed batches enforce `trial_budget` without exceeding `concurrency`
+/// - per-run cancellation markers stop only the marked run while sibling runs finish cleanly.
+pub(crate) struct GatedPooledExecutor {
     pub(crate) waves_started: Mutex<Vec<crate::runner::PooledWaveSpec>>,
-    pub(crate) waves_finished: Mutex<Vec<(String, bool)>>,
     pub(crate) dedicated_trials: Mutex<Vec<String>>,
+    pub(crate) active: AtomicUsize,
+    pub(crate) peak: AtomicUsize,
     pub(crate) active_wave_by_trial:
         Mutex<rapidhash::RapidHashMap<String, (String, crate::runner::PooledWaveSpec)>>,
-    pub(crate) inject_leak_on_wave: Option<String>,
-}
-
-impl PooledScriptedExecutor {
-    pub(crate) fn new() -> Self {
-        Self {
-            waves_started: Mutex::new(Vec::new()),
-            waves_finished: Mutex::new(Vec::new()),
-            dedicated_trials: Mutex::new(Vec::new()),
-            active_wave_by_trial: Mutex::new(rapidhash::HashMapExt::new()),
-            inject_leak_on_wave: None,
-        }
-    }
-
-    pub(crate) fn with_injected_leak(mut self, wave_suffix: impl Into<String>) -> Self {
-        self.inject_leak_on_wave = Some(wave_suffix.into());
-        self
-    }
+    pub(crate) started:
+        nuclei::sync::mpsc::UnboundedSender<(String, nuclei::sync::oneshot::Sender<()>)>,
 }
 
 #[async_trait::async_trait]
-impl TrialExecutor for PooledScriptedExecutor {
+impl TrialExecutor for GatedPooledExecutor {
     fn isolation(&self) -> Isolation {
         Isolation::Process
     }
@@ -843,31 +831,12 @@ impl TrialExecutor for PooledScriptedExecutor {
     async fn finish_pooled_wave(
         &self,
         wave_id: &str,
-        run_oracle: bool,
+        _run_oracle: bool,
     ) -> Result<crate::runner::WaveOracleReport> {
-        self.waves_finished
-            .lock()
-            .unwrap()
-            .push((wave_id.to_owned(), run_oracle));
         self.active_wave_by_trial
             .lock()
             .unwrap()
             .retain(|_, (_, spec)| spec.wave_id != wave_id);
-        if run_oracle
-            && self
-                .inject_leak_on_wave
-                .as_deref()
-                .is_some_and(|suffix| wave_id.ends_with(suffix))
-        {
-            return Err(crate::runner::ClusterError::CrossTenantLeak {
-                server_id: format!("srv-{wave_id}"),
-                wave_id: wave_id.to_owned(),
-                co_tenants: vec!["tenant-a".into(), "tenant-b".into()],
-                leak_count: 1,
-                detail: "injected cross-tenant leak".into(),
-            }
-            .into());
-        }
         Ok(crate::runner::WaveOracleReport {
             server_id: format!("srv-{wave_id}"),
             wave_id: wave_id.to_owned(),
@@ -880,7 +849,16 @@ impl TrialExecutor for PooledScriptedExecutor {
         default_trial_locator()
     }
 
-    async fn execute(&self, spec: &TrialSpec, _cancel: CancellationToken) -> TrialEvidence {
+    async fn execute(&self, spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
+        let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+        self.peak.fetch_max(active, Ordering::SeqCst);
+        let (tx, rx) = nuclei::sync::oneshot::channel();
+        let _ = self.started.send((spec.trial_id.clone(), tx));
+        nuclei::select! {
+            _ = rx => {}
+            _ = cancel.cancelled() => {}
+        }
+        self.active.fetch_sub(1, Ordering::SeqCst);
         let mut evidence = passed_evidence();
         let pooled = self
             .active_wave_by_trial

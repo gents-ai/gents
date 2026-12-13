@@ -35,8 +35,9 @@ pub use self::pooled::{
     WaveIsolationOracle, WaveOracleReport,
 };
 pub use self::wave::{
-    allocate_waves, allocate_waves_with_cap, extract_conflict_surface,
-    extract_conflict_surface_from_spec, ConflictKey, ConflictSurface, Wave, WaveAttempt, WavePlan,
+    allocate_waves, allocate_waves_with_cap, canonical_backend_compatibility_key,
+    extract_conflict_surface, extract_conflict_surface_from_spec, ConflictKey, ConflictSurface,
+    Wave, WaveAttempt, WavePlan,
 };
 
 pub const STAGE_BINDINGS_FILE: &str = "stage_bindings.json";
@@ -158,12 +159,28 @@ pub enum ClusterError {
     Readiness { home: PathBuf, detail: String },
     #[error("node {node_did} event sources did not become ready: {detail}")]
     EventSources { node_did: String, detail: String },
+    #[error("pooled tenant provisioning failed for trial {trial_id}: {detail}")]
+    TenantProvisionFailed { trial_id: String, detail: String },
     #[error("node {node_did} control operation failed: {detail}")]
     Control { node_did: String, detail: String },
     #[error("node authentication failed: {detail}")]
     Authentication { detail: String },
     #[error("node control I/O error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+/// If `error` carries a [`ClusterError::TenantProvisionFailed`] in its error
+/// chain, returns the offending `trial_id` so a multi-run batch can fail only
+/// that tenant's run and replan unaffected sibling runs.
+pub fn tenant_provision_failure(error: &anyhow::Error) -> Option<&str> {
+    gents_protocol::error_chain::find_map_source(error.as_ref(), |cause| {
+        cause
+            .downcast_ref::<ClusterError>()
+            .and_then(|err| match err {
+                ClusterError::TenantProvisionFailed { trial_id, .. } => Some(trial_id.as_str()),
+                _ => None,
+            })
+    })
 }
 
 /// Concurrent trials permitted when each trial acquires `nodes_per_trial` nodes.

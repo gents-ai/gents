@@ -3,9 +3,8 @@ use std::io::Write;
 
 use anyhow::{Context, Result};
 use clap::{CommandFactory, FromArgMatches, Parser};
-use futures_util::{stream::FuturesUnordered, StreamExt};
 use gents_eval::report::load_report;
-use gents_eval::runner::{self, TrialBudget};
+use gents_eval::runner::{self, RunRequest, TrialBudget, CANCEL_MARKER};
 use serde::{Deserialize, Serialize};
 
 use super::{run, write_json, Deps, EvalContext};
@@ -142,7 +141,6 @@ pub(super) async fn run(
         );
     }
     let budget = TrialBudget::new(ceiling)?;
-    let wave_budget = TrialBudget::new(ceiling)?;
     let parsed = parse_plan(
         &std::fs::read(&args.plan)
             .with_context(|| format!("reading batch plan {}", args.plan.display()))?,
@@ -154,53 +152,59 @@ pub(super) async fn run(
         let (request, packs) = run::run_request(ctx, &args).await?;
         prepared.push((args, request, packs));
     }
-    for (_, request, _) in &prepared {
-        runner::prepare_run(&ctx.access, request, deps.executor.isolation()).await?;
-    }
+    let markers: Vec<(std::path::PathBuf, bool)> = prepared
+        .iter()
+        .map(|(_, request, _)| {
+            let marker = runner::run_dir(&ctx.runs_dir(), &request.run_id)?.join(CANCEL_MARKER);
+            let existed = marker.exists();
+            Ok((marker, existed))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let requests: Vec<RunRequest> = prepared
+        .iter()
+        .map(|(_, request, _)| request.clone())
+        .collect();
     let mut options = deps.options.clone();
     options.trial_budget = Some(budget);
-    options.wave_budget = Some(wave_budget);
-    let shared = Deps {
-        executor: deps.executor,
-        registry: deps.registry,
-        cancel: deps.cancel.clone(),
-        options,
-        proposer: None,
-    };
-    let mut futures = FuturesUnordered::new();
-    for (index, (run_args, request, _)) in prepared.iter().enumerate() {
-        let shared = &shared;
-        futures.push(async move {
-            let mut buffered = Vec::new();
-            let result = run::run_prepared(ctx, run_args, request, shared, &mut buffered).await;
-            let mut error = result.err().map(|e| format!("{e:#}"));
-            let report = match load_report(
-                &ctx.access,
-                &ctx.owner,
-                &ctx.runs_dir(),
-                &request.run_id,
-            )
-            .await
-            {
-                Ok(report) => Some(report),
-                Err(e) => {
-                    let message = format!("loading report: {e:#}");
-                    error = Some(error.map_or(message.clone(), |e| format!("{e}; {message}")));
-                    None
-                }
-            };
-            (index, request.run_id.clone(), report, error, buffered)
-        });
-    }
-    let mut results = Vec::with_capacity(prepared.len());
+    let batch_results = runner::run_batch(
+        &ctx.access,
+        &requests,
+        deps.executor,
+        deps.registry,
+        deps.cancel.clone(),
+        ceiling,
+        &options,
+    )
+    .await?;
+    drop(prepared);
+
+    let mut runs = Vec::with_capacity(batch_results.len());
     let mut output_error = None;
-    while let Some((index, run_id, report, error, buffered)) = futures.next().await {
+    for ((marker, had_marker), batch_run) in markers.into_iter().zip(batch_results) {
+        let run_id = batch_run.run_id;
+        let mut error = match batch_run.outcome {
+            Ok(outcome) if outcome.cancelled || outcome.abandoned > 0 => Some(format!(
+                "run {run_id} stopped before it finished ({} completed, {} abandoned this pass); `gents utils eval resume {run_id}` continues it",
+                outcome.completed, outcome.abandoned
+            )),
+            Ok(_) => None,
+            Err(err) => Some(format!("{err:#}")),
+        };
+        let report = match load_report(&ctx.access, &ctx.owner, &ctx.runs_dir(), &run_id).await {
+            Ok(report) => Some(report),
+            Err(err) => {
+                let message = format!("loading report: {err:#}");
+                error = Some(error.map_or(message.clone(), |prev| format!("{prev}; {message}")));
+                None
+            }
+        };
         if !args.json && output_error.is_none() {
             let written = (|| -> Result<()> {
                 writeln!(out, "run {run_id}")?;
-                if !buffered.is_empty() {
-                    out.write_all(&buffered)?;
-                } else if let Some(report) = &report {
+                if error.is_none() && had_marker {
+                    writeln!(out, "cleared the cancel marker {}", marker.display())?;
+                }
+                if let Some(report) = &report {
                     super::render::report_table(report, out)?;
                 }
                 if let Some(error) = &error {
@@ -212,24 +216,20 @@ pub(super) async fn run(
         }
         let (report, error) = match report.map(serde_json::to_value).transpose() {
             Ok(report) => (report, error),
-            Err(e) => (
+            Err(err) => (
                 None,
-                Some(error.map_or_else(|| e.to_string(), |previous| format!("{previous}; {e}"))),
+                Some(
+                    error.map_or_else(|| err.to_string(), |previous| format!("{previous}; {err}")),
+                ),
             ),
         };
-        results.push((
-            index,
-            RunResult {
-                run_id,
-                report,
-                error,
-            },
-        ));
+        runs.push(RunResult {
+            run_id,
+            report,
+            error,
+        });
     }
-    results.sort_by_key(|(index, _)| *index);
-    let result = BatchResult {
-        runs: results.into_iter().map(|(_, run)| run).collect(),
-    };
+    let result = BatchResult { runs };
     if args.json {
         write_json(out, &result)?;
     }
@@ -453,5 +453,52 @@ mod tests {
             .unwrap();
             assert_eq!(report.cells[0].counts.pass, 1);
         }
+    }
+
+    #[nuclei::test]
+    async fn batch_cli_packs_two_runs_into_one_pooled_wave_produces_separate_reports_and_resumes_cleanly(
+    ) {
+        use super::super::testing::{deps, Fixture};
+        let fixture = Fixture::new().await;
+        let args = fixture_args(
+            &fixture,
+            json!([
+                fixture_entry(&fixture, "pooled-first"),
+                fixture_entry(&fixture, "pooled-second")
+            ]),
+        );
+        let executor = gents_eval::test_support::PooledScriptedExecutor::new();
+        let registry = gents_eval::checks::CheckRegistry::builtin();
+        let deps = deps(&executor, &registry, nuclei::sync::CancellationToken::new());
+
+        let mut out = Vec::new();
+        run(&fixture.ctx, &args, &deps, &mut out).await.unwrap();
+        let result: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(result["runs"][0]["report"]["run"]["run_id"], "pooled-first");
+        assert_eq!(
+            result["runs"][1]["report"]["run"]["run_id"],
+            "pooled-second"
+        );
+        assert!(result["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["error"].is_null()));
+
+        let waves = executor.waves_started.lock().unwrap().clone();
+        assert_eq!(
+            waves.len(),
+            1,
+            "two 1-case batch runs must pack into ONE shared pooled wave: {waves:#?}"
+        );
+        assert_eq!(waves[0].co_tenants.len(), 2, "{waves:#?}");
+
+        // Second pass resumes with zero duplicate trials or waves.
+        let mut second_out = Vec::new();
+        run(&fixture.ctx, &args, &deps, &mut second_out)
+            .await
+            .unwrap();
+        assert_eq!(executor.waves_started.lock().unwrap().len(), 1);
+        assert_eq!(executor.executed_trials.lock().unwrap().len(), 2);
     }
 }

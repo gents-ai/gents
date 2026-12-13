@@ -476,13 +476,8 @@ pub async fn install_subject_for_tests(
     })
 }
 
-/// Paths the subject's sandboxed child processes must never read: the frozen
-/// run definition and control files, the outer eval home's definitions, store,
-/// keys, batch plans and prepared subjects, and the container's mounted eval
-/// fixtures and control directories.
-fn trial_denied_read_paths(runs_dir: &Path, trial_dir: &Path) -> Vec<PathBuf> {
+fn base_denied_read_paths(runs_dir: &Path) -> Vec<PathBuf> {
     let runs_dir = std::path::absolute(runs_dir).unwrap_or_else(|_| runs_dir.to_path_buf());
-    let trial_dir = std::path::absolute(trial_dir).unwrap_or_else(|_| trial_dir.to_path_buf());
     let mut denied = vec![
         PathBuf::from("/opt/gents/src"),
         PathBuf::from("/slot"),
@@ -490,16 +485,6 @@ fn trial_denied_read_paths(runs_dir: &Path, trial_dir: &Path) -> Vec<PathBuf> {
         PathBuf::from("/launcher"),
         PathBuf::from("/etc/gents/eval-container"),
     ];
-    if let Some(run_dir) = trial_dir.parent().and_then(Path::parent) {
-        for name in [
-            crate::runner::DEFINITION_FILE,
-            crate::runner::REPORT_FILE,
-            "run.json",
-            "progress.json",
-        ] {
-            denied.push(run_dir.join(name));
-        }
-    }
     if runs_dir.file_name().is_some_and(|name| name == "runs")
         && runs_dir
             .parent()
@@ -527,6 +512,77 @@ fn trial_denied_read_paths(runs_dir: &Path, trial_dir: &Path) -> Vec<PathBuf> {
         }
     }
     denied
+}
+
+const RUN_PROTECTED_FILES: [&str; 4] = [
+    crate::runner::DEFINITION_FILE,
+    crate::runner::REPORT_FILE,
+    "run.json",
+    "progress.json",
+];
+
+/// Paths the subject's sandboxed child processes must never read: the frozen
+/// run definition and control files, the outer eval home's definitions, store,
+/// keys, batch plans and prepared subjects, and the container's mounted eval
+/// fixtures and control directories.
+fn trial_denied_read_paths(runs_dir: &Path, trial_dir: &Path) -> Vec<PathBuf> {
+    let trial_dir = std::path::absolute(trial_dir).unwrap_or_else(|_| trial_dir.to_path_buf());
+    let mut denied = base_denied_read_paths(runs_dir);
+    if let Some(run_dir) = trial_dir.parent().and_then(Path::parent) {
+        for name in RUN_PROTECTED_FILES {
+            denied.push(run_dir.join(name));
+        }
+    }
+    denied
+}
+
+/// Union of denied read paths for a shared pooled wave server serving trials
+/// from one or more run directories. Protects the static container paths, the
+/// outer eval home, all pooled wave homes (`_pooled_waves/homes`, covering both
+/// this wave's and every concurrent/future sibling wave's node key and raw
+/// store), and every participating run's directory, while keeping the wave's
+/// own `workspace_dir` unblocked.
+pub(crate) fn wave_denied_read_paths(
+    runs_dir: &Path,
+    home_dir: &Path,
+    workspace_dir: &Path,
+    trials: &[TrialSpec],
+) -> Vec<PathBuf> {
+    let abs_runs = std::path::absolute(runs_dir).unwrap_or_else(|_| runs_dir.to_path_buf());
+    let abs_home = std::path::absolute(home_dir).unwrap_or_else(|_| home_dir.to_path_buf());
+    let abs_workspace =
+        std::path::absolute(workspace_dir).unwrap_or_else(|_| workspace_dir.to_path_buf());
+    let mut denied: std::collections::BTreeSet<PathBuf> = base_denied_read_paths(runs_dir)
+        .into_iter()
+        .filter(|path| !abs_workspace.starts_with(path))
+        .collect();
+
+    let pooled_homes_dir = abs_runs.join("_pooled_waves").join("homes");
+    if !abs_workspace.starts_with(&pooled_homes_dir) {
+        denied.insert(pooled_homes_dir);
+    }
+    if !abs_workspace.starts_with(&abs_home) {
+        denied.insert(abs_home);
+    }
+
+    for trial in trials {
+        if trial.trial_dir.as_os_str().is_empty() {
+            continue;
+        }
+        let trial_dir =
+            std::path::absolute(&trial.trial_dir).unwrap_or_else(|_| trial.trial_dir.clone());
+        let Some(run_dir) = trial_dir.parent().and_then(Path::parent) else {
+            continue;
+        };
+        if !abs_workspace.starts_with(run_dir) {
+            denied.insert(run_dir.to_path_buf());
+        } else {
+            for name in RUN_PROTECTED_FILES {
+                denied.insert(run_dir.join(name));
+            }
+        }
+    }
+    denied.into_iter().collect()
 }
 
 /// The process ceiling of an embedded trial. Bash is capped at

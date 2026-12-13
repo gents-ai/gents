@@ -15,8 +15,8 @@ pub(crate) use gents::eval::*;
 use gents::support;
 #[cfg(test)]
 mod document_tests;
-#[cfg(test)]
-mod test_support;
+#[cfg(any(test, feature = "test-fixtures"))]
+pub mod test_support;
 
 #[cfg(test)]
 mod access_classification_tests;

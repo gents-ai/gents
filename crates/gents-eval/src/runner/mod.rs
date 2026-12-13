@@ -1,3 +1,4 @@
+mod batch;
 pub mod cluster;
 pub mod divergence;
 pub mod embedded;
@@ -20,17 +21,19 @@ pub mod subject_binding;
 mod trial;
 pub mod view;
 
+pub use batch::{execute_frozen_batch, run_batch, BatchRunResult};
 pub use cluster::{
-    allocate_waves, allocate_waves_with_cap, classify_case, extract_conflict_surface,
-    extract_conflict_surface_from_spec, prepare_home_for_server, read_stage_bindings,
-    resolve_scope, trial_ceiling_for_nodes, AfterWaveIsolationOracle, ChildBashMode,
-    ChildProcessConfig, ChildProcessNodeControl, ClusterError, ConflictKey, ConflictSurface,
-    CrossTenantLeak, DedicatedReason, EligibilityContext, EligibilityDecision, EvalCluster,
-    InProcessNodeControl, InProcessNodeSpec, LeasedTenant, NodeControl, NodeHandle, NodeTarget,
-    NodeTopology, Placement, PooledProvenance, PooledServerGeneration, PooledTenantProvisioner,
-    PooledWaveSpec, PooledWorkload, ResolvedScope, Scope, ScopeSelection, SharedWaveServer,
-    StageBindingEntry, StageBindingRecord, StageBindingStore, TenantHandle, Wave, WaveAttempt,
-    WaveBootstrapContext, WaveIsolationOracle, WaveOracleReport, WavePlan, STAGE_BINDINGS_FILE,
+    allocate_waves, allocate_waves_with_cap, canonical_backend_compatibility_key, classify_case,
+    extract_conflict_surface, extract_conflict_surface_from_spec, prepare_home_for_server,
+    read_stage_bindings, resolve_scope, trial_ceiling_for_nodes, AfterWaveIsolationOracle,
+    ChildBashMode, ChildProcessConfig, ChildProcessNodeControl, ClusterError, ConflictKey,
+    ConflictSurface, CrossTenantLeak, DedicatedReason, EligibilityContext, EligibilityDecision,
+    EvalCluster, InProcessNodeControl, InProcessNodeSpec, LeasedTenant, NodeControl, NodeHandle,
+    NodeTarget, NodeTopology, Placement, PooledProvenance, PooledServerGeneration,
+    PooledTenantProvisioner, PooledWaveSpec, PooledWorkload, ResolvedScope, Scope, ScopeSelection,
+    SharedWaveServer, StageBindingEntry, StageBindingRecord, StageBindingStore, TenantHandle, Wave,
+    WaveAttempt, WaveBootstrapContext, WaveIsolationOracle, WaveOracleReport, WavePlan,
+    STAGE_BINDINGS_FILE,
 };
 pub use executor::{
     Capture, CaptureResult, FileRef, FixtureDocument, FixtureFile, InferenceBinding, Isolation,
@@ -170,6 +173,12 @@ impl PartialEq for TrialBudget {
     }
 }
 impl Eq for TrialBudget {}
+
+/// Default per-wave tenant cap for cross-suite batch packing so waves pack
+/// densely (16 co-tenants per shared server -> ~8 servers for C=128) while
+/// staying within the 16-sibling complete pairwise write-probe coverage of
+/// `AfterWaveIsolationOracle`.
+pub const DEFAULT_POOLED_WAVE_CAP: usize = 16;
 
 /// Hard cap on the number of tenants pre-provisioned in a single pooled server
 /// generation so large conflict-free runs stay bounded in startup time and RSS.
@@ -766,6 +775,17 @@ fn partition_for_scope(
                     slot.case_id
                 )
             })?;
+        let cell = frozen
+            .cells
+            .iter()
+            .find(|cell| cell.spec.cell_id == slot.cell_id)
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "run {} froze no cell {:?}",
+                    frozen.record.run_id,
+                    slot.cell_id
+                )
+            })?;
         let ctx = cell_contexts
             .get(slot.cell_id.as_str())
             .cloned()
@@ -782,6 +802,7 @@ fn partition_for_scope(
                     conflicts,
                     core_packs: frozen.definition.subject.core_packs.clone(),
                     enabled_core_packs: frozen.definition.subject.enabled_core_packs.clone(),
+                    compatibility_key: canonical_backend_compatibility_key(&cell.inference.backend),
                 });
                 pooled_by_id.insert(slot.trial_id.clone(), (slot.clone(), workload));
             }
