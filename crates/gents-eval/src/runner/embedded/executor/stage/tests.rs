@@ -135,6 +135,7 @@ async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
             0,
             cluster.primary(),
             tenant.primary_access(),
+            SETTLE_QUIET,
         ));
         nuclei::time::timeout(Duration::from_secs(5), async {
             nuclei::select! {
@@ -693,4 +694,142 @@ fn settle_cancellation_does_not_erase_decided_stage_subject_failure() {
         false,
         Some((OutcomeKind::Runtime, None))
     ));
+}
+
+#[nuclei::test]
+async fn a_continuation_capture_error_populates_failure_detail() {
+    use crate::checks::CheckRegistry;
+    use crate::runner::executor::TrialEvidence;
+    use crate::runner::grade::grade;
+    use crate::runner::review::StageReview;
+    use gents_documents::{EvalCase, EvalContinuation};
+    use gents_inference::test_support::scripted_backend::{
+        ScriptedBackend, StreamPlan, StreamResponse,
+    };
+
+    let marker = "continuation-capture-error-prompt";
+    let backend = ScriptedBackend::start_with_plans(
+        "frozen-model",
+        vec![StreamPlan::new(
+            marker,
+            vec![StreamResponse::text("completed first pass")],
+        )],
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (home, spec, agent_did) = Box::pin(
+        EmbeddedTrial::new(dir.path(), "continuation-detail")
+            .with_spec(|spec| spec.inference.backend["endpoint"] = json!(backend.endpoint()))
+            .install(),
+    )
+    .await;
+    let (runtime, _) = Box::pin(boot_runtime(
+        &home,
+        home.node_identity.clone(),
+        DocumentRuntimeOptions::default(),
+    ))
+    .await
+    .unwrap();
+    let locator = TrialLocator {
+        trial_node_did: home.did().to_string(),
+        peer_node_dids: Vec::new(),
+        session_id: "continuation-detail-session".to_string(),
+        home_hint: None,
+    };
+    let scope = TrialScopeHandle::new(crate::runner::embedded::executor::scope::TrialScope::new(
+        home.did(),
+        &locator.session_id,
+    ));
+    let stage = StageSpec {
+        stage_id: "build".to_string(),
+        prompt: marker.to_string(),
+        seed: None,
+        expect_fire: true,
+        deadline_secs: None,
+        settle: true,
+        continuation: Some(EvalContinuation {
+            prompt: "Continue.".to_string(),
+            max: 1,
+            until: "receipts".to_string(),
+        }),
+        review_previous: false,
+        node: None,
+        captures: vec![Capture::Documents {
+            name: "receipts".to_string(),
+            collection: "SourceReceipt".to_string(),
+            filter: json!({"node_did": {"_eq": "$trial"}}),
+            fields: vec!["outcome".to_string()],
+            signer: false,
+            signed_by: None,
+            node: None,
+        }],
+    };
+    let (cluster, tenant) = cluster_for_booted(
+        home,
+        runtime,
+        watch::channel(None).1,
+        &spec.evaluator_did,
+        &dir.path().join("workspace"),
+    );
+
+    let evidence = run_stage_with_quiet(
+        &spec,
+        &StageEnv {
+            agent_did: &agent_did,
+            peer_agent_dids: &[],
+            cancel: &CancellationToken::new(),
+            cluster: &cluster,
+            tenant: &tenant,
+            locator: &locator,
+            scope: &scope,
+            fixture: None,
+            bindings: None,
+        },
+        &stage,
+        Duration::ZERO,
+    )
+    .await;
+    cluster.shutdown().await;
+
+    assert_failure_class(
+        evidence.failure_kind,
+        OutcomeKind::Infrastructure,
+        crate::EvidenceClass::NotEvidence,
+    );
+    let detail = evidence
+        .failure_detail
+        .clone()
+        .expect("continuation capture failure must populate failure_detail");
+    assert!(
+        detail.contains("receipts") && detail.contains("node_did"),
+        "expected detail to name capture and underlying error, got: {detail}"
+    );
+
+    let case: EvalCase = serde_json::from_value(json!({
+        "case_id": "continuation-detail",
+        "split": "train",
+        "stages": [{
+            "stage_id": "build",
+            "prompt": marker,
+            "checks": [{
+                "check": "captured_rows_count",
+                "tier": "acceptance",
+                "params": {"name": "receipts", "min": 1}
+            }]
+        }]
+    }))
+    .unwrap();
+    let summary = StageReview::new(&case).summarize(&evidence);
+    assert_eq!(summary["failure_detail"], detail);
+    assert_eq!(summary["checks"][0]["detail"], detail);
+
+    let trial = TrialEvidence {
+        stages: vec![evidence],
+        ..crate::runner::scripted::ScriptedExecutor::not_evidence(&locator.trial_node_did)
+    };
+    let verdicts = grade(&case, &trial, &CheckRegistry::builtin());
+    assert_eq!(verdicts.len(), 1);
+    assert_eq!(verdicts[0].kind, OutcomeKind::Infrastructure);
+    assert_eq!(verdicts[0].raw["reason_code"], "stage_failed");
+    assert_eq!(verdicts[0].raw["detail"], detail);
 }

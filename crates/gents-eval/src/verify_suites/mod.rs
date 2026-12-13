@@ -155,7 +155,7 @@ pub async fn verify_suites(
             });
         if let Some(loaded) = &suite.loaded {
             summary.cases = loaded.definition.cases.len();
-            definition::check(suite, loaded, &registry, &canon, &options, &mut problems);
+            definition::check(suite, loaded, &registry, &canon, &options, &mut problems).await;
             rules::check(suite, loaded, &tools, &mut problems);
             invariants::check(suite, loaded, &mut problems);
             summary.staged_packs = staged::check(

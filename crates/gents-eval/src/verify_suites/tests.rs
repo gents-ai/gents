@@ -765,3 +765,114 @@ async fn a_staged_configuration_the_loader_refuses_and_a_malformed_pointer_fail(
         report.render()
     );
 }
+
+#[nuclei::test]
+async fn capture_filters_reject_unknown_canonical_fields_and_accept_valid_graphql_filters() {
+    let suites = Suites::new();
+    suites.suite(
+        "desk",
+        &[(
+            "bad_filter",
+            json!({
+                "case_id": "bad-filter", "split": "train",
+                "stages": [{
+                    "stage_id": "check", "prompt": "Check receipts.",
+                    "capture": [
+                        {"kind": "documents", "name": "receipts", "collection": "SourceReceipt",
+                         "filter": {"node_did": {"_eq": "$trial"}},
+                         "fields": ["outcome"]},
+                        {"kind": "documents", "name": "nested_top", "collection": "SourceReceipt",
+                         "filter": {"_and": [{"_or": [{"missing_top": {"_eq": "x"}}]}]},
+                         "fields": ["outcome"]},
+                        {"kind": "documents", "name": "nested_relation", "collection": "SourceReceipt",
+                         "filter": {"_not": {"node": {"missing_on_node": {"_eq": "y"}}}},
+                         "fields": ["outcome"]},
+                        {"kind": "documents", "name": "bad_op", "collection": "SourceReceipt",
+                         "filter": {"phase": {"_eqq": "build"}},
+                         "fields": ["outcome"]},
+                        {"kind": "documents", "name": "bad_not", "collection": "SourceReceipt",
+                         "filter": {"_not": [{"phase": {"_eq": "build"}}]},
+                         "fields": ["outcome"]},
+                        {"kind": "documents", "name": "bad_capture_ref", "collection": "SourceReceipt",
+                         "filter": {"requester_did": {"_eq": {"$capture": null}}},
+                         "fields": ["outcome"]},
+                        {"kind": "documents", "name": "bad_ident", "collection": "SourceReceipt",
+                         "filter": {"phase ": {"_eq": "build"}},
+                         "fields": ["outcome"]}
+                    ],
+                    "checks": [{"check": "captured_rows_count", "tier": "acceptance",
+                        "params": {"name": "receipts", "min": 1}}]
+                }]
+            }),
+        )],
+    );
+    let report = suites.verify().await;
+    for (capture, expected_parts) in [
+        ("receipts", vec!["SourceReceipt", "node_did"]),
+        ("nested_top", vec!["SourceReceipt", "missing_top"]),
+        ("nested_relation", vec!["node", "missing_on_node"]),
+        ("bad_op", vec!["SourceReceipt", "_eqq"]),
+        ("bad_not", vec!["SourceReceipt", "_not"]),
+        ("bad_capture_ref", vec!["SourceReceipt"]),
+        ("bad_ident", vec!["SourceReceipt", "phase "]),
+    ] {
+        let prefix = format!("stage check capture {capture}: invalid SourceReceipt filter:");
+        assert!(
+            details(&report, Area::Definition).iter().any(|detail| {
+                detail.contains(&prefix) && expected_parts.iter().all(|part| detail.contains(part))
+            }),
+            "expected {prefix} containing {expected_parts:?} in:\n{}",
+            report.render()
+        );
+    }
+
+    let valid = Suites::new();
+    valid.suite(
+        "desk",
+        &[(
+            "valid_filters",
+            json!({
+                "case_id": "valid-filters", "split": "train",
+                "stages": [{
+                    "stage_id": "check", "prompt": "Check receipts.",
+                    "capture": [
+                        {"kind": "documents", "name": "custom_rows", "collection": "CustomAppRow",
+                         "filter": {"anything": {"_eq": "ignored_for_non_canonical"}},
+                         "fields": ["anything"]},
+                        {"kind": "documents", "name": "agents", "collection": "Agent",
+                         "filter": {"node_did": {"_eq": "$trial"}},
+                         "fields": ["display_name", "agent_did"]},
+                        {"kind": "documents", "name": "receipts", "collection": "SourceReceipt",
+                         "filter": {
+                             "_and": [
+                                 {"_docID": {"_ne": ""}},
+                                 {"_workspaceID": {"_eq": "bae-1"}},
+                                 {"_version": {"cid": {"_ne": ""}}},
+                                 {"phase": {"_in": ["build", "install"]}},
+                                 {"_or": [
+                                     {"outcome": {"_ilike": "%ok%"}},
+                                     {"_not": {"outcome": {"_eq": "failed"}}}
+                                 ]},
+                                 {"node": {"node_did": {"_eq": "$trial"}}},
+                                 {"workspace": {"_and": [
+                                     {"workspace_id": {"_eq": "lens"}},
+                                     {"display_name": {"_ilike": "%lens%"}}
+                                 ]}},
+                                 {"requester_did": {"_eq": {"$capture": {
+                                     "capture": "agents",
+                                     "source_match": {"field": "display_name", "equals": "Helper"},
+                                     "field": "agent_did"
+                                 }}}}
+                             ]
+                         },
+                         "fields": ["_workspaceID", "outcome"]}
+                    ],
+                    "checks": [{"check": "captured_rows_count", "tier": "acceptance",
+                        "params": {"name": "receipts", "min": 1}}]
+                }]
+            }),
+        )],
+    );
+    let report = valid.verify().await;
+    assert!(report.passed(), "{}", report.render());
+}

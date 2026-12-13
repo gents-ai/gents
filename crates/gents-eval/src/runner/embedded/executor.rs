@@ -1,5 +1,6 @@
 mod action;
 pub(super) mod capture;
+pub(crate) use self::capture::{documents_capture_query, substitute_capture_references};
 pub(super) mod evidence;
 pub mod host_driven;
 pub(crate) mod install;
