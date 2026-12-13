@@ -221,20 +221,27 @@ theorem pluginJobRow_tick_keeps_job_with_new_effects (row : PluginJobRow)
   rw [pluginJobRow_not_stale_unchanged _ h_not_stale, h_first]
   exact h_running
 
-/-- The step transaction must not publish guest effects once the exact caller
-    session is stopped. It re-reads this fact before staging child requests or
-    other effects. -/
-def pluginJobStepCommitAllowed (sessionStopped : Bool) : Bool := !sessionStopped
-
 /-- A stale observer may invoke the guest only while its physical job row is
-    still running and its exact caller session is open. The write transaction
-    repeats the session check before publishing effects. -/
+    still running and its exact caller session is open. -/
 def pluginJobStepInvocationAllowed (rowRunning sessionStopped : Bool) : Bool :=
-  rowRunning && pluginJobStepCommitAllowed sessionStopped
+  rowRunning && !sessionStopped
 
-theorem stopped_session_cannot_commit_step : pluginJobStepCommitAllowed true = false := rfl
+/-- At a fixed progress revision, the child terminals delivered in the step
+    input must still be current. Admission acknowledges every terminal it
+    reads, so a child finishing while the guest runs requires a fresh step. -/
+def pluginJobStepCommitAllowed (sessionStopped : Bool) (delivered current : Nat) : Bool :=
+  pluginJobStepInvocationAllowed true sessionStopped && decide (delivered = current)
 
-theorem open_session_can_commit_step : pluginJobStepCommitAllowed false = true := rfl
+theorem stopped_session_cannot_commit_step (delivered current : Nat) :
+    pluginJobStepCommitAllowed true delivered current = false := rfl
+
+theorem open_session_can_commit_step (n : Nat) :
+    pluginJobStepCommitAllowed false n n = true := by
+  simp [pluginJobStepCommitAllowed, pluginJobStepInvocationAllowed]
+
+theorem unseen_terminal_prevents_step_commit (stopped : Bool) (delivered current : Nat)
+    (h : delivered < current) : pluginJobStepCommitAllowed stopped delivered current = false := by
+  simp [pluginJobStepCommitAllowed, Nat.ne_of_lt h]
 
 theorem terminal_job_does_not_invoke_guest :
     pluginJobStepInvocationAllowed false false = false := rfl

@@ -52,6 +52,7 @@ def claimHeld (s : State) : Bool :=
 
 inductive Event where
   | nativeStarted | nativeReturned | callerReturned | callerTimedOut | callerCancelled
+  | executeStepElapsed
   | accessReleased | transactionDropped | transactionCommitted | rollbackReturned
   | retryRequested | gateReleaseRequested | lifecycleGuardReleased
   | renewalAttemptReturned | renewalRequested
@@ -75,6 +76,10 @@ def step (s : State) (event : Event) : State :=
       if s.nativeOutstanding == 0 then s
       else { s with nativeOutstanding := s.nativeOutstanding - 1 }
   | .callerReturned => { s with caller := .returned }
+  | .executeStepElapsed =>
+      if NativeCompletion.executeDeadline (s.lane == .periodicRenewal) == .storageStep then
+        { s with caller := .timedOut, poisoned := true }
+      else s
   | .callerTimedOut => { s with caller := .timedOut, poisoned := true }
   | .callerCancelled => { s with caller := .cancelled, poisoned := true }
   | .accessReleased => { s with accessOwnerAlive := false }

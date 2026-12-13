@@ -161,7 +161,7 @@ fn prompt_commands_are_scoped_to_live_native_windows_and_mount_tokens() {
         json!({"token": "new"}),
     )
     .unwrap();
-    assert!(*active.borrow());
+    assert!(active.is_active());
     invoke(&main, "desktop_plugin_approvals_pending", json!({})).unwrap();
     assert!(
         !mark.exists(),
@@ -169,9 +169,9 @@ fn prompt_commands_are_scoped_to_live_native_windows_and_mount_tokens() {
     );
     main.hide().unwrap();
     state.window_event("main", &tauri::WindowEvent::Focused(false));
-    assert!(*active.borrow());
+    assert!(active.is_active());
     state.window_event("main", &tauri::WindowEvent::Destroyed);
-    assert!(!*active.borrow());
+    assert!(!active.is_active());
     invoke(
         &main,
         "desktop_plugin_approval_subscribe",
@@ -179,7 +179,7 @@ fn prompt_commands_are_scoped_to_live_native_windows_and_mount_tokens() {
     )
     .unwrap();
     assert!(
-        !*active.borrow(),
+        !active.is_active(),
         "late IPC cannot recreate a destroyed prompt owner"
     );
 }
@@ -203,7 +203,7 @@ fn a_failed_subscription_does_not_advertise_a_listener() {
         json!({"token": "failed"})
     )
     .is_err());
-    assert!(!*active.borrow());
+    assert!(!active.is_active());
 }
 
 #[test]

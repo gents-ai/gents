@@ -849,8 +849,8 @@ async fn cancelled_after_begin_trace(steps: usize) -> Vec<NativeObservation> {
 
 async fn abandoned_statement_trace(steps: usize) -> Vec<NativeObservation> {
     assert_eq!(
-        steps, 2,
-        "an abandoned statement is observed at its deadline and its drain"
+        steps, 3,
+        "observe the storage step, callback deadline and native drain"
     );
     let dir = tempfile::tempdir().unwrap();
     let identity = crate::identity::KeyIdentity::load_or_create(dir.path().join("node.key"), None)
@@ -907,12 +907,35 @@ async fn abandoned_statement_trace(steps: usize) -> Vec<NativeObservation> {
         .await
     });
 
-    nuclei::time::timeout(Duration::from_secs(5), reached.notified())
+    nuclei::time::timeout(crate::test_support::STALL_CEILING, reached.notified())
         .await
         .expect("signed native-operation owner reached its test pause");
+    let (handle, tracker) = lock(&registered)
+        .clone()
+        .expect("native operation has a transaction");
+    let gate = super::mutation_write_gate(&node);
+    let snapshot = |caller: &str, abandoned| NativeObservation {
+        caller: caller.to_owned(),
+        native_outstanding: in_flight(&tracker),
+        registry_abandoned: abandoned,
+        gate_held: gate_owns(&gate, "test.native_completion_abandonment"),
+        retry_started: attempts.load(Ordering::SeqCst) > 1,
+    };
+    nuclei::time::pause();
+    nuclei::time::advance(super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT).await;
+    nuclei::time::resume();
+    let mut observed = vec![snapshot(
+        if transaction.is_finished() {
+            "returned"
+        } else {
+            "waiting"
+        },
+        super::native_completion_conformance::native_owner_dropped(&node, &handle).await,
+    )];
     nuclei::time::pause();
     nuclei::time::advance(
-        super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT + Duration::from_secs(1),
+        super::EMBEDDED_TRANSACTION_CALLBACK_TIMEOUT
+            - super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT,
     )
     .await;
     let error = transaction
@@ -929,17 +952,7 @@ async fn abandoned_statement_trace(steps: usize) -> Vec<NativeObservation> {
             ErrorChain(error.as_ref())
         )
     };
-    let (handle, tracker) = lock(&registered)
-        .clone()
-        .expect("native operation has a transaction");
-    let gate = super::mutation_write_gate(&node);
-    let mut observed = vec![NativeObservation {
-        caller: caller.to_owned(),
-        native_outstanding: in_flight(&tracker),
-        registry_abandoned: registry_abandoned(&node, &handle).await,
-        gate_held: gate_owns(&gate, "test.native_completion_abandonment"),
-        retry_started: attempts.load(Ordering::SeqCst) > 1,
-    }];
+    observed.push(snapshot(caller, registry_abandoned(&node, &handle).await));
 
     release.notify_one();
     nuclei::time::timeout(Duration::from_secs(30), async {
@@ -949,13 +962,7 @@ async fn abandoned_statement_trace(steps: usize) -> Vec<NativeObservation> {
     })
     .await
     .expect("the returned statement drains and its owner releases the gate");
-    observed.push(NativeObservation {
-        caller: caller.to_owned(),
-        native_outstanding: in_flight(&tracker),
-        registry_abandoned: registry_abandoned(&node, &handle).await,
-        gate_held: gate_owns(&gate, "test.native_completion_abandonment"),
-        retry_started: attempts.load(Ordering::SeqCst) > 1,
-    });
+    observed.push(snapshot(caller, registry_abandoned(&node, &handle).await));
 
     let result = ConfigAccess::local(Arc::clone(&node))
         .execute("{ NativeCompletionProbe { value } }")
@@ -1022,11 +1029,10 @@ async fn swallowed_abandoned_statement_cannot_start_another_statement_or_commit(
                 move |txn| {
                     attempts_for_task.fetch_add(1, Ordering::SeqCst);
                     Box::pin(async move {
-                        let first = txn
-                            .execute(
-                                r#"mutation { create_NativeCompletionSwallowProbe(input: { value: "first" }) { _docID } }"#,
-                            )
-                            .await;
+                        let first = nuclei::time::timeout(
+                            super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT,
+                            txn.execute(r#"mutation { create_NativeCompletionSwallowProbe(input: { value: "first" }) { _docID } }"#),
+                        ).await;
                         assert!(first.is_err(), "the timed-out statement must fail its caller");
                         let second = txn
                             .execute("{ NativeCompletionSwallowProbe { value } }")
