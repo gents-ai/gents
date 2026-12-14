@@ -7,6 +7,7 @@ use crate::request::hooks::stage::HookError;
 use crate::request::lifecycle::queue::UserMessageInputError;
 use crate::request::lifecycle::BackgroundWakeRetryReadError;
 use crate::request::watcher::WatcherScanError;
+use crate::session::attachments::AttachmentStorageError;
 use crate::session::message::commit::CommitError;
 use crate::session::SessionControlError;
 
@@ -42,6 +43,9 @@ fn every_session_owner_variant_preserves_the_access_classification() {
                 erasure,
                 crate::request::lifecycle::RenewalError::Access(access),
             ),
+            "attachment_storage_error_store" => {
+                classify_erased(erasure, AttachmentStorageError::Store(access))
+            }
             "watcher_scan_error_query" => classify_erased(
                 erasure,
                 WatcherScanError::Query {
