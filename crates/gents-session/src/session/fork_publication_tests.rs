@@ -389,6 +389,7 @@ fn published_history(
                         stream: u64::from(reference.stream),
                     })
                     .collect(),
+                file_digests: Vec::new(),
                 role: serde_json::to_value(message.role)
                     .unwrap()
                     .as_str()
@@ -461,6 +462,7 @@ fn published_history(
         messages,
         compactions,
         closures,
+        files: Vec::new(),
     }
 }
 

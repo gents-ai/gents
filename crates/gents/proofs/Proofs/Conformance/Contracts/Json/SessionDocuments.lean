@@ -456,6 +456,7 @@ structure MessageWire where
   requestDocId : Option Nat
   originHeaderId : Option Nat
   payloadRefs : List PayloadRefWire
+  fileDigests : List String
   role : String
   publication : PublicationWire
   deriving ToJson
@@ -473,10 +474,17 @@ structure HistoryClosureWire where
   logical : Nat
   deriving ToJson
 
+structure HistoryFileWire where
+  docId : Nat
+  session : Nat
+  digest : String
+  deriving ToJson
+
 structure HistoryWire where
   messages : List MessageWire
   compactions : List CompactionWire
   closures : List HistoryClosureWire
+  files : List HistoryFileWire
   deriving ToJson
 
 def HistoryWire.ofModel (h : SessionFork.History) : HistoryWire :=
@@ -486,15 +494,18 @@ def HistoryWire.ofModel (h : SessionFork.History) : HistoryWire :=
         nativeRequestId := message.nativeRequestId, createdAt := message.createdAt
         requestDocId := message.header.request, originHeaderId := message.header.origin
         payloadRefs := message.header.refs.map fun ref => { closeId := ref.closeId, stream := ref.stream }
+        fileDigests := SessionFork.namedFiles message
         role := roleName message.header.role
         publication := PublicationWire.ofModel message.header.publication }
     compactions := h.compactions.map fun c =>
       { docId := c.id, session := c.session, sequence := c.sequence, throughSequence := c.throughSequence }
-    closures := h.closures.map fun c => { docId := c.id, session := c.session, logical := c.logical } }
+    closures := h.closures.map fun c => { docId := c.id, session := c.session, logical := c.logical }
+    files := h.files.map fun file =>
+      { docId := file.id, session := file.session, digest := file.digest } }
 
 /-- Fork inputs and computed durable outputs. Referenced payload closures are
-copied into the child under their logical reference; tool rows are never copied
-and no reference is remapped. `readers` states which direct session grant reads
+copied into the child under their logical reference and named files under their
+digest; tool rows are never copied and no reference is remapped. `readers` states which direct session grant reads
 the published child's whole transcript. -/
 structure ForkCase where
   name : String
@@ -510,11 +521,28 @@ def forkCases : List ForkCase :=
     ⟨"busy_source", history, child, 1, true, false⟩,
     ⟨"unauthorized", history, child, 1, false, true⟩,
     ⟨"invalid_compaction_sequence",
-      { history with compactions := [⟨4, scope.session, 2, 0⟩] }, child, 1, true, true⟩ ]
+      { history with compactions := [⟨4, scope.session, 2, 0⟩] }, child, 1, true, true⟩,
+    ⟨"attached_files", attachedFilesHistory, child, 2, true, true⟩,
+    ⟨"attached_file_missing", missingFileHistory, child, 2, true, true⟩ ]
+
+structure AttachedFileWire where
+  name : String
+  mediaType : String
+  digest : String
+  size : Nat
+  data : String
+  deriving ToJson
+
+/-- The files the cases name, with the bytes a replay stores for each digest. -/
+def attachedFiles : List AttachedFileWire :=
+  [(ContractCases.pixel, ContractCases.pixelData), (ContractCases.note, ContractCases.noteData)].map
+    fun (file, data) =>
+      { name := file.name, mediaType := file.mediaType, digest := file.digest, size := file.size, data }
 
 structure ForkInput where
   name : String
   source : HistoryWire
+  attachedFiles : List AttachedFileWire
   parent : AgentSession.Scope
   child : AgentSession.Scope
   exclusiveSequenceCut : Nat
@@ -525,7 +553,8 @@ structure ForkInput where
   deriving ToJson
 
 def ForkCase.input (c : ForkCase) : ForkInput :=
-  { name := c.name, source := HistoryWire.ofModel c.source, parent := scope, child := c.target
+  { name := c.name, source := HistoryWire.ofModel c.source
+    attachedFiles := if c.source.files.isEmpty then [] else attachedFiles, parent := scope, child := c.target
     exclusiveSequenceCut := c.cut, documentIdOffset := 1000, childKeyPrefix
     authorized := c.authorized
     idle := c.idle }
@@ -534,7 +563,7 @@ def ForkCase.published (c : ForkCase) : Option SessionFork.History :=
   let authorization : SessionFork.SourceAuthorization :=
     ⟨if c.authorized then scope else { scope with node := scope.node + 1 },
       c.source.messages.map (·.header.id), c.source.compactions.map (·.id),
-      c.source.closures.map (·.id)⟩
+      c.source.closures.map (·.id), c.source.files.map (·.id)⟩
   SessionFork.publish c.source scope c.target remap childKey c.cut authorization c.idle true
 
 structure ForkReader where
