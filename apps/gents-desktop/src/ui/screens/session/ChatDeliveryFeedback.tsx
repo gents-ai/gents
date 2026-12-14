@@ -367,7 +367,7 @@ function SavedMessage({
               disabled={busy !== null || disabled}
               onClick={() => void discard()}
             >
-              Discard {noun}
+              {busy === "discard" ? "Taking back…" : `Discard ${noun}`}
             </Button>
           )}
         </>

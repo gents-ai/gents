@@ -253,6 +253,7 @@ it("says why a saved file waits once its runtime returns, and takes it back", as
     }),
   );
   screen.getByText("The message wasn't sent");
+  expect(screen.getByRole("button", { name: "Taking back…" })).toBeDisabled();
   expect(loadChatDrafts().chatDrafts).toHaveLength(1);
   await act(async () => withdrawing.resolve());
   await waitFor(() =>
