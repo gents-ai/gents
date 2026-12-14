@@ -162,6 +162,8 @@ STARTER_BUNDLE_SOURCES_DIR ?= $(CARGO_TARGET_DIR)/starter-bundle-sources
 CLI_PROFILE_DIR := $(if $(filter-out dev,$(PROFILE)),$(PROFILE),debug)
 CORE_PACK_TOOL ?=
 CORE_PACK_TESTS ?=
+CORE_PACK_BUILD_JOBS ?= 1
+CORE_PACK_TEST_JOBS ?= 1
 
 # Prints one tab-separated "<name> <plugins> <repo> <rev> <path>" line per
 # pack of the manifest named by its argument (<plugins> is the declared plugin
@@ -265,6 +267,77 @@ packs=""; resolved=" "; \
 	done; packs="$${packs%$$'\n'}"
 endef
 
+# Runs `core-packs` build+verify or `core-packs-test` across resolved starter
+# packs with bounded worker concurrency while keeping total Cargo jobs within
+# CARGO_BUILD_JOBS and flushing each pack's output atomically.
+define RUN_CORE_PACKS
+import concurrent.futures, os, subprocess, sys, threading
+
+mode, jobs_raw, tool, extra = sys.argv[1:5]
+jobs = max(1, int(jobs_raw))
+entries = [line.split("\t", 1) for line in sys.stdin.read().splitlines() if line.strip()]
+if mode == "test":
+    wanted = set(extra.split())
+    if wanted:
+        entries = [(pack, source) for pack, source in entries if pack in wanted]
+workers = min(jobs, max(1, len(entries)))
+env = os.environ.copy()
+if workers > 1 and env.get("CARGO_BUILD_JOBS", "").isdigit():
+    env["CARGO_BUILD_JOBS"] = str(max(1, int(env["CARGO_BUILD_JOBS"]) // workers))
+lock = threading.Lock()
+
+def run_one(entry):
+    pack, source = entry
+    capture = workers > 1
+    out_kwargs = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True} if capture else {}
+    if mode == "build":
+        archive = os.path.join(extra, f"gents.{pack}.pack")
+        build = subprocess.run(
+            [tool, "config", "pack", "build", pack, "--out", archive],
+            cwd=os.path.dirname(source), stdin=subprocess.DEVNULL, env=env, **out_kwargs)
+        output = build.stdout or ""
+        if build.returncode != 0:
+            return pack, build.returncode, output
+        verify = subprocess.run(
+            [tool, "config", "pack", "verify", archive],
+            stdin=subprocess.DEVNULL, env=env, **out_kwargs)
+        output += verify.stdout or ""
+        return pack, verify.returncode, output
+    repo_root = subprocess.check_output(
+        ["git", "-C", source, "rev-parse", "--show-toplevel"], text=True).strip()
+    test_env = env.copy()
+    test_env["GENTS"] = tool
+    result = subprocess.run(
+        [os.path.join(repo_root, "scripts", "test-pack.sh"), source],
+        cwd=repo_root, stdin=subprocess.DEVNULL, env=test_env, **out_kwargs)
+    return pack, result.returncode, result.stdout or ""
+
+failed = []
+if workers <= 1:
+    for entry in entries:
+        pack, rc, _ = run_one(entry)
+        if rc != 0:
+            failed.append(pack)
+            if mode == "build":
+                sys.exit(rc)
+else:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(run_one, entry) for entry in entries]
+        for future in concurrent.futures.as_completed(futures):
+            pack, rc, output = future.result()
+            with lock:
+                if output:
+                    sys.stdout.write(output)
+                    sys.stdout.flush()
+            if rc != 0:
+                failed.append(pack)
+if failed:
+    ordered = [pack for pack, _ in entries if pack in failed]
+    sys.stderr.write(f"failed: {' '.join(ordered)}\n")
+    sys.exit(1)
+endef
+export RUN_CORE_PACKS
+
 .PHONY: core-packs core-packs-test
 core-packs core-packs-test: SHELL := /bin/bash
 
@@ -275,10 +348,10 @@ core-packs:
 	tool="$(CORE_PACK_TOOL)"; \
 	if [ -z "$$tool" ]; then $(MAKE) build-cli; tool="$(CARGO_TARGET_DIR)/$(CLI_PROFILE_DIR)/gents"; fi; \
 	tool="$$(cd "$$(dirname "$$tool")" && pwd)/$$(basename "$$tool")"; \
-	mkdir -p "$(CORE_PACKS_DIR)"; out="$$(cd "$(CORE_PACKS_DIR)" && pwd)"; archives=(); \
-	while IFS=$$'\t' read -r pack source; do \
-		(cd "$$(dirname "$$source")" && "$$tool" config pack build "$$pack" --out "$$out/gents.$$pack.pack") </dev/null; \
-		"$$tool" config pack verify "$$out/gents.$$pack.pack" </dev/null; \
+	mkdir -p "$(CORE_PACKS_DIR)"; out="$$(cd "$(CORE_PACKS_DIR)" && pwd)"; \
+	python3 -c "$$RUN_CORE_PACKS" build "$(CORE_PACK_BUILD_JOBS)" "$$tool" "$$out" <<< "$$packs"; \
+	archives=(); \
+	while IFS=$$'\t' read -r pack _; do \
 		archives+=("gents.$$pack.pack"); \
 	done <<< "$$packs"; \
 	bash scripts/starter-bundle-stamp.sh "$(GENTS_STARTER_BUNDLE_MANIFEST)" > "$$out/SOURCE"; \
@@ -298,13 +371,7 @@ core-packs-test:
 		grep -q "^$$pack"$$'\t' <<< "$$listed" || { echo "$$pack is not a pack of $(GENTS_STARTER_BUNDLE_MANIFEST)" >&2; exit 2; }; \
 	done; \
 	$(RESOLVE_STARTER_BUNDLE); \
-	failed=""; \
-	while IFS=$$'\t' read -r pack source; do \
-		case " $(CORE_PACK_TESTS) " in "  "|*" $$pack "*) ;; *) continue ;; esac; \
-		repo_root="$$(git -C "$$source" rev-parse --show-toplevel)"; \
-		(cd "$$repo_root" && GENTS="$(abspath $(CORE_PACK_TOOL))" "$$repo_root/scripts/test-pack.sh" "$$source") </dev/null || failed="$$failed $$pack"; \
-	done <<< "$$packs"; \
-	test -z "$$failed" || { echo "failed:$$failed" >&2; exit 1; }
+	python3 -c "$$RUN_CORE_PACKS" test "$(CORE_PACK_TEST_JOBS)" "$(abspath $(CORE_PACK_TOOL))" "$$wanted" <<< "$$packs"
 
 .PHONY: release-cli fast-dev-cli dist-cli dist-docs measure-build-graph measure-release-cli measure-build-attribution
 release-cli:

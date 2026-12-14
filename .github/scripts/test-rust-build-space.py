@@ -284,7 +284,7 @@ def loosely_equal(left, right):
 def evaluate(expression, context):
     """Evaluate the subset of GitHub expression syntax the trust condition and
     the gate's job conditions use: comparisons, &&, ||, contains, startsWith and fromJSON."""
-    tokens = re.findall(r"\(|\)|,|&&|\|\||==|!=|'[^']*'|\.?[A-Za-z_][A-Za-z0-9_.*-]*", expression)
+    tokens = re.findall(r"\(|\)|,|&&|\|\||==|!=|!|'[^']*'|\.?[A-Za-z_][A-Za-z0-9_.*-]*", expression)
     if "".join(tokens) != re.sub(r"\s+", "", expression):
         raise ValueError(f"unsupported expression syntax: {expression}")
     position = 0
@@ -299,6 +299,8 @@ def evaluate(expression, context):
 
     def operand():
         token = take()
+        if token == "!":
+            return not bool(operand())
         if token == "(":
             value = disjunction()
             if take() != ")":
@@ -635,6 +637,34 @@ class KeptTreeTrustTests(unittest.TestCase):
                 self.assertEqual(text.count("GENTS_CI_KEEP_TARGET_TREE"), 1,
                                  "no job or step may override the workflow-level condition")
                 self.assertEqual(keep_condition(path), keep_condition())
+
+
+class CorePacksWorkflowPolicyTests(unittest.TestCase):
+    CORE_PACKS = WORKFLOW.with_name("core-packs.yml")
+
+    def test_active_pr_runs_finish_without_cancellation(self):
+        text = self.CORE_PACKS.read_text()
+        block = re.search(r"(?m)^concurrency:\n((?:  .*\n)+)", text)
+        self.assertIsNotNone(block)
+        self.assertIn("cancel-in-progress: false", block.group(1))
+
+    def test_cacheable_cli_build_pins_git_metadata_only_when_not_fresh(self):
+        text = self.CORE_PACKS.read_text()
+        match = re.search(r"GENTS_BUILD_GIT_SHA:\s*\$\{\{([^\n}]+)\}\}", text)
+        self.assertIsNotNone(match)
+        expr = match.group(1).strip()
+        self.assertEqual(evaluate(expr, {"inputs": {"fresh": False}}), "core-packs-tool")
+        self.assertEqual(evaluate(expr, {"inputs": {"fresh": True}}), "")
+
+    def test_trigger_paths_point_at_existing_files_or_directories(self):
+        repo_root = WORKFLOW.parents[2]
+        text = self.CORE_PACKS.read_text()
+        paths_block = re.search(r"(?m)^    paths:\n((?:      - .*\n)+)", text)
+        self.assertIsNotNone(paths_block)
+        for line in paths_block.group(1).splitlines():
+            entry = line.strip().removeprefix("- ").strip('"')
+            target = entry.removesuffix("/**").removesuffix("/*")
+            self.assertTrue((repo_root / target).exists(), entry)
 
 
 if __name__ == "__main__":
