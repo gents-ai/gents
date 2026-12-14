@@ -2432,8 +2432,6 @@ async fn a_voided_effect_child_ends_the_worker_mark_it_kept() {
 
 #[nuclei::test]
 async fn a_hook_answered_process_wait_lends_the_worker() {
-    use gents_loop::SessionHook;
-
     let node_db = gents_store::test_support::TestStore::start(
         "hook-answered-process-wait-lends-work",
         gents_session::test_support::no_lifecycle_plugins(),
@@ -2475,7 +2473,10 @@ async fn a_hook_answered_process_wait_lends_the_worker() {
     ));
     assert_eq!(
         worker.answered(),
-        vec![gents_protocol::tool_names::PROCESS_TOOL_NAME.to_owned()],
+        vec![(
+            gents_protocol::tool_names::PROCESS_TOOL_NAME.to_owned(),
+            wait_args.to_owned(),
+        )],
         "the wait lends the worker for the call the hook answers itself"
     );
 
