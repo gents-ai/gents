@@ -78,6 +78,8 @@
   "assignment_receiver_permits": {"input":{"fields":[["assigned","bool"],["body_verified","bool"]],"struct":"Input"},"output":"bool"},
   "assignment_receiver_retry": {"input":{"fields":[["unavailable","bool"],["overtaken","bool"]],"struct":"Input"},"output":"bool"},
   "assignment_receiver_stop_for_shutdown": {"input":{"fields":[["requested","bool"],["closed","bool"]],"struct":"Input"},"output":"bool"},
+  "attachment_staging_decide": {"input":{"fields":[["held","bool"],["bytes_given","bool"]],"struct":"Input"},"output":{"enum":"Decision","values":["create","reuse","refuse"]}},
+  "attachment_staging_read_outcome": {"input":{"fields":[["found","bool"],["size_matches","bool"],["digest_matches","bool"]],"struct":"Input"},"output":{"enum":"ReadOutcome","values":["bytes","missing","changed"]}},
   "attention_item_waits": {"input":{"fields":[["pending","bool"],["notice","bool"],["opened","bool"],["fresh","bool"]],"struct":"Input"},"output":"bool"},
   "attention_session_waits": {"input":{"fields":[["turn",{"enum":"Turn","values":["working","waiting","failed","stopped","finished"]}],["worker","bool"],["archived","bool"],["unseen","bool"]],"struct":"Input"},"output":"bool"},
   "attention_waiting": {"input":{"fields":[["name","string"],["threads",{"list":{"fields":[["session",{"fields":[["turn",{"enum":"Turn","values":["working","waiting","failed","stopped","finished"]}],["worker","bool"],["archived","bool"],["unseen","bool"]],"struct":"Session"}],["notices",{"list":{"fields":[["pending","bool"],["notice","bool"],["opened","bool"],["fresh","bool"]],"struct":"Item"}}]],"struct":"Thread"}}],["loose",{"list":{"fields":[["pending","bool"],["notice","bool"],["opened","bool"],["fresh","bool"]],"struct":"Item"}}]],"struct":"Fleet"},"output":"nat"},

@@ -84,6 +84,7 @@ def resource : Family ResourceInput (Option String) where
     "AgentSessionGoalReceipt",
     "GoalStopPolicy",
     "AgentMessage",
+    "Attachment",
     "AgentOutputSegment",
     "AgentToolCall",
     "AgentToolControl",
