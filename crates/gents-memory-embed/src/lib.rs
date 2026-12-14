@@ -158,9 +158,6 @@ impl StaticEmbedder {
 mod tests {
     use super::*;
 
-    /// The message an agent and the log show says why, not only that, the
-    /// model is missing: a development build run outside the checkout names
-    /// the folder it looked for and the fix.
     #[test]
     fn a_model_that_cannot_load_says_why() {
         let error = EmbedError::Load(
