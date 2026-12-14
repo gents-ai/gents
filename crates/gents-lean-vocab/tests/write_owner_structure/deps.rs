@@ -33,26 +33,6 @@ const WATCHED_CRYPTO_CRATES: &[&str] = &[
 
 const CRYPTO_DUPLICATES: &[(&str, usize, &str)] = &[
     (
-        "aead",
-        2,
-        "afterburner-node-compat pulls aead 0.5 via aes-gcm 0.10 while defradb.rs uses aead 0.6",
-    ),
-    (
-        "aes",
-        2,
-        "afterburner-node-compat pulls aes 0.8 while defradb.rs uses aes 0.9",
-    ),
-    (
-        "aes-gcm",
-        2,
-        "afterburner-node-compat pulls aes-gcm 0.10 while defradb.rs uses aes-gcm 0.11",
-    ),
-    (
-        "aes-kw",
-        2,
-        "afterburner-node-compat pulls aes-kw 0.2 while defradb.rs keyring uses aes-kw 0.3",
-    ),
-    (
         "base64",
         4,
         "spm_precompiled (0.13), swift-rs (0.21), async-graphql/hyper-util/oxc/reqwest (0.22), gents/defradb.rs/afterburner (0.23)",
@@ -63,24 +43,9 @@ const CRYPTO_DUPLICATES: &[(&str, usize, &str)] = &[
         "digest 0.10 pulls block-buffer 0.10 while digest 0.11 and cipher 0.5 use block-buffer 0.12",
     ),
     (
-        "cipher",
-        2,
-        "afterburner-node-compat pulls cipher 0.4 via aes 0.8 while defradb.rs uses cipher 0.5",
-    ),
-    (
         "crypto-common",
         2,
-        "digest 0.10 / cipher 0.4 pull crypto-common 0.1 while digest 0.11 / cipher 0.5 use 0.2",
-    ),
-    (
-        "ctr",
-        2,
-        "afterburner-node-compat pulls ctr 0.9 while defradb.rs uses ctr 0.10",
-    ),
-    (
-        "curve25519-dalek",
-        2,
-        "afterburner-node-compat pulls curve25519-dalek 4 via ed25519-dalek 2 / x25519-dalek 2 while defradb.rs/vera use 5",
+        "digest 0.10 pulls crypto-common 0.1 while digest 0.11 / cipher 0.5 use 0.2",
     ),
     (
         "digest",
@@ -90,27 +55,12 @@ const CRYPTO_DUPLICATES: &[(&str, usize, &str)] = &[
     (
         "ecdsa",
         2,
-        "alloy-primitives / afterburner-node-compat pull ecdsa 0.16 while defradb.rs/vera use ecdsa 0.17",
-    ),
-    (
-        "ed25519",
-        2,
-        "afterburner-node-compat pulls ed25519 2 via ed25519-dalek 2 while defradb.rs/vera use ed25519 3",
-    ),
-    (
-        "ed25519-dalek",
-        2,
-        "afterburner-node-compat pulls ed25519-dalek 2 while defradb.rs/vera use ed25519-dalek 3",
+        "alloy-primitives / k256 0.13 pull ecdsa 0.16 while defradb.rs/vera use ecdsa 0.17",
     ),
     (
         "elliptic-curve",
         2,
-        "alloy-primitives / afterburner-node-compat pull elliptic-curve 0.13 while defradb.rs/vera use 0.14",
-    ),
-    (
-        "ghash",
-        2,
-        "afterburner-node-compat pulls ghash 0.5 via aes-gcm 0.10 while defradb.rs uses ghash 0.6",
+        "alloy-primitives / k256 0.13 pull elliptic-curve 0.13 while defradb.rs/vera use 0.14",
     ),
     (
         "hkdf",
@@ -120,7 +70,7 @@ const CRYPTO_DUPLICATES: &[(&str, usize, &str)] = &[
     (
         "hmac",
         2,
-        "gents / defradb.rs / afterburner use hmac 0.12 while hpke / rfc6979 pull hmac 0.13",
+        "gents / defradb.rs use hmac 0.12 while hpke / rfc6979 pull hmac 0.13",
     ),
     (
         "k256",
@@ -128,19 +78,9 @@ const CRYPTO_DUPLICATES: &[(&str, usize, &str)] = &[
         "vera-node -> alloy-primitives pulls k256 0.13 while defradb.rs/vera-crypto use k256 0.14",
     ),
     (
-        "p256",
-        2,
-        "afterburner-node-compat pulls p256 0.13 while defradb.rs/vera use p256 0.14",
-    ),
-    (
-        "polyval",
-        2,
-        "afterburner-node-compat pulls polyval 0.6 via ghash 0.5 while defradb.rs uses polyval 0.7",
-    ),
-    (
         "sha1",
         2,
-        "afterburner / soketto / tungstenite 0.26 pull sha1 0.10 while multihash / oxc / tungstenite 0.30 use sha1 0.11",
+        "defra-pinc / soketto / tungstenite 0.26 pull sha1 0.10 while multihash / oxc / tungstenite 0.30 use sha1 0.11",
     ),
     (
         "sha2",
@@ -149,23 +89,13 @@ const CRYPTO_DUPLICATES: &[(&str, usize, &str)] = &[
     ),
     (
         "sha3",
-        3,
-        "afterburner-node-compat (0.10), alloy/commonware/multihash (0.11), hpke/ml-kem/x-wing (0.12)",
+        2,
+        "alloy/commonware/multihash (0.11), hpke/ml-kem/x-wing (0.12)",
     ),
     (
         "signature",
         2,
-        "afterburner-node-compat / rsa 0.9 pull signature 2 while defradb.rs/vera use signature 3",
-    ),
-    (
-        "universal-hash",
-        2,
-        "afterburner-node-compat pulls universal-hash 0.5 via polyval 0.6 while defradb.rs uses 0.6",
-    ),
-    (
-        "x25519-dalek",
-        2,
-        "afterburner-node-compat pulls x25519-dalek 2 while defradb.rs/vera use x25519-dalek 3",
+        "ecdsa 0.16 / rsa 0.9 pull signature 2 while defradb.rs/vera use signature 3",
     ),
 ];
 
@@ -177,33 +107,7 @@ const WATCHED_WASMTIME_CRATES: &[&str] = &[
     "wasmprinter",
 ];
 
-const WASMTIME_DUPLICATES: &[(&str, usize, &str)] = &[
-    (
-        "cranelift-codegen",
-        2,
-        "afterburner / gents-pack use wasmtime 49 (cranelift 0.136) while defradb.rs lens uses wasmtime 51 (cranelift 0.138)",
-    ),
-    (
-        "wasm-encoder",
-        3,
-        "wasmtime 49 (0.258), afterburner-wasi -> wast 260 (0.260), wasmtime 51 (0.263)",
-    ),
-    (
-        "wasmparser",
-        3,
-        "wasmtime 49 (0.258), afterburner-wasi (0.260), wasmtime 51 (0.263)",
-    ),
-    (
-        "wasmprinter",
-        2,
-        "wasmtime 49 (0.258) while defradb.rs lens uses wasmtime 51 (0.263)",
-    ),
-    (
-        "wasmtime",
-        2,
-        "afterburner / gents-pack use wasmtime 49 while defradb.rs lens uses wasmtime 51",
-    ),
-];
+const WASMTIME_DUPLICATES: &[(&str, usize, &str)] = &[];
 
 const AWS_LC_LOCK_CALLERS: &[(&str, usize, &str)] = &[
     (

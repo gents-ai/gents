@@ -101,7 +101,7 @@ futures-io = "0.3"
 http = "1"
 hyper = { version = "1.9.0", features = ["http1", "server"] }
 hyper-util = { version = "0.1.20", default-features = false, features = ["server-auto", "service", "http1"] }
-nuclei = "0.5.9"
+nuclei = "0.5.10"
 tower-service = "0.3"
 url = "2"
 crdt = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "48cb1c0f8f42acecc1918d5d8af22d372bc16939" }
